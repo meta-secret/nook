@@ -27,6 +27,7 @@ export type PasskeyCeremonyDiagnostic = Pick<
 
 /** Rust selects the guidance. Only the action and typed cause enter diagnostics. */
 export class PasskeyCeremonyFailure {
+  readonly sourceType = "passkey";
   readonly translationKey: PasskeyFailureReport["messageKey"];
   readonly disposition: PasskeyFailureReport["disposition"];
 

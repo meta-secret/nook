@@ -29,9 +29,7 @@ import {
   ProviderFixtureCredentials,
   ProviderRowFixture,
 } from '../provider-fixtures'
-import {
-  NativeVaultStorageFailure,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 
 type ConnectionScenario = {
   readonly manager: NookVaultManager

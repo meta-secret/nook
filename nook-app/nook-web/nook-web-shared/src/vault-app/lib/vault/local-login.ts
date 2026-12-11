@@ -214,8 +214,11 @@ export class VaultLoginActions {
       state.vaultPanelStoreId = target;
       log.info("vault switch completed");
     } catch (error) {
-      state.errorMsg =
-        state.t(new NativeVaultStorageFailure(error).report(I18N_KEYS.ErrorsVaultSelectionFailed).messageKey);
+      state.errorMsg = state.t(
+        new NativeVaultStorageFailure(error).report(
+          I18N_KEYS.ErrorsVaultSelectionFailed,
+        ).messageKey,
+      );
     } finally {
       state.isVerifying = false;
     }
@@ -468,7 +471,9 @@ export class VaultLoginActions {
       state.startVaultSync();
       creationState = LocalVaultCreationState.Committed;
     } catch (e) {
-      const report = new NativeVaultStorageFailure(e).report(I18N_KEYS.ErrorsVaultCreationFailed);
+      const report = new NativeVaultStorageFailure(e).report(
+        I18N_KEYS.ErrorsVaultCreationFailed,
+      );
       log.warn("local vault create failed");
       state.errorMsg = state.t(report.messageKey);
     } finally {
@@ -541,8 +546,11 @@ export class VaultLoginActions {
       }
       state.showSuccess(state.t(I18N_KEYS.ToastsVaultRenamed));
     } catch (e) {
-      state.errorMsg =
-        state.t(new NativeVaultStorageFailure(e).report(I18N_KEYS.ErrorsVaultRenameFailed).messageKey);
+      state.errorMsg = state.t(
+        new NativeVaultStorageFailure(e).report(
+          I18N_KEYS.ErrorsVaultRenameFailed,
+        ).messageKey,
+      );
     } finally {
       if (
         !renameCommitted &&

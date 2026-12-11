@@ -371,7 +371,9 @@ describe('local data recovery support', () => {
       keys: () => Promise.reject(new Error('cache cleanup failed')),
     })
 
-    const databaseFailure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const databaseFailure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     const outcome = await browserDataLifecycle.deleteLocalBrowserData(
       async () => err(databaseFailure),
     )

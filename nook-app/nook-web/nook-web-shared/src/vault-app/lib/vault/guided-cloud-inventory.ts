@@ -233,12 +233,15 @@ export class GuidedCloudInventory {
       const caught = OperationFailure.caught(failure);
       if (
         source.kind === "github" &&
-        github_repository_outcome(caught.failure) === GitHubRepositoryOutcome.NotFound
+        github_repository_outcome(caught.failure) ===
+          GitHubRepositoryOutcome.NotFound
       ) {
         this.repositoryUnavailable = true;
         return { kind: GuidedInventoryKind.RepositoryUnavailable };
       }
-      return this.failed(caught.report(I18N_KEYS.CloudInventoryFailed).messageKey);
+      return this.failed(
+        caught.report(I18N_KEYS.CloudInventoryFailed).messageKey,
+      );
     }
   }
 
@@ -262,7 +265,9 @@ export class GuidedCloudInventory {
     } catch (failure) {
       if (!this.current()) return { kind: GuidedInventoryKind.Stale };
       const caught = OperationFailure.caught(failure);
-      return this.failed(caught.report(I18N_KEYS.CloudInventoryFailed).messageKey);
+      return this.failed(
+        caught.report(I18N_KEYS.CloudInventoryFailed).messageKey,
+      );
     }
   }
 

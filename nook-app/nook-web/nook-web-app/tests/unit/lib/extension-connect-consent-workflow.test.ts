@@ -466,7 +466,9 @@ describe('extension consent web workflow', () => {
 
   test('keeps authorization failure retryable and cancellation-owned', async () => {
     const harness = createHarness()
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     approvalPort.authorize.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -502,7 +504,9 @@ describe('extension consent web workflow', () => {
 
   test('retains approved phase after grant preparation failure', async () => {
     const harness = createHarness()
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     approvalPort.prepareAuthorizedGrant.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -522,7 +526,9 @@ describe('extension consent web workflow', () => {
 
   test('retains approved phase after delivery admission failure', async () => {
     const harness = createHarness()
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     approvalPort.deliver.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -569,7 +575,9 @@ describe('extension consent web workflow', () => {
 
   test('retains approved phase for refresh and completion failures', async () => {
     const harness = createHarness()
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     harness.loadSnapshot.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -638,7 +646,9 @@ describe('extension consent web workflow', () => {
     'retries $name using the existing approval',
     async ({ kind, deliveryCalls, refreshCalls, completionCalls }) => {
       const harness = createHarness()
-      const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+      const failure = new NativeVaultStorageFailure(
+        new Error('provider unavailable'),
+      )
       const refreshKeyring = harness.loadSnapshot
 
       switch (kind) {

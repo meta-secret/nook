@@ -1,5 +1,6 @@
 import { NookFailureFixture } from '../nook-failure-fixture'
-import type { NookFailure } from '$app-wasm'
+import type { GoogleDriveAccess, NookFailure, TokenSource } from '$app-wasm'
+import { unselectedVaultScope } from '$lib/auth/providers'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
 import {
@@ -7,11 +8,15 @@ import {
   NookVaultManager,
   default_vault_architecture,
   enrollment_provider_for_architecture,
+  enrollment_shared_provider_for_architecture,
 } from '$app-wasm'
 import type { SerializedLogContext } from '$lib/runtime/log'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import { ProviderRowFixture } from '../provider-fixtures'
+import {
+  ProviderFixtureCredentials,
+  ProviderRowFixture,
+} from '../provider-fixtures'
 
 const decrypt = vi.hoisted(() => vi.fn())
 vi.mock('$app-wasm', async (load) => ({
@@ -20,6 +25,7 @@ vi.mock('$app-wasm', async (load) => ({
 }))
 
 const mockLogger = vi.hoisted(() => ({
+  debug: vi.fn(),
   info: vi.fn(),
   warn: vi.fn(),
   warnWithContext: vi.fn<(context: SerializedLogContext) => void>(),
@@ -99,6 +105,103 @@ test('an invite on a browser whose passkey holds another keyring says so, not th
     })
     expect(logged?.serializedContext).not.toContain('unit-test-secret')
   } finally {
+    state.clearManager()
+    manager.free()
+  }
+})
+
+test('a rejected saved Drive grant and a fresh retry each record only their own credential source', async () => {
+  const state = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  state.openManager(manager)
+  VaultStateTestFixture.runStorageImmediately(state)
+  state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  const row = ProviderRowFixture.googleDrive(
+    ProviderRowFixture.unscoped('saved-drive'),
+  )
+  vi.spyOn(manager, 'load_auth_providers_snapshot').mockResolvedValue({
+    providers: [row],
+    activeVaultStoreId: unselectedVaultScope(),
+  })
+  const bind = vi.spyOn(manager, 'bind_local_identity_to_invitation')
+  const architecture = default_vault_architecture()
+  const account = ProviderFixtureCredentials.ACCOUNT
+  const fresh: GoogleDriveAccess = {
+    authorization: {
+      accessToken: 'private-fresh-access-token',
+      expiresAt: ProviderFixtureCredentials.EXPIRES_AT,
+    },
+    account: { state: 'email', email: account },
+  }
+  decrypt.mockImplementation(() => ({
+    providers: [
+      enrollment_shared_provider_for_architecture(row, architecture, account),
+    ],
+    entryId: 'private-entry',
+    identityId: 'private-identity',
+    identityLabel: 'private-label',
+    free: vi.fn(),
+  }))
+  const status: ResponseInit = { status: 401 }
+  const lookup = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response('private-body', status))
+  const request = {
+    code: 'private-code',
+    password: 'private-password',
+    keys: [],
+  }
+  try {
+    await state.connectWithEnrollmentCode(request)
+    await state.connectWithEnrollmentCode({ ...request, drive: fresh })
+    expect(lookup).toHaveBeenCalledTimes(2)
+    expect(bind).not.toHaveBeenCalled()
+    expect(state.errorMsg).toBe(
+      state.t(I18N_KEYS.AuthStorageGoogleDriveSignInExpired),
+    )
+    expect(mockLogger.warnWithContext).toHaveBeenCalledTimes(2)
+    const tokens: readonly TokenSource[] = ['savedProvider', 'freshSignIn']
+    for (const [index, token] of tokens.entries()) {
+      const warning = mockLogger.warnWithContext.mock.calls[index]
+      if (!warning) throw new Error('missing attempt warning')
+      const [entry] = warning
+      const expected: NookFailure = {
+        kind: 'flow',
+        detail: {
+          kind: 'inviteJoin',
+          detail: {
+            grant: {
+              kind: 'sharedSignIn',
+              detail: { provider: 'googleDrive', token },
+            },
+            step: { kind: 'providerGrant' },
+            switchBack: { kind: 'notRequired' },
+            source: {
+              kind: 'provider',
+              detail: {
+                request: { kind: 'googleDrive', detail: 'about' },
+                cause: {
+                  kind: 'answered',
+                  detail: { status: 401, meaning: 'unauthorized' },
+                },
+              },
+            },
+          },
+        },
+      }
+      expect(JSON.parse(entry.serializedContext)).toEqual({
+        operation: I18N_KEYS.ProviderIdentitiesJoinFailed,
+        messageKey: I18N_KEYS.AuthStorageGoogleDriveSignInExpired,
+        failure: expected,
+      })
+      expect(entry.serializedContext).not.toContain('private-')
+      expect(entry.serializedContext).not.toContain(account)
+      expect(entry.serializedContext).not.toContain(
+        ProviderFixtureCredentials.DRIVE_TOKEN,
+      )
+    }
+  } finally {
+    architecture.free()
     state.clearManager()
     manager.free()
   }

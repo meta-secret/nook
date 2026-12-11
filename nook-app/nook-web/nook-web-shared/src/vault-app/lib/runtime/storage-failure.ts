@@ -1,3 +1,4 @@
+import { Match } from "effect";
 import {
   classify_vault_recovery_error,
   failure_report,
@@ -48,14 +49,14 @@ export class OperationFailure {
   constructor(readonly failure: NookFailure) {}
 
   static caught<Thrown>(cause: Thrown): OperationFailure {
-    switch (true) {
-      case cause instanceof Error:
-        return new OperationFailure(read_nook_failure(cause));
-      default: {
+    return Match.value(cause).pipe(
+      Match.when(Match.instanceOf(OperationFailure), (failure): OperationFailure => failure),
+      Match.when(Match.instanceOf(Error), (error) => new OperationFailure(read_nook_failure(error))),
+      Match.orElse(() => {
         const failure: NookFailure = { kind: "foreign", detail: { class: "nonError" } };
         return new OperationFailure(failure);
-      }
-    }
+      }),
+    );
   }
 
   report(operation: MessageKey): FailureReport {
@@ -66,7 +67,8 @@ export class OperationFailure {
 
 type AppStorageFailureKind = Exclude<
   VaultStorageFailureKind,
-  VaultStorageFailureKind.ProviderDraftIncomplete | VaultStorageFailureKind.OperationFailed
+  | VaultStorageFailureKind.ProviderDraftIncomplete
+  | VaultStorageFailureKind.OperationFailed
 >;
 
 interface VaultStorageFailureRequest {
@@ -74,23 +76,24 @@ interface VaultStorageFailureRequest {
   readonly failure: NookFailure;
 }
 
-type VaultStorageFailureInput = AppStorageFailureKind | VaultStorageFailureRequest;
+type VaultStorageFailureInput =
+  AppStorageFailureKind | VaultStorageFailureRequest;
 
 /** Keep the browser's queue/invalidation kind alongside the typed source. */
 export class VaultStorageFailure extends OperationFailure {
+  readonly sourceType = "storage";
   readonly kind: VaultStorageFailureKind;
 
   constructor(input: VaultStorageFailureInput) {
-    switch (true) {
-      case typeof input === "string":
-        super(VaultStorageFailure.browser(input));
-        this.kind = input;
-        break;
-      default:
-        super(input.failure);
-        this.kind = input.kind;
-        break;
-    }
+    const request = Match.value(input).pipe(
+      Match.when(Match.string, (kind): VaultStorageFailureRequest => ({
+        kind,
+        failure: VaultStorageFailure.browser(kind),
+      })),
+      Match.orElse((failure) => failure),
+    );
+    super(request.failure);
+    this.kind = request.kind;
   }
 
   get recoveryKind(): VaultRecoveryErrorKind {
@@ -102,12 +105,13 @@ export class VaultStorageFailure extends OperationFailure {
   }
 
   private static browser(kind: AppStorageFailureKind): NookFailure {
-    switch (true) {
-      case kind === VaultStorageFailureKind.DeviceAuthorizationRequired:
-        return { kind: "refusal", detail: { kind: "deviceProtectionAuthorizationRequired" } };
-      default:
-        return { kind: "browser", detail: kind };
-    }
+    return Match.value(kind).pipe(
+      Match.when(VaultStorageFailureKind.DeviceAuthorizationRequired, (): NookFailure => ({
+        kind: "refusal",
+        detail: { kind: "deviceProtectionAuthorizationRequired" },
+      })),
+      Match.orElse((detail): NookFailure => ({ kind: "browser", detail })),
+    );
   }
 }
 
@@ -121,7 +125,9 @@ export function isLocalDataInvalidationFailure(
   );
 }
 
-export class NativeVaultStorageFailure<NativeCause = Error | string> extends VaultStorageFailure {
+export class NativeVaultStorageFailure<
+  NativeCause = Error | string,
+> extends VaultStorageFailure {
   constructor(cause: NativeCause) {
     const request: VaultStorageFailureRequest = {
       kind: VaultStorageFailureKind.OperationFailed,

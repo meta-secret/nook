@@ -802,19 +802,25 @@ export class VaultSyncActions {
             state,
           ).syncLocalFolderProvider(localSync);
           if (synchronized.isErr())
-            return storageErr(diagnostics.forRow($state.snapshot(provider))(synchronized.error));
+            return storageErr(
+              diagnostics.forRow($state.snapshot(provider))(synchronized.error),
+            );
         } else {
           const connection = state.providerWasmArgs(provider);
           const applied = await this.synchronizeStorage(connection);
           if (applied.isErr())
-            return storageErr(diagnostics.forConnection(connection)(applied.error));
+            return storageErr(
+              diagnostics.forConnection(connection)(applied.error),
+            );
         }
       } else {
         const args = state.wasmStorageArgs();
         if (args.isErr()) return storageErr(args.error);
         const applied = await this.synchronizeStorage(args.value);
         if (applied.isErr())
-          return storageErr(diagnostics.forConnection(args.value)(applied.error));
+          return storageErr(
+            diagnostics.forConnection(args.value)(applied.error),
+          );
       }
       // Join approval can synchronize the encrypted roster before a vault session exists.
       switch (state.isAuthenticated) {

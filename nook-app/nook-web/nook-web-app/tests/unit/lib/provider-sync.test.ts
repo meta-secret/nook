@@ -608,7 +608,9 @@ describe('provider synchronization', () => {
 
   test('a captured provider failure cannot prove its roster is current', async () => {
     const { state, merge } = providerRound()
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     vi.mocked(VaultStorageSynchronization.prototype.run).mockResolvedValueOnce(
       err(failure),
     )
@@ -656,7 +658,9 @@ describe('provider synchronization', () => {
     const scenario = providerSyncScenario(false)
     scenario.state.openActiveVault('joiner-store')
     scenario.state.joinEnrollmentPrompt = JoinEnrollmentState.Pending
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     vi.spyOn(VaultStorageSynchronization.prototype, 'run').mockResolvedValue(
       err(failure),
     )
@@ -674,11 +678,16 @@ describe('provider synchronization', () => {
       kind: 'flow',
       detail: {
         kind: 'providerSync',
-        detail: { provider: 'github', origin: 'periodic', source: failure.failure },
+        detail: {
+          provider: 'github',
+          origin: 'periodic',
+          source: failure.failure,
+        },
       },
     }
     expect(synchronized.isErr()).toBe(true)
-    if (synchronized.isErr()) expect(synchronized.error.failure).toEqual(expected)
+    if (synchronized.isErr())
+      expect(synchronized.error.failure).toEqual(expected)
     expect(scenario.secretRefresh).not.toHaveBeenCalled()
     expect(scenario.state.joinEnrollmentPrompt).toBe(
       JoinEnrollmentState.Pending,
@@ -793,7 +802,9 @@ describe('provider synchronization', () => {
 
   test('a failed roster refresh leaves the first checkpoint unset', async () => {
     const { state } = providerSyncScenario(true)
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     vi.spyOn(state, 'hydrateMultiDeviceState').mockResolvedValue(err(failure))
     const synchronized = await state.syncProviderById({
       providerId: 'joiner-provider',

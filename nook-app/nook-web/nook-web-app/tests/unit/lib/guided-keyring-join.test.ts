@@ -7,9 +7,7 @@ import initNookWasm, {
   type NookIdentityJoinRequested,
 } from '$app-wasm'
 import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
-import {
-  NativeVaultStorageFailure,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { FirstRunRecovery } from '$lib/vault/first-run-recovery'
 import { GuidedKeyringJoinActions } from '$lib/vault/guided-keyring-join'
 import {

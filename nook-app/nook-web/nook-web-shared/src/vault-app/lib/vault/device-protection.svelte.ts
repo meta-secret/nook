@@ -52,14 +52,6 @@ class DeviceProtectionDiagnostics {
     return report.messageKey;
   }
 
-  static caught(cause: unknown): OperationFailure {
-    switch (true) {
-      case cause instanceof OperationFailure:
-        return cause;
-      default:
-        return OperationFailure.caught(cause);
-    }
-  }
 }
 
 interface VaultDeviceProtectionSetupRequest {
@@ -340,7 +332,7 @@ export class DeviceProtectionActions {
         this.lockFailedAuthorization(failedAuthorization);
       }
       this.presentFailure(
-        DeviceProtectionDiagnostics.caught(error).report(
+        OperationFailure.caught(error).report(
           I18N_KEYS.DeviceProtectionPasskeyCreateFailed,
         ),
       );
@@ -356,10 +348,10 @@ export class DeviceProtectionActions {
     failure: PasskeyCeremonyFailure | StorageOperationFailure,
   ): DeviceProtectionActionOutcome {
     this.state.errorMsg = this.state.t(failure.translationKey);
-    switch (true) {
-      case failure instanceof PasskeyCeremonyFailure:
+    switch (failure.sourceType) {
+      case "passkey":
         break;
-      default:
+      case "storage":
         DeviceProtectionDiagnostics.warn(
           failure.report(failure.translationKey),
         );
@@ -460,7 +452,7 @@ export class DeviceProtectionActions {
       };
       this.lockFailedAuthorization(failedAuthorization);
       this.presentFailure(
-        DeviceProtectionDiagnostics.caught(error).report(
+        OperationFailure.caught(error).report(
           I18N_KEYS.DeviceProtectionPasskeyUseFailed,
         ),
       );
@@ -530,7 +522,7 @@ export class DeviceProtectionActions {
         this.lockFailedAuthorization(lockFailedAuthorizationArgs3);
       }
       this.presentFailure(
-        DeviceProtectionDiagnostics.caught(error).report(
+        OperationFailure.caught(error).report(
           I18N_KEYS.DeviceProtectionPinSetupFailed,
         ),
       );
@@ -600,7 +592,7 @@ export class DeviceProtectionActions {
       };
       this.lockFailedAuthorization(failedAuthorization);
       this.presentFailure(
-        DeviceProtectionDiagnostics.caught(error).report(
+        OperationFailure.caught(error).report(
           I18N_KEYS.DeviceProtectionPasskeyUnlockFailed,
         ),
       );
@@ -666,7 +658,7 @@ export class DeviceProtectionActions {
       >[0] = { deviceIdentityUnlocked };
       this.lockFailedAuthorization(lockFailedAuthorizationArgs5);
       this.presentFailure(
-        DeviceProtectionDiagnostics.caught(error).report(
+        OperationFailure.caught(error).report(
           I18N_KEYS.DeviceProtectionPinUnlockFailed,
         ),
       );

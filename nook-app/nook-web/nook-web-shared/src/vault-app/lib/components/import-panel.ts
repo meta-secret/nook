@@ -1,6 +1,4 @@
-import {
-  NativeVaultStorageFailure,
-} from "$lib/runtime/storage-failure";
+import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
 import type {
   SecretOperationResult,
   SecretOperationFailure,

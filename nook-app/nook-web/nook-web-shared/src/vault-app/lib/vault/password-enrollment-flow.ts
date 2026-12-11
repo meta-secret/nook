@@ -222,9 +222,7 @@ export class PasswordEnrollmentActions {
       case "oauthSignIn":
       case "sharedTarget":
       case "s3Connection":
-        return storageErr(
-          new ProviderDraftIncompleteFailure(connection.gap),
-        );
+        return storageErr(new ProviderDraftIncompleteFailure(connection.gap));
     }
   }
 
@@ -299,7 +297,10 @@ export class PasswordEnrollmentActions {
               return storageOk(s3_provider_draft(validation.configuration));
             case "invalid": {
               for (const field of validation.fields) {
-                const failure: NookFailure = { kind: "validation", detail: field.failure };
+                const failure: NookFailure = {
+                  kind: "validation",
+                  detail: field.failure,
+                };
                 return storageErr(new OperationFailure(failure));
               }
               return storageErr(this.browserFailure("vaultSelectionFailed"));
@@ -379,9 +380,7 @@ export class PasswordEnrollmentActions {
         return storageOk(result);
       }
       case "incomplete":
-        return storageErr(
-          new ProviderDraftIncompleteFailure(connection.gap),
-        );
+        return storageErr(new ProviderDraftIncompleteFailure(connection.gap));
     }
   }
 
@@ -434,8 +433,7 @@ export class PasswordEnrollmentActions {
     };
     const loaded = await state.loadProviders(providerLoadOptions);
     if (!current()) return this.interruptedGrant();
-    if (loaded.isErr())
-      return storageErr(loaded.error);
+    if (loaded.isErr()) return storageErr(loaded.error);
     const target: SharedStorageTarget = {
       kind: SharedStorageTargetKind.Bound,
       storageTargetId: enrollmentProvider.sharedStorageTargetId,
@@ -476,10 +474,7 @@ export class PasswordEnrollmentActions {
     const signIn = ProviderDraftReads.driveSignIn(base);
     const access =
       drive || (signIn.kind === DraftDriveSignInKind.SignedIn && signIn.access);
-    if (!access)
-      return storageErr(
-        this.browserFailure("googleSignInRequired"),
-      );
+    if (!access) return storageErr(this.browserFailure("googleSignInRequired"));
     switch (Boolean(drive)) {
       case true:
         attempt.grant = {
@@ -500,8 +495,7 @@ export class PasswordEnrollmentActions {
     };
     const checked = await EnrollmentGrantAccounts.drive(verification);
     if (!current()) return this.interruptedGrant();
-    if (checked.isErr())
-      return storageErr(checked.error);
+    if (checked.isErr()) return storageErr(checked.error);
     const signInRequest: Parameters<typeof apply_google_drive_sign_in>[0] = {
       draft: base,
       access: checked.value,
@@ -510,7 +504,11 @@ export class PasswordEnrollmentActions {
     try {
       draft = apply_google_drive_sign_in(signInRequest);
     } catch (cause) {
-      return storageErr(new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(cause));
+      return storageErr(
+        new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(
+          cause,
+        ),
+      );
     }
     const ready: InviteDraft = { draft, existing: saved.kind === "existing" };
     return this.draftArgs(ready);
@@ -566,8 +564,7 @@ export class PasswordEnrollmentActions {
       return storageErr(
         new OAuthFailure(OAuthFailureKind.SharedSignInRequired),
       );
-    if (accepted.isErr())
-      return storageErr(accepted.error);
+    if (accepted.isErr()) return storageErr(accepted.error);
     let draft: ProviderDraft;
     try {
       const signInRequest: Parameters<typeof apply_icloud_sign_in>[0] = {
@@ -580,7 +577,9 @@ export class PasswordEnrollmentActions {
       };
       draft = bind_icloud_share(binding);
     } catch (cause) {
-      return storageErr(new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause));
+      return storageErr(
+        new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause),
+      );
     }
     const ready: InviteDraft = { draft, existing: saved.kind === "existing" };
     return this.draftArgs(ready);

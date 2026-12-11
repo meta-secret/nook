@@ -17,9 +17,7 @@ import {
   IdentityControlViewKind,
   IdentityActionOutcome,
 } from '$lib/vault/identity-control.svelte'
-import {
-  NativeVaultStorageFailure,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { en } from '../../fixtures/locales'
 

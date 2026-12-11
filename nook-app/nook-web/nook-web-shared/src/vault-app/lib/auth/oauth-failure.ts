@@ -1,3 +1,4 @@
+import { Match } from "effect";
 import { OperationFailure } from "$lib/runtime/storage-failure";
 import type { MessageKey, NookFailure, ProviderFailureCause } from "$app-wasm";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
@@ -38,7 +39,6 @@ export enum OAuthFailureKind {
   ProviderPersistence = "providerPersistence",
 }
 
-
 interface SignInRejection {
   readonly kind: OAuthFailureKind;
   readonly source: NookFailure;
@@ -51,18 +51,15 @@ export class OAuthFailure extends OperationFailure {
   readonly kind: OAuthFailureKind;
 
   constructor(input: SignInInput) {
-    switch (true) {
-      case typeof input === "string": {
-        const source: NookFailure = { kind: "signIn", detail: input };
-        super(source);
-        this.kind = input;
-        break;
-      }
-      default:
-        super(input.source);
-        this.kind = input.kind;
-        break;
-    }
+    const rejection = Match.value(input).pipe(
+      Match.when(Match.string, (kind): SignInRejection => ({
+        kind,
+        source: { kind: "signIn", detail: kind },
+      })),
+      Match.orElse((failure) => failure),
+    );
+    super(rejection.source);
+    this.kind = rejection.kind;
   }
 
   static accountLookup(cause: ProviderFailureCause): OAuthFailure {
@@ -86,7 +83,9 @@ export class OAuthFailure extends OperationFailure {
 
   get translationKey(): MessageKey {
     const operation: NookFailure = { kind: "signIn", detail: this.kind };
-    const message = new OperationFailure(operation).report(I18N_KEYS.ErrorsVaultConnectionFailed);
+    const message = new OperationFailure(operation).report(
+      I18N_KEYS.ErrorsVaultConnectionFailed,
+    );
     return this.report(message.messageKey).messageKey;
   }
 }

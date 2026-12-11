@@ -75,9 +75,7 @@ export class AuthProviderPersistence {
       await manager.save_auth_providers_snapshot(snapshot);
       return ok(snapshot);
     } catch (cause) {
-      return err(
-        new NativeVaultStorageFailure(cause),
-      );
+      return err(new NativeVaultStorageFailure(cause));
     }
   }
 }

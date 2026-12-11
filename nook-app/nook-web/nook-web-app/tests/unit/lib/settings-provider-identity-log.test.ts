@@ -1,9 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import initNookWasm from '$app-wasm'
-import {
-  NativeVaultStorageFailure,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
 import { ProviderConnectionActions } from '$lib/vault/providers.svelte'
 import type { VaultState } from '$lib/vault.svelte'

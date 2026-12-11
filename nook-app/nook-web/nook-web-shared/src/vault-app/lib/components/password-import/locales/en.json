@@ -73,7 +73,6 @@
     "passkey_detail_unrecognized": "unknown",
     "passkey_detail_text_label": "text label",
     "passkey_detail_private_use": "private use"
-
   },
   "bitwarden_import": {
     "button": "Import Bitwarden",

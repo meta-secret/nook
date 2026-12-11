@@ -345,8 +345,7 @@ export class VaultConnectionActions {
         return;
       }
       if (
-        failure.recoveryKind ===
-        VaultRecoveryErrorKind.SentinelCeremonyRequired
+        failure.recoveryKind === VaultRecoveryErrorKind.SentinelCeremonyRequired
       ) {
         state.sentinelCeremonyPrompt = true;
         state.errorMsg = "";

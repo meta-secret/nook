@@ -7,12 +7,26 @@ export class NookFailureFixture extends Error {
     this.name = 'NookFailure'
   }
 
+  static matching(cause: NookFailure) {
+    return { name: 'NookFailure', cause }
+  }
+
+  static validation(
+    detail: Extract<NookFailure, { kind: 'validation' }>['detail'],
+  ) {
+    const cause: NookFailure = { kind: 'validation', detail }
+    return NookFailureFixture.matching(cause)
+  }
+
   static s3Denied(): NookFailureFixture {
     const failure: NookFailure = {
       kind: 'provider',
       detail: {
         request: { kind: 's3', detail: 'objectList' },
-        cause: { kind: 'answered', detail: { status: 403, meaning: 'forbidden' } },
+        cause: {
+          kind: 'answered',
+          detail: { status: 403, meaning: 'forbidden' },
+        },
       },
     }
     return new NookFailureFixture(failure)

@@ -1,9 +1,7 @@
 import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { err, ok, type Result } from 'neverthrow'
-import {
-  NativeVaultStorageFailure,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { SerialOperationQueue } from '$lib/runtime/serial-operation-queue'
 import initNookWasm, {
   DeviceProtectionStatus,

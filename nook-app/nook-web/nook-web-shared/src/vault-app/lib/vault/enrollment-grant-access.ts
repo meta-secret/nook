@@ -9,7 +9,6 @@ import {
 } from "$lib/auth/google/oauth";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 
-
 type VerifyAccount = { readonly invited: string; readonly email: string };
 type VerifyDrive = {
   readonly invited: string;

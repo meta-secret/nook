@@ -278,7 +278,9 @@ describe('IdentityPages', () => {
 
   test('a failed copy of the identity log says why', async () => {
     const vault = unlocked()
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
       err(failure),
     )

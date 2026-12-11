@@ -178,9 +178,7 @@ describe('first-run Sync step on S3 storage', () => {
 
   test('a refused key stays on the form and says what to check', async () => {
     // Rust rejects a refused key with its translation key as the message.
-    wasm.listS3Vaults.mockRejectedValue(
-      NookFailureFixture.s3Denied(),
-    )
+    wasm.listS3Vaults.mockRejectedValue(NookFailureFixture.s3Denied())
     const fixture = new SyncStepFixture()
     const view = fixture.render()
 

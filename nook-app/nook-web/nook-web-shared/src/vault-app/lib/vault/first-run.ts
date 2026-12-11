@@ -501,7 +501,9 @@ export class FirstRunActions {
           );
           return { kind: FirstRunInventoryKind.Loaded, listing };
         } catch (cause) {
-          const report = OperationFailure.caught(cause).report(I18N_KEYS.ProviderSetupS3ListFailed);
+          const report = OperationFailure.caught(cause).report(
+            I18N_KEYS.ProviderSetupS3ListFailed,
+          );
           return {
             kind: FirstRunInventoryKind.Failed,
             failure: report.messageKey,

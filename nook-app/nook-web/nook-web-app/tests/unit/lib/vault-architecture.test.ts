@@ -1,3 +1,4 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { beforeAll, describe, expect, test } from 'vitest'
 import initNookWasm, {
   DeviceMode,
@@ -81,7 +82,9 @@ describe('vault architecture adapter', () => {
     )
     try {
       expect(() => simple.sentinel_threshold).toThrow(
-        I18N_KEYS.ErrorsValidationInvalidSentinelPolicy,
+        expect.objectContaining(
+          NookFailureFixture.validation('invalidSentinelPolicy'),
+        ),
       )
       expect(simple.replication_type).toBe(ReplicationType.Shared)
       expect(sentinel.sentinel_threshold).toBe(2)
@@ -186,7 +189,9 @@ describe('vault architecture adapter', () => {
     expect(() =>
       validate_provider_replication(githubProvider(), ReplicationType.Shared),
     ).toThrow(
-      /errors\.validation\.unsupported_provider_replication:github:shared/,
+      expect.objectContaining(
+        NookFailureFixture.validation('unsupportedProviderReplication'),
+      ),
     )
   })
 

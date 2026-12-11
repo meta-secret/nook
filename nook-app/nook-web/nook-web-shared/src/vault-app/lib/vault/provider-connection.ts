@@ -290,8 +290,11 @@ export class ProviderConnectionActions {
       return true;
     } catch (error) {
       if (!current()) return false;
-      state.errorMsg =
-        state.t(new NativeVaultStorageFailure(error).report(I18N_KEYS.ErrorsVaultConnectionFailed).messageKey);
+      state.errorMsg = state.t(
+        new NativeVaultStorageFailure(error).report(
+          I18N_KEYS.ErrorsVaultConnectionFailed,
+        ).messageKey,
+      );
       return false;
     } finally {
       state.isVerifying = false;

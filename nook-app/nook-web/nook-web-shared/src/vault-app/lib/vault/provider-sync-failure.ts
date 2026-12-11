@@ -14,16 +14,22 @@ import { VaultStorageFailure } from "$lib/runtime/storage-failure";
 export class ProviderSyncFailures {
   constructor(readonly origin: ProviderSyncOrigin) {}
 
-  forRow(provider: StorageProvider): (cause: VaultStorageFailure) => VaultStorageFailure {
+  forRow(
+    provider: StorageProvider,
+  ): (cause: VaultStorageFailure) => VaultStorageFailure {
     const kind = provider_draft_kind(provider_row_draft(provider));
     return this.forProvider(provider_storage_mode(kind));
   }
 
-  forConnection(connection: NookStorageConnection): (cause: VaultStorageFailure) => VaultStorageFailure {
+  forConnection(
+    connection: NookStorageConnection,
+  ): (cause: VaultStorageFailure) => VaultStorageFailure {
     return this.forProvider(connection_storage_mode(connection));
   }
 
-  private forProvider(provider: StorageMode): (cause: VaultStorageFailure) => VaultStorageFailure {
+  private forProvider(
+    provider: StorageMode,
+  ): (cause: VaultStorageFailure) => VaultStorageFailure {
     return (cause) => {
       const request: ConstructorParameters<typeof VaultStorageFailure>[0] = {
         kind: cause.kind,

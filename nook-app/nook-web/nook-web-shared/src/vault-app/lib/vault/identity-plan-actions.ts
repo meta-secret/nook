@@ -1,3 +1,5 @@
+import { Match } from "effect";
+import { browserLogRuntime } from "$lib/runtime/log";
 import { OperationFailure } from "$lib/runtime/storage-failure";
 import { err, ok, type Result } from "neverthrow";
 import {
@@ -66,14 +68,26 @@ export enum IdentityPlanFailureKind {
 
 /** A decision that could not run; the plan stops there. */
 export class IdentityPlanFailure {
-  private refusal = "";
+  private static readonly log = browserLogRuntime.createLogger("identity-plan");
+  private refusal: OperationFailure | I18nKey | false = false;
 
   constructor(readonly kind: IdentityPlanFailureKind) {}
 
   /** The same failure with what refused it, as Rust said it. */
-  because(refusal: string): IdentityPlanFailure {
+  because(refusal: OperationFailure | I18nKey): IdentityPlanFailure {
     const failure = new IdentityPlanFailure(this.kind);
     failure.refusal = refusal;
+    Match.value(refusal).pipe(
+      Match.when(Match.instanceOf(OperationFailure), (cause) => {
+        const report = cause.report(this.translationKey);
+        const warning: Parameters<typeof IdentityPlanFailure.log.warnWithContext>[0] = {
+          message: "identity operation failed",
+          serializedContext: JSON.stringify(report),
+        };
+        IdentityPlanFailure.log.warnWithContext(warning);
+      }),
+      Match.option,
+    );
     return failure;
   }
 
@@ -81,15 +95,23 @@ export class IdentityPlanFailure {
    * went wrong instead of only that something did. */
   message(vault: VaultState): string {
     const failed = vault.t(this.translationKey);
-    if (!this.refusal || this.refusal === this.translationKey) return failed;
+    const reason = this.reason();
+    if (!reason || reason === this.translationKey) return failed;
     const request: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.ProviderIdentitiesFailedBecause,
       replacements: {
         failure: failed,
-        reason: vault.t(this.refusal),
+        reason: vault.t(reason),
       },
     };
     return vault.t(request);
+  }
+
+  private reason(): string | false {
+    return Match.value(this.refusal).pipe(
+      Match.when(Match.instanceOfUnsafe(OperationFailure), (failure) => failure.report(this.translationKey).messageKey),
+      Match.orElse((key) => key),
+    );
   }
 
   get translationKey(): I18nKey {
@@ -148,19 +170,20 @@ export class IdentityManagerCalls {
     const ran = await vault.enqueueStorage<T, IdentityPlanFailure>(async () => {
       if (!this.scope.current()) return err(call.failure);
       const admitted = vault.admitManager();
-      if (admitted.isErr()) return err(call.failure);
+      if (admitted.isErr()) return err(call.failure.because(admitted.error));
       try {
         const result = await call.run(admitted.value);
         return this.scope.current() ? ok(result) : err(call.failure);
       } catch (refusal) {
-        const report = OperationFailure.caught(refusal).report(call.failure.translationKey);
-        return err(call.failure.because(report.messageKey));
+        return err(call.failure.because(OperationFailure.caught(refusal)));
       }
     });
     // A queue that refused the call (local data being deleted) is the call's
     // failure; a refusal from Rust keeps its reason.
     return ran.mapErr((failure) =>
-      failure instanceof IdentityPlanFailure ? failure : call.failure,
+      failure instanceof IdentityPlanFailure
+        ? failure
+        : call.failure.because(failure),
     );
   }
 }
@@ -318,8 +341,7 @@ export class IdentityJoinActions {
         : IdentityPlanFailureKind.Recover,
     );
     const staged = await this.scope.vault.discoverStagedKeyrings();
-    if (staged.isErr())
-      return err(failure.because(staged.error.translationKey));
+    if (staged.isErr()) return err(failure.because(staged.error));
     // Nothing staged again means the provider is gone: the join cannot be
     // asked there, so it stops and says so.
     switch (staged.value) {

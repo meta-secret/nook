@@ -19,9 +19,7 @@ import { SecretMutationOutcome } from '$lib/vault/secret-operation-failure'
 import type { SecretPageRefreshSnapshot } from '$lib/vault/action-contexts'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { SecretComponentTestFixture } from './secret-component-test-fixture'
-import {
-  NativeVaultStorageFailure,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 
 /** Supplies Rust-owned list projections without implementing search or filtering. */
 class PasskeyVaultDiscoveryFixture {

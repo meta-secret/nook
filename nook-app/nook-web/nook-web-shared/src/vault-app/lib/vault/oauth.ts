@@ -426,7 +426,9 @@ export class VaultOAuthActions {
       };
       state.stageProviderDraft(bind_icloud_share(binding));
     } catch (cause) {
-      return err(new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause));
+      return err(
+        new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause),
+      );
     }
     return ok(OAuthOperationOutcome.ICloudSharedProviderCreated);
   }
@@ -450,7 +452,11 @@ export class VaultOAuthActions {
         access.value.authorization.accessToken,
       );
     } catch (failure) {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleSharedCreation).because(failure));
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleSharedCreation).because(
+          failure,
+        ),
+      );
     }
     try {
       if (
@@ -465,7 +471,11 @@ export class VaultOAuthActions {
       };
       state.stageProviderDraft(bind_google_drive_folder(binding));
     } catch (cause) {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(cause));
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(
+          cause,
+        ),
+      );
     }
     const connection: GoogleVaultFolderConnection = {
       name: folder.name,
@@ -507,7 +517,9 @@ export class VaultOAuthActions {
         ),
       );
     } catch (failure) {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleVaultListing).because(failure));
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleVaultListing).because(failure),
+      );
     }
   }
 
@@ -536,7 +548,11 @@ export class VaultOAuthActions {
       };
       granted = bind_google_drive_folder(binding);
     } catch (cause) {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(cause));
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(
+          cause,
+        ),
+      );
     }
     const saved = await this.putSignInOnSavedRows(granted);
     if (saved.isErr()) return err(saved.error);
@@ -674,7 +690,9 @@ export class VaultOAuthActions {
       };
       next = apply_icloud_sign_in(signIn);
     } catch (cause) {
-      return err(new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause));
+      return err(
+        new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause),
+      );
     }
     state.activateLoginSetup(ProviderSetupKinds.ICLOUD);
     state.stageProviderDraft(next);
@@ -729,7 +747,11 @@ export class VaultOAuthActions {
       };
       next = apply_google_drive_sign_in(signIn);
     } catch (cause) {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(cause));
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(
+          cause,
+        ),
+      );
     }
     state.activateLoginSetup(ProviderSetupKinds.GOOGLE_DRIVE);
     state.stageProviderDraft(next);

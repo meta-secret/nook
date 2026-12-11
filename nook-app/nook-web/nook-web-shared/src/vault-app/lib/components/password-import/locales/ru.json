@@ -73,7 +73,6 @@
     "passkey_detail_unrecognized": "неизвестен",
     "passkey_detail_text_label": "текстовая метка",
     "passkey_detail_private_use": "для частного использования"
-
   },
   "bitwarden_import": {
     "button": "Импорт Bitwarden",

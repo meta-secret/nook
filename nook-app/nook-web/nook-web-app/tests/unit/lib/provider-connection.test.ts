@@ -147,7 +147,9 @@ describe('local-folder provider connection', () => {
     const scenario = providerConnectionScenario(() =>
       ok(ProviderSyncOutcome.Synced),
     )
-    const assessmentFailure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const assessmentFailure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     vi.spyOn(scenario.state, 'stagedRemoteStorageArgs').mockReturnValue({
       kind: StagedRemoteStorageKind.Available,
       args: localFolderConnection(),
@@ -262,7 +264,9 @@ describe('local-folder provider connection', () => {
   })
 
   test('shows the typed sync failure', async () => {
-    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
+    )
     const scenario = providerConnectionScenario(() => err(failure))
 
     await scenario.actions.connectAndSyncStagedProvider()

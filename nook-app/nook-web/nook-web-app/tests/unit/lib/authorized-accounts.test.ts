@@ -178,8 +178,13 @@ describe('authorized accounts client', () => {
       googleOAuthSession,
       'requestGoogleDriveSharedAccess',
     ).mockResolvedValue(ok(SHARED_TOKENS))
-    const failure: NookFailure = { kind: 'validation', detail: 'authorizedAccountExists' }
-    wasm.addGoogleDriveAuthorizedAccount.mockRejectedValue(new NookFailureFixture(failure))
+    const failure: NookFailure = {
+      kind: 'validation',
+      detail: 'authorizedAccountExists',
+    }
+    wasm.addGoogleDriveAuthorizedAccount.mockRejectedValue(
+      new NookFailureFixture(failure),
+    )
     const added = await authorizedAccountsClient.add({
       access: DRIVE_ACCESS,
       email: 'member@example.com',

@@ -17,9 +17,7 @@ import {
 } from '$lib/components/identities/identity-card-model'
 import { err, ok } from 'neverthrow'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
-import {
-  NativeVaultStorageFailure,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { en, ru } from '../../fixtures/locales'

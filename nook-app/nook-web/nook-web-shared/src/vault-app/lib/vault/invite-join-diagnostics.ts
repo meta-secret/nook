@@ -26,31 +26,17 @@ export class InviteJoinDiagnostics {
   }
 
   record(failure: OperationFailure): MessageKey {
-    const report = this.context(failure).report(this.operation);
-    const warning: Parameters<typeof InviteJoinDiagnostics.log.warnWithContext>[0] = {
+    const report = this.context(failure).report(
+      I18N_KEYS.ProviderIdentitiesJoinFailed,
+    );
+    const warning: Parameters<
+      typeof InviteJoinDiagnostics.log.warnWithContext
+    >[0] = {
       message: "invite join failed",
       serializedContext: JSON.stringify(report),
     };
     InviteJoinDiagnostics.log.warnWithContext(warning);
     return report.messageKey;
-  }
-
-  private get operation(): MessageKey {
-    switch (this.step.kind) {
-      case "payloadDecryption":
-        return I18N_KEYS.ReceiverUnlockFailed;
-      case "providerSave":
-      case "otherProvidersSave":
-        return I18N_KEYS.ReceiverSaveFailed;
-      case "inviteFollow":
-        return I18N_KEYS.ProviderIdentitiesFinishJoinFailed;
-      case "providerPlan":
-      case "providerGrant":
-      case "deviceIdentity":
-      case "invitationBinding":
-      case "provider":
-        return I18N_KEYS.ProviderIdentitiesJoinFailed;
-    }
   }
 
   private context(failure: OperationFailure): OperationFailure {

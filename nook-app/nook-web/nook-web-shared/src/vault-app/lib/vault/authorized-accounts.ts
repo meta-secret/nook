@@ -86,7 +86,10 @@ class AccountFailureMapping {
   from<NativeCause = Error | string>(
     failure: NativeCause,
   ): AuthorizedAccountsFailure {
-    const rejection: AccountRejection = { kind: this.kind, source: OperationFailure.caught(failure) };
+    const rejection: AccountRejection = {
+      kind: this.kind,
+      source: OperationFailure.caught(failure),
+    };
     return new AuthorizedAccountRuleFailure(rejection);
   }
 }

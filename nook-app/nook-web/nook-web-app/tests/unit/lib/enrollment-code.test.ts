@@ -1,3 +1,4 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { describe, expect, test } from 'vitest'
 import { enrollmentBrowser, EnrollmentLocationKind } from '$lib/enrollment/code'
 import {
@@ -165,7 +166,12 @@ describe('enrollment payloads', () => {
       .replace(/\//g, '_')
       .replace(/=+$/, '')
     expect(() => decrypt_enrollment_payload(malformed, 'pw')).toThrow(
-      'Invalid enrollment code.',
+      expect.objectContaining(
+        NookFailureFixture.matching({
+          kind: 'vault',
+          detail: { kind: 'enrollment', detail: 'invalidCode' },
+        }),
+      ),
     )
     expect(() => peek_enrollment_entry_id(malformed)).toThrow()
   })

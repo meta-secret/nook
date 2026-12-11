@@ -59,7 +59,10 @@ describe('GitHub provider assessment failure', () => {
       kind: 'provider',
       detail: {
         request: { kind: 'gitHub', detail: 'authenticatedUser' },
-        cause: { kind: 'answered', detail: { status: 401, meaning: 'unauthorized' } },
+        cause: {
+          kind: 'answered',
+          detail: { status: 401, meaning: 'unauthorized' },
+        },
       },
     }
     const nativeFailure = new NookFailureFixture(rejection)
@@ -147,9 +150,7 @@ describe('S3 provider assessment failure', () => {
   })
 
   test('only the typed cause names an S3 refusal', () => {
-    const failure = new NativeVaultStorageFailure(
-      NookFailureFixture.s3Denied(),
-    )
+    const failure = new NativeVaultStorageFailure(NookFailureFixture.s3Denied())
 
     expect(failure.translationKey).toBe(I18N_KEYS.ErrorsS3KeyAccessDenied)
     expect(

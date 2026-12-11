@@ -1,3 +1,4 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { default as initNookWasm, NookVaultManager } from '$app-wasm'
 import { unselectedVaultScope, type StorageProvider } from '$lib/auth/providers'
@@ -253,7 +254,12 @@ describe('sync provider credential encryption (wasm + IndexedDB)', () => {
     })
 
     await expect(manager.load_auth_providers_snapshot()).rejects.toThrow(
-      'Provider credential is not age-encrypted.',
+      expect.objectContaining(
+        NookFailureFixture.matching({
+          kind: 'vault',
+          detail: { kind: 'multiDevice', detail: 'unsealedProviderCredential' },
+        }),
+      ),
     )
 
     const raw = await readRawAuthProvidersFromIdb()

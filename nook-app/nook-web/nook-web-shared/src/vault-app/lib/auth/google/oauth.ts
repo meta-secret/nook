@@ -502,12 +502,18 @@ class GoogleOAuthSession {
         requestInit,
       );
     } catch {
-      const cause: ProviderFailureCause = { kind: "transport", detail: "request" };
+      const cause: ProviderFailureCause = {
+        kind: "transport",
+        detail: "request",
+      };
       return err(OAuthFailure.accountLookup(cause));
     }
     switch (response.ok) {
       case false: {
-        const cause: ProviderFailureCause = { kind: "answered", detail: provider_answer(response.status) };
+        const cause: ProviderFailureCause = {
+          kind: "answered",
+          detail: provider_answer(response.status),
+        };
         return err(OAuthFailure.accountLookup(cause));
       }
       case true:
@@ -517,7 +523,10 @@ class GoogleOAuthSession {
     try {
       payload = await response.json();
     } catch {
-      const cause: ProviderFailureCause = { kind: "malformedAnswer", detail: "unreadable" };
+      const cause: ProviderFailureCause = {
+        kind: "malformedAnswer",
+        detail: "unreadable",
+      };
       return err(OAuthFailure.accountLookup(cause));
     }
     if (!payload || typeof payload !== "object" || !("user" in payload))

@@ -858,7 +858,9 @@ export class IdentityControlModel {
         const failure = opened.error;
         const warning: Parameters<typeof log.warnWithContext>[0] = {
           message: "granted vault open failed",
-          serializedContext: JSON.stringify(failure.report(I18N_KEYS.ErrorsVaultConnectionFailed)),
+          serializedContext: JSON.stringify(
+            failure.report(I18N_KEYS.ErrorsVaultConnectionFailed),
+          ),
         };
         log.warnWithContext(warning);
       }

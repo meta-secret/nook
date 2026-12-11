@@ -11,16 +11,25 @@ test('a saved sign-in rejection keeps the original status, join step and separat
     detail: {
       kind: 'inviteJoin',
       detail: {
-        grant: { kind: 'sharedSignIn', detail: { provider: 'googleDrive', token: 'savedProvider' } },
+        grant: {
+          kind: 'sharedSignIn',
+          detail: { provider: 'googleDrive', token: 'savedProvider' },
+        },
         step: { kind: 'provider', detail: 'tokenValidation' },
         source: {
           kind: 'provider',
           detail: {
             request: { kind: 'googleDrive', detail: 'about' },
-            cause: { kind: 'answered', detail: { status: 401, meaning: 'unauthorized' } },
+            cause: {
+              kind: 'answered',
+              detail: { status: 401, meaning: 'unauthorized' },
+            },
           },
         },
-        switchBack: { kind: 'failed', detail: { kind: 'browser', detail: 'lockFailed' } },
+        switchBack: {
+          kind: 'failed',
+          detail: { kind: 'browser', detail: 'lockFailed' },
+        },
       },
     },
   }
@@ -33,7 +42,9 @@ test('a saved sign-in rejection keeps the original status, join step and separat
 })
 
 test('a forged message cannot turn another exception into a provider refusal', () => {
-  const failure = new NativeVaultStorageFailure(new Error(I18N_KEYS.AuthStorageGithubTokenRejected))
+  const failure = new NativeVaultStorageFailure(
+    new Error(I18N_KEYS.AuthStorageGithubTokenRejected),
+  )
   const request: Parameters<typeof ProviderFailureLogContext.from>[0] = {
     provider_type: 'github',
     failure_kind: failure.kind,

@@ -245,10 +245,10 @@ export function installMockPasskeyRuntime() {
   const availability: PropertyDescriptor = {
     configurable: true,
     get() {
-      switch (localStorage.getItem('nook_e2e_passkey_mode')) {
-        case 'unavailable':
+      switch (localStorage.getItem('nook_e2e_passkey_mode') === 'unavailable') {
+        case true:
           return
-        default:
+        case false:
           return credentials
       }
     },
