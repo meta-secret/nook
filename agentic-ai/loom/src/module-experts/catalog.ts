@@ -199,6 +199,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-extension/src/content/autofill/focused-credential-observation.ts',
   'nook-app/nook-web/nook-web-extension/src/content/autofill/focused-field-widget.ts',
   'nook-app/nook-web/nook-web-extension/src/content/autofill/google-login-continuation.ts',
+  'nook-app/nook-web/nook-web-extension/src/content/autofill/idle-authentication-evidence.ts',
   'nook-app/nook-web/nook-web-extension/src/content/autofill/login-checklist-progress.ts',
   'nook-app/nook-web/nook-web-extension/src/content/autofill/login-checklist-rendering.ts',
   'nook-app/nook-web/nook-web-extension/src/content/autofill/login-credential-fill-action.ts',
