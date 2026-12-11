@@ -152,16 +152,6 @@ pub struct S3DraftFieldError {
     pub error_key: String,
 }
 
-impl S3DraftFieldError {
-    pub(crate) fn new(field: S3DraftField, failure: ValidationKind) -> Self {
-        Self {
-            field,
-            failure,
-            error_key: failure.translation_key().to_string(),
-        }
-    }
-}
-
 /// What validating the whole form found.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -179,14 +169,19 @@ enum S3DraftFieldCheck {
 }
 
 impl S3DraftField {
+    pub(crate) fn rejection(self, failure: ValidationKind) -> S3DraftFieldError {
+        S3DraftFieldError {
+            field: self,
+            failure,
+            error_key: failure.translation_key().to_string(),
+        }
+    }
+
     /// This field's check of its validated value.
     fn check<T>(self, validated: ValidationResult<T>) -> S3DraftFieldCheck {
         match validated {
             Ok(_) => S3DraftFieldCheck::Valid,
-            Err(error) => S3DraftFieldCheck::Invalid(S3DraftFieldError::new(
-                self,
-                ValidationKind::from(&error),
-            )),
+            Err(error) => S3DraftFieldCheck::Invalid(self.rejection(ValidationKind::from(&error))),
         }
     }
 }

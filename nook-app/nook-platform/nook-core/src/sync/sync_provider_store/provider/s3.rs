@@ -65,10 +65,9 @@ impl S3SpareKeyRequest {
         };
         if connection.saves_key(&access_key_id) {
             return Ok(S3SpareKeyAddition::Invalid {
-                fields: vec![S3DraftFieldError::new(
-                    S3DraftField::AccessKeyId,
-                    ValidationKind::S3AccessKeyIdDuplicate,
-                )],
+                fields: vec![
+                    S3DraftField::AccessKeyId.rejection(ValidationKind::S3AccessKeyIdDuplicate),
+                ],
             });
         }
         connection.spare_keys.push(S3AccessKey {
