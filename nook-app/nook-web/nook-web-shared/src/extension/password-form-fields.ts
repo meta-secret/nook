@@ -66,6 +66,7 @@ import {
 export type PasswordFieldQuery = {
   root?: ParentNode;
   formScope?: PasswordFormScope;
+  inputs?: readonly HTMLInputElement[];
 };
 
 type OwnedObservationBoundsRequest = {
@@ -73,10 +74,9 @@ type OwnedObservationBoundsRequest = {
   formScope: PasswordFormScope;
 };
 
-type ScopedInputFieldQuery = {
+type ScopedInputFieldQuery = PasswordFieldQuery & {
   root: ParentNode;
   selector: string;
-  formScope?: PasswordFormScope;
 };
 
 type CachedFieldClassification = Omit<IndexedPageInputClassification, "index">;
@@ -575,7 +575,14 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     root,
     selector,
     formScope,
+    inputs,
   }: ScopedInputFieldQuery): HTMLInputElement[] {
+    switch (true) {
+      case !formScope && typeof inputs === "object":
+        return inputs.filter((input) => input.matches(selector));
+      case true:
+        break;
+    }
     if (formScope?.kind === PasswordFormScopeKind.Owned) {
       const owner = formScope.owner;
       const seen = new Set<HTMLInputElement>();
@@ -629,15 +636,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     );
   }
 
-  findPasswordFields({
-    root = this.browser.document,
-    formScope,
-  }: PasswordFieldQuery): HTMLInputElement[] {
+  findPasswordFields(request: PasswordFieldQuery): HTMLInputElement[] {
+    const { root = this.browser.document } = request;
     const query: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: 'input[type="password"]',
     };
-    if (formScope) query.formScope = formScope;
     return this.findFields(query).flatMap((field) => {
       // A masked input that Rust classifies as a one-time code is a second factor.
       const accepted =
@@ -730,9 +735,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     if (observation.root) query.root = observation.root;
     if (observation.formScope) query.formScope = observation.formScope;
     // Only this scope's rendered username fields count, never a hidden form's.
-    const scoped = this.findUsernameFields(query).map(
-      this.authenticationUsernameEvidence.bind(this),
-    );
+    return this.evidenceForUsernames(this.findUsernameFields(query));
+  }
+
+  evidenceForUsernames(
+    fields: readonly HTMLInputElement[],
+  ): AuthenticationUsernameEvidence {
+    const scoped = fields.map(this.authenticationUsernameEvidence.bind(this));
     if (this.companionUsernameEvidenceOrder.length > 0) {
       const [strongest = "absent"] = this.companionUsernameEvidenceOrder.filter(
         (evidence) => scoped.includes(evidence),
@@ -765,10 +774,8 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     return Boolean(observation && observation.looksLikeOneTimeCodeField);
   }
 
-  findUsernameFields({
-    root = this.browser.document,
-    formScope,
-  }: PasswordFieldQuery): HTMLInputElement[] {
+  findUsernameFields(request: PasswordFieldQuery): HTMLInputElement[] {
+    const { root = this.browser.document } = request;
     const seen = new Set<HTMLInputElement>();
     const fields: HTMLInputElement[] = [];
     const selectorEntry =
@@ -780,17 +787,15 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
             identifierIdPresent: Boolean(root.querySelector("#identifierId")),
           };
     const semanticQuery: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: usernameFieldSelectors.join(","),
     };
     const candidateQuery: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: usernameCandidateSelector,
     };
-    if (formScope) {
-      semanticQuery.formScope = formScope;
-      candidateQuery.formScope = formScope;
-    }
 
     for (const candidate of [
       ...this.findFields(semanticQuery).map((field) => ({
@@ -841,17 +846,15 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     return fields;
   }
 
-  findOneTimeCodeFields({
-    root = this.browser.document,
-    formScope,
-  }: PasswordFieldQuery): HTMLInputElement[] {
+  findOneTimeCodeFields(request: PasswordFieldQuery): HTMLInputElement[] {
+    const { root = this.browser.document } = request;
     const seen = new Set<HTMLInputElement>();
     const fields: HTMLInputElement[] = [];
     const query: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: oneTimeCodeCandidateSelector,
     };
-    if (formScope) query.formScope = formScope;
 
     for (const field of this.findFields(query)) {
       const accepted = this.looksLikeOneTimeCodeField(field);

@@ -303,6 +303,66 @@ describe('workflow policy requests', () => {
     backupCodesHint: false,
   } as const
 
+  test.each([1, 4])('one pass bounds document work for %i owned forms', async (count) => {
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    document.body.innerHTML = Array.from(
+      { length: count },
+      (_, index) => `
+        <form id="login-${index}" method="post" action="/login">
+          <input autocomplete="username">
+          <input type="password" autocomplete="current-password">
+          <button>Sign in</button>
+        </form>
+        <input form="login-${index}" type="text" autocomplete="one-time-code">
+      `,
+    ).join('')
+    const runtime = new PageInputRuntime()
+    const browser = { runtime }
+    vi.stubGlobal('chrome', browser)
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    vi.unstubAllGlobals()
+    const queries = vi.spyOn(document, 'querySelectorAll')
+    const checkpoint = vi.spyOn(passwordFieldDiscovery, 'pageHasManualCheckpoint')
+    const controls = vi.spyOn(passwordFieldDiscovery, 'findPasskeyControls')
+    const observations = forms.summarizeAuthenticationWorkflowForms()
+    expect(observations).toHaveLength(count)
+    for (const observation of observations)
+      expect(observation.summary.oneTimeCodeFieldCount).toBe(1)
+    const selectors = queries.mock.calls.map(([selector]) => selector)
+    // The DOM emulator searches stylesheets for each live input style read.
+    // Bound those reads too, separately from Nook's fixed document budget.
+    const styles = selectors.filter(
+      (selector) => selector === 'style,link[rel="stylesheet"]',
+    )
+    expect(styles.length).toBeLessThanOrEqual(3 * count)
+    expect(selectors.length).toBeLessThanOrEqual(7 + 3 * count)
+    expect(selectors.length - styles.length).toBeLessThanOrEqual(7)
+    expect(selectors).not.toContain('input[form]')
+    expect(checkpoint).toHaveBeenCalledOnce()
+    expect(controls.mock.calls.filter(([root]) => root === document)).toHaveLength(1)
+  })
+
+  test('a failed synchronous pass cannot retain an old form, passkey or checkpoint', () => {
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    document.body.innerHTML =
+      '<form id="old"><input type="password"><button data-nook-passkey-control>Use passkey</button></form>'
+    const failure = vi
+      .spyOn(forms, 'authenticationPageObservationFacts')
+      .mockImplementationOnce(() => {
+        throw new Error('Interrupted observation')
+      })
+    expect(() => forms.summarizeAuthenticationWorkflowForms()).toThrow(
+      'Interrupted observation',
+    )
+    failure.mockRestore()
+    document.body.innerHTML =
+      '<form id="fresh"><input type="password"></form><div data-nook-manual-checkpoint></div>'
+    const [fresh] = forms.summarizeAuthenticationWorkflowForms()
+    expect(fresh?.summary.manualCheckpointPresent).toBe(true)
+    expect(fresh?.summary.passkeyControlPresent).toBe(false)
+    expect(fresh?.summary.passwordFieldCount).toBe(1)
+  })
+
   test('only the first empty scan requests progress and each warm scan still checks the live DOM', async () => {
     const runtime = new PageInputRuntime()
     vi.stubGlobal('chrome', { runtime })

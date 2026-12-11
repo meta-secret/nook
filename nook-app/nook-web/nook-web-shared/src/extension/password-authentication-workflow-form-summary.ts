@@ -1,3 +1,4 @@
+import type { WorkflowObservationPass } from "./password-form-observation-pass";
 import {
   IndependentPasskeyWorkflows,
   PasskeyOnlyWorkflowSummary,
@@ -31,6 +32,7 @@ type PasskeyControlSafetyRequest = {
 };
 
 export type PasswordAuthenticationWorkflowFormSummaryDependencies = {
+  pass: WorkflowObservationPass;
   browser: Pick<PasswordFormSummaryObservationBrowser, "document">;
   summarizeRoot: (request: PasswordFormScopeQuery) => PasswordFormSummary;
   observationPriority: (observation: PasswordFormObservation) => number;
@@ -47,12 +49,12 @@ export class PasswordAuthenticationWorkflowFormSummary {
   summarize(): PasswordFormObservation[] {
     const root = this.dependencies.browser.document;
     const rootFieldQuery: PasswordFieldQuery = { root };
-    const allPasswordFields =
-      passwordFieldDiscovery.findPasswordFields(rootFieldQuery);
-    const allUsernameFields =
-      passwordFieldDiscovery.findUsernameFields(rootFieldQuery);
-    const allOneTimeCodeFields =
-      passwordFieldDiscovery.findOneTimeCodeFields(rootFieldQuery);
+    const { pass } = this.dependencies;
+    const {
+      passwordFields: allPasswordFields,
+      usernameFields: allUsernameFields,
+      oneTimeCodeFields: allOneTimeCodeFields,
+    } = pass.fields.forScope(rootFieldQuery);
     const authUsernameFields = allUsernameFields.filter(
       passwordFieldDiscovery.isAuthUsernameField.bind(passwordFieldDiscovery),
     );
@@ -63,6 +65,7 @@ export class PasswordAuthenticationWorkflowFormSummary {
     const passkeyOnlyRequest: SummarizePasskeyOnlyWorkflowFormsRequest<PasswordFormSummary> =
       {
         root,
+        pass,
         summarizeRoot: this.dependencies.summarizeRoot,
         observationPriority: this.dependencies.observationPriority,
         passkeyControlIsSafe: this.dependencies.passkeyControlIsSafe,
@@ -148,6 +151,7 @@ export class PasswordAuthenticationWorkflowFormSummary {
     const independentWorkflowsRequest: AppendIndependentPasskeyOnlyWorkflowsRequest<PasswordFormObservation> =
       {
         document: root,
+        pass,
         fieldBearing: observations.filter(
           this.dependencies.observationIsAdmissible,
         ),

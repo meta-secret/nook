@@ -1,3 +1,6 @@
+import type { WorkflowObservationPass, ObservationScope } from "./password-form-observation-pass";
+import { SubmitterPresence } from "./authentication-submission-semantics";
+import type { OwnedAdvanceObservation } from "./password-form-submission-controls";
 import { authentication_advance_control_is_safe } from "./nook-companion-wasm/nook_companion_wasm.js";
 import type { AuthenticationAdvanceControlObservation } from "./nook-companion-wasm/nook_companion_wasm.js";
 import {
@@ -67,20 +70,20 @@ class PasskeyOnlyScope {
     );
   }
 
-  passwordFieldPresence(): AuthenticationScopeFieldPresence {
-    return passwordFieldDiscovery.findPasswordFields(this).length > 0
+  passwordFieldPresence(pass: WorkflowObservationPass): AuthenticationScopeFieldPresence {
+    return pass.fields.forScope(this).passwordFields.length > 0
       ? AuthenticationScopeFieldPresence.Present
       : AuthenticationScopeFieldPresence.Absent;
   }
 
-  oneTimeCodeFieldPresence(): AuthenticationScopeFieldPresence {
-    return passwordFieldDiscovery.findOneTimeCodeFields(this).length > 0
+  oneTimeCodeFieldPresence(pass: WorkflowObservationPass): AuthenticationScopeFieldPresence {
+    return pass.fields.forScope(this).oneTimeCodeFields.length > 0
       ? AuthenticationScopeFieldPresence.Present
       : AuthenticationScopeFieldPresence.Absent;
   }
 
-  usernameFieldPresence(): AuthenticationScopeFieldPresence {
-    return passwordFieldDiscovery.findUsernameFields(this).length > 0
+  usernameFieldPresence(pass: WorkflowObservationPass): AuthenticationScopeFieldPresence {
+    return pass.fields.forScope(this).usernameFields.length > 0
       ? AuthenticationScopeFieldPresence.Present
       : AuthenticationScopeFieldPresence.Absent;
   }
@@ -108,6 +111,7 @@ type IndexedPasskeyCandidates = {
 };
 
 export type SummarizePasskeyOnlyWorkflowFormsRequest<Summary> = {
+  readonly pass: WorkflowObservationPass;
   root: ParentNode;
   summarizeRoot: (query: PasswordFormScopeQuery) => Summary;
   observationPriority: (
@@ -122,6 +126,7 @@ export type SummarizePasskeyOnlyWorkflowFormsRequest<Summary> = {
 export type AppendIndependentPasskeyOnlyWorkflowsRequest<
   Observation extends RankableWorkflowObservation,
 > = {
+  readonly pass: WorkflowObservationPass;
   document: ParentNode;
   fieldBearing: Observation[];
   passkeyOnly: Observation[];
@@ -132,6 +137,7 @@ export type AppendIndependentPasskeyOnlyWorkflowsRequest<
 type ShortlistWorkflowsRequest<
   Observation extends RankableWorkflowObservation,
 > = {
+  readonly pass: WorkflowObservationPass;
   fieldBearing: Observation[];
   independent: Observation[];
   passkeyControlIsSafe: PasskeyControlIsSafe<Observation>;
@@ -144,6 +150,7 @@ type CollectPasskeyOnlyScopesRequest = {
 };
 
 type TakePreferredPasskeyOnlyObservationsRequest<Summary> = {
+  readonly pass: WorkflowObservationPass;
   scopes: PasskeyOnlyScope[];
   summarizeRoot: (query: PasswordFormScopeQuery) => Summary;
   observationPriority: (
@@ -215,6 +222,7 @@ type ObservationHasSafePasskeyRequest<
 type CheapWorkflowProgressionRequest<
   Observation extends RankableWorkflowObservation,
 > = {
+  readonly pass: WorkflowObservationPass;
   observation: Observation;
   passkeyControlIsSafe: PasskeyControlIsSafe<Observation>;
 };
@@ -222,6 +230,7 @@ type CheapWorkflowProgressionRequest<
 type TakeBoundedPriorityWorkflowsRequest<
   Observation extends RankableWorkflowObservation,
 > = {
+  readonly pass: WorkflowObservationPass;
   observations: RankableWorkflowObservationList<Observation>;
   passkeyControlIsSafe: PasskeyControlIsSafe<Observation>;
   observationPriority: (observation: Observation) => number;
@@ -234,13 +243,19 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
   get observations(): Array<PasskeyOnlyWorkflowObservation<Summary>> {
     const {
       root,
+      pass,
       summarizeRoot,
       observationPriority,
       passkeyControlIsSafe,
       emptySummary,
     } = this.request;
-    if (!passwordFieldDiscovery.pageHasPasskeyControl(root)) return [];
-    const passkeyCandidates = passwordFieldDiscovery.findPasskeyControls(root);
+    const passkeyCandidates = pass.passkeyCandidates(root);
+    switch (passkeyCandidates.length === 0) {
+      case true:
+        return [];
+      case false:
+        break;
+    }
     const indexed =
       PasskeyOnlyWorkflowSummary.indexPasskeyCandidatesByScope(
         passkeyCandidates,
@@ -254,6 +269,7 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
     const preferredRequest: TakePreferredPasskeyOnlyObservationsRequest<Summary> =
       {
         scopes,
+        pass,
         summarizeRoot,
         observationPriority,
         passkeyControlIsSafe,
@@ -275,6 +291,7 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
   static shortlistWorkflowsForFactsRanking<
     Observation extends RankableWorkflowObservation,
   >({
+    pass,
     fieldBearing,
     independent,
     passkeyControlIsSafe,
@@ -282,6 +299,7 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
   }: ShortlistWorkflowsRequest<Observation>): Observation[] {
     const boundedRequest: TakeBoundedPriorityWorkflowsRequest<Observation> = {
       observations: fieldBearing,
+      pass,
       passkeyControlIsSafe,
       observationPriority,
     };
@@ -382,12 +400,14 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
     Observation extends RankableWorkflowObservation,
   >({
     observations,
+    pass,
     passkeyControlIsSafe,
     observationPriority,
   }: TakeBoundedPriorityWorkflowsRequest<Observation>): Observation[] {
     const selected: Array<BoundedPriorityWorkflowEntry<Observation>> = [];
     for (const observation of observations) {
       const progressionRequest: CheapWorkflowProgressionRequest<Observation> = {
+        pass,
         observation,
         passkeyControlIsSafe,
       };
@@ -436,13 +456,14 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
     Observation extends RankableWorkflowObservation,
   >({
     observation,
+    pass,
     passkeyControlIsSafe,
   }: CheapWorkflowProgressionRequest<Observation>): boolean {
     const root =
       observation.formScope.kind === PasswordFormScopeKind.Owned
         ? observation.formScope.owner
         : observation.root;
-    const passkeyCandidates = passwordFieldDiscovery.findPasskeyControls(root);
+    const passkeyCandidates = pass.passkeyCandidates(root);
     const safetyRequest: ObservationHasSafePasskeyRequest<Observation> = {
       observation,
       passkeyCandidates,
@@ -455,19 +476,27 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
         observation,
       );
     }
+    const form = observation.formScope.owner;
+    const scope: ObservationScope = {
+      root: form.ownerDocument,
+      formScope: observation.formScope,
+    };
+    const controls = pass.controlsFor(scope);
+    const submitters = controls.filter((control) =>
+      control.matches(semanticSubmitControlSelector),
+    );
+    const request: OwnedAdvanceObservation = {
+      form,
+      controls,
+      fields: pass.fields.forScope(scope),
+    };
     return (
-      !authenticationSubmissionControls.formHasGetMethodSubmitter(
-        observation.formScope.owner,
-      ) &&
-      (!authenticationSubmissionControls.formBlocksCredentialDisclosure(
-        observation.formScope.owner,
-      ) ||
-        authenticationSubmissionControls.formHasPostMethodSubmitter(
-          observation.formScope.owner,
-        )) &&
-      authenticationSubmissionControls.formHasRustClassifiableAdvanceControl(
-        observation.formScope.owner,
-      )
+      authenticationSubmissionControls.getSubmitter(submitters) ===
+        SubmitterPresence.Absent &&
+      (!authenticationSubmissionControls.formBlocksCredentialDisclosure(form) ||
+        authenticationSubmissionControls.postSubmitter(submitters) ===
+          SubmitterPresence.Present) &&
+      authenticationSubmissionControls.formHasRustClassifiableAdvanceControl(request)
     );
   }
   static collectPasskeyOnlyScopes({
@@ -571,6 +600,7 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
   }
   static takePreferredPasskeyOnlyObservations<Summary>({
     scopes,
+    pass,
     summarizeRoot,
     observationPriority,
     passkeyControlIsSafe,
@@ -582,7 +612,7 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
     const preferred: Array<PreferredPasskeyObservationEntry<Summary>> = [];
     for (const scope of scopes) {
       if (
-        scope.passwordFieldPresence() ===
+        scope.passwordFieldPresence(pass) ===
         AuthenticationScopeFieldPresence.Present
       ) {
         continue;
@@ -600,18 +630,15 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
         passkeyCandidates: scopedCandidates,
         passkeyControlIsSafe,
       };
-      const cheapSafe =
-        scope.passwordFieldPresence() ===
-          AuthenticationScopeFieldPresence.Absent &&
-        PasskeyOnlyWorkflowSummary.observationHasSafePasskey(
-          cheapSafetyRequest,
-        );
+      const cheapSafe = PasskeyOnlyWorkflowSummary.observationHasSafePasskey(
+        cheapSafetyRequest,
+      );
       if (
         preferred.length >= MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS &&
         !cheapSafe &&
-        scope.oneTimeCodeFieldPresence() ===
+        scope.oneTimeCodeFieldPresence(pass) ===
           AuthenticationScopeFieldPresence.Absent &&
-        scope.usernameFieldPresence() ===
+        scope.usernameFieldPresence(pass) ===
           AuthenticationScopeFieldPresence.Absent
       ) {
         continue;
@@ -647,7 +674,7 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
       }
       if (
         !safe &&
-        scope.oneTimeCodeFieldPresence() ===
+        scope.oneTimeCodeFieldPresence(pass) ===
           AuthenticationScopeFieldPresence.Absent
       )
         continue;
@@ -768,6 +795,7 @@ export class IndependentPasskeyWorkflows<
   get observations(): Observation[] {
     const {
       document,
+      pass,
       fieldBearing,
       passkeyOnly,
       observationPriority,
@@ -798,9 +826,9 @@ export class IndependentPasskeyWorkflows<
         );
       });
     });
-    const passkeyCandidates =
-      passwordFieldDiscovery.findPasskeyControls(document);
+    const passkeyCandidates = pass.passkeyCandidates(document);
     const shortlistRequest: ShortlistWorkflowsRequest<Observation> = {
+      pass,
       fieldBearing,
       independent,
       passkeyControlIsSafe,
@@ -817,6 +845,7 @@ export class IndependentPasskeyWorkflows<
         passkeyControlIsSafe,
       };
       const progressionRequest: CheapWorkflowProgressionRequest<Observation> = {
+        pass,
         observation,
         passkeyControlIsSafe,
       };

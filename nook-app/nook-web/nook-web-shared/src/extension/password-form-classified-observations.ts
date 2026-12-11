@@ -1,3 +1,4 @@
+import { WorkflowObservationPass } from "./password-form-observation-pass";
 import type { AuthenticationAuthenticatorSetupObservation } from "./nook-companion-wasm/nook_companion_wasm.js";
 import {
   revalidate_approved_authentication_workflow,
@@ -54,11 +55,13 @@ export class AuthenticationWorkflowClassification {
   get observations(): ClassifiedAuthenticationWorkflowObservation[] {
     const { workflowForms, authenticatorSetupHint, backupCodesHint } =
       this.request;
+    const pass = new WorkflowObservationPass();
     return workflowForms.flatMap((observation) => {
       const factsRequest: Parameters<
         typeof passwordFormInteraction.authenticationPageObservationFacts
       >[0] = {
         observation,
+        pass,
         authenticatorSetupHint,
         backupCodesCopy: backupCodesHint ? "Save backup codes" : "",
       };

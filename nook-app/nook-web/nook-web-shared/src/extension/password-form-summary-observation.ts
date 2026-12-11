@@ -8,7 +8,11 @@ import {
   type PasswordFormScopeQuery,
 } from "./password-form-submission-controls";
 import type { PasswordFormSummary } from "./password-forms";
-type PasswordFormSummaryRequest = PasswordFormScopeQuery;
+import { Checkpoint, WorkflowObservationPass } from "./password-form-observation-pass";
+
+type PasswordFormSummaryRequest = PasswordFormScopeQuery & {
+  readonly pass?: WorkflowObservationPass;
+};
 export type PasswordFormSummaryObservationBrowser = {
   document: ParentNode;
   location: { href: string; origin: string };
@@ -19,16 +23,9 @@ export class PasswordFormSummaryObservation<
 > {
   constructor(protected readonly browser: Browser) {}
   summarizeRoot(request: PasswordFormSummaryRequest): PasswordFormSummary {
-    const { root } = request;
-    const passwordFields = passwordFieldDiscovery.findPasswordFields(
-      new PasswordFormFieldQuery(request).query,
-    );
-    const usernameFields = passwordFieldDiscovery.findUsernameFields(
-      new PasswordFormFieldQuery(request).query,
-    );
-    const oneTimeCodeFields = passwordFieldDiscovery.findOneTimeCodeFields(
-      new PasswordFormFieldQuery(request).query,
-    );
+    const { root, pass = new WorkflowObservationPass() } = request;
+    const { passwordFields, usernameFields, oneTimeCodeFields } =
+      pass.fields.forScope(new PasswordFormFieldQuery(request).query);
     const currentPasswordFieldCount = passwordFields.filter((field) => {
       const currentPasswordTokenRequest: AutocompleteTokenMatchRequest = {
         field,
@@ -65,9 +62,8 @@ export class PasswordFormSummaryObservation<
         newPasswordFieldCount,
       usernameFieldCount: usernameFields.length,
       oneTimeCodeFieldCount: oneTimeCodeFields.length,
-      manualCheckpointPresent:
-        passwordFieldDiscovery.pageHasManualCheckpoint(root),
-      passkeyControlPresent: passwordFieldDiscovery.pageHasPasskeyControl(root),
+      manualCheckpointPresent: pass.manualCheckpoint(root) === Checkpoint.Present,
+      passkeyControlPresent: pass.passkeyCandidates(root).length > 0,
       formCount: forms.size,
       observedAt: Date.now(),
     };
