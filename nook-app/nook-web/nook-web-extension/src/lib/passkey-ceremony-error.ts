@@ -93,8 +93,9 @@ export class PasskeyCeremonyFailure extends Error {
       case cause instanceof DOMException:
         return new PasskeyCeremonyFailure(passkey_ceremony_failure(cause))
       case true:
-        return this.aborted()
+        break
     }
+    return this.aborted()
   }
 
   static caught(cause: unknown): NookFailure {
@@ -104,8 +105,9 @@ export class PasskeyCeremonyFailure extends Error {
       case cause instanceof Error:
         return read_nook_failure(cause)
       case true:
-        return { kind: 'foreign', detail: { class: 'nonError' } }
+        break
     }
+    return { kind: 'foreign', detail: { class: 'nonError' } }
   }
 
   static reported(cause: unknown): NookFailure | SessionOperationFailure {
@@ -113,8 +115,9 @@ export class PasskeyCeremonyFailure extends Error {
       case cause instanceof SessionOperationFailure:
         return cause
       case true:
-        return this.caught(cause)
+        break
     }
+    return this.caught(cause)
   }
 
   /** The offscreen reply crossed a structured-clone boundary. Let Rust

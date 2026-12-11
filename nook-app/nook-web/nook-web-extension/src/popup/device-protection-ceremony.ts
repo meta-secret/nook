@@ -368,7 +368,10 @@ export class DeviceProtectionFailureMap {
     reported,
     operation,
   }: DeviceProtectionFailureRequest): DeviceProtectionFailure {
-    let failure: NookFailure
+    let failure: NookFailure = {
+      kind: 'foreign',
+      detail: { class: 'nonError' },
+    }
     switch (true) {
       case reported instanceof SessionOperationFailure:
         switch (reported.kind) {
@@ -382,7 +385,6 @@ export class DeviceProtectionFailureMap {
           case SessionOperationFailureKind.Closed:
           case SessionOperationFailureKind.InvalidRequest:
           case SessionOperationFailureKind.Verification:
-            failure = { kind: 'foreign', detail: { class: 'nonError' } }
             break
         }
         break
