@@ -277,12 +277,16 @@ test.describe('application logging', () => {
     await waitForPersistedAppLog(page, {
       scope: 'console',
       level: 'error',
-      messageIncludes: 'nook-e2e-console-error-marker',
+      messageIncludes: 'method=error arguments=1',
     })
     await waitForPersistedAppLog(page, {
       scope: 'fetch',
       level: 'warn',
-      messageIncludes: 'HTTP 404',
+      messageIncludes: 'HTTP 404 method=GET',
     })
+    const payload = await fetchAppLogs(page, { minLevel: 'trace', limit: 500 })
+    const persisted = JSON.stringify(payload.entries)
+    expect(persisted).not.toContain('nook-e2e-console-error-marker')
+    expect(persisted).not.toContain('nook-e2e-missing-resource-404')
   })
 })

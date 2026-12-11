@@ -718,13 +718,14 @@ export class PasswordEnrollmentActions {
                     VaultStorageFailureKind.GenerationChanged,
                   ),
                 );
-              attempt.step = { kind: "providerCall" };
+              attempt.beginProviderCall();
               await admittedManager.value.join_identity_with_invite(
                 code,
                 password,
                 enrollmentStorageArgs,
                 attempt.grant,
               );
+              attempt.providerJoined();
               return storageOk(IdentityInviteJoinOutcome.Joined);
             } catch (nativeFailure) {
               return storageErr(new NativeVaultStorageFailure(nativeFailure));
@@ -742,7 +743,6 @@ export class PasswordEnrollmentActions {
             fail(joined.error);
             return;
           }
-          attempt.step = { kind: "providerSave" };
           const cloud = provider_draft_kind(storageArgs.value.draft);
           // The mount the join went through becomes this app's identity mount.
           const persistence = new ProviderPersistenceActions(state);

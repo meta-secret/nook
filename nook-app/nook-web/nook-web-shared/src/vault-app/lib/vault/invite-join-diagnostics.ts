@@ -12,6 +12,7 @@ import { I18N_KEYS } from "../../../generated/i18n-keys";
 /** This attempt's grant contains the source of the credential, never the credential. */
 export class InviteJoinDiagnostics {
   private static readonly log = browserLogRuntime.createLogger("invite-join");
+  private switchBack: ProviderSwitchBack = { kind: "notRequired" };
 
   grant: InviteGrant = { kind: "undecided" };
   step: InviteJoinStep = { kind: "payloadDecryption" };
@@ -40,21 +41,14 @@ export class InviteJoinDiagnostics {
     return report.messageKey;
   }
 
-  private get switchBack(): ProviderSwitchBack {
-    switch (this.step.kind) {
-      case "providerCall":
-      case "provider":
-        return { kind: "unknown" };
-      case "payloadDecryption":
-      case "providerPlan":
-      case "providerGrant":
-      case "deviceIdentity":
-      case "invitationBinding":
-      case "providerSave":
-      case "otherProvidersSave":
-      case "inviteFollow":
-        return { kind: "notRequired" };
-    }
+  beginProviderCall(): void {
+    this.step = { kind: "providerCall" };
+    this.switchBack = { kind: "unknown" };
+  }
+
+  providerJoined(): void {
+    this.step = { kind: "providerSave" };
+    this.switchBack = { kind: "notRequired" };
   }
 
   private context(failure: OperationFailure): OperationFailure {

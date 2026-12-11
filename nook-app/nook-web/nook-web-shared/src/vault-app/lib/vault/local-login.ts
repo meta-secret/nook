@@ -474,7 +474,11 @@ export class VaultLoginActions {
       const report = new NativeVaultStorageFailure(e).report(
         I18N_KEYS.ErrorsVaultCreationFailed,
       );
-      log.warn("local vault create failed");
+      const warning: Parameters<typeof log.warnWithContext>[0] = {
+        message: "local vault create failed",
+        serializedContext: JSON.stringify(report),
+      };
+      log.warnWithContext(warning);
       state.errorMsg = state.t(report.messageKey);
     } finally {
       if (creationState === LocalVaultCreationState.Pending) {

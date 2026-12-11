@@ -1,6 +1,11 @@
 import { iCloudOAuthSession } from '$lib/auth/icloud/oauth'
 import { NookFailureFixture } from '../nook-failure-fixture'
-import type { GoogleDriveAccess, InviteGrant, NookFailure, TokenSource } from '$app-wasm'
+import type {
+  GoogleDriveAccess,
+  InviteGrant,
+  NookFailure,
+  TokenSource,
+} from '$app-wasm'
 import { unselectedVaultScope } from '$lib/auth/providers'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
@@ -235,13 +240,18 @@ test.each(['trap', 'rejection'] as const)(
     vi.spyOn(iCloudOAuthSession, 'enrollmentTokenCurrent').mockReturnValue(true)
     vi.spyOn(iCloudOAuthSession, 'acceptICloudSharedVault').mockResolvedValue(
       ok({
-        role: 'owner', zoneName: 'zone', ownerRecordName: 'owner',
-        rootRecordName: 'root', shortGuid: 'guid',
+        role: 'owner',
+        zoneName: 'zone',
+        ownerRecordName: 'owner',
+        rootRecordName: 'root',
+        shortGuid: 'guid',
         storageTargetId: ProviderFixtureCredentials.ICLOUD_SHARE,
       }),
     )
     decrypt.mockReturnValue({
-      providers: [enrollment_shared_provider_for_architecture(row, architecture, account)],
+      providers: [
+        enrollment_shared_provider_for_architecture(row, architecture, account),
+      ],
       entryId: 'entry',
       identityId: 'private-id',
       identityLabel: 'private-label',
@@ -270,31 +280,50 @@ test.each(['trap', 'rejection'] as const)(
         detail: {
           grant,
           step: { kind: 'provider', detail: 'remoteKeyringFetch' },
-          switchBack: { kind: 'failed', detail: { kind: 'browser', detail: 'lockFailed' } },
+          switchBack: {
+            kind: 'failed',
+            detail: { kind: 'browser', detail: 'lockFailed' },
+          },
           source: { kind: 'browser', detail: 'timedOut' },
         },
       },
     }
-    const bind = vi.spyOn(manager, 'bind_local_identity_to_invitation').mockResolvedValue()
+    const bind = vi
+      .spyOn(manager, 'bind_local_identity_to_invitation')
+      .mockResolvedValue()
     const join = vi.spyOn(manager, 'join_identity_with_invite')
     const failures = {
-      trap: { error: new WebAssembly.RuntimeError('private-trap'), expected: trap },
-      rejection: { error: new NookFailureFixture(rejection), expected: rejection },
+      trap: {
+        error: new WebAssembly.RuntimeError('private-trap'),
+        expected: trap,
+      },
+      rejection: {
+        error: new NookFailureFixture(rejection),
+        expected: rejection,
+      },
     }
     const failure = failures[outcome]
     join.mockRejectedValue(failure.error)
     try {
-      await state.connectWithEnrollmentCode({ code: 'private-code', password: 'private-password', keys: [] })
+      await state.connectWithEnrollmentCode({
+        code: 'private-code',
+        password: 'private-password',
+        keys: [],
+      })
       expect(bind).toHaveBeenCalledOnce()
       expect(join).toHaveBeenCalledOnce()
       expect(join.mock.calls[0]?.[3]).toEqual(grant)
       const [warning] = mockLogger.warnWithContext.mock.calls.flat()
       expect(warning).toBeDefined()
       if (!warning) throw new Error('missing provider warning')
-      expect(JSON.parse(warning.serializedContext)).toMatchObject({failure: failure.expected})
+      expect(JSON.parse(warning.serializedContext)).toMatchObject({
+        failure: failure.expected,
+      })
       expect(warning.serializedContext).not.toContain('private-')
       expect(warning.serializedContext).not.toContain(account)
-      expect(warning.serializedContext).not.toContain(ProviderFixtureCredentials.ICLOUD_TOKEN)
+      expect(warning.serializedContext).not.toContain(
+        ProviderFixtureCredentials.ICLOUD_TOKEN,
+      )
     } finally {
       architecture.free()
       state.clearManager()

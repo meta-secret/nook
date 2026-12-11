@@ -19,6 +19,7 @@ import {
   FirstRunActions,
   FirstRunConnectionKind,
   FirstRunInventoryKind,
+  ProviderInventoryDiagnostics,
 } from "./first-run";
 import {
   IdentityPlanActions,
@@ -231,6 +232,13 @@ export class GuidedCloudInventory {
     } catch (failure) {
       if (!current()) return { kind: GuidedInventoryKind.Stale };
       const caught = OperationFailure.caught(failure);
+      const report = caught.report(I18N_KEYS.CloudInventoryFailed);
+      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] = {
+        provider: source.kind,
+        action: "list",
+        report,
+      };
+      ProviderInventoryDiagnostics.record(warning);
       if (
         source.kind === "github" &&
         github_repository_outcome(caught.failure) ===
@@ -239,9 +247,7 @@ export class GuidedCloudInventory {
         this.repositoryUnavailable = true;
         return { kind: GuidedInventoryKind.RepositoryUnavailable };
       }
-      return this.failed(
-        caught.report(I18N_KEYS.CloudInventoryFailed).messageKey,
-      );
+      return this.failed(report.messageKey);
     }
   }
 
@@ -264,10 +270,14 @@ export class GuidedCloudInventory {
         : { kind: GuidedInventoryKind.Stale };
     } catch (failure) {
       if (!this.current()) return { kind: GuidedInventoryKind.Stale };
-      const caught = OperationFailure.caught(failure);
-      return this.failed(
-        caught.report(I18N_KEYS.CloudInventoryFailed).messageKey,
-      );
+      const report = OperationFailure.caught(failure).report(I18N_KEYS.CloudInventoryFailed);
+      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] = {
+        provider: source.kind,
+        action: "createRepository",
+        report,
+      };
+      ProviderInventoryDiagnostics.record(warning);
+      return this.failed(report.messageKey);
     }
   }
 
