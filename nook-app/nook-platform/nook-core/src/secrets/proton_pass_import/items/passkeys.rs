@@ -144,26 +144,33 @@ impl Converted {
 
 impl ProtonPasskeys {
     pub(super) fn convert(self) -> Converted {
-        let mut result = Converted {
+        let result = Converted {
             records: Vec::new(),
             skips: ProtonPassPasskeySkips::default(),
         };
         match self {
-            Self::Entries(entries) => {
-                for entry in entries {
-                    match entry {
-                        Entry::Key(key) => match key.convert() {
-                            Ok(value) => result.records.push(value),
-                            Err(reason) => result.skips.record(reason),
-                        },
-                        Entry::Malformed(_) => result.skips.record(Reason::MalformedEntry),
-                    }
-                }
-            }
-            Self::Malformed(_) => result.skips.record(Reason::MalformedEntry),
-            Self::Absent(()) => {}
+            Self::Entries(entries) => entries.into_iter().fold(result, Converted::append),
+            Self::Malformed(_) => Converted {
+                skips: result.skips.record(Reason::MalformedEntry),
+                ..result
+            },
+            Self::Absent(()) => result,
         }
-        result
+    }
+}
+
+impl Converted {
+    #[must_use]
+    fn append(mut self, entry: Entry) -> Self {
+        let outcome = match entry {
+            Entry::Key(key) => key.convert(),
+            Entry::Malformed(_) => Err(Reason::MalformedEntry),
+        };
+        match outcome {
+            Ok(value) => self.records.push(value),
+            Err(reason) => self.skips = self.skips.record(reason),
+        }
+        self
     }
 }
 
@@ -189,7 +196,7 @@ impl ExportedKey {
         let bytes = Self::decoded(&self.content.0, Field::Content)?;
         let credential = Credential::open(&bytes)?;
         let key = credential.key()?;
-        credential.reject_prf_state()?;
+        credential.check_extensions()?;
         if !self.rp_id.is_empty() && !self.rp_id.eq_ignore_ascii_case(credential.rp_id()) {
             return Err(Reason::RpIdMismatch);
         }
@@ -371,7 +378,7 @@ mod tests {
         fn skips(plan: &ProtonPassImportPlan) -> Vec<(Reason, usize)> {
             plan.passkey_skips
                 .counts()
-                .map(|(reason, count)| (reason, usize::from(count)))
+                .map(|skip| (skip.reason, usize::from(skip.count)))
                 .collect()
         }
     }
@@ -530,6 +537,48 @@ mod tests {
     }
 
     #[test]
+    fn only_an_explicit_assigned_sign_operation_authorizes_a_restricted_key() -> anyhow::Result<()>
+    {
+        let restricted = |operations| {
+            UpstreamPasskey::new()?
+                .credential("/key/kops", operations)?
+                .entry()
+        };
+        UpstreamPasskey::assert_skipped([
+            (
+                restricted(json!([{"t":"assign","c":"Verify"}]))?,
+                Reason::SigningNotPermitted,
+            ),
+            (
+                restricted(json!([{"t":"txt","c":"Sign"}]))?,
+                Reason::SigningNotPermitted,
+            ),
+            (restricted(Value::Null)?, Reason::InvalidKeyOperations),
+            (
+                restricted(json!([{"t":"assign","c":{"Sign":null}}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+            (
+                restricted(json!([{"t":"assign","c":"Sign"}, {"t":"assign","c":1}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+            (
+                restricted(json!([{"t":"assign","c":"Sign"}, {"t":"assign","c":"Sign"}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+        ])?;
+        let unrestricted = UpstreamPasskey::new()?
+            .edited(|credential| {
+                credential.get_mut("key")?.as_object_mut()?.remove("kops")?;
+                Some(())
+            })?
+            .entry()?;
+        let plan = UpstreamPasskey::plan(&[unrestricted])?;
+        assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        Ok(())
+    }
+
+    #[test]
     fn key_and_record_skip_reasons_are_reported() -> anyhow::Result<()> {
         let base = UpstreamPasskey::new;
         let wrong_curve = 2_i128.to_le_bytes();
@@ -583,7 +632,25 @@ mod tests {
                     .entry()?,
                 Reason::InvalidKey,
             ),
+            (
+                base()?
+                    .credential("/key/par/0/1", json!({"t":"bytes","c":[1]}))?
+                    .entry()?,
+                Reason::InvalidKeyParameter(Parameter::Crv),
+            ),
             (base()?.credential("/ext", prf)?.entry()?, Reason::PrfState),
+            (
+                base()?
+                    .credential("/ext", json!({"hmac_secret": null, "cred_protect": 2}))?
+                    .entry()?,
+                Reason::UnsupportedExtension,
+            ),
+            (
+                base()?
+                    .credential("/ext", json!({"cred_protect": null}))?
+                    .entry()?,
+                Reason::UnsupportedExtension,
+            ),
             (
                 base()?.export("userDisplayName", json!(""))?.entry()?,
                 Reason::InvalidRecord(PasskeyRecordField::UserDisplayName),
