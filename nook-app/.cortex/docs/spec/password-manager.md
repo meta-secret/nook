@@ -185,14 +185,17 @@ flowchart TD
      Proton Pass support covers version 1 MessagePack entries and
      excludes credentials with HMAC or PRF data. The decoded credential
      is authoritative. Export labels must match it, but an empty `rpId`
-     uses the credential's relying party. Unknown members are ignored.
+     uses the credential's relying party. Unknown export and credential
+     members are ignored, but an unknown credential extension skips the
+     passkey.
      EC2 P-256 keys labelled `ES256`, `ESP256` or the legacy `Reserved`
      algorithm are imported.
    - Incomplete, malformed or unsupported passkeys count once each in
      `skippedUnsupported`. The `skippedPasskeys` count is a subset of
      that total. Proton Pass imports also report and log a typed count
      for each skip reason. The report lists each reason from the
-     translation catalogs. A skipped passkey does not discard a valid login or
+     translation catalogs; reason details are protocol names or
+     translated phrases, never English parser text. A skipped passkey does not discard a valid login or
      supported TOTP data. A passkey alone creates no empty login.
    - Repeat imports match passkeys by relying party and credential ID.
      Matching credentials retain the highest signature counter and
