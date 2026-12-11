@@ -366,6 +366,13 @@ impl Credential {
     }
 }
 
+struct Ec2Parameters<'a> {
+    crv: &'a ParameterValue,
+    x: &'a ParameterValue,
+    y: &'a ParameterValue,
+    d: &'a ParameterValue,
+}
+
 impl Key {
     /// Admit only a P-256 key. `ESP256` signs exactly like `ES256`, and an
     /// EC2 `Reserved` algorithm is the label upstream `repair_key` restores
@@ -391,7 +398,7 @@ impl Key {
             Some(AlgorithmLabel::Text(_)) => return Err(Reason::Algorithm(Algorithm::Text)),
             None => return Err(Reason::Algorithm(Algorithm::Absent)),
         }
-        let [crv, x, y, d] = self.parameters()?;
+        let Ec2Parameters { crv, x, y, d } = self.parameters()?;
         let curve = crv.integer(Parameter::Crv)?.value()?;
         if curve != P256 {
             return Err(Reason::Curve(Curve::from_cose(curve)));
@@ -405,36 +412,32 @@ impl Key {
 
     /// The EC2 parameters `crv`, `x`, `y`, `d` (COSE labels -1..-4), each
     /// exactly once. Other labels are ignored.
-    fn parameters(&self) -> Result<[&ParameterValue; 4], Reason> {
-        const LABELS: [(i64, Parameter); 4] = [
-            (-1, Parameter::Crv),
-            (-2, Parameter::X),
-            (-3, Parameter::Y),
-            (-4, Parameter::D),
-        ];
-        let mut found = [None; 4];
-        for (label, value) in &self.par {
-            let ParameterLabel::Integer(label) = label else {
-                continue;
-            };
-            let Some((slot, (_, parameter))) = found
-                .iter_mut()
-                .zip(LABELS)
-                .find(|(_, (known, _))| known == label)
-            else {
-                continue;
-            };
-            if slot.replace(value).is_some() {
-                return Err(Reason::InvalidKeyParameter(parameter));
-            }
-        }
-        let mut values = found.into_iter().zip(LABELS);
-        let mut next = || match values.next() {
-            Some((Some(value), _)) => Ok(value),
-            Some((None, (_, parameter))) => Err(Reason::MissingKeyParameter(parameter)),
-            None => Err(Reason::InvalidKey),
+    fn parameters(&self) -> Result<Ec2Parameters<'_>, Reason> {
+        Ok(Ec2Parameters {
+            crv: self.parameter(Parameter::Crv)?,
+            x: self.parameter(Parameter::X)?,
+            y: self.parameter(Parameter::Y)?,
+            d: self.parameter(Parameter::D)?,
+        })
+    }
+
+    fn parameter(&self, parameter: Parameter) -> Result<&ParameterValue, Reason> {
+        let label = match parameter {
+            Parameter::Crv => -1,
+            Parameter::X => -2,
+            Parameter::Y => -3,
+            Parameter::D => -4,
         };
-        Ok([next()?, next()?, next()?, next()?])
+        let mut values = self.par.iter().filter_map(|(key, value)| {
+            matches!(key, ParameterLabel::Integer(id) if *id == label).then_some(value)
+        });
+        let value = values
+            .next()
+            .ok_or(Reason::MissingKeyParameter(parameter))?;
+        if values.next().is_some() {
+            return Err(Reason::InvalidKeyParameter(parameter));
+        }
+        Ok(value)
     }
 }
 
