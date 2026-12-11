@@ -27,6 +27,7 @@ import {
   PasskeyNotAllowedOutcome,
   PasskeyNotAllowedReaction,
   type DeviceProtectionCopyRequest,
+  PinProtectionOperation,
   type DeviceProtectionFailureRequest,
 } from '../src/popup/device-protection-ceremony'
 
@@ -304,7 +305,7 @@ describe('device-protection ceremony failures', () => {
     ]) {
       const busy: DeviceProtectionFailureRequest = {
         reported: new SessionOperationFailure(kind),
-        operation: 'pinUnlock',
+        operation: PinProtectionOperation.Unlock,
       }
       expect(DeviceProtectionFailureMap.from(busy)).toEqual({
         kind: DeviceProtectionFailureKind.Message,
@@ -318,7 +319,7 @@ describe('device-protection ceremony failures', () => {
       reported: PasskeyCeremonyFailure.reported(
         new Error('PASSKEY_UNAVAILABLE EXTENSION_SESSION_LOCKED secret'),
       ),
-      operation: 'pinUnlock',
+      operation: PinProtectionOperation.Unlock,
     }
     expect(DeviceProtectionFailureMap.from(wrongPin)).toEqual({
       kind: DeviceProtectionFailureKind.Message,

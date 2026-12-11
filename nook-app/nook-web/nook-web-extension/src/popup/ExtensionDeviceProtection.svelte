@@ -49,6 +49,7 @@ controls, messages and Rust/WASM calls live here once.
     type PasskeyNotAllowedRequest,
     type DeviceProtectionCopyRequest,
     type DeviceProtectionFailure,
+    PinProtectionOperation,
     type DeviceProtectionFailureRequest,
     type DeviceProtectionNotice,
     type DeviceProtectionPurpose,
@@ -306,7 +307,7 @@ controls, messages and Rust/WASM calls live here once.
     const value = pin
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.createExtensionPin(value),
-      operation: 'pinSetup',
+      operation: PinProtectionOperation.Setup,
       followUp: DeviceActionFollowUp.Menu,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }
@@ -324,7 +325,7 @@ controls, messages and Rust/WASM calls live here once.
     const value = pin
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.unlockExtensionPin(value),
-      operation: 'pinUnlock',
+      operation: PinProtectionOperation.Unlock,
       followUp: DeviceActionFollowUp.RefreshIdentity,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }

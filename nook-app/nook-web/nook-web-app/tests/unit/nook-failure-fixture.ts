@@ -1,4 +1,4 @@
-import type { NookFailure } from '$app-wasm'
+import type { NookFailure, ValidationKind } from '$app-wasm'
 
 /** A rejected WASM export. The text is deliberately unrelated to its cause. */
 export class NookFailureFixture extends Error {
@@ -11,9 +11,7 @@ export class NookFailureFixture extends Error {
     return { name: 'NookFailure', cause }
   }
 
-  static validation(
-    detail: Extract<NookFailure, { kind: 'validation' }>['detail'],
-  ) {
+  static validation(detail: ValidationKind) {
     const cause: NookFailure = { kind: 'validation', detail }
     return NookFailureFixture.matching(cause)
   }

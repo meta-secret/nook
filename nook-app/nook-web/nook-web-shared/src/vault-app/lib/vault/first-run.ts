@@ -110,9 +110,14 @@ export type FirstRunConnection =
       readonly source: FirstRunProviderSource;
     };
 
+export enum ProviderInventoryAction {
+  List = "list",
+  CreateRepository = "createRepository",
+}
+
 interface ProviderInventoryWarning {
   readonly provider: NookRemoteSource["kind"];
-  readonly action: "list" | "createRepository";
+  readonly action: ProviderInventoryAction;
   readonly report: FailureReport;
 }
 
@@ -513,7 +518,7 @@ export class FirstRunActions {
           );
           const warning: ProviderInventoryWarning = {
             provider: source.kind,
-            action: "list",
+            action: ProviderInventoryAction.List,
             report,
           };
           ProviderInventoryDiagnostics.record(warning);
@@ -540,7 +545,7 @@ export class FirstRunActions {
           );
           const warning: ProviderInventoryWarning = {
             provider: source.kind,
-            action: "list",
+            action: ProviderInventoryAction.List,
             report,
           };
           ProviderInventoryDiagnostics.record(warning);

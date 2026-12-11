@@ -355,9 +355,14 @@ export enum DeviceProtectionNoticePlace {
   AfterControls = 'after-controls',
 }
 
+export enum PinProtectionOperation {
+  Setup = 'pinSetup',
+  Unlock = 'pinUnlock',
+}
+
 export type DeviceProtectionFailureRequest = {
   readonly reported: NookFailure | SessionOperationFailure
-  readonly operation: PasskeyAction | 'pinSetup' | 'pinUnlock'
+  readonly operation: PasskeyAction | PinProtectionOperation
 }
 
 /** The UI owns its step. Only Rust decides which passkey failures offer a PIN. */
@@ -392,11 +397,13 @@ export class DeviceProtectionFailureMap {
         failure = reported
     }
     switch (operation) {
-      case 'pinSetup':
-      case 'pinUnlock': {
+      case PinProtectionOperation.Setup:
+      case PinProtectionOperation.Unlock: {
         const keys = {
-          pinSetup: I18N_KEYS.DeviceProtectionPinSetupFailed,
-          pinUnlock: I18N_KEYS.DeviceProtectionPinUnlockFailed,
+          [PinProtectionOperation.Setup]:
+            I18N_KEYS.DeviceProtectionPinSetupFailed,
+          [PinProtectionOperation.Unlock]:
+            I18N_KEYS.DeviceProtectionPinUnlockFailed,
         }
         const request: FailureReportRequest = {
           operation: keys[operation],
