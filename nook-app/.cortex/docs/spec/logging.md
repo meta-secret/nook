@@ -69,6 +69,30 @@ See [Agent rule: use app logs](#agent-rule-use-app-logs-for-playwright-debug-and
   `nook-app/nook-platform/nook-wasm/src/logger.rs`. The web shim wraps them. Do
   not call them directly from app code.
 
+## Failure diagnostics
+
+Read the failure attached to the operation you are investigating. A
+Google Drive `about` request that returned `401` at startup shows that
+Drive rejected that request. It cannot establish why a later invite
+failed. Inspect the join’s own step and source.
+
+- **Provider sync.** The report identifies the provider and what
+  triggered the sync. A failed provider request records its operation
+  and cause. An HTTP rejection includes the status.
+- **Invite join.** The report retains the failed step, its source and
+  the grant type when known. For a shared grant the token source
+  distinguishes a fresh sign-in from a saved provider. The `switchBack` field records
+  whether restoring the previous provider was unnecessary, succeeded
+  or failed. A failed restore has its own cause alongside the join failure.
+- **Proton Pass import.** The `import` scope records an `info` event for
+  each passkey skip reason with its count. These counts explain the
+  skipped passkeys already included in the unsupported total.
+
+Only typed categories, counts, HTTP statuses and catalog keys belong in
+these diagnostics. Keep raw exceptions, response bodies, credentials,
+invite codes, account or device IDs, URLs and personal data out of the logs.
+The `nook.app-logs.v1` envelope remains unchanged.
+
 ## Levels are persistence-gated
 
 Levels (most → least severe): `error`, `warn`, `info`, `debug`, `trace`.

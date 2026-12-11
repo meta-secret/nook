@@ -291,9 +291,19 @@ YAML payload sections:
 
 ## 5. Boundary Error Propagation Model
 
-- **Strongly Typed Domain Errors:** Fallible Rust domain services return structured, explicit error types rather than panics or generic string messages.
-- **Bridge Error Translation:** The WebAssembly boundary translates domain errors into structured platform error values with stable error codes.
-- **Fail-Closed Presentation:** Presentation tiers handle bridge errors through explicit reactive error states, ensuring failure modes never silently corrupt session state.
+The same failure drives the user message and the diagnostic record.
+
+- **Domain.** Rust services return typed errors. `nook-core` defines
+  [`NookFailure`](../../../nook-platform/nook-core/src/errors/failure.rs)
+  for the facts a host may display or log.
+- **Bridge.** `nook-wasm` preserves the source when a provider request or
+  enrollment step fails. The [WASM boundary](../../../nook-platform/.cortex/docs/spec/rust-wasm.md#vault-failures)
+  exposes the failure to the browser.
+- **Presentation.** The browser supplies the operation’s catalog key.
+  Rust selects a more specific message when the cause identifies a remedy.
+  The UI keeps the operation in a failed state and renders the translation. The
+  [diagnostic record](../spec/logging.md#failure-diagnostics) retains the cause
+  even when the UI shows the operation’s message.
 
 ---
 
