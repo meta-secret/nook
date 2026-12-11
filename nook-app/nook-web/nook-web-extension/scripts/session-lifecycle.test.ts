@@ -1,5 +1,10 @@
 import { describe, expect, mock, test } from 'bun:test'
 import {
+  RuntimePageKind,
+  simpleVaultRuntime,
+} from '../src/lib/simple-vault-runtime'
+import type { CompanionWasmRuntimeMessage } from '../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
+import {
   VAULT_REVISION_CHANNEL,
   VaultRevisionAnnouncement,
 } from '../src/lib/vault-revision-signal'
@@ -87,6 +92,81 @@ describe('ensureExtensionSessionDocument', () => {
     await new ExtensionSessionLifecycle().ensureExtensionSessionDocument()
     expect(createAttempts).toBe(0)
   })
+})
+
+type WorkerListener = Parameters<typeof chrome.runtime.onMessage.addListener>[0]
+type WorkerDelivery = [
+  CompanionWasmRuntimeMessage,
+  Parameters<WorkerListener>[2],
+]
+
+test('the registered worker answers startup from the authorized frame without an offscreen session', async () => {
+  const listeners: WorkerListener[] = []
+  const id = 'nook-extension'
+  const website = new URL('https://login.example.test/sign-in')
+  const vault = new URL('https://sentinel.dev.nokey.sh/')
+  const sender: chrome.runtime.MessageSender = {
+    id,
+    tab: browserTab(website.href, 7),
+    url: website.href,
+  }
+  const chrome = {
+    runtime: {
+      id,
+      getURL: (path: string) => `chrome-extension://${id}/${path}`,
+      onMessage: {
+        addListener: (listener: WorkerListener) => listeners.push(listener),
+      },
+      onMessageExternal: { addListener() {} },
+      sendMessage: (...[message, respond]: WorkerDelivery) => {
+        for (const listener of listeners) listener(message, sender, respond)
+      },
+    },
+    storage: {
+      session: {
+        get: async () => ({}),
+        set: async () => {},
+        remove: async () => {},
+      },
+    },
+    sidePanel: { setPanelBehavior: async () => {} },
+    tabs: { onRemoved: { addListener() {} } },
+  }
+  const host = {
+    chrome,
+    location: website,
+    __NOOK_SIMPLE_VAULT_URL__: 'https://simple.nokey.sh/',
+  }
+  const previous = Object.keys(host).map(
+    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+  )
+  try {
+    Object.assign(globalThis, host)
+    await import('../src/background/service-worker')
+    // The payload cannot override Chrome's own URL, even on a valid sender.
+    expect(await simpleVaultRuntime.isRuntimeNookVaultAppUrl(vault.href)).toBe(
+      RuntimePageKind.Website,
+    )
+    sender.url = vault.href
+    expect(
+      await simpleVaultRuntime.isRuntimeNookVaultAppUrl(website.href),
+    ).toBe(RuntimePageKind.Unavailable)
+    host.location = vault
+    Object.assign(globalThis, host)
+    expect(
+      await simpleVaultRuntime.isRuntimeNookVaultAppUrl(website.href),
+    ).toBe(RuntimePageKind.Vault)
+  } finally {
+    for (const [key, descriptor] of previous) {
+      switch (true) {
+        case !!descriptor:
+          Object.defineProperty(globalThis, key, descriptor)
+          break
+        case true:
+          Reflect.deleteProperty(globalThis, key)
+      }
+    }
+  }
 })
 
 describe('authentication surface notifications', () => {

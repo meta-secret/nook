@@ -6,7 +6,10 @@ import {
   type ExtensionSessionTransport,
 } from './session-document'
 export { extensionSessionDocument } from './session-document'
-import { simpleVaultRuntime } from '../../lib/simple-vault-runtime'
+import {
+  RuntimePageKind,
+  simpleVaultRuntime,
+} from '../../lib/simple-vault-runtime'
 import { WorkerVaultPolicy } from './worker-vault-policy'
 import { DeviceProtectionStatus } from '../../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { ExtensionRuntimeRequestType } from '../../lib/extension-runtime-request-type'
@@ -130,10 +133,10 @@ export class ExtensionSessionLifecycle {
     } catch {
       return false
     }
-    switch (await WorkerVaultPolicy.isVaultApp(tab.url)) {
-      case true:
+    switch (await WorkerVaultPolicy.classify(tab.url)) {
+      case RuntimePageKind.Vault:
         return false
-      case false:
+      case RuntimePageKind.Website:
         return tab.id
     }
   }

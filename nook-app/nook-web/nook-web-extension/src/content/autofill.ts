@@ -786,22 +786,21 @@ export class AuthenticationScanRenderLifecycle {
     }
     // Focused UI can close before a scheduled full scan resets idle evidence.
     this.idleEvidence.discardLabelReferences()
-    if (this.checkpoint.present && this.checkpoint.changed()) return
-    if (widgetState.host.kind === WidgetHostKind.Attached) {
-      const mountedHost = widgetState.host.mountedElement
-      const mountedHostWasRemoved = records.some(
-        (record) =>
-          record.type === 'childList' &&
-          !mountedHost.isConnected &&
-          [...record.removedNodes].some((node) => node === mountedHost),
-      )
-      if (mountedHostWasRemoved) {
+    // A modal ancestor can disappear or be moved in a single mutation batch.
+    switch (
+      widgetState.host.kind === WidgetHostKind.Attached &&
+      !widgetState.host.mountedElement.isConnected
+    ) {
+      case true:
+        this.request.scanState.invalidatePendingScan()
         this.invalidateRenderedAuthenticationAction()
         widgetState.clearRenderedWidget()
         this.schedule()
         return
-      }
+      case false:
+        break
     }
+    if (this.checkpoint.present && this.checkpoint.changed()) return
     const mountedHost =
       widgetState.host.kind === WidgetHostKind.Attached
         ? widgetState.host.mountedElement
