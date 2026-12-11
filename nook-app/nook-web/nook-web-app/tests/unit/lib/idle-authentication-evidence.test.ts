@@ -135,6 +135,17 @@ test('coalesces plausible controls and lets Rust reject destructive actions', as
   expect(messages.length).toBe(2)
 })
 
+test('ordinary video labels with unrelated word fragments never trigger a passkey probe', async () => {
+  const button = document.createElement('button')
+  document.body.append(button)
+  for (let i = 1; i <= 6; i++) {
+    observe(() => button.setAttribute('aria-label', 'Facebook video ' + i))
+    await vi.advanceTimersByTimeAsync(500)
+  }
+  expect(messages).toHaveLength(0)
+  expect(wake).not.toHaveBeenCalled()
+})
+
 test('late visible QR instructions wake discovery before any pixel capture', async () => {
   const fixture = new DialogQrObservationFixture(
     '<section><p>Account settings</p><img alt="QR"></section>',
@@ -310,6 +321,9 @@ test.each([
   'TouchId',
   'PassKey',
   'Face/ID',
+  'Face#ID',
+  'hardware-key',
+  'pass\u2003key',
   'Windows.Hello',
   'security\u0085key',
   'FIDO2',

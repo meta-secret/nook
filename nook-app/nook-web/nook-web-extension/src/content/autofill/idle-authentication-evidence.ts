@@ -38,22 +38,21 @@ enum IdleTextInterest {
  * negative copy, and the relationship between instructions and candidates. */
 class IdleTextInterestFilter {
   private readonly dependencies = __NOOK_IDLE_TEXT_DEPENDENCIES__
-  private readonly fragments = this.dependencies.passkey_labels.map((label) =>
-    label.split(' '),
+  private readonly passkeyPhrases = this.dependencies.passkey_labels.map(
+    (label) => label.replaceAll(' ', ''),
   )
 
   passkey(label: string): IdleTextInterest {
-    // Each word survives identity expansion, even for camel case and separators.
-    const lower = label.toLowerCase()
-    for (const words of this.fragments) {
-      switch (words.every((word) => lower.includes(word))) {
-        case true:
-          return IdleTextInterest.Candidate
-        case false:
-          continue
-      }
+    // Compact the separators consumed by Rust's expand_identity_text, including
+    // NEL (Rust whitespace outside JS \s). Implicit breaks at case and digit
+    // transitions already leave adjacent text. Disjoint fragments cannot match.
+    const compact = label.toLowerCase().replace(/[\s_./#\u0085-]+/gu, '')
+    switch (this.passkeyPhrases.some((phrase) => compact.includes(phrase))) {
+      case true:
+        return IdleTextInterest.Candidate
+      case false:
+        return IdleTextInterest.Unrelated
     }
-    return IdleTextInterest.Unrelated
   }
 
   recovery(texts: RecoveryInstructions): RecoveryInstructions {
