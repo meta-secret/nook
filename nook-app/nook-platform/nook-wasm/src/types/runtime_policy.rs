@@ -93,7 +93,7 @@ impl NookVaultClientPolicy {
         architecture_allows_secret_creation: bool,
         catalog_json: &str,
         locale: &str,
-    ) -> Result<String, crate::NookError> {
+    ) -> Result<String, crate::NookRejection> {
         match VaultClientPolicy::edit_block_message(nook_core::EditBlockMessageRequest {
             security_conflict_count: (security_conflict_count as usize).into(),
             architecture_allows_secret_creation: (architecture_allows_secret_creation).into(),
@@ -103,7 +103,7 @@ impl NookVaultClientPolicy {
             VaultEditMessage::Blocked(message) => Ok(message),
             VaultEditMessage::Allowed => Err(NookError::invariant(
                 "blocked vault edit decision requires a message",
-            )),
+            ).into()),
         }
     }
 
@@ -130,7 +130,7 @@ impl NookVaultClientPolicy {
     pub fn join_connect_source(
         &self,
         request: &tsify::Ts<nook_core::JoinConnectRequest>,
-    ) -> Result<tsify::Ts<nook_core::JoinConnectSource>, NookError> {
+    ) -> Result<tsify::Ts<nook_core::JoinConnectSource>, crate::NookRejection> {
         Ok(request.decode()?.source().encode()?)
     }
 
@@ -456,10 +456,10 @@ impl NookVaultSwitchDecision {
         }
     }
 
-    pub fn target(&self) -> Result<String, crate::NookError> {
+    pub fn target(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             VaultSwitchDecision::SwitchTo(target) => Ok(target.clone()),
-            VaultSwitchDecision::NoChange => Err(NookError::invariant("vault switch was not requested")),
+            VaultSwitchDecision::NoChange => Err(NookError::invariant("vault switch was not requested").into()),
         }
     }
 }

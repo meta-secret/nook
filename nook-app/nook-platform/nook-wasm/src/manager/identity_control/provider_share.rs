@@ -17,6 +17,7 @@ use nook_core::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
+#[cfg(test)]
 use crate::NookError;
 
 use crate::manager::NookVaultManager;
@@ -56,7 +57,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn keyring_provider_shares(
         &self,
-    ) -> Result<tsify::Ts<NookKeyringProviderShares>, NookError> {
+    ) -> Result<tsify::Ts<NookKeyringProviderShares>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let membership = NookDatabase::load_identity_directory()
             .await?
@@ -98,7 +99,7 @@ impl NookVaultManager {
     pub async fn take_keyring_provider_shares(
         &self,
         shares: &tsify::Ts<NookKeyringProviderSharesAdmission>,
-    ) -> Result<u32, NookError> {
+    ) -> Result<u32, crate::NookRejection> {
         let mut shares = shares.decode()?;
         let mut taken = 0_usize;
         for share in &mut shares.0.apps {
@@ -135,7 +136,7 @@ impl NookVaultManager {
         &self,
         identity_id: String,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let identity_id = IdentityId::parse(&identity_id)?;
         let snapshot = snapshot.decode()?;
         let keyring = NookDatabase::load_keyring().await?;

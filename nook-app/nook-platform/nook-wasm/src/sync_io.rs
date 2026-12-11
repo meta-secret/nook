@@ -7,7 +7,7 @@ use crate::VaultSnapshotLookup;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn read_local_vault_yaml() -> Result<String, NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn read_local_vault_yaml() -> Result<String, crate::NookRejection> {
     Ok(
         match NookDatabase::load_from_indexed_db()
             .await
@@ -20,10 +20,10 @@ use wasm_bindgen::prelude::*;
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn write_local_vault_yaml(content: String) -> Result<(), NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn write_local_vault_yaml(content: String) -> Result<(), crate::NookRejection> {
     NookDatabase::save_to_indexed_db(&content)
         .await
-        .map_err(NookError::from)
+        .map_err(Into::into)
 }
 
 #[wasm_bindgen]

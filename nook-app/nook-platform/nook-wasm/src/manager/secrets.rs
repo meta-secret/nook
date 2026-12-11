@@ -126,14 +126,14 @@ impl NookVaultManager {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-    pub fn filter_secrets(&self, query: &str) -> Result<Vec<NookSecretRecord>, NookError> {
+    pub fn filter_secrets(&self, query: &str) -> Result<Vec<NookSecretRecord>, crate::NookRejection> {
         let mut records = self.get_records()?;
         records.retain(|record| record.matches_search(query));
         Ok(records)
     }
 
     #[wasm_bindgen]
-    pub async fn prepare_secret_search_js(&mut self) -> Result<(), NookError> {
+    pub async fn prepare_secret_search_js(&mut self) -> Result<(), crate::NookRejection> {
         self.prepare_secret_search_catalog()
             .await
             .map_err(Into::into)
@@ -154,7 +154,7 @@ impl NookVaultManager {
         secret_type_filter: NookSecretTypeFilter,
         offset: u32,
         limit: u32,
-    ) -> Result<NookSecretPage, NookError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         // The default vault view uses an empty query, but it still decrypts
         // records below. Restore the session key before either the default or
         // search path reads the page after a provider/session transition.
@@ -180,7 +180,7 @@ impl NookVaultManager {
         secret_type_filter: NookSecretTypeFilter,
         offset: u32,
         limit: u32,
-    ) -> Result<NookSecretPage, NookError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         Ok(NookSecretPage::from_core(self.query_secret_page(
             query,
             secret_type_filter.to_core(),
@@ -191,7 +191,7 @@ impl NookVaultManager {
 
     /// Decrypt one full record only after an explicit reveal or secret-value copy.
     #[wasm_bindgen]
-    pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, NookError> {
+    pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
         let id = SecretId::from_vault_record(id);
         let record =
@@ -217,7 +217,7 @@ impl NookVaultManager {
         &self,
         id: &str,
         unix_seconds: u32,
-    ) -> Result<NookTotpCode, NookError> {
+    ) -> Result<NookTotpCode, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
         let id = SecretId::from_vault_record(id);
         let mut record =
@@ -236,17 +236,17 @@ impl NookVaultManager {
     }
 
     /// Prefixed secret item id (`secret_{token}`).
-    pub fn generate_secret_id(&self) -> Result<String, NookError> {
+    pub fn generate_secret_id(&self) -> Result<String, crate::NookRejection> {
         Ok(nook_core::SecretId::generate()?.to_string())
     }
 
     /// Compact random token (11 chars, base64url) without a type prefix.
-    pub fn generate_id(&self) -> Result<String, NookError> {
+    pub fn generate_id(&self) -> Result<String, crate::NookRejection> {
         Ok(nook_core::CompactToken::generate()?.to_string())
     }
 
     // Expose status channel stream to Svelte client
-    pub async fn next_status(&self) -> Result<String, NookError> {
+    pub async fn next_status(&self) -> Result<String, crate::NookRejection> {
         let msg = self
             .status
             .rx
@@ -277,7 +277,7 @@ impl NookVaultManager {
         id: String,
         secret_type: nook_core::SecretType,
         data: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         drop(self.status.tx.send("ADD_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -328,7 +328,7 @@ impl NookVaultManager {
         new_id: String,
         secret_type: nook_core::SecretType,
         data: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         self.replace_secret_with_projection_verification(SecretReplacementInput {
             old_id,
             new_id,
@@ -336,14 +336,14 @@ impl NookVaultManager {
             data,
             verification: SecretProjectionVerification::None,
         })
-        .await
+        .await.map_err(Into::into)
     }
 
     #[wasm_bindgen]
     pub async fn merge_remote_joins_from_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<Vec<crate::NookJoinRequest>, NookError> {
+    ) -> Result<Vec<crate::NookJoinRequest>, crate::NookRejection> {
         let connection = connection.decode()?;
         let restore_local = self.storage.mode() == StorageMode::Local;
         self.prepare_storage_preserving_vault_metadata(&connection)
@@ -360,7 +360,7 @@ impl NookVaultManager {
     pub async fn flush_event_outbox_for_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         let restore_local = self.storage.mode() == StorageMode::Local;
         let flush_result = async {
@@ -370,14 +370,14 @@ impl NookVaultManager {
         }
         .await;
         self.finish_event_outbox_provider_flush(flush_result, restore_local)
-            .await
+            .await.map_err(Into::into)
     }
 
     #[wasm_bindgen]
     pub async fn sync_event_log_for_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
@@ -390,7 +390,7 @@ impl NookVaultManager {
     pub async fn sync_local_folder_provider_js(
         &mut self,
         handle_id: &str,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         self.sync_local_folder_provider(handle_id)
             .await
             .map_err(Into::into)
@@ -401,10 +401,10 @@ impl NookVaultManager {
     pub async fn sync_local_folder_provider_row_js(
         &mut self,
         provider: &tsify::Ts<nook_core::StorageProvider>,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let provider = provider.decode()?;
         let nook_core::StoredProvider::LocalFolder(folder) = &provider.provider else {
-            return Err(NookError::invariant("The provider is not a local folder."));
+            return Err(NookError::invariant("The provider is not a local folder.").into());
         };
         self.sync_local_folder_provider(folder.handle_id.as_str())
             .await
@@ -412,7 +412,7 @@ impl NookVaultManager {
     }
 
     // Delete a secret
-    pub async fn delete_secret(&mut self, id: String) -> Result<(), NookError> {
+    pub async fn delete_secret(&mut self, id: String) -> Result<(), crate::NookRejection> {
         drop(self.status.tx.send("DELETE_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         let id = nook_core::SecretId::parse(&id)?;
@@ -860,14 +860,8 @@ mod outbox_browser_tests {
         let mut manager = NookVaultManager::new();
         manager.storage.provider =
             PreparedProvider::github_fixture("TEST-ONLY-token", "owner/repo")?;
-        let forbidden = crate::GitHubStorageClient::github_api_failure(
-            reqwest::StatusCode::FORBIDDEN,
-            "GitHub event write failed with status 403 Forbidden".to_owned(),
-        );
-        assert!(matches!(
-            &forbidden,
-            NookError::GitHub(message) if message.contains("403 Forbidden")
-        ));
+        use crate::storage::provider_request::ProviderRequestExt;
+        let forbidden = nook_core::GitHubRequest::FileWrite.answered(reqwest::StatusCode::FORBIDDEN);
 
         let result = manager
             .finish_event_outbox_provider_flush(Err(forbidden), true)

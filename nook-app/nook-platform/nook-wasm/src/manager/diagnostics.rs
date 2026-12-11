@@ -8,6 +8,7 @@ use nook_core::VaultProjection;
 use crate::types::NookVaultAccessReport;
 use nook_core::VaultEvent;
 use nook_core::{ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
+#[cfg(test)]
 use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -19,7 +20,7 @@ enum DiagnosticProjection {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn vault_access_diagnostics(&mut self) -> Result<NookVaultAccessReport, NookError> {
+    pub async fn vault_access_diagnostics(&mut self) -> Result<NookVaultAccessReport, crate::NookRejection> {
         let identity = self.ensure_device_identity()?;
         let records = self.stored_records_snapshot();
         let mut events = Vec::new();

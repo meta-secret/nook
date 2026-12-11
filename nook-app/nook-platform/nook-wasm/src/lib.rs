@@ -42,6 +42,7 @@ mod conversion;
 mod device_access;
 mod error;
 mod failure_projection;
+pub use failure_projection::*;
 mod extension_consent;
 mod identity_record;
 mod logger;
@@ -198,7 +199,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_vault_access_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookRejection> {
     let result = { ExtensionConnectScope::VaultAccess };
     Ok(result.encode()?)
 }
@@ -209,7 +210,7 @@ pub fn extension_vault_access_scope()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_password_filling_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookRejection> {
     let result = { ExtensionConnectScope::PasswordFilling };
     Ok(result.encode()?)
 }
@@ -220,7 +221,7 @@ pub fn extension_password_filling_scope()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_passkey_management_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookRejection> {
     let result = { ExtensionConnectScope::PasskeyManagement };
     Ok(result.encode()?)
 }
@@ -231,7 +232,7 @@ pub fn extension_passkey_management_scope()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_sync_provider_credentials_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookRejection> {
     let result = { ExtensionConnectScope::SyncProviderCredentials };
     Ok(result.encode()?)
 }
@@ -250,7 +251,7 @@ pub fn extension_sync_provider_credentials_scope()
 )]
 pub fn companion_pairing_provider_manifest_digest(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
 
     Ok(snapshot

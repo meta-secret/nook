@@ -44,7 +44,7 @@ pub struct ExtensionPairingStorageProviderPayload(StorageProvider);
 )]
 pub fn decode_extension_pairing_storage_provider(
     admission: &tsify::Ts<ExtensionPairingStorageProviderAdmission>,
-) -> Result<tsify::Ts<ExtensionPairingStorageProviderPayload>, crate::NookError> {
+) -> Result<tsify::Ts<ExtensionPairingStorageProviderPayload>, crate::NookRejection> {
     let admission = admission.decode()?;
 
     let result = admission.decode().map_err(|_| {
@@ -65,7 +65,7 @@ pub fn decode_extension_pairing_storage_provider(
 )]
 pub fn decode_storage_providers(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
     let result = { snapshot };
     Ok(result.encode()?)

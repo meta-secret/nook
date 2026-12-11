@@ -294,7 +294,7 @@ impl NookVaultManager {
     pub async fn export_extension_search_catalog_hint_js(
         &self,
         expected_store_id: &str,
-    ) -> Result<tsify::Ts<NookEncryptedSearchCatalogHint>, NookError> {
+    ) -> Result<tsify::Ts<NookEncryptedSearchCatalogHint>, crate::NookRejection> {
         let store_id = StoreId::parse(expected_store_id)?;
         let hint = self
             .current_extension_search_catalog_hint(&store_id)

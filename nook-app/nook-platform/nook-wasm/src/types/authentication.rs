@@ -145,14 +145,14 @@ impl NookAuthenticationWorkflowMatch {
         }
     }
 
-    pub fn snapshot(&self) -> Result<NookAuthenticationWorkflowSnapshot, crate::NookError> {
+    pub fn snapshot(&self) -> Result<NookAuthenticationWorkflowSnapshot, crate::NookRejection> {
         match self.0 {
             AuthenticationWorkflowMatch::NoMatch => {
-                Err(NookError::invariant("authentication workflow was not detected"))
+                Err(NookError::invariant("authentication workflow was not detected").into())
             }
             AuthenticationWorkflowMatch::Rejected => Err(NookError::invariant(
                 "authentication workflow observations were rejected",
-            )),
+            ).into()),
             AuthenticationWorkflowMatch::Matched(snapshot) => {
                 Ok(NookAuthenticationWorkflowSnapshot::from_core(snapshot))
             }
@@ -282,7 +282,7 @@ impl NookAuthenticationWorkflowSnapshot {
     #[wasm_bindgen(getter, js_name = approvalRequirement)]
     pub fn approval_requirement(
         &self,
-    ) -> Result<tsify::Ts<nook_core::AuthenticationApprovalRequirement>, crate::NookError>
+    ) -> Result<tsify::Ts<nook_core::AuthenticationApprovalRequirement>, crate::NookRejection>
     {
         let result = { self.0.approval_requirement };
         Ok(result.encode()?)
@@ -291,7 +291,7 @@ impl NookAuthenticationWorkflowSnapshot {
     #[wasm_bindgen(getter, js_name = savedLoginCapability)]
     pub fn saved_login_capability(
         &self,
-    ) -> Result<tsify::Ts<nook_core::AuthenticationSavedLoginCapability>, crate::NookError>
+    ) -> Result<tsify::Ts<nook_core::AuthenticationSavedLoginCapability>, crate::NookRejection>
     {
         let result = { self.0.saved_login_capability() };
         Ok(result.encode()?)
@@ -424,11 +424,11 @@ impl NookWebsiteLoginSavePlan {
     }
 
     #[wasm_bindgen(getter, js_name = secretId)]
-    pub fn secret_id(&self) -> Result<String, crate::NookError> {
+    pub fn secret_id(&self) -> Result<String, crate::NookRejection> {
         match &self.target {
             WebsiteLoginSaveTarget::NoExistingSecret => Err(NookError::invariant(
                 "login save decision does not target an existing secret",
-            )),
+            ).into()),
             WebsiteLoginSaveTarget::ExistingSecret(secret_id) => Ok(secret_id.clone()),
         }
     }

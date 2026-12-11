@@ -27,13 +27,13 @@ impl NookVaultManager {
     pub async fn restore_active_vault_session(
         &mut self,
         store_id: &str,
-    ) -> Result<NookActiveVaultSelectionState, NookError> {
+    ) -> Result<NookActiveVaultSelectionState, crate::NookRejection> {
         let selected = StoreId::parse(store_id)?;
         let id = selected.as_str();
         let refused = || NookError::invariant(keys::ErrorsKey::VaultSelectionFailed.as_str());
         let app_key = self.unlocked_app_key()?;
         if !self.vault.store_id.is_empty() && self.vault.store_id != id {
-            return Err(refused());
+            return Err(refused().into());
         }
         if self.vault.store_id.is_empty()
             && (self.vault.crypto.is_unlocked()
@@ -47,7 +47,7 @@ impl NookVaultManager {
                     CeremonyState::Inactive
                 ))
         {
-            return Err(refused());
+            return Err(refused().into());
         }
         let directory = NookDatabase::load_identity_directory().await?;
         let AppKeyIdentityMembership::Enrolled(current) =
@@ -69,7 +69,7 @@ impl NookVaultManager {
             return Ok(NookActiveVaultSelectionState::NotSelected);
         }
         let VaultSnapshotLookup::Stored(content) = NookDatabase::load_vault_blob(id).await? else {
-            return Err(refused());
+            return Err(refused().into());
         };
         let architecture = VaultFormatDocument::new(&content).architecture()?;
         self.application
@@ -81,7 +81,7 @@ impl NookVaultManager {
                 .any(|entry| entry.store_id == id)
             || !matches!(NookDatabase::get_active_vault_id().await?, ActiveVaultScope::StoreId(active) if active == id)
         {
-            return Err(refused());
+            return Err(refused().into());
         }
         if self.vault.store_id.is_empty() {
             id.clone_into(&mut self.vault.store_id);
@@ -93,7 +93,7 @@ impl NookVaultManager {
     pub async fn should_sync_vault_on_wake(
         &self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<bool, NookError> {
+    ) -> Result<bool, crate::NookRejection> {
         let StorageConnection::S3 { connection } = connection.decode()? else {
             return Ok(true);
         };
@@ -109,7 +109,7 @@ impl NookVaultManager {
     pub async fn sync_vault_from_storage(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<NookVaultSyncResult, NookError> {
+    ) -> Result<NookVaultSyncResult, crate::NookRejection> {
         let connection = connection.decode()?;
         let storage_mode = connection.mode();
         tracing::debug!(
@@ -135,7 +135,7 @@ impl NookVaultManager {
             if result.is_ok() {
                 candidate.confirm(&mut self.event_log.inventories.s3);
             }
-            return result;
+            return result.map_err(Into::into);
         }
 
         let mut remote_content_missing = false;
@@ -166,7 +166,7 @@ impl NookVaultManager {
             return NookVaultSyncResult::sync_result_access_status(status);
         }
 
-        Err(NookError::Database("Vault event log is required.".to_owned()).into())
+        Err(NookError::Precondition(nook_core::EnginePrecondition::VaultEventLogRequired).into())
     }
 }
 
@@ -182,7 +182,7 @@ impl NookVaultManager {
                 self.build_event_log_sync_result(changed, storage_mode)
                     .await
             }
-            Err(error) => Err(NookError::invariant(&error.to_string())),
+            Err(error) => Err(error),
         };
         let restore_result = match initial_storage_mode {
             StorageMode::Local => self
@@ -392,14 +392,8 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         manager.storage.provider =
             PreparedProvider::github_fixture("TEST-ONLY-token", "owner/repo")?;
-        let forbidden = crate::GitHubStorageClient::github_api_failure(
-            reqwest::StatusCode::FORBIDDEN,
-            "GitHub event tree listing failed with status 403 Forbidden".to_owned(),
-        );
-        assert!(matches!(
-            &forbidden,
-            NookError::GitHub(message) if message.contains("403 Forbidden")
-        ));
+        use crate::storage::provider_request::ProviderRequestExt;
+        let forbidden = nook_core::GitHubRequest::TreeRead.answered(reqwest::StatusCode::FORBIDDEN);
 
         let result = manager
             .finish_event_log_sync(Err(forbidden), StorageMode::Local, StorageMode::Github)

@@ -3,6 +3,7 @@
 use super::NookVaultManager;
 use crate::{NookDatabase, NookPasskeyDetails};
 use nook_core::{PasskeyDetailRead, SecretId, StoreId, VaultProjection};
+#[cfg(test)]
 use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -13,7 +14,7 @@ impl NookVaultManager {
     /// The full record, including the private key, is zeroized before return
     /// on every path. Non-passkey items are rejected.
     #[wasm_bindgen]
-    pub async fn passkey_details_js(&self, id: &str) -> Result<NookPasskeyDetails, NookError> {
+    pub async fn passkey_details_js(&self, id: &str) -> Result<NookPasskeyDetails, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         let store = NookDatabase::load_local_event_store_strict(store_id.as_str()).await?;

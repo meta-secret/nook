@@ -330,7 +330,7 @@ impl NookVaultManager {
         &mut self,
         rp_id: &str,
         origin: &str,
-    ) -> Result<Vec<NookPasskeyAccount>, NookError> {
+    ) -> Result<Vec<NookPasskeyAccount>, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         (nook_core::PasskeyOrigin { rp_id, origin })
@@ -345,7 +345,7 @@ impl NookVaultManager {
         &mut self,
         request: &tsify::Ts<nook_core::PasskeyRegistrationRequest>,
         ceremony_active: &js_sys::Function,
-    ) -> Result<NookPasskeyRegistration, crate::NookError> {
+    ) -> Result<NookPasskeyRegistration, crate::NookRejection> {
         let request = request.decode()?;
 
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
@@ -374,7 +374,7 @@ impl NookVaultManager {
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
         self.append_vault_operations(vec![VaultOperation::SecretCreated { secret: encrypted }])
             .await?;
-        Ok::<_, crate::NookError>(response)
+        Ok(response)
     }
 
     #[wasm_bindgen]
@@ -382,7 +382,7 @@ impl NookVaultManager {
         &mut self,
         request: &tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>,
         ceremony_active: &js_sys::Function,
-    ) -> Result<NookPasskeyAssertion, crate::NookError> {
+    ) -> Result<NookPasskeyAssertion, crate::NookRejection> {
         let request = request.decode()?;
 
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
@@ -434,7 +434,7 @@ impl NookVaultManager {
         );
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
         self.append_vault_operations(operations).await?;
-        Ok::<_, crate::NookError>(response)
+        Ok(response)
     }
 }
 
@@ -446,7 +446,7 @@ impl NookVaultManager {
 )]
 pub fn decode_website_passkey_registration_request(
     json: &str,
-) -> Result<tsify::Ts<nook_core::PasskeyRegistrationRequest>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::PasskeyRegistrationRequest>, crate::NookRejection> {
     let result: nook_core::PasskeyRegistrationRequest =
         serde_json::from_str(json).map_err(|_| NookError::invariant("passkey-invalid-request"))?;
     Ok(result.encode()?)
@@ -459,7 +459,7 @@ pub fn decode_website_passkey_registration_request(
 )]
 pub fn decode_website_passkey_assertion_request(
     json: &str,
-) -> Result<tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>, crate::NookRejection> {
     let result: nook_core::WebsitePasskeyAssertionRequest =
         serde_json::from_str(json).map_err(|_| NookError::invariant("passkey-invalid-request"))?;
     Ok(result.encode()?)
@@ -473,7 +473,7 @@ pub fn decode_website_passkey_assertion_request(
 pub fn website_passkey_request_allows_credential(
     request: &tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>,
     credential_id: &str,
-) -> Result<bool, crate::NookError> {
+) -> Result<bool, crate::NookRejection> {
     let request = request.decode()?;
     Ok(request.allows_credential(credential_id))
 }

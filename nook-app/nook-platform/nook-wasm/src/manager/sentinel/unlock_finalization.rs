@@ -19,7 +19,7 @@ use crate::NookError;
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn finalize_sentinel_unlock(&mut self) -> Result<(), NookError> {
+    pub async fn finalize_sentinel_unlock(&mut self) -> Result<(), crate::NookRejection> {
         let identity = self.ensure_device_identity()?;
         let session = self.take_sentinel_unlock()?;
         let quorum = match session.into_quorum(&identity) {

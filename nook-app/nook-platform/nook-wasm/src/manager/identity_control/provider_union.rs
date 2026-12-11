@@ -20,7 +20,7 @@ impl NookVaultManager {
         let before = log.event_ids().len();
         match self.union_provider_identity_events(log).await {
             Err(
-                NookError::S3Request(S3RequestFailure::ManifestConflict)
+                NookError::S3Request { failure: S3RequestFailure::ManifestConflict, .. }
                 | NookError::CloudInventoryConflict,
             ) => {
                 let durable = NookDatabase::load_identity_log(identity_id).await?;
@@ -380,7 +380,7 @@ mod tests {
             manager
                 .union_identity_log_with_current_provider(&history.id)
                 .await,
-            Err(NookError::GitHub(message)) if message.contains("404")
+            Err(NookError::Provider(nook_core::ProviderFailure { cause: nook_core::ProviderFailureCause::Answered(answer), .. })) if answer.status() == reqwest::StatusCode::NOT_FOUND
         ));
         assert!(
             NookDatabase::load_identity_log(&history.id)

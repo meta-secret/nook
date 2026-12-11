@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn generate_invite_passphrase() -> Result<String, NookError> {
+pub fn generate_invite_passphrase() -> Result<String, crate::NookRejection> {
     Ok(nook_core::EnrollmentInvite::generate_passphrase()?)
 }
 
@@ -37,10 +37,10 @@ impl NookEnrollmentEntryLabel {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn value(&self) -> Result<String, crate::NookError> {
+    pub fn value(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             EnrollmentEntryLabel::Unlabeled => {
-                Err(NookError::invariant("enrollment entry does not have a label"))
+                Err(NookError::invariant("enrollment entry does not have a label").into())
             }
             EnrollmentEntryLabel::Labeled(label) => Ok(label.clone()),
         }
@@ -48,7 +48,7 @@ impl NookEnrollmentEntryLabel {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn peek_enrollment_entry_id(code: &str) -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn peek_enrollment_entry_id(code: &str) -> Result<String, crate::NookRejection> {
     let code = EnrollmentLinkInput { input: code }.normalize();
     Ok(CheckedEnrollmentEnvelope::parse(&code)
         .map(|checked| checked.envelope().entry_id.clone())?)
@@ -57,7 +57,7 @@ impl NookEnrollmentEntryLabel {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn peek_enrollment_entry_label(
     code: &str,
-) -> Result<NookEnrollmentEntryLabel, crate::NookError> {
+) -> Result<NookEnrollmentEntryLabel, crate::NookRejection> {
     let code = EnrollmentLinkInput { input: code }.normalize();
     Ok(NookEnrollmentEntryLabel(
         CheckedEnrollmentEnvelope::parse(&code)
@@ -66,7 +66,7 @@ impl NookEnrollmentEntryLabel {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn peek_enrollment_issued_at(code: &str) -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn peek_enrollment_issued_at(code: &str) -> Result<String, crate::NookRejection> {
     let code = EnrollmentLinkInput { input: code }.normalize();
     Ok(CheckedEnrollmentEnvelope::parse(&code)
         .map(|checked| checked.envelope().issued_at.clone())?)
@@ -76,7 +76,7 @@ impl NookEnrollmentEntryLabel {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn decrypt_enrollment_payload(
     code: &str,
     password: &str,
-) -> Result<NookDecryptedEnrollmentPayload, crate::NookError> {
+) -> Result<NookDecryptedEnrollmentPayload, crate::NookRejection> {
     let code = EnrollmentLinkInput { input: code }.normalize();
     Ok(NookDecryptedEnrollmentPayload::from_core(
         CheckedEnrollmentEnvelope::parse(&code)?.decrypt(password)?,
@@ -93,7 +93,7 @@ impl NookEnrollmentEntryLabel {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_sentinel_genesis_request_link(
     request_json: &str,
     base_url: &str,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     Ok((nook_core::SentinelGenesisLinkInput {
         input: request_json,
     })
@@ -101,7 +101,7 @@ impl NookEnrollmentEntryLabel {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_sentinel_genesis_request(input: &str) -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_sentinel_genesis_request(input: &str) -> Result<String, crate::NookRejection> {
     Ok((nook_core::SentinelGenesisLinkInput { input }).canonical_request()?)
 }
 
@@ -109,7 +109,7 @@ impl NookEnrollmentEntryLabel {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_sentinel_genesis_participant_response_link(
     response_json: &str,
     base_url: &str,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     Ok((nook_core::SentinelGenesisLinkInput {
         input: response_json,
     })
@@ -119,14 +119,14 @@ impl NookEnrollmentEntryLabel {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_sentinel_genesis_participant_payload(
     input: &str,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     Ok((nook_core::SentinelGenesisLinkInput { input }).canonical_response()?)
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn sentinel_genesis_participant_fingerprint(
     input: &str,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     Ok((nook_core::SentinelGenesisLinkInput { input }).reported_fingerprint()?)
 }
 

@@ -57,7 +57,7 @@ impl NookVaultManager {
     /// Revoke an app key from the identity. The open vault rotates now; every
     /// other owned vault rotates before its next write.
     #[wasm_bindgen]
-    pub async fn revoke_identity_member(&mut self, app_id: String) -> Result<(), NookError> {
+    pub async fn revoke_identity_member(&mut self, app_id: String) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let revocation = self
             .current_identity_state()
@@ -75,11 +75,11 @@ impl NookVaultManager {
         &mut self,
         app_id: String,
         label: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let state = self.current_identity_state().await?;
         if state.member(&app_id).is_none() {
-            return Err(NookError::invariant("App key is not an active identity member."));
+            return Err(NookError::invariant("App key is not an active identity member.").into());
         }
         self.append_identity_operations(vec![IdentityControlOperation::MemberRenamed {
             app_id,
@@ -95,7 +95,7 @@ impl NookVaultManager {
     pub async fn record_identity_provider_mounts(
         &mut self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<bool, NookError> {
+    ) -> Result<bool, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let state = self.current_identity_state().await?;
         let mounts = ProviderRows {
@@ -120,7 +120,7 @@ impl NookVaultManager {
     pub async fn remove_identity_provider_mount(
         &mut self,
         provider: &tsify::Ts<StorageProvider>,
-    ) -> Result<bool, NookError> {
+    ) -> Result<bool, crate::NookRejection> {
         let provider = provider.decode()?;
         let IdentityMountCapability::Mountable(target) = provider.identity_mount_capability()
         else {
@@ -147,7 +147,7 @@ impl NookVaultManager {
     pub async fn identity_replication_providers(
         &self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<tsify::Ts<AuthProvidersSnapshot>, NookError> {
+    ) -> Result<tsify::Ts<AuthProvidersSnapshot>, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;

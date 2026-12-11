@@ -104,12 +104,12 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         rp_id: &str,
-    ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
+    ) -> Result<tsify::Ts<CredentialCheckReport>, crate::NookRejection> {
         self.clear_keyring_passkey_check();
         let source = source.decode()?;
         let contents = self.provider_source_contents(&source).await?;
         let passkey = CheckedPasskey { rp_id }.derive().await?;
-        self.check_keyring_with(source, contents, passkey)
+        self.check_keyring_with(source, contents, passkey).map_err(Into::into)
     }
 
     /// Closing or refreshing the recovery list discards its checked key.
@@ -123,12 +123,12 @@ impl NookVaultManager {
         &self,
         source: &tsify::Ts<NookProviderSource>,
         rp_id: &str,
-    ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
+    ) -> Result<tsify::Ts<CredentialCheckReport>, crate::NookRejection> {
         let source = source.decode()?;
         self.provider_source_contents(&source)
             .await?
             .check_passkey(rp_id)
-            .await
+            .await.map_err(Into::into)
     }
 }
 

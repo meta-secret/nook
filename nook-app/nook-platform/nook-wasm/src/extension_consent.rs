@@ -188,13 +188,13 @@ impl NookExtensionConsentTransition {
         }
     }
 
-    pub fn phase(&self) -> Result<NookExtensionConsentPhase, NookError> {
+    pub fn phase(&self) -> Result<NookExtensionConsentPhase, crate::NookRejection> {
         match self.0 {
             ExtensionConsentTransitionOutcome::Transitioned { phase } => {
                 Ok(NookExtensionConsentPhase::from_core(phase))
             }
             ExtensionConsentTransitionOutcome::Rejected { .. } => {
-                Err(NookError::invariant("extension consent transition was rejected"))
+                Err(NookError::invariant("extension consent transition was rejected").into())
             }
         }
     }

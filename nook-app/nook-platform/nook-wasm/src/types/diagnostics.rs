@@ -325,8 +325,8 @@ impl NookVaultSecretAccessDiagnostic {
     }
 
     #[wasm_bindgen(getter, js_name = epochId)]
-    pub fn epoch_id(&self) -> Result<String, crate::NookError> {
-        NookDiagnosticEpochState::diagnostic_epoch_id(&self.epoch)
+    pub fn epoch_id(&self) -> Result<String, crate::NookRejection> {
+        NookDiagnosticEpochState::diagnostic_epoch_id(&self.epoch).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = epochState)]
@@ -408,8 +408,8 @@ impl NookVaultAccessReport {
     }
 
     #[wasm_bindgen(getter, js_name = currentEpoch)]
-    pub fn current_epoch(&self) -> Result<String, crate::NookError> {
-        NookDiagnosticEpochState::diagnostic_epoch_id(&self.current_epoch)
+    pub fn current_epoch(&self) -> Result<String, crate::NookRejection> {
+        NookDiagnosticEpochState::diagnostic_epoch_id(&self.current_epoch).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = currentEpochState)]

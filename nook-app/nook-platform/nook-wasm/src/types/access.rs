@@ -51,14 +51,14 @@ impl NookPasskeySetup {
         &self,
         rp_id: &str,
         rp_name: &str,
-    ) -> Result<BrowserCredentialCreationOptions, crate::NookError> {
+    ) -> Result<BrowserCredentialCreationOptions, crate::NookRejection> {
         BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
             rp_id,
             rp_name,
             passkey_label: passkey_browser::DEFAULT_PASSKEY_LABEL,
             user_handle: &self.user_handle,
             prf_input: &self.prf_input,
-        })
+        }).map_err(Into::into)
     }
 
     /// Build browser registration options with the label chosen by the caller.
@@ -70,14 +70,14 @@ impl NookPasskeySetup {
         rp_id: &str,
         rp_name: &str,
         passkey_label: &str,
-    ) -> Result<BrowserCredentialCreationOptions, crate::NookError> {
+    ) -> Result<BrowserCredentialCreationOptions, crate::NookRejection> {
         BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
             rp_id,
             rp_name,
             passkey_label,
             user_handle: &self.user_handle,
             prf_input: &self.prf_input,
-        })
+        }).map_err(Into::into)
     }
 }
 
@@ -130,12 +130,12 @@ impl NookPasskeyUnlockOptions {
     pub fn request_options(
         &self,
         rp_id: &str,
-    ) -> Result<BrowserCredentialRequestOptions, crate::NookError> {
+    ) -> Result<BrowserCredentialRequestOptions, crate::NookRejection> {
         BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
             rp_id,
             credential_id: &self.credential_id,
             prf_input: &self.prf_input,
-        })
+        }).map_err(Into::into)
     }
 }
 

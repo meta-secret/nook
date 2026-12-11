@@ -12,6 +12,15 @@ pub(crate) enum StoreIdPresenceError {
     Invalid(#[from] nook_core::ValidationError),
 }
 
+impl From<StoreIdPresenceError> for NookError {
+    fn from(value: StoreIdPresenceError) -> Self {
+        match value {
+            StoreIdPresenceError::Absent => Self::Precondition(nook_core::EnginePrecondition::VaultStoreUninitialized),
+            StoreIdPresenceError::Invalid(error) => Self::Validation(error),
+        }
+    }
+}
+
 #[wasm_bindgen]
 #[derive(Debug, Clone)]
 pub struct NookStoreId(StoreId);
@@ -68,9 +77,9 @@ impl NookStoreIdPresence {
         }
     }
 
-    pub fn store_id(&self) -> Result<NookStoreId, NookError> {
+    pub fn store_id(&self) -> Result<NookStoreId, crate::NookRejection> {
         self.store_id_result()
-            .map_err(NookError::from)
+            .map_err(Into::into)
     }
 }
 

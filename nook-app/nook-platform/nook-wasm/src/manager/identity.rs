@@ -11,7 +11,7 @@ use crate::identity_record::NookIdentityDirectorySnapshotRequest;
 impl NookVaultManager {
     pub fn identity_directory_snapshot_request(
         &self,
-    ) -> Result<NookIdentityDirectorySnapshotRequest, NookError> {
+    ) -> Result<NookIdentityDirectorySnapshotRequest, crate::NookRejection> {
         // The public session ID survives locking. Keeping it here prevents a
         // locked companion session from falling back to this browser's
         // persisted app key and borrowing its identity evidence.
@@ -26,7 +26,7 @@ impl NookVaultManager {
     pub fn selected_vault_identity_context_request(
         &self,
         store_id: &str,
-    ) -> Result<NookIdentityDirectorySnapshotRequest, NookError> {
+    ) -> Result<NookIdentityDirectorySnapshotRequest, crate::NookRejection> {
         let store_id =
             StoreId::parse(store_id).map_err(NookError::from)?;
         let session_app_id = self.device.public_app_id();

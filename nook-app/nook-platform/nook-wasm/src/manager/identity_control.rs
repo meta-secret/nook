@@ -29,6 +29,7 @@ use nook_core::{
     IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
     MemberLabel, MemberLabelState, StorageConnection, StorageMode,
 };
+#[cfg(test)]
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -51,11 +52,7 @@ impl NookVaultManager {
     /// The unlocked app key, or the localized authorization-required error.
     pub(in crate::manager) fn unlocked_app_key(&self) -> Result<AppKey, NookError> {
         if self.device.identity_private_key.is_empty() {
-            return Err(NookError::Decryption(
-                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
-                    .as_str()
-                    .to_owned(),
-            ));
+            return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired));
         }
         self.device_identity()
     }
@@ -167,7 +164,7 @@ impl NookVaultManager {
     pub async fn sync_identity_log_with_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, crate::NookRejection> {
         let connection = connection.decode()?;
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
@@ -197,7 +194,7 @@ impl NookVaultManager {
     pub async fn identity_control_snapshot(
         &mut self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<tsify::Ts<IdentityControlSnapshot>, NookError> {
+    ) -> Result<tsify::Ts<IdentityControlSnapshot>, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let snapshot = self.current_identity_snapshot(&providers).await?;
         Ok(snapshot.encode()?)

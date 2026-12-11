@@ -126,7 +126,7 @@ impl NookVaultManager {
         source: &tsify::Ts<NookRemoteSource>,
         store_id: &str,
         page_limit: u32,
-    ) -> Result<NookSecretPage, NookError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let store_id = StoreId::parse(store_id)?;
         let source = source.decode()?;

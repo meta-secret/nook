@@ -184,7 +184,7 @@ impl NookVaultManager {
         expected_device_id: &str,
         expected_device_public_key: &str,
         expected_device_signing_public_key: &str,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         self.open_extension_passkey_vault(&ExtensionVaultOpenRequest {
             store_id: StoreId::parse(expected_store_id)?,
             app_id: DeviceId::parse(expected_device_id)?,

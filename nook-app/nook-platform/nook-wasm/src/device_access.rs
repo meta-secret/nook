@@ -94,12 +94,12 @@ impl NookPasskeyTimestampEvidence {
         }
     }
 
-    pub fn value(&self) -> Result<String, crate::NookError> {
+    pub fn value(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             NookPasskeyTimestampEvidenceValue::Known(value) => Ok(value.clone()),
             NookPasskeyTimestampEvidenceValue::Unavailable
             | NookPasskeyTimestampEvidenceValue::NotYetObserved => {
-                Err(NookError::invariant("Passkey timestamp evidence is unavailable"))
+                Err(NookError::invariant("Passkey timestamp evidence is unavailable").into())
             }
         }
     }
@@ -220,14 +220,14 @@ impl NookDeviceAccessSnapshotRequest {
 impl NookDeviceAccessSnapshotRequest {
     /// Resolve the browser-backed projection without retaining a borrow of the
     /// live vault manager across `IndexedDB` work.
-    pub async fn resolve(&self) -> Result<NookDeviceAccessSnapshot, crate::NookError> {
+    pub async fn resolve(&self) -> Result<NookDeviceAccessSnapshot, crate::NookRejection> {
         NookDeviceAccessSnapshot::device_access_snapshot_for_session(
             BrowserDeviceAccessSnapshotForSession {
                 session_device_id: &self.session_device_id,
                 session_unlocked: self.session_unlocked,
             },
         )
-        .await
+        .await.map_err(Into::into)
     }
 }
 
@@ -640,7 +640,7 @@ impl NookDeviceVaultAccess {
 pub async fn set_device_access_passkey_provider_label(
     credential_fingerprint: String,
     label: String,
-) -> Result<(), crate::NookError> {
+) -> Result<(), crate::NookRejection> {
     device_access::PasskeyProviderLabelUpdate {
         credential_fingerprint: &credential_fingerprint,
         label: &label,

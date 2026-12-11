@@ -32,10 +32,10 @@ impl NookVaultLastSync {
             reason = "FFI boundary: projects the `synced` timestamp or duration through a JavaScript Number scalar"
         )
     )]
-    pub fn synced(at_unix_milliseconds: f64) -> Result<Self, crate::NookError> {
+    pub fn synced(at_unix_milliseconds: f64) -> Result<Self, crate::NookRejection> {
         let at_unix_milliseconds =
             NookVaultLastSync::valid_javascript_milliseconds(at_unix_milliseconds)
-                .map_err(NookError::new)?;
+                .map_err(NookError::invariant)?;
         Ok(Self(VaultLastSync::Synced {
             at_unix_milliseconds: at_unix_milliseconds.into(),
         }))
@@ -58,13 +58,13 @@ impl NookVaultLastSync {
             reason = "FFI boundary: projects the `synced_at_unix_milliseconds` timestamp or duration through a JavaScript Number scalar"
         )
     )]
-    pub fn synced_at_unix_milliseconds(&self) -> Result<f64, crate::NookError> {
+    pub fn synced_at_unix_milliseconds(&self) -> Result<f64, crate::NookRejection> {
         match &self.0 {
             VaultLastSync::Synced {
                 at_unix_milliseconds,
             } => Ok(u64::from(*at_unix_milliseconds) as f64),
             VaultLastSync::NeverSynced => {
-                Err(NookError::invariant("vault has not completed a synchronization"))
+                Err(NookError::invariant("vault has not completed a synchronization").into())
             }
         }
     }
@@ -116,10 +116,10 @@ impl NookManualProviderSync {
     }
 
     #[wasm_bindgen(getter, js_name = providerId)]
-    pub fn provider_id(&self) -> Result<String, crate::NookError> {
+    pub fn provider_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             ManualProviderSync::Running { provider_id } => Ok(provider_id.clone()),
-            ManualProviderSync::Idle => Err(NookError::invariant("manual provider sync is idle")),
+            ManualProviderSync::Idle => Err(NookError::invariant("manual provider sync is idle").into()),
         }
     }
 }

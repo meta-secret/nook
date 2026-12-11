@@ -46,7 +46,7 @@ impl NookIdentitySnapshot {
             })
             .collect();
         self.app_key_count =
-            u32::try_from(self.members.len()).map_err(NookError::from)?;
+            u32::try_from(self.members.len()).map_err(|_| crate::types::TypedBoundaryError::Output)?;
         Ok(self)
     }
 }

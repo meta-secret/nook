@@ -17,14 +17,14 @@ use zeroize::Zeroize;
 impl NookVaultManager {
     /// Resolve the persisted app identity targeted by locked local recovery.
     #[wasm_bindgen]
-    pub async fn local_identity_recovery_app_id(&self) -> Result<String, NookError> {
+    pub async fn local_identity_recovery_app_id(&self) -> Result<String, crate::NookRejection> {
         match self.load_protected_local_identity().await? {
             ProtectedIdentityLookup::Configured(identity) => {
                 Ok(identity.app_id.as_str().to_owned())
             }
             ProtectedIdentityLookup::Unconfigured => Err(NookError::invariant(
                 "No protected local identity found for recovery.",
-            )),
+            ).into()),
         }
     }
 
@@ -44,7 +44,7 @@ impl NookVaultManager {
     pub async fn reset_device_protection_for_recovery(
         &mut self,
         expected_app_id: &str,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let target = if expected_app_id.trim().is_empty() {
             match AppId::parse(&self.device.public_app_id()) {
                 Ok(app_id) => RecoveryTarget::App(app_id),

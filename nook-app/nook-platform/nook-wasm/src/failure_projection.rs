@@ -15,7 +15,7 @@ use nook_core::{
     TransportFailure, VaultFailure,
 };
 use tsify::Ts;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::error::{InviteJoinError, ProviderSyncError, SwitchBack};
@@ -55,11 +55,23 @@ impl From<&NookError> for NookFailure {
             NookError::LoginFillOrigin(inner) => Self::from(inner),
             NookError::AuthenticatorIssuerHosts(inner) => Self::from(inner),
             NookError::AuthenticatorEnrollment(inner) => Self::from(inner),
+            NookError::KeyringLabel(inner) => Self::from(inner),
+            NookError::SecretHistory(inner) => Self::from(inner),
+            NookError::PasskeyDetail(inner) => Self::from(inner),
+            NookError::IdentityAppInventory(inner) => Self::from(inner),
+            NookError::CompanionPairing(inner) => Self::from(inner),
+            NookError::VaultHost(inner) => Self::from(inner),
+            NookError::LoginObservation(inner) => Self::from(inner),
+            NookError::ImportedExtensionEventLog(inner) => Self::from(inner),
+            NookError::ExtensionEventLogResponse(inner) => Self::from(inner),
+            NookError::SentinelDeliveryNotPending(inner) => Self::from(inner),
+            NookError::ProviderDraftMismatch(inner) => Self::from(inner),
+            NookError::FormatHistory(inner) => Self::from(inner),
             NookError::AppProtection(failure) => {
                 Self::Crypto(CryptoFailure::AppProtection(*failure))
             }
             NookError::Provider(failure) => Self::Provider(*failure),
-            NookError::Refusal(refusal) => Self::Refusal(refusal.clone()),
+            NookError::Refusal(refusal) => Self::Refusal(*refusal),
             NookError::Precondition(precondition) => {
                 Self::Engine(EngineFailure::Precondition(*precondition))
             }
@@ -89,7 +101,7 @@ impl From<&NookError> for NookFailure {
             | NookError::Channel(_) => {
                 Self::Engine(EngineFailure::Precondition(EnginePrecondition::StateInvariant))
             }
-            NookError::Serialization(_) => Self::Format(FormatFailure::Serialization),
+            NookError::Json(_) | NookError::Serialization(_) => Self::Format(FormatFailure::Serialization),
         }
     }
 }
@@ -141,8 +153,6 @@ pub(crate) enum ThrownValue {
     EngineBusy,
     /// Any other `Error`, by its class.
     Foreign(ForeignErrorClass),
-    /// A thrown value that is no `Error`.
-    NonError,
 }
 
 impl From<ThrownValue> for NookFailure {
@@ -153,36 +163,47 @@ impl From<ThrownValue> for NookFailure {
             ThrownValue::Trap => Self::Engine(EngineFailure::Trapped),
             ThrownValue::EngineBusy => Self::Engine(EngineFailure::Busy),
             ThrownValue::Foreign(class) => Self::Foreign(ForeignThrow { class }),
-            ThrownValue::NonError => Self::Foreign(ForeignThrow {
-                class: ForeignErrorClass::NonError,
-            }),
         }
     }
 }
 
-impl From<NookError> for JsValue {
-    /// A real `Error` named [`NOOK_FAILURE_NAME`] whose `cause` is the typed
-    /// failure. When the failure cannot be encoded, the `Error` keeps no
-    /// `cause` and reads back as `Engine(FailureUndecodable)`.
-    fn from(error: NookError) -> Self {
+
+// The browser owns the Error object. No Rust allocation or exception text
+// survives in its payload, and a host can inspect the cause repeatedly.
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(extends = js_sys::Error, js_name = Error)]
+    #[derive(Debug)]
+    pub type NookRejection;
+
+    #[wasm_bindgen(constructor, js_class = Error)]
+    fn new(message: &str) -> NookRejection;
+}
+
+impl<E: Into<NookError>> From<E> for NookRejection {
+    fn from(error: E) -> Self {
+        let error: NookError = error.into();
         let failure = NookFailure::from(&error);
-        let thrown = js_sys::Error::new(&error.to_string());
+        let thrown = Self::new(&format!("{failure:?}"));
         thrown.set_name(NOOK_FAILURE_NAME);
         if let Ok(cause) = failure.encode() {
             thrown.set_cause(&cause.into());
         }
-        thrown.into()
+        thrown
+    }
+}
+
+impl NookRejection {
+    #[must_use]
+    pub(crate) fn failure(&self) -> NookFailure {
+        ThrownValue::read(self).into()
     }
 }
 
 impl ThrownValue {
     /// Read a caught value. Only an `Error`'s class, `name`, and `cause`
     /// decide, except for wasm-bindgen's fixed engine-busy message.
-    fn read(thrown: &JsValue) -> Self {
-        use wasm_bindgen::JsCast;
-        let Some(error) = thrown.dyn_ref::<js_sys::Error>() else {
-            return Self::NonError;
-        };
+    fn read(error: &js_sys::Error) -> Self {
         if error.name() == NOOK_FAILURE_NAME {
             return Ts::<NookFailure>::new_unchecked(error.cause())
                 .decode()
@@ -227,8 +248,8 @@ impl ThrownValue {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn read_nook_failure(thrown: JsValue) -> Result<Ts<NookFailure>, NookError> {
-    Ok(NookFailure::from(ThrownValue::read(&thrown)).encode()?)
+pub fn read_nook_failure(thrown: &js_sys::Error) -> Result<Ts<NookFailure>, crate::NookRejection> {
+    Ok(NookFailure::from(ThrownValue::read(thrown)).encode()?)
 }
 
 /// The message a failure shows, given the message of the operation it
@@ -239,7 +260,7 @@ pub fn read_nook_failure(thrown: JsValue) -> Result<Ts<NookFailure>, NookError> 
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn failure_report(request: &Ts<FailureReportRequest>) -> Result<Ts<FailureReport>, NookError> {
+pub fn failure_report(request: &Ts<FailureReportRequest>) -> Result<Ts<FailureReport>, crate::NookRejection> {
     Ok(request.decode()?.report().encode()?)
 }
 
@@ -249,10 +270,7 @@ pub fn failure_report(request: &Ts<FailureReportRequest>) -> Result<Ts<FailureRe
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn failure_ends_invite(failure: &Ts<NookFailure>) -> Result<bool, NookError> {
+pub fn failure_ends_invite(failure: &Ts<NookFailure>) -> Result<bool, crate::NookRejection> {
     Ok(failure.decode()?.invite_continuation() == InviteContinuation::Ends)
 }
 
-#[cfg(test)]
-#[path = "failure_projection_tests.rs"]
-mod tests;

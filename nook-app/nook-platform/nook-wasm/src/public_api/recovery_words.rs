@@ -2,6 +2,7 @@ use crate::TypedOutput;
 use nook_core::{RecoveryWordCount, RecoveryWordTyping};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
+#[cfg(test)]
 use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -27,7 +28,7 @@ pub struct NookRecoveryWordTyping {
         reason = "FFI boundary: projects the `recovery_word_typing` limit through a JavaScript Number scalar"
     )
 )]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn recovery_word_typing(typed: &str, limit: u32) -> Result<tsify::Ts<NookRecoveryWordTyping>, NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn recovery_word_typing(typed: &str, limit: u32) -> Result<tsify::Ts<NookRecoveryWordTyping>, crate::NookRejection> {
     let typing = RecoveryWordTyping { typed };
     Ok(NookRecoveryWordTyping {
         current: typing.current().to_owned(),
@@ -43,7 +44,7 @@ pub struct NookRecoveryWordTyping {
 /// Replace the word being typed with the list word `word` and ready the
 /// field for the next word. A word not on the list is refused.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn complete_recovery_word(typed: &str, word: &str) -> Result<String, NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn complete_recovery_word(typed: &str, word: &str) -> Result<String, crate::NookRejection> {
     Ok(RecoveryWordTyping { typed }
         .complete(word)
         .map_err(nook_core::VaultError::from)

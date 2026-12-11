@@ -1,3 +1,4 @@
+use crate::TypedInput;
 //! Consented website-login create/update for the unlocked extension session.
 
 use super::NookVaultManager;
@@ -581,7 +582,7 @@ impl NookVaultManager {
         origin: &str,
         username: &str,
         password: &str,
-    ) -> Result<NookWebsiteLoginSavePlan, NookError> {
+    ) -> Result<NookWebsiteLoginSavePlan, crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.plan_matching_login_save(&LoginSavePlanRequest {
@@ -599,7 +600,7 @@ impl NookVaultManager {
         username: &str,
         password: &str,
         replace_secret_id: &str,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         let target = LoginSaveTarget::from_external(replace_secret_id);
@@ -619,16 +620,16 @@ impl NookVaultManager {
     pub async fn commit_submitted_website_login_save(
         &mut self,
         request: &tsify::Ts<nook_companion_core::SubmittedWebsiteLoginSaveRequest>,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let request = request.to_rust()?;
+        let request = request.decode()?;
         match request.evidence.classify()?.eligibility {
             LoginSaveEligibility::Eligible => {}
             LoginSaveEligibility::Waiting
             | LoginSaveEligibility::Rejected
             | LoginSaveEligibility::Expired => {
-                return Err(NookError::invariant("Submitted login is not eligible to save."));
+                return Err(NookError::invariant("Submitted login is not eligible to save.").into());
             }
         }
         let target = match request.target {

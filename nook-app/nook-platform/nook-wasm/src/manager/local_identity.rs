@@ -198,7 +198,7 @@ impl NookVaultManager {
     /// Stage a distinct local identity. No directory or keyring state is
     /// written until its browser-protection ceremony succeeds.
     #[wasm_bindgen]
-    pub async fn begin_local_identity_creation(&mut self, label: &str) -> Result<(), NookError> {
+    pub async fn begin_local_identity_creation(&mut self, label: &str) -> Result<(), crate::NookRejection> {
         let label =
             PublicKeyringLabel::parse(label).map_err(NookError::from)?;
         self.stage_local_identity_creation(label.as_str()).await?;
@@ -221,7 +221,7 @@ impl NookVaultManager {
     /// Select a protected identity on this browser and lock the prior one.
     /// The selected identity must authenticate before it can open vaults.
     #[wasm_bindgen]
-    pub async fn activate_local_identity(&mut self, identity_id: String) -> Result<(), NookError> {
+    pub async fn activate_local_identity(&mut self, identity_id: String) -> Result<(), crate::NookRejection> {
         let identity_id = IdentityId::parse(&identity_id)?;
         NookVaultManager::ensure_no_pending_vault_creation().await?;
         let selection = NookDatabase::select_local_identity(identity_id).await?;
@@ -235,7 +235,7 @@ impl NookVaultManager {
     pub async fn activate_local_identity_for_app_id(
         &mut self,
         app_id: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         NookVaultManager::ensure_no_pending_vault_creation().await?;
         let changes_live_identity = self.device.public_app_id() != app_id.as_str();

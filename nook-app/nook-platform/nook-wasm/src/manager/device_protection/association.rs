@@ -13,11 +13,11 @@ impl NookVaultManager {
     pub async fn record_extension_passkey_creation(
         &self,
         passkey_label: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let ProtectedIdentityLookup::Configured(protected) =
             self.load_protected_local_identity().await?
         else {
-            return Err(NookError::AppProtectionUnavailable.into());
+            return Err(NookError::AppProtection(nook_core::AppProtectionFailure::Unavailable).into());
         };
         let app = self.device_identity()?;
         match (AppProtectionAppBindingRequest {
@@ -28,7 +28,7 @@ impl NookVaultManager {
         {
             AppProtectionAppBinding::Matched => {}
             AppProtectionAppBinding::DifferentApp => {
-                return Err(NookError::AppProtectionBindingMismatch.into());
+                return Err(NookError::AppProtection(nook_core::AppProtectionFailure::BindingMismatch).into());
             }
         }
         let credential = protected.wrapped_identity.credential_id()?;

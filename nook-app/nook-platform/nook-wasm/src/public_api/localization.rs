@@ -11,7 +11,9 @@ use crate::{
     NookAuthenticationPageObservations, NookAuthenticationWorkflowMatch,
     NookBrowserExtensionInstallation, NookBrowserExtensionMembership, NookIdentityHealth,
 };
-use crate::{TypedInput, TypedOutput};
+use crate::TypedOutput;
+#[cfg(all(test, target_arch = "wasm32"))]
+use crate::TypedInput;
 use nook_core::AuthenticationWorkflowMatch;
 use nook_core::{IdentityHealth, IdentityHealthAssessment};
 use nook_i18n::{AppLocale, SupportedAppLocale};
@@ -145,7 +147,7 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 )]
 pub fn resolve_app_locale_from_tags(
     tags: Vec<String>,
-) -> Result<tsify::Ts<NookAppLocale>, crate::NookError> {
+) -> Result<tsify::Ts<NookAppLocale>, crate::NookRejection> {
     let result = { SupportedAppLocale::resolve(tags.iter().map(String::as_str)) };
     Ok(result.encode()?)
 }
@@ -157,7 +159,7 @@ pub fn resolve_app_locale_from_tags(
 )]
 pub fn supported_app_locale_code(
     locale: NookAppLocaleParse,
-) -> Result<tsify::Ts<NookAppLocale>, crate::NookError> {
+) -> Result<tsify::Ts<NookAppLocale>, crate::NookRejection> {
     let result = match locale {
         NookAppLocaleParse::English => Ok(SupportedAppLocale::English),
         NookAppLocaleParse::Russian => Ok(SupportedAppLocale::Russian),
@@ -175,14 +177,14 @@ pub fn supported_app_locale_code(
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn lookup_translation(catalog_json: &str, key: &str) -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn lookup_translation(catalog_json: &str, key: &str) -> Result<String, crate::NookRejection> {
     match TranslationCatalog::lookup_translation_dynamic(LookupTranslationRequest {
         catalog_json,
         key,
     }) {
         TranslationLookup::Found(value) => Ok(value),
         TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-            Err(NookError::invariant(&format!("missing translation key: {key}")))
+            Err(NookError::invariant(&format!("missing translation key: {key}")).into())
         }
     }
 }
@@ -222,7 +224,7 @@ pub fn supported_app_locale_code(
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn merge_translation_catalogs(
     base_json: &str,
     overlay_json: &str,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     TranslationCatalog::merge_translation_catalogs(MergeTranslationCatalogsRequest {
         base_json,
         overlay_json,
@@ -231,7 +233,7 @@ pub fn supported_app_locale_code(
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn resolve_translation_catalog(locale: &str, wasm_catalog_json: &str) -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn resolve_translation_catalog(locale: &str, wasm_catalog_json: &str) -> Result<String, crate::NookRejection> {
     TranslationCatalog::resolve_translation_catalog(ResolveTranslationCatalogRequest {
         locale,
         wasm_catalog_json: TranslationCatalogSource::Supplied(wasm_catalog_json),

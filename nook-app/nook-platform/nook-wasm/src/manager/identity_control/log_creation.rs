@@ -6,7 +6,7 @@ use nook_core::{
     IdentityControlLog, IdentityControlOperation, IdentityControlState, IdentityEvent,
     IdentityEventInsertStatus, IdentityEventSigning, IdentityGenesisRequest, IdentityId,
     IdentityInvitationBinding, IdentityJoinKey, IdentityMemberKind, IdentityPublicName,
-    InviteBindingRefusal, LocalIdentityLog, MultiDeviceError, PublicKeyringLabel,
+    LocalIdentityLog, MultiDeviceError, PublicKeyringLabel,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -111,7 +111,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn ensure_identity_control_log(
         &mut self,
-    ) -> Result<tsify::Ts<NookIdentityLogEnsureOutcome>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityLogEnsureOutcome>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let outcome = if NookDatabase::load_identity_log(&identity_id)
@@ -139,7 +139,7 @@ impl NookVaultManager {
         &mut self,
         identity_id: String,
         identity_label: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let invited = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let local_log = Self::local_identity_log(&app_key).await?;
@@ -149,11 +149,7 @@ impl NookVaultManager {
             invited: &invited,
             local_log,
         }
-        .invite_binding()
-        .map_err(|refused| match refused {
-            InviteBindingRefusal::KeyInUse => NookError::InviteKeyInUse,
-            InviteBindingRefusal::Directory(error) => NookDatabase::map_domain_error(error),
-        })?;
+        .invite_binding()?;
         let IdentityInvitationBinding::Adopt { local_identity_id } = binding else {
             return Ok(());
         };
@@ -169,7 +165,7 @@ impl NookVaultManager {
     /// Explicitly found and name this browser's fresh keyring. Retrying the
     /// same committed name is a no-op for the log.
     #[wasm_bindgen]
-    pub async fn name_fresh_identity(&mut self, label: String) -> Result<(), NookError> {
+    pub async fn name_fresh_identity(&mut self, label: String) -> Result<(), crate::NookRejection> {
         let label =
             PublicKeyringLabel::parse(&label).map_err(NookError::from)?;
         let app_key = self.unlocked_app_key()?;
@@ -204,7 +200,7 @@ impl NookVaultManager {
 
     /// Explicitly publish a new display name for the unlocked current keyring.
     #[wasm_bindgen]
-    pub async fn rename_identity(&mut self, label: String) -> Result<(), NookError> {
+    pub async fn rename_identity(&mut self, label: String) -> Result<(), crate::NookRejection> {
         let name =
             PublicKeyringLabel::parse(&label).map_err(NookError::from)?;
         self.append_identity_operations(vec![IdentityControlOperation::IdentityPublicNameSet {

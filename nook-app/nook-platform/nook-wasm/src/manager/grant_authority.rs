@@ -10,14 +10,14 @@ use crate::NookError;
 impl NookVaultManager {
     pub fn active_extension_vault_scope(
         &self,
-    ) -> Result<tsify::Ts<ExtensionActiveVaultScope>, crate::NookError> {
+    ) -> Result<tsify::Ts<ExtensionActiveVaultScope>, crate::NookRejection> {
         let VaultCryptoState::Unlocked(_) = &self.vault.crypto else {
             return Ok(ExtensionActiveVaultScope::NoActiveVault.encode()?);
         };
         if self.vault.store_id.trim().is_empty() {
             return Err(NookError::invariant(
                 "Active extension vault identity is unavailable",
-            ));
+            ).into());
         }
         let result = ExtensionActiveVaultScope::Active(ActiveExtensionVault {
             vault_store_id: StoreId::parse(&self.vault.store_id)

@@ -213,7 +213,7 @@ impl NookVaultManager {
     pub async fn list_authenticator_accounts_js(
         &mut self,
         query: &str,
-    ) -> Result<Vec<NookAuthenticatorAccount>, NookError> {
+    ) -> Result<Vec<NookAuthenticatorAccount>, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.list_authenticator_accounts(query).map_err(Into::into)
@@ -223,7 +223,7 @@ impl NookVaultManager {
     pub async fn current_authenticator_code_for_fill(
         &mut self,
         secret_id: &str,
-    ) -> Result<NookTotpCode, NookError> {
+    ) -> Result<NookTotpCode, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         loop {

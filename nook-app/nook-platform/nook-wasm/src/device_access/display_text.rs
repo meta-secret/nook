@@ -42,10 +42,10 @@ impl NookDeviceAccessText {
         }
     }
 
-    pub fn value(&self) -> Result<String, crate::NookError> {
+    pub fn value(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             NookDeviceAccessTextValue::Unknown => {
-                Err(NookError::invariant("Device access value is unknown"))
+                Err(NookError::invariant("Device access value is unknown").into())
             }
             NookDeviceAccessTextValue::Known(value) => Ok(value.clone()),
         }

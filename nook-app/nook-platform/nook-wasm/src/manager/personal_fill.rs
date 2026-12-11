@@ -40,7 +40,7 @@ impl NookVaultManager {
     pub async fn reveal_personal_data_for_fill(
         &mut self,
         request: tsify::Ts<NookPersonalFillRequest>,
-    ) -> Result<tsify::Ts<NookPersonalFillResponse>, NookError> {
+    ) -> Result<tsify::Ts<NookPersonalFillResponse>, crate::NookRejection> {
         let request = request.decode()?;
         // Same extension Simple Vault boundary as website login fill.
         self.ensure_passkey_extension_capability()?;

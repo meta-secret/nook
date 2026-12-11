@@ -148,7 +148,7 @@ impl NookVaultManager {
         &mut self,
         label: String,
         strength: &tsify::Ts<RecoveryStrength>,
-    ) -> Result<tsify::Ts<NookRecoveryWords>, NookError> {
+    ) -> Result<tsify::Ts<NookRecoveryWords>, crate::NookRejection> {
         let strength = strength.decode()?;
         // Only a member of a replicated keyring can add one.
         let state = self.current_identity_state().await?;
@@ -176,7 +176,7 @@ impl NookVaultManager {
     pub async fn confirm_recovery_passphrase(
         &mut self,
         words: String,
-    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, NookError> {
+    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, crate::NookRejection> {
         let typed = TypedRecoveryWords::from(words);
         let CeremonyState::Active(pending) = &self.recovery_passphrase else {
             return Err(NookError::Database(
@@ -208,7 +208,7 @@ impl NookVaultManager {
     /// now; every other vault rotates before its next write, so the removed
     /// words cannot read anything written afterwards.
     #[wasm_bindgen]
-    pub async fn remove_recovery_passphrase(&mut self, id: String) -> Result<(), NookError> {
+    pub async fn remove_recovery_passphrase(&mut self, id: String) -> Result<(), crate::NookRejection> {
         let id = AppId::parse(&id)?;
         let revocation = self
             .recovery_removal(&id)
@@ -228,7 +228,7 @@ impl NookVaultManager {
         &self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookRecoveryPassphrases>, NookError> {
+    ) -> Result<tsify::Ts<NookRecoveryPassphrases>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let (log, _) = self.identity_log_at(&source, &identity_id).await?;
@@ -257,7 +257,7 @@ impl NookVaultManager {
         identity_id: String,
         recovery_id: String,
         words: String,
-    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, NookError> {
+    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, crate::NookRejection> {
         let typed = TypedRecoveryWords::from(words);
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;

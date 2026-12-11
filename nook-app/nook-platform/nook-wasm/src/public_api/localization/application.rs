@@ -11,6 +11,7 @@ use nook_i18n::{
 use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
+#[cfg(test)]
 use crate::NookError;
 
 impl ConfiguredVaultApplication {
@@ -58,7 +59,7 @@ pub struct NookLocaleOptions(Vec<NookLocaleOption>);
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn supported_app_locales() -> Result<Ts<NookLocaleOptions>, NookError> {
+pub fn supported_app_locales() -> Result<Ts<NookLocaleOptions>, crate::NookRejection> {
     Ok(NookLocaleOptions(
         SupportedAppLocale::ALL
             .into_iter()
@@ -80,7 +81,7 @@ pub fn supported_app_locales() -> Result<Ts<NookLocaleOptions>, NookError> {
 pub fn resolve_preferred_app_locale(
     saved: &Ts<NookStoredLocale>,
     tags: Vec<String>,
-) -> Result<Ts<NookAppLocale>, NookError> {
+) -> Result<Ts<NookAppLocale>, crate::NookRejection> {
     Ok(SupportedAppLocale::preferred(saved.decode()?.value(), tags).encode()?)
 }
 
@@ -89,7 +90,7 @@ pub fn resolve_preferred_app_locale(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn release_route_locale(relative_path: &str) -> Result<Ts<NookAppLocale>, NookError> {
+pub fn release_route_locale(relative_path: &str) -> Result<Ts<NookAppLocale>, crate::NookRejection> {
     let locale = match ReleaseRoute::from_relative_path(relative_path) {
         Some(ReleaseRoute::Russian) => SupportedAppLocale::Russian,
         Some(ReleaseRoute::English) | None => SupportedAppLocale::English,
@@ -102,7 +103,7 @@ pub fn release_route_locale(relative_path: &str) -> Result<Ts<NookAppLocale>, No
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn release_locale_suffix(locale: &Ts<NookAppLocale>) -> Result<String, NookError> {
+pub fn release_locale_suffix(locale: &Ts<NookAppLocale>) -> Result<String, crate::NookRejection> {
     let route = match locale.decode()? {
         SupportedAppLocale::English => ReleaseRoute::English,
         SupportedAppLocale::Russian => ReleaseRoute::Russian,
@@ -115,7 +116,7 @@ pub fn release_locale_suffix(locale: &Ts<NookAppLocale>) -> Result<String, NookE
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn configured_vault_translation_catalog(locale: &Ts<NookAppLocale>) -> Result<String, NookError> {
+pub fn configured_vault_translation_catalog(locale: &Ts<NookAppLocale>) -> Result<String, crate::NookRejection> {
     Ok(ConfiguredVaultApplication::catalog_application()
         .catalog(locale.decode()?)
         .to_owned())
@@ -129,7 +130,7 @@ pub fn configured_vault_translation_catalog(locale: &Ts<NookAppLocale>) -> Resul
 pub fn configured_vault_translate_key(
     locale: &Ts<NookAppLocale>,
     key: &str,
-) -> Result<String, NookError> {
+) -> Result<String, crate::NookRejection> {
     Ok(ConfiguredVaultApplication::catalog_application().translate_key(locale.decode()?, key))
 }
 
@@ -143,7 +144,7 @@ pub fn configured_vault_translate_key_with_replacements(
     key: &str,
     names: Vec<String>,
     values: Vec<String>,
-) -> Result<String, NookError> {
+) -> Result<String, crate::NookRejection> {
     let replacements = names.into_iter().zip(values).collect::<Vec<_>>();
     Ok(
         ConfiguredVaultApplication::catalog_application().translate_key_with_replacements(
@@ -163,7 +164,7 @@ pub fn configured_vault_translate_from_catalog(
     catalog_json: &str,
     locale: &Ts<NookAppLocale>,
     key: &str,
-) -> Result<String, NookError> {
+) -> Result<String, crate::NookRejection> {
     Ok(
         ConfiguredVaultApplication::catalog_application().translate_from_catalog_dynamic(
             TranslateFromCatalogRequest {
@@ -186,7 +187,7 @@ pub fn configured_vault_translate_with_replacements(
     key: &str,
     names: Vec<String>,
     values: Vec<String>,
-) -> Result<String, NookError> {
+) -> Result<String, crate::NookRejection> {
     let replacements = names.into_iter().zip(values).collect::<Vec<_>>();
     Ok(
         ConfiguredVaultApplication::catalog_application().translate_with_replacements_dynamic(
@@ -205,7 +206,7 @@ pub fn configured_vault_translate_with_replacements(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn translate_extension_key(locale: &Ts<NookAppLocale>, key: &str) -> Result<String, NookError> {
+pub fn translate_extension_key(locale: &Ts<NookAppLocale>, key: &str) -> Result<String, crate::NookRejection> {
     Ok(CatalogApplication::Extension.translate_key(locale.decode()?, key))
 }
 
@@ -219,7 +220,7 @@ pub fn translate_extension_key_with_replacements(
     key: &str,
     names: Vec<String>,
     values: Vec<String>,
-) -> Result<String, NookError> {
+) -> Result<String, crate::NookRejection> {
     let replacements = names.into_iter().zip(values).collect::<Vec<_>>();
     Ok(
         CatalogApplication::Extension.translate_key_with_replacements(

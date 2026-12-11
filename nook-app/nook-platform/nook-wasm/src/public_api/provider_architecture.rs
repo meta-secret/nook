@@ -15,7 +15,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 )]
 pub fn apply_google_drive_sign_in(
     request: &tsify::Ts<nook_core::GoogleDriveSignInRequest>,
-) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
     let request = request.decode()?;
     Ok(request.apply().encode()?)
 }
@@ -28,7 +28,7 @@ pub fn apply_google_drive_sign_in(
 )]
 pub fn apply_icloud_sign_in(
     request: &tsify::Ts<nook_core::ICloudSignInRequest>,
-) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
     let request = request.decode()?;
     Ok(request.apply().encode()?)
 }
@@ -41,7 +41,7 @@ pub fn apply_icloud_sign_in(
 )]
 pub fn bind_google_drive_folder(
     request: &tsify::Ts<nook_core::GoogleDriveFolderBinding>,
-) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
     let request = request.decode()?;
     Ok(request.apply()?.encode()?)
 }
@@ -54,7 +54,7 @@ pub fn bind_google_drive_folder(
 )]
 pub fn bind_icloud_share(
     request: &tsify::Ts<nook_core::ICloudShareBinding>,
-) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
     let request = request.decode()?;
     Ok(request.apply()?.encode()?)
 }
@@ -66,14 +66,14 @@ pub fn bind_icloud_share(
     owner_record_name: &str,
     root_record_name: &str,
     short_guid: &str,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     let role = match role.trim() {
         "owner" => ICloudShareRole::Owner,
         "participant" => ICloudShareRole::Participant,
         other => {
             return Err(NookError::invariant(&format!(
                 "Unknown iCloud share role: {other}"
-            )));
+            )).into());
         }
     };
     Ok(ICloudSharedTarget::new(
@@ -93,7 +93,7 @@ pub fn bind_icloud_share(
 )]
 pub fn parse_icloud_shared_storage_target(
     storage_target_id: &str,
-) -> Result<tsify::Ts<nook_core::ICloudSharedTarget>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::ICloudSharedTarget>, crate::NookRejection> {
     let result =
         Ok::<_, crate::NookError>(ICloudSharedTarget::from_storage_id(storage_target_id)?)?;
     Ok(result.encode()?)
@@ -107,7 +107,7 @@ pub fn parse_icloud_shared_storage_target(
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_vault_architecture(
     architecture: &NookVaultArchitecture,
-) -> Result<NookVaultArchitecture, crate::NookError> {
+) -> Result<NookVaultArchitecture, crate::NookRejection> {
     let architecture = architecture.to_core();
     architecture.validate()?;
     Ok(NookVaultArchitecture::from_core(architecture))
@@ -116,7 +116,7 @@ pub fn parse_icloud_shared_storage_target(
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_architecture_onboarding_type(
     architecture: &NookVaultArchitecture,
-) -> Result<nook_core::OnboardingType, crate::NookError> {
+) -> Result<nook_core::OnboardingType, crate::NookRejection> {
     let architecture = architecture.to_core();
     architecture.validate()?;
     Ok(architecture.onboarding_type())
@@ -131,7 +131,7 @@ pub fn parse_icloud_shared_storage_target(
 pub fn provider_onboarding_type(
     provider: &tsify::Ts<nook_core::StorageProvider>,
     architecture: &NookVaultArchitecture,
-) -> Result<nook_core::OnboardingType, crate::NookError> {
+) -> Result<nook_core::OnboardingType, crate::NookRejection> {
     let provider = provider.decode()?;
 
     let architecture = architecture.to_core();
@@ -141,7 +141,7 @@ pub fn provider_onboarding_type(
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_architecture_can_create_secret(
     architecture: &NookVaultArchitecture,
-) -> Result<bool, crate::NookError> {
+) -> Result<bool, crate::NookRejection> {
     let architecture = architecture.to_core();
     architecture.validate()?;
     Ok(architecture.can_create_secret())
@@ -155,7 +155,7 @@ pub fn provider_onboarding_type(
 )]
 pub fn provider_replication_capability(
     provider: &tsify::Ts<nook_core::StorageProvider>,
-) -> Result<NookProviderReplicationCapability, crate::NookError> {
+) -> Result<NookProviderReplicationCapability, crate::NookRejection> {
     let provider = provider.decode()?;
 
     Ok(NookProviderReplicationCapability::from_core(
@@ -171,7 +171,7 @@ pub fn provider_replication_capability(
 )]
 pub fn provider_kind_replication_capability(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<NookProviderReplicationCapability, crate::NookError> {
+) -> Result<NookProviderReplicationCapability, crate::NookRejection> {
     let kind = kind.decode()?;
     Ok(NookProviderReplicationCapability::from_core(
         kind.replication_capability(),
@@ -187,7 +187,7 @@ pub fn provider_kind_replication_capability(
 pub fn validate_provider_replication(
     provider: &tsify::Ts<nook_core::StorageProvider>,
     replication_type: nook_core::ReplicationType,
-) -> Result<NookProviderReplicationCapability, crate::NookError> {
+) -> Result<NookProviderReplicationCapability, crate::NookRejection> {
     let provider = provider.decode()?;
 
     Ok(NookProviderReplicationCapability::from_core(
@@ -203,7 +203,7 @@ pub fn validate_provider_replication(
 )]
 pub fn provider_carries_device_join(
     provider: &tsify::Ts<nook_core::StorageProvider>,
-) -> Result<bool, crate::NookError> {
+) -> Result<bool, crate::NookRejection> {
     let provider = provider.decode()?;
 
     Ok(provider.device_join_reach() == nook_core::DeviceJoinReach::OtherDevices)
@@ -218,7 +218,7 @@ pub fn provider_carries_device_join(
 pub fn provider_supports_replication(
     provider: &tsify::Ts<nook_core::StorageProvider>,
     replication_type: nook_core::ReplicationType,
-) -> Result<nook_core::ReplicationSupport, crate::NookError> {
+) -> Result<nook_core::ReplicationSupport, crate::NookRejection> {
     let provider = provider.decode()?;
 
     Ok(provider.replication_support(replication_type))
@@ -233,7 +233,7 @@ pub fn provider_supports_replication(
 pub fn first_compatible_provider_id(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     replication_type: nook_core::ReplicationType,
-) -> Result<NookProviderSelection, crate::NookError> {
+) -> Result<NookProviderSelection, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
     let result = {
         NookProviderSelection(
@@ -258,7 +258,7 @@ pub fn first_compatible_provider_id_preferred(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     replication_type: nook_core::ReplicationType,
     preferred_id: &str,
-) -> Result<NookProviderSelection, crate::NookError> {
+) -> Result<NookProviderSelection, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
     let result = {
         NookProviderSelection(
@@ -283,7 +283,7 @@ pub fn enrollment_provider_for_architecture(
     provider: &tsify::Ts<nook_core::StorageProvider>,
     architecture: &NookVaultArchitecture,
     credential: &tsify::Ts<nook_core::EnrollmentCredentialChoice>,
-) -> Result<NookEnrollmentProvider, crate::NookError> {
+) -> Result<NookEnrollmentProvider, crate::NookRejection> {
     let provider = provider.decode()?;
     let credential = credential.decode()?;
 
@@ -311,7 +311,7 @@ pub fn enrollment_shared_provider_for_architecture(
     provider: &tsify::Ts<nook_core::StorageProvider>,
     architecture: &NookVaultArchitecture,
     joiner_identity: &str,
-) -> Result<NookEnrollmentProvider, crate::NookError> {
+) -> Result<NookEnrollmentProvider, crate::NookRejection> {
     let provider = provider.decode()?;
 
     let architecture = architecture.to_core();
@@ -332,7 +332,7 @@ pub fn enrollment_shared_provider_for_architecture(
 )]
 pub fn select_shared_grant_provider(
     request: &tsify::Ts<nook_core::SharedGrantProviderRequest>,
-) -> Result<tsify::Ts<nook_core::SharedGrantProviderOutcome>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::SharedGrantProviderOutcome>, crate::NookRejection> {
     let request = request.decode()?;
     let result = { request.select() };
     Ok(result.encode()?)
@@ -345,7 +345,7 @@ pub fn select_shared_grant_provider(
 )]
 pub fn evaluate_sentinel_policy_draft(
     draft: &tsify::Ts<nook_core::SentinelPolicyDraft>,
-) -> Result<tsify::Ts<nook_core::SentinelPolicyDraftEvaluation>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::SentinelPolicyDraftEvaluation>, crate::NookRejection> {
     let draft = draft.decode()?;
     let result = { draft.evaluate() };
     Ok(result.encode()?)

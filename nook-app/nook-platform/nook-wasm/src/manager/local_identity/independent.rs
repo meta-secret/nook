@@ -29,7 +29,7 @@ impl NookVaultManager {
     pub async fn prepare_first_run_identity(
         &mut self,
         label: &str,
-    ) -> Result<NookFirstRunIdentityPreparation, NookError> {
+    ) -> Result<NookFirstRunIdentityPreparation, crate::NookRejection> {
         let label = PublicKeyringLabel::parse(label).map_err(NookError::from)?;
         let key = self.unlocked_app_key()?;
         let directory = NookDatabase::load_identity_directory().await?;
@@ -37,7 +37,7 @@ impl NookVaultManager {
             .selected()
             .map_err(NookDatabase::map_domain_error)?;
         if !record.has_app_id(key.app_id()) {
-            return Err(NookError::invariant("The selected keyring changed during setup."));
+            return Err(NookError::invariant("The selected keyring changed during setup.").into());
         }
         self.cancel_local_identity_creation();
         if !record.has_reserved_join() {
@@ -47,7 +47,7 @@ impl NookVaultManager {
         let StoredIdentityProtection::Protected(entry) =
             NookDatabase::load_entry_for_app_id(key.app_id()).await?
         else {
-            return Err(NookError::invariant("No protection for the selected applicant."));
+            return Err(NookError::invariant("No protection for the selected applicant.").into());
         };
         self.device.pending_local_identity_label = LocalIdentityCreation::BesideApplicant {
             label: label.as_str().to_owned(),
@@ -68,16 +68,16 @@ impl NookVaultManager {
     pub async fn protect_separate_identity_with_passkey(
         &mut self,
         rp_id: &str,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let key = self.unlocked_app_key()?;
         if !matches!(&self.device.pending_local_identity_label, LocalIdentityCreation::BesideApplicant {applicant, ..} if applicant == key.app_id())
         {
-            return Err(NookError::invariant("No separate keyring is being prepared."));
+            return Err(NookError::invariant("No separate keyring is being prepared.").into());
         }
         let StoredIdentityProtection::Protected(entry) =
             NookDatabase::load_entry_for_app_id(key.app_id()).await?
         else {
-            return Err(NookError::invariant("No protected applicant."));
+            return Err(NookError::invariant("No protected applicant.").into());
         };
         let record = entry.wrapped_app_key();
         let options = NookPasskeyUnlockOptions::from_core(record)?.request_options(rp_id)?;

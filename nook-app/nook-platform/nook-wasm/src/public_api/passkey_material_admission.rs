@@ -37,7 +37,7 @@ pub struct ExtensionSessionOperationAdmission(
 )]
 pub fn decode_passkey_setup_material_response(
     value: &tsify::Ts<PasskeySetupMaterialAdmission>,
-) -> Result<tsify::Ts<PasskeySetupMaterial>, crate::NookError> {
+) -> Result<tsify::Ts<PasskeySetupMaterial>, crate::NookRejection> {
     let value = value.decode()?;
 
     let PasskeySetupMaterialAdmission(value) = value;
@@ -56,7 +56,7 @@ pub fn decode_passkey_setup_material_response(
 )]
 pub fn decode_passkey_unlock_material_response(
     value: &tsify::Ts<PasskeyUnlockMaterialAdmission>,
-) -> Result<tsify::Ts<PasskeyUnlockMaterial>, crate::NookError> {
+) -> Result<tsify::Ts<PasskeyUnlockMaterial>, crate::NookRejection> {
     let value = value.decode()?;
 
     let PasskeyUnlockMaterialAdmission(value) = value;
@@ -75,7 +75,7 @@ pub fn decode_passkey_unlock_material_response(
 )]
 pub fn admit_passkey_byte_material(
     value: &tsify::Ts<PasskeyByteMaterial>,
-) -> Result<tsify::Ts<PasskeyByteMaterial>, crate::NookError> {
+) -> Result<tsify::Ts<PasskeyByteMaterial>, crate::NookRejection> {
     let value = value.decode()?;
     let result = { value };
     Ok(result.encode()?)
@@ -89,7 +89,7 @@ pub fn admit_passkey_byte_material(
 )]
 pub fn decode_extension_session_device_response(
     value: &tsify::Ts<ExtensionSessionOperationAdmission>,
-) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionDeviceResponse>, crate::NookError> {
+) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionDeviceResponse>, crate::NookRejection> {
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
@@ -103,7 +103,7 @@ pub fn decode_extension_session_device_response(
 )]
 pub fn decode_extension_session_status_details(
     value: &tsify::Ts<ExtensionSessionOperationAdmission>,
-) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionStatus>, crate::NookError> {
+) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionStatus>, crate::NookRejection> {
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
@@ -119,7 +119,7 @@ pub fn decode_extension_session_status_details(
 )]
 pub fn admit_extension_storage_providers(
     value: Vec<tsify::Ts<nook_core::StorageProvider>>,
-) -> Result<Vec<tsify::Ts<nook_core::StorageProvider>>, crate::NookError> {
+) -> Result<Vec<tsify::Ts<nook_core::StorageProvider>>, crate::NookRejection> {
     let value = value
         .into_iter()
         .map(|value| value.decode())

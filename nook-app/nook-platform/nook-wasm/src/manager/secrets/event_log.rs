@@ -25,7 +25,7 @@ pub struct NookEventLogRecords(Vec<EventLogStorageRecord>);
 #[wasm_bindgen]
 impl NookEventLogRecords {
     #[wasm_bindgen]
-    pub fn to_array(&self) -> Result<Vec<tsify::Ts<EventLogStorageRecord>>, crate::NookError> {
+    pub fn to_array(&self) -> Result<Vec<tsify::Ts<EventLogStorageRecord>>, crate::NookRejection> {
         let result = { self.0.clone() };
         Ok(result
             .iter()
@@ -49,7 +49,7 @@ impl NookExternalEventLogRecords {
     #[wasm_bindgen]
     pub fn from_array(
         records: Vec<tsify::Ts<ExternalEventLogRecord>>,
-    ) -> Result<Self, crate::NookError> {
+    ) -> Result<Self, crate::NookRejection> {
         let records = records
             .into_iter()
             .map(|value| value.decode())
@@ -62,7 +62,7 @@ impl NookExternalEventLogRecords {
     pub fn with_local_update(
         self,
         request: &tsify::Ts<NookExtensionLocalEventLogUpdate>,
-    ) -> Result<NookPreparedExtensionLocalEventLogUpdate, NookError> {
+    ) -> Result<NookPreparedExtensionLocalEventLogUpdate, crate::NookRejection> {
         Ok(NookPreparedExtensionLocalEventLogUpdate {
             request: request.decode()?,
             records: self.0,
@@ -78,7 +78,7 @@ impl NookExtensionEventLogImportStatus {
     #[wasm_bindgen]
     pub fn to_object(
         &self,
-    ) -> Result<tsify::Ts<nook_core::ImportedExtensionEventLog>, crate::NookError> {
+    ) -> Result<tsify::Ts<nook_core::ImportedExtensionEventLog>, crate::NookRejection> {
         let evidence = nook_core::ImportedExtensionEventLog {
             vault_store_id: StoreId::parse(&self.0.vault_store_id)
                 .map_err(NookError::from)?,
@@ -98,7 +98,7 @@ impl NookExtensionEventLogImportStatus {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn export_event_log_records_js(&self) -> Result<NookEventLogRecords, NookError> {
+    pub async fn export_event_log_records_js(&self) -> Result<NookEventLogRecords, crate::NookRejection> {
         let records = self.export_event_log_records().await?;
         Ok(NookEventLogRecords(records))
     }
@@ -109,7 +109,7 @@ impl NookVaultManager {
     pub async fn export_vault_event_log_records_js(
         &self,
         store_id: &str,
-    ) -> Result<NookEventLogRecords, NookError> {
+    ) -> Result<NookEventLogRecords, crate::NookRejection> {
         let store_id = StoreId::parse(store_id)?;
         let records = Self::export_vault_event_records(store_id.as_str()).await?;
         Ok(NookEventLogRecords(records))
@@ -120,7 +120,7 @@ impl NookVaultManager {
         &self,
         event_id: &str,
         content: &str,
-    ) -> Result<NookEventLogStorageRecord, NookError> {
+    ) -> Result<NookEventLogStorageRecord, crate::NookRejection> {
         let record = Self::parse_event_log_storage_record(event_id, content)?;
         Ok(NookEventLogStorageRecord(record))
     }
@@ -129,7 +129,7 @@ impl NookVaultManager {
     pub fn serialize_event_log_storage_record_js(
         &self,
         record: &NookEventLogStorageRecord,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         Ok(Self::serialize_event_log_storage_record(&record.0)?)
     }
 
@@ -137,7 +137,7 @@ impl NookVaultManager {
     pub async fn sync_external_event_log_records_js(
         &mut self,
         records: NookExternalEventLogRecords,
-    ) -> Result<NookEventLogRecords, NookError> {
+    ) -> Result<NookEventLogRecords, crate::NookRejection> {
         let merged = self.sync_external_event_log_records(records.0).await?;
         Ok(NookEventLogRecords(merged))
     }
@@ -150,7 +150,7 @@ impl NookVaultManager {
         expected_device_public_key: &str,
         expected_device_signing_public_key: &str,
         records: NookExternalEventLogRecords,
-    ) -> Result<NookExtensionEventLogImportStatus, NookError> {
+    ) -> Result<NookExtensionEventLogImportStatus, crate::NookRejection> {
         let status = self
             .import_extension_event_log_records(
                 expected_store_id,
@@ -167,7 +167,7 @@ impl NookVaultManager {
     pub async fn import_extension_local_event_log_update_js(
         &mut self,
         update: NookPreparedExtensionLocalEventLogUpdate,
-    ) -> Result<NookExtensionEventLogImportStatus, NookError> {
+    ) -> Result<NookExtensionEventLogImportStatus, crate::NookRejection> {
         let NookPreparedExtensionLocalEventLogUpdate { request, records } = update;
         let published_event_ids = match &request.catalog_hint {
             NookEncryptedSearchCatalogHint::Absent => Vec::new(),
@@ -211,7 +211,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn list_projection_conflicts(
         &self,
-    ) -> Result<Vec<crate::NookReplacementConflict>, NookError> {
+    ) -> Result<Vec<crate::NookReplacementConflict>, crate::NookRejection> {
         if self.vault.store_id.is_empty() {
             return Ok(Vec::new());
         }
@@ -228,7 +228,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn list_projection_security_conflicts(
         &self,
-    ) -> Result<Vec<crate::NookSecurityConflict>, NookError> {
+    ) -> Result<Vec<crate::NookSecurityConflict>, crate::NookRejection> {
         let projection = self.load_projection_conflicts().await?;
         NookSecurityConflict::security_conflicts_to_vec(projection.security_conflicts)
             .map_err(Into::into)

@@ -28,7 +28,7 @@ impl NookVaultManager {
     pub async fn list_website_site_secrets(
         &mut self,
         origin: &str,
-    ) -> Result<Ts<SiteSecretMatches>, NookError> {
+    ) -> Result<Ts<SiteSecretMatches>, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.prepare_secret_search_catalog().await?;

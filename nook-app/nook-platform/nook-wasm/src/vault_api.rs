@@ -49,7 +49,7 @@ pub enum NookProviderSaveOutcomeState {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn existing_provider_save_setup()
--> Result<tsify::Ts<nook_core::ProviderSaveSetup>, crate::NookError> {
+-> Result<tsify::Ts<nook_core::ProviderSaveSetup>, crate::NookRejection> {
     let result = { ProviderSaveSetup::Existing };
     Ok(result.encode()?)
 }
@@ -60,7 +60,7 @@ pub fn existing_provider_save_setup()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn new_provider_save_setup()
--> Result<tsify::Ts<nook_core::ProviderSaveSetup>, crate::NookError> {
+-> Result<tsify::Ts<nook_core::ProviderSaveSetup>, crate::NookRejection> {
     let result = { ProviderSaveSetup::New };
     Ok(result.encode()?)
 }
@@ -71,7 +71,7 @@ pub fn new_provider_save_setup()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn inactive_provider_login_setup()
--> Result<tsify::Ts<nook_core::ActiveProviderLoginSetup>, crate::NookError> {
+-> Result<tsify::Ts<nook_core::ActiveProviderLoginSetup>, crate::NookRejection> {
     let result = { ActiveProviderLoginSetup::Inactive };
     Ok(result.encode()?)
 }
@@ -83,7 +83,7 @@ pub fn inactive_provider_login_setup()
 )]
 pub fn active_provider_login_setup(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<tsify::Ts<nook_core::ActiveProviderLoginSetup>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::ActiveProviderLoginSetup>, crate::NookRejection> {
     let kind = kind.decode()?;
     let result = { ActiveProviderLoginSetup::Active(kind) };
     Ok(result.encode()?)
@@ -107,7 +107,7 @@ impl NookProviderSaveOutcome {
     #[wasm_bindgen(getter)]
     pub fn snapshot(
         &self,
-    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let result = match &self.0 {
             ProviderSaveOutcome::Saved { snapshot, .. } => Ok(snapshot.clone()),
             _ => Err(NookError::invariant(
@@ -119,7 +119,7 @@ impl NookProviderSaveOutcome {
 
     /// The draft the setup continues with: the merged row's, or the one saved.
     #[wasm_bindgen(getter)]
-    pub fn draft(&self) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookError> {
+    pub fn draft(&self) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
         let result = match &self.0 {
             ProviderSaveOutcome::Saved { draft, .. } => Ok(draft.as_ref().clone()),
             ProviderSaveOutcome::Duplicate | ProviderSaveOutcome::Incomplete { .. } => Err(
@@ -131,7 +131,7 @@ impl NookProviderSaveOutcome {
 
     /// What an incomplete draft still lacks.
     #[wasm_bindgen(getter)]
-    pub fn gap(&self) -> Result<tsify::Ts<nook_core::ProviderDraftGap>, crate::NookError> {
+    pub fn gap(&self) -> Result<tsify::Ts<nook_core::ProviderDraftGap>, crate::NookRejection> {
         let result = match &self.0 {
             ProviderSaveOutcome::Incomplete { gap } => Ok(*gap),
             ProviderSaveOutcome::Saved { .. } | ProviderSaveOutcome::Duplicate => {
@@ -152,7 +152,7 @@ impl NookProviderSaveOutcome {
 )]
 pub fn apply_provider_save_policy(
     request: &tsify::Ts<nook_core::ProviderSaveRequest>,
-) -> Result<NookProviderSaveOutcome, crate::NookError> {
+) -> Result<NookProviderSaveOutcome, crate::NookRejection> {
     let request = request.decode()?;
     let result = { NookProviderSaveOutcome(request.apply()) };
     Ok(result)
@@ -168,7 +168,7 @@ pub fn apply_provider_save_policy(
 )]
 pub fn active_provider_credentials_projection(
     request: &tsify::Ts<nook_core::ActiveProviderCredentialsRequest>,
-) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
     let request = request.decode()?;
     let result = { request.project() };
     Ok(result.encode()?)
@@ -183,7 +183,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn load_auth_providers_snapshot(
         &self,
-    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let identity = self.device_identity()?;
         let result = AuthProviderDatabase::load_auth_providers(&identity).await?;
         Ok(result.encode()?)
@@ -195,7 +195,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn load_auth_providers_with_local_row(
         &self,
-    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let identity = self.device_identity()?;
         let snapshot = AuthProviderDatabase::load_auth_providers(&identity).await?;
         match LocalVaultPresence::from(has_local_vault().await?) {
@@ -233,7 +233,7 @@ impl NookVaultManager {
     pub async fn ensure_local_auth_provider_snapshot(
         &self,
         snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let snapshot = snapshot.decode()?;
 
         match LocalVaultPresence::from(has_local_vault().await?) {
@@ -272,7 +272,7 @@ impl NookVaultManager {
     pub async fn save_auth_providers_snapshot(
         &self,
         snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-    ) -> Result<(), crate::NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let snapshot = snapshot.decode()?;
 
         let identity = self.device_identity()?;
@@ -282,7 +282,7 @@ impl NookVaultManager {
         }
         .save()
         .await?;
-        Ok::<_, crate::NookError>(())
+        Ok(())
     }
 
     /// Replace the complete sync-provider grant set for the incoming active
@@ -291,7 +291,7 @@ impl NookVaultManager {
     pub async fn replace_auth_providers_for_vault(
         &self,
         snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-    ) -> Result<(), crate::NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let snapshot = snapshot.decode()?;
 
         let identity = self.device_identity()?;
@@ -303,7 +303,7 @@ impl NookVaultManager {
         }
         .save()
         .await?;
-        Ok::<_, crate::NookError>(())
+        Ok(())
     }
 
     /// Persist already-sealed provider credentials without unlocking the device.
@@ -315,7 +315,7 @@ impl NookVaultManager {
         &self,
         app_id: &str,
         snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-    ) -> Result<(), crate::NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let snapshot = snapshot.decode()?;
 
         let app_id = AppId::parse(app_id)?;
@@ -325,7 +325,7 @@ impl NookVaultManager {
         ) {
             return Err(NookError::invariant(
                 "Presealed provider snapshot has no protected local app key",
-            ));
+            ).into());
         }
         PresealedProviderSnapshotPublication {
             app_id: &app_id,
@@ -334,7 +334,7 @@ impl NookVaultManager {
         }
         .save()
         .await?;
-        Ok::<_, crate::NookError>(())
+        Ok(())
     }
 }
 
@@ -343,7 +343,7 @@ impl NookVaultManager {
 /// to the extension's own storage.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn seal_auth_providers_for_device_public_key(device_public_key: &str,
-snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
 let mut snapshot = snapshot.decode()?;
 
     let public_key = DevicePublicKey::parse(device_public_key)?;
@@ -356,7 +356,7 @@ Ok(result.encode()?)
 
 /// Delete the `nook_auth` `IndexedDB` database (used on full sign-out / reset).
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn delete_auth_providers_db() -> Result<(), crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn delete_auth_providers_db() -> Result<(), crate::NookRejection> {
     AuthProviderDatabase::delete_auth_providers_db().await?;
     Ok(())
 }
@@ -368,7 +368,7 @@ Ok(result.encode()?)
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub async fn read_extension_pairing_state()
--> Result<tsify::Ts<nook_companion_core::ExtensionPairingState>, crate::NookError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionPairingState>, crate::NookRejection> {
     let result = Ok::<_, crate::NookError>(ExtensionPairingDatabase::read_all().await?)?;
     Ok(result.encode()?)
 }
@@ -381,18 +381,18 @@ pub async fn read_extension_pairing_state()
 )]
 pub async fn write_extension_pairing_state(
     state: &tsify::Ts<nook_companion_core::ExtensionPairingState>,
-) -> Result<(), crate::NookError> {
+) -> Result<(), crate::NookRejection> {
     let state = state.decode()?;
 
     ExtensionPairingDatabase::write_all(&state).await?;
-    Ok::<_, crate::NookError>(())
+    Ok(())
 }
 
 /// Remove extension pairing metadata from extension-origin Rexie storage.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn remove_extension_pairing_state(
     keys: Vec<String>,
-) -> Result<(), crate::NookError> {
+) -> Result<(), crate::NookRejection> {
     ExtensionPairingDatabase::remove(&keys).await?;
     Ok(())
 }
@@ -406,7 +406,7 @@ pub async fn write_extension_pairing_state(
 pub async fn reconcile_extension_pairing_state(
     state: &tsify::Ts<nook_companion_core::ExtensionPairingState>,
     removed_keys: Vec<String>,
-) -> Result<(), crate::NookError> {
+) -> Result<(), crate::NookRejection> {
     let state = state.decode()?;
 
     ExtensionPairingDatabase::reconcile(ExtensionPairingReconciliation {
@@ -414,7 +414,7 @@ pub async fn reconcile_extension_pairing_state(
         removed_keys: &removed_keys,
     })
     .await?;
-    Ok::<_, crate::NookError>(())
+    Ok(())
 }
 
 /// Find an existing provider whose sync target matches `candidate`.
@@ -427,7 +427,7 @@ pub async fn reconcile_extension_pairing_state(
 pub fn find_duplicate_sync_provider(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     candidate: &tsify::Ts<nook_core::StorageProvider>,
-) -> Result<tsify::Ts<nook_core::DuplicateSyncProvider>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::DuplicateSyncProvider>, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
     let candidate = candidate.decode()?;
 
@@ -454,7 +454,7 @@ pub fn find_duplicate_sync_provider_excluding(
     candidate: &tsify::Ts<nook_core::StorageProvider>,
 
     exclude_id: &str,
-) -> Result<tsify::Ts<nook_core::DuplicateSyncProvider>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::DuplicateSyncProvider>, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
     let candidate = candidate.decode()?;
 
@@ -480,7 +480,7 @@ pub fn find_duplicate_sync_provider_excluding(
 pub fn ensure_local_provider_row(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     active_store_id: &str,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
 
     let new_id = CompactToken::generate()?.to_string();
@@ -498,7 +498,7 @@ pub fn ensure_local_provider_row(
 /// Compare local vs remote vault YAML and return a sync action label:
 /// `unchanged`, `adopt_remote`, `push_local`, or `conflict`.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn compare_vault_sync(local: &str, remote: &str) -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn compare_vault_sync(local: &str, remote: &str) -> Result<String, crate::NookRejection> {
     match VaultSyncComparison::new(local, remote).decide() {
         Ok(action) => Ok(match action {
             VaultSyncAction::Unchanged => "unchanged".to_owned(),
@@ -506,7 +506,7 @@ pub fn ensure_local_provider_row(
             VaultSyncAction::PushLocal => "push_local".to_owned(),
             VaultSyncAction::Conflict => "conflict".to_owned(),
         }),
-        Err(e) => Err(NookError::invariant(&e.to_string())),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -531,7 +531,7 @@ impl NookVaultManager {
     pub async fn persist_auth_providers_snapshot(
         &self,
         request: &tsify::Ts<nook_core::AuthProviderPersistenceRequest>,
-    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let request = request.decode()?;
 
         use nook_core::AuthProviderPersistenceMode;

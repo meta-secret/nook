@@ -43,9 +43,9 @@ impl NookProviderSyncRevision {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn value(&self) -> Result<String, crate::NookError> {
+    pub fn value(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
-            ProviderSyncRevision::Unknown => Err(NookError::invariant("provider revision is untracked")),
+            ProviderSyncRevision::Unknown => Err(NookError::invariant("provider revision is untracked").into()),
             ProviderSyncRevision::Revision(revision) => Ok(revision.clone()),
         }
     }
@@ -101,9 +101,9 @@ impl NookManagerStoreScope {
     }
 
     #[wasm_bindgen(getter, js_name = storeId)]
-    pub fn store_id(&self) -> Result<String, crate::NookError> {
+    pub fn store_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
-            ManagerStoreScope::Unscoped => Err(NookError::invariant("manager store scope is unscoped")),
+            ManagerStoreScope::Unscoped => Err(NookError::invariant("manager store scope is unscoped").into()),
             ManagerStoreScope::Scoped(store_id) => Ok(store_id.clone()),
         }
     }
@@ -129,7 +129,7 @@ impl NookVaultArchitecture {
         device_mode: nook_core::DeviceMode,
         vault_type: nook_core::VaultType,
         replication_type: nook_core::ReplicationType,
-    ) -> Result<Self, crate::NookError> {
+    ) -> Result<Self, crate::NookRejection> {
         Ok(Self(VaultArchitecture::draft(
             device_mode,
             vault_type,
@@ -142,7 +142,7 @@ impl NookVaultArchitecture {
     pub fn simple(
         device_mode: nook_core::DeviceMode,
         replication_type: nook_core::ReplicationType,
-    ) -> Result<Self, crate::NookError> {
+    ) -> Result<Self, crate::NookRejection> {
         let architecture = nook_core::VaultArchitecture {
             device_mode,
             vault_type: VaultType::Simple,
@@ -168,7 +168,7 @@ impl NookVaultArchitecture {
         threshold: u8,
         required_participants: u8,
         ready_participants: u8,
-    ) -> Result<Self, crate::NookError> {
+    ) -> Result<Self, crate::NookRejection> {
         let architecture = nook_core::VaultArchitecture {
             device_mode,
             vault_type: VaultType::Sentinel,
@@ -206,7 +206,7 @@ impl NookVaultArchitecture {
             reason = "FFI boundary: projects the `sentinel_threshold` count through a JavaScript Number scalar"
         )
     )]
-    pub fn sentinel_threshold(&self) -> Result<u8, crate::NookError> {
+    pub fn sentinel_threshold(&self) -> Result<u8, crate::NookRejection> {
         Ok(self.0.sentinel.policy()?.threshold.into())
     }
 
@@ -218,7 +218,7 @@ impl NookVaultArchitecture {
             reason = "FFI boundary: projects the `sentinel_required_participants` count through a JavaScript Number scalar"
         )
     )]
-    pub fn sentinel_required_participants(&self) -> Result<u8, crate::NookError> {
+    pub fn sentinel_required_participants(&self) -> Result<u8, crate::NookRejection> {
         Ok(self.0.sentinel.policy()?.required_participants.into())
     }
 
@@ -230,7 +230,7 @@ impl NookVaultArchitecture {
             reason = "FFI boundary: projects the `sentinel_ready_participants` count through a JavaScript Number scalar"
         )
     )]
-    pub fn sentinel_ready_participants(&self) -> Result<u8, crate::NookError> {
+    pub fn sentinel_ready_participants(&self) -> Result<u8, crate::NookRejection> {
         Ok(self.0.sentinel.policy()?.ready_participants.into())
     }
 }
@@ -263,7 +263,7 @@ impl NookProviderReplicationCapability {
 
     /// The provider kind the capability belongs to.
     #[wasm_bindgen(getter)]
-    pub fn kind(&self) -> Result<tsify::Ts<nook_core::ProviderKind>, crate::NookError> {
+    pub fn kind(&self) -> Result<tsify::Ts<nook_core::ProviderKind>, crate::NookRejection> {
         Ok(self.0.kind.encode()?)
     }
 
@@ -299,14 +299,14 @@ impl NookProviderReplicationCapability {
     }
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentity)]
-    pub fn shared_joiner_identity(&self) -> Result<String, crate::NookError> {
+    pub fn shared_joiner_identity(&self) -> Result<String, crate::NookRejection> {
         match self.0.shared {
             SharedReplication::Supported(ProviderJoinerIdentity::Required(kind)) => {
                 Ok(kind.as_str().to_owned())
             }
             SharedReplication::Supported(ProviderJoinerIdentity::NotRequired)
             | SharedReplication::Unsupported => {
-                Err(NookError::invariant("shared joiner identity is not required"))
+                Err(NookError::invariant("shared joiner identity is not required").into())
             }
         }
     }

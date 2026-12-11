@@ -107,7 +107,7 @@ impl NookVaultManager {
             password: password.as_str(),
         }
         .plan()
-        .map_err(|error| NookError::invariant(error.translation_key().as_str()))?;
+        ?;
         drop(password);
         drop(export);
         let source = match source {
@@ -226,9 +226,9 @@ impl NookVaultManager {
             reason = "FFI boundary: checks the browser File.size Number before reading an export"
         )
     )]
-    pub fn check_proton_pass_size(size: f64) -> Result<(), NookError> {
+    pub fn check_proton_pass_size(size: f64) -> Result<(), crate::NookRejection> {
         ProtonPassImportInput::check_file_size(Self::checked_export_length(size)?)
-            .map_err(|error| NookError::invariant(error.translation_key().as_str()))
+            .map_err(Into::into)
     }
 
     /// Bytes needed to distinguish KDBX from CSV.
@@ -254,10 +254,10 @@ impl NookVaultManager {
             reason = "FFI boundary: consumes a browser Uint8Array prefix and File.size Number"
         )
     )]
-    pub fn check_password_manager_size(prefix: Vec<u8>, size: f64) -> Result<(), NookError> {
+    pub fn check_password_manager_size(prefix: Vec<u8>, size: f64) -> Result<(), crate::NookRejection> {
         let prefix = Zeroizing::new(prefix);
         PasswordManagerExport::check_file_size(&prefix, Self::checked_export_length(size)?)
-            .map_err(|error| NookError::invariant(error.translation_key().as_str()))
+            .map_err(Into::into)
     }
 
     /// Import supported entries from a plaintext or password-protected encrypted
@@ -268,7 +268,7 @@ impl NookVaultManager {
         &mut self,
         json: String,
         password: String,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let json = Zeroizing::new(json);
         let password = Zeroizing::new(password);
         let plan = nook_core::BitwardenExport {
@@ -285,7 +285,7 @@ impl NookVaultManager {
             SecretImportSource::Bitwarden,
         )
         .await
-        .map(|result| result.with_skipped_passkeys(plan.skipped_passkeys))
+        .map(|result| result.with_skipped_passkeys(plan.skipped_passkeys)).map_err(Into::into)
     }
 
     /// Import a `KeePassXC` CSV or password-protected KDBX file in one signed event.
@@ -301,20 +301,20 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         self.import_csv_or_kdbx(
             PasswordManagerSource::KeePassXc,
             Zeroizing::new(export),
             Zeroizing::new(password),
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import logins and secure notes from a plaintext `LastPass` generic CSV
     /// export in one signed event. The CSV is parsed in memory and never
     /// persisted.
     #[wasm_bindgen]
-    pub async fn import_lastpass_csv(&mut self, csv: String) -> Result<NookImportResult, NookError> {
+    pub async fn import_lastpass_csv(&mut self, csv: String) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
         let plan = LastPassCsvInput::new(csv.as_str())
             .plan()
@@ -325,7 +325,7 @@ impl NookVaultManager {
             plan.skipped_unsupported,
             SecretImportSource::LastPass,
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import a Keeper CSV or password-protected KDBX file in one signed event.
@@ -341,13 +341,13 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         self.import_csv_or_kdbx(
             PasswordManagerSource::Keeper,
             Zeroizing::new(export),
             Zeroizing::new(password),
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import supported entries from an unencrypted 1Password 1PUX archive in
@@ -363,7 +363,7 @@ impl NookVaultManager {
     pub async fn import_onepassword_pux(
         &mut self,
         archive: Vec<u8>,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let archive = Zeroizing::new(archive);
         let plan = OnePasswordExport::from_bytes(archive.as_slice())
             .plan()
@@ -374,7 +374,7 @@ impl NookVaultManager {
             plan.skipped_unsupported,
             SecretImportSource::OnePassword,
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import passwords and verification codes from an Apple Passwords CSV or
@@ -391,7 +391,7 @@ impl NookVaultManager {
     pub async fn import_apple_passwords_export(
         &mut self,
         export: Vec<u8>,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let plan = ApplePasswordsExportInput::from_bytes(export.as_slice())
             .plan()
@@ -402,7 +402,7 @@ impl NookVaultManager {
             plan.skipped_unsupported,
             SecretImportSource::ApplePasswords,
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import logins from a Chrome-family CSV export in one signed event. The
@@ -411,7 +411,7 @@ impl NookVaultManager {
     pub async fn import_chrome_passwords_csv(
         &mut self,
         csv: String,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
         let plan = ChromePasswordsCsvInput::new(csv.as_str())
             .plan()
@@ -422,7 +422,7 @@ impl NookVaultManager {
             plan.skipped_unsupported,
             SecretImportSource::ChromePasswords,
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import supported items from an unencrypted Dashlane CSV or CSV ZIP export
@@ -438,7 +438,7 @@ impl NookVaultManager {
     pub async fn import_dashlane_export(
         &mut self,
         export: Vec<u8>,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let plan = DashlaneExport::from_bytes(export.as_slice())
             .plan()
@@ -449,7 +449,7 @@ impl NookVaultManager {
             plan.skipped_unsupported,
             SecretImportSource::Dashlane,
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import TOTP accounts from one complete Google Authenticator migration
@@ -458,7 +458,7 @@ impl NookVaultManager {
     pub async fn import_google_authenticator_migration(
         &mut self,
         migration_uris: Vec<String>,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let migration_uris = Zeroizing::new(migration_uris);
         let plan = GoogleAuthenticatorMigrationInput::from_uris(migration_uris.as_slice())
             .plan()
@@ -469,7 +469,7 @@ impl NookVaultManager {
             plan.skipped_unsupported,
             SecretImportSource::GoogleAuthenticator,
         )
-        .await
+        .await.map_err(Into::into)
     }
 
     /// Import a Proton Pass ZIP, PGP or JSON export in one signed event.
@@ -485,13 +485,13 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, NookError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let password = Zeroizing::new(password);
         let plan = ProtonPassImportInput::from_bytes(export.as_slice())
             .plan_with_password(password.as_str(), &ProtonPassCrypto)
             .await
-            .map_err(|error| NookError::invariant(error.translation_key().as_str()))?;
+            ?;
         drop(password);
         drop(export);
         self.commit_secret_import(
@@ -500,7 +500,7 @@ impl NookVaultManager {
             SecretImportSource::ProtonPass,
         )
         .await
-        .map(|result| result.with_proton_passkey_skips(&plan.passkey_skips))
+        .map(|result| result.with_proton_passkey_skips(&plan.passkey_skips)).map_err(Into::into)
     }
 }
 

@@ -136,7 +136,7 @@ impl NookRemoteSource {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_remote_vaults(
     source: &tsify::Ts<NookRemoteSource>,
     session_app_id: &str,
-) -> Result<tsify::Ts<nook_core::ProviderVaultListing>, NookError> {
+) -> Result<tsify::Ts<nook_core::ProviderVaultListing>, crate::NookRejection> {
     let source = source.decode()?;
     Ok(source.open().await?.listing(session_app_id).await?.encode()?)
 }
@@ -234,9 +234,9 @@ impl CheckedPasskey<'_> {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn check_passkey_access(
     source: &tsify::Ts<NookAccessCheckSource>,
     rp_id: &str,
-) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
+) -> Result<tsify::Ts<CredentialCheckReport>, crate::NookRejection> {
     let source = source.decode()?;
-    source.contents().await?.check_passkey(rp_id).await
+    source.contents().await?.check_passkey(rp_id).await.map_err(Into::into)
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]

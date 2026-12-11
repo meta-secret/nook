@@ -12,7 +12,7 @@ impl NookVaultManager {
         &mut self,
         observed: crate::NookReplacementConflict,
         chosen_secret_id: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let chosen_id = SecretId::parse(&chosen_secret_id)?;
         // The opaque snapshot binds the exact event-to-secret map and the heads
         // observed by the user. Never infer rejection of a newly arrived branch.

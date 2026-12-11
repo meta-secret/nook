@@ -73,12 +73,12 @@ pub use s3_provider::*;
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn choose_local_folder_backup_directory()
--> Result<NookLocalFolderConfig, crate::NookError> {
+-> Result<NookLocalFolderConfig, crate::NookRejection> {
     NookLocalFolderConfig::choose().await.map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn remove_local_folder_handle(handle_id: String) -> Result<(), crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn remove_local_folder_handle(handle_id: String) -> Result<(), crate::NookRejection> {
     LocalFolderHandles::current()
         .remove(handle_id)
         .await
@@ -86,7 +86,7 @@ pub use s3_provider::*;
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_id() -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_id() -> Result<String, crate::NookRejection> {
     Ok(CompactToken::generate()?.to_string())
 }
 
@@ -103,12 +103,12 @@ pub use s3_provider::*;
     rp_id: &str,
     credential_id: Vec<u8>,
     prf_input: Vec<u8>,
-) -> Result<BrowserCredentialRequestOptions, crate::NookError> {
+) -> Result<BrowserCredentialRequestOptions, crate::NookRejection> {
     BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
         rp_id,
         credential_id: &credential_id,
         prf_input: &prf_input,
-    })
+    }).map_err(Into::into)
 }
 
 #[wasm_bindgen]
@@ -126,25 +126,25 @@ pub use s3_provider::*;
     passkey_label: &str,
     user_handle: Vec<u8>,
     prf_input: Vec<u8>,
-) -> Result<BrowserCredentialCreationOptions, crate::NookError> {
+) -> Result<BrowserCredentialCreationOptions, crate::NookRejection> {
     BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
         rp_id,
         rp_name,
         passkey_label,
         user_handle: &user_handle,
         prf_input: &prf_input,
-    })
+    }).map_err(Into::into)
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_passkey_recovery_request_options(
     rp_id: &str,
-) -> Result<BrowserCredentialRequestOptions, crate::NookError> {
-    BrowserPasskeyClient::recovery_options(rp_id)
+) -> Result<BrowserCredentialRequestOptions, crate::NookRejection> {
+    BrowserPasskeyClient::recovery_options(rp_id).map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_secret_id() -> Result<String, crate::NookError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_secret_id() -> Result<String, crate::NookRejection> {
     Ok(SecretId::generate()?.to_string())
 }
 
@@ -156,7 +156,7 @@ pub use s3_provider::*;
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn default_password_generation_options()
--> Result<tsify::Ts<nook_core::PasswordGenerationOptions>, crate::NookError> {
+-> Result<tsify::Ts<nook_core::PasswordGenerationOptions>, crate::NookRejection> {
     let result = { PasswordGenerationOptions::default() };
     Ok(result.encode()?)
 }
@@ -169,10 +169,10 @@ pub fn default_password_generation_options()
 )]
 pub fn generate_password(
     options: &tsify::Ts<nook_core::PasswordGenerationOptions>,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     let options = options.decode()?;
 
-    Ok::<_, crate::NookError>(PasswordGenerationOptions::generate(options)?)
+    Ok(PasswordGenerationOptions::generate(options)?)
 }
 
 /// Display-only strength estimate shown beside a revealed password or key.
@@ -194,7 +194,7 @@ pub fn generate_password(
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_totp_code(
     secret: &str,
     unix_seconds: u64,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     Ok(NookTotpCode::authenticator_from_secret(secret)?
         .current_code(unix_seconds.into())
         .map_err(NookError::from)?
@@ -214,7 +214,7 @@ pub fn generate_password(
     secret: &str,
     code: &str,
     unix_seconds: u64,
-) -> Result<bool, crate::NookError> {
+) -> Result<bool, crate::NookRejection> {
     let authenticator = NookTotpCode::authenticator_from_secret(secret)?;
     let trimmed = code.trim();
     if trimmed.len() < 6 || trimmed.len() > 8 || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
@@ -266,7 +266,7 @@ pub fn provider_storage_detail(
     google_signed_in: String,
     icloud_signed_in: String,
     local_folder_needs_reconnect: String,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     let provider = provider.decode()?;
 
     let labels = nook_core::ProviderStorageDetailLabels {
@@ -311,7 +311,7 @@ pub fn update_provider_sync_metadata(
     revision: &NookProviderSyncRevision,
     manager_store_scope: &NookManagerStoreScope,
     synced_at: &str,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let mut snapshot = snapshot.decode()?;
 
     snapshot.providers = StorageProvider::update_sync_metadata(

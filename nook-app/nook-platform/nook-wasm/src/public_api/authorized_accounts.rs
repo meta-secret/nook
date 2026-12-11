@@ -39,7 +39,7 @@ impl AccountListOutput<'_> {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn connect_google_drive_vault_folder(
     access_token: &str,
-) -> Result<NookGoogleDriveFolder, crate::NookError> {
+) -> Result<NookGoogleDriveFolder, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
     let folder = DriveStorageClient::new(&token)
         .connect_vault_folder()
@@ -52,12 +52,12 @@ impl AccountListOutput<'_> {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_google_drive_authorized_accounts(
     access_token: &str,
     folder_id: &str,
-) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
     let accounts = DriveStorageClient::new(&token)
         .authorized_accounts(folder_id)
         .await?;
-    AccountListOutput(&accounts).encode()
+    AccountListOutput(&accounts).encode().map_err(Into::into)
 }
 
 /// Share the vault folder with one more Google account as a writer, then
@@ -67,7 +67,7 @@ impl AccountListOutput<'_> {
     access_token: &str,
     folder_id: &str,
     email: &str,
-) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
     let client = DriveStorageClient::new(&token);
     let email = client.authorized_accounts(folder_id).await?.addition(email)?;
@@ -77,7 +77,7 @@ impl AccountListOutput<'_> {
             email: email.as_str(),
         })
         .await?;
-    AccountListOutput(&client.authorized_accounts(folder_id).await?).encode()
+    AccountListOutput(&client.authorized_accounts(folder_id).await?).encode().map_err(Into::into)
 }
 
 /// Revoke one account's access to the vault folder, then return the
@@ -87,7 +87,7 @@ impl AccountListOutput<'_> {
     access_token: &str,
     folder_id: &str,
     email: &str,
-) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
     let client = DriveStorageClient::new(&token);
     let accounts = client.authorized_accounts(folder_id).await?;
@@ -95,7 +95,7 @@ impl AccountListOutput<'_> {
     client
         .delete_folder_permission(folder_id, &account.access_id)
         .await?;
-    AccountListOutput(&client.authorized_accounts(folder_id).await?).encode()
+    AccountListOutput(&client.authorized_accounts(folder_id).await?).encode().map_err(Into::into)
 }
 
 /// The iCloud accounts a fetched `CloudKit` share names.
@@ -107,12 +107,12 @@ impl AccountListOutput<'_> {
 )]
 pub fn icloud_authorized_accounts(
     share: &tsify::Ts<nook_core::ICloudShareObservation>,
-) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let share = share.decode()?;
     AccountListOutput(&AuthorizedAccountList::from_icloud_participants(
         &share.participants,
     ))
-    .encode()
+    .encode().map_err(Into::into)
 }
 
 /// The account a device invite names, checked against the provider's list.
@@ -125,7 +125,7 @@ pub fn icloud_authorized_accounts(
 pub fn authorized_invite_account(
     accounts: &tsify::Ts<AuthorizedAccountList>,
     email: &str,
-) -> Result<String, crate::NookError> {
+) -> Result<String, crate::NookRejection> {
     let accounts = accounts.decode()?;
     Ok(accounts.invite_account(email)?.email.as_str().to_owned())
 }
@@ -135,7 +135,7 @@ pub fn authorized_invite_account(
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn verify_joiner_account(
     invited: &str,
     signed_in: &str,
-) -> Result<(), crate::NookError> {
+) -> Result<(), crate::NookRejection> {
     Ok(JoinerAccountCheck { invited, signed_in }.verify()?)
 }
 

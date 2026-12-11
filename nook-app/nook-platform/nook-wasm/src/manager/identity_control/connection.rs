@@ -62,7 +62,7 @@ impl NookVaultManager {
         &self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         paired: &tsify::Ts<NookPairedVaults>,
-    ) -> Result<tsify::Ts<IdentityVaultPairingPlan>, NookError> {
+    ) -> Result<tsify::Ts<IdentityVaultPairingPlan>, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let paired = paired.decode()?;
         let identity = self.current_identity_snapshot(&providers).await?;
@@ -82,7 +82,7 @@ impl NookVaultManager {
     pub async fn begin_identity_connection(
         &mut self,
         label: &str,
-    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, crate::NookRejection> {
         let start = match self.connection_key().await? {
             IdentityConnectionKey::CurrentAppKey => NookIdentityConnectionStart::CurrentKey,
             IdentityConnectionKey::NewAppKey => {

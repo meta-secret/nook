@@ -165,7 +165,7 @@ impl NookVaultManager {
         &mut self,
         identity_id: String,
         label: &str,
-    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, crate::NookRejection> {
         let invited = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let local_log = Self::local_identity_log(&app_key).await?;
@@ -196,7 +196,7 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookIdentityJoinRequested>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityJoinRequested>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
@@ -268,7 +268,7 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookIdentityJoinCompletion>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityJoinCompletion>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
@@ -305,7 +305,7 @@ impl NookVaultManager {
         identity_id: String,
         member_label: String,
         events: Vec<String>,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let identity_id = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let events = events
@@ -354,7 +354,7 @@ impl NookVaultManager {
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
         rp_id: &str,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let key_in_use = self.unlocked_app_key()?;
@@ -451,7 +451,7 @@ impl NookVaultManager {
     /// with every vault's current DEK wrapped to it. Fails when this
     /// installation cannot open one of the identity's vaults.
     #[wasm_bindgen]
-    pub async fn approve_identity_join(&mut self, app_id: String) -> Result<(), NookError> {
+    pub async fn approve_identity_join(&mut self, app_id: String) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let state = self.current_identity_state().await?;
         let app_key = self.unlocked_app_key()?;
@@ -467,7 +467,7 @@ impl NookVaultManager {
 
     /// Deny a device asking to join this identity.
     #[wasm_bindgen]
-    pub async fn deny_identity_join(&mut self, app_id: String) -> Result<(), NookError> {
+    pub async fn deny_identity_join(&mut self, app_id: String) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let state = self.current_identity_state().await?;
         let app_key = self.unlocked_app_key()?;

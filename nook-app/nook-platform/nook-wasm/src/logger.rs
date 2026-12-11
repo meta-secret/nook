@@ -126,7 +126,7 @@ pub struct NookLogEntries(Vec<LogEntry>);
 #[wasm_bindgen]
 impl NookLogEntries {
     #[wasm_bindgen]
-    pub fn to_array(&self) -> Result<Vec<tsify::Ts<LogEntry>>, crate::NookError> {
+    pub fn to_array(&self) -> Result<Vec<tsify::Ts<LogEntry>>, crate::NookRejection> {
         let result = { self.0.clone() };
         Ok(result
             .iter()
@@ -481,7 +481,7 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn log_set_level(level: &str) -> Result<(), crate::NookError> {
+pub fn log_set_level(level: &str) -> Result<(), crate::NookRejection> {
     Ok(LoggerState::log_set_level(level)?)
 }
 impl LoggerState {
@@ -524,7 +524,7 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn log_record(level: &str, scope: &str, message: &str) -> Result<(), crate::NookError> {
+pub fn log_record(level: &str, scope: &str, message: &str) -> Result<(), crate::NookRejection> {
     Ok(LoggerState::log_record_entry(LoggerLogRecordEntry {
         level,
         scope,
@@ -543,7 +543,7 @@ pub fn log_record_with_data(
     scope: &str,
     message: &str,
     data: String,
-) -> Result<(), crate::NookError> {
+) -> Result<(), crate::NookRejection> {
     Ok(LoggerState::log_record_entry(LoggerLogRecordEntry {
         level,
         scope,
@@ -584,8 +584,8 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_flush() -> Result<(), crate::NookError> {
-    LoggerState::log_flush().await
+pub async fn log_flush() -> Result<(), crate::NookRejection> {
+    LoggerState::log_flush().await.map_err(Into::into)
 }
 impl LoggerState {
     async fn log_flush() -> Result<(), crate::NookError> {
@@ -602,8 +602,8 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_dump() -> Result<NookLogEntries, crate::NookError> {
-    LoggerState::log_dump().await
+pub async fn log_dump() -> Result<NookLogEntries, crate::NookRejection> {
+    LoggerState::log_dump().await.map_err(Into::into)
 }
 impl LoggerState {
     async fn log_dump() -> Result<NookLogEntries, crate::NookError> {
@@ -633,13 +633,13 @@ pub async fn log_dump_page(
     min_level: String,
     limit: u32,
     offset: u32,
-) -> Result<NookLogEntries, crate::NookError> {
+) -> Result<NookLogEntries, crate::NookRejection> {
     LoggerState::log_dump_page(LoggerPage {
         min_level,
         limit,
         offset,
     })
-    .await
+    .await.map_err(Into::into)
 }
 impl LoggerState {
     async fn log_dump_page(request: LoggerPage) -> Result<NookLogEntries, crate::NookError> {
@@ -671,8 +671,8 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_count() -> Result<u32, crate::NookError> {
-    LoggerState::log_count().await
+pub async fn log_count() -> Result<u32, crate::NookRejection> {
+    LoggerState::log_count().await.map_err(Into::into)
 }
 impl LoggerState {
     async fn log_count() -> Result<u32, crate::NookError> {
@@ -702,8 +702,8 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_clear() -> Result<(), crate::NookError> {
-    LoggerState::log_clear().await
+pub async fn log_clear() -> Result<(), crate::NookRejection> {
+    LoggerState::log_clear().await.map_err(Into::into)
 }
 impl LoggerState {
     async fn log_clear() -> Result<(), crate::NookError> {

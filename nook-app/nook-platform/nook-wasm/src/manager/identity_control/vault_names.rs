@@ -29,7 +29,7 @@ impl NookVaultManager {
         &self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         store_id: &str,
-    ) -> Result<tsify::Ts<GrantedVaultNameRead>, NookError> {
+    ) -> Result<tsify::Ts<GrantedVaultNameRead>, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let store_id = StoreId::parse(store_id)?;
         let rows = ProviderRows {

@@ -27,29 +27,29 @@ enum SentinelShareIssuance {
 #[wasm_bindgen]
 impl NookVaultManager {
     /// Verify that passkey authorization loaded this browser's device identity.
-    pub fn init_device(&mut self) -> Result<(), NookError> {
+    pub fn init_device(&mut self) -> Result<(), crate::NookRejection> {
         self.ensure_device_identity()?;
         Ok(())
     }
 
-    pub fn list_pending_joins(&self) -> Result<Vec<NookJoinRequest>, NookError> {
+    pub fn list_pending_joins(&self) -> Result<Vec<NookJoinRequest>, crate::NookRejection> {
         Ok(self.pending_joins()?)
     }
 
     /// Pull the latest vault file from storage when it changed; update the active session.
-    pub fn list_vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
+    pub fn list_vault_members(&self) -> Result<Vec<NookVaultMember>, crate::NookRejection> {
         Ok(self.vault_members()?)
     }
 
     /// Ensure the genesis / approver device appears in the roster when keys are
     /// present but `members:` rows were not replayed from the event log.
     #[wasm_bindgen]
-    pub async fn ensure_vault_roster_hydrated_js(&mut self) -> Result<bool, NookError> {
+    pub async fn ensure_vault_roster_hydrated_js(&mut self) -> Result<bool, crate::NookRejection> {
         Ok(self.ensure_vault_roster_hydrated().await?)
     }
 
     /// Device B publishes a join request record with its public key.
-    pub async fn create_join_request(&mut self, requested_at: String) -> Result<(), NookError> {
+    pub async fn create_join_request(&mut self, requested_at: String) -> Result<(), crate::NookRejection> {
         let identity = self.device_identity()?;
         let signing = self.ensure_signing_identity().await?;
         let signing_pk =
@@ -69,7 +69,7 @@ impl NookVaultManager {
     }
 
     /// Device A approves a pending join by encrypting DEC for the requester.
-    pub async fn approve_join_request(&mut self, join_device_id: String) -> Result<(), NookError> {
+    pub async fn approve_join_request(&mut self, join_device_id: String) -> Result<(), crate::NookRejection> {
         self.application
             .validate_session_access(self.vault.architecture.vault_type)?;
         let identity = self.device_identity()?;
@@ -247,7 +247,7 @@ impl NookVaultManager {
         join_public_key: String,
         join_signing_public_key: String,
         label: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         self.application
             .validate_extension_approval(self.vault.architecture.vault_type)?;
         let identity = self.device_identity()?;
@@ -292,12 +292,12 @@ impl NookVaultManager {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn device_signing_public_key_js(&mut self) -> Result<String, NookError> {
+    pub async fn device_signing_public_key_js(&mut self) -> Result<String, crate::NookRejection> {
         let signing = self.ensure_signing_identity().await?;
         Ok(hex::encode(signing.verifying_key().as_bytes()))
     }
 
-    pub async fn deny_join_request(&mut self, join_device_id: String) -> Result<(), NookError> {
+    pub async fn deny_join_request(&mut self, join_device_id: String) -> Result<(), crate::NookRejection> {
         let records = self.stored_records_snapshot();
         let join_device = DeviceId::parse(&join_device_id)?;
         if !records.iter().any(|record| {
@@ -320,7 +320,7 @@ impl NookVaultManager {
         &mut self,
         secrets_key: String,
         members_key: String,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
@@ -348,7 +348,7 @@ impl NookVaultManager {
     }
 
     /// Back-compat alias — `members_key` must equal `secrets_key` (legacy test path only).
-    pub async fn enroll_with_dec(&mut self, dec: String) -> Result<(), NookError> {
+    pub async fn enroll_with_dec(&mut self, dec: String) -> Result<(), crate::NookRejection> {
         self.enroll_with_keys(dec.clone(), dec).await
     }
 }

@@ -150,10 +150,10 @@ impl NookIdentityMemberSnapshot {
         }
     }
 
-    pub fn label(&self) -> Result<String, crate::NookError> {
+    pub fn label(&self) -> Result<String, crate::NookRejection> {
         match &self.label {
             MemberLabelState::Named(label) => Ok(label.clone()),
-            MemberLabelState::Unnamed => Err(NookError::invariant("Identity member label is unknown")),
+            MemberLabelState::Unnamed => Err(NookError::invariant("Identity member label is unknown").into()),
         }
     }
 }
@@ -274,7 +274,7 @@ impl NookIdentitySnapshot {
 
     /// Three words derived from the identity id, the same ones a provider
     /// listing shows for it.
-    pub fn words(&self) -> Result<Vec<String>, crate::NookError> {
+    pub fn words(&self) -> Result<Vec<String>, crate::NookRejection> {
         let identity_id = nook_core::IdentityId::parse(&self.identity_id)?;
         Ok(nook_core::IdentityWords::of(&identity_id).words().to_vec())
     }
@@ -364,10 +364,10 @@ impl NookIdentitySnapshotLoad {
         }
     }
 
-    pub fn snapshot(&self) -> Result<NookIdentitySnapshot, crate::NookError> {
+    pub fn snapshot(&self) -> Result<NookIdentitySnapshot, crate::NookRejection> {
         match &self.0 {
             NookIdentitySnapshotLoadValue::Missing => {
-                Err(NookError::invariant("Local identity snapshot is missing"))
+                Err(NookError::invariant("Local identity snapshot is missing").into())
             }
             NookIdentitySnapshotLoadValue::Present(snapshot) => Ok(snapshot.clone()),
         }
@@ -459,7 +459,7 @@ impl NookIdentityDirectorySnapshotRequest {
 
 #[wasm_bindgen]
 impl NookIdentityDirectorySnapshotRequest {
-    pub async fn resolve(&self) -> Result<NookIdentityDirectorySnapshot, crate::NookError> {
+    pub async fn resolve(&self) -> Result<NookIdentityDirectorySnapshot, crate::NookRejection> {
         NookIdentityDirectorySnapshot::identity_directory_snapshot_for_session(
             BrowserIdentityDirectorySnapshotForSession {
                 session_app_id: &self.session_app_id,
@@ -467,7 +467,7 @@ impl NookIdentityDirectorySnapshotRequest {
                 selected_store_id: self.selected_store_id.scope(),
             },
         )
-        .await
+        .await.map_err(Into::into)
     }
 }
 
@@ -646,7 +646,7 @@ impl NookSelectedVaultIdentityContextKind {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub async fn load_identity_directory_snapshot()
--> Result<NookIdentityDirectorySnapshot, crate::NookError> {
+-> Result<NookIdentityDirectorySnapshot, crate::NookRejection> {
     NookIdentityDirectorySnapshot::identity_directory_snapshot_for_session(
         BrowserIdentityDirectorySnapshotForSession {
             session_app_id: "",
@@ -654,7 +654,7 @@ pub async fn load_identity_directory_snapshot()
             selected_store_id: VaultSnapshotScope::Directory,
         },
     )
-    .await
+    .await.map_err(Into::into)
 }
 
 #[wasm_bindgen]
@@ -662,7 +662,7 @@ pub async fn load_identity_directory_snapshot()
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn select_identity(identity_id: String) -> Result<(), crate::NookError> {
+pub async fn select_identity(identity_id: String) -> Result<(), crate::NookRejection> {
     let identity_id =
         IdentityId::parse(&identity_id).map_err(NookError::from)?;
     NookDatabase::update_identity_directory(move |directory| {
@@ -672,7 +672,7 @@ pub async fn select_identity(identity_id: String) -> Result<(), crate::NookError
             .map_err(|rejected| NookError::Database(rejected.into_cause().to_string()))
     })
     .await
-    .map_err(NookError::from)
+    .map_err(Into::into)
 }
 
 #[wasm_bindgen]
@@ -680,7 +680,7 @@ pub async fn select_identity(identity_id: String) -> Result<(), crate::NookError
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn load_identity_snapshot() -> Result<NookIdentitySnapshotLoad, crate::NookError> {
+pub async fn load_identity_snapshot() -> Result<NookIdentitySnapshotLoad, crate::NookRejection> {
     let current_app = match NookDatabase::load_wrapped_device_identity()
         .await
         .map_err(NookError::from)?

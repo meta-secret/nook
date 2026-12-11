@@ -40,12 +40,12 @@ impl NookVaultManager {
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
         rp_id: &str,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, crate::NookRejection> {
         self.clear_keyring_passkey_check();
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let passkey = CheckedPasskey { rp_id }.derive().await?;
-        self.add_passkey_member(&source, identity_id, passkey).await
+        self.add_passkey_member(&source, identity_id, passkey).await.map_err(Into::into)
     }
 
     /// Open with the passkey checked on the current recovery list. Re-read
@@ -54,11 +54,11 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let passkey = self.take_checked_keyring(&source, &identity_id)?;
-        self.add_passkey_member(&source, identity_id, passkey).await
+        self.add_passkey_member(&source, identity_id, passkey).await.map_err(Into::into)
     }
 }
 

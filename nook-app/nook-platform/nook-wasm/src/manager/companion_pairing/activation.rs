@@ -195,9 +195,9 @@ impl NookPrevalidatedCompanionPairingApproval {
     pub fn with_event_log(
         self,
         records: NookExternalEventLogRecords,
-    ) -> Result<NookPreparedCompanionPairingActivation, NookError> {
+    ) -> Result<NookPreparedCompanionPairingActivation, crate::NookRejection> {
         self.prepare_with_event_log(records)
-            .map_err(|error| error.js_error())
+            .map_err(|error| error.js_error()).map_err(Into::into)
     }
 }
 

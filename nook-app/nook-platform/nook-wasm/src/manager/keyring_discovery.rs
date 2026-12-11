@@ -16,6 +16,7 @@
 use crate::{TypedInput, TypedOutput};
 use nook_core::ProviderKeyringDiscovery;
 use wasm_bindgen::prelude::wasm_bindgen;
+#[cfg(test)]
 use crate::NookError;
 
 use super::{NookVaultManager, PreparedProvider};
@@ -30,7 +31,7 @@ impl NookVaultManager {
     pub async fn discover_provider_keyrings(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, NookError> {
+    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, crate::NookRejection> {
         let connection = connection.decode()?;
         self.reset_vault_session();
         self.prepare_storage(&connection).await?;
@@ -51,7 +52,7 @@ impl NookVaultManager {
     pub async fn discover_backup_folder_keyrings(
         &mut self,
         handle_id: &str,
-    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, NookError> {
+    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, crate::NookRejection> {
         self.reset_vault_session();
         let folder = OpenedLocation::LocalFolder(LocalFolderLocation {
             folder: LocalFolderHandles::current().open_folder(handle_id).await?,

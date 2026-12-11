@@ -65,7 +65,7 @@ impl NookBrowserLocale {
 
     #[wasm_bindgen]
 
-    pub fn app_locale(&self) -> Result<tsify::Ts<NookAppLocale>, crate::NookError> {
+    pub fn app_locale(&self) -> Result<tsify::Ts<NookAppLocale>, crate::NookRejection> {
         let result = { SupportedAppLocale::resolve(self.language_tags.iter().map(String::as_str)) };
         Ok(result.encode()?)
     }
@@ -104,10 +104,10 @@ pub struct NookClientRunModeUtil;
 
 #[wasm_bindgen]
 impl NookClientRunModeUtil {
-    pub fn parse(mode: &str) -> Result<NookClientRunMode, crate::NookError> {
+    pub fn parse(mode: &str) -> Result<NookClientRunMode, crate::NookRejection> {
         ClientRunMode::try_from(mode)
             .map(Into::into)
-            .map_err(|error| NookError::invariant(&error))
+            .map_err(|error| NookError::invariant(&error)).map_err(Into::into)
     }
 }
 

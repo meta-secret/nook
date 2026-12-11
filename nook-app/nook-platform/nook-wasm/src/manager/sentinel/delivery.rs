@@ -33,7 +33,7 @@ impl NookSentinelStoredDeliveriesRequest {
 
 #[wasm_bindgen]
 impl NookSentinelStoredDeliveriesRequest {
-    pub async fn resolve(&self) -> Result<Vec<NookSentinelStoredDeliverySummary>, NookError> {
+    pub async fn resolve(&self) -> Result<Vec<NookSentinelStoredDeliverySummary>, crate::NookRejection> {
         let mut summaries = Vec::new();
         for entry in
             NookDatabase::list_sentinel_genesis_share_deliveries(self.identity.device_id().as_str())
@@ -69,7 +69,7 @@ impl NookVaultManager {
         request_json: &str,
         delivery_json: &str,
         provider_snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-    ) -> Result<String, crate::NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let provider_snapshot = provider_snapshot.decode()?;
 
         let request: nook_core::SentinelGenesisRequest = serde_json::from_str(request_json)
@@ -91,7 +91,7 @@ impl NookVaultManager {
     pub async fn accept_sentinel_onboarding_package(
         &mut self,
         package_json: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let package = SentinelOnboardingPackage::decode(&package_json)?;
         let identity = self.ensure_device_identity()?;
         let accepted = SentinelOnboardingRecipient {
@@ -128,7 +128,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn sentinel_stored_deliveries_request(
         &self,
-    ) -> Result<NookSentinelStoredDeliveriesRequest, NookError> {
+    ) -> Result<NookSentinelStoredDeliveriesRequest, crate::NookRejection> {
         Ok(NookSentinelStoredDeliveriesRequest::new(
             self.device_identity()?,
         ))
@@ -139,7 +139,7 @@ impl NookVaultManager {
     pub async fn load_sentinel_genesis_share_delivery(
         &mut self,
         store_id: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let identity = self.ensure_device_identity()?;
         let stored_json = match NookDatabase::load_sentinel_genesis_share_delivery(
             SentinelDbLoadSentinelGenesisShareDelivery {

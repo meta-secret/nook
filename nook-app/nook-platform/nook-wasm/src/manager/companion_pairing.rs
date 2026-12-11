@@ -28,7 +28,7 @@ impl NookCompanionPairingExtensionEndpoint {
     #[allow(clippy::needless_pass_by_value)]
     pub fn new(
         request: &tsify::Ts<CompanionPairingRequest>,
-    ) -> Result<Self, crate::NookError> {
+    ) -> Result<Self, crate::NookRejection> {
         let request = request.decode()?;
 
         Ok(Self {
@@ -37,7 +37,7 @@ impl NookCompanionPairingExtensionEndpoint {
         })
     }
 
-    pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, crate::NookError> {
+    pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, crate::NookRejection> {
         let result = self
             .inner
             .request()
@@ -45,7 +45,7 @@ impl NookCompanionPairingExtensionEndpoint {
         Ok(result.encode()?)
     }
 
-    pub fn take_authority(self) -> Result<NookCompanionPairingApprovalAuthority, NookError> {
+    pub fn take_authority(self) -> Result<NookCompanionPairingApprovalAuthority, crate::NookRejection> {
         Ok(NookCompanionPairingApprovalAuthority {
             inner: self
                 .inner
@@ -71,13 +71,13 @@ impl NookCompanionPairingApprovalAuthority {
 
         attempt: &tsify::Ts<CompanionPairingApprovalAttempt>,
         providers: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<NookPrevalidatedCompanionPairingApproval, crate::NookError> {
+    ) -> Result<NookPrevalidatedCompanionPairingApproval, crate::NookRejection> {
         let providers = providers.decode()?;
 
         let attempt = attempt.decode()?;
 
         self.prevalidate_inner(manager, attempt, providers)
-            .map_err(NookVaultManager::failure_js_error)
+            .map_err(NookVaultManager::failure_js_error).map_err(Into::into)
     }
 }
 

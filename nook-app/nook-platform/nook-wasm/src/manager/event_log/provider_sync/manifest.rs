@@ -25,7 +25,7 @@ impl NookVaultManager {
         let location = self.current_vault_location()?;
         let result = match self.publish_vault_manifest(&location).await {
             Err(
-                NookError::S3Request(S3RequestFailure::ManifestConflict)
+                NookError::S3Request { failure: S3RequestFailure::ManifestConflict, .. }
                 | NookError::CloudInventoryConflict,
             ) => {
                 // A competing publisher advanced beyond the admitted set.
@@ -65,19 +65,19 @@ impl NookVaultManager {
                     self.storage.mode(),
                     StorageMode::GoogleDrive | StorageMode::ICloud
                 ) {
-                    return Err(NookError::IncompleteEventManifest);
+                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
                 }
                 self.vault.crypto.get()?;
                 let super::LocalEventBytes::Stored(expected) = local.get_bytes(&visible) else {
-                    return Err(NookError::IncompleteEventManifest);
+                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
                 };
                 let super::RemoteEventRead::Retrieved(actual) =
                     self.read_provider_event_at(location, &visible).await?
                 else {
-                    return Err(NookError::IncompleteEventManifest);
+                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
                 };
                 if actual != expected {
-                    return Err(NookError::IncompleteEventManifest);
+                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
                 }
             }
         }

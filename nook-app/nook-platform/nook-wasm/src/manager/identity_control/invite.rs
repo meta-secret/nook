@@ -90,13 +90,13 @@ impl NookVaultManager {
             .union_identity_log_with_current_provider(&identity_id)
             .await?;
         if log.is_empty() {
-            return Err(NookError::InviteKeyringNotVisible);
+            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::KeyringNotVisible)));
         }
         let state = IdentityControlState::project(&log)?;
         match ReplicatedIdentityStanding::of(&state, app_key.app_id()) {
             ReplicatedIdentityStanding::ActiveMember => return Ok(()),
             ReplicatedIdentityStanding::Revoked => {
-                return Err(NookError::InstallationRemoved);
+                return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::InstallationRemoved)));
             }
             ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {}
         }
@@ -104,15 +104,15 @@ impl NookVaultManager {
             .invite_claimant(&invite.invite_id)
             .is_some_and(|claimant| claimant != app_key.app_id())
         {
-            return Err(NookError::InviteAlreadyUsed);
+            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::AlreadyUsed)));
         }
         let issued = log
             .issued_invite_now(&invite.invite_id)
-            .ok_or(NookError::InviteNotPublished)?;
+            .ok_or(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::NotPublished)))?;
         // An unreadable expiry counts as expired.
         let expires_at = Date::parse(issued.expires_at.as_str());
         if expires_at.is_nan() || Date::now() > expires_at {
-            return Err(NookError::InviteExpired);
+            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::Expired)));
         }
         let member = self.own_identity_member_keys(&app_key).await?;
         let signing = self.ensure_signing_identity().await?;
@@ -134,7 +134,7 @@ impl NookVaultManager {
         let bytes = event.serialize_storage_yaml()?;
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
         if inserted.status != IdentityEventInsertStatus::Applied {
-            return Err(NookError::InviteNotAccepted);
+            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::NotAccepted)));
         }
         NookDatabase::save_identity_events(IdentityLogWrite {
             identity_id: &identity_id,
@@ -146,8 +146,8 @@ impl NookVaultManager {
             .await?;
         match merged.invite_claimant(&invite.invite_id) {
             Some(claimant) if claimant == app_key.app_id() => Ok(()),
-            Some(_) => Err(NookError::InviteAlreadyUsed),
-            None => Err(NookError::InviteNotAccepted),
+            Some(_) => Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::AlreadyUsed))),
+            None => Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::NotAccepted))),
         }
     }
 }
@@ -163,7 +163,7 @@ impl NookVaultManager {
         &mut self,
         input: &NookEnrollmentIssueInput,
         passphrase: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let state = self.current_identity_state().await?;
         let opened = self.opened_identity_vault_keys(&state)?;
         let invite_id = IdentityInviteId::generate()?;
@@ -213,7 +213,7 @@ impl NookVaultManager {
         code: String,
         passphrase: String,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         let normalized = EnrollmentLinkInput { input: &code }.normalize();
         let payload = CheckedEnrollmentEnvelope::parse(&normalized)?.decrypt(&passphrase)?;

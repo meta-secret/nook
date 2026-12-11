@@ -21,7 +21,7 @@ impl NookVaultManager {
     pub async fn sync_identity_log_with_local_folder(
         &mut self,
         handle_id: String,
-    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, NookError> {
+    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let folder = LocalFolderHandles::current()

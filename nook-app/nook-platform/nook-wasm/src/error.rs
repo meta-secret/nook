@@ -66,6 +66,33 @@ pub enum NookError {
     AuthenticatorIssuerHosts(#[from] AuthenticatorIssuerHostsError),
     #[error(transparent)]
     AuthenticatorEnrollment(#[from] AuthenticatorEnrollmentError),
+    #[error(transparent)]
+    KeyringLabel(#[from] nook_auth2::PublicKeyringLabelError),
+    #[error(transparent)]
+    SecretHistory(#[from] nook_core::SecretHistoryError),
+    #[error(transparent)]
+    PasskeyDetail(#[from] nook_core::PasskeyDetailReadError),
+    #[error(transparent)]
+    IdentityAppInventory(#[from] nook_core::IdentityAppInventoryError),
+    #[error(transparent)]
+    CompanionPairing(#[from] nook_companion_core::CompanionPairingError),
+    #[error(transparent)]
+    VaultHost(#[from] nook_companion_core::VaultHostPolicyError),
+    #[error(transparent)]
+    LoginObservation(#[from] nook_companion_core::LoginObservationError),
+    #[error(transparent)]
+    ImportedExtensionEventLog(#[from] nook_companion_core::ImportedExtensionEventLogError),
+    #[error(transparent)]
+    ExtensionEventLogResponse(#[from] nook_companion_core::ExtensionVaultEventLogResponseError),
+    #[error(transparent)]
+    SentinelDeliveryNotPending(#[from] nook_core::SentinelDeliveryNotPending),
+    #[error(transparent)]
+    ProviderDraftMismatch(#[from] nook_core::ProviderDraftMismatch),
+    #[error(transparent)]
+    FormatHistory(#[from] nook_core::format_history::FormatHistoryError),
+
+    #[error("JSON serialization failed")]
+    Json(#[from] serde_json::Error),
 
     // A typed failure this crate raises itself.
     #[error("App protection failed: {0:?}")]

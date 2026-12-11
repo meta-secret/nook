@@ -330,7 +330,7 @@ impl NookSecretRecord {
     #[wasm_bindgen(getter, js_name = personalData)]
     pub fn personal_data(
         &self,
-    ) -> Result<tsify::Ts<nook_core::PersonalDataView>, crate::NookError> {
+    ) -> Result<tsify::Ts<nook_core::PersonalDataView>, crate::NookRejection> {
         let view = Zeroizing::new(
             nook_core::PersonalDataView::from_value(&self.record.data).map_err(NookError::from)?,
         );

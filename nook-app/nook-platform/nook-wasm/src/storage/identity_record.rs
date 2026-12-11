@@ -151,9 +151,7 @@ const RETIRED_APP_IDS_KEY: &str = "retired_app_ids_v1";
 
 impl NookDatabase {
     pub(crate) fn map_domain_error(error: MultiDeviceError) -> NookError {
-        let message = error.to_string();
-        drop(error);
-        NookError::Database(message)
+        NookError::from(error)
     }
 }
 
@@ -506,9 +504,7 @@ impl NookDatabase {
                 resolved_identity.identity_id
             }
             AppKeyIdentityMembership::Unenrolled => {
-                return Err(NookError::Database(
-                    MultiDeviceError::IdentityEnrollmentRequired.to_string(),
-                ));
+                return Err(NookError::from(MultiDeviceError::IdentityEnrollmentRequired));
             }
         };
         let value = directory

@@ -113,7 +113,7 @@ impl NookVaultManager {
     }
 
     // Initialize an empty database
-    pub async fn initialize_empty(&mut self) -> Result<(), NookError> {
+    pub async fn initialize_empty(&mut self) -> Result<(), crate::NookRejection> {
         drop(self.status.tx.send("INITIALIZE_START".to_owned()));
         self.vault.meta.secrets.clear();
         if self.needs_genesis_persist()? {

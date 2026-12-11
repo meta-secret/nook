@@ -41,7 +41,7 @@ impl NookVaultManager {
         encryption_public_key: String,
         signing_public_key: String,
         label: String,
-    ) -> Result<bool, NookError> {
+    ) -> Result<bool, crate::NookRejection> {
         // Only the Simple app adds the extension; Sentinel never connects to it.
         self.application.validate_extension_keyring_approval()?;
         let app_id = AppId::parse(&app_id)?;
@@ -75,7 +75,7 @@ impl NookVaultManager {
 
     /// The control log of the keyring in use, for an app it just added.
     #[wasm_bindgen]
-    pub async fn export_identity_log(&self) -> Result<tsify::Ts<NookIdentityLogExport>, NookError> {
+    pub async fn export_identity_log(&self) -> Result<tsify::Ts<NookIdentityLogExport>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;

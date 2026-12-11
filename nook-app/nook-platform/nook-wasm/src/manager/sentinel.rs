@@ -56,7 +56,7 @@ impl NookVaultManager {
     pub async fn start_sentinel_genesis(
         &mut self,
         args: &tsify::Ts<nook_core::StartSentinelGenesisArgs>,
-    ) -> Result<NookSentinelGenesisStatus, crate::NookError> {
+    ) -> Result<NookSentinelGenesisStatus, crate::NookRejection> {
         let mut args = args.decode()?;
 
         let pending = NookDatabase::load_sentinel_genesis_finalization_pending().await;
@@ -65,7 +65,7 @@ impl NookVaultManager {
         {
             return Err(NookError::invariant(
                 "A finalized Sentinel setup is awaiting durable completion; retry finalization first.",
-            ));
+            ).into());
         }
         args.label = args.label.trim().to_owned();
         self.assign_vault_name(&args.label);
@@ -74,12 +74,12 @@ impl NookVaultManager {
         let session = args.start(&identity, &signing)?;
         self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
         self.sentinel_genesis = CeremonyState::Active(session);
-        Ok::<_, crate::NookError>(self.sentinel_genesis_status())
+        Ok(self.sentinel_genesis_status())
     }
 
     /// Public pairing request rendered as QR/link/paste JSON by the web layer.
     #[wasm_bindgen]
-    pub fn sentinel_genesis_request_json(&self) -> Result<String, NookError> {
+    pub fn sentinel_genesis_request_json(&self) -> Result<String, crate::NookRejection> {
         let session = self
             .sentinel_genesis
             .get("No Sentinel genesis ceremony is active.")?;
@@ -94,7 +94,7 @@ impl NookVaultManager {
     pub async fn create_sentinel_genesis_public_key_announcement(
         &mut self,
         participant_label: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let identity = self.ensure_device_identity()?;
         let signing = self.ensure_signing_identity().await?;
         let announcement =
@@ -114,7 +114,7 @@ impl NookVaultManager {
         &mut self,
         request_json: String,
         participant_label: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let request_json = (nook_core::SentinelGenesisLinkInput {
             input: &request_json,
         })
@@ -138,7 +138,7 @@ impl NookVaultManager {
 
     /// Remember the initiator request so a later share delivery can be verified.
     #[wasm_bindgen]
-    pub fn remember_sentinel_genesis_request(&mut self, request_json: &str) -> Result<(), NookError> {
+    pub fn remember_sentinel_genesis_request(&mut self, request_json: &str) -> Result<(), crate::NookRejection> {
         let request_json = (nook_core::SentinelGenesisLinkInput {
             input: request_json,
         })
@@ -156,7 +156,7 @@ impl NookVaultManager {
         &mut self,
         response_json: &str,
         participant_label: &str,
-    ) -> Result<NookSentinelGenesisStatus, NookError> {
+    ) -> Result<NookSentinelGenesisStatus, crate::NookRejection> {
         self.sentinel_genesis
             .get("No Sentinel genesis ceremony is active.")?;
         let response_json = (nook_core::SentinelGenesisLinkInput {
@@ -166,7 +166,7 @@ impl NookVaultManager {
         let session = match mem::replace(&mut self.sentinel_genesis, CeremonyState::Inactive) {
             CeremonyState::Active(session) => session,
             CeremonyState::Inactive => {
-                return Err(NookError::invariant("No Sentinel genesis ceremony is active."));
+                return Err(NookError::invariant("No Sentinel genesis ceremony is active.").into());
             }
         };
         let (session, result) = match session.collect_payload(&response_json, participant_label) {
@@ -202,7 +202,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn complete_sentinel_genesis_delivery(
         &mut self,
-    ) -> Result<nook_core::SentinelGenesisPhase, NookError> {
+    ) -> Result<nook_core::SentinelGenesisPhase, crate::NookRejection> {
         self.sentinel_genesis_phase = self
             .sentinel_genesis_phase
             .complete_delivery()
@@ -215,7 +215,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn start_sentinel_unlock(
         &mut self,
-    ) -> Result<NookSentinelUnlockSessionStatus, NookError> {
+    ) -> Result<NookSentinelUnlockSessionStatus, crate::NookRejection> {
         let identity = self.ensure_device_identity()?;
         let signing = self.ensure_signing_identity().await?;
         let policy = self.vault.architecture.sentinel.policy()?;
@@ -249,7 +249,7 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub fn sentinel_unlock_request_json(&self) -> Result<String, NookError> {
+    pub fn sentinel_unlock_request_json(&self) -> Result<String, crate::NookRejection> {
         let session = self
             .sentinel_unlock
             .get("No Sentinel unlock ceremony is active.")?;
@@ -263,7 +263,7 @@ impl NookVaultManager {
     pub async fn respond_to_sentinel_unlock_request(
         &mut self,
         request_json: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let request: nook_core::SentinelUnlockRequest = serde_json::from_str(&request_json)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let identity = self.ensure_device_identity()?;
@@ -328,7 +328,7 @@ impl NookVaultManager {
     pub fn add_sentinel_unlock_response(
         &mut self,
         response_json: &str,
-    ) -> Result<NookSentinelUnlockSessionStatus, NookError> {
+    ) -> Result<NookSentinelUnlockSessionStatus, crate::NookRejection> {
         let response: nook_core::SentinelUnlockResponse = serde_json::from_str(response_json)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let session = self.take_sentinel_unlock()?;
@@ -346,10 +346,10 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn sentinel_unlock_session_status(
         &self,
-    ) -> Result<NookSentinelUnlockSessionStatus, NookError> {
+    ) -> Result<NookSentinelUnlockSessionStatus, crate::NookRejection> {
         match &self.sentinel_unlock {
             CeremonyState::Active(session) => {
-                NookSentinelUnlockSessionStatus::from_status(session.status())
+                NookSentinelUnlockSessionStatus::from_status(session.status()).map_err(Into::into)
             }
             CeremonyState::Inactive => Ok(NookSentinelUnlockSessionStatus::inactive()),
         }
@@ -361,7 +361,7 @@ impl NookVaultManager {
     pub async fn accept_sentinel_genesis_share_delivery(
         &mut self,
         delivery_json: String,
-    ) -> Result<String, NookError> {
+    ) -> Result<String, crate::NookRejection> {
         let delivery: nook_core::SentinelGenesisShareDelivery =
             serde_json::from_str(&delivery_json)
                 .map_err(|error| NookError::Serialization(error.to_string()))?;
