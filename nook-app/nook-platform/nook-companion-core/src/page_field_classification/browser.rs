@@ -6,6 +6,7 @@ use super::{
     OneTimeCodeEntryEvidence, OneTimeCodeEntrySignals, PageInputFieldObservation, PageInputType,
     PageSecondFactorRoute,
 };
+use crate::recovery_code_language::RecoveryCodeSubject;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -31,8 +32,7 @@ impl IdleAuthenticationTextDependencies {
                 .copied()
                 .map(AuthenticationControlText::new)
                 .collect(),
-            recovery_instructions:
-                crate::recovery_code_language::RecoveryCodeSubject::plural_phrases().collect(),
+            recovery_instructions: RecoveryCodeSubject::plural_phrases().collect(),
             setup_instructions:
                 crate::AuthenticationAuthenticatorSetupCopy::authenticator_references().collect(),
         }
