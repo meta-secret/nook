@@ -1,3 +1,5 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
+import { ProviderRosterRound } from '$lib/vault/provider-roster-round.svelte'
 import { err, ok, type Result } from 'neverthrow'
 import * as wasmModule from '$app-wasm'
 import {
@@ -414,6 +416,36 @@ describe('provider synchronization', () => {
       ok(ProviderSyncOutcome.Synced),
     )
     expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+  })
+
+  test('a failed S3 wake probe preserves its operation, status and the resume origin', async () => {
+    const { state, hint } = wakeRound()
+    const source: NookFailure = {
+      kind: 'provider',
+      detail: {
+        request: { kind: 's3', detail: 'wakeProbe' },
+        cause: { kind: 'answered', detail: { status: 403, meaning: 'forbidden' } },
+      },
+    }
+    hint.mockRejectedValue(new NookFailureFixture(source))
+    const request: Parameters<typeof state.syncProviderById>[0] = {
+      providerId: 'object-store',
+      visibility: ProviderSyncVisibility.Quiet,
+      failureHandling: ProviderSyncFailureHandling.Propagate,
+      trigger: VaultSyncTrigger.Resume,
+      rosterRound: new ProviderRosterRound(state),
+    }
+    const synced = await state.syncProviderById(request)
+    const expected: NookFailure = {
+      kind: 'flow',
+      detail: {
+        kind: 'providerSync',
+        detail: { provider: 's3', origin: 'resume', source },
+      },
+    }
+    expect(synced._unsafeUnwrapErr().failure).toEqual(expected)
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+    expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
   })
 
   test('an unexpected bridge exception cannot certify the S3 mount', async () => {
