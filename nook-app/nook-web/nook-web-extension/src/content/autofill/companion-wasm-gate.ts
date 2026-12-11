@@ -9,7 +9,7 @@ export interface AutofillStartupRequest {
   readonly discard: () => void
 }
 
-/** The vault URL decision already waits for the offscreen companion runtime. */
+/** The vault URL decision already waits for the worker's companion runtime. */
 export class AutofillStartup {
   private static readonly intents = ['submit', 'click', 'keydown'] as const
   constructor(private readonly request: AutofillStartupRequest) {}

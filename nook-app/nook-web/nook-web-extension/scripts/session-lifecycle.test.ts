@@ -1,8 +1,4 @@
-import { describe, expect, mock, spyOn, test } from 'bun:test'
-import {
-  RuntimePageKind,
-  simpleVaultRuntime,
-} from '../src/lib/simple-vault-runtime'
+import { describe, expect, mock, test } from 'bun:test'
 import {
   VAULT_REVISION_CHANNEL,
   VaultRevisionAnnouncement,
@@ -42,22 +38,10 @@ function installAuthenticationSurfaceHost({
   sendMessage,
 }: AuthenticationSurfaceHost): void {
   Object.assign(globalThis, {
+    __NOOK_SIMPLE_VAULT_URL__: 'https://simple.nokey.sh/',
     location: new URL('chrome-extension://nook/service-worker.js'),
     chrome: {
-      runtime: {
-        sendMessage: (
-          message: { payload: { candidateUrl: string } },
-          callback: (response: { ok: true; result: boolean }) => void,
-        ) => {
-          const hostname = new URL(message.payload.candidateUrl).hostname
-          callback({
-            ok: true,
-            result:
-              hostname === 'simple.example.test' ||
-              hostname === 'sentinel.example.test',
-          })
-        },
-      },
+      runtime: {},
       tabs: {
         query: (
           _query: chrome.tabs.QueryInfo,
@@ -106,28 +90,22 @@ describe('ensureExtensionSessionDocument', () => {
 })
 
 describe('authentication surface notifications', () => {
-  test('only refreshes tabs confirmed by the runtime as ordinary websites', async () => {
+  test('refreshes ordinary tabs after lock with no offscreen receiver', async () => {
     const sendMessage = mock(async () => ({ ok: true }))
     const host: AuthenticationSurfaceHost = {
       tabs: [
-        browserTab('https://unavailable.example.test/', 5),
+        browserTab('https://simple.nokey.sh/unlock', 5),
         browserTab('https://login.example.test/', 7),
+        browserTab('https://sentinel.dev.nokey.sh/', 8),
       ],
       sendMessage,
     }
     installAuthenticationSurfaceHost(host)
-    const lookup = spyOn(simpleVaultRuntime, 'isRuntimeNookVaultAppUrl')
-      .mockResolvedValueOnce(RuntimePageKind.Unavailable)
-      .mockResolvedValueOnce(RuntimePageKind.Website)
-    try {
-      const { extensionSessionLifecycle } =
-        await import('../src/background/service-worker/session-lifecycle')
-      await extensionSessionLifecycle.refreshAuthenticationSurfaces()
-      expect(sendMessage).toHaveBeenCalledTimes(1)
-      expect(sendMessage).toHaveBeenCalledWith(7, expect.anything())
-    } finally {
-      lookup.mockRestore()
-    }
+    const { extensionSessionLifecycle } =
+      await import('../src/background/service-worker/session-lifecycle')
+    await extensionSessionLifecycle.refreshAuthenticationSurfaces()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledWith(7, expect.anything())
   })
 
   test('refreshes every available tab and tolerates tabs without ids', async () => {
@@ -261,8 +239,8 @@ describe('authentication surface notifications', () => {
     installAuthenticationSurfaceHost({
       tabs: [
         browserTab('chrome://newtab/', 3),
-        browserTab('https://simple.example.test/', 5),
-        browserTab('https://sentinel.example.test/', 7),
+        browserTab('https://simple.nokey.sh/', 5),
+        browserTab('https://sentinel.nokey.sh/', 7),
       ],
       sendMessage: (tabId) => {
         messages.push(tabId)
