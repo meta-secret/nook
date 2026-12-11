@@ -9,6 +9,36 @@ use super::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
+/// Necessary text for waking the corresponding classifier. A hit never
+/// authorizes an action. Passkey terms use expanded identities, so their word
+/// separators may be implicit in the original control label.
+#[derive(Serialize, Tsify)]
+pub struct IdleAuthenticationTextDependencies {
+    #[tsify(type = "readonly string[]")]
+    passkey_labels: Vec<AuthenticationControlText<'static>>,
+    #[tsify(type = "readonly string[]")]
+    recovery_instructions: Vec<AuthenticationControlText<'static>>,
+    #[tsify(type = "readonly string[]")]
+    setup_instructions: Vec<AuthenticationControlText<'static>>,
+}
+
+impl IdleAuthenticationTextDependencies {
+    #[must_use]
+    pub fn from_classifiers() -> Self {
+        Self {
+            passkey_labels: super::PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS
+                .iter()
+                .copied()
+                .map(AuthenticationControlText::new)
+                .collect(),
+            recovery_instructions:
+                crate::recovery_code_language::RecoveryCodeSubject::plural_phrases().collect(),
+            setup_instructions:
+                crate::AuthenticationAuthenticatorSetupCopy::authenticator_references().collect(),
+        }
+    }
+}
+
 /// The existing numeric wasm-bindgen route used by the browser message contract.
 /// The domain enum's ordinary Serde representation is used by other callers.
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -324,6 +354,92 @@ mod tests {
                 ..Self::context()
             }
         }
+    }
+
+    #[test]
+    fn idle_labels_cover_normalized_passkey_controls_without_standalone_pass() {
+        let terms = IdleAuthenticationTextDependencies::from_classifiers();
+        let labels: Vec<_> = terms
+            .passkey_labels
+            .iter()
+            .map(AuthenticationControlText::as_str)
+            .collect();
+        assert!(!labels.contains(&"pass"));
+        for label in [
+            "passKey",
+            "PASSKEY",
+            "webauthn",
+            "security-key",
+            "hardware_key",
+            "fido2",
+            "touch.ID",
+            "face/ID",
+            "windows#hello",
+            "security\u{85}key",
+        ] {
+            assert!(
+                AuthenticationAdvanceControlObservation::looks_like_passkey_control_label(label)
+            );
+            let expanded = AuthenticationControlText::new(label).expand_identity_text();
+            assert!(AuthenticationControlText::new(&expanded).contains_any_word(&labels));
+        }
+    }
+
+    #[test]
+    fn idle_instructions_cover_each_recovery_subject_and_setup_reference() -> anyhow::Result<()> {
+        use crate::{
+            AuthenticationAuthenticatorSetupCopy, AuthenticationAuthenticatorSetupEvidence,
+            AuthenticationAuthenticatorSetupObservation, AuthenticationBackupCodesEvidence,
+            AuthenticationBackupCodesObservation, AuthenticationQrMediaObservation,
+            BackupCodeCandidatePresence,
+        };
+
+        let terms = IdleAuthenticationTextDependencies::from_classifiers();
+        for copy in [
+            "SAVE BACKUP CODES!",
+            "Print recovery codes.",
+            "Keep emergency codes",
+        ] {
+            let recovery = AuthenticationBackupCodesEvidence {
+                text: copy,
+                candidate_presence: BackupCodeCandidatePresence::Absent,
+            };
+            assert_eq!(
+                AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(recovery),
+                AuthenticationBackupCodesObservation::Present
+            );
+            let normalized = copy.to_ascii_lowercase();
+            assert!(
+                terms
+                    .recovery_instructions
+                    .iter()
+                    .any(|term| normalized.contains(term.as_str()))
+            );
+        }
+        for copy in [
+            "Scan QR with Authenticator",
+            "Enter setup key in your authentication app",
+            "Scan QR using your TOTP app.",
+        ] {
+            let setup = AuthenticationAuthenticatorSetupEvidence {
+                visible_context_copy: AuthenticationAuthenticatorSetupCopy::try_from(
+                    copy.to_owned(),
+                )?,
+                qr_media: AuthenticationQrMediaObservation::Present,
+            };
+            assert_eq!(
+                AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(&setup),
+                AuthenticationAuthenticatorSetupObservation::Present
+            );
+            let normalized = copy.to_ascii_lowercase();
+            assert!(
+                terms
+                    .setup_instructions
+                    .iter()
+                    .any(|term| normalized.contains(term.as_str()))
+            );
+        }
+        Ok(())
     }
 
     #[test]

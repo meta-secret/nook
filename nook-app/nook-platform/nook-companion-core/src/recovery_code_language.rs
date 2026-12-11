@@ -17,6 +17,14 @@ pub(crate) enum RecoveryCodeSubject {
 }
 impl RecoveryCodeSubject {
     const ALL: [Self; 3] = [Self::Backup, Self::Recovery, Self::Emergency];
+
+    pub(crate) fn plural_phrases() -> impl Iterator<Item = AuthenticationControlText<'static>> {
+        Self::ALL
+            .into_iter()
+            .map(Self::plural_phrase)
+            .map(AuthenticationControlText::new)
+    }
+
     fn singular_phrase(self) -> &'static str {
         match self {
             Self::Backup => "backup code",
