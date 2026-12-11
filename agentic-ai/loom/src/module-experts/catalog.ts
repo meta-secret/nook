@@ -188,6 +188,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-extension/src/background/service-worker/side-panel-tab-target.ts',
   'nook-app/nook-web/nook-web-extension/src/background/service-worker/vault-event-log-export.ts',
   'nook-app/nook-web/nook-web-extension/src/background/service-worker/website-login-options-wire-adapter.ts',
+  'nook-app/nook-web/nook-web-extension/src/background/service-worker/worker-vault-policy.ts',
   'nook-app/nook-web/nook-web-extension/src/background/vault-runtime.ts',
   'nook-app/nook-web/nook-web-extension/src/content/autofill.ts',
   'nook-app/nook-web/nook-web-extension/src/content/autofill/authentication-activity-progress.ts',
