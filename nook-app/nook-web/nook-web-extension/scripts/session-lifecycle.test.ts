@@ -1,4 +1,9 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
+import {
+  RuntimePageKind,
+  simpleVaultRuntime,
+} from '../src/lib/simple-vault-runtime'
+import type { CompanionWasmRuntimeMessage } from '../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import {
   VAULT_REVISION_CHANNEL,
   VaultRevisionAnnouncement,
@@ -38,22 +43,10 @@ function installAuthenticationSurfaceHost({
   sendMessage,
 }: AuthenticationSurfaceHost): void {
   Object.assign(globalThis, {
+    __NOOK_SIMPLE_VAULT_URL__: 'https://simple.nokey.sh/',
     location: new URL('chrome-extension://nook/service-worker.js'),
     chrome: {
-      runtime: {
-        sendMessage: (
-          message: { payload: { candidateUrl: string } },
-          callback: (response: { ok: true; result: boolean }) => void,
-        ) => {
-          const hostname = new URL(message.payload.candidateUrl).hostname
-          callback({
-            ok: true,
-            result:
-              hostname === 'simple.example.test' ||
-              hostname === 'sentinel.example.test',
-          })
-        },
-      },
+      runtime: {},
       tabs: {
         query: (
           _query: chrome.tabs.QueryInfo,
@@ -101,7 +94,100 @@ describe('ensureExtensionSessionDocument', () => {
   })
 })
 
+type WorkerListener = Parameters<typeof chrome.runtime.onMessage.addListener>[0]
+type WorkerDelivery = [
+  CompanionWasmRuntimeMessage,
+  Parameters<WorkerListener>[2],
+]
+
+test('the registered worker answers startup from the authorized frame without an offscreen session', async () => {
+  const listeners: WorkerListener[] = []
+  const id = 'nook-extension'
+  const website = new URL('https://login.example.test/sign-in')
+  const vault = new URL('https://sentinel.dev.nokey.sh/')
+  const sender: chrome.runtime.MessageSender = {
+    id,
+    tab: browserTab(website.href, 7),
+    url: website.href,
+  }
+  const chrome = {
+    runtime: {
+      id,
+      getURL: (path: string) => `chrome-extension://${id}/${path}`,
+      onMessage: {
+        addListener: (listener: WorkerListener) => listeners.push(listener),
+      },
+      onMessageExternal: { addListener() {} },
+      sendMessage: (...[message, respond]: WorkerDelivery) => {
+        for (const listener of listeners) listener(message, sender, respond)
+      },
+    },
+    storage: {
+      session: {
+        get: async () => ({}),
+        set: async () => {},
+        remove: async () => {},
+      },
+    },
+    sidePanel: { setPanelBehavior: async () => {} },
+    tabs: { onRemoved: { addListener() {} } },
+  }
+  const host = {
+    chrome,
+    location: website,
+    __NOOK_SIMPLE_VAULT_URL__: 'https://simple.nokey.sh/',
+  }
+  const previous = Object.keys(host).map(
+    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+  )
+  try {
+    Object.assign(globalThis, host)
+    await import('../src/background/service-worker')
+    // The payload cannot override Chrome's own URL, even on a valid sender.
+    expect(await simpleVaultRuntime.isRuntimeNookVaultAppUrl(vault.href)).toBe(
+      RuntimePageKind.Website,
+    )
+    sender.url = vault.href
+    expect(
+      await simpleVaultRuntime.isRuntimeNookVaultAppUrl(website.href),
+    ).toBe(RuntimePageKind.Unavailable)
+    host.location = vault
+    Object.assign(globalThis, host)
+    expect(
+      await simpleVaultRuntime.isRuntimeNookVaultAppUrl(website.href),
+    ).toBe(RuntimePageKind.Vault)
+  } finally {
+    for (const [key, descriptor] of previous) {
+      switch (true) {
+        case !!descriptor:
+          Object.defineProperty(globalThis, key, descriptor)
+          break
+        case true:
+          Reflect.deleteProperty(globalThis, key)
+      }
+    }
+  }
+})
+
 describe('authentication surface notifications', () => {
+  test('refreshes ordinary tabs after lock with no offscreen receiver', async () => {
+    const sendMessage = mock(async () => ({ ok: true }))
+    const host: AuthenticationSurfaceHost = {
+      tabs: [
+        browserTab('https://simple.nokey.sh/unlock', 5),
+        browserTab('https://login.example.test/', 7),
+        browserTab('https://sentinel.dev.nokey.sh/', 8),
+      ],
+      sendMessage,
+    }
+    installAuthenticationSurfaceHost(host)
+    const { extensionSessionLifecycle } =
+      await import('../src/background/service-worker/session-lifecycle')
+    await extensionSessionLifecycle.refreshAuthenticationSurfaces()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledWith(7, expect.anything())
+  })
+
   test('refreshes every available tab and tolerates tabs without ids', async () => {
     const messages: Array<{ tabId: number; type: string }> = []
     installAuthenticationSurfaceHost({
@@ -233,8 +319,8 @@ describe('authentication surface notifications', () => {
     installAuthenticationSurfaceHost({
       tabs: [
         browserTab('chrome://newtab/', 3),
-        browserTab('https://simple.example.test/', 5),
-        browserTab('https://sentinel.example.test/', 7),
+        browserTab('https://simple.nokey.sh/', 5),
+        browserTab('https://sentinel.nokey.sh/', 7),
       ],
       sendMessage: (tabId) => {
         messages.push(tabId)

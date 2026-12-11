@@ -950,7 +950,7 @@ class LoginSaveInteraction {
     panel.append(toolbar, body)
     shadow.append(style, panel)
     document.documentElement.append(host)
-    widgetState.attachHost(host)
+    authenticationWidgetPosition.watchViewport(widgetState.attachHost(host))
     widgetState.assignWorkflowKey(`save:${offer.offerId}`)
     const pointerDragArgs: Parameters<
       typeof authenticationWidgetPosition.attachPointerDrag

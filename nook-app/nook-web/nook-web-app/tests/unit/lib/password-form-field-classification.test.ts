@@ -119,6 +119,69 @@ function holdClassification(runtime: PageInputRuntime) {
   }
 }
 
+describe('advance controls in a classification batch', () => {
+  test('queries once per batch and refreshes external form ownership', async () => {
+    const runtime = new PageInputRuntime()
+    const browser = { runtime }
+    vi.stubGlobal('chrome', browser)
+    renderForms()
+    const queries = vi.spyOn(document, 'querySelectorAll')
+    const first = holdClassification(runtime)
+    expect(
+      first.payload.fields.map(
+        (field) => field.loginContextObservation.advanceControlLabel,
+      ),
+    ).toEqual(['Continue', 'Continue', '', ''])
+    await first.apply()
+    expect(
+      queries.mock.calls.filter(([selector]) =>
+        selector.includes('#identifierNext'),
+      ),
+    ).toHaveLength(1)
+    expect(
+      queries.mock.calls.filter(([selector]) => selector === 'input'),
+    ).toHaveLength(1)
+
+    document.querySelector('button')?.setAttribute('form', 'second')
+    const next = holdClassification(runtime)
+    expect(
+      next.payload.fields.map(
+        (field) => field.loginContextObservation.advanceControlLabel,
+      ),
+    ).toEqual(['', '', 'Continue', 'Continue'])
+    await next.apply()
+    expect(
+      queries.mock.calls.filter(([selector]) =>
+        selector.includes('#identifierNext'),
+      ),
+    ).toHaveLength(2)
+  })
+
+  test('subtree fields see external controls in document order while labels stay inside the root', async () => {
+    const runtime = new PageInputRuntime()
+    const browser = { runtime }
+    vi.stubGlobal('chrome', browser)
+    const form = renderForms()
+    document.querySelector('button')?.replaceChildren('Cobalt')
+    form.insertAdjacentHTML('beforeend', '<button>Quartz</button>')
+    await passwordFieldDiscovery.prepareCompanionClassification(form)
+    const message = runtime.requests.find(
+      (request) =>
+        request.type === CompanionWasmSessionMessageType.ClassifyPageInputs,
+    )
+    expect(
+      message?.payload.fields.map(
+        (field) => field.loginContextObservation.advanceControlLabel,
+      ),
+    ).toEqual(['Quartz Cobalt', 'Quartz Cobalt'])
+    expect(
+      message?.payload.labels
+        .filter((label) => label.kind === CompanionWasmLabelKind.LoginAdvance)
+        .map((label) => label.value),
+    ).toEqual(['Quartz'])
+  })
+})
+
 describe('document label classification', () => {
   test('negative page text does not accumulate across repeated updates', async () => {
     const runtime = new PageInputRuntime()

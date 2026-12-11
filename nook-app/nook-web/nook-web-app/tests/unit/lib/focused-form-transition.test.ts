@@ -22,20 +22,6 @@ vi.hoisted(() => {
 })
 vi.mock(
   '../../../../nook-web-extension/src/content/autofill/companion-wasm-gate',
-  () => ({
-    queueSubmitCaptureUntilCompanionWasmReady: () => ({
-      capture: () => {},
-      discard: () => {},
-      enable: () => {},
-    }),
-    runAfterCompanionWasmReady: async () => {},
-  }),
-)
-vi.mock(
-  '../../../../nook-web-extension/src/content/autofill/companion-wasm-readiness',
-  () => ({
-    companionWasmReadiness: { waitForExtensionClassification: async () => {} },
-  }),
 )
 
 import { AuthenticationScanRenderLifecycle } from '../../../../nook-web-extension/src/content/autofill'
@@ -50,6 +36,7 @@ import {
   WidgetCredentialActuation,
   WidgetHostKind,
 } from '../../../../nook-web-extension/src/content/autofill/state'
+import { authenticationWidgetPosition } from '../../../../nook-web-extension/src/content/autofill/widget-position'
 import { workflowUi } from '../../../../nook-web-extension/src/content/autofill/workflow-ui'
 import { PilotVaultConnectionKind } from '../../../../nook-web-extension/src/content/autofill/widget-presentation-state'
 import {
@@ -138,6 +125,41 @@ test('delegated focus ignores a slider and respects widget dismissal', () => {
   } finally {
     widgetState.dismissed = dismissed
     retain.mockRestore()
+  }
+})
+
+test('viewport work survives a modal move and ends when the modal is removed', () => {
+  const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
+  vi.spyOn(lifecycle, 'schedule').mockImplementation(() => {})
+  const modal = document.createElement('dialog')
+  const host = document.createElement('aside')
+  modal.append(host)
+  document.body.append(modal)
+  const mounted = widgetState.attachHost(host)
+  authenticationWidgetPosition.watchViewport(mounted)
+  const rect = vi.spyOn(host, 'getBoundingClientRect')
+  const observer = new MutationObserver(() => {})
+  const options: MutationObserverInit = { childList: true }
+  observer.observe(document.body, options)
+  try {
+    modal.remove()
+    document.body.append(modal)
+    lifecycle.handleMutations(observer.takeRecords())
+    window.dispatchEvent(new Event('resize'))
+    expect(mounted.signal.aborted).toBe(false)
+    expect(rect).toHaveBeenCalledOnce()
+
+    const priorScan = scanState.sequence
+    modal.remove()
+    lifecycle.handleMutations(observer.takeRecords())
+    expect(scanState.sequence).toBeGreaterThan(priorScan)
+    expect(widgetState.host.kind).toBe(WidgetHostKind.Detached)
+    expect(mounted.signal.aborted).toBe(true)
+    window.dispatchEvent(new Event('resize'))
+    document.body.dispatchEvent(new Event('scroll'))
+    expect(rect).toHaveBeenCalledOnce()
+  } finally {
+    observer.disconnect()
   }
 })
 

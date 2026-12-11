@@ -56,13 +56,6 @@ vi.hoisted(() => {
 })
 vi.mock(
   '../../../../nook-web-extension/src/content/autofill/companion-wasm-gate',
-  () => ({ runAfterCompanionWasmReady: async () => {} }),
-)
-vi.mock(
-  '../../../../nook-web-extension/src/content/autofill/companion-wasm-readiness',
-  () => ({
-    companionWasmReadiness: { waitForExtensionClassification: async () => {} },
-  }),
 )
 
 type Reply = { ok: true; result: CompanionWasmSessionResponse } | { ok: false }
