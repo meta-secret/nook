@@ -80,6 +80,8 @@ pub enum TokenSource {
     FreshSignIn,
     /// A provider this device already saves supplied it.
     SavedProvider,
+    /// An existing browser sign-in supplied the provider session.
+    BrowserSession,
 }
 
 /// The step of an invite join that failed.
@@ -96,6 +98,8 @@ pub enum InviteJoinStep {
     ProviderGrant,
     DeviceIdentity,
     InvitationBinding,
+    /// The call did not return a typed provider step to the host.
+    ProviderCall,
     Provider(ProviderJoinStep),
     ProviderSave,
     OtherProvidersSave,
@@ -122,6 +126,8 @@ pub enum ProviderJoinStep {
     deny_unknown_fields
 )]
 pub enum ProviderSwitchBack {
+    /// The engine stopped before it could report whether it restored storage.
+    Unknown,
     /// The join had not switched providers.
     NotRequired,
     Restored,

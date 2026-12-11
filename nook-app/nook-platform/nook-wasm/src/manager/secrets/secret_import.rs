@@ -132,8 +132,7 @@ impl NookVaultManager {
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret import.".to_owned(),
-            )
-            .into());
+            ));
         }
 
         let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;

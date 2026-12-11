@@ -227,12 +227,12 @@ impl NookVaultManager {
         self.sentinel_genesis = CeremonyState::Inactive;
         self.sentinel_genesis_phase = SentinelGenesisPhase::DeliveringShares;
 
-        Ok(NookSentinelGenesisFinalizeResult::from_core(
+        NookSentinelGenesisFinalizeResult::from_core(
             pending.store_id,
             pending.architecture,
             &pending.participants,
             &pending.deliveries,
-        )?)
+        )
     }
 }
 

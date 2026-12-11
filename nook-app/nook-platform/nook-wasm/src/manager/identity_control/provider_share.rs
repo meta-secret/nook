@@ -155,9 +155,7 @@ impl NookVaultManager {
             })
             .map(|member| member.public_key.clone())
             .ok_or_else(|| {
-                crate::NookError::Database(
-                    "The added identity lists no key of this browser.".to_owned(),
-                )
+                crate::NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember)
             })?;
         let sealed = snapshot
             .seal_credentials_for(&public_key)

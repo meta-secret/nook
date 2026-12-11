@@ -216,13 +216,20 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn require_passkey_support() -> Result<BrowserPasskeyClient, NookError> {
-        let window = gloo_utils::window();
-        if !window.is_secure_context() {
+    fn require_secure_context(is_secure_context: bool) -> Result<(), NookError> {
+        if !is_secure_context {
+            // A blocked origin is not an absent authenticator. Do not
+            // invite the user to set a PIN in an insecure context.
             return Err(NookError::Refusal(Refusal::Passkey(
-                PasskeyRefusal::Unavailable,
+                PasskeyRefusal::CeremonyBlocked,
             )));
         }
+        Ok(())
+    }
+
+    fn require_passkey_support() -> Result<BrowserPasskeyClient, NookError> {
+        let window = gloo_utils::window();
+        Self::require_secure_context(window.is_secure_context())?;
 
         if !matches!(
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
@@ -453,6 +460,25 @@ pub(crate) use options::{BrowserPasskeyCreationOptions, BrowserPasskeyRequestOpt
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn insecure_origins_never_offer_a_pin() -> anyhow::Result<()> {
+        use nook_core::{NookFailure, PasskeyDisposition, PasskeyFailureRequest};
+        let error = BrowserPasskeyClient::require_secure_context(false)
+            .expect_err("insecure WebAuthn origin must be blocked");
+        let failure = NookFailure::from(&error);
+        assert_eq!(
+            failure,
+            NookFailure::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyBlocked))
+        );
+        for action in ["create", "recover", "unlock"] {
+            let request: PasskeyFailureRequest = serde_json::from_value(serde_json::json!({
+                "action": action, "hostname": "untrusted.example", "failure": failure,
+            }))?;
+            assert_eq!(request.report().disposition, PasskeyDisposition::Unchanged);
+        }
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     fn webauthn_exceptions_use_only_their_names_and_never_their_messages() {

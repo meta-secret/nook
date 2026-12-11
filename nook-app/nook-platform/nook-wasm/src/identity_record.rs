@@ -484,9 +484,7 @@ impl NookIdentityDirectorySnapshot {
             selected_store_id,
         } = request;
         let session_app_id = session_app_id.trim();
-        let projection = NookDatabase::load_local_identity_projection(session_app_id)
-            .await
-            .map_err(NookError::from)?;
+        let projection = NookDatabase::load_local_identity_projection(session_app_id).await?;
         let protected = projection.protected;
         let current_app = if session_app_id.is_empty() {
             match &protected {
@@ -684,26 +682,19 @@ pub async fn select_identity(identity_id: String) -> Result<(), crate::NookRejec
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub async fn load_identity_snapshot() -> Result<NookIdentitySnapshotLoad, crate::NookRejection> {
-    let current_app = match NookDatabase::load_wrapped_device_identity()
-        .await
-        .map_err(NookError::from)?
-    {
+    let current_app = match NookDatabase::load_wrapped_device_identity().await? {
         ProtectedIdentityLookup::Configured(identity) => {
             CurrentAppIdentity::Identified(identity.app_id)
         }
         ProtectedIdentityLookup::Unconfigured => CurrentAppIdentity::Unidentified,
     };
-    let SelectedIdentityRecord::Selected(record) = NookDatabase::load_selected_identity()
-        .await
-        .map_err(NookError::from)?
+    let SelectedIdentityRecord::Selected(record) = NookDatabase::load_selected_identity().await?
     else {
         return Ok(NookIdentitySnapshotLoad(
             NookIdentitySnapshotLoadValue::Missing,
         ));
     };
-    let keyring = NookDatabase::load_keyring()
-        .await
-        .map_err(NookError::from)?;
+    let keyring = NookDatabase::load_keyring().await?;
     let local_protections = LocalAppProtection::local_app_protections(&keyring);
     Ok(NookIdentitySnapshotLoad(
         NookIdentitySnapshotLoadValue::Present(

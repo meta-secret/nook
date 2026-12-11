@@ -5,7 +5,7 @@ use crate::NookDatabase;
 use nook_core::LocalEventBytes;
 use nook_core::VaultProjection;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "browser-wasm-tests"))]
 use crate::NookError;
 use crate::types::NookVaultAccessReport;
 use nook_core::VaultEvent;

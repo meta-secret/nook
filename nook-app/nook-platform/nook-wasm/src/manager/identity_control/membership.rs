@@ -31,10 +31,9 @@ impl NookVaultManager {
                         members_key: app_key.decrypt_envelope(&dek.members_key_ciphertext)?,
                     },
                 )),
-                IdentityVaultDekLookup::NotGranted => Err(NookError::Database(format!(
-                    "This installation cannot open vault {} to share it.",
-                    vault.store_id
-                ))),
+                IdentityVaultDekLookup::NotGranted => Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::VaultKeyNotGranted,
+                )),
             })
             .collect()
     }
@@ -44,8 +43,8 @@ impl NookVaultManager {
         let identity_id = Self::current_identity_id(&app_key).await?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
         if log.is_empty() {
-            return Err(NookError::Database(
-                "This identity has no replicated control log yet.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::IdentityLogMissing,
             ));
         }
         IdentityControlState::project(&log).map_err(Into::into)
@@ -82,7 +81,9 @@ impl NookVaultManager {
         let app_id = AppId::parse(&app_id)?;
         let state = self.current_identity_state().await?;
         if state.member(&app_id).is_none() {
-            return Err(NookError::invariant("App key is not an active identity member.").into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into(),
+            );
         }
         self.append_identity_operations(vec![IdentityControlOperation::MemberRenamed {
             app_id,

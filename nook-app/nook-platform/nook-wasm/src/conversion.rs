@@ -33,7 +33,7 @@ impl NookVaultSyncResult {
         request: SyncResultSessionRequest<'_>,
     ) -> Result<NookVaultSyncResult, NookError> {
         let SyncResultSessionRequest { manager, changed } = request;
-        Ok(NookVaultSyncResult::session(manager, changed)?)
+        NookVaultSyncResult::session(manager, changed)
     }
 }
 

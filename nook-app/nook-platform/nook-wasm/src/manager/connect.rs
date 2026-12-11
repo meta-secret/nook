@@ -475,7 +475,7 @@ impl NookVaultManager {
         self.purge_legacy_plaintext_search_catalog().await?;
         if let Err(error) = self.resume_pending_security_epoch_rotation(&identity).await {
             self.reset_vault_session();
-            return Err(error.into());
+            return Err(error);
         }
         VerifiedVaultAccessFlow::Connect
             .complete(Ok(()), identity.device_id(), &self.vault.store_id)
@@ -491,7 +491,7 @@ impl NookVaultManager {
             Ok(pending) => pending,
             Err(error) => {
                 self.reset_vault_session();
-                return Err(error.into());
+                return Err(error);
             }
         };
         if let Err(error) = self
@@ -499,7 +499,7 @@ impl NookVaultManager {
             .await
         {
             self.reset_vault_session();
-            return Err(error.into());
+            return Err(error);
         }
         drop(self.status.tx.send("READY".to_owned()));
         tracing::info!(
@@ -544,15 +544,14 @@ impl NookVaultManager {
                         == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
                 {
                     self.prepare_sentinel_ceremony_session(&cache)?;
-                    Err(err.into())
+                    Err(err)
                 }
-                Err(err) => Err(err.into()),
+                Err(err) => Err(err),
             }
         } else {
-            Err(
-                NookError::Precondition(nook_core::EnginePrecondition::VaultEventLogRequired)
-                    .into(),
-            )
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired,
+            ))
         }
     }
 
@@ -612,13 +611,13 @@ impl NookVaultManager {
         })? {
             ConnectAccessStatus::Ready => {}
             ConnectAccessStatus::JoinPending => {
-                return Err(NookError::Database(
-                    "Join request pending. An enrolled device must approve before you can connect. After approval, click Connect vault again.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::EnrollmentPending,
                 ));
             }
             ConnectAccessStatus::NeedsEnrollment => {
-                return Err(NookError::Database(
-                    "This device is not enrolled yet. Request access from an enrolled device, then connect again.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::EnrollmentRequired,
                 ));
             }
         }

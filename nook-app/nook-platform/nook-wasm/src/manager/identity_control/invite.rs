@@ -5,7 +5,9 @@
 use crate::TypedInput;
 use crate::error::{InviteJoinError, SwitchBack};
 use crate::manager::{PreparedProvider, ProviderPreparation};
+use crate::types::TypedBoundaryError;
 use nook_core::{InviteGrant, InviteJoinStep, ProviderJoinStep};
+use std::mem;
 
 use js_sys::Date;
 use nook_core::{
@@ -285,7 +287,7 @@ impl NookVaultManager {
         match grant {
             InviteGrant::ProviderKey { provider } | InviteGrant::SharedSignIn { provider, .. }
                 if provider == connection.mode() => {}
-            _ => return Err(crate::types::TypedBoundaryError::Input.into()),
+            _ => return Err(TypedBoundaryError::Input.into()),
         }
         let normalized = EnrollmentLinkInput { input: &code }.normalize();
         let payload = CheckedEnrollmentEnvelope::parse(&normalized)
@@ -315,7 +317,7 @@ impl NookVaultManager {
             })
         })?;
         let original_mode = self.storage.mode();
-        let original_outbox = std::mem::take(&mut self.sync_outbox);
+        let original_outbox = mem::take(&mut self.sync_outbox);
         let vault_name = self.vault.vault_name.clone();
         let original_provider = self.install_storage(crate::manager::StorageInstallation {
             prepared,

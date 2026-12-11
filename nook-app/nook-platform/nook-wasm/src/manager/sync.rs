@@ -16,7 +16,6 @@ use nook_core::{
     ActiveVaultScope, AppKeyIdentityMembership, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
     StorageConnection, StorageMode, StoreId, VaultAccessStatus, VaultFormatDocument,
 };
-use nook_i18n::keys;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -30,7 +29,7 @@ impl NookVaultManager {
     ) -> Result<NookActiveVaultSelectionState, crate::NookRejection> {
         let selected = StoreId::parse(store_id)?;
         let id = selected.as_str();
-        let refused = || NookError::invariant(keys::ErrorsKey::VaultSelectionFailed.as_str());
+        let refused = || NookError::Browser(nook_core::BrowserFailure::VaultSelectionFailed);
         let app_key = self.unlocked_app_key()?;
         if !self.vault.store_id.is_empty() && self.vault.store_id != id {
             return Err(refused().into());
@@ -97,13 +96,7 @@ impl NookVaultManager {
         let StorageConnection::S3 { connection } = connection.decode()? else {
             return Ok(true);
         };
-        Ok(self.s3_wake_needed(&connection).await.unwrap_or_else(|_| {
-            tracing::warn!(
-                scope = "wasm-sync",
-                "S3 wake probe failed, using ordinary sync"
-            );
-            true
-        }))
+        self.s3_wake_needed(&connection).await.map_err(Into::into)
     }
 
     pub async fn sync_vault_from_storage(
@@ -187,10 +180,10 @@ impl NookVaultManager {
             Err(error) => Err(error),
         };
         let restore_result = match initial_storage_mode {
-            StorageMode::Local => self
-                .prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
-                .await
-                .map_err(NookError::from),
+            StorageMode::Local => {
+                self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
+                    .await
+            }
             StorageMode::Github
             | StorageMode::GoogleDrive
             | StorageMode::ICloud
@@ -210,13 +203,11 @@ impl NookVaultManager {
     ) -> Result<NookVaultSyncResult, NookError> {
         if self.vault.crypto.is_unlocked() {
             if changed {
-                self.persist_projection_cache()
-                    .await
-                    .map_err(NookError::from)?;
+                self.persist_projection_cache().await?;
             }
         } else {
             // Locked sentinel joiners still need share/join meta for ceremony.
-            drop(self.materialize_vault_meta_from_events().await);
+            self.materialize_vault_meta_from_events().await?;
         }
         let result = NookVaultSyncResult::sync_result_session(SyncResultSessionRequest {
             manager: self,
@@ -280,7 +271,14 @@ mod browser_tests {
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
         fresh.application = nook_core::VaultApplication::Simple;
         fresh.event_log.enabled = true;
-        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        let refusal = fresh
+            .restore_active_vault_session(&held)
+            .await
+            .expect_err("a running session cannot be replaced");
+        assert_eq!(
+            refusal.failure(),
+            nook_core::NookFailure::Browser(nook_core::BrowserFailure::VaultSelectionFailed)
+        );
         assert!(fresh.event_log.enabled);
         fresh.event_log.enabled = false;
         assert_eq!(

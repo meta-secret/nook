@@ -13,7 +13,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-#[cfg(test)]
+#[cfg(all(test, feature = "browser-wasm-tests"))]
 use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_core::ProviderKeyringDiscovery;

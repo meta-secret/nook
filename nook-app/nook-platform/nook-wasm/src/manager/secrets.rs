@@ -55,8 +55,7 @@ impl NookVaultManager {
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret creation.".to_owned(),
-            )
-            .into());
+            ));
         }
         let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
         let mut typed_value = SecretValue::from_yaml_str(input.secret_type, &input.data)?;
@@ -468,11 +467,9 @@ impl NookVaultManager {
         flush_result: Result<(), NookError>,
         restore_local: bool,
     ) -> Result<(), NookError> {
-        let flush_result = flush_result.map_err(NookError::from);
         let restore_result = if restore_local {
             self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
                 .await
-                .map_err(NookError::from)
         } else {
             Ok(())
         };

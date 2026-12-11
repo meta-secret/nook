@@ -108,8 +108,8 @@ impl NookVaultManager {
     async fn recovery_removal(&self, id: &AppId) -> Result<IdentityControlState, NookError> {
         let state = self.current_identity_state().await?;
         if state.recovery_member(id).is_none() {
-            return Err(NookError::Database(
-                "This is not a recovery passphrase of the keyring.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::RecoveryPassphraseMismatch,
             ));
         }
         Ok(state)
@@ -127,8 +127,8 @@ impl NookVaultManager {
             .identity_events(identity_id)
             .await?;
         if events.is_empty() {
-            return Err(NookError::Database(
-                "No identity log was found at this provider.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::IdentityLogMissing,
             ));
         }
         let log = IdentityControlLog::new(identity_id.clone())
@@ -155,7 +155,7 @@ impl NookVaultManager {
         let app_key = self.unlocked_app_key()?;
         if state.member(app_key.app_id()).is_none() {
             return Err(
-                NookError::Database("This app is not a member of the keyring.".to_owned()).into(),
+                NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into(),
             );
         }
         let pending = PendingRecoveryPassphrase::begin(&RecoveryPassphraseStart {
@@ -179,10 +179,9 @@ impl NookVaultManager {
     ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, crate::NookRejection> {
         let typed = TypedRecoveryWords::from(words);
         let CeremonyState::Active(pending) = &self.recovery_passphrase else {
-            return Err(NookError::Database(
-                "No recovery passphrase is waiting to be confirmed.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::RecoveryNotPending).into(),
+            );
         };
         if let Err(refusal) = pending.confirm(&typed) {
             return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?);
@@ -276,10 +275,9 @@ impl NookVaultManager {
             })
             .map_err(NookDatabase::map_domain_error)?;
         if binding == IdentityInvitationBinding::AlreadyBound {
-            return Err(NookError::Database(
-                "This browser already belongs to the identity.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),
+            );
         }
         let member = self.own_identity_member_keys(&app_key).await?;
         let device_signer = self.ensure_signing_identity().await?;
@@ -329,7 +327,7 @@ impl NookVaultManager {
         {
             NookIdentityJoinCompletion::Approved => Ok(NookRecoveryWordsCheck::Accepted.encode()?),
             NookIdentityJoinCompletion::Pending | NookIdentityJoinCompletion::Denied => Err(
-                NookError::Database("The recovery approval did not admit this device.".to_owned())
+                NookError::Precondition(nook_core::EnginePrecondition::RecoveryApprovalRejected)
                     .into(),
             ),
         }

@@ -252,16 +252,17 @@ impl InviteJoinStep {
     /// An invite step supplies guidance when its cause has no message of its own.
     fn operation(self) -> MessageKey {
         match self {
-            Self::PayloadDecryption => MessageKey::of(keys::ReceiverKey::UnlockFailed),
+            Self::PayloadDecryption => MessageKey::of(keys::ReceiverKey::OpenFailed),
             Self::ProviderSave | Self::OtherProvidersSave => {
                 MessageKey::of(keys::ReceiverKey::SaveFailed)
             }
-            Self::InviteFollow => MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed),
-            Self::ProviderPlan
+            Self::InviteFollow
+            | Self::ProviderPlan
             | Self::ProviderGrant
             | Self::DeviceIdentity
             | Self::InvitationBinding
-            | Self::Provider(_) => MessageKey::of(keys::ProviderIdentitiesKey::JoinFailed),
+            | Self::ProviderCall
+            | Self::Provider(_) => MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed),
         }
     }
 }
@@ -605,11 +606,12 @@ mod tests {
     #[test]
     fn an_invite_step_explains_a_failure_without_its_own_message() {
         let operation = MessageKey::of(keys::ProviderIdentitiesKey::JoinFailed);
+        let finish_failed = MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed);
         let save_failed = MessageKey::of(keys::ReceiverKey::SaveFailed);
         for (step, shown) in [
             (
                 InviteJoinStep::PayloadDecryption,
-                MessageKey::of(keys::ReceiverKey::UnlockFailed),
+                MessageKey::of(keys::ReceiverKey::OpenFailed),
             ),
             (InviteJoinStep::ProviderSave, save_failed.clone()),
             (InviteJoinStep::OtherProvidersSave, save_failed),
@@ -617,13 +619,14 @@ mod tests {
                 InviteJoinStep::InviteFollow,
                 MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed),
             ),
-            (InviteJoinStep::ProviderPlan, operation.clone()),
-            (InviteJoinStep::ProviderGrant, operation.clone()),
-            (InviteJoinStep::DeviceIdentity, operation.clone()),
-            (InviteJoinStep::InvitationBinding, operation.clone()),
+            (InviteJoinStep::ProviderPlan, finish_failed.clone()),
+            (InviteJoinStep::ProviderGrant, finish_failed.clone()),
+            (InviteJoinStep::ProviderCall, finish_failed.clone()),
+            (InviteJoinStep::DeviceIdentity, finish_failed.clone()),
+            (InviteJoinStep::InvitationBinding, finish_failed.clone()),
             (
                 InviteJoinStep::Provider(ProviderJoinStep::JoinConfirmation),
-                operation.clone(),
+                finish_failed,
             ),
         ] {
             let failure = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {

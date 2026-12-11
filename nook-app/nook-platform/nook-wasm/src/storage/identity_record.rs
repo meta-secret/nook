@@ -515,12 +515,9 @@ impl NookDatabase {
             .find(|identity| identity.identity_id == identity_id)
             .cloned()
             .ok_or_else(|| {
-                NookError::Database(
-                    MultiDeviceError::IdentityNotFound {
-                        identity_id: identity_id.to_string(),
-                    }
-                    .to_string(),
-                )
+                NookError::MultiDevice(MultiDeviceError::IdentityNotFound {
+                    identity_id: identity_id.to_string(),
+                })
             })?;
         Ok(IdentityDirectoryWrite { directory, value })
     }
@@ -569,7 +566,7 @@ impl NookDatabase {
                     },
                 })
                 .map(IdentityDirectoryWrite::from)
-                .map_err(|rejected| NookError::Database(rejected.into_cause().to_string()))
+                .map_err(|rejected| NookError::from(rejected.into_cause()))
         })
         .await
     }

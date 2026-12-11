@@ -604,10 +604,9 @@ mod tests {
     }
 
     #[test]
-    fn key_and_record_skip_reasons_are_reported() -> anyhow::Result<()> {
+    fn key_skip_reasons_are_reported() -> anyhow::Result<()> {
         let base = UpstreamPasskey::new;
         let wrong_curve = 2_i128.to_le_bytes();
-        let prf = json!({"hmac_secret":{"cred_with_uv":[1, 2, 3, 4], "cred_without_uv":null}});
         let cases = [
             (
                 base()?
@@ -680,6 +679,15 @@ mod tests {
                     .entry()?,
                 Reason::InvalidKeyParameter(Parameter::Crv),
             ),
+        ];
+        UpstreamPasskey::assert_skipped(cases)
+    }
+
+    #[test]
+    fn extension_and_record_skip_reasons_are_reported() -> anyhow::Result<()> {
+        let base = UpstreamPasskey::new;
+        let prf = json!({"hmac_secret":{"cred_with_uv":[1, 2, 3, 4], "cred_without_uv":null}});
+        let cases = [
             (
                 base()?.credential("/ext").set(prf)?.entry()?,
                 Reason::PrfState,

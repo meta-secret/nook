@@ -78,7 +78,7 @@ impl NookVaultManager {
         }
         if records.is_empty() {
             return Err(
-                NookError::Database("No vault records found at this provider.".to_owned()).into(),
+                NookError::Precondition(nook_core::EnginePrecondition::VaultNotAtProvider).into(),
             );
         }
         self.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
@@ -135,7 +135,7 @@ impl NookVaultManager {
         };
         let nook_core::ProviderRowLookup::Found(row) = rows.vault_row(&store_id) else {
             return Err(
-                NookError::Database("No saved provider replicates this vault.".to_owned()).into(),
+                NookError::Precondition(nook_core::EnginePrecondition::VaultNotAtProvider).into(),
             );
         };
         Ok(row.encode()?)
@@ -258,8 +258,8 @@ impl NookVaultManager {
         self.sync_external_event_log_records(records).await?;
         if self.vault.store_id != store_id.as_str() {
             self.reset_vault_session();
-            return Err(NookError::Database(
-                "The records handed over are not this vault's.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultRecordMismatch,
             )
             .into());
         }

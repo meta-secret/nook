@@ -89,7 +89,7 @@ impl NookVaultManager {
     ) -> Result<OpenedLocation<'a>, NookError> {
         match (source, &self.storage.provider) {
             (NookProviderSource::CurrentProvider, PreparedProvider::ThisBrowser) => Err(
-                NookError::Database("Connect a sync provider to reach this identity.".to_owned()),
+                NookError::Precondition(nook_core::EnginePrecondition::ProviderRequired),
             ),
             (NookProviderSource::CurrentProvider, PreparedProvider::Remote(remote)) => {
                 Ok(remote.location())
@@ -210,10 +210,9 @@ impl NookVaultManager {
             })
             .map_err(NookDatabase::map_domain_error)?;
         if binding == IdentityInvitationBinding::AlreadyBound {
-            return Err(NookError::Database(
-                "This browser already belongs to the identity.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),
+            );
         }
         let member = self.own_identity_member_keys(&app_key).await?;
         let signing = self.ensure_signing_identity().await?;
@@ -278,10 +277,9 @@ impl NookVaultManager {
             .identity_events(&identity_id)
             .await?;
         if events.is_empty() {
-            return Err(NookError::Database(
-                "No identity log was found at this provider.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::IdentityLogMissing).into(),
+            );
         }
         let completion = self
             .complete_join_from_log(IdentityJoinLog {
@@ -314,7 +312,7 @@ impl NookVaultManager {
             .collect::<Vec<_>>();
         if events.is_empty() {
             return Err(
-                NookError::Database("The web app handed over no identity log.".to_owned()).into(),
+                NookError::Precondition(nook_core::EnginePrecondition::IdentityLogMissing).into(),
             );
         }
         NookDatabase::ensure_local_identity_for_app_key(IdentityDbEnsureLocalIdentityForAppKey {
@@ -333,10 +331,7 @@ impl NookVaultManager {
         {
             NookIdentityJoinCompletion::Approved => Ok(()),
             NookIdentityJoinCompletion::Pending | NookIdentityJoinCompletion::Denied => {
-                Err(NookError::Database(
-                    "The web app has not added this app to the keyring.".to_owned(),
-                )
-                .into())
+                Err(NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into())
             }
         }
     }
@@ -371,10 +366,9 @@ impl NookVaultManager {
         let StoredIdentityProtection::Protected(entry) =
             NookDatabase::load_entry_for_app_id(key_in_use.app_id()).await?
         else {
-            return Err(NookError::Database(
-                "The key in use here has no passkey to protect another keyring.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::PasskeyRequired).into(),
+            );
         };
         let credential_id = entry.wrapped_app_key().credential_id()?;
         let user_handle = entry.wrapped_app_key().user_handle()?;

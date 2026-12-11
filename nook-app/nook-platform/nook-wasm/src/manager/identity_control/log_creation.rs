@@ -79,8 +79,8 @@ impl NookVaultManager {
             )?;
             let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
             if inserted.status != IdentityEventInsertStatus::Applied {
-                return Err(NookError::Database(
-                    "The new keyring name did not apply.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::IdentityEventNotApplied,
                 ));
             }
             log = inserted.log;

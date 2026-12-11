@@ -5,6 +5,7 @@ use super::{
 };
 use crate::NookDatabase;
 use crate::NookError;
+use crate::types::TypedBoundaryError;
 use nook_core::{IdentityAppInventory, IdentityRecord, IdentityVaultAppInventoryRequest};
 
 pub(super) struct BrowserIdentityVaultAppInventory<'a> {
@@ -21,9 +22,8 @@ impl NookIdentitySnapshot {
     ) -> Result<Self, NookError> {
         let mut inventory = IdentityAppInventory::new(request.identity);
         for vault in &request.identity.vault_deks {
-            let store = NookDatabase::load_local_event_store_strict(vault.store_id.as_str())
-                .await
-                .map_err(NookError::from)?;
+            let store =
+                NookDatabase::load_local_event_store_strict(vault.store_id.as_str()).await?;
             let graph = store
                 .load_graph(vault.store_id.as_str())
                 .map_err(NookError::from)?;
@@ -45,8 +45,8 @@ impl NookIdentitySnapshot {
                 )
             })
             .collect();
-        self.app_key_count = u32::try_from(self.members.len())
-            .map_err(|_| crate::types::TypedBoundaryError::Output)?;
+        self.app_key_count =
+            u32::try_from(self.members.len()).map_err(|_| TypedBoundaryError::Output)?;
         Ok(self)
     }
 }

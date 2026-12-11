@@ -70,15 +70,15 @@ impl NookVaultManager {
             let RemoteEventRead::Retrieved(bytes) =
                 self.read_provider_event_at(&location, event_id).await?
             else {
-                return Err(NookError::Database(
-                    "A listed identity event is unavailable.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::IdentityEventMissing,
                 ));
             };
             let event = IdentityEvent::parse_storage_bytes(&bytes)?;
             if &event.id()? != event_id {
-                return Err(NookError::Database(format!(
-                    "Identity event {event_id} does not match its content."
-                )));
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::IdentityEventMismatched,
+                ));
             }
             log = log.insert(event).map_err(|rejection| rejection.cause)?.log;
             pulled.push((event_id.clone(), bytes));

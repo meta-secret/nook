@@ -6,6 +6,7 @@
 //! text is only the devtools message. That text never names a token, an
 //! email, a file id, a repository, a path, a URL, or a response body.
 
+use nook_core::format_history::FormatHistoryError;
 use nook_core::{
     AgeCryptoError, AppProtectionFailure, AuthenticatorEnrollmentError,
     AuthenticatorIssuerHostsError, DatabaseError, DeviceKeyProtectionError, EnginePrecondition,
@@ -89,7 +90,7 @@ pub enum NookError {
     #[error(transparent)]
     ProviderDraftMismatch(#[from] nook_core::ProviderDraftMismatch),
     #[error(transparent)]
-    FormatHistory(#[from] nook_core::format_history::FormatHistoryError),
+    FormatHistory(#[from] FormatHistoryError),
 
     #[error("JSON serialization failed")]
     Json(#[from] serde_json::Error),
@@ -103,6 +104,8 @@ pub enum NookError {
     Provider(ProviderFailure),
     #[error("Refused: {0:?}")]
     Refusal(Refusal),
+    #[error("Browser operation failed: {0:?}")]
+    Browser(nook_core::BrowserFailure),
     #[error("Engine precondition failed: {0:?}")]
     Precondition(EnginePrecondition),
     #[error("Provider draft incomplete: {0:?}")]

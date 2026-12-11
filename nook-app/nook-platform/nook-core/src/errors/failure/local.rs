@@ -182,6 +182,20 @@ impl EngineFailure {
                 | EnginePrecondition::PersonalGroupMismatch
                 | EnginePrecondition::PersonalFieldMismatch
                 | EnginePrecondition::StoredBirthDateInvalid
+                | EnginePrecondition::IdentityEventNotApplied
+                | EnginePrecondition::IdentityEventMissing
+                | EnginePrecondition::IdentityEventMismatched
+                | EnginePrecondition::VaultKeyNotGranted
+                | EnginePrecondition::AppKeyMismatch
+                | EnginePrecondition::IdentityEventInvalid
+                | EnginePrecondition::RecoveryPassphraseMismatch
+                | EnginePrecondition::RecoveryNotPending
+                | EnginePrecondition::AlreadyEnrolled
+                | EnginePrecondition::ProviderRequired
+                | EnginePrecondition::PasskeyRequired
+                | EnginePrecondition::VaultRecordMismatch
+                | EnginePrecondition::EnrollmentPending
+                | EnginePrecondition::EnrollmentRequired
                 | EnginePrecondition::StateInvariant,
             ) => FailureMessage::Operation,
         }
@@ -193,6 +207,20 @@ impl EngineFailure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum EnginePrecondition {
+    IdentityEventNotApplied,
+    IdentityEventMissing,
+    IdentityEventMismatched,
+    VaultKeyNotGranted,
+    AppKeyMismatch,
+    IdentityEventInvalid,
+    RecoveryPassphraseMismatch,
+    RecoveryNotPending,
+    AlreadyEnrolled,
+    ProviderRequired,
+    PasskeyRequired,
+    VaultRecordMismatch,
+    EnrollmentPending,
+    EnrollmentRequired,
     VaultLocked,
     SentinelGenesisInactive,
     StatusChannelClosed,

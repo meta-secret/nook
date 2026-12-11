@@ -80,8 +80,8 @@ impl NookVaultManager {
             PreparedProvider::Remote(remote) => {
                 remote.location().listed_vault_events(store_id).await
             }
-            PreparedProvider::ThisBrowser => Err(NookError::Database(
-                "This browser's own store holds no vault it does not hold.".to_owned(),
+            PreparedProvider::ThisBrowser => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultNotAtProvider,
             )),
         }
     }

@@ -29,8 +29,6 @@ use nook_core::{
     IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
     MemberLabel, MemberLabelState, StorageConnection, StorageMode,
 };
-#[cfg(test)]
-use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -70,8 +68,8 @@ impl NookVaultManager {
             .map_err(NookDatabase::map_domain_error)?
         {
             AppKeyIdentityMembership::Enrolled(identity_id) => Ok(identity_id),
-            AppKeyIdentityMembership::Unenrolled => Err(NookError::Database(
-                "This app key has no local identity.".to_owned(),
+            AppKeyIdentityMembership::Unenrolled => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ProtectedIdentityMissing,
             )),
         }
     }
@@ -128,10 +126,9 @@ impl NookVaultManager {
         let bytes = event.serialize_storage_yaml()?;
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
         if inserted.status != IdentityEventInsertStatus::Applied {
-            return Err(NookError::Database(format!(
-                "Identity event did not apply: {:?}",
-                inserted.status
-            )));
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::IdentityEventNotApplied,
+            ));
         }
         NookDatabase::save_identity_events(IdentityLogWrite {
             identity_id: &identity_id,
@@ -243,10 +240,15 @@ mod browser_tests {
         ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
         StorageProvider, StoredProvider,
     };
+    use nook_core::{InviteGrant, MessageKey};
+    use nook_i18n::keys;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
+    const LOCAL_GRANT: InviteGrant = InviteGrant::ProviderKey {
+        provider: StorageMode::Local,
+    };
     const INVITE_PASSPHRASE: &str = "invite passphrase";
 
     /// An installation that is not yet part of the founder's identity.
@@ -462,10 +464,7 @@ mod browser_tests {
                     invite,
                     INVITE_PASSPHRASE.to_owned(),
                     &StorageConnection::Local.encode()?,
-                    &nook_core::InviteGrant::ProviderKey {
-                        provider: StorageMode::Local,
-                    }
-                    .encode()?,
+                    &LOCAL_GRANT.encode()?,
                 )
                 .await,
         )?;
@@ -770,10 +769,7 @@ mod browser_tests {
                     code,
                     INVITE_PASSPHRASE.to_owned(),
                     &StorageConnection::Local.encode()?,
-                    &nook_core::InviteGrant::ProviderKey {
-                        provider: StorageMode::Local,
-                    }
-                    .encode()?,
+                    &LOCAL_GRANT.encode()?,
                 )
                 .await,
         )?;
@@ -795,10 +791,7 @@ mod browser_tests {
         WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
         let identity_id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
         let code = founder.issue_code(&identity_id).await?;
-        let grant = nook_core::InviteGrant::ProviderKey {
-            provider: StorageMode::Local,
-        }
-        .encode()?;
+        let grant = LOCAL_GRANT.encode()?;
         let expired = founder.expired_code(&identity_id).await?;
         let local = StorageConnection::Local.encode()?;
         let mut first = Joiner::fresh_manager_at(&identity_id).await?;
@@ -808,13 +801,12 @@ mod browser_tests {
         else {
             anyhow::bail!("an expired link cannot enroll a device");
         };
+        let report = expiry
+            .failure()
+            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
-            expiry
-                .failure()
-                .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed))
-                .message_key
-                .as_str(),
-            keys::JoinKey::InviteExpired.as_str()
+            report.message_key,
+            MessageKey::of(keys::JoinKey::InviteExpired)
         );
         for _ in 0..2 {
             WasmFixture::js(
@@ -835,13 +827,12 @@ mod browser_tests {
         else {
             anyhow::bail!("another installation needs a fresh link");
         };
+        let report = consumed
+            .failure()
+            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
-            consumed
-                .failure()
-                .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed))
-                .message_key
-                .as_str(),
-            keys::JoinKey::InviteAlreadyUsed.as_str()
+            report.message_key,
+            MessageKey::of(keys::JoinKey::InviteAlreadyUsed)
         );
         WasmFixture::js(second.delete_local_browser_data().await)?;
         Ok(())
@@ -937,6 +928,73 @@ mod browser_tests {
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
         assert_eq!(listed.label, "Family");
         WasmFixture::js(founder.manager.delete_local_browser_data().await)?;
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn expired_drive_sign_in_does_not_consume_an_invite_or_switch_the_outbox()
+    -> anyhow::Result<()> {
+        use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use nook_core::{
+            FlowFailure, InviteJoinStep, NookFailure, ProviderJoinStep, ProviderSwitchBack,
+            TokenSource,
+        };
+        let mut founder = Founder::new("founder pin").await?;
+        WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
+        let id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
+        let code = founder.issue_code(&id).await?;
+        let mut joining = Joiner::fresh_manager_at(&id).await?;
+        let connection = StorageConnection::GoogleDrive {
+            token: WasmFixture::secret("test-only-expired-token")?,
+            folder_id: nook_core::GoogleDriveFolderId::parse("folder-1")?,
+        }
+        .encode()?;
+        let grant = InviteGrant::SharedSignIn {
+            provider: StorageMode::GoogleDrive,
+            token: TokenSource::SavedProvider,
+        };
+        let stub = FetchStub::install(vec![FetchRoute::failing("GET", "/about?fields=user", 401)])?;
+        let error = joining
+            .join_identity_with_invite(
+                code,
+                INVITE_PASSPHRASE.to_owned(),
+                &connection,
+                &grant.encode()?,
+            )
+            .await
+            .expect_err("expired sign in");
+        let failure = error.failure();
+        let NookFailure::Flow(FlowFailure::InviteJoin(join)) = &failure else {
+            anyhow::bail!("missing invite step")
+        };
+        assert_eq!(join.grant, grant);
+        assert_eq!(
+            join.step,
+            InviteJoinStep::Provider(ProviderJoinStep::TokenValidation)
+        );
+        assert_eq!(join.switch_back, ProviderSwitchBack::NotRequired);
+        assert_eq!(
+            failure.invite_continuation(),
+            nook_core::InviteContinuation::Retryable
+        );
+        let report = failure.report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        assert_eq!(
+            report.message_key,
+            MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+        );
+        assert_eq!(stub.calls().len(), 1);
+        assert_eq!(joining.storage.mode(), StorageMode::Local);
+        assert!(matches!(
+            joining.sync_outbox,
+            crate::manager::SyncOutbox::Unbound
+        ));
+        WasmFixture::js(joining.delete_local_browser_data().await)?;
         Ok(())
     }
 }

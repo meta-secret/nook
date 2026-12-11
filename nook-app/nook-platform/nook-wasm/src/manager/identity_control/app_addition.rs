@@ -47,10 +47,9 @@ impl NookVaultManager {
         let app_id = AppId::parse(&app_id)?;
         let encryption_public_key = DevicePublicKey::parse(&encryption_public_key)?;
         if encryption_public_key.try_app_id()? != app_id {
-            return Err(NookError::Database(
-                "The app's id does not match its public key.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::AppKeyMismatch).into(),
+            );
         }
         let member = IdentityMemberKeys {
             app_id,
@@ -86,7 +85,7 @@ impl NookVaultManager {
             .into_iter()
             .map(|(_, bytes)| {
                 String::from_utf8(Vec::from(bytes)).map_err(|_| {
-                    NookError::Database("A keyring event is not stored as text.".to_owned())
+                    NookError::Precondition(nook_core::EnginePrecondition::IdentityEventInvalid)
                 })
             })
             .collect::<Result<Vec<_>, NookError>>()?;

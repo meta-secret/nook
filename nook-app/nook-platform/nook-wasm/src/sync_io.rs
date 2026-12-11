@@ -1,7 +1,6 @@
 //! Session-independent local materialized projection helpers.
 
 use crate::NookDatabase;
-use crate::NookError;
 use crate::VaultSnapshotLookup;
 
 use wasm_bindgen::prelude::*;
@@ -10,8 +9,7 @@ use wasm_bindgen::prelude::*;
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn read_local_vault_yaml() -> Result<String, crate::NookRejection> {
     Ok(
         match NookDatabase::load_from_indexed_db()
-            .await
-            .map_err(NookError::from)?
+            .await?
         {
             VaultSnapshotLookup::Stored(content) => content,
             VaultSnapshotLookup::NotStored => String::new(),

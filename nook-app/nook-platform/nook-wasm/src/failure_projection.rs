@@ -7,6 +7,8 @@
 //! message, then asks Rust for the message and log record through
 //! [`failure_report`].
 
+use crate::passkey_browser::BrowserPasskeyClient;
+use js_sys::WebAssembly::RuntimeError;
 use nook_core::{
     AppProtectionFailure, CryptoFailure, EngineFailure, EnginePrecondition, FailureReport,
     FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow, FormatFailure,
@@ -70,6 +72,7 @@ impl From<&NookError> for NookFailure {
                 Self::Crypto(CryptoFailure::AppProtection(*failure))
             }
             NookError::Provider(failure) => Self::Provider(*failure),
+            NookError::Browser(failure) => Self::Browser(*failure),
             NookError::Refusal(refusal) => Self::Refusal(*refusal),
             NookError::Precondition(precondition) => {
                 Self::Engine(EngineFailure::Precondition(*precondition))
@@ -209,7 +212,7 @@ impl ThrownValue {
                 .decode()
                 .map_or(Self::UndecodableFailure, Self::Failure);
         }
-        if error.is_instance_of::<js_sys::WebAssembly::RuntimeError>() {
+        if error.is_instance_of::<RuntimeError>() {
             return Self::Trap;
         }
         if error.message() == ENGINE_BUSY_MESSAGE {
@@ -362,10 +365,7 @@ pub fn connection_storage_mode(
 pub fn passkey_ceremony_failure(
     error: &js_sys::Error,
 ) -> Result<Ts<NookFailure>, crate::NookRejection> {
-    Ok(NookFailure::from(
-        &crate::passkey_browser::BrowserPasskeyClient::credential_ceremony_error(error),
-    )
-    .encode()?)
+    Ok(NookFailure::from(&BrowserPasskeyClient::credential_ceremony_error(error)).encode()?)
 }
 
 #[cfg(test)]
