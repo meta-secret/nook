@@ -378,11 +378,8 @@ pub(super) mod tests {
             )
             .await
         {
-            Err(NookError::Database(message)) => {
-                assert_eq!(
-                    message,
-                    "event id must start with sha256u: (got \"invalid\")"
-                );
+            Err(NookError::Event(nook_core::EventError::EventIdMissingPrefix { raw })) => {
+                assert_eq!(raw, "invalid");
             }
             Err(error) => return Err(error.into()),
             Ok(()) => anyhow::bail!("later invalid event id must reject"),
