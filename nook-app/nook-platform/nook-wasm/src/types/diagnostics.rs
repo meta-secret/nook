@@ -145,6 +145,40 @@ impl NookIdentityNextStep {
     }
 }
 
+/// How far the protection checklist has come, counted by `nook-core`.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub struct NookIdentityProtectionProgress(nook_core::IdentityProtectionProgress);
+
+#[wasm_bindgen]
+impl NookIdentityProtectionProgress {
+    /// Checklist rows already done.
+    #[wasm_bindgen(getter)]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: projects the finished-step count through a JavaScript Number scalar"
+        )
+    )]
+    pub fn done(&self) -> usize {
+        self.0.done().into()
+    }
+
+    /// Every checklist row, the finished ones included.
+    #[wasm_bindgen(getter)]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: projects the checklist step count through a JavaScript Number scalar"
+        )
+    )]
+    pub fn total(&self) -> usize {
+        self.0.total().into()
+    }
+}
+
 /// Day-2 health of an identity, assessed by `nook-core`.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
@@ -175,6 +209,12 @@ impl NookIdentityHealth {
             .steps()
             .map(NookIdentityProtectionStep)
             .collect()
+    }
+
+    /// Finished checklist rows out of every row, assessed by `nook-core`.
+    #[wasm_bindgen(getter)]
+    pub fn progress(&self) -> NookIdentityProtectionProgress {
+        NookIdentityProtectionProgress(self.0.checklist.progress())
     }
 
     /// Every protection task is done.
@@ -527,8 +567,14 @@ mod browser_tests {
         assert_eq!(kept.state(), NookIdentityProtectionTaskState::Done);
         assert_eq!(kept.action(), NookIdentityNextStep::AddSyncProvider);
 
+        assert_eq!(new_identity.progress().done(), 0);
+        assert_eq!(new_identity.progress().total(), 2);
+        assert_eq!(cloud_copy.progress().done(), 1);
+
         let protected = assessed([1, 1, 2, 3]);
         assert!(protected.is_protected());
+        assert_eq!(protected.progress().done(), 2);
+        assert_eq!(protected.progress().total(), 2);
         assert!(
             protected
                 .checklist()

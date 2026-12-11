@@ -739,7 +739,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     page,
   }) => {
     // A keyring kept on this browser only, with no vault, then S3 from its
-    // card's "Set up this keyring" checklist.
+    // card's "Secure your Nook" checklist.
     const card = await keepIdentityWithoutVault(page)
     await addS3FromProtection(page, {
       keyPrefix: uniqueS3KeyPrefix('protect'),

@@ -171,8 +171,8 @@ pub use google_authenticator_import::{
 pub use identity_health::{
     BrowserExtensionInstallation, BrowserExtensionMembership, IdentityExtensionStep,
     IdentityHealth, IdentityHealthAssessment, IdentityHealthStage, IdentityNextStep, IdentityNudge,
-    IdentityProtectionChecklist, IdentityProtectionStep, IdentityProtectionTask,
-    IdentityProtectionTaskState,
+    IdentityProtectionChecklist, IdentityProtectionProgress, IdentityProtectionStep,
+    IdentityProtectionStepCount, IdentityProtectionTask, IdentityProtectionTaskState,
 };
 pub use import_support::{SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount};
 pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};

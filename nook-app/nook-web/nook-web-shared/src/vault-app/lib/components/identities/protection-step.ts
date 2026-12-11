@@ -1,5 +1,9 @@
 import type { WorkspaceLocation } from "$lib/app/workspace-route";
-import { NookIdentityNextStep } from "$app-wasm";
+import {
+  NookIdentityNextStep,
+  NookIdentityProtectionTask,
+  type NookIdentityHealth,
+} from "$app-wasm";
 import { WorkspaceSection } from "$lib/vault/state/ui.svelte";
 import { extensionSetupBrowser } from "$lib/app/extension-setup";
 import { showExtensionSidePanel } from "$lib/app/extension-setup-offer.svelte";
@@ -14,6 +18,23 @@ export enum ProtectionStepPageKind {
   ExtensionPanel = "extension-panel",
   /** The step is already done: nothing to open. */
   Done = "done",
+}
+
+/** Where a checklist step sits on the setup journey. */
+export enum JourneyPlace {
+  Done = "done",
+  /** The first step that can be done now: it leads the setup panel. */
+  Current = "current",
+  Ahead = "ahead",
+}
+
+/** Whether the setup journey includes the browser extension, so finishing
+ * it also turns on autologin. The card's row and the panel's finish both
+ * name that benefit only then. */
+export function offersBrowserExtension(health: NookIdentityHealth): boolean {
+  return health.checklist.some(
+    (step) => step.task === NookIdentityProtectionTask.BrowserExtension,
+  );
 }
 
 export type ProtectionStepPage =

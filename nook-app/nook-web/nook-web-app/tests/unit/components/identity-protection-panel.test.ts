@@ -15,7 +15,10 @@ import IdentityProtectionPanel from '../../../../nook-web-shared/src/vault-app/l
 type PanelProps = ComponentProps<typeof IdentityProtectionPanel>
 
 const NOT_OFFERED = NookBrowserExtensionInstallation.NotOffered
+const NOT_INSTALLED = NookBrowserExtensionInstallation.NotInstalled
+const INSTALLED = NookBrowserExtensionInstallation.Installed
 const NOT_JOINED = NookBrowserExtensionMembership.NotJoined
+const JOINED = NookBrowserExtensionMembership.Joined
 
 function renderPanel(
   health: NookIdentityHealth,
@@ -34,7 +37,56 @@ function renderPanel(
   return { ...render(IdentityProtectionPanel, props), vault, onAction }
 }
 
-describe('identity protection checklist', () => {
+type PanelView = ReturnType<typeof renderPanel>
+
+function stepsOf(view: PanelView): HTMLElement[] {
+  return view.getAllByTestId('identity-protection-step')
+}
+
+function stepAt(view: PanelView, index: number): HTMLElement {
+  const step = stepsOf(view)[index]
+  if (!step) throw new Error(`expected journey step ${index}`)
+  return step
+}
+
+/** The header's progress: its text, value, and one rail segment per step. */
+function expectProgress(
+  view: PanelView,
+  done: number,
+  places: readonly string[],
+): void {
+  const text = view.vault.t({
+    key: I18N_KEYS.IdentityProtectionRowProgress,
+    replacements: { done: String(done), total: String(places.length) },
+  })
+  const rail = view.getByRole('progressbar', {
+    name: view.vault.t(I18N_KEYS.IdentityProtectionProgressLabel),
+  })
+  expect(rail.getAttribute('aria-valuenow')).toBe(String(done))
+  expect(rail.getAttribute('aria-valuemax')).toBe(String(places.length))
+  expect(rail.getAttribute('aria-valuetext')).toBe(text)
+  expect(
+    Array.from(rail.children, (segment) => segment.getAttribute('data-place')),
+  ).toEqual(places)
+  expect(view.getByTestId('identity-protection').textContent).toContain(text)
+}
+
+describe('identity protection journey', () => {
+  test('the title names the outcome and the keyring name stays a secondary label', () => {
+    const view = renderPanel(
+      assess_identity_health(0, 0, 1, 3, NOT_OFFERED, NOT_JOINED),
+      { identityName: 'Work keys' },
+    )
+
+    const title = view.vault.t(I18N_KEYS.IdentityProtectionPanelTitle)
+    const heading = view.getByRole('heading', { level: 2 })
+    expect(heading.textContent?.trim()).toBe(title)
+    expect(heading.textContent).not.toContain('Work keys')
+    const name = view.getByTestId('identity-protection-identity')
+    expect(name.textContent?.trim()).toBe('Work keys')
+    expect(heading.contains(name)).toBe(false)
+  })
+
   test('a browser-only identity names the risk and leads with a sync provider', async () => {
     const view = renderPanel(
       assess_identity_health(0, 0, 1, 3, NOT_OFFERED, NOT_JOINED),
@@ -43,8 +95,16 @@ describe('identity protection checklist', () => {
     expect(view.getByTestId('identity-protection-risk').textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionRiskLocal),
     )
-    const steps = view.getAllByTestId('identity-protection-step')
-    expect(steps.map((step) => step.dataset.state)).toEqual(['open', 'blocked'])
+    expectProgress(view, 0, ['current', 'ahead'])
+    expect(stepsOf(view).map((step) => step.dataset.state)).toEqual([
+      'open',
+      'blocked',
+    ])
+    expect(stepAt(view, 0).getAttribute('aria-current')).toBe('step')
+    expect(stepAt(view, 0).textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionCopyWhy),
+    )
+    expect(stepAt(view, 1).querySelector('button')).toBeFalsy()
     expect(view.getAllByTestId('identity-protection-action')).toHaveLength(1)
     const action = view.getByTestId('identity-protection-action')
     expect(action.textContent).toContain(
@@ -57,49 +117,45 @@ describe('identity protection checklist', () => {
     )
   })
 
-  test('a kept copy stays ticked while the second device is offered', async () => {
-    const view = renderPanel(
-      assess_identity_health(1, 1, 1, 3, NOT_OFFERED, NOT_JOINED),
-    )
-
-    const steps = view.getAllByTestId('identity-protection-step')
-    expect(steps.map((step) => step.dataset.state)).toEqual(['done', 'open'])
-    expect(view.getByTestId('identity-protection-risk').textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionRiskOneDevice),
-    )
-    const action = view.getByTestId('identity-protection-action')
-    expect(action.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionActionAddDevice),
-    )
-
-    await fireEvent.click(action)
-    expect(view.onAction).toHaveBeenCalledWith(NookIdentityNextStep.AddDevice)
-  })
-
-  test('a local-folder copy asks for a cloud provider before a device can join', () => {
-    const view = renderPanel(
-      assess_identity_health(1, 0, 1, 3, NOT_OFFERED, NOT_JOINED),
-    )
-
-    expect(
-      view.getByTestId('identity-protection-action').textContent,
-    ).toContain(view.vault.t(I18N_KEYS.IdentityProtectionActionAddCloud))
-    expect(
-      view.queryAllByTestId('identity-protection-add-another'),
-    ).toHaveLength(0)
-  })
-
-  test('a kept copy names its cloud and offers another provider quietly until a second device joins', async () => {
+  test('a kept copy folds into one line whose disclosure offers another provider', async () => {
     const summary = 'Google Drive · owner@example.test'
     const view = renderPanel(
       assess_identity_health(1, 1, 1, 3, NOT_OFFERED, NOT_JOINED),
       { syncSummary: summary },
     )
 
+    expectProgress(view, 1, ['done', 'current'])
+    expect(stepsOf(view).map((step) => step.dataset.state)).toEqual([
+      'done',
+      'open',
+    ])
+    expect(view.getByTestId('identity-protection-risk').textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionRiskOneDevice),
+    )
+    const copy = stepAt(view, 0)
+    const disclosure = copy.querySelector('details')
+    if (!disclosure) throw new Error('expected the finished copy to fold')
+    expect(disclosure.open).toBe(false)
+    const line = disclosure.querySelector('summary')
+    expect(line?.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionCopyTitle),
+    )
+    expect(line?.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionDone),
+    )
     expect(
       view.getByTestId('identity-protection-sync-summary').textContent,
     ).toBe(summary)
+    expect(
+      line?.contains(view.getByTestId('identity-protection-sync-summary')),
+    ).toBe(true)
+    expect(copy.textContent).not.toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionCopyWhy),
+    )
+
     const another = view.getByTestId('identity-protection-add-another')
+    expect(line?.contains(another)).toBe(false)
+    expect(disclosure.contains(another)).toBe(true)
     expect(another.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync),
     )
@@ -108,68 +164,118 @@ describe('identity protection checklist', () => {
       NookIdentityNextStep.AddSyncProvider,
     )
 
-    view.unmount()
-    const protectedView = renderPanel(
-      assess_identity_health(1, 1, 2, 3, NOT_OFFERED, NOT_JOINED),
+    const action = view.getByTestId('identity-protection-action')
+    expect(stepAt(view, 1).contains(action)).toBe(true)
+    expect(action.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionActionAddDevice),
+    )
+    await fireEvent.click(action)
+    expect(view.onAction).toHaveBeenCalledWith(NookIdentityNextStep.AddDevice)
+  })
+
+  test('a local-folder copy is one plain line while a cloud provider leads', () => {
+    const view = renderPanel(
+      assess_identity_health(1, 0, 1, 3, NOT_OFFERED, NOT_JOINED),
+    )
+
+    expect(
+      view.getByTestId('identity-protection-action').textContent,
+    ).toContain(view.vault.t(I18N_KEYS.IdentityProtectionActionAddCloud))
+    expect(stepAt(view, 0).querySelector('details')).toBeFalsy()
+    expect(stepAt(view, 0).textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionCopyTitle),
     )
     expect(
-      protectedView.queryAllByTestId('identity-protection-add-another'),
+      view.queryAllByTestId('identity-protection-add-another'),
     ).toHaveLength(0)
   })
 
-  test('extension and import are independent actions before cloud sync', async () => {
-    const onImport = vi.fn()
+  test('without the extension the finish names a synced keyring on every device', () => {
     const view = renderPanel(
-      assess_identity_health(
-        0,
-        0,
-        1,
-        3,
-        NookBrowserExtensionInstallation.NotInstalled,
-        NOT_JOINED,
-      ),
-      { onImport },
+      assess_identity_health(1, 1, 2, 3, NOT_OFFERED, NOT_JOINED),
     )
 
-    const anytime = view.getByRole('region', {
-      name: view.vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle),
-    })
-    expect(anytime.querySelectorAll('ul.extras > li')).toHaveLength(2)
-    expect(anytime.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail),
+    expectProgress(view, 2, ['done', 'done'])
+    expect(
+      view.queryAllByTestId('identity-protection-add-another'),
+    ).toHaveLength(0)
+    expect(
+      view.getByTestId('identity-protection').querySelectorAll('details'),
+    ).toHaveLength(0)
+    expect(view.queryByTestId('identity-protection-action')).toBeFalsy()
+    const finish = view.getByTestId('identity-protection-finish')
+    expect(finish.dataset.reached).toBe('true')
+    expect(finish.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionFinishTitle),
     )
-    const importAction = view.getByTestId('identity-protection-import')
-    expect(anytime.contains(importAction)).toBe(true)
-    await fireEvent.click(importAction)
-    expect(onImport).toHaveBeenCalledOnce()
+    expect(finish.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionFinishDetail),
+    )
+  })
 
-    const steps = view.getAllByTestId('identity-protection-step')
-    expect(steps.map((step) => step.dataset.task)).toEqual([
+  test('the extension is the third step, doable beside the current one with a smaller action', async () => {
+    const view = renderPanel(
+      assess_identity_health(0, 0, 1, 3, NOT_INSTALLED, NOT_JOINED),
+    )
+
+    expectProgress(view, 0, ['current', 'ahead', 'ahead'])
+    expect(stepsOf(view).map((step) => step.dataset.task)).toEqual([
       'copy',
       'device',
       'extension',
     ])
-    expect(steps.map((step) => step.dataset.state)).toEqual([
+    expect(stepsOf(view).map((step) => step.dataset.state)).toEqual([
       'open',
       'blocked',
       'open',
     ])
     expect(view.getAllByTestId('identity-protection-action')).toHaveLength(1)
-    expect(steps[0]?.getAttribute('aria-current')).toBe('step')
-    expect(steps[1]?.querySelector('button')).toBeFalsy()
-    const install = view.getByRole('button', {
-      name: view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
-    })
-    // Autologin and the other powers live inside the extension item itself.
-    const extensionItem = steps[2]
-    if (!extensionItem) throw new Error('expected the extension step')
-    expect(extensionItem.textContent).toContain(
+    expect(
+      stepAt(view, 0).contains(view.getByTestId('identity-protection-action')),
+    ).toBe(true)
+
+    const extension = stepAt(view, 2)
+    expect(extension.hasAttribute('aria-current')).toBe(false)
+    expect(extension.querySelector('.marker')?.textContent?.trim()).toBe('3')
+    expect(extension.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
     )
+    expect(view.queryByTestId('extension-autologin')).toBeFalsy()
+    const later = view.getByTestId('identity-protection-later-action')
+    expect(extension.contains(later)).toBe(true)
+    expect(later.getAttribute('aria-describedby')).toBeTruthy()
+    expect(later.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
+    )
+    expect(
+      view.getByTestId('identity-protection-finish').textContent,
+    ).toContain(view.vault.t(I18N_KEYS.IdentityProtectionFinishDetailExtension))
+    await fireEvent.click(later)
+    expect(view.onAction).toHaveBeenCalledWith(
+      NookIdentityNextStep.InstallExtension,
+    )
+  })
+
+  test('the extension leads once both protections are done and shows what it does', async () => {
+    const view = renderPanel(
+      assess_identity_health(1, 1, 2, 3, NOT_INSTALLED, NOT_JOINED),
+    )
+
+    expect(view.queryAllByTestId('identity-protection-risk')).toHaveLength(0)
+    expectProgress(view, 2, ['done', 'done', 'current'])
+    const extension = stepAt(view, 2)
+    expect(extension.getAttribute('aria-current')).toBe('step')
+    expect(view.queryByTestId('identity-protection-later-action')).toBeFalsy()
+    const action = view.getByTestId('identity-protection-action')
+    expect(extension.contains(action)).toBe(true)
+    expect(action.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
+    )
+
     const autologin = view.getByRole('list', {
       name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionAutologinTitle),
     })
-    expect(extensionItem.contains(autologin)).toBe(true)
+    expect(extension.contains(autologin)).toBe(true)
     const moments = Array.from(autologin.children, (step) => step.textContent)
     ;[
       I18N_KEYS.IdentityProtectionExtensionVisitSite,
@@ -181,104 +287,75 @@ describe('identity protection checklist', () => {
     const powers = view.getByRole('list', {
       name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionPowers),
     })
-    expect(extensionItem.contains(powers)).toBe(true)
-    expect(anytime.querySelectorAll('details')).toHaveLength(0)
+    expect(extension.contains(powers)).toBe(true)
     for (const key of [
       I18N_KEYS.IdentityProtectionExtensionSaveTitle,
       I18N_KEYS.IdentityProtectionExtensionGenerateTitle,
       I18N_KEYS.IdentityProtectionExtensionPasskeyTitle,
     ])
       expect(powers.textContent).toContain(view.vault.t(key))
-    expect(anytime.contains(install)).toBe(true)
-    expect(install.hasAttribute('title')).toBe(false)
-    await fireEvent.click(install)
+    expect(view.getByTestId('identity-protection-finish').dataset.reached).toBe(
+      'false',
+    )
+
+    await fireEvent.click(action)
     expect(view.onAction).toHaveBeenCalledWith(
       NookIdentityNextStep.InstallExtension,
     )
   })
 
-  test('an installed extension can still connect after protection is complete', async () => {
+  test('an installed extension leads with connecting it', async () => {
     const view = renderPanel(
-      assess_identity_health(
-        1,
-        1,
-        2,
-        3,
-        NookBrowserExtensionInstallation.Installed,
-        NOT_JOINED,
-      ),
+      assess_identity_health(1, 1, 2, 3, INSTALLED, NOT_JOINED),
     )
 
-    expect(view.queryAllByTestId('identity-protection-risk')).toHaveLength(0)
-    const steps = view.getAllByTestId('identity-protection-step')
-    expect(steps.map((step) => step.dataset.state)).toEqual([
-      'done',
-      'done',
-      'open',
-    ])
-    expect(steps[2]?.textContent).toContain(
+    expect(stepAt(view, 2).textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionConnectWhy),
     )
-    const connect = view.getByRole('button', {
-      name: view.vault.t(I18N_KEYS.IdentityProtectionActionConnectExtension),
-    })
+    const connect = view.getByTestId('identity-protection-action')
+    expect(connect.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionActionConnectExtension),
+    )
     await fireEvent.click(connect)
     expect(view.onAction).toHaveBeenCalledWith(
       NookIdentityNextStep.ConnectExtension,
     )
   })
 
-  test('the extension explains its benefits and offers only install while a second device is pending', async () => {
+  test('a connected extension folds to a done line while the second device leads', () => {
     const view = renderPanel(
-      assess_identity_health(
-        1,
-        1,
-        1,
-        3,
-        NookBrowserExtensionInstallation.NotInstalled,
-        NOT_JOINED,
-      ),
+      assess_identity_health(1, 1, 1, 3, INSTALLED, JOINED),
     )
-    const extension = view.getAllByTestId('identity-protection-step')[2]
-    expect(extension?.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionRecommended),
-    )
-    expect(extension?.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
-    )
-    expect(extension?.querySelectorAll('button')).toHaveLength(1)
-    expect(
-      view
-        .getAllByTestId('identity-protection-step')
-        .map((step) => step.dataset.state),
-    ).toEqual(['done', 'open', 'open'])
-    await fireEvent.click(view.getByTestId('identity-protection-later-action'))
-    expect(view.onAction).toHaveBeenCalledWith(
-      NookIdentityNextStep.InstallExtension,
-    )
-  })
 
-  test('a connected extension stays checked without offering another install', () => {
-    const view = renderPanel(
-      assess_identity_health(
-        1,
-        1,
-        1,
-        3,
-        NookBrowserExtensionInstallation.Installed,
-        NookBrowserExtensionMembership.Joined,
-      ),
-    )
-    const extension = view.getAllByTestId('identity-protection-step')[2]
-    expect(extension?.dataset.state).toBe('done')
-    expect(extension?.textContent).toContain(
+    expectProgress(view, 2, ['done', 'current', 'done'])
+    const extension = stepAt(view, 2)
+    expect(extension.dataset.state).toBe('done')
+    expect(extension.querySelector('details')).toBeFalsy()
+    expect(extension.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionConnected),
     )
+    expect(view.queryByTestId('extension-autologin')).toBeFalsy()
     expect(view.queryByTestId('identity-protection-later-action')).toBeFalsy()
     expect(view.queryByTestId('identity-protection-import')).toBeFalsy()
+    expect(stepAt(view, 1).getAttribute('aria-current')).toBe('step')
   })
 
-  test('optional import comes last without counting toward protection progress', async () => {
+  test('every step done reaches the finish without an action', () => {
+    const view = renderPanel(
+      assess_identity_health(1, 1, 2, 3, INSTALLED, JOINED),
+    )
+
+    expectProgress(view, 3, ['done', 'done', 'done'])
+    expect(view.queryByTestId('identity-protection-action')).toBeFalsy()
+    expect(view.queryByTestId('identity-protection-later-action')).toBeFalsy()
+    const finish = view.getByTestId('identity-protection-finish')
+    expect(finish.dataset.reached).toBe('true')
+    expect(finish.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionFinishDetailExtension),
+    )
+  })
+
+  test('optional import follows the journey as one row, not a step', async () => {
     const onImport = vi.fn()
     const view = renderPanel(
       assess_identity_health(0, 0, 1, 0, NOT_OFFERED, NOT_JOINED),
@@ -289,18 +366,19 @@ describe('identity protection checklist', () => {
       description: /Workshop/,
     })
     expect(action.hasAttribute('title')).toBe(false)
-    const items = view.getAllByRole('listitem')
-    expect(items).toHaveLength(3)
-    expect(items.at(-1)).toBe(action.closest('li'))
-    expect(items.at(-1)?.textContent).toContain(
-      view.vault.t(I18N_KEYS.CommonOptional),
-    )
+    expect(action.closest('li')).toBeFalsy()
+    const finish = view.getByTestId('identity-protection-finish')
+    expect(
+      finish.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(action.textContent).toContain(view.vault.t(I18N_KEYS.CommonOptional))
     const destination = view.getByText('Workshop')
     expect(action.contains(destination)).toBe(true)
     await fireEvent.click(destination)
     expect(onImport).toHaveBeenCalledOnce()
     expect(view.onAction).not.toHaveBeenCalled()
-    expect(view.getAllByTestId('identity-protection-step')).toHaveLength(2)
+    expect(stepsOf(view)).toHaveLength(2)
+    expectProgress(view, 0, ['current', 'ahead'])
   })
 
   test('an import chooser exposes its state and respects busy protection', async () => {

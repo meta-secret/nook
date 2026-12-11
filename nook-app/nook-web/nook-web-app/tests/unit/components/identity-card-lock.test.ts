@@ -24,6 +24,7 @@ import {
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { en, ru } from '../../fixtures/locales'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
 function card(status: IdentityCardStatus): IdentityCardView {
   const view: IdentityCardView = {
@@ -443,6 +444,59 @@ describe('setup guide on the active keyring', () => {
     const view = render(IdentityCard, props)
     expect(view.queryByTestId('identity-protection-toggle')).toBeFalsy()
     expect(view.queryByTestId('identity-card-protection')).toBeFalsy()
+  })
+
+  test('the setup row counts finished steps and promises autologin when the extension is offered', () => {
+    const props: Props = {
+      ...guide(),
+      health: assess_identity_health(
+        1,
+        1,
+        2,
+        3,
+        NookBrowserExtensionInstallation.Installed,
+        NookBrowserExtensionMembership.NotJoined,
+      ),
+    }
+    const view = render(IdentityCard, props)
+    const toggle = view.getByTestId('identity-protection-toggle')
+    expect(toggle.textContent).toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowTitle),
+    )
+    const detail = view.getByTestId('identity-protection-row-detail')
+    expect(detail.textContent).toContain(
+      props.vault.t({
+        key: I18N_KEYS.IdentityProtectionRowProgress,
+        replacements: { done: '2', total: '3' },
+      }),
+    )
+    expect(detail.textContent).toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefitExtension),
+    )
+    expect(detail.textContent).not.toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefit),
+    )
+  })
+
+  test('without the extension the setup row promises access on every device, not autologin', () => {
+    const props = guide()
+    const view = render(IdentityCard, props)
+    expect(
+      view.getByTestId('identity-protection-toggle').textContent,
+    ).toContain(props.vault.t(I18N_KEYS.IdentityProtectionRowTitle))
+    const detail = view.getByTestId('identity-protection-row-detail')
+    expect(detail.textContent).toContain(
+      props.vault.t({
+        key: I18N_KEYS.IdentityProtectionRowProgress,
+        replacements: { done: '0', total: '2' },
+      }),
+    )
+    expect(detail.textContent).toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefit),
+    )
+    expect(detail.textContent).not.toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefitExtension),
+    )
   })
 
   test('a vault panel takes priority, while another keyring’s stale selection does not', async () => {
