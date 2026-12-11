@@ -1,5 +1,4 @@
 import {
-  log_record_with_data,
   passkey_ceremony_failure,
   read_nook_failure,
   type NookFailure,
@@ -10,7 +9,12 @@ import {
 } from './session-operation-queue'
 
 import { ExtensionSessionMessageType } from './extension-session-message-type'
-import type { ExtensionPasskeySetupFailureKind } from '../offscreen/extension-passkey-setup'
+export enum ExtensionPasskeySetupFailureKind {
+  ManagerUnavailable = 'manager-unavailable',
+  ProtectionFailed = 'protection-failed',
+  AssociationFailed = 'association-failed',
+  ActivationFailed = 'activation-failed',
+}
 
 type DeviceProtectionStage =
   ExtensionPasskeySetupFailureKind | ExtensionSessionMessageType
@@ -21,25 +25,29 @@ interface DeviceProtectionRejection {
 
 /** Only the extension's own device operations transport a typed cause. */
 export class DeviceProtectionSessionFailure extends SessionOperationFailure {
-  private static readonly operations: ReadonlySet<string> =
-    new Set<ExtensionSessionMessageType>([
-      ExtensionSessionMessageType.BeginPasskeySetup,
-      ExtensionSessionMessageType.FinishPasskeySetup,
-      ExtensionSessionMessageType.RecoverPasskey,
-      ExtensionSessionMessageType.UnlockOptions,
-      ExtensionSessionMessageType.UnlockPasskey,
-      ExtensionSessionMessageType.CreatePin,
-      ExtensionSessionMessageType.UnlockPin,
-    ])
+  private static readonly operations: readonly ExtensionSessionMessageType[] = [
+    ExtensionSessionMessageType.BeginPasskeySetup,
+    ExtensionSessionMessageType.FinishPasskeySetup,
+    ExtensionSessionMessageType.RecoverPasskey,
+    ExtensionSessionMessageType.UnlockOptions,
+    ExtensionSessionMessageType.UnlockPasskey,
+    ExtensionSessionMessageType.CreatePin,
+    ExtensionSessionMessageType.UnlockPin,
+  ]
+
+  static readonly stages: readonly DeviceProtectionStage[] = [
+    ...DeviceProtectionSessionFailure.operations,
+    ...Object.values(ExtensionPasskeySetupFailureKind),
+  ]
 
   static admits(type: string): boolean {
-    return this.operations.has(type)
+    return this.operations.some((operation) => operation === type)
   }
 
   readonly stage: DeviceProtectionStage
   readonly failure: NookFailure
 
-  private constructor(request: DeviceProtectionRejection) {
+  constructor(request: DeviceProtectionRejection) {
     super(SessionOperationFailureKind.Failed)
     this.stage = request.stage
     this.failure = request.failure
@@ -51,13 +59,6 @@ export class DeviceProtectionSessionFailure extends SessionOperationFailure {
         stage,
         failure: PasskeyCeremonyFailure.caught(cause),
       }
-      // Only the admitted stage and Rust's safe cause leave this boundary.
-      log_record_with_data(
-        'warn',
-        'extension-device-protection',
-        'device protection failed',
-        JSON.stringify(request),
-      )
       return new DeviceProtectionSessionFailure(request)
     }
   }
@@ -128,6 +129,8 @@ export class PasskeyCeremonyFailure extends Error {
 
   static reported(cause: unknown): NookFailure | SessionOperationFailure {
     switch (true) {
+      case cause instanceof DeviceProtectionSessionFailure:
+        return cause.failure
       case cause instanceof SessionOperationFailure:
         return cause
       case true:
@@ -153,7 +156,25 @@ export class PasskeyCeremonyFailure extends Error {
                 const options: ErrorOptions = { cause: response.cause }
                 const rejection = new Error('', options)
                 rejection.name = 'NookFailure'
-                return new PasskeyCeremonyFailure(read_nook_failure(rejection))
+                const failure = read_nook_failure(rejection)
+                switch (true) {
+                  case 'stage' in response:
+                    for (const stage of DeviceProtectionSessionFailure.stages) {
+                      switch (response.stage) {
+                        case stage: {
+                          const request: DeviceProtectionRejection = {
+                            stage,
+                            failure,
+                          }
+                          return new DeviceProtectionSessionFailure(request)
+                        }
+                      }
+                    }
+                    break
+                  case true:
+                    break
+                }
+                return new PasskeyCeremonyFailure(failure)
               }
               case true:
                 break

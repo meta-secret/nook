@@ -247,6 +247,7 @@ test('a PIN refusal survives the extension response and selects its localized gu
     {
       ok: false,
       error: SessionOperationFailureKind.Failed,
+      stage: ExtensionSessionMessageType.CreatePin,
       cause: {
         kind: 'crypto',
         detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
@@ -263,6 +264,13 @@ test('a PIN refusal survives the extension response and selects its localized gu
   expect(DeviceProtectionFailureMap.from(request)).toEqual({
     kind: DeviceProtectionFailureKind.Message,
     message: I18N_KEYS.DeviceProtectionPinSecurityNote,
+  })
+  expect(rejected).toMatchObject({
+    stage: ExtensionSessionMessageType.CreatePin,
+    failure: {
+      kind: 'crypto',
+      detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
+    },
   })
   expect(JSON.stringify(rejected)).not.toContain('5261')
 })
@@ -328,4 +336,22 @@ test('an insecure page blocks both passkey operations before missing APIs can of
     if (original) Object.defineProperty(globalThis, 'window', original)
     else Reflect.deleteProperty(globalThis, 'window')
   }
+})
+
+test('session admission retains only a known setup stage and the typed cause', () => {
+  const cause = { kind: 'foreign', detail: { class: 'error' } }
+  const response = {
+    ok: false,
+    error: SessionOperationFailureKind.Failed,
+    stage: 'association-failed',
+    cause,
+  }
+  expect(PasskeyCeremonyFailure.session(response)).toMatchObject({
+    stage: response.stage,
+    failure: cause,
+  })
+  const untrusted = { ...response, stage: 'private account' }
+  const failure = PasskeyCeremonyFailure.session(untrusted)
+  expect(JSON.stringify(failure)).not.toContain(untrusted.stage)
+  expect(PasskeyCeremonyFailure.reported(failure)).toEqual(cause)
 })
