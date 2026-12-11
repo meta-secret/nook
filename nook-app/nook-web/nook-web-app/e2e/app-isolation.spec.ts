@@ -99,7 +99,7 @@ test('exposes only the project capability and rejects the opposite vault type', 
       manager.set_vault_architecture(oppositeArchitecture)
       return ''
     } catch (caught) {
-      if (!(caught instanceof Error)) throw new Error('Expected a WASM error')
+      if (!(caught instanceof Error)) return false
       return { name: caught.name, cause: caught.cause }
     } finally {
       oppositeArchitecture.free()
