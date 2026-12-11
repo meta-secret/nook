@@ -102,7 +102,7 @@ test('evaluates eligibility from current href, input type, role and marker', () 
     ['input', 'type', 'submit'],
     ['span', 'role', 'button'],
     ['span', 'data-nook-passkey-control', ''],
-  ]) {
+  ] as const) {
     const control = document.createElement(tag)
     control.setAttribute('aria-labelledby', 'label')
     change(() => document.body.append(control))
