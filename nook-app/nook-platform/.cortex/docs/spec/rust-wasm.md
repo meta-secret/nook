@@ -128,8 +128,9 @@ Browser adapters use the narrowest typed `web-sys` /
 ### Vault failures
 
 The [vault bridge](../../../nook-wasm/src/failure_projection.rs) converts a
-Rust `NookError` into a JavaScript `Error` named `NookFailure`. Its `cause`
-carries the typed failure. Display text carries no application decisions.
+Rust `NookError` into a `NookRejection`. JavaScript receives a native
+`Error` named `NookFailure`. Its `cause` carries the typed failure.
+Display text carries no application decisions.
 
 - `read_nook_failure` decodes the caught error. A missing or malformed
   cause on a Nook error yields an explicit decoding failure. A foreign
