@@ -60,7 +60,7 @@
             : JourneyPlace.Ahead,
     }))
   })
-  const finished = $derived(progress.done === progress.total)
+  const finished = $derived(health.isComplete)
   const offersExtension = $derived(
     journey.some(({ step }) => step.task === NookIdentityProtectionTask.BrowserExtension),
   )
