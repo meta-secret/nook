@@ -178,7 +178,7 @@ pub use types::{
     NookImportResult, NookJoinRequest, NookLoginAccount, NookLoginFillCredential,
     NookManualProviderSync, NookManualProviderSyncState, NookOtpauthPreview, NookPasskeyAccount,
     NookPasskeyAssertion, NookPasskeyDetails, NookPasskeyNameState, NookPasskeyRegistration,
-    NookPasskeySetup, NookPasskeyUnlockOptions, NookProviderReplicationCapability,
+    NookPasskeySetup, NookPasskeySkip, NookPasskeyUnlockOptions, NookProviderReplicationCapability,
     NookReplacementCandidate, NookReplacementConflict, NookRuntimeConfig, NookSecretFormFields,
     NookSecretHistory, NookSecretOriginDeviceState, NookSecretPage, NookSecretRevisionState,
     NookSecurityConflict, NookSentinelGenesisDelivery, NookSentinelGenesisFinalizeResult,

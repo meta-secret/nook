@@ -1,6 +1,9 @@
 use super::{NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember};
 use crate::TypedInput;
-use nook_core::{SecretFormFields, SecretImportUnsupportedRecordCount};
+use nook_core::{
+    ProtonPassPasskeySkipLabel, ProtonPassPasskeySkips, SecretFormFields,
+    SecretImportUnsupportedRecordCount,
+};
 use serde::de::DeserializeOwned;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -88,7 +91,46 @@ pub struct NookImportResult {
     imported: u32,
     skipped_unsupported: u32,
     skipped_passkeys: u32,
+    passkey_skips: Vec<NookPasskeySkip>,
     skipped_duplicates: u32,
+}
+
+/// One skipped-passkey reason: its catalog key, protocol detail and count.
+#[wasm_bindgen]
+#[derive(Clone)]
+pub struct NookPasskeySkip {
+    translation_key: String,
+    detail: String,
+    count: u32,
+}
+
+#[wasm_bindgen]
+impl NookPasskeySkip {
+    #[wasm_bindgen(getter, js_name = translationKey)]
+    #[must_use]
+    pub fn translation_key(&self) -> String {
+        self.translation_key.clone()
+    }
+
+    /// Protocol identifier for keys with a `{detail}` placeholder; empty otherwise.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn detail(&self) -> String {
+        self.detail.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: projects one reason's skipped passkey count as a JavaScript Number"
+        )
+    )]
+    pub fn count(&self) -> u32 {
+        self.count
+    }
 }
 
 impl NookImportResult {
@@ -103,6 +145,29 @@ impl NookImportResult {
         Self {
             skipped_passkeys: projected.min(self.skipped_unsupported),
             ..self
+        }
+    }
+
+    /// Proton Pass skips: the subset total plus one entry per reason.
+    #[must_use]
+    pub(crate) fn with_proton_passkey_skips(self, skips: &ProtonPassPasskeySkips) -> Self {
+        let passkey_skips = skips
+            .counts()
+            .map(|(reason, count)| {
+                let (key, detail) = match reason.label() {
+                    ProtonPassPasskeySkipLabel::Plain(key) => (key, String::new()),
+                    ProtonPassPasskeySkipLabel::Detailed { key, detail } => (key, detail),
+                };
+                NookPasskeySkip {
+                    translation_key: key.as_str().to_owned(),
+                    detail,
+                    count: u32::try_from(usize::from(count)).unwrap_or(u32::MAX),
+                }
+            })
+            .collect();
+        Self {
+            passkey_skips,
+            ..self.with_skipped_passkeys(skips.total())
         }
     }
 }
@@ -149,6 +214,13 @@ impl NookImportResult {
         self.skipped_passkeys
     }
 
+    /// Proton Pass passkey skips per reason, in stable reason order.
+    #[wasm_bindgen(getter, js_name = passkeySkips)]
+    #[must_use]
+    pub fn passkey_skips(&self) -> Vec<NookPasskeySkip> {
+        self.passkey_skips.clone()
+    }
+
     #[wasm_bindgen(getter, js_name = skippedDuplicates)]
     #[must_use]
     #[cfg_attr(
@@ -171,6 +243,7 @@ impl NookImportResult {
             imported: u32::try_from(imported).unwrap_or(u32::MAX),
             skipped_unsupported: u32::try_from(skipped_unsupported).unwrap_or(u32::MAX),
             skipped_passkeys: 0,
+            passkey_skips: Vec::new(),
             skipped_duplicates: u32::try_from(skipped_duplicates).unwrap_or(u32::MAX),
         }
     }

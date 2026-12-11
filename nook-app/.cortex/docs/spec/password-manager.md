@@ -183,10 +183,16 @@ flowchart TD
      passkey and imports it as a separate encrypted vault item. Importing
      a website passkey leaves Nook’s device protection unchanged.
      Proton Pass support covers version 1 MessagePack entries and
-     excludes credentials with HMAC or PRF data.
+     excludes credentials with HMAC or PRF data. The decoded credential
+     is authoritative. Export labels must match it, but an empty `rpId`
+     uses the credential's relying party. Unknown members are ignored.
+     EC2 P-256 keys labelled `ES256`, `ESP256` or the legacy `Reserved`
+     algorithm are imported.
    - Incomplete, malformed or unsupported passkeys count once each in
      `skippedUnsupported`. The `skippedPasskeys` count is a subset of
-     that total. A skipped passkey does not discard a valid login or
+     that total. Proton Pass imports also report and log a typed count
+     for each skip reason. The report lists each reason from the
+     translation catalogs. A skipped passkey does not discard a valid login or
      supported TOTP data. A passkey alone creates no empty login.
    - Repeat imports match passkeys by relying party and credential ID.
      Matching credentials retain the highest signature counter and

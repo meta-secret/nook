@@ -6,10 +6,17 @@
 //! Proton Pass ZIP/JSON admission into typed plaintext secrets.
 mod archive;
 mod items;
+mod passkey_skips;
 mod protected;
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
+pub use passkey_skips::{
+    ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve,
+    ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion, ProtonPassPasskeyKeyParameter,
+    ProtonPassPasskeyKeyType, ProtonPassPasskeyMember, ProtonPassPasskeySkipLabel,
+    ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
+};
 use protected::PreparedExport;
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
 use std::{fmt, str};
@@ -37,8 +44,9 @@ pub enum ProtonPassImportError {
 pub struct ProtonPassImportPlan {
     pub items: Vec<SecretValue>,
     pub source_count: crate::SecretImportSourceRecordCount,
-    /// Subset of unsupported records that were nested passkeys.
-    pub skipped_passkeys: crate::SecretImportUnsupportedRecordCount,
+    /// Skipped nested passkeys per reason. Their total is a subset of
+    /// `skipped_unsupported`.
+    pub passkey_skips: ProtonPassPasskeySkips,
     pub skipped_unsupported: crate::SecretImportUnsupportedRecordCount,
 }
 
@@ -232,7 +240,7 @@ pub(super) mod tests {
         .plan()?;
         assert_eq!(usize::from(plan.source_count), 3);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
-        assert_eq!(usize::from(plan.skipped_passkeys), 1);
+        assert_eq!(usize::from(plan.passkey_skips.total()), 1);
         assert_eq!(plan.items.len(), 3);
         assert_eq!(
             *plan
