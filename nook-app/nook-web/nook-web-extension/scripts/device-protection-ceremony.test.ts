@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import initNookWasm from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
+import initNookWasm, {
+  configure_vault_application,
+  VaultApplication,
+} from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { PasskeyCeremonyFailure } from '../src/lib/passkey-ceremony-error'
 import {
   SessionOperationFailure,
@@ -37,6 +40,7 @@ beforeAll(async () => {
     ).arrayBuffer(),
   }
   await initNookWasm(input)
+  configure_vault_application(VaultApplication.Extension)
 })
 
 describe('device-protection ceremony stages', () => {
@@ -199,6 +203,21 @@ describe('device-protection ceremony copy', () => {
 })
 
 describe('device-protection ceremony failures', () => {
+  test('a non-error rejection cannot change the passkey workflow', () => {
+    const reported = PasskeyCeremonyFailure.browser(
+      'PASSKEY_UNAVAILABLE secret',
+    ).failure
+    expect(reported).toEqual({ kind: 'foreign', detail: { class: 'nonError' } })
+    const request: DeviceProtectionFailureRequest = {
+      operation: 'create',
+      reported,
+    }
+    expect(DeviceProtectionFailureMap.from(request)).toEqual({
+      kind: DeviceProtectionFailureKind.Message,
+      message: I18N_KEYS.DeviceProtectionPasskeyCreateFailed,
+    })
+  })
+
   test('a cancelled prompt or empty lookup is reported as not allowed', () => {
     const cancelled: DeviceProtectionFailureRequest = {
       reported: PasskeyCeremonyFailure.browser(
