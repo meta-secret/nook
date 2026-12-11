@@ -22,71 +22,12 @@ use zeroize::Zeroizing;
 
 mod preparation;
 mod proton_crypto;
+mod source;
 use preparation::{
     CoalescedSecretImport, ImportPreparation, ImportSearchCatalog, PreparedSecretImport,
 };
 use proton_crypto::ProtonPassCrypto;
-
-#[derive(Clone, Copy)]
-pub(super) enum SecretImportSource {
-    ApplePasswords,
-    Bitwarden,
-    ChromePasswords,
-    Dashlane,
-    GoogleAuthenticator,
-    KeePassXc,
-    Keeper,
-    LastPass,
-    OnePassword,
-    ProtonPass,
-}
-
-impl SecretImportSource {
-    const fn status(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "IMPORT_APPLE_PASSWORDS_START",
-            Self::Bitwarden => "IMPORT_BITWARDEN_START",
-            Self::ChromePasswords => "IMPORT_CHROME_PASSWORDS_START",
-            Self::Dashlane => "IMPORT_DASHLANE_START",
-            Self::GoogleAuthenticator => "IMPORT_GOOGLE_AUTHENTICATOR_START",
-            Self::KeePassXc => "IMPORT_KEEPASSXC_START",
-            Self::Keeper => "IMPORT_KEEPER_START",
-            Self::LastPass => "IMPORT_LASTPASS_START",
-            Self::OnePassword => "IMPORT_ONEPASSWORD_START",
-            Self::ProtonPass => "IMPORT_PROTON_PASS_START",
-        }
-    }
-
-    const fn action(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "import-apple-passwords",
-            Self::Bitwarden => "import-bitwarden",
-            Self::ChromePasswords => "import-chrome-passwords",
-            Self::Dashlane => "import-dashlane",
-            Self::GoogleAuthenticator => "import-google-authenticator",
-            Self::KeePassXc => "import-keepassxc",
-            Self::Keeper => "import-keeper",
-            Self::LastPass => "import-lastpass",
-            Self::OnePassword => "import-onepassword",
-            Self::ProtonPass => "import-proton-pass",
-        }
-    }
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "Safari / Apple Passwords",
-            Self::Bitwarden => "Bitwarden",
-            Self::ChromePasswords => "Chrome passwords",
-            Self::Dashlane => "Dashlane",
-            Self::GoogleAuthenticator => "Google Authenticator",
-            Self::KeePassXc => "KeePassXC",
-            Self::Keeper => "Keeper",
-            Self::LastPass => "LastPass",
-            Self::OnePassword => "1Password",
-            Self::ProtonPass => "Proton Pass",
-        }
-    }
-}
+use source::SecretImportSource;
 
 impl NookVaultManager {
     // An integer WASM parameter would wrap File.size at 4 GiB before Rust
@@ -117,7 +58,7 @@ impl NookVaultManager {
             .await
     }
 
-    pub(super) async fn commit_secret_import(
+    async fn commit_secret_import(
         &mut self,
         items: Vec<nook_core::SecretValue>,
         skipped_unsupported: SecretImportUnsupportedRecordCount,
@@ -523,9 +464,6 @@ impl NookVaultManager {
         .map_err(Into::into)
     }
 }
-
-#[cfg(test)]
-mod tests;
 
 #[cfg(test)]
 mod prepared_page_tests {
