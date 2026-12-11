@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { VaultState } from '../../../nook-web-shared/src/vault-app/lib/vault.svelte'
+import { I18N_KEYS } from '../../../nook-web-shared/src/generated/i18n-keys'
 
 export enum WebsitePasskeyStateKind {
   NotCreated = 'not-created',
@@ -110,7 +111,12 @@ export class PasskeyVaultDiscovery {
   }
 
   private async captureNativeFailures(enabled: boolean): Promise<void> {
-    const result = await this.page.evaluate((shouldCapture) => {
+    const capture = {
+      shouldCapture: enabled,
+      ageArmoredInvalid: I18N_KEYS.ErrorsValidationAgeArmoredInvalid,
+    }
+    const result = await this.page.evaluate((request) => {
+      const { shouldCapture, ageArmoredInvalid } = request
       const vault = (
         window as Window & { __nookVault?: Pick<VaultState, 'admitManager'> }
       ).__nookVault
@@ -156,7 +162,7 @@ export class PasskeyVaultDiscovery {
             'Invalid passkey payload: backup state requires backup eligibility'
           ) {
             category = 'backup-projection'
-          } else if (message === 'errors.validation.age_armored_invalid') {
+          } else if (message === ageArmoredInvalid) {
             category = 'ciphertext-format'
           } else if (message.startsWith('Invalid passkey payload:')) {
             category = 'record-validation'
@@ -178,7 +184,7 @@ export class PasskeyVaultDiscovery {
         }
       }
       return ''
-    }, enabled)
+    }, capture)
     expect(result).toBe('')
   }
 }

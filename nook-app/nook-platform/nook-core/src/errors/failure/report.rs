@@ -209,6 +209,17 @@ mod tests {
         })
     }
 
+    /// Every string a JSON value holds, at any depth.
+    fn json_strings(value: &serde_json::Value) -> Vec<String> {
+        match value {
+            serde_json::Value::String(text) => vec![text.clone()],
+            serde_json::Value::Array(items) => items.iter().flat_map(json_strings).collect(),
+            serde_json::Value::Object(fields) => fields.values().flat_map(json_strings).collect(),
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+                Vec::new()
+            }
+        }
+    }
     /// An invite redeemed with a saved Drive token that Drive rejected.
     fn saved_drive_token_rejected() -> NookFailure {
         NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
@@ -226,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn each_failure_shows_its_own_message_or_its_operations() {
+    fn a_provider_answer_names_the_credential_to_renew() {
         let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
         let own = |key: &str| key.to_owned();
         for (failure, shown) in [
@@ -287,6 +298,18 @@ mod tests {
                 }),
                 own(operation.as_str()),
             ),
+        ] {
+            let report = failure.clone().report(operation.clone());
+            assert_eq!(report.message_key.as_str(), shown, "{failure:?}");
+            assert_eq!(report.failure, failure);
+        }
+    }
+
+    #[test]
+    fn refusals_inputs_and_host_steps_show_what_to_fix() {
+        let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
+        let own = |key: &str| key.to_owned();
+        for (failure, shown) in [
             (
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
                 own(keys::ErrorsKey::IdentityJoinPasskeyInUse.as_str()),
@@ -453,7 +476,7 @@ mod tests {
         assert_eq!(
             logged,
             serde_json::json!({
-                "messageKey": "auth_storage.google_drive_sign_in_expired",
+                "messageKey": keys::AuthStorageKey::GoogleDriveSignInExpired.as_str(),
                 "failure": {
                     "kind": "flow",
                     "detail": {
@@ -481,30 +504,13 @@ mod tests {
             })
         );
 
-        // Every string in the record is a catalog key or a variant name.
-        fn strings(value: &serde_json::Value, found: &mut Vec<String>) {
-            match value {
-                serde_json::Value::String(text) => found.push(text.clone()),
-                serde_json::Value::Array(items) => {
-                    items.iter().for_each(|item| strings(item, found));
-                }
-                serde_json::Value::Object(fields) => {
-                    fields.values().for_each(|field| strings(field, found));
-                }
-                serde_json::Value::Null
-                | serde_json::Value::Bool(_)
-                | serde_json::Value::Number(_) => {}
-            }
-        }
-        let mut found = Vec::new();
-        strings(&logged, &mut found);
-        let message_key = report.message_key.as_str().to_owned();
-        for text in found {
-            let free = text != message_key
-                && !text
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric());
-            assert!(!free, "free string in the log record: {text}");
+        // Every string in the record is the message key or a variant name.
+        let message_key = report.message_key.as_str();
+        for text in json_strings(&logged) {
+            assert!(
+                text == message_key || text.chars().all(|letter| letter.is_ascii_alphanumeric()),
+                "free string in the log record: {text}"
+            );
         }
         Ok(())
     }
@@ -512,7 +518,7 @@ mod tests {
     #[test]
     fn a_host_names_only_operation_messages_the_catalog_holds() -> anyhow::Result<()> {
         assert_eq!(
-            MessageKey::parse("join.invite_not_accepted"),
+            MessageKey::parse(keys::JoinKey::InviteNotAccepted.as_str()),
             Ok(MessageKey::of(keys::JoinKey::InviteNotAccepted))
         );
         for unknown in ["", "join", "join.no_such_message", "Drive error: 401"] {
@@ -524,7 +530,7 @@ mod tests {
         }
         let request: FailureReportRequest = serde_json::from_value(serde_json::json!({
             "failure": {"kind": "engine", "detail": {"kind": "busy"}},
-            "operation": "auth_storage.sync_failed",
+            "operation": keys::AuthStorageKey::SyncFailed.as_str(),
         }))?;
         assert_eq!(
             request.report().message_key,

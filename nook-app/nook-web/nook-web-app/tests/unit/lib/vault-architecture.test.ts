@@ -81,7 +81,7 @@ describe('vault architecture adapter', () => {
     )
     try {
       expect(() => simple.sentinel_threshold).toThrow(
-        'errors.validation.invalid_sentinel_policy',
+        I18N_KEYS.ErrorsValidationInvalidSentinelPolicy,
       )
       expect(simple.replication_type).toBe(ReplicationType.Shared)
       expect(sentinel.sentinel_threshold).toBe(2)
