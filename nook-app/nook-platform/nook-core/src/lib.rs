@@ -174,6 +174,7 @@ pub use errors::{
     VaultEpochError, VaultEpochErrorKind, VaultError, VaultFailure, VaultFormatError,
     VaultFormatErrorKind, VaultResult, VaultSyncError, VaultSyncErrorKind,
 };
+pub use errors::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
 pub use google_authenticator_import::{
     GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan,
     GoogleAuthenticatorMigrationInput, GoogleAuthenticatorMigrationQrCodeCount,

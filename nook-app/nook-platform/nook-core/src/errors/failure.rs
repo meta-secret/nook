@@ -28,6 +28,7 @@ pub use local::{
     CryptoFailure, EngineFailure, EnginePrecondition, FormatFailure, LocalStoreFailure,
     VaultFailure,
 };
+pub use provider::ICloudViolation;
 pub use provider::{
     AnswerDefect, DriveRequest, GitHubRequest, ICloudRequest, ProtocolViolation, ProviderAnswer,
     ProviderAnswerMismatch, ProviderFailure, ProviderFailureCause, ProviderRequest, S3Request,
@@ -35,7 +36,8 @@ pub use provider::{
 };
 pub use refusal::{InviteRefusal, PasskeyRefusal, ProtonPassImportRefusal, Refusal};
 pub use report::{
-    FailureReport, FailureReportRequest, InviteContinuation, MessageKey, UnknownMessageKey,
+    FailureReport, FailureReportRequest, GitHubRepositoryOutcome, InviteContinuation, MessageKey,
+    UnknownMessageKey, VaultRecoveryErrorKind,
 };
 
 use serde::{Deserialize, Serialize};

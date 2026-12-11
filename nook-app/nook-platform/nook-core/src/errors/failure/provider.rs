@@ -124,9 +124,18 @@ pub enum DriveRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum GitHubRequest {
+    ClientSetup,
     AuthenticatedUser,
     RepositoryCheck,
     RepositoryCreate,
+    DirectoryList,
+    DefaultBranch,
+    BlobRead,
+    CommitRead,
+    TreeCreate,
+    CommitCreate,
+    ReferenceUpdate,
+    ReferenceRead,
     FileRead,
     FileWrite,
     FileDelete,
@@ -151,6 +160,8 @@ pub enum ICloudRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum S3Request {
+    PlacementRead,
+    PlacementWrite,
     ObjectRead,
     ObjectWrite,
     ObjectDelete,
@@ -343,10 +354,46 @@ pub enum AnswerDefect {
     UnexpectedShape,
 }
 
-/// A well-formed answer that breaks the sync protocol.
+/// A CloudKit response that violates the requested operation's contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
+pub enum ICloudViolation {
+    ChangeTokenExpired,
+    ZoneNotFound,
+    AccessDenied,
+    RequestRefused,
+    CursorDidNotAdvance,
+    ZoneMismatch,
+    EventLocationMismatch,
+    EventIdMismatch,
+    RecordNameMismatch,
+    InvalidShareScope,
+}
+
+/// A well-formed answer that breaks the sync protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum ProtocolViolation {
+    ICloud(ICloudViolation),
+    TransferBudgetExceeded,
+    BranchUpdateRefused,
+    InvalidTarget,
+    AmbiguousNamespace,
+    MissingNamespace,
+    IncompleteListing,
+    InvalidContinuation,
+    InvalidCheckpoint,
+    MissingEvent,
+    UnexpectedEvent,
+    DuplicateId,
+    InvalidAccount,
+    InvalidPermission,
+    InvalidRepository,
     /// A publisher manifest changed concurrently.
     ManifestConflict,
     /// A publisher manifest regressed.

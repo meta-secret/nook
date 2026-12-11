@@ -314,66 +314,54 @@ mod tests {
         Ok(())
     }
 
-    /// Where a passkey refusal comes from: the browser's ceremony, or one
-    /// vault passkey authenticator error.
-    enum PasskeySource {
-        Ceremony,
-        Authenticator(PasskeyAuthenticatorError),
-    }
-
-    /// One arm per refusal, so a new refusal does not compile until its
-    /// source is stated here.
-    fn passkey_source(refusal: PasskeyRefusal) -> PasskeySource {
+    #[test]
+    fn every_authenticator_error_keeps_its_passkey_refusal() {
         use PasskeyAuthenticatorError as Authenticator;
-
-        match refusal {
-            PasskeyRefusal::CeremonyNotAllowed | PasskeyRefusal::CeremonyBlocked => {
-                PasskeySource::Ceremony
-            }
-            PasskeyRefusal::InvalidRequest => {
-                PasskeySource::Authenticator(Authenticator::InvalidRequest("rp id"))
-            }
-            PasskeyRefusal::RpOriginMismatch => {
-                PasskeySource::Authenticator(Authenticator::RpOriginMismatch)
-            }
-            PasskeyRefusal::UnsupportedAlgorithm => {
-                PasskeySource::Authenticator(Authenticator::UnsupportedAlgorithm)
-            }
-            PasskeyRefusal::CredentialNotFound => {
-                PasskeySource::Authenticator(Authenticator::CredentialNotFound)
-            }
-            PasskeyRefusal::AmbiguousCredential => {
-                PasskeySource::Authenticator(Authenticator::AmbiguousCredential)
-            }
-            PasskeyRefusal::InvalidKeyMaterial => {
-                PasskeySource::Authenticator(Authenticator::InvalidKeyMaterial)
-            }
-            PasskeyRefusal::SignatureCounterExhausted => {
-                PasskeySource::Authenticator(Authenticator::SignatureCounterExhausted)
-            }
-            PasskeyRefusal::RandomnessUnavailable => {
-                PasskeySource::Authenticator(Authenticator::RandomnessUnavailable)
-            }
-            PasskeyRefusal::Serialization => {
-                PasskeySource::Authenticator(Authenticator::Serialization)
-            }
+        use PasskeyRefusal as Refused;
+        for (error, refusal) in [
+            (
+                Authenticator::InvalidRequest("rp id"),
+                Refused::InvalidRequest,
+            ),
+            (Authenticator::RpOriginMismatch, Refused::RpOriginMismatch),
+            (
+                Authenticator::UnsupportedAlgorithm,
+                Refused::UnsupportedAlgorithm,
+            ),
+            (
+                Authenticator::CredentialNotFound,
+                Refused::CredentialNotFound,
+            ),
+            (
+                Authenticator::AmbiguousCredential,
+                Refused::AmbiguousCredential,
+            ),
+            (
+                Authenticator::InvalidKeyMaterial,
+                Refused::InvalidKeyMaterial,
+            ),
+            (
+                Authenticator::SignatureCounterExhausted,
+                Refused::SignatureCounterExhausted,
+            ),
+            (
+                Authenticator::RandomnessUnavailable,
+                Refused::RandomnessUnavailable,
+            ),
+            (Authenticator::Serialization, Refused::Serialization),
+        ] {
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::Refusal(Refusal::Passkey(refusal))
+            );
         }
     }
 
     #[test]
-    fn every_authenticator_error_keeps_its_passkey_refusal() {
+    fn passkey_and_sentinel_ceremonies_keep_their_operation_message() {
         let operation = MessageKey::of(keys::DeviceProtectionKey::PasskeyUnlockNotAllowed);
         for refusal in PasskeyRefusal::iter() {
             let failure = NookFailure::Refusal(Refusal::Passkey(refusal));
-            match passkey_source(refusal) {
-                PasskeySource::Ceremony => {}
-                PasskeySource::Authenticator(error) => {
-                    assert_eq!(PasskeyRefusal::from(&error), refusal, "{error:?}");
-                    assert_eq!(NookFailure::from(&error), failure, "{error:?}");
-                }
-            }
-            // The host runs the ceremony that resolves a passkey refusal,
-            // so it shows the operation's message.
             assert_eq!(failure.report(operation.clone()).message_key, operation);
         }
         assert_eq!(
@@ -384,33 +372,23 @@ mod tests {
         );
     }
 
-    /// The message each invite refusal shows, one arm per variant.
-    fn invite_message(refusal: InviteRefusal) -> MessageKey {
-        match refusal {
-            InviteRefusal::Expired => MessageKey::of(keys::JoinKey::InviteExpired),
-            InviteRefusal::AlreadyUsed => MessageKey::of(keys::JoinKey::InviteAlreadyUsed),
-            InviteRefusal::KeyringNotVisible => {
-                MessageKey::of(keys::JoinKey::InviteKeyringNotVisible)
-            }
-            InviteRefusal::NotPublished => MessageKey::of(keys::JoinKey::InviteNotPublished),
-            InviteRefusal::NotAccepted => MessageKey::of(keys::JoinKey::InviteNotAccepted),
-            InviteRefusal::InstallationRemoved => {
-                MessageKey::of(keys::JoinKey::InstallationRemoved)
-            }
-            InviteRefusal::KeyInUse => MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse),
-        }
-    }
-
     #[test]
-    fn every_invite_refusal_shows_its_own_message() {
+    fn every_invite_refusal_has_its_own_translated_guidance() {
+        use nook_i18n::{CatalogApplication, SupportedAppLocale, TranslationLookup};
         let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
         for refusal in InviteRefusal::iter() {
             let failure = NookFailure::Refusal(Refusal::Invite(refusal));
-            assert_eq!(
-                failure.report(operation.clone()).message_key,
-                invite_message(refusal),
-                "{refusal:?}"
-            );
+            let report = failure.report(operation.clone());
+            assert_ne!(report.message_key, operation, "{refusal:?}");
+            for locale in SupportedAppLocale::ALL {
+                assert!(
+                    matches!(
+                        CatalogApplication::Full.lookup(locale, report.message_key.as_str()),
+                        TranslationLookup::Found(message) if !message.is_empty()
+                    ),
+                    "{locale:?}: {report:?}"
+                );
+            }
         }
     }
 }

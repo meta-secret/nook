@@ -14,7 +14,12 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tsify::Tsify;
 
-use super::{InviteRefusal, NookFailure, Refusal};
+use wasm_bindgen::prelude::wasm_bindgen;
+
+use super::{
+    GitHubRequest, InviteRefusal, NookFailure, ProviderFailure, ProviderFailureCause,
+    ProviderRequest, Refusal, StatusMeaning,
+};
 
 /// A key the bundled catalog holds a message at.
 #[derive(Clone, Debug, PartialEq, Eq, Tsify)]
@@ -76,6 +81,8 @@ pub(super) enum FailureMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FailureReport {
+    /// The operation's original message, retained when a more specific message is shown.
+    pub operation: MessageKey,
     pub message_key: MessageKey,
     pub failure: NookFailure,
 }
@@ -106,16 +113,66 @@ pub enum InviteContinuation {
     Retryable,
 }
 
+/// Whether unlocking requires a Sentinel share ceremony.
+#[wasm_bindgen]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultRecoveryErrorKind {
+    Other,
+    SentinelCeremonyRequired,
+}
+
+/// What the failure establishes about a repository lookup.
+#[wasm_bindgen]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitHubRepositoryOutcome {
+    NotFound,
+    Other,
+}
+
 impl NookFailure {
+    /// Follow only the failed operation, never a secondary rollback failure.
+    fn primary_cause(&self) -> &Self {
+        let mut cause = self;
+        while let Self::Flow(flow) = cause {
+            cause = flow.source();
+        }
+        cause
+    }
+
+    #[must_use]
+    pub fn recovery_kind(&self) -> VaultRecoveryErrorKind {
+        if let Self::Refusal(Refusal::SentinelCeremonyRequired) = self.primary_cause() {
+            VaultRecoveryErrorKind::SentinelCeremonyRequired
+        } else {
+            VaultRecoveryErrorKind::Other
+        }
+    }
+
+    /// A missing file does not establish that its repository is missing.
+    #[must_use]
+    pub fn github_repository(&self) -> GitHubRepositoryOutcome {
+        if let Self::Provider(ProviderFailure {
+            request: ProviderRequest::GitHub(GitHubRequest::RepositoryCheck),
+            cause: ProviderFailureCause::Answered(answer),
+        }) = self.primary_cause()
+            && let StatusMeaning::NotFound = answer.meaning()
+        {
+            GitHubRepositoryOutcome::NotFound
+        } else {
+            GitHubRepositoryOutcome::Other
+        }
+    }
+
     /// The message this failure shows, given the message of the operation
     /// it stopped, and the record a host logs.
     #[must_use]
     pub fn report(self, operation: MessageKey) -> FailureReport {
         let message_key = match self.message() {
             FailureMessage::Own(key) => key,
-            FailureMessage::Operation => operation,
+            FailureMessage::Operation => operation.clone(),
         };
         FailureReport {
+            operation,
             message_key,
             failure: self,
         }
@@ -210,17 +267,6 @@ mod tests {
         })
     }
 
-    /// Every string a JSON value holds, at any depth.
-    fn json_strings(value: &serde_json::Value) -> Vec<String> {
-        match value {
-            serde_json::Value::String(text) => vec![text.clone()],
-            serde_json::Value::Array(items) => items.iter().flat_map(json_strings).collect(),
-            serde_json::Value::Object(fields) => fields.values().flat_map(json_strings).collect(),
-            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
-                Vec::new()
-            }
-        }
-    }
     /// An invite redeemed with a saved Drive token that Drive rejected.
     fn saved_drive_token_rejected() -> NookFailure {
         NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
@@ -235,6 +281,54 @@ mod tests {
                 StatusCode::UNAUTHORIZED,
             )),
         }))
+    }
+
+    #[test]
+    fn only_the_failing_step_can_request_a_sentinel_ceremony() {
+        let ceremony = NookFailure::from(&crate::MultiDeviceError::SentinelCeremonyRequired);
+        let failure = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
+            grant: InviteGrant::ProviderKey {
+                provider: StorageMode::S3,
+            },
+            step: InviteJoinStep::InvitationBinding,
+            switch_back: ProviderSwitchBack::Failed(Box::new(ceremony.clone())),
+            source: Box::new(NookFailure::Refusal(Refusal::Invite(
+                InviteRefusal::KeyInUse,
+            ))),
+        }));
+        assert_eq!(failure.recovery_kind(), VaultRecoveryErrorKind::Other);
+        let sync = NookFailure::Flow(FlowFailure::ProviderSync(ProviderSyncFailure {
+            provider: StorageMode::S3,
+            origin: ProviderSyncOrigin::Connect,
+            source: Box::new(ceremony),
+        }));
+        assert_eq!(
+            sync.recovery_kind(),
+            VaultRecoveryErrorKind::SentinelCeremonyRequired
+        );
+    }
+
+    #[test]
+    fn only_a_github_repository_check_can_report_the_repository_missing() {
+        let missing = GitHubRepositoryOutcome::NotFound;
+        let other = GitHubRepositoryOutcome::Other;
+        let check = ProviderRequest::GitHub(GitHubRequest::RepositoryCheck);
+        let file = ProviderRequest::GitHub(GitHubRequest::FileRead);
+        let sync = NookFailure::Flow(FlowFailure::ProviderSync(ProviderSyncFailure {
+            provider: StorageMode::Github,
+            origin: ProviderSyncOrigin::Requested,
+            source: Box::new(answered(check, StatusCode::NOT_FOUND)),
+        }));
+        assert_eq!(sync.github_repository(), missing);
+        assert_eq!(
+            answered(file, StatusCode::NOT_FOUND).github_repository(),
+            other
+        );
+        assert_eq!(
+            answered(check, StatusCode::FORBIDDEN).github_repository(),
+            other
+        );
+        assert_eq!(saved_drive_token_rejected().github_repository(), other);
     }
 
     #[test]
@@ -368,29 +462,6 @@ mod tests {
         }
     }
 
-    /// The message each engine failure shows, one arm per variant.
-    fn engine_message(failure: EngineFailure, operation: &MessageKey) -> MessageKey {
-        match failure {
-            EngineFailure::Trapped => MessageKey::of(keys::ErrorsKey::EngineUnavailable),
-            EngineFailure::Precondition(EnginePrecondition::ManagerUninitialized) => {
-                MessageKey::of(keys::ErrorsKey::ManagerUninitialized)
-            }
-            EngineFailure::Busy
-            | EngineFailure::Input
-            | EngineFailure::Output
-            | EngineFailure::FailureUndecodable
-            | EngineFailure::Precondition(
-                EnginePrecondition::VaultStoreUninitialized
-                | EnginePrecondition::VaultEventLogRequired
-                | EnginePrecondition::JoinRequestNotFound
-                | EnginePrecondition::ProtectedIdentityMissing
-                | EnginePrecondition::NotKeyringMember
-                | EnginePrecondition::IdentityLogMissing
-                | EnginePrecondition::RecoveryApprovalRejected,
-            ) => operation.clone(),
-        }
-    }
-
     #[test]
     fn only_a_trapped_or_unstarted_engine_shows_its_own_message() {
         let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
@@ -409,7 +480,16 @@ mod tests {
                 NookFailure::Engine(failure)
                     .report(operation.clone())
                     .message_key,
-                engine_message(failure, &operation),
+                if let EngineFailure::Trapped = failure {
+                    MessageKey::of(keys::ErrorsKey::EngineUnavailable)
+                } else if let EngineFailure::Precondition(
+                    EnginePrecondition::ManagerUninitialized,
+                ) = failure
+                {
+                    MessageKey::of(keys::ErrorsKey::ManagerUninitialized)
+                } else {
+                    operation.clone()
+                },
                 "{failure:?}"
             );
         }
@@ -524,6 +604,7 @@ mod tests {
         assert_eq!(
             logged,
             serde_json::json!({
+                "operation": keys::JoinKey::InviteNotAccepted.as_str(),
                 "messageKey": keys::AuthStorageKey::GoogleDriveSignInExpired.as_str(),
                 "failure": {
                     "kind": "flow",
@@ -552,14 +633,7 @@ mod tests {
             })
         );
 
-        // Every string in the record is the message key or a variant name.
-        let message_key = report.message_key.as_str();
-        for text in json_strings(&logged) {
-            assert!(
-                text == message_key || text.chars().all(|letter| letter.is_ascii_alphanumeric()),
-                "free string in the log record: {text}"
-            );
-        }
+        assert_eq!(serde_json::from_value::<FailureReport>(logged)?, report);
         Ok(())
     }
 
