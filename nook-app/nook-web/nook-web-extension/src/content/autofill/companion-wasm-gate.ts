@@ -1,59 +1,44 @@
-type CompanionWasmGatedStartup = {
-  readonly companionWasmReady: Promise<void>
-  readonly start: () => Promise<void>
-}
+import { Effect } from 'effect'
+import { RuntimePageKind } from '../../lib/simple-vault-runtime'
 
-enum SubmitCaptureQueueKind {
-  Waiting = 'waiting',
-  Enabled = 'enabled',
-  Discarded = 'discarded',
-}
-
-type SubmitCaptureQueueState =
-  | { readonly kind: SubmitCaptureQueueKind.Waiting; readonly events: Event[] }
-  | { readonly kind: SubmitCaptureQueueKind.Enabled }
-  | { readonly kind: SubmitCaptureQueueKind.Discarded }
-
-export type QueuedSubmitCapture = {
-  readonly capture: (event: Event) => void
-  readonly enable: () => void
+export interface AutofillStartupRequest {
+  readonly target: EventTarget
+  readonly check: () => Promise<RuntimePageKind>
+  readonly capture: EventListener
+  readonly start: () => void
   readonly discard: () => void
 }
 
-/** Starts content-script work only after the companion runtime is usable. */
-export function runAfterCompanionWasmReady({
-  companionWasmReady,
-  start,
-}: CompanionWasmGatedStartup): Promise<void> {
-  return companionWasmReady.then(start)
-}
+/** The vault URL decision already waits for the offscreen companion runtime. */
+export class AutofillStartup {
+  private static readonly intents = ['submit', 'click', 'keydown'] as const
+  constructor(private readonly request: AutofillStartupRequest) {}
 
-/** Keeps native submit events in memory until runtime-backed classification is ready. */
-export function queueSubmitCaptureUntilCompanionWasmReady(
-  captureSubmittedLogin: (event: Event) => void,
-): QueuedSubmitCapture {
-  let state: SubmitCaptureQueueState = {
-    kind: SubmitCaptureQueueKind.Waiting,
-    events: [],
+  run(): Promise<RuntimePageKind> {
+    const { target, capture, check } = this.request
+    // Native submissions must reach capture even during a cold worker start.
+    for (const name of AutofillStartup.intents)
+      target.addEventListener(name, capture, true)
+    return Effect.runPromise(
+      Effect.promise(check).pipe(Effect.map(this.activate.bind(this))),
+    )
   }
-  return {
-    capture: (event) => {
-      if (state.kind === SubmitCaptureQueueKind.Discarded) return
-      if (state.kind === SubmitCaptureQueueKind.Enabled) {
-        captureSubmittedLogin(event)
-        return
-      }
-      state.events.push(event)
-    },
-    enable: () => {
-      const current = state
-      if (current.kind !== SubmitCaptureQueueKind.Waiting) return
-      state = { kind: SubmitCaptureQueueKind.Enabled }
-      for (const event of current.events) captureSubmittedLogin(event)
-      current.events.length = 0
-    },
-    discard: () => {
-      state = { kind: SubmitCaptureQueueKind.Discarded }
-    },
+
+  private activate(page: RuntimePageKind): RuntimePageKind {
+    switch (page) {
+      case RuntimePageKind.Website:
+        this.request.start()
+        return page
+      case RuntimePageKind.Vault:
+      case RuntimePageKind.Unavailable:
+        for (const name of AutofillStartup.intents)
+          this.request.target.removeEventListener(
+            name,
+            this.request.capture,
+            true,
+          )
+        this.request.discard()
+        return page
+    }
   }
 }

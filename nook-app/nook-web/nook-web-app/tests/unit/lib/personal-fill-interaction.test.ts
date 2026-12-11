@@ -14,20 +14,6 @@ vi.hoisted(() => {
 })
 vi.mock(
   '../../../../nook-web-extension/src/content/autofill/companion-wasm-gate',
-  () => ({
-    queueSubmitCaptureUntilCompanionWasmReady: () => ({
-      capture: () => {},
-      discard: () => {},
-      enable: () => {},
-    }),
-    runAfterCompanionWasmReady: async () => {},
-  }),
-)
-vi.mock(
-  '../../../../nook-web-extension/src/content/autofill/companion-wasm-readiness',
-  () => ({
-    companionWasmReadiness: { waitForExtensionClassification: async () => {} },
-  }),
 )
 import {
   CompanionWasmSessionMessageType,

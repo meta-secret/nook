@@ -6,7 +6,10 @@ import {
   type ExtensionSessionTransport,
 } from './session-document'
 export { extensionSessionDocument } from './session-document'
-import { simpleVaultRuntime } from '../../lib/simple-vault-runtime'
+import {
+  RuntimePageKind,
+  simpleVaultRuntime,
+} from '../../lib/simple-vault-runtime'
 import { DeviceProtectionStatus } from '../../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { ExtensionRuntimeRequestType } from '../../lib/extension-runtime-request-type'
 import {
@@ -119,8 +122,7 @@ export class ExtensionSessionLifecycle {
     if (
       typeof tab.id !== 'number' ||
       !Number.isInteger(tab.id) ||
-      typeof tab.url !== 'string' ||
-      (await simpleVaultRuntime.isRuntimeNookVaultAppUrl(tab.url))
+      typeof tab.url !== 'string'
     ) {
       return false
     }
@@ -130,7 +132,13 @@ export class ExtensionSessionLifecycle {
     } catch {
       return false
     }
-    return tab.id
+    switch (await simpleVaultRuntime.isRuntimeNookVaultAppUrl(tab.url)) {
+      case RuntimePageKind.Vault:
+      case RuntimePageKind.Unavailable:
+        return false
+      case RuntimePageKind.Website:
+        return tab.id
+    }
   }
 
   private async deliverAuthenticationSurfaceNotification({

@@ -1,18 +1,33 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { RuntimePageKind } from '../src/lib/simple-vault-runtime'
 import {
   CompanionWasmSessionMessageType,
   type CompanionWasmRuntimeMessage,
 } from '../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 
-type RuntimeResponse = {
-  readonly ok: true
-  readonly result: {
-    readonly fields: readonly []
-    readonly strongestAuthenticationUsernameEvidence: 'absent'
-    readonly labels: readonly []
+type StartupRequest = Extract<
+  CompanionWasmRuntimeMessage,
+  {
+    type:
+      | CompanionWasmSessionMessageType.IsNookVaultAppUrl
+      | CompanionWasmSessionMessageType.ClassifyPageInputs
   }
+>
+interface PageResponse {
+  readonly ok: true
+  readonly result: false
 }
+type RuntimeResponse =
+  | PageResponse
+  | {
+      readonly ok: true
+      readonly result: {
+        readonly fields: readonly []
+        readonly strongestAuthenticationUsernameEvidence: 'absent'
+        readonly labels: readonly []
+      }
+    }
 
 class GoogleContentWasmDecouplingHarness {
   readonly fetchCalls: string[] = []
@@ -42,13 +57,19 @@ class GoogleContentWasmDecouplingHarness {
     }
     const runtime = {
       sendMessage: (
-        message: CompanionWasmRuntimeMessage,
+        message: StartupRequest,
         callback: (response: RuntimeResponse) => void,
       ): void => {
-        expect(message.type).toBe(
-          CompanionWasmSessionMessageType.ClassifyPageInputs,
-        )
-        callback(response)
+        switch (message.type) {
+          case CompanionWasmSessionMessageType.IsNookVaultAppUrl: {
+            const page: PageResponse = { ok: true, result: false }
+            callback(page)
+            return
+          }
+          case CompanionWasmSessionMessageType.ClassifyPageInputs:
+            callback(response)
+            return
+        }
       },
     }
     Object.assign(globalThis, {
@@ -113,7 +134,7 @@ describe('Google content companion WASM decoupling', () => {
       await simpleVaultRuntime.isRuntimeNookVaultAppUrl(
         'https://accounts.google.com/ServiceLogin',
       ),
-    ).toBe(false)
+    ).toBe(RuntimePageKind.Website)
     const imported =
       await import('../src/content/autofill/runtime-message-adapter')
     const message: CompanionWasmRuntimeMessage = {

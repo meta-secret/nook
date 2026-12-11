@@ -1,4 +1,8 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
+import {
+  RuntimePageKind,
+  simpleVaultRuntime,
+} from '../src/lib/simple-vault-runtime'
 import {
   VAULT_REVISION_CHANNEL,
   VaultRevisionAnnouncement,
@@ -102,6 +106,30 @@ describe('ensureExtensionSessionDocument', () => {
 })
 
 describe('authentication surface notifications', () => {
+  test('only refreshes tabs confirmed by the runtime as ordinary websites', async () => {
+    const sendMessage = mock(async () => ({ ok: true }))
+    const host: AuthenticationSurfaceHost = {
+      tabs: [
+        browserTab('https://unavailable.example.test/', 5),
+        browserTab('https://login.example.test/', 7),
+      ],
+      sendMessage,
+    }
+    installAuthenticationSurfaceHost(host)
+    const lookup = spyOn(simpleVaultRuntime, 'isRuntimeNookVaultAppUrl')
+      .mockResolvedValueOnce(RuntimePageKind.Unavailable)
+      .mockResolvedValueOnce(RuntimePageKind.Website)
+    try {
+      const { extensionSessionLifecycle } =
+        await import('../src/background/service-worker/session-lifecycle')
+      await extensionSessionLifecycle.refreshAuthenticationSurfaces()
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+      expect(sendMessage).toHaveBeenCalledWith(7, expect.anything())
+    } finally {
+      lookup.mockRestore()
+    }
+  })
+
   test('refreshes every available tab and tolerates tabs without ids', async () => {
     const messages: Array<{ tabId: number; type: string }> = []
     installAuthenticationSurfaceHost({

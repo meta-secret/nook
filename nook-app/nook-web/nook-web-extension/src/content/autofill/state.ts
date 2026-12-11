@@ -61,6 +61,10 @@ export type WidgetHost =
 /** Attached-only DOM capability; detached projections have no element or removal API. */
 export class AttachedAuthenticationWidget {
   readonly kind = WidgetHostKind.Attached
+  private readonly lifetime = new AbortController()
+  get signal(): AbortSignal {
+    return this.lifetime.signal
+  }
   private state = WidgetHostKind.Attached
   private constructor(private readonly element: HTMLElement) {}
   static attach(element: HTMLElement): AttachedAuthenticationWidget {
@@ -74,6 +78,7 @@ export class AttachedAuthenticationWidget {
   detach(): void {
     if (this.state === WidgetHostKind.Detached) return
     this.state = WidgetHostKind.Detached
+    this.lifetime.abort()
     this.element.remove()
   }
 }
@@ -317,9 +322,10 @@ class WidgetState {
   get host(): WidgetHost {
     return this.hostState
   }
-  attachHost(element: HTMLElement): void {
+  attachHost(element: HTMLElement): AttachedAuthenticationWidget {
     if (this.hostState.kind === WidgetHostKind.Attached) this.hostState.detach()
     this.hostState = AttachedAuthenticationWidget.attach(element)
+    return this.hostState
   }
   get workflowKey(): WidgetWorkflowKey {
     return this.workflowKeyState

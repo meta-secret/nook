@@ -55,8 +55,6 @@ export const AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER = [
   'value',
 ] as const
 
-export const AUTHENTICATION_VIEWPORT_EVENTS = ['resize', 'scroll'] as const
-
 export type MountedWidgetMutationRequest = {
   record: MutationRecord
   mountedHost: HTMLElement | false

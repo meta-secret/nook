@@ -1,177 +1,142 @@
-import { rejects } from 'node:assert/strict'
-import { afterEach, describe, expect, test } from 'bun:test'
-import { companionWasmReadiness } from '../src/content/autofill/companion-wasm-readiness'
+import { expect, mock, test } from 'bun:test'
 import {
   CompanionWasmSessionMessageType,
   type CompanionWasmRuntimeMessage,
 } from '../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
-
 import {
-  queueSubmitCaptureUntilCompanionWasmReady,
-  runAfterCompanionWasmReady,
+  AutofillStartup,
+  type AutofillStartupRequest,
 } from '../src/content/autofill/companion-wasm-gate'
+import {
+  RuntimePageKind,
+  simpleVaultRuntime,
+} from '../src/lib/simple-vault-runtime'
 
-class ExtensionClassificationStartupFixture {
-  private readonly chromeDescriptor = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'chrome',
-  )
-  private readonly locationDescriptor = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'location',
-  )
-  private respond: ((response: unknown) => void) | false = false
+type PageReply = { ok: true; result: boolean | string } | { ok: false }
+type PageResponse = (response: PageReply) => void
+type PageRequest = [CompanionWasmRuntimeMessage, PageResponse]
+interface PageCheck {
+  readonly reply: PageReply
+  readonly expected: RuntimePageKind
+}
 
-  install(): void {
-    Object.assign(globalThis, {
-      location: { origin: 'https://login.live.com' },
-      chrome: {
-        runtime: {
-          sendMessage: (
-            message: CompanionWasmRuntimeMessage,
-            respond: (response: unknown) => void,
-          ): void => {
-            expect(message).toEqual({
-              type: CompanionWasmSessionMessageType.ClassifyPageInputs,
-              origin: 'https://login.live.com',
-              payload: { fields: [], labels: [] },
-            })
-            this.respond = respond
-          },
-        },
+class StartupFixture {
+  private readonly previous = new Map<string, PropertyDescriptor>()
+  private readonly replies: PageResponse[] = []
+  readonly messages: CompanionWasmRuntimeMessage[] = []
+  readonly start = mock(() => {})
+  readonly discard = mock(() => {})
+  readonly capture = mock(() => {})
+  readonly target = new EventTarget()
+
+  install(): AutofillStartup {
+    const location = new URL('https://login.example.test/sign-in')
+    const runtime = {
+      sendMessage: (...[message, respond]: PageRequest) => {
+        this.messages.push(message)
+        this.replies.push(respond)
       },
-    })
+    }
+    const browser: StartupBrowser = {
+      chrome: { runtime },
+      location,
+      __NOOK_SIMPLE_VAULT_URL__: 'https://simple.example.test/',
+    }
+    for (const key of Object.keys(browser)) {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+      switch (true) {
+        case !!descriptor:
+          this.previous.set(key, descriptor)
+          break
+        case true:
+          break
+      }
+    }
+    Object.assign(globalThis, browser)
+    const request: AutofillStartupRequest = {
+      target: this.target,
+      check: () => simpleVaultRuntime.isRuntimeNookVaultAppUrl(location.href),
+      capture: this.capture,
+      start: this.start,
+      discard: this.discard,
+    }
+    return new AutofillStartup(request)
   }
 
-  deliver(response: unknown): void {
-    if (!this.respond) throw new Error('No classification request pending.')
-    this.respond(response)
+  reply(response: PageReply): void {
+    expect(this.messages.map((message) => message.type)).toEqual([
+      CompanionWasmSessionMessageType.IsNookVaultAppUrl,
+    ])
+    this.replies[0]?.(response)
   }
 
-  uninstall(): void {
-    if (this.chromeDescriptor)
-      Object.defineProperty(globalThis, 'chrome', this.chromeDescriptor)
-    else Reflect.deleteProperty(globalThis, 'chrome')
-    if (this.locationDescriptor)
-      Object.defineProperty(globalThis, 'location', this.locationDescriptor)
-    else Reflect.deleteProperty(globalThis, 'location')
+  restore(): void {
+    for (const key of [
+      'chrome',
+      'location',
+      '__NOOK_SIMPLE_VAULT_URL__',
+    ] as const) {
+      const descriptor = this.previous.get(key)
+      switch (true) {
+        case !descriptor:
+          Reflect.deleteProperty(globalThis, key)
+          break
+        case true:
+          Object.defineProperty(globalThis, key, descriptor)
+      }
+    }
   }
 }
 
-describe('companion WASM startup gate', () => {
-  const fixture = new ExtensionClassificationStartupFixture()
-  afterEach(() => fixture.uninstall())
-  test('queues submit events until runtime-backed classification is ready', () => {
-    const events: Event[] = []
-    const capture = queueSubmitCaptureUntilCompanionWasmReady((event) =>
-      events.push(event),
-    )
-    const firstSubmit = new Event('submit')
-    const secondSubmit = new Event('submit')
+interface StartupBrowser {
+  readonly chrome: {
+    runtime: { sendMessage: (...request: PageRequest) => void }
+  }
+  readonly location: URL
+  readonly __NOOK_SIMPLE_VAULT_URL__: string
+}
 
-    capture.capture(firstSubmit)
-    expect(events).toEqual([])
-    capture.enable()
-    expect(events).toEqual([firstSubmit])
-    capture.capture(secondSubmit)
-    expect(events).toEqual([firstSubmit, secondSubmit])
-    capture.discard()
-    capture.capture(new Event('submit'))
-    expect(events).toEqual([firstSubmit, secondSubmit])
-  })
+test('one vault check gates discovery while early submit capture stays live', async () => {
+  const fixture = new StartupFixture()
+  try {
+    const pending = fixture.install().run()
+    fixture.target.dispatchEvent(new Event('submit'))
+    expect(fixture.capture).toHaveBeenCalledTimes(1)
+    expect(fixture.start).not.toHaveBeenCalled()
+    const website: PageReply = { ok: true, result: false }
+    fixture.reply(website)
+    expect(await pending).toBe(RuntimePageKind.Website)
+    expect(fixture.start).toHaveBeenCalledTimes(1)
+    expect(fixture.discard).not.toHaveBeenCalled()
+    expect(fixture.messages).toHaveLength(1)
+  } finally {
+    fixture.restore()
+  }
+})
 
-  test('dispatches the initial observation before replaying a submit while later startup remains pending', async () => {
-    const phases: string[] = []
-    type PendingStartupOwner = { finish: (() => void) | false }
-    const pendingOwner: PendingStartupOwner = { finish: false }
-    const pending = new Promise<void>((resolve) => {
-      pendingOwner.finish = resolve
-    })
-    const capture = queueSubmitCaptureUntilCompanionWasmReady(() =>
-      phases.push('submit-captured'),
-    )
-    capture.capture(new Event('submit'))
-    const scan = async () => {
-      phases.push('field-request-dispatched')
-      await pending
-      phases.push('pending-step-completed')
-    }
-    const startup = runAfterCompanionWasmReady({
-      companionWasmReady: Promise.resolve(),
-      start: async () => {
-        const observation = scan()
-        capture.enable()
-        await observation
-      },
-    })
-    await Promise.resolve()
-    expect(phases).toEqual(['field-request-dispatched', 'submit-captured'])
-    if (!pendingOwner.finish) throw new Error('Missing pending startup owner')
-    pendingOwner.finish()
-    await startup
-    expect(phases).toEqual([
-      'field-request-dispatched',
-      'submit-captured',
-      'pending-step-completed',
-    ])
-  })
-
-  test('holds the first Pilot startup until extension-owned classification responds', async () => {
-    fixture.install()
-    const events: string[] = []
-    const startup = runAfterCompanionWasmReady({
-      companionWasmReady:
-        companionWasmReadiness.waitForExtensionClassification(),
-      start: async () => {
-        events.push('pilot-started')
-      },
-    })
-
-    await Promise.resolve()
-    expect(events).toEqual([])
-
-    fixture.deliver({
-      ok: true,
-      result: {
-        fields: [],
-        labels: [],
-        strongestAuthenticationUsernameEvidence: 'absent',
-      },
-    })
-    await startup
-    expect(events).toEqual(['pilot-started'])
-  })
-
-  test.each([
-    { ok: false },
-    { ok: true, result: { fields: [], labels: [] } },
+test('vault pages and invalid page checks discard capture and never start Pilot', async () => {
+  const checks: PageCheck[] = [
+    { reply: { ok: true, result: true }, expected: RuntimePageKind.Vault },
     {
-      ok: true,
-      result: {
-        fields: [],
-        labels: [],
-        strongestAuthenticationUsernameEvidence: 'explicit',
-      },
+      reply: { ok: true, result: 'false' },
+      expected: RuntimePageKind.Unavailable,
     },
-  ])(
-    'does not start Pilot on unavailable or invalid classification readiness: %j',
-    async (response) => {
-      fixture.install()
-      const events: string[] = []
-      const startup = runAfterCompanionWasmReady({
-        companionWasmReady:
-          companionWasmReadiness.waitForExtensionClassification(),
-        start: async () => {
-          events.push('pilot-started')
-        },
-      })
-
-      fixture.deliver(response)
-      await rejects(
-        startup,
-        /Extension companion classification runtime unavailable/u,
-      )
-      expect(events).toEqual([])
-    },
-  )
+    { reply: { ok: false }, expected: RuntimePageKind.Unavailable },
+  ]
+  for (const check of checks) {
+    const fixture = new StartupFixture()
+    try {
+      const pending = fixture.install().run()
+      fixture.reply(check.reply)
+      expect(await pending).toBe(check.expected)
+      fixture.target.dispatchEvent(new Event('submit'))
+      fixture.target.dispatchEvent(new Event('click'))
+      fixture.target.dispatchEvent(new Event('keydown'))
+      expect(fixture.capture).not.toHaveBeenCalled()
+      expect(fixture.start).not.toHaveBeenCalled()
+      expect(fixture.discard).toHaveBeenCalledTimes(1)
+    } finally {
+      fixture.restore()
+    }
+  }
 })

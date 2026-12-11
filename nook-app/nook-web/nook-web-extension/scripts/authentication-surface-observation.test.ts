@@ -25,13 +25,14 @@ type SiteMutationBrowserGlobals = Pick<
   | 'HTMLButtonElement'
   | 'HTMLInputElement'
   | 'HTMLLabelElement'
->
+> & { window: Window }
 
 await companionWasmReady
 
 /** Renders an owned sign-in form and records the page's next mutations. */
 class SiteMutationFixture {
   private readonly previous = {
+    window: globalThis.window,
     document: globalThis.document,
     Element: globalThis.Element,
     Node: globalThis.Node,
@@ -49,6 +50,7 @@ class SiteMutationFixture {
   install(): this {
     const browser = this.browser
     const installed: SiteMutationBrowserGlobals = {
+      window: browser,
       document: browser.document,
       Element: browser.Element,
       Node: browser.Node,
@@ -191,4 +193,34 @@ test('page-level nodes beside a rendered form rescan without remounting it', asy
       controlRequest,
     ),
   ).toEqual({ shouldRemountRenderedWorkflow: true, shouldScheduleScan: true })
+})
+
+test('viewport work follows only the mounted widget, including replacement', async () => {
+  fixture = new SiteMutationFixture().install()
+  const { widgetState } = await import('../src/content/autofill/state')
+  const { authenticationWidgetPosition } =
+    await import('../src/content/autofill/widget-position')
+  const first = document.createElement('aside')
+  const next = document.createElement('aside')
+  document.body.append(first, next)
+  const firstRect = spyOn(first, 'getBoundingClientRect')
+  const nextRect = spyOn(next, 'getBoundingClientRect')
+  try {
+    authenticationWidgetPosition.watchViewport(widgetState.attachHost(first))
+    window.dispatchEvent(new window.Event('resize'))
+    expect(firstRect).toHaveBeenCalledTimes(1)
+    expect(first.style.left).toBe('8px')
+    expect(first.style.top).toBe('8px')
+    authenticationWidgetPosition.watchViewport(widgetState.attachHost(next))
+    document.body.dispatchEvent(new window.Event('scroll'))
+    expect(firstRect).toHaveBeenCalledTimes(1)
+    expect(nextRect).toHaveBeenCalledTimes(1)
+    widgetState.clearRenderedWidget()
+    window.dispatchEvent(new window.Event('resize'))
+    document.body.dispatchEvent(new window.Event('scroll'))
+    expect(firstRect).toHaveBeenCalledTimes(1)
+    expect(nextRect).toHaveBeenCalledTimes(1)
+  } finally {
+    widgetState.clearRenderedWidget()
+  }
 })

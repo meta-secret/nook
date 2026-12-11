@@ -1,4 +1,4 @@
-import type { WidgetPosition } from './state'
+import type { AttachedAuthenticationWidget, WidgetPosition } from './state'
 
 import { widgetState } from './state'
 
@@ -37,6 +37,23 @@ type AuthenticationWidgetPositionContext = {
 }
 class AuthenticationWidgetPosition {
   constructor(private readonly ui: AuthenticationWidgetPositionContext) {}
+
+  watchViewport(widget: AttachedAuthenticationWidget): void {
+    const host = widget.mountedElement
+    const reposition = () => {
+      const position = this.clampWidgetPosition(host.getBoundingClientRect())
+      this.ui.widgetState.setPosition(position)
+      const request: ApplyWidgetPositionArgs = { host, position }
+      this.applyWidgetPosition(request)
+    }
+    const resize: AddEventListenerOptions = {
+      signal: widget.signal,
+      passive: true,
+    }
+    const scroll: AddEventListenerOptions = { ...resize, capture: true }
+    window.addEventListener('resize', reposition, resize)
+    window.addEventListener('scroll', reposition, scroll)
+  }
 
   clampWidgetPosition({
     left,

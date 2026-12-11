@@ -29,7 +29,6 @@ import {
   personalFillInteraction,
   personalFillTargetSensor,
 } from './autofill/personal-fill-interaction'
-import { companionWasmReadiness } from './autofill/companion-wasm-readiness'
 import { AuthenticationWorkflowSnapshotResponseKind } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { CompanionWasmSessionMessageType } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import { AuthenticationWorkflowClassification } from '../../../nook-web-shared/src/extension/password-form-classified-observations'
@@ -52,7 +51,6 @@ import {
 import { authenticatorInteraction } from './autofill/authenticator-actions'
 import {
   AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER,
-  AUTHENTICATION_VIEWPORT_EVENTS,
   AuthenticationCheckpointObservation,
   authenticationSurfaceObservation,
 } from './autofill/authentication-surface-observation'
@@ -96,13 +94,15 @@ import {
   scanState,
   widgetState,
 } from './autofill/state'
-import { runAfterCompanionWasmReady } from './autofill/companion-wasm-gate'
+import {
+  AutofillStartup,
+  type AutofillStartupRequest,
+} from './autofill/companion-wasm-gate'
 import {
   WidgetVaultPresentationProjection,
   WidgetVaultPresentationKind,
 } from './autofill/widget-presentation-state'
 import { authenticationWidgetRenderer } from './autofill/widget-rendering'
-import { authenticationWidgetPosition } from './autofill/widget-position'
 import { workflowUi } from './autofill/workflow-ui'
 import { authenticatorEnrollmentInteraction } from './enrollment-flow'
 
@@ -123,6 +123,89 @@ export class AuthenticationScanRenderLifecycle {
   constructor(
     private readonly request: AuthenticationScanRenderLifecycleRequest,
   ) {}
+
+  begin(): void {
+    const request: AutofillStartupRequest = {
+      target: document,
+      check: () => simpleVaultRuntime.isRuntimeNookVaultAppUrl(location.href),
+      capture: loginSaveInteraction.captureSubmissionIntent,
+      discard:
+        loginSaveInteraction.discardSubmissionCapture.bind(
+          loginSaveInteraction,
+        ),
+      start: this.startDiscovery.bind(this),
+    }
+    void new AutofillStartup(request).run()
+  }
+
+  private startDiscovery(): void {
+    // A refresh must not schedule discovery before the URL decision.
+    this.request.scanState.schedule = this.schedule.bind(this)
+    const focused = editableField(document.activeElement)
+    switch (focused) {
+      case false:
+        break
+      default:
+        focusedCredentialTargetSensor.retain(focused)
+        personalFillTargetSensor.retain(focused)
+    }
+    void this.scanAndRender()
+    loginSaveInteraction.rememberSubmissionPasswordFields()
+    loginSaveInteraction.enableSubmissionCapture()
+    document.addEventListener(
+      'click',
+      (event) => {
+        this.observeField(event)
+        this.handleAuthenticationControlActivation(event)
+        switch (namecheapWidgetDisplayGate.observeDrawerActivation(event)) {
+          case true:
+            this.schedule()
+            return
+          case false:
+            return
+        }
+      },
+      true,
+    )
+
+    document.addEventListener('focusin', this.observeField.bind(this), true)
+    const observer = new MutationObserver((mutations) => {
+      loginSaveInteraction.rememberSubmissionPasswordMutations(mutations)
+      this.handleMutations(mutations)
+    })
+    const observerOptions: MutationObserverInit = {
+      ...authenticationFactObserverOptions,
+      attributeFilter: [...AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER],
+    }
+    observer.observe(document.documentElement, observerOptions)
+    authenticationFactObserver.observeAuthenticationSubmitValueAssignments(
+      this.schedule.bind(this),
+    )
+    const handleWindowMessage = (
+      event: MessageEvent<AuthenticationSourceMessage>,
+    ) => {
+      switch (
+        authenticationRouteBrowser.isAuthenticationRouteHistoryMessage(event) ||
+        authenticationFactObserver.isAuthenticationSubmitValueMessage(event)
+      ) {
+        case true:
+          this.schedule()
+          return
+        case false:
+          return
+      }
+    }
+    window.addEventListener('message', handleWindowMessage)
+    window.addEventListener('pageshow', (event) => {
+      switch (event.persisted) {
+        case true:
+          loginSaveInteraction.pendingSaveStaged()
+          return
+        case false:
+          return
+      }
+    })
+  }
 
   private recordDiagnostic(
     observation: AuthenticationDiagnosticObservation,
@@ -860,140 +943,7 @@ const authenticationScanRenderLifecycle = new AuthenticationScanRenderLifecycle(
 )
 const namecheapWidgetDisplayGate = new NamecheapWidgetDisplayGate()
 
-function handleViewportChange(): void {
-  if (widgetState.host.kind !== WidgetHostKind.Attached) return
-  const host = widgetState.host.mountedElement
-  const rect = host.getBoundingClientRect()
-  const clampRequest: Parameters<
-    typeof authenticationWidgetPosition.clampWidgetPosition
-  >[0] = {
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-    height: rect.height,
-  }
-  const position =
-    authenticationWidgetPosition.clampWidgetPosition(clampRequest)
-  widgetState.setPosition(position)
-  const applyRequest: Parameters<
-    typeof authenticationWidgetPosition.applyWidgetPosition
-  >[0] = {
-    host,
-    position,
-  }
-  authenticationWidgetPosition.applyWidgetPosition(applyRequest)
-}
-
-scanState.schedule = authenticationScanRenderLifecycle.schedule.bind(
-  authenticationScanRenderLifecycle,
-)
-
-document.addEventListener(
-  'submit',
-  loginSaveInteraction.captureSubmissionIntent,
-  true,
-)
-document.addEventListener(
-  'click',
-  loginSaveInteraction.captureSubmissionIntent,
-  true,
-)
-document.addEventListener(
-  'keydown',
-  loginSaveInteraction.captureSubmissionIntent,
-  true,
-)
-
-void runAfterCompanionWasmReady({
-  companionWasmReady: companionWasmReadiness.waitForExtensionClassification(),
-  start: async () => {
-    if (await simpleVaultRuntime.isRuntimeNookVaultAppUrl(location.href)) {
-      document.removeEventListener(
-        'submit',
-        loginSaveInteraction.captureSubmissionIntent,
-        true,
-      )
-      document.removeEventListener(
-        'click',
-        loginSaveInteraction.captureSubmissionIntent,
-        true,
-      )
-      document.removeEventListener(
-        'keydown',
-        loginSaveInteraction.captureSubmissionIntent,
-        true,
-      )
-      loginSaveInteraction.discardSubmissionCapture()
-      return
-    }
-    const focused = editableField(document.activeElement)
-    if (focused) {
-      focusedCredentialTargetSensor.retain(focused)
-      personalFillTargetSensor.retain(focused)
-    }
-    void authenticationScanRenderLifecycle.scanAndRender()
-    loginSaveInteraction.rememberSubmissionPasswordFields()
-    loginSaveInteraction.enableSubmissionCapture()
-    document.addEventListener(
-      'click',
-      (event) => {
-        authenticationScanRenderLifecycle.observeField(event)
-        authenticationScanRenderLifecycle.handleAuthenticationControlActivation(
-          event,
-        )
-        if (!namecheapWidgetDisplayGate.observeDrawerActivation(event)) return
-        authenticationScanRenderLifecycle.schedule()
-      },
-      true,
-    )
-
-    document.addEventListener(
-      'focusin',
-      authenticationScanRenderLifecycle.observeField.bind(
-        authenticationScanRenderLifecycle,
-      ),
-      true,
-    )
-    const observer = new MutationObserver((mutations) => {
-      loginSaveInteraction.rememberSubmissionPasswordMutations(mutations)
-      authenticationScanRenderLifecycle.handleMutations(mutations)
-    })
-    const observerOptions: MutationObserverInit = {
-      ...authenticationFactObserverOptions,
-      attributeFilter: [...AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER],
-    }
-    observer.observe(document.documentElement, observerOptions)
-    authenticationFactObserver.observeAuthenticationSubmitValueAssignments(
-      authenticationScanRenderLifecycle.schedule.bind(
-        authenticationScanRenderLifecycle,
-      ),
-    )
-    const handleWindowMessage = (
-      event: MessageEvent<AuthenticationSourceMessage>,
-    ) => {
-      if (
-        !authenticationRouteBrowser.isAuthenticationRouteHistoryMessage(
-          event,
-        ) &&
-        !authenticationFactObserver.isAuthenticationSubmitValueMessage(event)
-      ) {
-        return
-      }
-      authenticationScanRenderLifecycle.schedule()
-    }
-    window.addEventListener('message', handleWindowMessage)
-    window.addEventListener('pageshow', (event) => {
-      if (event.persisted) loginSaveInteraction.pendingSaveStaged()
-    })
-    for (const eventName of AUTHENTICATION_VIEWPORT_EVENTS) {
-      const options: AddEventListenerOptions = {
-        capture: eventName === 'scroll',
-        passive: true,
-      }
-      window.addEventListener(eventName, handleViewportChange, options)
-    }
-  },
-})
+authenticationScanRenderLifecycle.begin()
 
 type AuthenticationScanRenderLifecycleGeneratorContext = {
   readonly self: AuthenticationScanRenderLifecycle
