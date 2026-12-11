@@ -11,7 +11,10 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use nook_i18n::{CatalogApplication, SupportedAppLocale, TranslationKey, TranslationLookup, keys};
+use nook_i18n::{
+    BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationKey,
+    TranslationLookup, keys,
+};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -52,7 +55,10 @@ impl TryFrom<String> for MessageKey {
     type Error = UnknownMessageKey;
 
     fn try_from(key: String) -> Result<Self, Self::Error> {
-        match CatalogApplication::Full.lookup(SupportedAppLocale::English, &key) {
+        match CatalogApplication::Full.lookup(BundledLookupRequest {
+            locale: SupportedAppLocale::English,
+            key: &key,
+        }) {
             TranslationLookup::Found(_) => Ok(Self(Cow::Owned(key))),
             TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
                 Err(UnknownMessageKey)

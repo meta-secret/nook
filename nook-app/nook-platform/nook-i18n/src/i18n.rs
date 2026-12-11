@@ -80,6 +80,13 @@ impl TranslationNode {
     }
 }
 
+/// A runtime key in one bundled locale, without an English fallback.
+#[derive(Clone, Copy)]
+pub struct BundledLookupRequest<'a> {
+    pub locale: SupportedAppLocale,
+    pub key: &'a str,
+}
+
 /// Named values required by `TranslationCatalog::lookup_translation`.
 #[derive(Clone, Copy)]
 pub struct LookupTranslationRequest<'a, K> {
