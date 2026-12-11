@@ -18,8 +18,8 @@ this order:
 3. **Persisted application logs** — **the most important source after steps
    1–2.**
 
-- **Persisted layer:** Vault unlock, sync reconciliation, WASM tracing, and
-  captured `console.*` output live in application logs.
+- **Persisted layer:** Application logs include vault unlock, sync
+  reconciliation, WASM tracing and limited browser diagnostics.
   - Test output and linters do not surface this layer.
 - **Agent rule:** Always check app logs before changing production code or
   guessing from DOM snapshots or screenshot diffs alone.
@@ -36,9 +36,9 @@ See [Agent rule: use app logs](#agent-rule-use-app-logs-for-playwright-debug-and
 - **Logger core**
   - File: [`nook-app/nook-platform/nook-wasm/src/logger.rs`](../../../nook-platform/nook-wasm/src/logger.rs)
   - Responsibility: `tracing` subscriber + reloadable level filter, `IndexedDbLayer` persistence (rexie), dump/flush/clear
-- **Web shim / console authority**
+- **Web logging adapter**
   - File: [`runtime/log.ts`](../../../nook-web/nook-web-shared/src/vault-app/lib/runtime/log.ts)
-  - Responsibility: `createLogger(scope)`, `console.*` capture, `window.__nookConsole.echo`, initial level, flush loop, `window.__nookLog`
+  - Responsibility: `createLogger(scope)`, browser diagnostics, `window.__nookConsole.echo`, initial level, flush loop, `window.__nookLog`
 - **Viewer**
   - File: [`LogsPage.svelte`](../../../nook-web/nook-web-shared/src/vault-app/lib/components/LogsPage.svelte)
   - Responsibility: `/logs` page: filter, pagination, copy, clear
@@ -55,11 +55,19 @@ See [Agent rule: use app logs](#agent-rule-use-app-logs-for-playwright-debug-and
   filter** into `IndexedDbLayer` (persist) plus the `tracing-web` performance
   timeline. On native (Rust tests) no subscriber is installed, so the macros are
   near-free no-ops.
-- **Single console authority:** `log.ts` captures the original `console.*`
-  methods, then patches `console.*` so every call still prints AND is persisted
-  under the `console` scope. Rust events echo through `window.__nookConsole.echo`
-  (the originals). This means **any** `console.log`/library output is captured —
-  prefer `createLogger(scope)` in app code, but stray console calls are not lost.
+- **Developer console**
+  - Ordinary `console.*` calls still print their original arguments in
+    developer tools. Rust events echo through `window.__nookConsole.echo`.
+    Only scoped application loggers and Rust tracing supply the app's own
+    diagnostic messages.
+- **Automatic browser diagnostics**
+  - The `console` scope records only the method and argument count.
+  - The `window` and `unhandledrejection` scopes record only `error` or
+    `nonError`. They omit exception text, source URLs and stack traces.
+  - For a non-OK response, the `fetch` scope records the numeric HTTP
+    status and a method from a fixed list. Other methods become `OTHER`.
+    Neither the request URL nor the response's `statusText` enters
+    the application log.
 - **Storage:** IndexedDB database `nook_logs`, store `logs` (auto-increment ring
   buffer, newest ~5000 entries kept). Separate from the vault DB (`nook_db`).
 - **Entry shape:** `{ ts, level, scope, message, data? }`.
@@ -71,22 +79,32 @@ See [Agent rule: use app logs](#agent-rule-use-app-logs-for-playwright-debug-and
 
 ## Failure diagnostics
 
-Read the failure attached to the operation you are investigating. A
-Google Drive `about` request that returned `401` at startup shows that
-Drive rejected that request. It cannot establish why a later invite
-failed. Inspect the join’s own step and source.
+Read the failure attached to the operation you are investigating. The
+`fetch` entry alone cannot identify the provider or operation. If the
+provider report shows a Google Drive `about` request returned `401` at
+startup, Drive rejected that request. To diagnose a later invite failure,
+inspect the join’s own step and source.
 
-- **Provider sync.** The report identifies the provider and what
-  triggered the sync. A failed provider request records its operation
-  and cause. An HTTP rejection includes the status.
-- **Invite join.** The report retains the failed step, its source and
-  the grant type when known. For a shared grant the token source
-  distinguishes a fresh sign-in from a saved provider. The `switchBack` field records
-  whether restoring the previous provider was unnecessary, succeeded
-  or failed. A failed restore has its own cause alongside the join failure.
-- **Proton Pass import.** The `import` scope records an `info` event for
-  each passkey skip reason with its count. These counts explain the
-  skipped passkeys already included in the unsupported total.
+- **Provider sync**
+  - The report identifies the provider and what triggered the sync.
+    A failed provider request records its operation and cause. An HTTP
+    rejection includes the status.
+- **Invite join**
+  - The `invite-join` scope records the failed step, its source and the
+    grant type when known.
+  - For a shared sign-in, the `token` field records the source of the
+    credential. Google Drive reports `freshSignIn` or `savedProvider`.
+    iCloud reports `browserSession` even when the app loads settings
+    from a saved provider.
+  - The `switchBack` field records whether restoring the previous provider
+    was unnecessary, succeeded or failed. A failed restore has its own
+    cause alongside the join failure.
+  - If the provider call fails without a typed join result from Rust,
+    the step stays `providerCall` and `switchBack` stays `unknown`.
+- **Proton Pass import**
+  - The `import` scope records an `info` event for each passkey skip reason
+    with its count. These counts explain the skipped passkeys already
+    included in the unsupported total.
 
 Only typed categories, counts, HTTP statuses and catalog keys belong in
 these diagnostics. Keep raw exceptions, response bodies, credentials,
@@ -97,9 +115,10 @@ The `nook.app-logs.v1` envelope remains unchanged.
 
 Levels (most → least severe): `error`, `warn`, `info`, `debug`, `trace`.
 
-**Only entries at or above the active level are echoed and persisted.** The
-default is `info`. Almost all app logs today are `debug` (`wasm` status drain,
-`connect`/`vault` flows), so at the default level the store stays small.
+**Only application log entries at or above the active level are echoed and
+persisted.** The default is `info`. Almost all app logs today are `debug`
+(`wasm` status drain, `connect`/`vault` flows), so at the default level the
+store stays small.
 
 > To capture more for a post-mortem, **lower the level and reproduce** — nothing
 > below the threshold is stored, so there is no "everything" firehose.
@@ -171,10 +190,10 @@ serves `/logs` and `/app-logs`. A Simple preview mounted at `/simple/` serves
 
 ## Logging from code
 
-- **Web:** `const log = createLogger('scope')` then `log.info(message)` /
-  `log.debug(message)` etc. Messages are domain-specific strings. Stray
-  `console.*` calls are also captured (scope `console`), but a scoped logger is
-  preferred. Use `infoWithContext({ message, serializedContext })` or
+- **Web:** Use `browserLogRuntime.createLogger(scope)` for application
+  events. Give `log.info` and `log.debug` stable, sanitized messages.
+  The caller must remove sensitive data before logging. Use
+  `infoWithContext({ message, serializedContext })` or
   `warnWithContext({ message, serializedContext })` only at the logging adapter
   boundary when a typed, sanitized domain context must remain queryable as the
   entry's separate `data` field. Serialize the domain value before calling the
