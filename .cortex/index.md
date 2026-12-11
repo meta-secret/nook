@@ -3,8 +3,8 @@
 ## Required entry
 
 Start with the [latest-main requirement](../AGENTS.md#start-every-task-from-the-latest-main).
-Follow the [root routing contract](AGENTS.md#required-entry) for the circuit
-breaker and per-worktree bootstrap before using this graph.
+Follow the root routing contract for the circuit breaker and
+per-worktree bootstrap before using this graph.
 
 - [Circuit breaker](CIRCUIT-BREAKER.md)
 - [Root routing contract](AGENTS.md)
