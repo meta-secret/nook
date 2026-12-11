@@ -38,7 +38,12 @@ pub enum LocalStoreFailure {
 
 /// Encrypting, decrypting, or protecting key material failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum CryptoFailure {
     VaultCrypto(VaultCryptoErrorKind),
     Age(AgeCryptoErrorKind),
@@ -74,7 +79,12 @@ pub enum FormatFailure {
 
 /// A vault, keyring, or event-log rule stopped the operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum VaultFailure {
     Event(EventErrorKind),
     MultiDevice(MultiDeviceErrorKind),
@@ -116,7 +126,12 @@ pub enum VaultFailure {
 
 /// The vault engine itself could not run the operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum EngineFailure {
     /// Another call held the engine.
     Busy,
@@ -161,6 +176,7 @@ impl EngineFailure {
 }
 
 /// What an operation needed that did not exist yet.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum EnginePrecondition {

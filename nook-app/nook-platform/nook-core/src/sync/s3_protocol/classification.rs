@@ -88,6 +88,9 @@ pub enum S3RequestFailure {
     /// A successful answer whose body is not what the request returns.
     #[error("S3 response could not be read")]
     MalformedResponse,
+    /// A successful answer whose body is not UTF-8 text.
+    #[error("S3 response is not UTF-8 text")]
+    NotUtf8Response,
     /// Different bytes sit at the event's content address: corruption.
     #[error("S3 event {event_id} already exists with different content")]
     EventContentDiverged { event_id: EventId },
@@ -114,6 +117,7 @@ impl S3RequestFailure {
             Self::MalformedResponse => {
                 ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
             }
+            Self::NotUtf8Response => ProviderFailureCause::MalformedAnswer(AnswerDefect::NotUtf8),
             Self::EventContentDiverged { .. } => {
                 ProviderFailureCause::Protocol(ProtocolViolation::EventContentDiverged)
             }
@@ -230,14 +234,13 @@ impl S3ListingPage {
 }
 
 impl S3ObjectListing {
-    /// Read one page. A body that is not this XML, a page that does not say
-    /// whether it is truncated, or a truncated page without a token to
-    /// continue it, is malformed.
+    /// Read one page. A body that is not text is not UTF-8; a text body that
+    /// is not this XML, a page that does not say whether it is truncated, or
+    /// a truncated page without a token to continue it, is malformed.
     fn parse(body: &[u8]) -> Result<Self, S3RequestFailure> {
-        let page: ListBucketResultXml = str::from_utf8(body)
-            .ok()
-            .and_then(|text| de::from_str(text).ok())
-            .ok_or(S3RequestFailure::MalformedResponse)?;
+        let text = str::from_utf8(body).map_err(|_| S3RequestFailure::NotUtf8Response)?;
+        let page: ListBucketResultXml =
+            de::from_str(text).map_err(|_| S3RequestFailure::MalformedResponse)?;
         page.elements
             .into_iter()
             .try_fold(S3ListingPage::EMPTY, S3ListingPage::with)?
@@ -514,6 +517,10 @@ mod tests {
                 ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
             ),
             (
+                S3RequestFailure::NotUtf8Response,
+                ProviderFailureCause::MalformedAnswer(AnswerDefect::NotUtf8),
+            ),
+            (
                 S3RequestFailure::EventContentDiverged {
                     event_id: event_id.clone(),
                 },
@@ -601,13 +608,20 @@ mod tests {
             b"<ListBucketResult><Name>bucket</Name></ListBucketResult>",
             b"<ListBucketResult><IsTruncated>true</IsTruncated><IsTruncated>false</IsTruncated></ListBucketResult>",
             b"<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>a</NextContinuationToken><NextContinuationToken>b</NextContinuationToken></ListBucketResult>",
-            &[0xff, 0xfe, 0x00],
         ] {
             assert_eq!(
                 answer(200, body)?.into_listing(),
                 Err(S3RequestFailure::MalformedResponse),
                 "{body:?}"
             );
+        }
+        // A body that is not text says so, whatever it would have parsed as.
+        for body in [
+            &[0xff, 0xfe, 0x00][..],
+            b"<ListBucketResult><IsTruncated>false</IsTruncated>\xff</ListBucketResult>",
+        ] {
+            let failure = answer(200, body)?.into_listing();
+            assert_eq!(failure, Err(S3RequestFailure::NotUtf8Response), "{body:?}");
         }
         Ok(())
     }

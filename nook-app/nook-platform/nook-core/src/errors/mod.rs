@@ -19,6 +19,8 @@ pub use failure::{
     S3Request, SignInFailure, StatusMeaning, TokenSource, TransportFailure, UnknownMessageKey,
     VaultFailure,
 };
+pub use failure::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
+pub use failure::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
 pub use nook_auth2::{
     AgeCryptoError, AgeCryptoErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind,
     EnrollmentError, EnrollmentErrorKind, MultiDeviceError, MultiDeviceErrorKind,

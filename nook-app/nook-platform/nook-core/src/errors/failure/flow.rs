@@ -10,7 +10,12 @@ use crate::StorageMode;
 
 /// A step of a multi-step flow failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum FlowFailure {
     InviteJoin(InviteJoinFailure),
     ProviderSync(ProviderSyncFailure),
@@ -49,7 +54,12 @@ pub struct ProviderSyncFailure {
 
 /// How an invite grants this device access to its provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum InviteGrant {
     /// The join stopped before the grant was read.
     Undecided,
@@ -74,7 +84,12 @@ pub enum TokenSource {
 
 /// The step of an invite join that failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum InviteJoinStep {
     PayloadDecryption,
     ProviderPlan,
@@ -100,7 +115,12 @@ pub enum ProviderJoinStep {
 
 /// Whether a failed join restored the provider the device used before it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum ProviderSwitchBack {
     /// The join had not switched providers.
     NotRequired,

@@ -1,7 +1,7 @@
 {
   "errors": {
     "identity_join": {
-      "passkey_in_use": "This browser's passkey already holds a keyring with vaults here, and one passkey holds one keyring. Keep that keyring, or ask to join from another browser profile.",
+      "passkey_in_use": "This browser’s passkey already opens another keyring. A passkey can open only one keyring. To join this one, use another browser profile.",
       "passkey_locked": "Unlock this browser's passkey, then ask again."
     },
     "validation": {

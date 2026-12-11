@@ -1,8 +1,6 @@
 //! Why one storage provider request failed: which request, and what its
 //! answer, or the lack of one, was.
 
-use std::fmt;
-
 use http::StatusCode;
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
@@ -33,7 +31,12 @@ impl ProviderFailure {
 
 /// The provider and the request site that failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum ProviderRequest {
     GoogleDrive(DriveRequest),
     GitHub(GitHubRequest),
@@ -124,9 +127,18 @@ pub enum DriveRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum GitHubRequest {
+    ClientSetup,
     AuthenticatedUser,
     RepositoryCheck,
     RepositoryCreate,
+    DirectoryList,
+    DefaultBranch,
+    BlobRead,
+    CommitRead,
+    TreeCreate,
+    CommitCreate,
+    ReferenceUpdate,
+    ReferenceRead,
     FileRead,
     FileWrite,
     FileDelete,
@@ -151,6 +163,8 @@ pub enum ICloudRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum S3Request {
+    PlacementRead,
+    PlacementWrite,
     ObjectRead,
     ObjectWrite,
     ObjectDelete,
@@ -164,7 +178,12 @@ pub enum S3Request {
 
 /// What a failed request got back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum ProviderFailureCause {
     /// The provider answered with a status the request did not expect.
     Answered(ProviderAnswer),
@@ -226,21 +245,14 @@ impl From<ProviderAnswer> for ProviderAnswerWire {
 }
 
 /// Why a decoded provider answer was rejected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProviderAnswerMismatch {
     /// The number is no HTTP status.
+    #[error("provider answer status is not an HTTP status")]
     InvalidStatus,
     /// The meaning is not what the status means.
+    #[error("provider answer meaning does not match its status")]
     MeaningMismatch,
-}
-
-impl fmt::Display for ProviderAnswerMismatch {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::InvalidStatus => "provider answer status is not an HTTP status",
-            Self::MeaningMismatch => "provider answer meaning does not match its status",
-        })
-    }
 }
 
 impl TryFrom<ProviderAnswerWire> for ProviderAnswer {
@@ -250,9 +262,9 @@ impl TryFrom<ProviderAnswerWire> for ProviderAnswer {
         let answer = StatusCode::from_u16(wire.status)
             .map(Self::from)
             .map_err(|_| ProviderAnswerMismatch::InvalidStatus)?;
-        match wire.meaning {
-            stated if stated == answer.meaning => Ok(answer),
-            _ => Err(ProviderAnswerMismatch::MeaningMismatch),
+        match wire.meaning == answer.meaning {
+            true => Ok(answer),
+            false => Err(ProviderAnswerMismatch::MeaningMismatch),
         }
     }
 }
@@ -342,10 +354,50 @@ pub enum AnswerDefect {
     UnexpectedShape,
 }
 
-/// A well-formed answer that breaks the sync protocol.
+/// A CloudKit response that violates the requested operation's contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
+pub enum ICloudViolation {
+    ChangeTokenExpired,
+    ZoneNotFound,
+    AccessDenied,
+    RequestRefused,
+    CursorDidNotAdvance,
+    ZoneMismatch,
+    EventLocationMismatch,
+    EventIdMismatch,
+    RecordNameMismatch,
+    InvalidShareScope,
+}
+
+/// A well-formed answer that breaks the sync protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum ProtocolViolation {
+    ICloud(ICloudViolation),
+    ICloudResponse {
+        answer: ProviderAnswer,
+        violation: ICloudViolation,
+    },
+    TransferBudgetExceeded,
+    BranchUpdateRefused,
+    InvalidTarget,
+    AmbiguousNamespace,
+    MissingNamespace,
+    IncompleteListing,
+    InvalidContinuation,
+    InvalidCheckpoint,
+    MissingEvent,
+    UnexpectedEvent,
+    DuplicateId,
+    InvalidAccount,
+    InvalidPermission,
+    InvalidRepository,
     /// A publisher manifest changed concurrently.
     ManifestConflict,
     /// A publisher manifest regressed.
@@ -391,9 +443,11 @@ mod tests {
 
     #[test]
     fn a_decoded_answer_keeps_its_status_and_rejects_another_meaning() -> anyhow::Result<()> {
-        let answer: ProviderAnswer =
-            serde_json::from_value(serde_json::json!({"status": 429, "meaning": "rateLimited"}))?;
-        assert_eq!(answer, ProviderAnswer::from(StatusCode::TOO_MANY_REQUESTS));
+        let answer = ProviderAnswer::from(StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            serde_json::from_value::<ProviderAnswer>(serde_json::to_value(answer)?)?,
+            answer
+        );
         assert_eq!(
             serde_json::to_value(answer)?,
             serde_json::json!({"status": 429, "meaning": "rateLimited"})

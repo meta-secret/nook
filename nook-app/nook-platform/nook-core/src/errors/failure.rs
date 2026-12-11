@@ -15,6 +15,7 @@ mod browser;
 mod derivation;
 mod flow;
 mod local;
+mod passkey;
 mod provider;
 mod refusal;
 mod report;
@@ -28,6 +29,8 @@ pub use local::{
     AppProtectionFailure, CryptoFailure, EngineFailure, EnginePrecondition, FormatFailure,
     LocalStoreFailure, VaultFailure,
 };
+pub use passkey::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
+pub use provider::ICloudViolation;
 pub use provider::{
     AnswerDefect, DriveRequest, GitHubRequest, ICloudRequest, ProtocolViolation, ProviderAnswer,
     ProviderAnswerMismatch, ProviderFailure, ProviderFailureCause, ProviderRequest, S3Request,
@@ -35,7 +38,8 @@ pub use provider::{
 };
 pub use refusal::{InviteRefusal, PasskeyRefusal, ProtonPassImportRefusal, Refusal};
 pub use report::{
-    FailureReport, FailureReportRequest, InviteContinuation, MessageKey, UnknownMessageKey,
+    FailureReport, FailureReportRequest, GitHubRepositoryOutcome, InviteContinuation, MessageKey,
+    UnknownMessageKey, VaultRecoveryErrorKind,
 };
 
 use serde::{Deserialize, Serialize};
@@ -45,7 +49,12 @@ use crate::{ProviderDraftGap, ValidationKind};
 
 /// Why one operation failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum NookFailure {
     /// A storage provider request failed.
     Provider(ProviderFailure),

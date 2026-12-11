@@ -37,24 +37,27 @@ mod tests {
     use crate::{InviteRefusal, MessageKey, NookFailure, Refusal, VaultFailure};
     use nook_auth2::MultiDeviceError;
     use nook_auth2::{
-        AppKey, IdentityCreation, IdentityDirectory, IdentityId, LocalIdentityLog,
-        MemberLabelState, MultiDeviceErrorKind,
+        AppKey, IdentityCreation, IdentityDirectory, IdentityDirectoryResolution, IdentityId,
+        LocalIdentityLog, MemberLabelState, MultiDeviceErrorKind,
     };
     use nook_i18n::keys;
 
-    fn protected(app_key: &AppKey) -> anyhow::Result<(IdentityDirectory, IdentityId)> {
-        let created = IdentityDirectory::empty().create_identity(IdentityCreation {
-            label: "Browser",
-            app_key,
-            member_label: MemberLabelState::Unnamed,
-        })?;
-        Ok((created.directory, created.identity_id))
+    impl IdentityJoinKey<'_> {
+        fn protected(app_key: &AppKey) -> anyhow::Result<IdentityDirectoryResolution> {
+            Ok(
+                IdentityDirectory::empty().create_identity(IdentityCreation {
+                    label: "Browser",
+                    app_key,
+                    member_label: MemberLabelState::Unnamed,
+                })?,
+            )
+        }
     }
 
     #[test]
     fn a_key_holding_another_keyring_shows_the_passkey_in_use_message() -> anyhow::Result<()> {
         let key = AppKey::generate()?;
-        let (directory, _) = protected(&key)?;
+        let IdentityDirectoryResolution { directory, .. } = IdentityJoinKey::protected(&key)?;
         let invited = IdentityId::generate()?;
 
         // The browser's earlier keyring already has a replicated log.
@@ -85,7 +88,10 @@ mod tests {
     #[test]
     fn a_fresh_key_still_adopts_the_invited_identity() -> anyhow::Result<()> {
         let key = AppKey::generate()?;
-        let (directory, local) = protected(&key)?;
+        let IdentityDirectoryResolution {
+            directory,
+            identity_id: local,
+        } = IdentityJoinKey::protected(&key)?;
         let invited = IdentityId::generate()?;
 
         let binding = IdentityJoinKey {

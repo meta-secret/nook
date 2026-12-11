@@ -10,7 +10,12 @@ use crate::{PasskeyAuthenticatorError, PasswordManagerImportError, ProtonPassImp
 
 /// Why an operation was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Refusal {
     /// An invite cannot be redeemed here.
     Invite(InviteRefusal),
@@ -53,6 +58,7 @@ impl Refusal {
 }
 
 /// Why an invite cannot be redeemed here.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum InviteRefusal {
@@ -169,6 +175,7 @@ impl From<&ProtonPassImportError> for NookFailure {
 }
 
 /// Why a passkey ceremony, or the vault's passkey authenticator, refused.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum PasskeyRefusal {
@@ -239,6 +246,9 @@ impl From<&PasskeyAuthenticatorError> for NookFailure {
 
 #[cfg(test)]
 mod tests {
+    use serde::de::Error as _;
+    use strum::IntoEnumIterator;
+
     use super::*;
 
     #[test]
@@ -300,6 +310,12 @@ mod tests {
                 NookFailure::from(&Proton::InvalidExport("archive/path.json".to_owned())),
                 keys::PasswordImportKey::InvalidExport,
             ),
+            (
+                NookFailure::from(&Proton::InvalidData(serde_json::Error::custom(
+                    "parser detail",
+                ))),
+                keys::PasswordImportKey::InvalidExport,
+            ),
         ] {
             let report = failure.report(operation.clone());
             assert_eq!(report.message_key.as_str(), expected.as_str());
@@ -322,18 +338,80 @@ mod tests {
     }
 
     #[test]
-    fn passkey_and_sentinel_refusals_show_their_operation() {
-        let operation = MessageKey::of(keys::DeviceProtectionKey::PasskeyUnlockNotAllowed);
-        for refusal in [
-            Refusal::Passkey(PasskeyRefusal::CeremonyNotAllowed),
-            Refusal::SentinelCeremonyRequired,
+    fn every_authenticator_error_keeps_its_passkey_refusal() {
+        use PasskeyAuthenticatorError as Authenticator;
+        use PasskeyRefusal as Refused;
+        for (error, refusal) in [
+            (
+                Authenticator::InvalidRequest("rp id"),
+                Refused::InvalidRequest,
+            ),
+            (Authenticator::RpOriginMismatch, Refused::RpOriginMismatch),
+            (
+                Authenticator::UnsupportedAlgorithm,
+                Refused::UnsupportedAlgorithm,
+            ),
+            (
+                Authenticator::CredentialNotFound,
+                Refused::CredentialNotFound,
+            ),
+            (
+                Authenticator::AmbiguousCredential,
+                Refused::AmbiguousCredential,
+            ),
+            (
+                Authenticator::InvalidKeyMaterial,
+                Refused::InvalidKeyMaterial,
+            ),
+            (
+                Authenticator::SignatureCounterExhausted,
+                Refused::SignatureCounterExhausted,
+            ),
+            (
+                Authenticator::RandomnessUnavailable,
+                Refused::RandomnessUnavailable,
+            ),
+            (Authenticator::Serialization, Refused::Serialization),
         ] {
-            let report = NookFailure::Refusal(refusal).report(operation.clone());
-            assert_eq!(report.message_key, operation);
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::Refusal(Refusal::Passkey(refusal))
+            );
+        }
+    }
+
+    #[test]
+    fn passkey_and_sentinel_ceremonies_keep_their_operation_message() {
+        let operation = MessageKey::of(keys::DeviceProtectionKey::PasskeyUnlockNotAllowed);
+        for refusal in PasskeyRefusal::iter() {
+            let failure = NookFailure::Refusal(Refusal::Passkey(refusal));
+            assert_eq!(failure.report(operation.clone()).message_key, operation);
         }
         assert_eq!(
-            NookFailure::from(&PasskeyAuthenticatorError::InvalidRequest("rp id")),
-            NookFailure::Refusal(Refusal::Passkey(PasskeyRefusal::InvalidRequest))
+            NookFailure::Refusal(Refusal::SentinelCeremonyRequired)
+                .report(operation.clone())
+                .message_key,
+            operation
         );
+    }
+
+    #[test]
+    fn every_invite_refusal_has_its_own_translated_guidance() {
+        use nook_i18n::{CatalogApplication, SupportedAppLocale, TranslationLookup};
+        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        for refusal in InviteRefusal::iter() {
+            let failure = NookFailure::Refusal(Refusal::Invite(refusal));
+            let report = failure.report(operation.clone());
+            assert_ne!(report.message_key, operation, "{refusal:?}");
+            for locale in SupportedAppLocale::ALL {
+                assert!(
+                    matches!(
+                        CatalogApplication::Full.lookup(locale, report.message_key.as_str()),
+                        TranslationLookup::Found(message) if !message.is_empty()
+                    ),
+                    "{locale:?}: {report:?}"
+                );
+            }
+        }
     }
 }

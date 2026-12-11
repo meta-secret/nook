@@ -8,9 +8,14 @@ use tsify::Tsify;
 use super::report::{FailureMessage, MessageKey};
 
 /// A browser-side step the app runs itself failed.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum BrowserFailure {
+    InviteLocalProvider,
+    InviteKeysRequired,
+    GoogleSignInRequired,
+    SentinelActionUnavailable,
     DeletionActive,
     GenerationChanged,
     GenerationUnavailable,
@@ -38,6 +43,12 @@ pub enum BrowserFailure {
 impl BrowserFailure {
     pub(super) fn message(self) -> FailureMessage {
         FailureMessage::Own(match self {
+            Self::InviteLocalProvider => {
+                MessageKey::of(keys::IdentityControlKey::JoinLocalProvider)
+            }
+            Self::InviteKeysRequired => MessageKey::of(keys::JoinKey::KeysRequired),
+            Self::GoogleSignInRequired => MessageKey::of(keys::ProviderSetupKey::SignInWithGoogle),
+            Self::SentinelActionUnavailable => return FailureMessage::Operation,
             Self::DuplicateProvider => MessageKey::of(keys::AuthStorageKey::DuplicateSyncProvider),
             Self::LocalFolderUnsupported => {
                 MessageKey::of(keys::ProviderSetupKey::LocalFolderUnsupportedBrowser)
@@ -75,6 +86,7 @@ impl BrowserFailure {
 }
 
 /// A provider sign-in did not complete.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum SignInFailure {
@@ -199,4 +211,59 @@ pub enum ForeignErrorClass {
     DomException,
     /// A thrown value that is no `Error` at all.
     NonError,
+}
+
+#[cfg(test)]
+mod tests {
+    use nook_i18n::keys;
+    use strum::IntoEnumIterator;
+
+    use super::*;
+    use crate::NookFailure;
+
+    #[test]
+    fn invite_and_sign_in_actions_show_their_own_guidance() {
+        let operation = MessageKey::of(keys::JoinKey::InviteNotAccepted);
+        for (reason, message) in [
+            (
+                BrowserFailure::InviteLocalProvider,
+                MessageKey::of(keys::IdentityControlKey::JoinLocalProvider),
+            ),
+            (
+                BrowserFailure::InviteKeysRequired,
+                MessageKey::of(keys::JoinKey::KeysRequired),
+            ),
+            (
+                BrowserFailure::GoogleSignInRequired,
+                MessageKey::of(keys::ProviderSetupKey::SignInWithGoogle),
+            ),
+            (BrowserFailure::SentinelActionUnavailable, operation.clone()),
+        ] {
+            let report = NookFailure::Browser(reason).report(operation.clone());
+            assert_eq!(report.message_key, message);
+        }
+    }
+
+    #[test]
+    fn every_browser_and_sign_in_failure_is_translated_in_both_catalogs() {
+        use nook_i18n::{CatalogApplication, SupportedAppLocale, TranslationLookup};
+
+        let operation = MessageKey::of(keys::JoinKey::InviteNotAccepted);
+        for failure in BrowserFailure::iter()
+            .map(NookFailure::Browser)
+            .chain(SignInFailure::iter().map(NookFailure::SignIn))
+        {
+            let report = failure.clone().report(operation.clone());
+            assert_eq!(report.failure, failure);
+            for locale in SupportedAppLocale::ALL {
+                assert!(
+                    matches!(
+                        CatalogApplication::Full.lookup(locale, report.message_key.as_str()),
+                        TranslationLookup::Found(message) if !message.is_empty()
+                    ),
+                    "{locale:?}: {report:?}"
+                );
+            }
+        }
+    }
 }
