@@ -20,6 +20,7 @@ pub use failure::{
     VaultFailure,
 };
 pub use failure::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
+pub use failure::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
 pub use nook_auth2::{
     AgeCryptoError, AgeCryptoErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind,
     EnrollmentError, EnrollmentErrorKind, MultiDeviceError, MultiDeviceErrorKind,

@@ -10,7 +10,12 @@ use crate::{PasskeyAuthenticatorError, PasswordManagerImportError, ProtonPassImp
 
 /// Why an operation was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    content = "detail",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Refusal {
     /// An invite cannot be redeemed here.
     Invite(InviteRefusal),

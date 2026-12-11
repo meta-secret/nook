@@ -176,6 +176,7 @@ pub use errors::{
     VaultSyncErrorKind,
 };
 pub use errors::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
+pub use errors::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
 pub use google_authenticator_import::{
     GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan,
     GoogleAuthenticatorMigrationInput, GoogleAuthenticatorMigrationQrCodeCount,

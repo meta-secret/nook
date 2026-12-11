@@ -9,20 +9,21 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use nook_i18n::{CatalogApplication, SupportedAppLocale, TranslationKey, TranslationLookup};
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use nook_i18n::{CatalogApplication, SupportedAppLocale, TranslationKey, TranslationLookup, keys};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::{
-    GitHubRequest, InviteRefusal, NookFailure, ProviderFailure, ProviderFailureCause,
-    ProviderRequest, Refusal, StatusMeaning,
+    CryptoFailure, FlowFailure, GitHubRequest, InviteRefusal, NookFailure, ProviderFailure,
+    ProviderFailureCause, ProviderRequest, Refusal, SignInFailure, StatusMeaning, VaultFailure,
 };
+use crate::{DeviceKeyProtectionErrorKind, EnrollmentErrorKind};
 
 /// A key the bundled catalog holds a message at.
-#[derive(Clone, Debug, PartialEq, Eq, Tsify)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct MessageKey(Cow<'static, str>);
 
@@ -35,12 +36,7 @@ impl MessageKey {
 
     /// Admit a key a host names, such as its operation's failure message.
     pub fn parse(key: &str) -> Result<Self, UnknownMessageKey> {
-        match CatalogApplication::Full.lookup(SupportedAppLocale::English, key) {
-            TranslationLookup::Found(_) => Ok(Self(Cow::Owned(key.to_owned()))),
-            TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-                Err(UnknownMessageKey)
-            }
-        }
+        Self::try_from(key.to_owned())
     }
 
     #[must_use]
@@ -50,16 +46,16 @@ impl MessageKey {
     }
 }
 
-impl Serialize for MessageKey {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
+impl TryFrom<String> for MessageKey {
+    type Error = UnknownMessageKey;
 
-impl<'de> Deserialize<'de> for MessageKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let key = String::deserialize(deserializer)?;
-        Self::parse(&key).map_err(D::Error::custom)
+    fn try_from(key: String) -> Result<Self, Self::Error> {
+        match CatalogApplication::Full.lookup(SupportedAppLocale::English, &key) {
+            TranslationLookup::Found(_) => Ok(Self(Cow::Owned(key))),
+            TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
+                Err(UnknownMessageKey)
+            }
+        }
     }
 }
 
@@ -131,7 +127,7 @@ pub enum GitHubRepositoryOutcome {
 
 impl NookFailure {
     /// Follow only the failed operation, never a secondary rollback failure.
-    fn primary_cause(&self) -> &Self {
+    pub(super) fn primary_cause(&self) -> &Self {
         let mut cause = self;
         while let Self::Flow(flow) = cause {
             cause = flow.source();
@@ -187,12 +183,27 @@ impl NookFailure {
             Self::Draft(gap) => FailureMessage::Own(MessageKey::of(gap.translation_key())),
             Self::Browser(failure) => failure.message(),
             Self::SignIn(failure) => failure.message(),
-            Self::Flow(flow) => flow.source().message(),
+            Self::Flow(FlowFailure::InviteJoin(join)) => join.source.invite_message(),
+            Self::Flow(FlowFailure::ProviderSync(sync)) => sync.source.message(),
+            Self::Crypto(CryptoFailure::DeviceKeyProtection(
+                DeviceKeyProtectionErrorKind::PinTooShort,
+            )) => FailureMessage::Own(MessageKey::of(keys::DeviceProtectionKey::PinSecurityNote)),
+            Self::Vault(VaultFailure::Enrollment(reason)) => FailureMessage::from(*reason),
             Self::LocalStore(_)
             | Self::Crypto(_)
             | Self::Format(_)
             | Self::Vault(_)
             | Self::Foreign(_) => FailureMessage::Operation,
+        }
+    }
+
+    fn invite_message(&self) -> FailureMessage {
+        if let Self::SignIn(SignInFailure::GoogleCancelled) = self.primary_cause() {
+            FailureMessage::Own(MessageKey::of(keys::JoinKey::GoogleCancelled))
+        } else if let Self::SignIn(SignInFailure::GooglePopupBlocked) = self.primary_cause() {
+            FailureMessage::Own(MessageKey::of(keys::JoinKey::GooglePopupBlocked))
+        } else {
+            self.message()
         }
     }
 
@@ -221,6 +232,32 @@ impl NookFailure {
             | Self::Browser(_)
             | Self::SignIn(_)
             | Self::Foreign(_) => InviteContinuation::Retryable,
+        }
+    }
+}
+
+impl From<EnrollmentErrorKind> for FailureMessage {
+    fn from(reason: EnrollmentErrorKind) -> Self {
+        use EnrollmentErrorKind as Reason;
+        match reason {
+            Reason::DecryptPasswordRequired | Reason::EncryptPasswordRequired => {
+                Self::Own(MessageKey::of(keys::ErrorsKey::InvitePassphraseRequired))
+            }
+            Reason::WrongPassword => Self::Own(MessageKey::of(keys::ReceiverKey::UnlockFailed)),
+            Reason::InvalidCode
+            | Reason::UnsupportedEncryptionParameters
+            | Reason::MissingKdfParameters
+            | Reason::MissingEntryId
+            | Reason::InvalidEntryLabel
+            | Reason::MissingField
+            | Reason::MissingProviderDetails
+            | Reason::MalformedGithubProvider
+            | Reason::MalformedOauthFileProvider
+            | Reason::MalformedS3Provider
+            | Reason::MalformedSharedProviderGrant
+            | Reason::UnsupportedProviderType
+            | Reason::Json => Self::Own(MessageKey::of(keys::ReceiverKey::Unavailable)),
+            Reason::EntryIdRequired | Reason::RandomBytes | Reason::Serialize => Self::Operation,
         }
     }
 }
@@ -260,27 +297,31 @@ mod tests {
         StorageMode, TokenSource, TransportFailure, ValidationKind,
     };
 
-    fn answered(request: ProviderRequest, status: StatusCode) -> NookFailure {
-        NookFailure::Provider(ProviderFailure {
-            request,
-            cause: ProviderFailureCause::Answered(ProviderAnswer::from(status)),
-        })
+    impl ProviderRequest {
+        fn answered(self, status: StatusCode) -> NookFailure {
+            NookFailure::Provider(ProviderFailure {
+                request: self,
+                cause: ProviderFailureCause::Answered(ProviderAnswer::from(status)),
+            })
+        }
     }
 
-    /// An invite redeemed with a saved Drive token that Drive rejected.
-    fn saved_drive_token_rejected() -> NookFailure {
-        NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
-            grant: InviteGrant::SharedSignIn {
-                provider: StorageMode::GoogleDrive,
-                token: TokenSource::SavedProvider,
-            },
-            step: InviteJoinStep::Provider(ProviderJoinStep::TokenValidation),
-            switch_back: ProviderSwitchBack::Restored,
-            source: Box::new(answered(
-                ProviderRequest::GoogleDrive(DriveRequest::About),
-                StatusCode::UNAUTHORIZED,
-            )),
-        }))
+    impl NookFailure {
+        /// An invite redeemed with a saved Drive token that Drive rejected.
+        fn saved_drive_token_rejected() -> NookFailure {
+            NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
+                grant: InviteGrant::SharedSignIn {
+                    provider: StorageMode::GoogleDrive,
+                    token: TokenSource::SavedProvider,
+                },
+                step: InviteJoinStep::Provider(ProviderJoinStep::TokenValidation),
+                switch_back: ProviderSwitchBack::Restored,
+                source: Box::new(
+                    ProviderRequest::GoogleDrive(DriveRequest::About)
+                        .answered(StatusCode::UNAUTHORIZED),
+                ),
+            }))
+        }
     }
 
     #[test]
@@ -317,85 +358,70 @@ mod tests {
         let sync = NookFailure::Flow(FlowFailure::ProviderSync(ProviderSyncFailure {
             provider: StorageMode::Github,
             origin: ProviderSyncOrigin::Requested,
-            source: Box::new(answered(check, StatusCode::NOT_FOUND)),
+            source: Box::new(check.answered(StatusCode::NOT_FOUND)),
         }));
         assert_eq!(sync.github_repository(), missing);
         assert_eq!(
-            answered(file, StatusCode::NOT_FOUND).github_repository(),
+            file.answered(StatusCode::NOT_FOUND).github_repository(),
             other
         );
         assert_eq!(
-            answered(check, StatusCode::FORBIDDEN).github_repository(),
+            check.answered(StatusCode::FORBIDDEN).github_repository(),
             other
         );
-        assert_eq!(saved_drive_token_rejected().github_repository(), other);
+        assert_eq!(
+            NookFailure::saved_drive_token_rejected().github_repository(),
+            other
+        );
     }
 
     #[test]
     fn a_provider_answer_names_the_credential_to_renew() {
         let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
-        let own = |key: &str| key.to_owned();
         for (failure, shown) in [
             (
-                answered(
-                    ProviderRequest::GoogleDrive(DriveRequest::EventList),
-                    StatusCode::UNAUTHORIZED,
-                ),
-                own(keys::AuthStorageKey::GoogleDriveSignInExpired.as_str()),
+                ProviderRequest::GoogleDrive(DriveRequest::EventList)
+                    .answered(StatusCode::UNAUTHORIZED),
+                MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired),
             ),
             (
-                answered(
-                    ProviderRequest::GitHub(GitHubRequest::FileRead),
-                    StatusCode::UNAUTHORIZED,
-                ),
-                own(keys::AuthStorageKey::GithubTokenRejected.as_str()),
+                ProviderRequest::GitHub(GitHubRequest::FileRead).answered(StatusCode::UNAUTHORIZED),
+                MessageKey::of(keys::AuthStorageKey::GithubTokenRejected),
             ),
             (
-                answered(
-                    ProviderRequest::S3(S3Request::ObjectWrite),
-                    StatusCode::FORBIDDEN,
-                ),
-                own(keys::ErrorsKey::S3KeyAccessDenied.as_str()),
+                ProviderRequest::S3(S3Request::ObjectWrite).answered(StatusCode::FORBIDDEN),
+                MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied),
             ),
             // The same statuses elsewhere say nothing a person can fix.
             (
-                answered(
-                    ProviderRequest::GoogleDrive(DriveRequest::EventList),
-                    StatusCode::FORBIDDEN,
-                ),
-                own(operation.as_str()),
+                ProviderRequest::GoogleDrive(DriveRequest::EventList)
+                    .answered(StatusCode::FORBIDDEN),
+                operation.clone(),
             ),
             (
-                answered(
-                    ProviderRequest::GitHub(GitHubRequest::RepositoryCheck),
-                    StatusCode::NOT_FOUND,
-                ),
-                own(operation.as_str()),
+                ProviderRequest::GitHub(GitHubRequest::RepositoryCheck)
+                    .answered(StatusCode::NOT_FOUND),
+                operation.clone(),
             ),
             (
-                answered(
-                    ProviderRequest::S3(S3Request::ObjectRead),
-                    StatusCode::UNAUTHORIZED,
-                ),
-                own(operation.as_str()),
+                ProviderRequest::S3(S3Request::ObjectRead).answered(StatusCode::UNAUTHORIZED),
+                operation.clone(),
             ),
             (
-                answered(
-                    ProviderRequest::ICloud(ICloudRequest::RecordSave),
-                    StatusCode::UNAUTHORIZED,
-                ),
-                own(operation.as_str()),
+                ProviderRequest::ICloud(ICloudRequest::RecordSave)
+                    .answered(StatusCode::UNAUTHORIZED),
+                operation.clone(),
             ),
             (
                 NookFailure::Provider(ProviderFailure {
                     request: ProviderRequest::GoogleDrive(DriveRequest::About),
                     cause: ProviderFailureCause::Transport(TransportFailure::Connect),
                 }),
-                own(operation.as_str()),
+                operation.clone(),
             ),
         ] {
             let report = failure.clone().report(operation.clone());
-            assert_eq!(report.message_key.as_str(), shown, "{failure:?}");
+            assert_eq!(report.message_key, shown, "{failure:?}");
             assert_eq!(report.failure, failure);
         }
     }
@@ -403,61 +429,57 @@ mod tests {
     #[test]
     fn refusals_inputs_and_host_steps_show_what_to_fix() {
         let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
-        let own = |key: &str| key.to_owned();
         for (failure, shown) in [
             (
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
-                own(keys::ErrorsKey::IdentityJoinPasskeyInUse.as_str()),
+                MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse),
             ),
             (
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::Expired)),
-                own(keys::JoinKey::InviteExpired.as_str()),
+                MessageKey::of(keys::JoinKey::InviteExpired),
             ),
             (
                 NookFailure::Refusal(Refusal::VaultFolderHoldsAnotherVault),
-                own(keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str()),
+                MessageKey::of(keys::AuthStorageKey::VaultFolderHoldsAnotherVault),
             ),
             (
                 NookFailure::Refusal(Refusal::DeviceProtectionAuthorizationRequired),
-                own(keys::ErrorsKey::DeviceProtectionAuthorizationRequired.as_str()),
+                MessageKey::of(keys::ErrorsKey::DeviceProtectionAuthorizationRequired),
             ),
             (
                 NookFailure::Validation(ValidationKind::GithubPatEmpty),
-                own(keys::ErrorsKey::ValidationGithubPatEmpty.as_str()),
+                MessageKey::of(keys::ErrorsKey::ValidationGithubPatEmpty),
             ),
             (
                 NookFailure::Draft(ProviderDraftGap::S3Key),
-                own(keys::ErrorsKey::ValidationS3AccessKeyIdRequired.as_str()),
+                MessageKey::of(keys::ErrorsKey::ValidationS3AccessKeyIdRequired),
             ),
             (
                 NookFailure::Browser(BrowserFailure::GenerationChanged),
-                own(keys::ErrorsKey::ValidationLocalDataChangedInAnotherTab.as_str()),
+                MessageKey::of(keys::ErrorsKey::ValidationLocalDataChangedInAnotherTab),
             ),
             (
                 NookFailure::SignIn(SignInFailure::GoogleScopeDenied),
-                own(keys::ProviderSetupKey::GoogleScopeDenied.as_str()),
+                MessageKey::of(keys::ProviderSetupKey::GoogleScopeDenied),
             ),
             (
                 NookFailure::Engine(EngineFailure::Trapped),
-                own(keys::ErrorsKey::EngineUnavailable.as_str()),
+                MessageKey::of(keys::ErrorsKey::EngineUnavailable),
             ),
-            (
-                NookFailure::Engine(EngineFailure::Busy),
-                own(operation.as_str()),
-            ),
+            (NookFailure::Engine(EngineFailure::Busy), operation.clone()),
             (
                 NookFailure::LocalStore(LocalStoreFailure::Write),
-                own(operation.as_str()),
+                operation.clone(),
             ),
             (
                 NookFailure::Foreign(ForeignThrow {
                     class: ForeignErrorClass::TypeError,
                 }),
-                own(operation.as_str()),
+                operation.clone(),
             ),
         ] {
             let report = failure.clone().report(operation.clone());
-            assert_eq!(report.message_key.as_str(), shown, "{failure:?}");
+            assert_eq!(report.message_key, shown, "{failure:?}");
             assert_eq!(report.failure, failure);
         }
     }
@@ -496,9 +518,69 @@ mod tests {
     }
 
     #[test]
+    fn invite_decryption_and_authorization_keep_actionable_messages() {
+        use crate::{DeviceKeyProtectionError, EnrollmentError};
+
+        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        for (cause, key) in [
+            (
+                NookFailure::from(&EnrollmentError::WrongPassword),
+                MessageKey::of(keys::ReceiverKey::UnlockFailed),
+            ),
+            (
+                NookFailure::from(&EnrollmentError::DecryptPasswordRequired),
+                MessageKey::of(keys::ErrorsKey::InvitePassphraseRequired),
+            ),
+            (
+                NookFailure::from(&EnrollmentError::InvalidCode),
+                MessageKey::of(keys::ReceiverKey::Unavailable),
+            ),
+            (
+                NookFailure::SignIn(SignInFailure::GoogleCancelled),
+                MessageKey::of(keys::JoinKey::GoogleCancelled),
+            ),
+            (
+                NookFailure::SignIn(SignInFailure::GooglePopupBlocked),
+                MessageKey::of(keys::JoinKey::GooglePopupBlocked),
+            ),
+            (
+                NookFailure::from(&DeviceKeyProtectionError::PinTooShort),
+                MessageKey::of(keys::DeviceProtectionKey::PinSecurityNote),
+            ),
+        ] {
+            let failure = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
+                grant: InviteGrant::Undecided,
+                step: InviteJoinStep::PayloadDecryption,
+                switch_back: ProviderSwitchBack::NotRequired,
+                source: Box::new(cause),
+            }));
+            let report = failure.clone().report(operation.clone());
+            assert_eq!(report.failure, failure);
+            assert_eq!(report.operation, operation);
+            assert_eq!(report.message_key, key);
+        }
+        let sign_in = NookFailure::SignIn(SignInFailure::GoogleCancelled);
+        assert_eq!(
+            sign_in.report(operation).message_key,
+            MessageKey::of(keys::ErrorsKey::GoogleSignInRequired)
+        );
+    }
+
+    #[test]
+    fn malformed_failures_are_not_admitted_as_safe_log_records() {
+        for malformed in [
+            serde_json::json!({"kind":"engine", "detail":{"kind":"busy"}, "token":"x"}),
+            serde_json::json!({"kind":"engine", "detail":{"kind":"busy", "url":"x"}}),
+            serde_json::json!({"kind":"refusal", "detail":{"kind":"invite","detail":"keyInUse","id":"x"}}),
+        ] {
+            assert!(serde_json::from_value::<NookFailure>(malformed).is_err());
+        }
+    }
+
+    #[test]
     fn a_flow_shows_the_message_of_the_step_that_failed() {
         let operation = MessageKey::of(keys::JoinKey::InviteNotAccepted);
-        let report = saved_drive_token_rejected().report(operation.clone());
+        let report = NookFailure::saved_drive_token_rejected().report(operation.clone());
         assert_eq!(
             report.message_key,
             MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
@@ -558,7 +640,7 @@ mod tests {
             assert_eq!(joined.invite_continuation(), continuation, "{refusal:?}");
         }
         assert_eq!(
-            saved_drive_token_rejected().invite_continuation(),
+            NookFailure::saved_drive_token_rejected().invite_continuation(),
             InviteContinuation::Retryable
         );
     }
@@ -566,7 +648,7 @@ mod tests {
     #[test]
     fn a_failure_round_trips_through_its_wire_form() -> anyhow::Result<()> {
         for failure in [
-            saved_drive_token_rejected(),
+            NookFailure::saved_drive_token_rejected(),
             NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
                 grant: InviteGrant::Undecided,
                 step: InviteJoinStep::PayloadDecryption,
@@ -598,8 +680,8 @@ mod tests {
 
     #[test]
     fn the_invite_log_record_holds_only_variants_statuses_and_keys() -> anyhow::Result<()> {
-        let report =
-            saved_drive_token_rejected().report(MessageKey::of(keys::JoinKey::InviteNotAccepted));
+        let report = NookFailure::saved_drive_token_rejected()
+            .report(MessageKey::of(keys::JoinKey::InviteNotAccepted));
         let logged = serde_json::to_value(&report)?;
         assert_eq!(
             logged,
@@ -650,10 +732,11 @@ mod tests {
                 "{unknown}"
             );
         }
-        let request: FailureReportRequest = serde_json::from_value(serde_json::json!({
-            "failure": {"kind": "engine", "detail": {"kind": "busy"}},
-            "operation": keys::AuthStorageKey::SyncFailed.as_str(),
-        }))?;
+        let request = FailureReportRequest {
+            failure: NookFailure::Engine(EngineFailure::Busy),
+            operation: MessageKey::of(keys::AuthStorageKey::SyncFailed),
+        };
+        let request: FailureReportRequest = serde_json::from_value(serde_json::to_value(request)?)?;
         assert_eq!(
             request.report().message_key,
             MessageKey::of(keys::AuthStorageKey::SyncFailed)
