@@ -381,7 +381,7 @@ impl ProtonPassExport {
                             items.push(item.login());
                         }
                         items.extend(converted.records);
-                        passkey_skips.absorb(converted.skips);
+                        passkey_skips = passkey_skips.absorb(converted.skips);
                         continue;
                     }
                     "note" => ImportItemDisposition::Imported(item.note()),

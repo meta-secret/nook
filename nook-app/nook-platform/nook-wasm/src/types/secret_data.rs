@@ -1,8 +1,8 @@
 use super::{NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember};
 use crate::TypedInput;
 use nook_core::{
-    ProtonPassPasskeySkipLabel, ProtonPassPasskeySkips, SecretFormFields,
-    SecretImportUnsupportedRecordCount,
+    ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields,
+    SecretImportUnsupportedRecordCount, TranslationLookup,
 };
 use serde::de::DeserializeOwned;
 use std::mem;
@@ -99,9 +99,7 @@ pub struct NookImportResult {
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookPasskeySkip {
-    translation_key: String,
-    detail: String,
-    count: u32,
+    skip: ProtonPassPasskeySkip,
 }
 
 #[wasm_bindgen]
@@ -109,18 +107,21 @@ impl NookPasskeySkip {
     #[wasm_bindgen(getter, js_name = translationKey)]
     #[must_use]
     pub fn translation_key(&self) -> String {
-        self.translation_key.clone()
+        self.skip.translation_key().as_str().to_owned()
     }
 
-    /// Protocol identifier for keys with a `{detail}` placeholder; empty otherwise.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn detail(&self) -> String {
-        self.detail.clone()
+    /// Localize this reason and its count with the active vault catalog.
+    pub fn message(&self, catalog_json: &str) -> Result<String, crate::NookRejection> {
+        match self.skip.message(catalog_json) {
+            TranslationLookup::Found(message) => Ok(message),
+            TranslationLookup::Missing => {
+                Err(NookError::invariant("Missing passkey import translation.").into())
+            }
+            TranslationLookup::InvalidCatalog => Err(crate::TypedBoundaryError::Input.into()),
+        }
     }
 
     #[wasm_bindgen(getter)]
-    #[must_use]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -128,8 +129,9 @@ impl NookPasskeySkip {
             reason = "FFI boundary: projects one reason's skipped passkey count as a JavaScript Number"
         )
     )]
-    pub fn count(&self) -> u32 {
-        self.count
+    pub fn count(&self) -> Result<u32, crate::NookRejection> {
+        u32::try_from(usize::from(self.skip.count))
+            .map_err(|_| NookError::invariant("Passkey skip count out of range.").into())
     }
 }
 
@@ -153,17 +155,7 @@ impl NookImportResult {
     pub(crate) fn with_proton_passkey_skips(self, skips: &ProtonPassPasskeySkips) -> Self {
         let passkey_skips = skips
             .counts()
-            .map(|(reason, count)| {
-                let (key, detail) = match reason.label() {
-                    ProtonPassPasskeySkipLabel::Plain(key) => (key, String::new()),
-                    ProtonPassPasskeySkipLabel::Detailed { key, detail } => (key, detail),
-                };
-                NookPasskeySkip {
-                    translation_key: key.as_str().to_owned(),
-                    detail,
-                    count: u32::try_from(usize::from(count)).unwrap_or(u32::MAX),
-                }
-            })
+            .map(|skip| NookPasskeySkip { skip })
             .collect();
         Self {
             passkey_skips,

@@ -8,8 +8,10 @@
 //! Every reason carries enumerated data only: protocol identifiers, member
 //! names and categories. None of them holds key material, identifiers or
 //! user labels, so the counts may be shown and logged.
+mod report;
 use crate::{PasskeyRecordField, SecretImportUnsupportedRecordCount};
 use nook_i18n::keys::ImportFeedbackKey;
+pub use report::ProtonPassPasskeySkip;
 use std::collections::BTreeMap;
 
 /// Why one exported Proton Pass passkey was not imported.
@@ -28,6 +30,8 @@ pub enum ProtonPassPasskeySkipReason {
     UserIdMismatch,
     MissingUserHandle,
     KeyType(ProtonPassPasskeyKeyType),
+    InvalidKeyOperations,
+    SigningNotPermitted,
     Algorithm(ProtonPassPasskeyAlgorithm),
     Curve(ProtonPassPasskeyCurve),
     MissingKeyParameter(ProtonPassPasskeyKeyParameter),
@@ -84,7 +88,7 @@ pub enum ProtonPassMessagePackFailure {
     Malformed,
 }
 
-/// Required `MessagePack` member names of the Proton Pass passkey format.
+/// Known `MessagePack` member names in Proton Pass decoding failures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ProtonPassPasskeyMember {
     V,
@@ -96,6 +100,7 @@ pub enum ProtonPassPasskeyMember {
     Par,
     Inner,
     T,
+    HmacSecret,
 }
 
 /// COSE key type other than EC2.
@@ -225,6 +230,8 @@ impl ProtonPassPasskeySkipReason {
             Self::UserIdMismatch => Plain(Key::PasskeyUserIdMismatch),
             Self::MissingUserHandle => Plain(Key::PasskeyMissingUserHandle),
             Self::KeyType(kind) => detailed(Key::PasskeyKeyType, kind.detail()),
+            Self::InvalidKeyOperations => Plain(Key::PasskeyInvalidKeyOperations),
+            Self::SigningNotPermitted => Plain(Key::PasskeySigningNotPermitted),
             Self::Algorithm(algorithm) => detailed(Key::PasskeyAlgorithm, algorithm.detail()),
             Self::Curve(curve) => detailed(Key::PasskeyCurve, curve.detail()),
             Self::MissingKeyParameter(parameter) => {
@@ -306,7 +313,7 @@ impl ProtonPassMessagePackFailure {
 }
 
 impl ProtonPassPasskeyMember {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::V,
         Self::C,
         Self::Key,
@@ -316,6 +323,7 @@ impl ProtonPassPasskeyMember {
         Self::Par,
         Self::Inner,
         Self::T,
+        Self::HmacSecret,
     ];
 
     #[must_use]
@@ -330,6 +338,7 @@ impl ProtonPassPasskeyMember {
             Self::Par => "par",
             Self::Inner => "inner",
             Self::T => "t",
+            Self::HmacSecret => "hmac_secret",
         }
     }
 
@@ -464,14 +473,18 @@ impl ProtonPassPasskeyKeyParameter {
 pub struct ProtonPassPasskeySkips(BTreeMap<ProtonPassPasskeySkipReason, usize>);
 
 impl ProtonPassPasskeySkips {
-    pub(super) fn record(&mut self, reason: ProtonPassPasskeySkipReason) {
+    #[must_use]
+    pub(super) fn record(mut self, reason: ProtonPassPasskeySkipReason) -> Self {
         *self.0.entry(reason).or_default() += 1;
+        self
     }
 
-    pub(super) fn absorb(&mut self, other: Self) {
+    #[must_use]
+    pub(super) fn absorb(mut self, other: Self) -> Self {
         for (reason, count) in other.0 {
             *self.0.entry(reason).or_default() += count;
         }
+        self
     }
 
     #[must_use]
@@ -485,17 +498,13 @@ impl ProtonPassPasskeySkips {
         self.0.values().sum::<usize>().into()
     }
 
-    pub fn counts(
-        &self,
-    ) -> impl Iterator<
-        Item = (
-            ProtonPassPasskeySkipReason,
-            SecretImportUnsupportedRecordCount,
-        ),
-    > + '_ {
+    pub fn counts(&self) -> impl Iterator<Item = ProtonPassPasskeySkip> + '_ {
         self.0
             .iter()
-            .map(|(reason, count)| (*reason, (*count).into()))
+            .map(|(&reason, &count)| ProtonPassPasskeySkip {
+                reason,
+                count: count.into(),
+            })
     }
 
     /// Record each reason and its count. Reasons carry enumerated data only.
@@ -552,6 +561,14 @@ mod tests {
                 Plain(Key::PasskeyCounterExhausted),
             ),
             (Reason::InvalidKey, Plain(Key::PasskeyInvalidKey)),
+            (
+                Reason::InvalidKeyOperations,
+                Plain(Key::PasskeyInvalidKeyOperations),
+            ),
+            (
+                Reason::SigningNotPermitted,
+                Plain(Key::PasskeySigningNotPermitted),
+            ),
             (
                 Reason::UnsupportedExtension,
                 Plain(Key::PasskeyUnsupportedExtension),
@@ -683,6 +700,7 @@ mod tests {
             (Member::Par, "par"),
             (Member::Inner, "inner"),
             (Member::T, "t"),
+            (Member::HmacSecret, "hmac_secret"),
         ];
         assert_eq!(members.len(), Member::ALL.len());
         for (member, wire) in members {
@@ -893,16 +911,16 @@ mod tests {
 
     #[test]
     fn counts_accumulate_per_reason_and_total() {
-        let mut first = ProtonPassPasskeySkips::default();
-        first.record(ProtonPassPasskeySkipReason::PrfState);
-        first.record(ProtonPassPasskeySkipReason::RpIdMismatch);
-        let mut second = ProtonPassPasskeySkips::default();
-        second.record(ProtonPassPasskeySkipReason::PrfState);
-        first.absorb(second);
+        let first = ProtonPassPasskeySkips::default()
+            .record(ProtonPassPasskeySkipReason::PrfState)
+            .record(ProtonPassPasskeySkipReason::RpIdMismatch);
+        let second =
+            ProtonPassPasskeySkips::default().record(ProtonPassPasskeySkipReason::PrfState);
+        let first = first.absorb(second);
         assert_eq!(usize::from(first.total()), 3);
         let counts: Vec<_> = first
             .counts()
-            .map(|(reason, count)| (reason, usize::from(count)))
+            .map(|skip| (skip.reason, usize::from(skip.count)))
             .collect();
         assert_eq!(
             counts,

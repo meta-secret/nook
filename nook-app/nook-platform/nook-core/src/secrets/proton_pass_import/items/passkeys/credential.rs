@@ -23,7 +23,10 @@ use serde::{
     Deserialize,
     de::{DeserializeOwned, IgnoredAny},
 };
-use std::{collections::BTreeMap, io::Cursor};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Cursor,
+};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// `SerializedPassKey.v` accepted by upstream `deserialize_passkey`.
@@ -114,38 +117,111 @@ pub(super) struct Credential {
     #[serde(default)]
     cnt: Option<u32>,
     #[serde(default)]
-    ext: Option<Extensions>,
+    ext: Extensions,
 }
 
-/// Upstream `ProtonPassCredentialExtensions` as member name to value.
-/// Values are never retained, so a PRF seed is discarded while decoding.
-/// Any member other than `hmac_secret` fails closed: a new extension may
-/// carry credential state Nook would silently drop.
-#[derive(Deserialize)]
-#[serde(transparent)]
-struct Extensions(BTreeMap<String, Option<IgnoredAny>>);
+/// A named field makes Serde reject duplicates before a later nil can
+/// overwrite a stored PRF seed. Never retain the extension's secret data.
+#[derive(Default, Deserialize)]
+struct Extensions {
+    #[serde(default)]
+    hmac_secret: ExtensionState,
+    #[serde(flatten)]
+    unsupported: BTreeMap<String, ExtensionState>,
+}
+
+/// The external `hmac_secret` is nil for a credential without PRF state.
+#[derive(Default, Deserialize)]
+#[serde(untagged)]
+enum ExtensionState {
+    #[default]
+    Absent,
+    Stored(IgnoredAny),
+}
 
 impl Extensions {
-    const HMAC_SECRET: &'static str = "hmac_secret";
-
     fn check(&self) -> Result<(), Reason> {
-        if self.0.keys().any(|name| name != Self::HMAC_SECRET) {
-            return Err(Reason::UnsupportedExtension);
-        }
-        match self.0.get(Self::HMAC_SECRET) {
-            Some(Some(_)) => Err(Reason::PrfState),
-            Some(None) | None => Ok(()),
+        match (self.unsupported.len(), &self.hmac_secret) {
+            (1.., _) => Err(Reason::UnsupportedExtension),
+            (0, ExtensionState::Stored(_)) => Err(Reason::PrfState),
+            (0, ExtensionState::Absent) => Ok(()),
         }
     }
 }
 
-/// Upstream `ProtonKey`. `kid`, `kops` and `biv` do not affect signing.
+/// Upstream `ProtonKey`. The allowed key operations constrain signing.
 #[derive(Deserialize)]
 struct Key {
     kty: KeyTypeLabel,
     #[serde(default)]
     alg: Option<AlgorithmLabel>,
+    #[serde(default)]
+    kops: KeyOperations,
     par: Vec<(ParameterLabel, ParameterValue)>,
+}
+
+/// An omitted or empty COSE operation list places no restriction on
+/// use. A declared list must explicitly permit signing.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum KeyOperations {
+    Declared(Vec<KeyOperation>),
+    Malformed(IgnoredAny),
+}
+
+impl Default for KeyOperations {
+    fn default() -> Self {
+        Self::Declared(Vec::new())
+    }
+}
+
+#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(tag = "t", content = "c", deny_unknown_fields)]
+enum KeyOperation {
+    #[serde(rename = "assign")]
+    Assigned(AssignedOperation),
+    #[serde(rename = "txt")]
+    Text(String),
+}
+
+/// Proton serializes assigned operations as strings. A map such as
+/// `{"Sign": null}` must not deserialize as a label authorizing signing.
+#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord, strum::EnumString)]
+#[serde(try_from = "String")]
+enum AssignedOperation {
+    Sign,
+    Verify,
+    Encrypt,
+    Decrypt,
+    WrapKey,
+    UnwrapKey,
+    DeriveKey,
+    DeriveBits,
+    MacCreate,
+    MacVerify,
+}
+
+impl TryFrom<String> for AssignedOperation {
+    type Error = strum::ParseError;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        name.parse()
+    }
+}
+
+impl KeyOperations {
+    fn require_signing(&self) -> Result<(), Reason> {
+        let Self::Declared(operations) = self else {
+            return Err(Reason::InvalidKeyOperations);
+        };
+        let unique = operations.iter().collect::<BTreeSet<_>>();
+        match unique.len() {
+            0 => Ok(()),
+            count if count != operations.len() => Err(Reason::InvalidKeyOperations),
+            _ if unique.contains(&KeyOperation::Assigned(AssignedOperation::Sign)) => Ok(()),
+            _ => Err(Reason::SigningNotPermitted),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -282,10 +358,7 @@ impl Credential {
 
     /// Reject unknown extension members and stored PRF state.
     pub(super) fn check_extensions(&self) -> Result<(), Reason> {
-        match &self.ext {
-            Some(extensions) => extensions.check(),
-            None => Ok(()),
-        }
+        self.ext.check()
     }
 
     pub(super) fn key(&self) -> Result<ImportedEs256Key<'_>, Reason> {
@@ -298,6 +371,7 @@ impl Key {
     /// EC2 `Reserved` algorithm is the label upstream `repair_key` restores
     /// to `ES256` for keys saved by older clients.
     fn es256(&self) -> Result<ImportedEs256Key<'_>, Reason> {
+        self.kops.require_signing()?;
         match &self.kty {
             KeyTypeLabel::Assigned(name) if name == "EC2" => {}
             KeyTypeLabel::Assigned(name) => {
@@ -368,6 +442,17 @@ impl Key {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn duplicate_hmac_member_cannot_hide_prf_state_behind_null() {
+        // A MessagePack map with the same extension twice. A generic map
+        // would keep only the final nil and discard the stored secret.
+        let bytes = b"\x82\xabhmac_secret\x80\xabhmac_secret\xc0";
+        assert!(matches!(
+            MessagePack(bytes).decode::<Extensions>(),
+            Err(Failure::DuplicateMember(Member::HmacSecret))
+        ));
+    }
 
     #[test]
     fn serde_messages_keep_category_and_required_member_only() {

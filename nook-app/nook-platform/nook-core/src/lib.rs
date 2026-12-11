@@ -249,8 +249,8 @@ pub use proton_pass_import::{
     ProtonPassMessage, ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm,
     ProtonPassPasskeyCurve, ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion,
     ProtonPassPasskeyKeyParameter, ProtonPassPasskeyKeyType, ProtonPassPasskeyMember,
-    ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
-    ProtonPassPlaintext,
+    ProtonPassPasskeySkip, ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason,
+    ProtonPassPasskeySkips, ProtonPassPlaintext,
 };
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,

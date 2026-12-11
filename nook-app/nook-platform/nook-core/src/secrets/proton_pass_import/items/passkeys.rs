@@ -144,26 +144,33 @@ impl Converted {
 
 impl ProtonPasskeys {
     pub(super) fn convert(self) -> Converted {
-        let mut result = Converted {
+        let result = Converted {
             records: Vec::new(),
             skips: ProtonPassPasskeySkips::default(),
         };
         match self {
-            Self::Entries(entries) => {
-                for entry in entries {
-                    match entry {
-                        Entry::Key(key) => match key.convert() {
-                            Ok(value) => result.records.push(value),
-                            Err(reason) => result.skips.record(reason),
-                        },
-                        Entry::Malformed(_) => result.skips.record(Reason::MalformedEntry),
-                    }
-                }
-            }
-            Self::Malformed(_) => result.skips.record(Reason::MalformedEntry),
-            Self::Absent(()) => {}
+            Self::Entries(entries) => entries.into_iter().fold(result, Converted::append),
+            Self::Malformed(_) => Converted {
+                skips: result.skips.record(Reason::MalformedEntry),
+                ..result
+            },
+            Self::Absent(()) => result,
         }
-        result
+    }
+}
+
+impl Converted {
+    #[must_use]
+    fn append(mut self, entry: Entry) -> Self {
+        let outcome = match entry {
+            Entry::Key(key) => key.convert(),
+            Entry::Malformed(_) => Err(Reason::MalformedEntry),
+        };
+        match outcome {
+            Ok(value) => self.records.push(value),
+            Err(reason) => self.skips = self.skips.record(reason),
+        }
+        self
     }
 }
 
@@ -371,7 +378,7 @@ mod tests {
         fn skips(plan: &ProtonPassImportPlan) -> Vec<(Reason, usize)> {
             plan.passkey_skips
                 .counts()
-                .map(|(reason, count)| (reason, usize::from(count)))
+                .map(|skip| (skip.reason, usize::from(skip.count)))
                 .collect()
         }
     }
@@ -527,6 +534,48 @@ mod tests {
             ),
         ];
         UpstreamPasskey::assert_skipped(cases)
+    }
+
+    #[test]
+    fn only_an_explicit_assigned_sign_operation_authorizes_a_restricted_key() -> anyhow::Result<()>
+    {
+        let restricted = |operations| {
+            UpstreamPasskey::new()?
+                .credential("/key/kops", operations)?
+                .entry()
+        };
+        UpstreamPasskey::assert_skipped([
+            (
+                restricted(json!([{"t":"assign","c":"Verify"}]))?,
+                Reason::SigningNotPermitted,
+            ),
+            (
+                restricted(json!([{"t":"txt","c":"Sign"}]))?,
+                Reason::SigningNotPermitted,
+            ),
+            (restricted(Value::Null)?, Reason::InvalidKeyOperations),
+            (
+                restricted(json!([{"t":"assign","c":{"Sign":null}}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+            (
+                restricted(json!([{"t":"assign","c":"Sign"}, {"t":"assign","c":1}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+            (
+                restricted(json!([{"t":"assign","c":"Sign"}, {"t":"assign","c":"Sign"}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+        ])?;
+        let unrestricted = UpstreamPasskey::new()?
+            .edited(|credential| {
+                credential.get_mut("key")?.as_object_mut()?.remove("kops")?;
+                Some(())
+            })?
+            .entry()?;
+        let plan = UpstreamPasskey::plan(&[unrestricted])?;
+        assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        Ok(())
     }
 
     #[test]

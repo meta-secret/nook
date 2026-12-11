@@ -14,8 +14,8 @@ use items::ProtonPassExport;
 pub use passkey_skips::{
     ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve,
     ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion, ProtonPassPasskeyKeyParameter,
-    ProtonPassPasskeyKeyType, ProtonPassPasskeyMember, ProtonPassPasskeySkipLabel,
-    ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
+    ProtonPassPasskeyKeyType, ProtonPassPasskeyMember, ProtonPassPasskeySkip,
+    ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
 };
 use protected::PreparedExport;
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};

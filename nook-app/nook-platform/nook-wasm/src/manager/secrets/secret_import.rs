@@ -792,8 +792,12 @@ mod secret_import_browser_tests {
             reason.translation_key(),
             keys::ImportFeedbackKey::PasskeyMalformedEntry.as_str()
         );
-        assert_eq!(reason.detail(), "");
-        assert_eq!(reason.count(), 2);
+        assert_eq!(
+            js(reason.message(nook_core::AppLocale::get_translation_catalog("en")))?,
+            "Unreadable passkey entries: 2."
+        );
+        assert!(reason.message("{}").is_err());
+        assert_eq!(js(reason.count())?, 2);
         assert_status(&manager, "IMPORT_PROTON_PASS");
 
         let result = js(manager
