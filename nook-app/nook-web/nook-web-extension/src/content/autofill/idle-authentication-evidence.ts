@@ -1,4 +1,8 @@
-import type { AuthenticationAuthenticatorSetupBatch } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
+import { Effect, Schema } from 'effect'
+import type {
+  AuthenticationAuthenticatorSetupBatch,
+  IdleAuthenticationTextDependencies,
+} from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { IdlePasskeyLabels } from './idle-passkey-labels'
 import { type AuthenticationMutationBatch } from '../../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import {
@@ -6,8 +10,10 @@ import {
   passkeyControlSelector,
 } from '../../../../nook-web-shared/src/extension/password-form-fields'
 import {
+  CompanionWasmAuthenticatorSetupResponseDecoder,
   CompanionWasmSessionMessageType,
   type CompanionWasmRuntimeMessage,
+  type CompanionWasmSessionResponse,
 } from '../../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import {
   sendCompanionWasmRuntimeMessage,
@@ -19,6 +25,163 @@ import {
 } from '../../lib/backup-code-candidates'
 import { pageQrCapture } from '../../lib/page-qr-capture'
 import { AuthenticatorEnrollmentSourceBound } from '../../../../nook-web-shared/src/extension/authenticator-enrollment-candidates'
+
+declare const __NOOK_IDLE_TEXT_DEPENDENCIES__: IdleAuthenticationTextDependencies
+
+enum IdleTextInterest {
+  Unrelated = 'unrelated',
+  Candidate = 'candidate',
+}
+
+/** Only necessary substrings, supplied by the Rust classifier at build time.
+ * A hit never identifies a control. Rust still checks phrases, word boundaries,
+ * negative copy, and the relationship between instructions and candidates. */
+class IdleTextInterestFilter {
+  private readonly dependencies = __NOOK_IDLE_TEXT_DEPENDENCIES__
+  private readonly fragments = this.dependencies.passkey_labels.map((label) =>
+    label.split(' '),
+  )
+
+  passkey(label: string): IdleTextInterest {
+    // Each word survives identity expansion, even for camel case and separators.
+    const lower = label.toLowerCase()
+    for (const words of this.fragments) {
+      switch (words.every((word) => lower.includes(word))) {
+        case true:
+          return IdleTextInterest.Candidate
+        case false:
+          continue
+      }
+    }
+    return IdleTextInterest.Unrelated
+  }
+
+  recovery(texts: RecoveryInstructions): RecoveryInstructions {
+    // A later fragment can complete a previously observed recovery heading.
+    // Send the whole bounded, pre-consent-safe group or none of it.
+    for (const text of texts) {
+      const lower = text.toLowerCase()
+      switch (
+        this.dependencies.recovery_instructions.some((hint) =>
+          lower.includes(hint),
+        )
+      ) {
+        case true:
+          return texts
+        case false:
+          continue
+      }
+    }
+    return []
+  }
+
+  setup(copy: string): IdleTextInterest {
+    const lower = copy.toLowerCase()
+    switch (
+      this.dependencies.setup_instructions.some((hint) => lower.includes(hint))
+    ) {
+      case true:
+        return IdleTextInterest.Candidate
+      case false:
+        return IdleTextInterest.Unrelated
+    }
+  }
+}
+
+type RecoveryInstructions = readonly string[]
+type IdleTextWakeFields = {
+  readonly requiresScan: Schema.Literal<true>
+}
+type IdleEvidenceMessage = Extract<
+  CompanionWasmRuntimeMessage,
+  {
+    readonly type:
+      | CompanionWasmSessionMessageType.ProbeIdleAuthenticationText
+      | CompanionWasmSessionMessageType.AuthenticationAuthenticatorSetupObservation
+  }
+>
+
+interface IdleEvidenceReply {
+  readonly type: IdleEvidenceMessage['type']
+  readonly response: CompanionWasmSessionResponse
+}
+
+/** One idle observation lifetime. Only the first current positive may wake.
+ * Chrome cannot retract a sent message, so retiring a lifetime ignores its replies. */
+class IdleEvidenceDelivery {
+  private static readonly fields: IdleTextWakeFields = {
+    requiresScan: Schema.Literal(true),
+  }
+  private static readonly textWake = Schema.is(
+    Schema.Struct(IdleEvidenceDelivery.fields),
+  )
+  private static readonly setup = Schema.is(
+    CompanionWasmAuthenticatorSetupResponseDecoder,
+  )
+  private revision = 0
+
+  constructor(private readonly wake: () => void) {}
+
+  retire(): void {
+    this.revision++
+  }
+
+  private receive({ type, response }: IdleEvidenceReply): void {
+    switch (type) {
+      case CompanionWasmSessionMessageType.ProbeIdleAuthenticationText:
+        switch (IdleEvidenceDelivery.textWake(response)) {
+          case false:
+            return
+          case true:
+            break
+        }
+        break
+      case CompanionWasmSessionMessageType.AuthenticationAuthenticatorSetupObservation:
+        switch (
+          IdleEvidenceDelivery.setup(response) &&
+          response.authenticatorSetupObservation === 'present'
+        ) {
+          case false:
+            return
+          case true:
+            break
+        }
+        break
+    }
+    this.retire()
+    this.wake()
+  }
+
+  send(message: IdleEvidenceMessage): void {
+    const revision = this.revision
+    const request = Effect.promise(() =>
+      sendCompanionWasmRuntimeMessage(globalThis, message),
+    )
+    void Effect.runPromise(
+      request.pipe(
+        Effect.map((delivery) => {
+          switch (delivery.kind) {
+            case CompanionWasmRuntimeDeliveryKind.Unavailable:
+              return
+            case CompanionWasmRuntimeDeliveryKind.Delivered:
+              break
+          }
+          switch (revision === this.revision) {
+            case false:
+              return
+            case true:
+              break
+          }
+          const reply: IdleEvidenceReply = {
+            type: message.type,
+            response: delivery.response,
+          }
+          this.receive(reply)
+        }),
+      ),
+    )
+  }
+}
 
 type ControlSet = ReadonlySet<Element>
 type MediaInstructionMutation = { media: Element; target: Element }
@@ -55,6 +218,8 @@ const visibilityAttributes = new Set([
 /** Local changes request fresh discovery only after a matching Rust projection.
  * Neither the projection nor its source nodes authorize an action. */
 export class IdleAuthenticationEvidence {
+  private readonly interest = new IdleTextInterestFilter()
+  private readonly delivery: IdleEvidenceDelivery
   private readonly addedMedia = new Set<Element>()
   private labels: IdlePasskeyLabels | false = false
   private readonly controls = new Set<Element>()
@@ -65,7 +230,9 @@ export class IdleAuthenticationEvidence {
   private timer: number | false = false
   private due = 0
 
-  constructor(private readonly wake: () => void) {}
+  constructor(private readonly wake: () => void) {
+    this.delivery = new IdleEvidenceDelivery(wake)
+  }
 
   reset(): void {
     if (this.timer !== false) window.clearTimeout(this.timer)
@@ -76,10 +243,7 @@ export class IdleAuthenticationEvidence {
     this.controls.clear()
     this.media.clear()
     this.addedMedia.clear()
-    this.discardLabelReferences()
-  }
-
-  discardLabelReferences(): void {
+    this.delivery.retire()
     this.labels = false
   }
 
@@ -227,7 +391,7 @@ export class IdleAuthenticationEvidence {
         this.media.add(image)
       const instruction = pageQrCapture.idleDialogInstructionCopy(dialog)
       if (
-        instruction.trim() &&
+        this.interest.setup(instruction) === IdleTextInterest.Candidate &&
         manual.visibleInstructionCopies.length <
           AuthenticatorEnrollmentSourceBound.MaxPictures
       )
@@ -286,30 +450,29 @@ export class IdleAuthenticationEvidence {
       )
         continue
       const label = passwordFieldDiscovery.localActivationControlLabel(control)
-      if (label) values.add(label)
+      switch (this.interest.passkey(label)) {
+        case IdleTextInterest.Unrelated:
+          continue
+        case IdleTextInterest.Candidate:
+          values.add(label)
+      }
     }
-    const recoveryInstructions = this.headings.size
-      ? recoveryCopyObservation.idleInstructionTexts(this.headings)
-      : []
+    let recoveryInstructions: RecoveryInstructions = []
+    switch (this.headings.size) {
+      case 0:
+        break
+      default:
+        recoveryInstructions = this.interest.recovery(
+          recoveryCopyObservation.idleInstructionTexts(this.headings),
+        )
+    }
     if (!values.size && !recoveryInstructions.length) return
     const message: CompanionWasmRuntimeMessage = {
       type: CompanionWasmSessionMessageType.ProbeIdleAuthenticationText,
       origin: location.origin,
       payload: { passkeyLabels: [...values], recoveryInstructions },
     }
-    void sendCompanionWasmRuntimeMessage(globalThis, message).then(
-      (delivery) => {
-        if (delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered) return
-        const response = delivery.response
-        if (
-          response &&
-          typeof response === 'object' &&
-          'requiresScan' in response &&
-          response.requiresScan === true
-        )
-          this.wake()
-      },
-    )
+    this.delivery.send(message)
   }
 
   private probeMedia(media: ControlSet): void {
@@ -320,7 +483,12 @@ export class IdleAuthenticationEvidence {
       if (copy === false) continue
       if (this.addedMedia.size < AuthenticatorEnrollmentSourceBound.MaxPictures)
         this.addedMedia.add(element)
-      if (copy.trim()) copies.add(copy)
+      switch (this.interest.setup(copy)) {
+        case IdleTextInterest.Unrelated:
+          continue
+        case IdleTextInterest.Candidate:
+          copies.add(copy)
+      }
     }
     const payload: AuthenticationAuthenticatorSetupBatch = {
       visibleInstructionCopies: [...copies].slice(
@@ -339,18 +507,6 @@ export class IdleAuthenticationEvidence {
       origin: location.origin,
       payload,
     }
-    void sendCompanionWasmRuntimeMessage(globalThis, message).then(
-      (delivery) => {
-        if (delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered) return
-        const result = delivery.response
-        if (
-          result &&
-          typeof result === 'object' &&
-          'authenticatorSetupObservation' in result &&
-          result.authenticatorSetupObservation === 'present'
-        )
-          this.wake()
-      },
-    )
+    this.delivery.send(message)
   }
 }

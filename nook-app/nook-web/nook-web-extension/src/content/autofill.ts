@@ -232,7 +232,6 @@ export class AuthenticationScanRenderLifecycle {
   )
 
   private invalidateAndSchedule(): void {
-    this.idleEvidence.discardLabelReferences()
     this.request.scanState.invalidatePendingScan()
     this.schedule()
   }
@@ -755,6 +754,7 @@ export class AuthenticationScanRenderLifecycle {
     }
     this.focusedDiscoverySequence = -1
     // Any explicit wake wins, even if a DOM update shares this timer.
+    this.idleEvidence.reset()
     this.lastScan = false
     this.enqueue()
   }
@@ -784,8 +784,8 @@ export class AuthenticationScanRenderLifecycle {
       else this.idleEvidence.observe(changes)
       return
     }
-    // Focused UI can close before a scheduled full scan resets idle evidence.
-    this.idleEvidence.discardLabelReferences()
+    // Active workflows now own observation, including while a reply is in flight.
+    this.idleEvidence.reset()
     // A modal ancestor can disappear or be moved in a single mutation batch.
     switch (
       widgetState.host.kind === WidgetHostKind.Attached &&

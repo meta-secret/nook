@@ -44,3 +44,12 @@ configure_vault_application(VaultApplication.UnifiedDevelopment)
 const { companionWasmReady } =
   await import('../../../nook-web-shared/src/extension/companion-ready')
 await companionWasmReady
+
+// Mirror the extension bundle's compile-time projection using the same WASM.
+const { NookPageInputClassifier } =
+  await import('../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js')
+Reflect.set(
+  globalThis,
+  '__NOOK_IDLE_TEXT_DEPENDENCIES__',
+  NookPageInputClassifier.idle_text_dependencies(),
+)
