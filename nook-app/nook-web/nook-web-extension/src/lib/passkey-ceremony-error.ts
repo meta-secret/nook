@@ -1,26 +1,149 @@
-export enum PasskeyOperation {
-  Create = 'create',
-  Get = 'get',
+import {
+  passkey_ceremony_failure,
+  read_nook_failure,
+  type NookFailure,
+} from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
+import {
+  SessionOperationFailure,
+  SessionOperationFailureKind,
+} from './session-operation-queue'
+
+import { ExtensionSessionMessageType } from './extension-session-message-type'
+import type { ExtensionPasskeySetupFailureKind } from '../offscreen/extension-passkey-setup'
+
+type DeviceProtectionStage =
+  ExtensionPasskeySetupFailureKind | ExtensionSessionMessageType
+interface DeviceProtectionRejection {
+  readonly stage: DeviceProtectionStage
+  readonly failure: NookFailure
 }
 
-type PasskeyCeremonyErrorArgs = {
-  error: Error
-  action: PasskeyOperation
-}
+/** Only the extension's own device operations transport a typed cause. */
+export class DeviceProtectionSessionFailure extends SessionOperationFailure {
+  private static readonly operations: ReadonlySet<string> =
+    new Set<ExtensionSessionMessageType>([
+      ExtensionSessionMessageType.BeginPasskeySetup,
+      ExtensionSessionMessageType.FinishPasskeySetup,
+      ExtensionSessionMessageType.RecoverPasskey,
+      ExtensionSessionMessageType.UnlockOptions,
+      ExtensionSessionMessageType.UnlockPasskey,
+      ExtensionSessionMessageType.CreatePin,
+      ExtensionSessionMessageType.UnlockPin,
+    ])
 
-export class PasskeyCeremonyFailure {
-  constructor(private readonly request: PasskeyCeremonyErrorArgs) {}
-  get error(): Error {
-    const args = this.request
+  static admits(type: string): boolean {
+    return this.operations.has(type)
+  }
 
-    const { error, action } = args
-    if (error instanceof DOMException && error.name === 'NotAllowedError') {
-      return new Error(
-        `PASSKEY_CEREMONY_NOT_ALLOWED: Passkey ${action} request did not finish.`,
-      )
+  readonly stage: DeviceProtectionStage
+  readonly failure: NookFailure
+
+  private constructor(request: DeviceProtectionRejection) {
+    super(SessionOperationFailureKind.Failed)
+    this.stage = request.stage
+    this.failure = request.failure
+  }
+
+  static capture(stage: DeviceProtectionStage) {
+    return (cause: unknown): DeviceProtectionSessionFailure => {
+      const request: DeviceProtectionRejection = {
+        stage,
+        failure: PasskeyCeremonyFailure.caught(cause),
+      }
+      return new DeviceProtectionSessionFailure(request)
     }
-    return error instanceof Error
-      ? error
-      : new Error(`Passkey ${action} ceremony failed.`)
+  }
+}
+
+/** The app key's browser ceremony never keeps a credential or a DOM message. */
+export class PasskeyCeremonyFailure extends Error {
+  private constructor(readonly failure: NookFailure) {
+    super()
+  }
+
+  static unavailable(): PasskeyCeremonyFailure {
+    const failure: NookFailure = {
+      kind: 'refusal',
+      detail: { kind: 'passkey', detail: 'unavailable' },
+    }
+    return new PasskeyCeremonyFailure(failure)
+  }
+
+  static missingPrf(): PasskeyCeremonyFailure {
+    const failure: NookFailure = {
+      kind: 'refusal',
+      detail: { kind: 'passkey', detail: 'prfUnavailable' },
+    }
+    return new PasskeyCeremonyFailure(failure)
+  }
+
+  static aborted(): PasskeyCeremonyFailure {
+    const failure: NookFailure = {
+      kind: 'refusal',
+      detail: { kind: 'passkey', detail: 'ceremonyAborted' },
+    }
+    return new PasskeyCeremonyFailure(failure)
+  }
+
+  static browser(cause: unknown): PasskeyCeremonyFailure {
+    switch (true) {
+      case cause instanceof PasskeyCeremonyFailure:
+        return cause
+      case cause instanceof Error:
+      case cause instanceof DOMException:
+        return new PasskeyCeremonyFailure(passkey_ceremony_failure(cause))
+      case true:
+        return this.aborted()
+    }
+  }
+
+  static caught(cause: unknown): NookFailure {
+    switch (true) {
+      case cause instanceof PasskeyCeremonyFailure:
+        return cause.failure
+      case cause instanceof Error:
+        return read_nook_failure(cause)
+      case true:
+        return { kind: 'foreign', detail: { class: 'nonError' } }
+    }
+  }
+
+  static reported(cause: unknown): NookFailure | SessionOperationFailure {
+    switch (true) {
+      case cause instanceof SessionOperationFailure:
+        return cause
+      case true:
+        return this.caught(cause)
+    }
+  }
+
+  /** The offscreen reply crossed a structured-clone boundary. Let Rust
+   * admit its cause again before treating it as a Nook failure. */
+  static session(
+    response: unknown,
+  ): PasskeyCeremonyFailure | SessionOperationFailure {
+    switch (true) {
+      case typeof response === 'object' && !!response && 'error' in response:
+        switch (response.error) {
+          case SessionOperationFailureKind.Expired:
+          case SessionOperationFailureKind.Locked:
+            return new SessionOperationFailure(response.error)
+          case SessionOperationFailureKind.Failed:
+            switch (true) {
+              case 'cause' in response: {
+                const options: ErrorOptions = { cause: response.cause }
+                const rejection = new Error('', options)
+                rejection.name = 'NookFailure'
+                return new PasskeyCeremonyFailure(read_nook_failure(rejection))
+              }
+              case true:
+                break
+            }
+        }
+        break
+      case true:
+        break
+    }
+    return new SessionOperationFailure(SessionOperationFailureKind.Failed)
   }
 }

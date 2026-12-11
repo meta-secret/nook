@@ -32,8 +32,8 @@ import {
   MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
 } from '../offscreen/session-request-adapter'
 import {
-  PasskeyOperation,
   PasskeyCeremonyFailure,
+  DeviceProtectionSessionFailure,
 } from './passkey-ceremony-error'
 
 enum ExtensionWasmStartupKind {
@@ -250,10 +250,28 @@ class ExtensionWasmRuntime {
           }
           try {
             resolve(request.decode(runtimeResponse))
-          } catch {
-            reject(
-              new Error('Extension session returned a malformed response.'),
-            )
+          } catch (cause) {
+            switch (
+              DeviceProtectionSessionFailure.admits(request.message.type)
+            ) {
+              case true: {
+                switch (true) {
+                  case !!runtimeResponse &&
+                    typeof runtimeResponse === 'object' &&
+                    'ok' in runtimeResponse &&
+                    runtimeResponse.ok === false:
+                    reject(PasskeyCeremonyFailure.session(runtimeResponse))
+                    break
+                  case true:
+                    reject(cause)
+                }
+                break
+              }
+              case false:
+                reject(
+                  new Error('Extension session returned a malformed response.'),
+                )
+            }
           }
         },
       )
@@ -361,9 +379,7 @@ class ExtensionWasmRuntime {
     // `enabled` reports registration support; assertion results are authoritative
     // when the browser returns the requested PRF output.
     if (!prf?.results?.first) {
-      throw new Error(
-        'PASSKEY_PRF_UNAVAILABLE: The passkey did not return the required PRF output.',
-      )
+      throw PasskeyCeremonyFailure.missingPrf()
     }
     return this.bytes(prf.results.first)
   }
@@ -376,22 +392,16 @@ class ExtensionWasmRuntime {
       !window.PublicKeyCredential ||
       !navigator.credentials
     ) {
-      throw new Error(
-        'PASSKEY_UNAVAILABLE: Passkeys are not available in this browser.',
-      )
+      throw PasskeyCeremonyFailure.unavailable()
     }
     try {
       const credential = await navigator.credentials.get(options)
       if (!(credential instanceof PublicKeyCredential)) {
-        throw new Error('Passkey get ceremony was cancelled.')
+        throw PasskeyCeremonyFailure.aborted()
       }
       return credential
     } catch (error) {
-      const args: ConstructorParameters<typeof PasskeyCeremonyFailure>[0] = {
-        error: error instanceof Error ? error : new Error(),
-        action: PasskeyOperation.Get,
-      }
-      throw new PasskeyCeremonyFailure(args).error
+      throw PasskeyCeremonyFailure.browser(error)
     }
   }
 
@@ -403,22 +413,16 @@ class ExtensionWasmRuntime {
       !window.PublicKeyCredential ||
       !navigator.credentials
     ) {
-      throw new Error(
-        'PASSKEY_UNAVAILABLE: Passkeys are not available in this browser.',
-      )
+      throw PasskeyCeremonyFailure.unavailable()
     }
     try {
       const credential = await navigator.credentials.create(options)
       if (!(credential instanceof PublicKeyCredential)) {
-        throw new Error('Passkey create ceremony was cancelled.')
+        throw PasskeyCeremonyFailure.aborted()
       }
       return credential
     } catch (error) {
-      const args: ConstructorParameters<typeof PasskeyCeremonyFailure>[0] = {
-        error: error instanceof Error ? error : new Error(),
-        action: PasskeyOperation.Create,
-      }
-      throw new PasskeyCeremonyFailure(args).error
+      throw PasskeyCeremonyFailure.browser(error)
     }
   }
 

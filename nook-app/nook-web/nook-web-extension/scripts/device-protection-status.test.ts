@@ -6,6 +6,14 @@ import {
   extensionWasmRuntime,
 } from '../src/lib/nook-wasm'
 
+import { PasskeyCeremonyFailure } from '../src/lib/passkey-ceremony-error'
+import {
+  DeviceProtectionFailureMap,
+  DeviceProtectionFailureKind,
+  type DeviceProtectionFailureRequest,
+} from '../src/popup/device-protection-ceremony'
+import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
+import { SessionOperationFailureKind } from '../src/lib/session-operation-queue'
 import { retryClosedExtensionSessionOnce } from '../src/lib/extension-runtime-retry'
 import { ExtensionRuntimeRequestType } from '../src/lib/extension-runtime-request-type'
 import { ExtensionSessionMessageType } from '../src/lib/extension-session-message-type'
@@ -229,5 +237,49 @@ describe('extensionDeviceProtectionStatus', () => {
       expect(failure).toBeInstanceOf(Error)
     }
     expect(rejected).toBe(true)
+  })
+})
+
+test('a PIN refusal survives the extension response and selects its localized guidance', async () => {
+  installSessionResponses([
+    { ok: true },
+    {
+      ok: false,
+      error: SessionOperationFailureKind.Failed,
+      cause: {
+        kind: 'crypto',
+        detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
+      },
+    },
+  ])
+  const rejected = await extensionWasmRuntime
+    .createExtensionPin('5261')
+    .catch((cause: unknown) => cause)
+  const request: DeviceProtectionFailureRequest = {
+    operation: 'pinSetup',
+    reported: PasskeyCeremonyFailure.reported(rejected),
+  }
+  expect(DeviceProtectionFailureMap.from(request)).toEqual({
+    kind: DeviceProtectionFailureKind.Message,
+    message: I18N_KEYS.DeviceProtectionPinSecurityNote,
+  })
+  expect(JSON.stringify(rejected)).not.toContain('5261')
+})
+
+test('a locked session survives transport without parsing exception text', async () => {
+  installSessionResponses([
+    { ok: true },
+    { ok: false, error: SessionOperationFailureKind.Locked },
+  ])
+  const rejected = await extensionWasmRuntime
+    .unlockExtensionPin('526159')
+    .catch((cause: unknown) => cause)
+  const request: DeviceProtectionFailureRequest = {
+    operation: 'pinUnlock',
+    reported: PasskeyCeremonyFailure.reported(rejected),
+  }
+  expect(DeviceProtectionFailureMap.from(request)).toEqual({
+    kind: DeviceProtectionFailureKind.Message,
+    message: I18N_KEYS.ExtensionSetupSessionBusyRetry,
   })
 })

@@ -1,4 +1,4 @@
-import { Data, Effect } from 'effect'
+import { Effect } from 'effect'
 import {
   DeviceMode,
   type NookVaultManager,
@@ -9,6 +9,7 @@ import type {
 } from './session-operations'
 import { ExtensionSessionMessageType } from '../lib/extension-session-message-type'
 import type { ExtensionSessionRequest } from './session-request-adapter'
+import { DeviceProtectionSessionFailure } from '../lib/passkey-ceremony-error'
 import { PasskeyBrowserBytes } from './session-key-material'
 
 type ExtensionPasskeySetupPayload = Extract<
@@ -23,14 +24,6 @@ export enum ExtensionPasskeySetupFailureKind {
   ActivationFailed = 'activation-failed',
 }
 
-type ExtensionPasskeySetupFailureRequest = {
-  readonly kind: ExtensionPasskeySetupFailureKind
-}
-
-export class ExtensionPasskeySetupFailure extends Data.TaggedError(
-  'ExtensionPasskeySetupFailure',
-)<ExtensionPasskeySetupFailureRequest> {}
-
 export type ExtensionPasskeySetupRequest = {
   readonly payload: ExtensionPasskeySetupPayload
   readonly context: Pick<
@@ -39,10 +32,9 @@ export type ExtensionPasskeySetupRequest = {
   >
 }
 
-type SetupPromiseAttempt<A> = {
-  readonly try: () => Promise<A>
-  readonly catch: () => ExtensionPasskeySetupFailure
-}
+type SetupPromiseAttempt<A> = Parameters<
+  typeof Effect.tryPromise<A, DeviceProtectionSessionFailure>
+>[0]
 
 /** Owns the browser setup sequence; Rust owns the protected wrapper and metadata. */
 export class ExtensionPasskeySetup {
@@ -51,8 +43,9 @@ export class ExtensionPasskeySetup {
   readonly run = Effect.fnUntraced(function* (this: ExtensionPasskeySetup) {
     const managerAttempt: SetupPromiseAttempt<NookVaultManager> = {
       try: () => this.request.context.getManager(),
-      catch: () =>
-        this.failure(ExtensionPasskeySetupFailureKind.ManagerUnavailable),
+      catch: DeviceProtectionSessionFailure.capture(
+        ExtensionPasskeySetupFailureKind.ManagerUnavailable,
+      ),
     }
     const manager = yield* Effect.tryPromise(managerAttempt)
     yield* this.protect(manager)
@@ -61,21 +54,23 @@ export class ExtensionPasskeySetup {
         manager.record_extension_passkey_creation(
           this.request.payload.passkeyLabel,
         ),
-      catch: () =>
-        this.failure(ExtensionPasskeySetupFailureKind.AssociationFailed),
+      catch: DeviceProtectionSessionFailure.capture(
+        ExtensionPasskeySetupFailureKind.AssociationFailed,
+      ),
     }
     yield* Effect.tryPromise(recordAttempt)
     const activationAttempt: SetupPromiseAttempt<DeviceResult> = {
       try: () => this.request.context.activateSession(),
-      catch: () =>
-        this.failure(ExtensionPasskeySetupFailureKind.ActivationFailed),
+      catch: DeviceProtectionSessionFailure.capture(
+        ExtensionPasskeySetupFailureKind.ActivationFailed,
+      ),
     }
     return yield* Effect.tryPromise(activationAttempt)
   })
 
   private protect(
     manager: NookVaultManager,
-  ): Effect.Effect<void, ExtensionPasskeySetupFailure> {
+  ): Effect.Effect<void, DeviceProtectionSessionFailure> {
     const payload = this.request.payload
     const credentialId = PasskeyBrowserBytes.fromWire(payload.credentialId)
     const userHandle = PasskeyBrowserBytes.fromWire(payload.userHandle)
@@ -90,8 +85,9 @@ export class ExtensionPasskeySetup {
           prfOutput,
           payload.deviceMode as DeviceMode,
         ),
-      catch: () =>
-        this.failure(ExtensionPasskeySetupFailureKind.ProtectionFailed),
+      catch: DeviceProtectionSessionFailure.capture(
+        ExtensionPasskeySetupFailureKind.ProtectionFailed,
+      ),
     }
     return Effect.tryPromise(attempt).pipe(
       Effect.ensuring(
@@ -103,13 +99,5 @@ export class ExtensionPasskeySetup {
         }),
       ),
     )
-  }
-
-  // Expose the failed stage without retaining native rejection details.
-  private failure(
-    kind: ExtensionPasskeySetupFailureKind,
-  ): ExtensionPasskeySetupFailure {
-    const request: ExtensionPasskeySetupFailureRequest = { kind }
-    return new ExtensionPasskeySetupFailure(request)
   }
 }

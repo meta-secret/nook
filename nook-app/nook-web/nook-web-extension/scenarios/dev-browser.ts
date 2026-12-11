@@ -60,15 +60,13 @@ function withoutPasskeys(): void {
     })
     return
   }
-  const unavailable = async () => {
-    throw new Error(
-      'PASSKEY_UNAVAILABLE: passkeys are unavailable in this browser profile',
-    )
-  }
-  Object.defineProperty(navigator, 'credentials', {
+  const unavailable: PropertyDescriptor = {
     configurable: true,
-    value: { create: unavailable, get: unavailable },
-  })
+    get() {
+      return
+    },
+  }
+  Object.defineProperty(navigator, 'credentials', unavailable)
 }
 
 /** Open Brave on one of the scenario's profiles with the localhost

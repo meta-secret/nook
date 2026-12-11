@@ -9,8 +9,8 @@ import { Effect } from 'effect'
 import {
   ExtensionPasskeySetup,
   type ExtensionPasskeySetupRequest,
-  type ExtensionPasskeySetupFailure,
 } from './extension-passkey-setup'
+import { DeviceProtectionSessionFailure } from '../lib/passkey-ceremony-error'
 import { err, ok, type Result } from 'neverthrow'
 import {
   SessionOperationFailure,
@@ -98,7 +98,7 @@ type PasskeySetupResponse = {
 }
 type ExtensionPasskeySetupResultProjection = {
   readonly onFailure: (
-    failure: ExtensionPasskeySetupFailure,
+    failure: DeviceProtectionSessionFailure,
   ) => Result<DeviceActivationResponse, SessionOperationFailure>
   readonly onSuccess: (
     device: DeviceResult,
@@ -288,10 +288,7 @@ export async function handleSessionMessage({
         }
         const setupRequest: ExtensionPasskeySetupRequest = { payload, context }
         const projection: ExtensionPasskeySetupResultProjection = {
-          onFailure: () =>
-            err(
-              new SessionOperationFailure(SessionOperationFailureKind.Failed),
-            ),
+          onFailure: (failure) => err(failure),
           onSuccess: (device) => {
             const response: DeviceActivationResponse = { ok: true, device }
             return ok(response)
@@ -774,7 +771,14 @@ export async function handleSessionMessage({
           ),
         )
     }
-  } catch {
-    return err(new SessionOperationFailure(SessionOperationFailureKind.Failed))
+  } catch (cause) {
+    switch (DeviceProtectionSessionFailure.admits(message.type)) {
+      case true:
+        return err(DeviceProtectionSessionFailure.capture(message.type)(cause))
+      case false:
+        return err(
+          new SessionOperationFailure(SessionOperationFailureKind.Failed),
+        )
+    }
   }
 }
