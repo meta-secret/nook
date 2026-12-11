@@ -1,5 +1,10 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, expect, spyOn, test } from 'bun:test'
 import { Window } from 'happy-dom'
+import { authenticationFactObserverOptions } from '../../nook-web-shared/src/extension/authentication-fact-attributes'
+import {
+  IdleAuthenticationFields,
+  idleDiscoveryChanges,
+} from '../src/content/autofill/idle-authentication-fields'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
 import { emptyPasswordFormSummary } from '../../nook-web-shared/src/extension/password-form-summary-state'
 import {
@@ -12,6 +17,7 @@ type SiteMutationBrowserGlobals = Pick<
   | 'document'
   | 'Element'
   | 'Node'
+  | 'Text'
   | 'HTMLElement'
   | 'HTMLFormElement'
   | 'MutationObserver'
@@ -29,6 +35,7 @@ class SiteMutationFixture {
     document: globalThis.document,
     Element: globalThis.Element,
     Node: globalThis.Node,
+    Text: globalThis.Text,
     HTMLElement: globalThis.HTMLElement,
     HTMLFormElement: globalThis.HTMLFormElement,
     MutationObserver: globalThis.MutationObserver,
@@ -45,6 +52,7 @@ class SiteMutationFixture {
       document: browser.document,
       Element: browser.Element,
       Node: browser.Node,
+      Text: browser.Text,
       HTMLElement: browser.HTMLElement,
       HTMLFormElement: browser.HTMLFormElement,
       MutationObserver: browser.MutationObserver,
@@ -94,6 +102,55 @@ let fixture = new SiteMutationFixture()
 
 afterEach(() => {
   fixture.restore()
+})
+
+test('idle feed updates reuse field discovery until a login form appears', () => {
+  fixture = new SiteMutationFixture().install()
+  const feed = document.createElement('section')
+  document.body.replaceChildren(feed)
+  const fields = new IdleAuthenticationFields(document)
+  const observer = new MutationObserver(() => {})
+  const options: MutationObserverInit = {
+    ...authenticationFactObserverOptions,
+    attributeFilter: [...authenticationFactObserverOptions.attributeFilter],
+  }
+  observer.observe(document.documentElement, options)
+  const inputs = spyOn(document, 'getElementsByTagName')
+  const queries = spyOn(document, 'querySelectorAll')
+  try {
+    for (let index = 0; index < 32; index++) {
+      feed.className = `page-${index}`
+      feed.append(document.createElement('button'))
+      const changes = idleDiscoveryChanges(observer.takeRecords())
+      expect(changes.length).toBeGreaterThan(0)
+      expect(fields.changed(changes)).toBe(false)
+    }
+    expect(inputs).toHaveBeenCalledTimes(1)
+    expect(queries).toHaveBeenCalledTimes(0)
+
+    const form = document.createElement('form')
+    form.innerHTML = '<input type="password"><button>Sign in</button>'
+    document.body.append(form)
+    expect(fields.changed(idleDiscoveryChanges(observer.takeRecords()))).toBe(
+      true,
+    )
+    form.className = 'visible'
+    expect(fields.changed(idleDiscoveryChanges(observer.takeRecords()))).toBe(
+      true,
+    )
+    form.remove()
+    expect(fields.changed(idleDiscoveryChanges(observer.takeRecords()))).toBe(
+      true,
+    )
+    feed.className = 'next'
+    expect(fields.changed(idleDiscoveryChanges(observer.takeRecords()))).toBe(
+      false,
+    )
+  } finally {
+    observer.disconnect()
+    inputs.mockRestore()
+    queries.mockRestore()
+  }
 })
 
 test('page-level nodes beside a rendered form rescan without remounting it', async () => {
