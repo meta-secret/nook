@@ -224,12 +224,12 @@ impl Credential {
         &self.cid
     }
 
-    /// Discoverable upstream credentials always store the WebAuthn user id.
+    /// Discoverable upstream credentials always store the `WebAuthn` user id.
     pub(super) fn user_handle(&self) -> Result<&[u8], Reason> {
         self.uhd.as_deref().ok_or(Reason::MissingUserHandle)
     }
 
-    /// passkey-rs stores no counter unless configured to; WebAuthn reports 0.
+    /// passkey-rs stores no counter unless configured to; `WebAuthn` reports 0.
     pub(super) fn signature_count(&self) -> u32 {
         self.cnt.unwrap_or(0)
     }

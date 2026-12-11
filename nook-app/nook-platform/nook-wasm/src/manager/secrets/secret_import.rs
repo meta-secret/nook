@@ -501,7 +501,7 @@ impl NookVaultManager {
             SecretImportSource::ProtonPass,
         )
         .await
-        .map(|result| result.with_skipped_passkeys(plan.skipped_passkeys))
+        .map(|result| result.with_proton_passkey_skips(&plan.passkey_skips))
     }
 }
 
@@ -784,6 +784,16 @@ mod secret_import_browser_tests {
         assert_eq!(result.imported(), 1);
         assert_eq!(result.skipped_passkeys(), 2);
         assert_eq!(result.skipped_unsupported(), 2);
+        let [reason] = result
+            .passkey_skips()
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("expected one reason"))?;
+        assert_eq!(
+            reason.translation_key(),
+            "import_feedback.passkey_malformed_entry"
+        );
+        assert_eq!(reason.detail(), "");
+        assert_eq!(reason.count(), 2);
         assert_status(&manager, "IMPORT_PROTON_PASS");
 
         let result = js(manager

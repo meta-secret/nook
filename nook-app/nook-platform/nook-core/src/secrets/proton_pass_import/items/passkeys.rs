@@ -5,7 +5,7 @@
 )]
 //! Proton Pass login passkeys from the JSON export.
 //!
-//! WebClients `passkeys/utils.ts` (`sanitizePasskey`) stores each passkey
+//! `WebClients` `passkeys/utils.ts` (`sanitizePasskey`) stores each passkey
 //! with standard Base64 `content`, `credentialId`, `userHandle` and `userId`;
 //! `item-proto.transformer.ts` keeps that shape in the export. `content` is
 //! the proton-pass-common credential decoded by [`credential`]. The decoded
@@ -178,7 +178,7 @@ impl From<PasskeyImportRejection> for Reason {
 }
 
 impl ExportedKey {
-    fn decoded(&self, encoded: &str, field: Field) -> Result<Zeroizing<Vec<u8>>, Reason> {
+    fn decoded(encoded: &str, field: Field) -> Result<Zeroizing<Vec<u8>>, Reason> {
         ExportBase64 { encoded, field }.decode()
     }
 
@@ -186,31 +186,26 @@ impl ExportedKey {
         if self.content.0.len() > MAX_CONTENT_LEN {
             return Err(Reason::ContentTooLarge);
         }
-        let bytes = self.decoded(&self.content.0, Field::Content)?;
+        let bytes = Self::decoded(&self.content.0, Field::Content)?;
         let credential = Credential::open(&bytes)?;
         let key = credential.key()?;
         credential.reject_prf_state()?;
         if !self.rp_id.is_empty() && !self.rp_id.eq_ignore_ascii_case(credential.rp_id()) {
             return Err(Reason::RpIdMismatch);
         }
-        if self
-            .decoded(&self.credential_id, Field::CredentialId)?
-            .as_slice()
+        if Self::decoded(&self.credential_id, Field::CredentialId)?.as_slice()
             != credential.credential_id()
         {
             return Err(Reason::CredentialIdMismatch);
         }
         let user_handle = credential.user_handle()?;
         if !self.user_handle.is_empty()
-            && self
-                .decoded(&self.user_handle, Field::UserHandle)?
-                .as_slice()
-                != user_handle
+            && Self::decoded(&self.user_handle, Field::UserHandle)?.as_slice() != user_handle
         {
             return Err(Reason::UserHandleMismatch);
         }
         if !self.user_id.is_empty()
-            && self.decoded(&self.user_id, Field::UserId)?.as_slice() != user_handle
+            && Self::decoded(&self.user_id, Field::UserId)?.as_slice() != user_handle
         {
             return Err(Reason::UserIdMismatch);
         }
@@ -252,7 +247,7 @@ mod tests {
 
     /// A passkey shaped like the current upstream writers: proton-pass-common
     /// `ProtonPassKey` from passkey-rs `new_ec2_priv_key(..).algorithm(ES256)`
-    /// inside `SerializedPassKey { c, v }`, and WebClients `sanitizePasskey`.
+    /// inside `SerializedPassKey { c, v }`, and `WebClients` `sanitizePasskey`.
     struct UpstreamPasskey {
         credential: Value,
         version: u8,
@@ -363,6 +358,16 @@ mod tests {
             Ok(ProtonPassImportInput::from_bytes(&bytes).plan()?)
         }
 
+        fn assert_skipped(cases: impl IntoIterator<Item = (Value, Reason)>) -> anyhow::Result<()> {
+            for (entry, reason) in cases {
+                let plan = Self::plan(&[entry])?;
+                assert!(plan.items.is_empty(), "{reason:?} imported");
+                assert_eq!(Self::skips(&plan), [(reason, 1)]);
+                assert_eq!(usize::from(plan.skipped_unsupported), 1);
+            }
+            Ok(())
+        }
+
         fn skips(plan: &ProtonPassImportPlan) -> Vec<(Reason, usize)> {
             plan.passkey_skips
                 .counts()
@@ -459,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn each_skip_reason_is_reported() -> anyhow::Result<()> {
+    fn export_and_binding_skip_reasons_are_reported() -> anyhow::Result<()> {
         let base = UpstreamPasskey::new;
         let content = |content: String| -> anyhow::Result<Value> {
             let mut entry = base()?.entry()?;
@@ -471,8 +476,6 @@ mod tests {
         };
         let mut wrong_version = base()?;
         wrong_version.version = 2;
-        let wrong_curve = 2_i128.to_le_bytes();
-        let prf = json!({"hmac_secret":{"cred_with_uv":[1, 2, 3, 4], "cred_without_uv":null}});
         let cases = [
             (json!({"rpId":"example.com"}), Reason::MalformedEntry),
             (content("a".repeat(25 * 1024))?, Reason::ContentTooLarge),
@@ -522,6 +525,16 @@ mod tests {
                     .entry()?,
                 Reason::MissingUserHandle,
             ),
+        ];
+        UpstreamPasskey::assert_skipped(cases)
+    }
+
+    #[test]
+    fn key_and_record_skip_reasons_are_reported() -> anyhow::Result<()> {
+        let base = UpstreamPasskey::new;
+        let wrong_curve = 2_i128.to_le_bytes();
+        let prf = json!({"hmac_secret":{"cred_with_uv":[1, 2, 3, 4], "cred_without_uv":null}});
+        let cases = [
             (
                 base()?.credential("/key/kty/c", json!("OKP"))?.entry()?,
                 Reason::KeyType(KeyType::Okp),
@@ -583,13 +596,7 @@ mod tests {
                 Reason::InvalidRecord(PasskeyRecordField::RpId),
             ),
         ];
-        for (entry, reason) in cases {
-            let plan = UpstreamPasskey::plan(&[entry])?;
-            assert!(plan.items.is_empty(), "{reason:?} imported");
-            assert_eq!(UpstreamPasskey::skips(&plan), [(reason, 1)]);
-            assert_eq!(usize::from(plan.skipped_unsupported), 1);
-        }
-        Ok(())
+        UpstreamPasskey::assert_skipped(cases)
     }
 
     #[test]
