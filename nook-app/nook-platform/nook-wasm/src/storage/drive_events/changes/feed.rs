@@ -2,6 +2,8 @@
 use super::{DriveEventStore, DriveIndex, IndexedEvent, NookError};
 use crate::DriveStorageClient;
 use crate::storage::drive_events::{DriveEventFile, ListedEvent};
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
 use nook_core::{EventId, ProviderSecretText, Sha256Hex};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -127,7 +129,7 @@ impl DriveIndex {
             file,
         } = change;
         if file_id.trim().is_empty() {
-            return Err(NookError::Drive("Drive change has no file ID".to_owned()));
+            return Err(DriveRequest::ChangesList.malformed(AnswerDefect::UnexpectedShape));
         }
         let known = self.files.remove(&file_id).is_some();
         match (removed, file) {
@@ -155,9 +157,7 @@ impl DriveIndex {
                 }
             }
             _ => {
-                return Err(NookError::Drive(
-                    "Inconsistent Drive file change".to_owned(),
-                ));
+                return Err(DriveRequest::ChangesList.malformed(AnswerDefect::UnexpectedShape));
             }
         }
         Ok(FeedResult::Current(self))
@@ -166,22 +166,14 @@ impl DriveIndex {
 
 impl DriveEventStore<'_> {
     pub(super) async fn drive_start(&self, client: &Client) -> Result<ChangeToken, NookError> {
-        let response = DriveStorageClient::fresh(
-            client.get("https://www.googleapis.com/drive/v3/changes/startPageToken"),
-        )
-        .bearer_auth(self.token.expose())
-        .send()
-        .await?;
-        if !response.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Drive start cursor failed: {}",
-                response.status()
-            )));
-        }
-        let start: Start = response
-            .json()
-            .await
-            .map_err(|_| NookError::Drive("Invalid Drive start cursor".to_owned()))?;
+        let start: Start = DriveRequest::ChangesStartToken
+            .json(
+                DriveStorageClient::fresh(
+                    client.get("https://www.googleapis.com/drive/v3/changes/startPageToken"),
+                )
+                .bearer_auth(self.token.expose()),
+            )
+            .await?;
         Ok(start.start_page_token)
     }
 
@@ -199,21 +191,16 @@ impl DriveEventStore<'_> {
                 ("fields", "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,mimeType,trashed,appProperties,createdTime,sha256Checksum))"),
             ])
             .send()
-            .await.map_err(|_| NookError::Drive("Drive changes request failed".to_owned()))?;
-        if response.status() == reqwest::StatusCode::GONE {
-            return Ok(PageRead::Expired);
-        }
-        if !response.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Drive changes failed: {}",
-                response.status()
-            )));
-        }
-        response
-            .json()
             .await
-            .map(PageRead::Received)
-            .map_err(|_| NookError::Drive("Invalid Drive changes response".to_owned()))
+            .map_err(|error| DriveRequest::ChangesList.transport(error))?;
+        match response.status() {
+            reqwest::StatusCode::GONE => Ok(PageRead::Expired),
+            status if status.is_success() => DriveRequest::ChangesList
+                .decode(response)
+                .await
+                .map(PageRead::Received),
+            status => Err(DriveRequest::ChangesList.answered(status)),
+        }
     }
 
     pub(super) async fn drain_changes(
@@ -225,7 +212,9 @@ impl DriveEventStore<'_> {
         let mut seen = BTreeSet::new();
         loop {
             if !seen.insert(index.cursor.revision()) {
-                return Err(NookError::Drive("Repeated Drive change page".to_owned()));
+                return Err(
+                    DriveRequest::ChangesList.protocol(ProtocolViolation::InvalidContinuation)
+                );
             }
             let PageRead::Received(page) = self.drive_change_page(client, &index.cursor).await?
             else {
@@ -234,7 +223,11 @@ impl DriveEventStore<'_> {
             let continuation = match (page.next_page_token, page.new_start_page_token) {
                 (CursorField::Present(next), CursorField::Absent) => PageAdvance::Continue(next),
                 (CursorField::Absent, CursorField::Present(start)) => PageAdvance::Finish(start),
-                _ => return Err(NookError::Drive("Incomplete Drive change page".to_owned())),
+                _ => {
+                    return Err(
+                        DriveRequest::ChangesList.protocol(ProtocolViolation::InvalidContinuation)
+                    );
+                }
             };
             for change in page.changes {
                 let file_id = change.file_id.clone();

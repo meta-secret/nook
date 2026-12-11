@@ -3,6 +3,8 @@
 //! the cursor before listing, then drain through the final newStartPageToken.
 //! Neither failed reads nor cancelled futures can publish a partial index.
 
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::DriveRequest;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 mod checkpoint;
@@ -106,9 +108,9 @@ impl DriveEventStore<'_> {
             }
         };
         match result {
-            FeedResult::Expired(_) => Err(NookError::Drive(
-                "Fresh Drive change token expired".to_owned(),
-            )),
+            FeedResult::Expired(_) => {
+                Err(DriveRequest::ChangesList.answered(reqwest::StatusCode::GONE))
+            }
             // A parent or visibility change requires a new authenticated
             // resolution, never another read through the old folder ID.
             FeedResult::InspectFolder(_) => Err(NookError::CloudInventoryConflict),
@@ -258,7 +260,7 @@ mod tests {
                         events: &checked
                     })
                     .await,
-                Err(NookError::Drive(_))
+                Err(NookError::Provider(_))
             ));
             assert!(stub.calls().last().is_some_and(|call| call.contains(MEDIA)));
             Ok(())
@@ -353,7 +355,7 @@ mod tests {
             }
             assert!(matches!(
                 store.discover_event_ids(&mut discovery).await,
-                Err(NookError::Drive(_))
+                Err(NookError::Provider(_))
             ));
             assert_eq!(stub.calls().len(), 7);
             Ok(())
@@ -392,7 +394,7 @@ mod tests {
             );
             assert!(matches!(
                 store.discover_event_ids(&mut discovery).await,
-                Err(NookError::Drive(_))
+                Err(NookError::Provider(_))
             ));
             Ok(())
         }

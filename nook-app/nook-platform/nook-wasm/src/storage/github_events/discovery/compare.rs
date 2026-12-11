@@ -5,6 +5,8 @@ use super::{
     File, GitHubRepository, GitHubRequest, GitHubStorageClient, GitSha, Inventory, NookError,
     ObservedListing, Revision,
 };
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::GitHubRequest as Operation;
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -120,19 +122,18 @@ impl GitHubRepository<'_> {
                 url: &url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::CommitCompare.transport(error))?;
         match response.status() {
             StatusCode::OK => {
-                let comparison: Comparison = Self::bounded(response).await?;
+                let comparison: Comparison =
+                    Self::bounded(Operation::CommitCompare, response).await?;
                 comparison.apply(prior, head)
             }
             StatusCode::NOT_FOUND | StatusCode::UNPROCESSABLE_ENTITY => {
                 Ok(ComparisonResult::Reconcile)
             }
-            status => Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("GitHub comparison failed: {status}"),
-            )),
+            status => Err(Operation::CommitCompare.answered(status)),
         }
     }
 }

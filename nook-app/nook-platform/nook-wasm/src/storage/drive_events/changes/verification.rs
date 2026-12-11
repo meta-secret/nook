@@ -1,5 +1,7 @@
 //! A file name and event ID do not identify the signature. Retain one
 //! whole-file checksum per observed event, not a vote from each duplicate.
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{DriveRequest, ProtocolViolation};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::NookDatabase;
@@ -37,9 +39,7 @@ impl DriveDiscovery {
             .get(id)
             .is_some_and(|prior| prior != &write.digest)
         {
-            return Err(NookError::Drive(
-                "Drive changed an immutable event".to_owned(),
-            ));
+            return Err(DriveRequest::ChangesList.protocol(ProtocolViolation::EventContentDiverged));
         }
         index.verified.insert(id.clone(), write.digest);
         for (file, checksum) in write.files {
@@ -86,9 +86,7 @@ impl DriveIndex {
         for id in dirty {
             let Some(copies) = groups.remove(id) else {
                 if self.verified.contains_key(id) {
-                    return Err(NookError::Drive(
-                        "Drive lost the last copy of an event".to_owned(),
-                    ));
+                    return Err(DriveRequest::ChangesList.protocol(ProtocolViolation::MissingEvent));
                 }
                 continue;
             };
@@ -97,9 +95,9 @@ impl DriveIndex {
             if let Some(prior) = self.verified.insert(id.clone(), digest.clone())
                 && prior != digest
             {
-                return Err(NookError::Drive(
-                    "Drive changed an immutable event".to_owned(),
-                ));
+                return Err(
+                    DriveRequest::ChangesList.protocol(ProtocolViolation::EventContentDiverged)
+                );
             }
         }
         Ok(self)
@@ -134,15 +132,13 @@ impl Copies {
             })
             .await?;
         let RemoteEventRead::Retrieved(bytes) = read.read else {
-            return Err(NookError::Drive("Missing attested Drive event".to_owned()));
+            return Err(DriveRequest::EventRead.protocol(ProtocolViolation::MissingEvent));
         };
         if let LocalEventBytes::Stored(local) = local
             && ParsedLogEvent::parse(local.as_ref(), store.location)?
                 != ParsedLogEvent::parse(bytes.as_ref(), store.location)?
         {
-            return Err(NookError::Drive(
-                "Drive event differs from the local signed event".to_owned(),
-            ));
+            return Err(DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged));
         }
         Ok(Sha256Hex::from_bytes(bytes.as_ref()))
     }
@@ -192,8 +188,13 @@ mod tests {
                 digest,
             },
         )?;
-        assert!(matches!(store.discover_event_ids(&mut discovery).await,
-            Err(NookError::Drive(message)) if message == "Drive lost the last copy of an event"));
+        assert!(matches!(
+            store.discover_event_ids(&mut discovery).await,
+            Err(NookError::Provider(nook_core::ProviderFailure {
+                cause: nook_core::ProviderFailureCause::Protocol(ProtocolViolation::MissingEvent),
+                ..
+            }))
+        ));
         assert_eq!(stub.calls().len(), 4);
         Ok(())
     }
@@ -245,7 +246,7 @@ mod tests {
             missing_digest: true,
         };
         let result = copies.resolve(&store, &fixture.event_id, signed).await;
-        assert!(matches!(result, Err(NookError::Drive(_))));
+        assert!(matches!(result, Err(NookError::Provider(_))));
         assert_eq!(stub.calls().len(), 1);
         Ok(())
     }

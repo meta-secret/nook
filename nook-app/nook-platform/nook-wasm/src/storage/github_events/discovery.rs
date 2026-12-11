@@ -9,9 +9,11 @@ mod publication;
 use super::{GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
+use crate::storage::provider_request::ProviderRequestExt;
 use crate::{NookDatabase, NookError};
 use compare::ComparisonResult;
 use futures_util::{StreamExt, TryStreamExt, stream};
+use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
 use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex, VaultPlacement};
 use nook_core::{GitBlobChecksum, LocalEventBytes};
 use nook_core::{GithubRepoName, LocalEventWrite};
@@ -69,7 +71,7 @@ impl Scope {
             "https://api.github.com/repos/{}",
             repository.path()
         ))
-        .map_err(|_| NookError::GitHub("Invalid repository URL.".into()))?;
+        .map_err(|_| Operation::RepositoryCheck.protocol(ProtocolViolation::InvalidRepository))?;
         Ok(Self {
             repository: url,
             location: location.clone(),
@@ -258,7 +260,7 @@ impl DefaultBranch {
         match status {
             StatusCode::OK => {
                 let [head]: [BranchCommit; 1] = serde_json::from_str(text).map_err(|_| {
-                    NookError::GitHub("Invalid GitHub default branch response.".into())
+                    Operation::DefaultBranch.malformed(AnswerDefect::UnexpectedShape)
                 })?;
                 Ok(Self::Tip(head))
             }
@@ -268,30 +270,32 @@ impl DefaultBranch {
             {
                 Ok(Self::Empty)
             }
-            StatusCode::NOT_FOUND => Err(NookError::GitHubRepositoryNotFound),
-            _ => Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("Failed to read GitHub default branch: {status}"),
-            )),
+            StatusCode::NOT_FOUND => Err(Operation::RepositoryCheck.answered(status)),
+            _ => Err(Operation::DefaultBranch.answered(status)),
         }
     }
 }
 
 impl GitHubRepository<'_> {
-    async fn bounded<T: DeserializeOwned>(response: Response) -> Result<T, NookError> {
+    async fn bounded<T: DeserializeOwned>(
+        operation: Operation,
+        response: Response,
+    ) -> Result<T, NookError> {
         const MAX_RESPONSE: usize = 24 * 1024 * 1024;
         let mut body = Vec::new();
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.try_next().await? {
+        while let Some(chunk) = stream
+            .try_next()
+            .await
+            .map_err(|_| operation.malformed(AnswerDefect::Unreadable))?
+        {
             if body.len().saturating_add(chunk.len()) > MAX_RESPONSE {
-                return Err(NookError::GitHub(
-                    "GitHub response exceeded the transfer budget.".into(),
-                ));
+                return Err(operation.protocol(ProtocolViolation::TransferBudgetExceeded));
             }
             body.extend_from_slice(&chunk);
         }
         serde_json::from_slice(&body)
-            .map_err(|_| NookError::GitHub("Invalid GitHub response.".into()))
+            .map_err(|_| operation.malformed(AnswerDefect::UnexpectedShape))
     }
 
     async fn pinned(&self, scope: &Scope, tree: &GitSha) -> Result<Inventory, NookError> {
@@ -302,15 +306,13 @@ impl GitHubRepository<'_> {
                 url: &url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::TreeRead.transport(error))?;
         let status = response.status();
         if status != StatusCode::OK {
-            return Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("Failed to read pinned GitHub tree: {status}"),
-            ));
+            return Err(Operation::TreeRead.answered(status));
         }
-        let pinned: PinnedTree = Self::bounded(response).await?;
+        let pinned: PinnedTree = Self::bounded(Operation::TreeRead, response).await?;
         if pinned.sha != *tree || pinned.truncated {
             return Err(NookError::CloudInventoryConflict);
         }
@@ -346,13 +348,16 @@ impl GitHubRepository<'_> {
                 url: &url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::DefaultBranch.transport(error))?;
         let prior = match &*discovery {
             GitHubDiscovery::Stale(old) if old.scope == scope => Some(old.as_ref()),
             _ => None,
         };
-        let DefaultBranch::Tip(head) =
-            DefaultBranch::decode(response.status(), &response.text().await?)?
+        let DefaultBranch::Tip(head) = DefaultBranch::decode(
+            response.status(),
+            &Operation::DefaultBranch.response_text(response).await?,
+        )?
         else {
             if prior.is_some() {
                 return Err(NookError::CloudInventoryConflict);
@@ -441,6 +446,7 @@ impl GitHubDiscovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -465,10 +471,16 @@ mod tests {
             assert!(DefaultBranch::decode(StatusCode::OK, body).is_err());
         }
         assert!(DefaultBranch::decode(StatusCode::CONFLICT, "{}").is_err());
-        assert!(matches!(
-            DefaultBranch::decode(StatusCode::UNAUTHORIZED, ""),
-            Err(NookError::GitHubTokenRejected)
-        ));
+        let Err(rejection) = DefaultBranch::decode(StatusCode::UNAUTHORIZED, "") else {
+            anyhow::bail!("expected a rejected request")
+        };
+        assert_eq!(
+            NookFailure::from(&rejection),
+            NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GitHub(Operation::DefaultBranch),
+                cause: ProviderFailureCause::Answered(StatusCode::UNAUTHORIZED.into()),
+            })
+        );
         Ok(())
     }
 

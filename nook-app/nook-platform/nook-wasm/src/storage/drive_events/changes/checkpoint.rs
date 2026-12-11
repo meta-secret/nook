@@ -2,10 +2,12 @@
 //! Its account, mounted root and placement are authenticated before restoration.
 //! The live lookup independently checks the parent folder and drains the feed.
 use super::{ChangeToken, DiscoveryState, DriveChecksum, DriveDiscovery, DriveIndex, IndexedEvent};
+use crate::storage::provider_request::ProviderRequestExt;
 use crate::{NookError, storage::ResumeEvidence};
 use nook_core::{
     DriveEventParent, EventId, EventLogLocation, IdentityId, PlacedNamespace, Sha256Hex, StoreId,
 };
+use nook_core::{DriveRequest, ProtocolViolation};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,7 +45,7 @@ struct CheckpointEvent {
 
 impl DriveCheckpoint {
     fn invalid() -> NookError {
-        NookError::Drive("Invalid Drive inventory checkpoint".to_owned())
+        DriveRequest::ChangesList.protocol(ProtocolViolation::InvalidCheckpoint)
     }
 }
 

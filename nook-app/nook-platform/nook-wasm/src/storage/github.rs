@@ -3,24 +3,23 @@
 //! Provides the small subset of the GitHub REST API the wasm session
 //! needs: lookup the authenticated user's login, ensure the vault repo
 //! exists and fetch files. Guarded commits live in the event adapter.
-//!
-//! Network errors bubble up as `NookError::Network` (from `reqwest`) or
-//! `NookError::GitHub` for protocol-shaped failures.
+//! Failures retain the typed operation and status without a URL or response body.
 
 mod create_request;
 use create_request::GithubRepositoryCreateRequest;
 mod response_mapping;
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 use response_mapping::GitHubApiResponses;
-pub(crate) use response_mapping::{
+use response_mapping::{
     GitHubStorageClientGithubDirectoryListing, GitHubStorageClientGithubFileResponse,
-    GitHubStorageClientGithubRepoCheckResult, GitHubStorageClientGithubUsernameResponse,
-    GitHubStorageClientLogGithubApiFailure,
+    GitHubStorageClientGithubUsernameResponse, RepositoryLookup,
 };
 
 use js_sys::Date;
 use nook_core::{ProviderSecretText, Sha256Hex};
 use reqwest::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
-use reqwest::{Client, Method, RequestBuilder, StatusCode};
+use reqwest::{Client, Method, RequestBuilder};
 
 use crate::NookError;
 /// A GitHub API client: every request carries GitHub's API headers and this
@@ -46,7 +45,8 @@ impl<'a> GitHubStorageClient<'a> {
         Ok(Self {
             client: Client::builder()
                 .default_headers(Self::default_headers())
-                .build()?,
+                .build()
+                .map_err(|error| Operation::ClientSetup.transport(error))?,
             token,
         })
     }
@@ -85,12 +85,6 @@ pub(crate) use discovery::{
 // -------------------------------------------------------------
 
 impl GitHubStorageClient<'_> {
-    pub(crate) fn github_api_failure(status: StatusCode, message: String) -> NookError {
-        GitHubApiResponses::api_failure(status, message)
-    }
-}
-
-impl GitHubStorageClient<'_> {
     pub(super) fn github_cache_bust_url(url: &str) -> String {
         let stamp = Date::now();
         if url.contains('?') {
@@ -117,10 +111,11 @@ impl GitHubStorageClient<'_> {
                 url: &Self::github_cache_bust_url("https://api.github.com/user"),
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::AuthenticatedUser.transport(error))?;
 
         let status = response.status();
-        let text = response.text().await?;
+        let text = Operation::AuthenticatedUser.response_text(response).await?;
         GitHubApiResponses::github_username_response(GitHubStorageClientGithubUsernameResponse {
             status,
             text: &text,
@@ -137,26 +132,20 @@ impl GitHubStorageClient<'_> {
                 url: &check_url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::RepositoryCheck.transport(error))?;
 
-        if GitHubApiResponses::github_repo_check_result(GitHubStorageClientGithubRepoCheckResult {
-            repo,
-            status: check.status(),
-        })? {
+        if let RepositoryLookup::Exists =
+            GitHubApiResponses::github_repo_check_result(check.status())?
+        {
             return Ok(());
         }
 
-        let repo_name = repo
-            .split('/')
-            .nth(1)
-            .ok_or_else(|| NookError::GitHub(format!("Invalid repository name: {repo}")))?;
+        let repo_name = repo.split('/').nth(1).ok_or_else(|| {
+            Operation::RepositoryCheck.protocol(ProtocolViolation::InvalidRepository)
+        })?;
 
-        let status = self.post_private_repository(repo_name).await?;
-        if status.is_success() || status == StatusCode::UNPROCESSABLE_ENTITY {
-            // Connect may reuse an existing repository.
-            return Ok(());
-        }
-        Err(Self::create_failure(repo, status))
+        self.post_private_repository(repo_name).await
     }
 
     /// Explicitly create a new repository. A collision never authorizes a write.
@@ -164,15 +153,10 @@ impl GitHubStorageClient<'_> {
         &self,
         name: &nook_core::GithubRepoName,
     ) -> Result<(), NookError> {
-        let status = self.post_private_repository(name.as_str()).await?;
-        if status == StatusCode::CREATED {
-            Ok(())
-        } else {
-            Err(Self::create_failure(name.as_str(), status))
-        }
+        self.post_private_repository(name.as_str()).await
     }
 
-    async fn post_private_repository(&self, repo_name: &str) -> Result<StatusCode, NookError> {
+    async fn post_private_repository(&self, repo_name: &str) -> Result<(), NookError> {
         let body = GithubRepositoryCreateRequest {
             name: repo_name,
             description: "Nook encrypted vault",
@@ -187,22 +171,10 @@ impl GitHubStorageClient<'_> {
             })
             .json(&body)
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::RepositoryCreate.transport(error))?;
 
-        Ok(create.status())
-    }
-
-    fn create_failure(repo: &str, status: StatusCode) -> NookError {
-        GitHubApiResponses::log_failure(GitHubStorageClientLogGithubApiFailure {
-            operation: "repo_create",
-            repo,
-            path: "",
-            status,
-        });
-        GitHubApiResponses::api_failure(
-            status,
-            format!("Failed to create GitHub repository {repo}: status {status}"),
-        )
+        GitHubApiResponses::github_repo_creation_result(create.status())
     }
 }
 
@@ -221,15 +193,14 @@ impl GitHubStorageClient<'_> {
                 url: &url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::FileRead.transport(error))?;
 
         let status = file_response.status();
-        let text = file_response.text().await?;
+        let text = Operation::FileRead.response_text(file_response).await?;
         GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
             status,
             text: &text,
-            repo,
-            path,
         })
     }
 }
@@ -262,15 +233,18 @@ impl GitHubStorageClient<'_> {
                 url: &list_url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::DirectoryList.transport(error))?;
 
         let list_status = list_response.status();
-        let list_text = list_response.text().await?;
+        let list_text = Operation::DirectoryList
+            .response_text(list_response)
+            .await?;
         let listing = GitHubApiResponses::github_directory_listing(
             GitHubStorageClientGithubDirectoryListing {
                 status: list_status,
                 text: &list_text,
-                repo,
+
                 path,
             },
         )?;
