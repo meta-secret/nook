@@ -1,5 +1,9 @@
 //! `CloudKit` request schemas. Optional fields preserve `CloudKit` wire omission.
+use super::diagnostics::{CloudKitRequest, ServerError};
 use crate::NookError;
+use nook_core::{
+    AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderFailureCause,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -12,7 +16,7 @@ pub(super) struct ICloudZone {
     pub(super) owner_record_name: String,
 }
 #[derive(Serialize)]
-pub(super) struct ICloudRequest<T: Serialize> {
+pub(super) struct ZoneRequest<T: Serialize> {
     #[serde(flatten)]
     pub(super) payload: T,
     #[serde(rename = "zoneID")]
@@ -101,7 +105,7 @@ pub(super) struct QueryPages {
 impl QueryPages {
     pub(super) fn advance(mut self, marker: String) -> Result<Self, NookError> {
         if marker.trim().is_empty() || !self.seen.insert(marker.clone()) {
-            return Err(NookError::ICloud("CloudKit query did not advance".into()));
+            return Err(ICloudRequest::RecordQuery.violation(ICloudViolation::CursorDidNotAdvance));
         }
         self.current = QueryContinuation::Continue(marker);
         Ok(self)
@@ -173,7 +177,7 @@ pub(super) struct ICloudRecord {
 pub(super) enum ICloudQueryResult {
     Refused {
         #[serde(rename = "serverErrorCode")]
-        code: String,
+        code: ServerError,
     },
     Page(ICloudQueryResponse),
 }
@@ -192,7 +196,7 @@ pub(super) struct ICloudQueryResponse {
 pub(super) enum ICloudRecordsResponse {
     Refused {
         #[serde(rename = "serverErrorCode")]
-        _code: String,
+        code: ServerError,
     },
     Results {
         records: Vec<RecordResult>,
@@ -204,7 +208,7 @@ pub(super) enum ICloudRecordsResponse {
 pub(super) enum RecordResult {
     Refused {
         #[serde(rename = "serverErrorCode")]
-        code: String,
+        code: ServerError,
         #[serde(rename = "recordName")]
         name: String,
     },
@@ -221,43 +225,55 @@ impl ICloudRecordsResponse {
     pub(super) fn create_conflict(&self, name: &str) -> bool {
         matches!(self, Self::Results { records }
             if matches!(records.as_slice(), [RecordResult::Refused { code, name: returned }]
-                if returned == name && matches!(code.as_str(), "EXISTS" | "ALREADY_EXISTS" | "CONFLICT" | "SERVER_RECORD_CHANGED")))
+                if returned == name && matches!(code,ServerError::Exists | ServerError::AlreadyExists | ServerError::Conflict | ServerError::ServerRecordChanged)))
     }
 
     pub(super) fn lookup(
         self,
         target: &nook_core::ICloudSharedTarget,
         name: &str,
-    ) -> Result<RecordLookup, NookError> {
-        if let Self::Results { records } = self {
-            let mut rows = records.into_iter();
-            match (rows.next(), rows.next()) {
-                (None, None) => return Ok(RecordLookup::Missing),
-                (
-                    Some(RecordResult::Refused {
-                        code,
-                        name: returned,
-                    }),
-                    None,
-                ) if returned == name && code == "NOT_FOUND" => return Ok(RecordLookup::Missing),
-                (
-                    Some(RecordResult::Event {
-                        kind,
-                        parent,
-                        record,
-                    }),
-                    None,
-                ) if kind == super::ICLOUD_EVENT_RECORD_TYPE
-                    && parent.record_name == target.root_record_name
-                    && record.record_name == name =>
-                {
-                    return Ok(RecordLookup::Loaded(record));
+    ) -> Result<RecordLookup, ProviderFailureCause> {
+        match self {
+            Self::Refused { code } => {
+                return Err(ProviderFailureCause::Protocol(ProtocolViolation::ICloud(
+                    code.into(),
+                )));
+            }
+            Self::Results { records } => {
+                let mut rows = records.into_iter();
+                match (rows.next(), rows.next()) {
+                    (None, None) => return Ok(RecordLookup::Missing),
+                    (
+                        Some(RecordResult::Refused {
+                            code: ServerError::NotFound,
+                            name: returned,
+                        }),
+                        None,
+                    ) if returned == name => return Ok(RecordLookup::Missing),
+                    (Some(RecordResult::Refused { code, .. }), None) => {
+                        return Err(ProviderFailureCause::Protocol(ProtocolViolation::ICloud(
+                            code.into(),
+                        )));
+                    }
+                    (
+                        Some(RecordResult::Event {
+                            kind,
+                            parent,
+                            record,
+                        }),
+                        None,
+                    ) if kind == super::ICLOUD_EVENT_RECORD_TYPE
+                        && parent.record_name == target.root_record_name
+                        && record.record_name == name =>
+                    {
+                        return Ok(RecordLookup::Loaded(record));
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
-        Err(NookError::ICloud(
-            "Unexpected CloudKit record response".into(),
+        Err(ProviderFailureCause::MalformedAnswer(
+            AnswerDefect::UnexpectedShape,
         ))
     }
 }

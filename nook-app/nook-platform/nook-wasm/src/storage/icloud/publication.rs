@@ -4,7 +4,8 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use nook_core::{EventId, VaultPlacement};
+use super::diagnostics::CloudKitRequest;
+use nook_core::{EventId, ICloudRequest, ICloudViolation, VaultPlacement};
 
 use super::{
     ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT, ICloudDiscovery, ICloudDiscoveryRequest,
@@ -28,7 +29,7 @@ impl ICloudLocation<'_> {
             ICLOUD_ENVIRONMENT,
             self.share.as_ref(),
         ))
-        .map_err(|_| NookError::ICloud("Invalid CloudKit share scope".into()))
+        .map_err(|_| ICloudRequest::ZoneLookup.violation(ICloudViolation::InvalidShareScope))
     }
 }
 

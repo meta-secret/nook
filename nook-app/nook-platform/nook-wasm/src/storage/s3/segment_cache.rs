@@ -4,14 +4,15 @@
 
 use js_sys::{Array, JsString, Uint8Array};
 use nook_core::{
-    S3Connection, S3HeadNamespace, S3HeadPayload, S3HttpRequest, S3RequestFailure, S3Segment,
-    S3SegmentEntry, S3SegmentSize, Sha256Hex, StoreId,
+    S3Connection, S3HeadNamespace, S3HeadPayload, S3HttpRequest, S3Request, S3RequestFailure,
+    S3Segment, S3SegmentEntry, S3SegmentSize, Sha256Hex, StoreId,
 };
 use rexie::{Store, Transaction, TransactionMode};
 use std::collections::BTreeSet;
 use wasm_bindgen::JsCast;
 
-use super::{S3EventStore, S3Storage};
+use super::S3EventStore;
+use super::transport::{Classified, SignedFor};
 use crate::{NookDatabase, NookError};
 
 const RECEIPTS: &str = "provider_receipts";
@@ -113,7 +114,7 @@ impl SegmentCache {
         request: &S3HttpRequest,
     ) -> Result<(), NookError> {
         let bytes = request.body();
-        segment.decode_cached(bytes)?;
+        segment.decode_cached(bytes).at(S3Request::SegmentWrite)?;
         Self::save(segment, bytes).await
     }
 
@@ -124,10 +125,12 @@ impl SegmentCache {
         match Self::load(segment).await? {
             Cached::Verified(entry) => Ok(*entry),
             Cached::Missing => {
-                let request = segment.read(store.storage.signer())?;
-                let response = S3Storage::receive_head(request, S3HeadPayload::Segment).await?;
+                let request = segment
+                    .read(store.storage.signer())
+                    .signed_for(S3Request::SegmentRead)?;
+                let response = request.receive_head(S3HeadPayload::Segment).await?;
                 let bytes = response.body.clone();
-                let entry = segment.decode(response)?;
+                let entry = segment.decode(response).at(S3Request::SegmentRead)?;
                 Self::save(segment, &bytes).await?;
                 Ok(entry)
             }
@@ -157,7 +160,10 @@ impl RemovalSnapshot {
             }
         }
         if !missing.is_empty() || (current.is_empty() && !self.0.is_empty()) {
-            return Err(S3RequestFailure::ManifestRollback.into());
+            return Err(NookError::s3(
+                S3Request::HeadRead,
+                S3RequestFailure::ManifestRollback,
+            ));
         }
 
         Ok(())
@@ -169,20 +175,30 @@ impl RemovalSnapshot {
 
     fn decode(array: &Array) -> Result<Self, NookError> {
         if array.length() == 0 || array.length() > MAX_PUBLISHERS {
-            return Err(S3RequestFailure::ManifestRollback.into());
+            return Err(NookError::s3(
+                S3Request::HeadRead,
+                S3RequestFailure::ManifestRollback,
+            ));
         }
         let mut pins = BTreeSet::new();
         for item in array.iter() {
-            let text = item
-                .dyn_into::<JsString>()
-                .map_err(|_| S3RequestFailure::ManifestRollback)?;
+            let text = item.dyn_into::<JsString>().map_err(|_| {
+                NookError::s3(S3Request::HeadRead, S3RequestFailure::ManifestRollback)
+            })?;
             if text.length() != 64 {
-                return Err(S3RequestFailure::ManifestRollback.into());
+                return Err(NookError::s3(
+                    S3Request::HeadRead,
+                    S3RequestFailure::ManifestRollback,
+                ));
             }
-            let key = Sha256Hex::parse(&String::from(text))
-                .map_err(|_| S3RequestFailure::ManifestRollback)?;
+            let key = Sha256Hex::parse(&String::from(text)).map_err(|_| {
+                NookError::s3(S3Request::HeadRead, S3RequestFailure::ManifestRollback)
+            })?;
             if !pins.insert(key) {
-                return Err(S3RequestFailure::ManifestRollback.into());
+                return Err(NookError::s3(
+                    S3Request::HeadRead,
+                    S3RequestFailure::ManifestRollback,
+                ));
             }
         }
         Ok(Self(pins))
@@ -196,11 +212,9 @@ impl RemovalSnapshot {
             .map_err(Receipts::failed)?
         {
             None => Ok(Self::default()),
-            Some(value) => Self::decode(
-                value
-                    .dyn_ref::<Array>()
-                    .ok_or(S3RequestFailure::ManifestRollback)?,
-            ),
+            Some(value) => Self::decode(value.dyn_ref::<Array>().ok_or_else(|| {
+                NookError::s3(S3Request::HeadRead, S3RequestFailure::ManifestRollback)
+            })?),
         }
     }
 
@@ -230,7 +244,10 @@ impl SegmentCache {
         if RemovalSnapshot::snapshot(&key).await?.0.is_empty() {
             Ok(())
         } else {
-            Err(S3RequestFailure::ManifestRollback.into())
+            Err(NookError::s3(
+                S3Request::HeadRead,
+                S3RequestFailure::ManifestRollback,
+            ))
         }
     }
 
@@ -262,7 +279,10 @@ impl SegmentCache {
             .collect();
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         if current.len() > MAX_PUBLISHERS as usize {
-            return Err(S3RequestFailure::ManifestRollback.into());
+            return Err(NookError::s3(
+                S3Request::HeadRead,
+                S3RequestFailure::ManifestRollback,
+            ));
         }
         let prior = RemovalSnapshot::read(&db, &scope).await?;
         if prior.0 == current {
@@ -295,7 +315,10 @@ impl SegmentCache {
         let scope = Self::scope(store);
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         if RemovalSnapshot::read(&db, &scope).await? != snapshot {
-            return Err(S3RequestFailure::ManifestRollback.into());
+            return Err(NookError::s3(
+                S3Request::HeadRead,
+                S3RequestFailure::ManifestRollback,
+            ));
         }
         db.rows
             .delete(RemovalSnapshot::key(&scope).into())
@@ -309,6 +332,7 @@ impl SegmentCache {
 mod tests {
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::storage::s3::S3Storage;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         DeviceId, EventId, IdentityId, PlacedNamespace, S3ManifestPage, S3Response, S3SegmentWrite,

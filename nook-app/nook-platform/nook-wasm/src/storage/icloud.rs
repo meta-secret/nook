@@ -6,7 +6,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_core::ProviderSecretText;
+use super::provider_request::ProviderRequestExt;
+use diagnostics::CloudKitRequest;
+use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProviderSecretText};
 use reqwest::Client;
 #[cfg(test)]
 use std::collections;
@@ -41,7 +43,7 @@ mod wire;
 use wire::{
     EventIdentity, FieldText, ICloudFilter, ICloudLookup, ICloudQuery, ICloudQueryPage,
     ICloudQueryResponse, ICloudQueryResult, ICloudRecordReference, ICloudRecordsResponse,
-    ICloudRequest, ICloudTextField, ICloudZone, QueryCompletion, QueryPages, RecordLookup,
+    ICloudTextField, ICloudZone, QueryCompletion, QueryPages, RecordLookup, ZoneRequest,
 };
 #[cfg(test)]
 use wire::{ICloudFieldValue, ICloudRecord, RecordFields};
@@ -64,7 +66,6 @@ const ICLOUD_EVENT_ID_FIELD: &str = "event_id";
 /// Queryable field naming the log a record belongs to: `vault:<store>` or
 /// `identity:<id>` (the location's namespace tag).
 const ICLOUD_LOCATION_FIELD: &str = "location";
-const ICLOUD_LOG_BODY_PREVIEW_CHARS: usize = 2000;
 
 /// An owner share every adapter test routes through.
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -106,8 +107,8 @@ impl ICloudEventStore<'_> {
         }
     }
 
-    fn with_icloud_zone<T: Serialize>(payload: T, target: &ICloudSharedTarget) -> ICloudRequest<T> {
-        ICloudRequest {
+    fn with_icloud_zone<T: Serialize>(payload: T, target: &ICloudSharedTarget) -> ZoneRequest<T> {
+        ZoneRequest {
             payload,
             zone: Self::icloud_zone_id(target),
         }
@@ -140,16 +141,7 @@ impl ICloudEventStore<'_> {
             target,
             record_name,
         } = request;
-        const OPERATION: &str = "lookup";
         const PATH: &str = "records/lookup";
-        Self::log_icloud_request_start(OPERATION, PATH, web_auth_token);
-        tracing::info!(
-            scope = "wasm-icloud",
-            operation = OPERATION,
-            path = PATH,
-            record_name,
-            "CloudKit lookup prepared"
-        );
         let client = Client::new();
         let body = Self::with_icloud_zone(
             ICloudLookup {
@@ -165,20 +157,11 @@ impl ICloudEventStore<'_> {
         for (name, value) in Self::icloud_auth_query(web_auth_token) {
             request = request.query(&[(name, value)]);
         }
-        let response = request
-            .json(&body)
-            .send()
-            .await
-            .map_err(|_| NookError::ICloud("CloudKit lookup request failed".into()))?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(Self::icloud_error(status, ""));
-        }
-        let reply: ICloudRecordsResponse = response
-            .json()
-            .await
-            .map_err(|_| NookError::ICloud("Invalid CloudKit lookup response".into()))?;
-        reply.lookup(target, record_name)
+        let operation = ICloudRequest::RecordLookup;
+        let reply: ICloudRecordsResponse = operation.json(request.json(&body)).await?;
+        reply
+            .lookup(target, record_name)
+            .map_err(|cause| operation.failure(cause))
     }
 
     async fn lookup_record(request: CloudKitRecordQuery<'_>) -> Result<RecordLookup, NookError> {
@@ -203,7 +186,7 @@ impl ICloudEventStore<'_> {
         let client = Client::new();
         let mut event_ids = Vec::new();
         let mut pages = QueryPages::default();
-        const OPERATION: &str = "query";
+
         const PATH: &str = "records/query";
 
         loop {
@@ -225,47 +208,27 @@ impl ICloudEventStore<'_> {
                 target,
             );
 
-            Self::log_icloud_request_start(OPERATION, PATH, token);
-            tracing::info!(
-                scope = "wasm-icloud",
-                operation = OPERATION,
-                path = PATH,
-                record_type = ICLOUD_EVENT_RECORD_TYPE,
-                results_limit = 200,
-                continuation_present = !pages.current.is_first(),
-                "CloudKit event query prepared"
-            );
             let mut request = client
                 .post(Self::icloud_database_url(target, PATH))
                 .header("Content-Type", "application/json");
             for (name, value) in Self::icloud_auth_query(token) {
                 request = request.query(&[(name, value)]);
             }
-            let response = request.json(&body).send().await?;
-            let status = response.status();
-            Self::log_icloud_response(OPERATION, PATH, status);
-            if !response.status().is_success() {
-                let body = response.text().await.unwrap_or_default();
-                Self::log_icloud_error_body(OPERATION, PATH, status, &body, token);
-                return Err(Self::icloud_error(status, &body));
-            }
-            let reply: ICloudQueryResult = response.json().await.map_err(|_| {
-                NookError::Serialization("Failed to parse CloudKit event query".into())
-            })?;
+            let operation = ICloudRequest::RecordQuery;
+            let reply: ICloudQueryResult = operation.json(request.json(&body)).await?;
             let ICloudQueryResponse {
                 records,
                 continuation_marker: completion,
             } = match reply {
                 ICloudQueryResult::Page(page) => page,
-                ICloudQueryResult::Refused { .. } => {
-                    return Err(NookError::ICloud("CloudKit event query refused".into()));
+                ICloudQueryResult::Refused { code } => {
+                    return Err(operation.violation(code.into()));
                 }
             };
             let records = records.into_rows();
             tracing::info!(
                 scope = "wasm-icloud",
-                operation = OPERATION,
-                path = PATH,
+                operation = ?operation,
                 returned_records = records.len(),
                 continuation_returned = matches!(completion, QueryCompletion::Continue(_)),
                 "CloudKit event query parsed"
@@ -304,12 +267,7 @@ impl ICloudEventStore<'_> {
         let target = self.target;
         let token = web_auth_token.expose();
         let record_name = Self::icloud_event_record_name(&self.namespace(), event_id);
-        tracing::info!(
-            scope = "wasm-icloud",
-            event_id = event_id.as_str(),
-            record_name,
-            "CloudKit event fetch started"
-        );
+        tracing::info!(scope = "wasm-icloud", "CloudKit event fetch started");
         let record = match Self::lookup_record(CloudKitRecordQuery {
             web_auth_token: token,
             target,
@@ -321,34 +279,27 @@ impl ICloudEventStore<'_> {
             RecordLookup::Missing => return Ok(RemoteEventRead::Unavailable),
         };
         if record.location() != FieldText::Text(self.namespace()) {
-            return Err(NookError::ICloud("CloudKit event location mismatch".into()));
+            return Err(
+                ICloudRequest::RecordLookup.violation(ICloudViolation::EventLocationMismatch)
+            );
         }
         let stored_event_id = match record.event_id() {
             EventIdentity::Declared(id) => id,
             EventIdentity::Missing => {
-                return Err(NookError::ICloud(format!(
-                    "CloudKit event record {record_name} does not include an event id."
-                )));
+                return Err(ICloudRequest::RecordLookup.malformed(AnswerDefect::UnexpectedShape));
             }
         };
         if stored_event_id != event_id.as_str() {
-            return Err(NookError::ICloud(format!(
-                "CloudKit event record {record_name} points at {stored_event_id}, expected {}.",
-                event_id.as_str()
-            )));
+            return Err(ICloudRequest::RecordLookup.violation(ICloudViolation::EventIdMismatch));
         }
         let content = match record.content() {
             FieldText::Text(content) => content,
             FieldText::Unset => {
-                return Err(NookError::ICloud(format!(
-                    "CloudKit event record {record_name} does not include content."
-                )));
+                return Err(ICloudRequest::RecordLookup.malformed(AnswerDefect::UnexpectedShape));
             }
         };
         tracing::info!(
             scope = "wasm-icloud",
-            event_id = event_id.as_str(),
-            record_name,
             content_len = content.len(),
             "CloudKit event fetch completed"
         );
@@ -488,7 +439,6 @@ mod tests {
         let query = ICloudEventStore::icloud_auth_query("  web-token  ");
         assert_eq!(query[0].0, "ckAPIToken");
         assert_eq!(query[1].1, "web-token");
-        assert_eq!(ICloudEventStore::web_auth_token_len("  web-token  "), 9);
 
         let event_id = EventId::parse(&format!("sha256u:{digest}"))?;
         // The same event in two logs gets two records.
@@ -616,7 +566,19 @@ mod fetch_tests {
         drop(stub);
 
         let _stub = FetchStub::install(vec![FetchRoute::failing("POST", QUERY, 503)])?;
-        assert!(store.list_icloud_event_ids().await.is_err());
+        let Err(NookError::Provider(failure)) = store.list_icloud_event_ids().await else {
+            anyhow::bail!("refused query did not yield a provider failure");
+        };
+        assert_eq!(
+            failure.request,
+            nook_core::ProviderRequest::ICloud(ICloudRequest::RecordQuery)
+        );
+        assert_eq!(
+            failure.cause,
+            nook_core::ProviderFailureCause::Answered(
+                reqwest::StatusCode::SERVICE_UNAVAILABLE.into()
+            )
+        );
         Ok(())
     }
 

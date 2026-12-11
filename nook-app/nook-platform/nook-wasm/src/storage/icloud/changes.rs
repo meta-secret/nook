@@ -8,11 +8,14 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::mem;
 
+use super::diagnostics::{CloudKitRequest, ServerError};
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
 use nook_core::{
     EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget, PlacedNamespace,
     ProviderSecretText, VaultPlacement,
 };
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use super::ICloudLocation;
@@ -115,32 +118,15 @@ enum ZoneResult {
 #[derive(Deserialize)]
 struct Refusal {
     #[serde(rename = "serverErrorCode")]
-    code: ChangeError,
+    code: ServerError,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum ChangeError {
-    ChangeTokenExpired,
-    SyncTokenExpired,
-    ZoneNotFound,
-    AccessDenied,
-    #[serde(other)]
-    Other,
-}
-
-impl Refusal {
-    fn error(self) -> NookError {
-        let reason = match self.code {
-            ChangeError::ChangeTokenExpired | ChangeError::SyncTokenExpired => {
-                "change token expired"
-            }
-            ChangeError::ZoneNotFound => "zone not found",
-            ChangeError::AccessDenied => "access denied",
-            ChangeError::Other => "request refused",
-        };
-        NookError::ICloud(format!("CloudKit zone changes: {reason}"))
-    }
+enum ChangePage {
+    Refused {
+        answer: ProviderAnswer,
+        violation: ICloudViolation,
+    },
+    Fetched(ZonePage),
 }
 
 #[derive(Deserialize)]
@@ -287,14 +273,14 @@ impl ZoneIndex {
 
     fn apply(mut self, page: ZonePage) -> Result<Self, NookError> {
         if !page.zone.matches(&self.target) {
-            return Err(NookError::ICloud(
-                "CloudKit returned a different zone".into(),
-            ));
+            return Err(ICloudRequest::ChangesFetch.violation(ICloudViolation::ZoneMismatch));
         }
 
         for result in page.records {
             let change = match result {
-                RecordResult::Refused(failure) => return Err(failure.error()),
+                RecordResult::Refused(failure) => {
+                    return Err(ICloudRequest::ChangesFetch.violation(failure.code.into()));
+                }
                 RecordResult::Changed(change) => change,
             };
             let record = change.record;
@@ -309,14 +295,10 @@ impl ZoneIndex {
                 continue;
             }
             if !matches!(change.kind, RecordKind::NookLogEvent) {
-                return Err(NookError::ICloud(
-                    "CloudKit event is missing its record type".into(),
-                ));
+                return Err(ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape));
             }
             let FieldText::Text(location) = record.location() else {
-                return Err(NookError::ICloud(
-                    "CloudKit event is missing its location".into(),
-                ));
+                return Err(ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape));
             };
             // The SDK creates one NookLogEvent as the share root. It is
             // deliberately outside all event logs and has no event id.
@@ -327,18 +309,21 @@ impl ZoneIndex {
                 return Err(NookError::CloudInventoryConflict);
             }
             let Some(placed) = PlacedNamespace::from_cloudkit_tag(&location) else {
-                return Err(NookError::ICloud("Invalid CloudKit event location".into()));
+                return Err(
+                    ICloudRequest::ChangesFetch.violation(ICloudViolation::EventLocationMismatch)
+                );
             };
 
             let EventIdentity::Declared(id) = record.event_id() else {
-                return Err(NookError::ICloud("CloudKit event is missing its id".into()));
+                return Err(ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape));
             };
-            let id = EventId::parse(&id)
-                .map_err(|_| NookError::ICloud("Invalid CloudKit event id".into()))?;
+            let id = EventId::parse(&id).map_err(|_| {
+                ICloudRequest::ChangesFetch.violation(ICloudViolation::EventIdMismatch)
+            })?;
             if record.record_name != ICloudEventStore::icloud_event_record_name(&location, &id) {
-                return Err(NookError::ICloud(
-                    "CloudKit event record name mismatch".into(),
-                ));
+                return Err(
+                    ICloudRequest::ChangesFetch.violation(ICloudViolation::RecordNameMismatch)
+                );
             }
             if placed.location() != &self.location {
                 continue;
@@ -387,7 +372,7 @@ impl ICloudLocation<'_> {
         &self,
         client: &Client,
         index: &ZoneIndex,
-    ) -> Result<ZoneResult, NookError> {
+    ) -> Result<ChangePage, NookError> {
         let request = client
             .post(ICloudEventStore::icloud_database_url(
                 &self.share,
@@ -397,32 +382,31 @@ impl ICloudLocation<'_> {
             .json(&index.request());
         // Do not propagate reqwest's URL (it includes ckWebAuthToken), the
         // opaque change token, or a provider-supplied error body.
-        let response = request
-            .send()
-            .await
-            .map_err(|_| NookError::ICloud("CloudKit zone changes request failed".into()))?;
+        let operation = ICloudRequest::ChangesFetch;
+        let response = operation.send(request).await?;
         let status = response.status();
-        if !status.is_success()
-            && !matches!(
-                status,
-                reqwest::StatusCode::GONE | reqwest::StatusCode::BAD_REQUEST
-            )
-        {
-            return Err(ICloudEventStore::icloud_error(status, ""));
-        }
-        let reply: ChangesResponse = response
-            .json()
-            .await
-            .map_err(|_| NookError::ICloud("Invalid CloudKit zone changes response".into()))?;
+        // The two expired-token statuses can carry a typed refusal. If the
+        // response is not that envelope, retain the actual HTTP failure.
+        let reply: ChangesResponse = match status {
+            StatusCode::BAD_REQUEST | StatusCode::GONE => operation
+                .decode(response)
+                .await
+                .map_err(|_| operation.answered(status))?,
+            success if success.is_success() => operation.decode(response).await?,
+            _ => return Err(operation.answered(status)),
+        };
         match reply {
             ChangesResponse::Refused(error)
             | ChangesResponse::Fetched {
                 zones: [ZoneResult::Refused(error)],
-            } => Ok(ZoneResult::Refused(error)),
+            } => Ok(ChangePage::Refused {
+                answer: status.into(),
+                violation: error.code.into(),
+            }),
             ChangesResponse::Fetched {
                 zones: [ZoneResult::Fetched(page)],
-            } if status.is_success() => Ok(ZoneResult::Fetched(page)),
-            ChangesResponse::Fetched { .. } => Err(ICloudEventStore::icloud_error(status, "")),
+            } if status.is_success() => Ok(ChangePage::Fetched(page)),
+            ChangesResponse::Fetched { .. } => Err(operation.answered(status)),
         }
     }
 
@@ -467,10 +451,11 @@ impl ICloudLocation<'_> {
         let mut previous = HashSet::new();
         loop {
             let page = match self.change_page(&client, &index).await? {
-                ZoneResult::Fetched(page) => page,
-                ZoneResult::Refused(Refusal {
-                    code: ChangeError::ChangeTokenExpired | ChangeError::SyncTokenExpired,
-                }) if restored && !index.since.is_full() => {
+                ChangePage::Fetched(page) => page,
+                ChangePage::Refused {
+                    violation: ICloudViolation::ChangeTokenExpired,
+                    ..
+                } if restored && !index.since.is_full() => {
                     // Restart only once, only for an explicitly expired
                     // restored token, with the same live caller and floor.
                     restored = false;
@@ -479,7 +464,10 @@ impl ICloudLocation<'_> {
                     previous.clear();
                     continue;
                 }
-                ZoneResult::Refused(error) => return Err(error.error()),
+                ChangePage::Refused { answer, violation } => {
+                    return Err(ICloudRequest::ChangesFetch
+                        .protocol(ProtocolViolation::ICloudResponse { answer, violation }));
+                }
             };
             let more = page.more_coming;
             if more {
@@ -492,9 +480,9 @@ impl ICloudLocation<'_> {
                 return Ok(listing);
             }
             if previous.contains(&index.since) {
-                return Err(NookError::ICloud(
-                    "CloudKit zone changes did not advance".into(),
-                ));
+                return Err(
+                    ICloudRequest::ChangesFetch.violation(ICloudViolation::CursorDidNotAdvance)
+                );
             }
         }
     }
@@ -806,7 +794,20 @@ mod tests {
                 discovery: &mut discovery,
             })
             .await;
-        assert!(matches!(expired, Err(NookError::ICloud(reason)) if reason.contains("expired")));
+        let Err(NookError::Provider(failure)) = expired else {
+            anyhow::bail!("expired change token did not yield a provider failure");
+        };
+        assert_eq!(
+            failure.request,
+            nook_core::ProviderRequest::ICloud(ICloudRequest::ChangesFetch)
+        );
+        assert_eq!(
+            failure.cause,
+            nook_core::ProviderFailureCause::Protocol(ProtocolViolation::ICloudResponse {
+                answer: StatusCode::OK.into(),
+                violation: ICloudViolation::ChangeTokenExpired,
+            })
+        );
         assert!(matches!(discovery.0, DiscoveryState::Cold));
         assert_eq!(stub.calls().len(), 7);
         let fresh = cloud
