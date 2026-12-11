@@ -212,6 +212,63 @@ test.describe('local vault', () => {
     await expect(loginGroup).toContainText('chrome-alice')
   })
 
+  test('offers the extension installer for direct Bitwarden import without losing file import', async ({
+    page,
+  }) => {
+    const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
+    const storeUrl = 'https://chromewebstore.google.com/detail/' + extensionId
+    await page.route('**/downloads/extension.json', (route) =>
+      route.fulfill({
+        json: {
+          schema_version: 2,
+          channel: 'production',
+          version: '1.2.3',
+          extension_id: extensionId,
+          install_method: 'chrome_web_store',
+          install_url: storeUrl,
+        },
+      }),
+    )
+    // Observe the actual handoff without asking headless Chromium to navigate
+    // to the Chrome Web Store or installing an extension in the test profile.
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'open', {
+        configurable: true,
+        value: (...args: Parameters<typeof window.open>) => {
+          document.documentElement.dataset.installer = JSON.stringify(args)
+        },
+      })
+    })
+    await openPasswordManagerImport(page, 'bitwarden')
+    const direct = page.getByTestId('bitwarden-cloud-open')
+    const explanation = page.getByTestId('bitwarden-cloud-extension-required')
+    await expect(direct).toHaveText(enLocale.bitwarden_import.open_extension)
+    await expect(explanation).toBeHidden()
+    await direct.click()
+    await expect(explanation.getByRole('status')).toHaveText(
+      enLocale.bitwarden_import.requires_extension,
+    )
+    await page.getByTestId('bitwarden-cloud-install').click()
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-installer',
+      JSON.stringify([storeUrl, '_blank', 'noopener,noreferrer']),
+    )
+    await expect(direct).toBeEnabled()
+    await page.getByTestId('bitwarden-json-file').setInputFiles({
+      name: 'bitwarden.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          items: [
+            { type: 2, name: 'Local note', notes: 'Synthetic note body' },
+          ],
+        }),
+      ),
+    })
+    const result = await submitPasswordManagerImport(page, 'bitwarden')
+    await expect(result).toContainText('Imported 1 record')
+  })
+
   test('imports Bitwarden logins, passkeys and secure notes from JSON', async ({
     page,
   }) => {

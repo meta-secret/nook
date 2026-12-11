@@ -86,6 +86,7 @@ export const extensionConnectionBrowser = {
     throw new Error(I18N_KEYS.ErrorsValidationSentinelExtensionForbidden);
   },
   openInstalledExtension,
+  openBitwardenImport: openInstalledExtension,
   openExtensionSidePanel,
   async deliverExtensionPairingApproval(
     _request: ExtensionPairingApprovalDelivery,

@@ -19,6 +19,7 @@ pub(crate) enum ResumeEvidence<T> {
 }
 
 pub(crate) mod auth_providers;
+pub(crate) mod browser_lock;
 pub(crate) mod checked_event_write;
 pub(crate) mod cloud_floor;
 pub(crate) mod device_access;

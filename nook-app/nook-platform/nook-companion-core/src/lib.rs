@@ -176,10 +176,10 @@ pub use extension_consent::{
     ExtensionConsentTransitionRequest, ExtensionConsentVaultReadiness,
 };
 pub use extension_pairing_state::{
-    ActiveExtensionVault, AuthorizedExtensionGrant, CreateExtensionPairingStateInput,
-    EXTENSION_GRANT_KEY_PREFIX, EXTENSION_KEYRING_KEY_PREFIX, EXTENSION_SETUP_KEY,
-    ExtensionActiveVaultScope, ExtensionConnectScope, ExtensionDefaultVaultSelectionInput,
-    ExtensionGrantAuthority, ExtensionGrantAuthorityRequest,
+    ActiveExtensionVault, AuthorizedExtensionGrant, BitwardenImportGrant,
+    CreateExtensionPairingStateInput, EXTENSION_GRANT_KEY_PREFIX, EXTENSION_KEYRING_KEY_PREFIX,
+    EXTENSION_SETUP_KEY, ExtensionActiveVaultScope, ExtensionConnectScope,
+    ExtensionDefaultVaultSelectionInput, ExtensionGrantAuthority, ExtensionGrantAuthorityRequest,
     ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingEntry,
     ExtensionPairingGrantApproval, ExtensionPairingGrantRemovalInput, ExtensionPairingRecord,
     ExtensionPairingState, ExtensionPairingStateError, ExtensionPairingVaultType,

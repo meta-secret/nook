@@ -41,6 +41,7 @@ export type ExtensionTranslationRequest =
   | {
       kind: ExtensionTranslationRequestKind.WithReplacements
       key:
+        | typeof I18N_KEYS.ExtensionBitwardenCloudComplete
         | typeof I18N_KEYS.ExtensionCompanionItemCount
         | typeof I18N_KEYS.ExtensionCompanionIdentitySyncAwaiting
       replacements: { count: string }
@@ -56,6 +57,16 @@ export type ExtensionTranslationRequest =
         | typeof I18N_KEYS.ExtensionActionFillLogin
         | typeof I18N_KEYS.ExtensionActionFillCodeFor
       replacements: { login: string; vault: string }
+    }
+  | {
+      kind: ExtensionTranslationRequestKind.WithReplacements
+      key: typeof I18N_KEYS.ExtensionBitwardenCloudSkipped
+      replacements: {
+        duplicates: string
+        organization: string
+        deleted: string
+        unsupported: string
+      }
     }
   | {
       kind: ExtensionTranslationRequestKind.Selected

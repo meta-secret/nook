@@ -7,6 +7,7 @@ use nook_core::{
 };
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
+use zeroize::{Zeroize, Zeroizing};
 
 struct BrowserImportBatchOffset(usize);
 
@@ -30,8 +31,24 @@ type ImportDedupState = Vec<(
     nook_core::SecretFingerprint,
 )>;
 
+/// Every pending record owns its cleanup, including the current record when
+/// preparation yields to the browser and the unvisited tail of an iterator.
+pub(super) struct ImportPlaintexts<T: Zeroize = SecretValue>(Vec<Zeroizing<T>>);
+
+impl<T: Zeroize> FromIterator<T> for ImportPlaintexts<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
+        Self(items.into_iter().map(Zeroizing::new).collect())
+    }
+}
+
+impl<T: Zeroize> From<Vec<T>> for ImportPlaintexts<T> {
+    fn from(items: Vec<T>) -> Self {
+        items.into_iter().collect()
+    }
+}
+
 pub(super) struct CoalescedSecretImport<'a> {
-    items: Vec<SecretValue>,
+    items: Vec<Zeroizing<SecretValue>>,
     duplicates: usize,
     secrets_key: &'a SymmetricKey,
 }
@@ -49,7 +66,7 @@ pub(super) struct ImportPreparation<'a> {
 }
 
 struct ImportItemReconciliation<'a> {
-    value: SecretValue,
+    value: Zeroizing<SecretValue>,
     existing_by_identity: &'a ImportVersions,
     seen_versions: &'a mut HashSet<nook_core::SecretFingerprint>,
     crypto: &'a nook_core::VaultCrypto,
@@ -126,14 +143,15 @@ enum ImportItemOutcome {
 
 impl<'a> CoalescedSecretImport<'a> {
     pub(super) fn new(
-        items: Vec<nook_core::SecretValue>,
+        items: ImportPlaintexts,
         secrets_key: &'a SymmetricKey,
     ) -> Result<Self, NookError> {
-        let mut coalesced: Vec<nook_core::SecretValue> = Vec::with_capacity(items.len());
+        let items = items.0;
+        let mut coalesced: Vec<Zeroizing<SecretValue>> = Vec::with_capacity(items.len());
         let mut indexes: HashMap<nook_core::SecretFingerprint, usize> =
             HashMap::with_capacity(items.len());
         let mut duplicates = 0;
-        for mut value in items {
+        for value in items {
             let fingerprint = value.import_fingerprint(secrets_key)?;
             if let Some(index) = indexes.get(&fingerprint).copied() {
                 let Some(existing) = coalesced.get_mut(index) else {
@@ -141,10 +159,7 @@ impl<'a> CoalescedSecretImport<'a> {
                         "Secret import coalescing index was invalid.".to_owned(),
                     ));
                 };
-                let enriched = existing.reconcile_import(&value);
-                existing.zeroize_plaintext();
-                value.zeroize_plaintext();
-                *existing = enriched?;
+                *existing = Zeroizing::new(existing.reconcile_import(&value)?);
                 duplicates += 1;
             } else {
                 indexes.insert(fingerprint, coalesced.len());
@@ -162,7 +177,7 @@ impl<'a> CoalescedSecretImport<'a> {
         request: ImportItemReconciliation<'_>,
     ) -> Result<ImportItemOutcome, NookError> {
         let ImportItemReconciliation {
-            mut value,
+            value,
             existing_by_identity,
             seen_versions,
             crypto,
@@ -174,10 +189,9 @@ impl<'a> CoalescedSecretImport<'a> {
         let versions = existing_by_identity
             .get(&identity_fingerprint)
             .map_or(&[][..], Vec::as_slice);
-        let matched = match (&value, versions) {
+        let matched = match (&*value, versions) {
             (SecretValue::Passkey(_), [only]) => Some(only),
             (SecretValue::Passkey(_), [_, _, ..]) => {
-                value.zeroize_plaintext();
                 return Err(NookError::Database(
                     "Multiple live records match the imported passkey.".to_owned(),
                 ));
@@ -195,12 +209,11 @@ impl<'a> CoalescedSecretImport<'a> {
             };
             let ciphertext = AgeArmoredCiphertext::parse(record.value.as_str())?;
             let mut plaintext = crypto.decrypt_value(&ciphertext)?;
-            let mut existing = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
+            let existing =
+                Zeroizing::new(SecretValue::from_yaml_str(secret_type, plaintext.as_str())?);
             plaintext.zeroize_plaintext();
-            let enriched = existing.reconcile_import(&value);
-            value.zeroize_plaintext();
-            let mut enriched = enriched.inspect_err(|_| existing.zeroize_plaintext())?;
-            let outcome = if enriched == existing {
+            let enriched = Zeroizing::new(existing.reconcile_import(&value)?);
+            let outcome = if *enriched == *existing {
                 ImportItemOutcome::Duplicate
             } else {
                 let fingerprint = enriched.fingerprint(secrets_key)?;
@@ -224,31 +237,21 @@ impl<'a> CoalescedSecretImport<'a> {
                     ),
                 })
             };
-            existing.zeroize_plaintext();
-            enriched.zeroize_plaintext();
             return Ok(outcome);
         }
         if !seen_versions.insert(fingerprint.clone()) {
-            value.zeroize_plaintext();
             return Ok(ImportItemOutcome::Duplicate);
         }
         let mut yaml = value.to_yaml()?;
         let secret_type = value.secret_type();
         let ciphertext = crypto.encrypt_value(yaml.as_str())?;
         yaml.zeroize_plaintext();
-        let id = match nook_core::SecretId::generate() {
-            Ok(id) => id,
-            Err(error) => {
-                value.zeroize_plaintext();
-                return Err(error.into());
-            }
-        };
+        let id = nook_core::SecretId::generate()?;
         catalog.record(ImportedSearchCatalogRowSource {
             id: &id,
             value: &value,
             ciphertext: &ciphertext,
         });
-        value.zeroize_plaintext();
         Ok(ImportItemOutcome::Operation(
             VaultOperation::SecretCreated {
                 secret: nook_core::EncryptedSecretPayload::from_armored(
@@ -316,6 +319,46 @@ mod tests {
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
+    /// Borrows a real record so its fields can be observed safely after the
+    /// production ownership guard is dropped.
+    struct BorrowedSecret<'a>(&'a mut SecretValue);
+
+    impl Zeroize for BorrowedSecret<'_> {
+        fn zeroize(&mut self) {
+            self.0.zeroize();
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn cancelling_a_batch_wipes_both_the_suspended_record_and_its_tail() {
+        let mut records = [
+            ImportFixture::value("in progress"),
+            ImportFixture::value("queued"),
+        ];
+        {
+            let batch: ImportPlaintexts<_> = records.iter_mut().map(BorrowedSecret).collect();
+            let mut operation = Box::pin(async move {
+                for record in batch.0 {
+                    futures_util::future::pending::<()>().await;
+                    drop(record);
+                }
+            });
+            assert!(futures_util::poll!(&mut operation).is_pending());
+        }
+        for record in &records {
+            assert!(
+                matches!(record, SecretValue::SecureNote(note) if note.title.is_empty() && note.note.is_empty())
+            );
+        }
+    }
+
     struct ImportFixture {
         key: SymmetricKey,
         crypto: VaultCrypto,
@@ -367,7 +410,7 @@ mod tests {
             &self,
             values: Vec<SecretValue>,
         ) -> Result<PreparedSecretImport, NookError> {
-            CoalescedSecretImport::new(values, &self.key)?
+            CoalescedSecretImport::new(values.into(), &self.key)?
                 .prepare(ImportPreparation {
                     dedup_state: vec![(
                         self.record.clone(),
@@ -467,7 +510,9 @@ mod tests {
         let local = SecretValue::Passkey(local);
         let conflict = SecretValue::Passkey(conflict);
         let fixture = ImportFixture::from_value(local.clone())?;
-        assert!(CoalescedSecretImport::new(vec![local, conflict.clone()], &fixture.key).is_err());
+        assert!(
+            CoalescedSecretImport::new(vec![local, conflict.clone()].into(), &fixture.key).is_err()
+        );
         assert!(fixture.prepare_values(vec![conflict]).await.is_err());
         Ok(())
     }
@@ -484,7 +529,7 @@ mod tests {
         let value = SecretValue::Passkey(ImportFixture::passkey()?);
         let first = ImportFixture::from_value(value.clone())?;
         let second = ImportFixture::from_value(value.clone())?;
-        let result = CoalescedSecretImport::new(vec![value], &first.key)?
+        let result = CoalescedSecretImport::new(vec![value].into(), &first.key)?
             .prepare(ImportPreparation {
                 dedup_state: vec![
                     (first.record, first.identity, first.version),
@@ -514,7 +559,7 @@ mod tests {
             title: "Synthetic large note".to_owned(),
             note: "a".repeat(EncodedSearchCatalogHint::MAX_BYTES),
         });
-        let prepared = CoalescedSecretImport::new(vec![value], &key)?
+        let prepared = CoalescedSecretImport::new(vec![value].into(), &key)?
             .prepare(ImportPreparation {
                 dedup_state: Vec::new(),
                 crypto: &crypto,
@@ -696,10 +741,10 @@ mod tests {
         let key = SymmetricKey::parse(&"ab".repeat(32))?;
         let CoalescedSecretImport {
             items, duplicates, ..
-        } = CoalescedSecretImport::new(items, &key)?;
+        } = CoalescedSecretImport::new(items.into(), &key)?;
         assert_eq!(duplicates, 1);
         assert_eq!(items.len(), 1);
-        let Some(SecretValue::SecureNote(note)) = items.first() else {
+        let Some(SecretValue::SecureNote(note)) = items.first().map(|value| &**value) else {
             return Err(anyhow::anyhow!(
                 "coalesced import item must be a secure note"
             ));

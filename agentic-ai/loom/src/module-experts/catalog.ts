@@ -48,6 +48,7 @@ const EXTENSION_RELEASE_SECURITY_SKILL_PATH =
   '.cortex/teams/security/dynamic-skills/browser-extension-release-security.md';
 const RESEARCH_ROOT = 'nook-app/nook-web/nook-web-research';
 const I18N_ROOT = 'nook-app/nook-platform/nook-i18n';
+const INTEGRATIONS_ROOT = 'nook-app/nook-platform/nook-integrations';
 const APP_COMMON_ROOT = 'nook-app/nook-platform/nook-app-common';
 const AUTH2_ROOT = 'nook-app/nook-platform/nook-auth2';
 const AUTHENTICATOR_DOMAIN_ROOT =
@@ -145,10 +146,12 @@ export const INTERNAL_API_EXPERT_RUST_BOUNDARY_SCOPE_PATHS = [
   CORE_ROOT,
   EVENT_LOG_ROOT,
   I18N_ROOT,
+  INTEGRATIONS_ROOT,
   REPLICATION_ROOT,
 ] as const;
 
 const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/BitwardenImportPanel.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/GitHubProviderSetupWizard.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/identity-standing.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/identity-keys-coverage.ts',
@@ -225,6 +228,8 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-extension/src/content/reviewed-label-validation.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/auth-workflow-messages.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/backup-code-candidates.ts',
+  'nook-app/nook-web/nook-web-extension/src/lib/bitwarden-cloud-import.ts',
+  'nook-app/nook-web/nook-web-extension/src/lib/bitwarden-import-wire.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/enrollment-messages.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/extension-session-message-type.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/focused-login-fill-messages.ts',
@@ -250,6 +255,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-extension/src/offscreen/authenticator-enrollment-candidates.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/authenticator-enrollment-session.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/authenticator-reviewed-labels.ts',
+  'nook-app/nook-web/nook-web-extension/src/offscreen/bitwarden-cloud-import.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/extension-passkey-setup.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/google-login-continuation.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/login-save-offers.ts',
@@ -706,15 +712,18 @@ export const MODULE_EXPERT_CATALOG: readonly ModuleExpertProfile[] = [
   {
     name: 'core_expert',
     description:
-      'Read-only expert for nook-core vault, secrets, sync, crypto, and application-service contracts.',
+      'Read-only expert for nook-core vault, secrets, sync, crypto, application services, and external vault integrations.',
     boundaryScopePaths: [],
     canonicalContextPaths: MODULE_EXPERT_CANONICAL_CONTEXT_PATHS,
     allowedContextPaths: [],
-    moduleRoots: [CORE_ROOT],
+    moduleRoots: [CORE_ROOT, INTEGRATIONS_ROOT],
     scopePaths: [],
     generatedScopePaths: [],
     excludedPaths: [],
-    publicEntryPoints: ['nook-app/nook-platform/nook-core/src/lib.rs'],
+    publicEntryPoints: [
+      'nook-app/nook-platform/nook-core/src/lib.rs',
+      'nook-app/nook-platform/nook-integrations/src/lib.rs',
+    ],
     authorityPaths: [PACKAGE_AUTHORITY_PATH, EXPERT_AUTHORITY_PATH],
     skillPaths: [MODULE_EXPERT_SKILL_PATH],
     validationSelectors: ['rust:test', 'rust:lint'],

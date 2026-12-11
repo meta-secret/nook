@@ -8,6 +8,7 @@ members = [
     "nook-event-log",
     "nook-companion-core",
     "nook-core",
+    "nook-integrations",
     "nook-companion-wasm",
     "nook-wasm",
     "nook-wasm-composition-tests",

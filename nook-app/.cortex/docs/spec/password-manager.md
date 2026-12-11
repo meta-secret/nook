@@ -92,7 +92,10 @@ flowchart TD
    - For password-protected files, enter the export or database password
      after choosing the file. Leave the password blank for plain exports.
      A failed attempt allows a retry with the same file.
-   - The user selects a plaintext or password-protected Bitwarden JSON
+   - With the paired extension, Simple Vault can start a
+     [direct Bitwarden Cloud import](../../../nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md#direct-bitwarden-cloud-import)
+     for personal V1 logins.
+   - For a file import, the user selects a plaintext or password-protected Bitwarden JSON
      export. Account-restricted exports are unsupported.
    - Rust parses the export and maps:
      - Bitwarden login items → Nook logins

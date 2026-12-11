@@ -79,6 +79,16 @@ The crate owns common messages, the translation-key trait and the runtime used b
 - **Host boundary:** `LocalEventStore` and `MemoryVaultStore` are portable in-memory service inputs. Browser event storage, projection cache, clocks, secure randomness ceremonies, and provider transports remain adapters in `nook-wasm`. S3 is split at this boundary: `nook-core` owns the protocol, and `nook-wasm` only sends its requests.
 - **Root exports:** `nook-core` keeps established `nook_core::...` type and function paths available and re-exports the event-log domain alongside core-owned application services.
 
+### External provider integrations: `nook-integrations`
+
+- **Dependency direction:** `nook-wasm` → `nook-integrations` → `nook-core`.
+  The portable integration crate uses Nook's secret types and cryptographic
+  primitives. The core stays independent of live provider clients.
+- **Bitwarden Cloud:** Owns the US and EU endpoints, request and response
+  contracts, size limits, authenticated V1 decryption, and mapping of supported
+  personal logins into a typed import plan. The host executes network requests
+  and commits the plan to an authorized vault.
+
 ---
 
 ## 2. WebAssembly Bridge Layer
@@ -101,7 +111,8 @@ These crates and their generated consumer bindings are routed through
 - **Storage I/O:** Manages IndexedDB (`rexie`) and GitHub REST API (`reqwest`) network and database calls. It also executes the S3 requests that `nook-core` builds.
 - **Device protection:** Persists and migrates wrapped identities, builds WebAuthn PRF option payloads via `1Password/passkey-rs` `passkey-types`, and exposes typed setup/unlock values to the web layer.
 - **Exported methods:** Exposes `connect`, `add_secret`, `approve_join_request`, and search query APIs.
-- **No domain logic in WASM:** Validation, crypto, format conversions, and session decisions delegate directly to `nook-core`.
+- **Direct imports:** `nook-wasm` checks the current extension session and destination grant, executes browser fetches for `nook-integrations`, and commits the import plan through the vault manager.
+- **Domain logic:** Portable Rust crates own validation, cryptography, format conversion, and session policy.
 - **Runtime wrappers:** Runtime policy, secret forms, diagnostics, and Sentinel session state are core-owned values exposed through typed wrappers.
 
 ---

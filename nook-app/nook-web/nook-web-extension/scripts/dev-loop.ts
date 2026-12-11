@@ -38,6 +38,7 @@ const wasmCrates = [
   'nook-app-common',
   'nook-i18n',
   'nook-core',
+  'nook-integrations',
   'nook-authenticator-domain',
   'nook-auth2',
   'nook-replication',

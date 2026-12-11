@@ -76,6 +76,14 @@ impl EventTransaction {
             kind,
         })
     }
+    pub(super) async fn abort_locked_import(self) -> NookError {
+        match self.transaction.abort().await {
+            Ok(()) => NookError::Database("The protected import session expired.".into()),
+            Err(error) => {
+                NookError::IndexedDb(format!("Cannot abort the import transaction: {error:?}"))
+            }
+        }
+    }
     pub(super) async fn complete(self) -> Result<(), NookError> {
         self.transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("{}: {error:?}", self.kind.completion_context()))

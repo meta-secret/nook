@@ -19,6 +19,7 @@ enum NativeStage {
   EventLog = "builder-native-event-log-test",
   Companion = "builder-native-companion-test",
   Core = "builder-native-core-test",
+  Integrations = "builder-native-integrations-test",
   Coverage = "builder-debug",
 }
 
@@ -42,6 +43,7 @@ enum NativeTestPackage {
   EventLog = "nook-event-log",
   Companion = "nook-companion-core",
   Core = "nook-core",
+  Integrations = "nook-integrations",
 }
 
 enum EvidenceOperation { Verify = "verify", Report = "report" }
@@ -212,6 +214,7 @@ class NativeTestReuseEvidence {
     { stage: NativeStage.EventLog, package: NativeTestPackage.EventLog },
     { stage: NativeStage.Companion, package: NativeTestPackage.Companion },
     { stage: NativeStage.Core, package: NativeTestPackage.Core },
+    { stage: NativeStage.Integrations, package: NativeTestPackage.Integrations },
   ];
 
   constructor(private readonly directory: string) {}
@@ -277,6 +280,7 @@ class NativeTestReuseEvidence {
         case NativeStage.EventLog:
         case NativeStage.Companion:
         case NativeStage.Core:
+        case NativeStage.Integrations:
           assert.equal(step.state, NativeStepState.Executed, step.stage);
           break;
         case NativeStage.Coverage:

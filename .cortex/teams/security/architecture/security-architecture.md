@@ -102,6 +102,16 @@ A provider that can read or replace stored blobs does not automatically hold
 vault keys. Imported events still pass content, signature, causal, actor, and
 security-epoch validation before they influence the materialized state.
 
+### Direct Bitwarden import boundary
+
+The [extension import tab](../../../../nook-app/nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md#direct-bitwarden-cloud-import)
+binds explicit consent to a paired Simple Vault and the selected Bitwarden
+region. The personal API key authorizes downloading the encrypted source.
+Rust accepts a prelogin email only from a validated sync profile whose user
+ID matches the personal client ID. A mismatch stops the operation before
+prelogin. The master password stays in the extension for local unlock.
+Writing to the destination requires the original grant to remain valid.
+
 ### Device and authenticator boundary
 
 WebAuthn ceremonies run in the browser and platform authenticator. Rust/WASM

@@ -9,6 +9,7 @@
 mod approval_timestamp;
 mod authority;
 mod default_vault;
+mod import_grant;
 mod imported_event_log;
 mod joined_keyring;
 mod value_types;
@@ -16,6 +17,7 @@ mod value_types;
 pub use approval_timestamp::*;
 pub use authority::*;
 pub use default_vault::*;
+pub use import_grant::*;
 pub use imported_event_log::*;
 pub use joined_keyring::*;
 use std::cmp::Ordering;

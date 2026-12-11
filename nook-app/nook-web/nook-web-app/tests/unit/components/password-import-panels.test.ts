@@ -19,6 +19,8 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
 import { en, ru } from '../../fixtures/locales'
 import BitwardenImportPanel from '$lib/components/BitwardenImportPanel.svelte'
+import { extensionSetupBrowser } from '$lib/app/extension-setup'
+import { extensionConnectionBrowser } from '$lib/extension/connect'
 import PasswordManagerImportPanel from '$lib/components/PasswordManagerImportPanel.svelte'
 import { PASSWORD_IMPORT_PRESETS } from '$lib/components/password-manager-import-presets'
 import GoogleAuthenticatorImportPanel from '$lib/components/GoogleAuthenticatorImportPanel.svelte'
@@ -80,6 +82,8 @@ function importResult(
   const result = {
     imported: 2,
     skippedUnsupported: 2,
+    skippedOrganization: 0,
+    skippedDeleted: 0,
     skippedPasskeys,
     skippedDuplicates: 3,
     free: vi.fn(),
@@ -87,6 +91,47 @@ function importResult(
   } satisfies NookImportResult
   return ok(result)
 }
+
+test('follows the extension appearing and leaving while the Bitwarden panel stays open', async () => {
+  const presence = 'data-nook-extension-runtime-id'
+  document.documentElement.removeAttribute(presence)
+  onTestFinished(() => document.documentElement.removeAttribute(presence))
+  const view = render(BitwardenImportPanel, {
+    vault,
+    isSaving: false,
+    onImport: async () => importResult(),
+  })
+  const installer = vi
+    .spyOn(extensionSetupBrowser, 'openExtensionInstaller')
+    .mockResolvedValue()
+  const launcher = vi
+    .spyOn(extensionConnectionBrowser, 'openBitwardenImport')
+    .mockResolvedValue(true)
+  onTestFinished(() => {
+    installer.mockRestore()
+    launcher.mockRestore()
+  })
+  const direct = view.getByTestId('bitwarden-cloud-open')
+  await fireEvent.click(direct)
+  expect(view.getByTestId('bitwarden-cloud-extension-required')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('bitwarden-cloud-install'))
+  expect(installer).toHaveBeenCalledOnce()
+  expect(launcher).not.toHaveBeenCalled()
+
+  document.documentElement.setAttribute(
+    presence,
+    'abcdefghijklmnopabcdefghijklmnop',
+  )
+  await waitFor(() =>
+    expect(view.queryByTestId('bitwarden-cloud-install')).toBeFalsy(),
+  )
+  await fireEvent.click(direct)
+  expect(launcher).toHaveBeenCalledOnce()
+
+  document.documentElement.removeAttribute(presence)
+  await view.findByTestId('bitwarden-cloud-install')
+  expect(view.getByTestId('bitwarden-cloud-open')).toBe(direct)
+})
 
 describe('passkey import feedback', () => {
   test.each([en, ru])(

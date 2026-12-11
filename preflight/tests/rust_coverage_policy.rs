@@ -80,7 +80,7 @@ fn every_enforced_package_has_an_independent_hosted_failure_decision() -> anyhow
             "{package} has no hosted coverage command"
         );
     }
-    let portable = "nook-app-common nook-i18n nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core nook-core";
+    let portable = "nook-app-common nook-i18n nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core nook-core nook-integrations";
     assert!(product.contains(&format!("for package in {portable}; do")));
     assert!(platform_tasks.contains(&format!("packages=\"{portable}\"")));
     assert!(product.contains(".package_lines_percent[$package]"));
@@ -343,7 +343,7 @@ fn native_coverage_leaves_declare_profiles_objects_and_junit() -> anyhow::Result
         })
         .context("native tests must branch after the source-only stages")?;
     let leaves = leaves
-        .split_once("FROM builder-native-core-source AS builder-debug")
+        .split_once("FROM builder-native-integrations-source AS builder-debug")
         .map(|(stages, _)| stages)
         .context("native test leaves must join the report-only stage")?;
     assert!(
@@ -355,7 +355,7 @@ fn native_coverage_leaves_declare_profiles_objects_and_junit() -> anyhow::Result
         leaves
             .matches("cargo llvm-cov nextest --locked --no-report")
             .count(),
-        8
+        9
     );
     for package in [
         "nook-app-common",
@@ -366,6 +366,7 @@ fn native_coverage_leaves_declare_profiles_objects_and_junit() -> anyhow::Result
         "nook-event-log",
         "nook-companion-core",
         "nook-core",
+        "nook-integrations",
     ] {
         // Pinned llvm-cov makes --no-report retain inputs; explicit --no-clean conflicts.
         let command = format!(
@@ -392,7 +393,7 @@ fn terminal_native_coverage_cleanup_preserves_reports_and_failure_gates() -> any
     let root = repository_root()?;
     let product = read(&root.join("nook-app/nook-platform/docker/rust/base/Dockerfile"))?;
     let native = product
-        .split_once("FROM builder-native-core-source AS builder-debug")
+        .split_once("FROM builder-native-integrations-source AS builder-debug")
         .and_then(|(_, tail)| tail.split_once("FROM scratch AS coverage-export"))
         .map(|(stage, _)| stage)
         .context("native coverage stage must exist")?;
@@ -436,6 +437,7 @@ fn terminal_native_coverage_cleanup_preserves_reports_and_failure_gates() -> any
         "event-log",
         "companion",
         "core",
+        "integrations",
     ] {
         let declaration =
             format!("FROM builder-native-{stage}-source AS builder-native-{stage}-test");

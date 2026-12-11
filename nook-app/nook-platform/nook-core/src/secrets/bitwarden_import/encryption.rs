@@ -14,7 +14,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256 as Pbkdf2Sha256};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 const MIN_PBKDF2_ITERATIONS: u32 = 5_000;
 const MAX_PBKDF2_ITERATIONS: u32 = 10_000_000;
@@ -51,15 +51,23 @@ impl BitwardenArgonParameter {
 pub(super) struct EncryptedBitwardenExport {
     password_protected: bool,
     salt: String,
-    kdf_type: u32,
-    kdf_iterations: u32,
-    #[serde(default)]
-    kdf_memory: BitwardenArgonParameter,
-    #[serde(default)]
-    kdf_parallelism: BitwardenArgonParameter,
+    #[serde(flatten)]
+    kdf: BitwardenKdf,
     #[serde(rename = "encKeyValidation_DO_NOT_EDIT")]
     enc_key_validation: String,
     data: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BitwardenKdf {
+    #[serde(rename = "kdfType", alias = "kdf")]
+    algorithm: u32,
+    #[serde(rename = "kdfIterations", alias = "iterations")]
+    iterations: u32,
+    #[serde(default, rename = "kdfMemory", alias = "memory")]
+    memory: BitwardenArgonParameter,
+    #[serde(default, rename = "kdfParallelism", alias = "parallelism")]
+    parallelism: BitwardenArgonParameter,
 }
 
 enum CheckedBitwardenKdf {
@@ -67,7 +75,7 @@ enum CheckedBitwardenKdf {
     Argon2(Params),
 }
 
-struct BitwardenEncryptionKey {
+pub struct BitwardenEncryptionKey {
     encryption: Zeroizing<[u8; 32]>,
     authentication: Zeroizing<[u8; 32]>,
 }
@@ -97,19 +105,40 @@ impl EncryptedBitwardenExport {
                 return Err(BitwardenImportError::PasswordRequired);
             }
         };
-        let key = self.derive_key(password)?;
+        let key = self.kdf.derive_key(&self.salt, password)?;
         key.decrypt(&self.enc_key_validation)?;
         Ok(CheckedBitwardenDecryption { export: self, key })
     }
+}
+impl BitwardenKdf {
+    /// Direct imports run in the extension process. Bound peak memory and
+    /// reject the pre-PBKDF2-hardening configurations for these live accounts.
+    pub fn unlock_account_key(
+        &self,
+        salt: &str,
+        password: &str,
+        wrapped_key: &str,
+    ) -> Result<BitwardenEncryptionKey, BitwardenImportError> {
+        if matches!((self.algorithm, &self.memory), (1, BitwardenArgonParameter::Declared(memory)) if *memory > 128)
+            || (self.algorithm == 0 && self.iterations < 100_000)
+        {
+            return Err(BitwardenImportError::encrypted(
+                "Unsupported direct-import KDF parameters.",
+            ));
+        }
+        self.derive_key(salt, password)?
+            .unwrap_key(wrapped_key)
+            .map_err(|_| BitwardenImportError::InvalidPassword)
+    }
     fn checked_kdf(&self) -> Result<CheckedBitwardenKdf, BitwardenImportError> {
-        match self.kdf_type {
+        match self.algorithm {
             0 => {
                 let iterations = BitwardenKdfRange {
                     name: "PBKDF2 iterations",
                     minimum: MIN_PBKDF2_ITERATIONS,
                     maximum: MAX_PBKDF2_ITERATIONS,
                 }
-                .validate(self.kdf_iterations)?;
+                .validate(self.iterations)?;
                 Ok(CheckedBitwardenKdf::Pbkdf2(iterations))
             }
             1 => {
@@ -118,19 +147,19 @@ impl EncryptedBitwardenExport {
                     minimum: MIN_ARGON2_MEMORY_MIB,
                     maximum: MAX_ARGON2_MEMORY_MIB,
                 }
-                .validate(self.kdf_memory.required("Argon2 memory")?)?;
+                .validate(self.memory.required("Argon2 memory")?)?;
                 let iterations = BitwardenKdfRange {
                     name: "Argon2 iterations",
                     minimum: MIN_ARGON2_ITERATIONS,
                     maximum: MAX_ARGON2_ITERATIONS,
                 }
-                .validate(self.kdf_iterations)?;
+                .validate(self.iterations)?;
                 let parallelism = BitwardenKdfRange {
                     name: "Argon2 parallelism",
                     minimum: 1,
                     maximum: MAX_ARGON2_PARALLELISM,
                 }
-                .validate(self.kdf_parallelism.required("Argon2 parallelism")?)?;
+                .validate(self.parallelism.required("Argon2 parallelism")?)?;
                 let memory_cost_kib = memory_mib.checked_mul(1_024).ok_or_else(|| {
                     BitwardenImportError::encrypted("Argon2 memory is too large.")
                 })?;
@@ -145,19 +174,23 @@ impl EncryptedBitwardenExport {
             ))),
         }
     }
-    fn derive_key(&self, password: &str) -> Result<BitwardenEncryptionKey, BitwardenImportError> {
+    fn derive_key(
+        &self,
+        salt: &str,
+        password: &str,
+    ) -> Result<BitwardenEncryptionKey, BitwardenImportError> {
         let mut derived = Zeroizing::new([0_u8; 32]);
         match self.checked_kdf()? {
             CheckedBitwardenKdf::Pbkdf2(iterations) => {
                 pbkdf2_hmac::<Pbkdf2Sha256>(
                     password.as_bytes(),
-                    self.salt.as_bytes(),
+                    salt.as_bytes(),
                     iterations,
                     derived.as_mut(),
                 );
             }
             CheckedBitwardenKdf::Argon2(params) => {
-                let salt_hash = Sha256::digest(self.salt.as_bytes());
+                let salt_hash = Sha256::digest(salt.as_bytes());
                 Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
                     .hash_password_into(password.as_bytes(), &salt_hash, derived.as_mut())
                     .map_err(|error| {
@@ -252,7 +285,32 @@ impl EncStringParts {
     }
 }
 impl BitwardenEncryptionKey {
-    fn decrypt(&self, encoded: &str) -> Result<Zeroizing<String>, BitwardenImportError> {
+    /// Authenticate a wrapped 64-byte key before admitting it for field decryption.
+    pub fn unwrap_key(&self, encoded: &str) -> Result<Self, BitwardenImportError> {
+        let bytes = self.decrypt_bytes(encoded)?;
+        let (encryption, authentication) = bytes
+            .split_at_checked(32)
+            .ok_or(BitwardenImportError::InvalidPassword)?;
+        let mut key = Self {
+            encryption: Zeroizing::new([0; 32]),
+            authentication: Zeroizing::new([0; 32]),
+        };
+        if authentication.len() != 32 {
+            return Err(BitwardenImportError::InvalidPassword);
+        }
+        key.encryption.copy_from_slice(encryption);
+        key.authentication.copy_from_slice(authentication);
+        Ok(key)
+    }
+
+    /// Authenticate a type-2 field before releasing its UTF-8 contents.
+    pub fn decrypt(&self, encoded: &str) -> Result<Zeroizing<String>, BitwardenImportError> {
+        let bytes = self.decrypt_bytes(encoded)?;
+        let text = str::from_utf8(&bytes).map_err(|_| BitwardenImportError::InvalidPassword)?;
+        Ok(Zeroizing::new(text.to_owned()))
+    }
+
+    fn decrypt_bytes(&self, encoded: &str) -> Result<Zeroizing<Vec<u8>>, BitwardenImportError> {
         let EncStringParts {
             iv,
             mut ciphertext,
@@ -272,10 +330,9 @@ impl BitwardenEncryptionKey {
             cbc::Decryptor::<aes::Aes256>::new((&*self.encryption).into(), (&iv).into())
                 .decrypt_padded::<Pkcs7>(ciphertext.as_mut())
                 .map_err(|_| BitwardenImportError::InvalidPassword)?;
-        let plaintext = String::from_utf8(plaintext.to_vec())
-            .map_err(|_| BitwardenImportError::InvalidPassword)?;
-        ciphertext.zeroize();
-        Ok(Zeroizing::new(plaintext))
+        let length = plaintext.len();
+        ciphertext.truncate(length);
+        Ok(ciphertext)
     }
 }
 
@@ -423,10 +480,10 @@ mod tests {
             ),
         ] {
             let mut export = EncryptedBitwardenExport::fixture()?;
-            export.kdf_type = 1;
-            export.kdf_memory = memory;
-            export.kdf_iterations = iterations;
-            export.kdf_parallelism = parallelism;
+            export.kdf.algorithm = 1;
+            export.kdf.memory = memory;
+            export.kdf.iterations = iterations;
+            export.kdf.parallelism = parallelism;
             match export.check(BitwardenExportAccess::PasswordProvided("password")) {
                 Err(BitwardenImportError::InvalidEncryptedExport(message)) => {
                     assert_eq!(message, expected);
@@ -443,14 +500,16 @@ mod tests {
         let export = EncryptedBitwardenExport {
             password_protected: true,
             salt: "test_key".to_owned(),
-            kdf_type: 1,
-            kdf_iterations: 4,
-            kdf_memory: BitwardenArgonParameter::Declared(32),
-            kdf_parallelism: BitwardenArgonParameter::Declared(2),
+            kdf: super::BitwardenKdf {
+                algorithm: 1,
+                iterations: 4,
+                memory: BitwardenArgonParameter::Declared(32),
+                parallelism: BitwardenArgonParameter::Declared(2),
+            },
             enc_key_validation: String::new(),
             data: String::new(),
         };
-        let key = export.derive_key("67t9b5g67$%Dh89n")?;
+        let key = export.kdf.derive_key(&export.salt, "67t9b5g67$%Dh89n")?;
         assert_eq!(
             *key.encryption,
             [
