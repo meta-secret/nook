@@ -1678,10 +1678,12 @@ selection is scoped to one active browser ceremony.
 
 ## Website Passkeys
 
-The page-world adapter wraps non-conditional WebAuthn `create` and `get` calls.
-An isolated content script asks the service worker for eligible vaults/accounts
-and renders an explicit Nook choice. Conditional mediation and unavailable or
-locked Nook sessions use the original browser WebAuthn implementation.
+The browser handles conditional mediation directly. The page-world adapter
+wraps other WebAuthn `create` and `get` calls. An isolated content script asks
+the service worker for eligible vaults and accounts, then shows the Nook
+card. When Nook is locked, the card offers **Unlock Nook**. When Nook is
+unavailable, the browser handles the request only if the person chooses
+**Use another passkey**.
 
 The service worker binds each request to its exact tab, frame, sender origin,
 and RP. The offscreen manager opens only a currently approved Simple Vault
