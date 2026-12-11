@@ -2,8 +2,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import initNookWasm from '$app-wasm'
 import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
+  NativeVaultStorageFailure,
 } from '$lib/runtime/storage-failure'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
 import { ProviderConnectionActions } from '$lib/vault/providers.svelte'
@@ -51,7 +50,7 @@ describe('a provider added from vault settings', () => {
   test('reports a log that could not be created and sends nothing', async () => {
     const vault = connectedVault()
     vi.spyOn(vault.identityControl, 'refresh').mockResolvedValue(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     const sync = vi.spyOn(vault.identityControl, 'syncWithMounts')
 

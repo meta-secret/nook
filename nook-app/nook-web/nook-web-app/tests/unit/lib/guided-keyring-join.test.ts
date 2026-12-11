@@ -8,8 +8,7 @@ import initNookWasm, {
 } from '$app-wasm'
 import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
 import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
+  NativeVaultStorageFailure,
 } from '$lib/runtime/storage-failure'
 import { FirstRunRecovery } from '$lib/vault/first-run-recovery'
 import { GuidedKeyringJoinActions } from '$lib/vault/guided-keyring-join'
@@ -93,7 +92,7 @@ test('only an approved signed answer connects the selected cloud, and retry only
     .mockResolvedValueOnce({ state: 'pending' })
     .mockResolvedValueOnce({ state: 'approved' })
   save.mockResolvedValueOnce(
-    err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
   )
   await actions.begin(wait)
   expect(request).toHaveBeenCalledWith(wait.join.source, wait.join.identityId)

@@ -26,6 +26,8 @@ import { OAuthFailure, OAuthFailureKind } from "$lib/auth/oauth-failure";
 import type { OAuthAccountIdentity } from "$lib/auth/providers";
 import {
   google_drive_authorization_freshness,
+  provider_answer,
+  type ProviderFailureCause,
   type GoogleDriveAccess,
 } from "$app-wasm";
 import { GOOGLE_OAUTH_CLIENT_ID } from "$lib/auth/google/config";
@@ -491,19 +493,32 @@ class GoogleOAuthSession {
   }: GoogleAccountLookup): Promise<
     Result<GoogleAccountIdentity, OAuthFailure>
   > {
-    let payload: unknown;
+    let response: Response;
     try {
       const headers: HeadersInit = { Authorization: `Bearer ${accessToken}` };
       const requestInit: RequestInit = { headers };
-      const response = await fetch(
+      response = await fetch(
         "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)",
         requestInit,
       );
-      if (!response.ok)
-        return err(new OAuthFailure(OAuthFailureKind.GoogleAccountLookup));
+    } catch {
+      const cause: ProviderFailureCause = { kind: "transport", detail: "request" };
+      return err(OAuthFailure.accountLookup(cause));
+    }
+    switch (response.ok) {
+      case false: {
+        const cause: ProviderFailureCause = { kind: "answered", detail: provider_answer(response.status) };
+        return err(OAuthFailure.accountLookup(cause));
+      }
+      case true:
+        break;
+    }
+    let payload: unknown;
+    try {
       payload = await response.json();
     } catch {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleAccountLookup));
+      const cause: ProviderFailureCause = { kind: "malformedAnswer", detail: "unreadable" };
+      return err(OAuthFailure.accountLookup(cause));
     }
     if (!payload || typeof payload !== "object" || !("user" in payload))
       return ok(this.unavailableAccountIdentity());

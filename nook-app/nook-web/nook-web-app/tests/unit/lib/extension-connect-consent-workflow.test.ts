@@ -43,6 +43,7 @@ import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { ExtensionKeyringApproval } from '$lib/extension/keyring-approval'
 import type { ExtensionKeyringMember } from '$lib/extension/keyring-membership'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -465,9 +466,7 @@ describe('extension consent web workflow', () => {
 
   test('keeps authorization failure retryable and cancellation-owned', async () => {
     const harness = createHarness()
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     approvalPort.authorize.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -503,9 +502,7 @@ describe('extension consent web workflow', () => {
 
   test('retains approved phase after grant preparation failure', async () => {
     const harness = createHarness()
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     approvalPort.prepareAuthorizedGrant.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -525,9 +522,7 @@ describe('extension consent web workflow', () => {
 
   test('retains approved phase after delivery admission failure', async () => {
     const harness = createHarness()
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     approvalPort.deliver.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -574,9 +569,7 @@ describe('extension consent web workflow', () => {
 
   test('retains approved phase for refresh and completion failures', async () => {
     const harness = createHarness()
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     harness.loadSnapshot.mockResolvedValue(err(failure))
 
     const state = await approve(harness)
@@ -645,9 +638,7 @@ describe('extension consent web workflow', () => {
     'retries $name using the existing approval',
     async ({ kind, deliveryCalls, refreshCalls, completionCalls }) => {
       const harness = createHarness()
-      const failure = new VaultStorageFailure(
-        VaultStorageFailureKind.OperationFailed,
-      )
+      const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
       const refreshKeyring = harness.loadSnapshot
 
       switch (kind) {

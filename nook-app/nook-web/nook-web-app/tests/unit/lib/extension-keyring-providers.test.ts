@@ -9,6 +9,7 @@ import {
   KeyringProvidersHandOverOutcome,
 } from '$lib/extension/keyring-providers'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -156,7 +157,7 @@ describe('saving sync providers', () => {
       VaultProviderActions.prototype,
       'persistProviders',
     ).mockResolvedValue(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     const handOver = vi.spyOn(KeyringProvidersHandOver.prototype, 'deliver')
 

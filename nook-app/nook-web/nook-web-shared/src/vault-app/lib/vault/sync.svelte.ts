@@ -1,3 +1,5 @@
+import { I18N_KEYS } from "../../../generated/i18n-keys";
+import { ProviderSyncFailures } from "$lib/vault/provider-sync-failure";
 import {
   ActiveVaultSyncSchedule,
   type VaultSyncAvailability,
@@ -152,12 +154,13 @@ export class VaultSyncActions {
         );
         return;
       }
-      // The banner names no cause; the log keeps the failure kind, its
-      // message key and the cause Rust classified, never the provider message.
-      log.warn(
-        `automatic sync failed: ${synchronized.error.kind} (${synchronized.error.translationKey}${synchronized.error instanceof VaultStorageFailure ? `, ${synchronized.error.cause}` : ""})`,
-      );
-      const message = state.t(synchronized.error.translationKey);
+      const report = synchronized.error.report(I18N_KEYS.AuthStorageSyncFailed);
+      const warning: Parameters<typeof log.warnWithContext>[0] = {
+        message: "automatic sync failed",
+        serializedContext: JSON.stringify(report),
+      };
+      log.warnWithContext(warning);
+      const message = state.t(report.messageKey);
       state.errorMsg = message;
       if (
         synchronized.error.kind ===
@@ -322,10 +325,7 @@ export class VaultSyncActions {
       const batch: ProviderSyncBatch = {
         visibility,
         rosterRound,
-        trigger:
-          freshness === ProviderSyncFreshness.Scheduled
-            ? trigger
-            : VaultSyncTrigger.Periodic,
+        ...(freshness === ProviderSyncFreshness.Scheduled && { trigger }),
       };
       const synchronized = await this.synchronizeProviders(batch);
       if (synchronized.isErr()) return synchronized;
@@ -355,7 +355,7 @@ export class VaultSyncActions {
   }
 
   private async synchronizeProviders({
-    trigger = VaultSyncTrigger.Periodic,
+    trigger,
     visibility,
     rosterRound,
   }: ProviderSyncBatch): Promise<VaultSynchronizationResult> {
@@ -365,7 +365,7 @@ export class VaultSyncActions {
       if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
       const syncRequest: Parameters<typeof state.syncProviderById>[0] = {
         providerId: provider.id,
-        trigger,
+        ...(trigger && { trigger }),
         rosterRound,
         visibility,
         failureHandling: ProviderSyncFailureHandling.Capture,
@@ -778,6 +778,9 @@ export class VaultSyncActions {
       if (tokens.value instanceof VaultOperationStale)
         return storageOk(ProviderSyncOutcome.Skipped);
     }
+    const diagnostics = new ProviderSyncFailures(
+      (freshness === ProviderSyncFreshness.Scheduled && trigger) || "requested",
+    );
     state.isSyncing = true;
     try {
       await PaintOpportunity.next();
@@ -798,18 +801,20 @@ export class VaultSyncActions {
           const synchronized = await new ProviderSyncActions(
             state,
           ).syncLocalFolderProvider(localSync);
-          if (synchronized.isErr()) return storageErr(synchronized.error);
+          if (synchronized.isErr())
+            return storageErr(diagnostics.forRow($state.snapshot(provider))(synchronized.error));
         } else {
-          const applied = await this.synchronizeStorage(
-            state.providerWasmArgs(provider),
-          );
-          if (applied.isErr()) return storageErr(applied.error);
+          const connection = state.providerWasmArgs(provider);
+          const applied = await this.synchronizeStorage(connection);
+          if (applied.isErr())
+            return storageErr(diagnostics.forConnection(connection)(applied.error));
         }
       } else {
         const args = state.wasmStorageArgs();
         if (args.isErr()) return storageErr(args.error);
         const applied = await this.synchronizeStorage(args.value);
-        if (applied.isErr()) return storageErr(applied.error);
+        if (applied.isErr())
+          return storageErr(diagnostics.forConnection(args.value)(applied.error));
       }
       // Join approval can synchronize the encrypted roster before a vault session exists.
       switch (state.isAuthenticated) {

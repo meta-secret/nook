@@ -7,6 +7,7 @@ import {
   type LocalDataStorageOperation,
 } from '$lib/runtime/browser-data'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -370,9 +371,7 @@ describe('local data recovery support', () => {
       keys: () => Promise.reject(new Error('cache cleanup failed')),
     })
 
-    const databaseFailure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const databaseFailure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     const outcome = await browserDataLifecycle.deleteLocalBrowserData(
       async () => err(databaseFailure),
     )

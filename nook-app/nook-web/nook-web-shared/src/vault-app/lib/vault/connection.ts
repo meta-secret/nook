@@ -315,16 +315,19 @@ export class VaultConnectionActions {
       );
     } catch (e) {
       state.isAuthenticated = false;
-      const message = e instanceof Error ? e.message : String(e);
-      log.warn("loadDb failed" + " " + JSON.stringify(message));
+      const failure = new NativeVaultStorageFailure(e);
+      const report = failure.report(I18N_KEYS.ErrorsVaultConnectionFailed);
+      const warning: Parameters<typeof log.warnWithContext>[0] = {
+        message: "loadDb failed",
+        serializedContext: JSON.stringify(report),
+      };
+      log.warnWithContext(warning);
       if (
         await (() => {
           const surfaceSentinelCeremonyIfNeededArgs: Parameters<
             SentinelUnlockActions["surfaceSentinelCeremonyIfNeeded"]
           >[0] = {
-            recoveryKind: browserLogRuntime
-              .runtimeFailure(e)
-              .vaultRecoveryKind(),
+            recoveryKind: failure.recoveryKind,
           };
           return new SentinelUnlockActions(
             state,
@@ -342,14 +345,14 @@ export class VaultConnectionActions {
         return;
       }
       if (
-        browserLogRuntime.runtimeFailure(e).vaultRecoveryKind() ===
+        failure.recoveryKind ===
         VaultRecoveryErrorKind.SentinelCeremonyRequired
       ) {
         state.sentinelCeremonyPrompt = true;
         state.errorMsg = "";
         return;
       }
-      state.errorMsg = state.resolveErrorMessage(message);
+      state.errorMsg = state.t(report.messageKey);
     } finally {
       if (state.isAuthenticated) {
         const sessionEpoch = state.sessionEpoch;

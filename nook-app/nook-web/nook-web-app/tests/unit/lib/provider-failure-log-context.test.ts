@@ -1,35 +1,46 @@
 import { expect, test } from 'vitest'
-import {
-  NativeVaultStorageFailure,
-  VaultStorageFailureKind,
-} from '$lib/runtime/storage-failure'
+import type { NookFailure } from '$app-wasm'
+import { NookFailureFixture } from '../nook-failure-fixture'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { ProviderFailureLogContext } from '$lib/vault/provider-failure-log-context'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
-test('logs the failure kind beside the cause Rust read', () => {
-  const context = ProviderFailureLogContext.from({
-    provider_type: 'github',
-    failure_kind: VaultStorageFailureKind.OperationFailed,
-    cause: 'network',
-  })
-
-  expect(context.serialize()).toBe(
-    '{"provider_type":"github","failure_kind":"operation-failed","cause":"network"}',
-  )
+test('a saved sign-in rejection keeps the original status, join step and separate rollback cause', () => {
+  const failure: NookFailure = {
+    kind: 'flow',
+    detail: {
+      kind: 'inviteJoin',
+      detail: {
+        grant: { kind: 'sharedSignIn', detail: { provider: 'googleDrive', token: 'savedProvider' } },
+        step: { kind: 'provider', detail: 'tokenValidation' },
+        source: {
+          kind: 'provider',
+          detail: {
+            request: { kind: 'googleDrive', detail: 'about' },
+            cause: { kind: 'answered', detail: { status: 401, meaning: 'unauthorized' } },
+          },
+        },
+        switchBack: { kind: 'failed', detail: { kind: 'browser', detail: 'lockFailed' } },
+      },
+    },
+  }
+  const caught = new NativeVaultStorageFailure(new NookFailureFixture(failure))
+  const report = caught.report(I18N_KEYS.ProviderIdentitiesJoinFailed)
+  expect(report.failure).toEqual(failure)
+  expect(report.messageKey).toBe(I18N_KEYS.AuthStorageGoogleDriveSignInExpired)
+  expect(report.operation).toBe(I18N_KEYS.ProviderIdentitiesJoinFailed)
+  expect(JSON.stringify(report)).not.toContain('unit-test-secret')
 })
 
-test('logs what broke a native provider failure without its message', () => {
-  const failure = new NativeVaultStorageFailure(
-    new Error(
-      'Drive error: Google Drive API responded with status 403 Forbidden for passwords.yaml',
-    ),
-  )
-  const context = ProviderFailureLogContext.from({
-    provider_type: 'google_drive',
+test('a forged message cannot turn another exception into a provider refusal', () => {
+  const failure = new NativeVaultStorageFailure(new Error(I18N_KEYS.AuthStorageGithubTokenRejected))
+  const request: Parameters<typeof ProviderFailureLogContext.from>[0] = {
+    provider_type: 'github',
     failure_kind: failure.kind,
-    cause: failure.cause,
-  })
-
-  expect(context.serialize()).toBe(
-    '{"provider_type":"google_drive","failure_kind":"operation-failed","cause":"forbidden"}',
-  )
+    report: failure.report(I18N_KEYS.ErrorsVaultConnectionFailed),
+  }
+  const serialized = ProviderFailureLogContext.from(request).serialize()
+  expect(serialized).not.toContain(I18N_KEYS.AuthStorageGithubTokenRejected)
+  expect(serialized).toContain(I18N_KEYS.ErrorsVaultConnectionFailed)
+  expect(serialized).toContain('"class":"error"')
 })

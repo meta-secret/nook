@@ -1,3 +1,5 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
+import type { NookFailure } from '$app-wasm'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
 import {
@@ -41,11 +43,13 @@ test('an invite on a browser whose passkey holds another keyring says so, not th
   vi.spyOn(state, 'initDeviceIdentity').mockResolvedValue(
     ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
   )
-  // The message bind_local_identity_to_invitation rejects with when the
-  // browser's app key already belongs to another keyring.
+  const refusal: NookFailure = {
+    kind: 'refusal',
+    detail: { kind: 'invite', detail: 'keyInUse' },
+  }
   const bind = vi
     .spyOn(manager, 'bind_local_identity_to_invitation')
-    .mockRejectedValue(new Error(I18N_KEYS.ErrorsIdentityJoinPasskeyInUse))
+    .mockRejectedValue(new NookFailureFixture(refusal))
   const join = vi.spyOn(manager, 'join_identity_with_invite')
   decrypt.mockReturnValue({
     providers: [
@@ -74,12 +78,26 @@ test('an invite on a browser whose passkey holds another keyring says so, not th
     )
     expect(state.errorMsg).not.toBe(state.t(I18N_KEYS.AuthStorageSyncFailed))
     expect(mockLogger.warnWithContext).toHaveBeenCalledOnce()
-    const [logged] = mockLogger.warnWithContext.mock.calls[0] ?? []
-    expect(JSON.parse(logged?.serializedContext ?? '{}')).toEqual({
-      step: 'join',
-      cause: 'other',
-      message_key: I18N_KEYS.ErrorsIdentityJoinPasskeyInUse,
+    const [logged] = mockLogger.warnWithContext.mock.calls.flat()
+    const expected: NookFailure = {
+      kind: 'flow',
+      detail: {
+        kind: 'inviteJoin',
+        detail: {
+          step: { kind: 'invitationBinding' },
+          grant: { kind: 'providerKey', detail: { provider: 'github' } },
+          switchBack: { kind: 'notRequired' },
+          source: refusal,
+        },
+      },
+    }
+    if (!logged) throw new Error('missing join warning')
+    expect(JSON.parse(logged.serializedContext)).toEqual({
+      operation: I18N_KEYS.ProviderIdentitiesJoinFailed,
+      messageKey: I18N_KEYS.ErrorsIdentityJoinPasskeyInUse,
+      failure: expected,
     })
+    expect(logged?.serializedContext).not.toContain('unit-test-secret')
   } finally {
     state.clearManager()
     manager.free()

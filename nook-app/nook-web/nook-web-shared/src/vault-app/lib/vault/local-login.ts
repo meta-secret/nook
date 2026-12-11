@@ -215,7 +215,7 @@ export class VaultLoginActions {
       log.info("vault switch completed");
     } catch (error) {
       state.errorMsg =
-        error instanceof Error ? error.message : "Failed to switch vaults.";
+        state.t(new NativeVaultStorageFailure(error).report(I18N_KEYS.ErrorsVaultSelectionFailed).messageKey);
     } finally {
       state.isVerifying = false;
     }
@@ -468,13 +468,9 @@ export class VaultLoginActions {
       state.startVaultSync();
       creationState = LocalVaultCreationState.Committed;
     } catch (e) {
-      // Rust says a known failure as a translation key: show its text.
-      const message =
-        e instanceof Error
-          ? state.resolveErrorMessage(e.message)
-          : state.t(I18N_KEYS.ErrorsVaultCreationFailed);
+      const report = new NativeVaultStorageFailure(e).report(I18N_KEYS.ErrorsVaultCreationFailed);
       log.warn("local vault create failed");
-      state.errorMsg = message;
+      state.errorMsg = state.t(report.messageKey);
     } finally {
       if (creationState === LocalVaultCreationState.Pending) {
         const failureMessage = state.errorMsg;
@@ -546,9 +542,7 @@ export class VaultLoginActions {
       state.showSuccess(state.t(I18N_KEYS.ToastsVaultRenamed));
     } catch (e) {
       state.errorMsg =
-        e instanceof Error
-          ? e.message
-          : state.t(I18N_KEYS.ErrorsVaultRenameFailed);
+        state.t(new NativeVaultStorageFailure(e).report(I18N_KEYS.ErrorsVaultRenameFailed).messageKey);
     } finally {
       if (
         !renameCommitted &&

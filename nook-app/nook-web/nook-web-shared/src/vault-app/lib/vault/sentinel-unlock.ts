@@ -460,7 +460,7 @@ export class SentinelUnlockActions {
     ) {
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.SentinelActionUnavailable,
         ),
       );
     }

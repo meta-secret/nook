@@ -96,7 +96,7 @@ export class ProviderConnectionActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -291,9 +291,7 @@ export class ProviderConnectionActions {
     } catch (error) {
       if (!current()) return false;
       state.errorMsg =
-        error instanceof Error
-          ? error.message
-          : state.t(I18N_KEYS.AuthStorageSyncFailed);
+        state.t(new NativeVaultStorageFailure(error).report(I18N_KEYS.ErrorsVaultConnectionFailed).messageKey);
       return false;
     } finally {
       state.isVerifying = false;

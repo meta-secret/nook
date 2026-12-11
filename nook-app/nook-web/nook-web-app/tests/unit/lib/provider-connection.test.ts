@@ -11,6 +11,7 @@ import {
 } from '$app-wasm'
 import { scopedProviderVault, type StorageProvider } from '$lib/auth/providers'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -146,9 +147,7 @@ describe('local-folder provider connection', () => {
     const scenario = providerConnectionScenario(() =>
       ok(ProviderSyncOutcome.Synced),
     )
-    const assessmentFailure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const assessmentFailure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     vi.spyOn(scenario.state, 'stagedRemoteStorageArgs').mockReturnValue({
       kind: StagedRemoteStorageKind.Available,
       args: localFolderConnection(),
@@ -263,9 +262,7 @@ describe('local-folder provider connection', () => {
   })
 
   test('shows the typed sync failure', async () => {
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     const scenario = providerConnectionScenario(() => err(failure))
 
     await scenario.actions.connectAndSyncStagedProvider()

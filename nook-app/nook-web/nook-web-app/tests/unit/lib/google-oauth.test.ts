@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { assert, describe, expect, it, vi } from 'vitest'
 import {
   DRIVE_FILE_SCOPE,
   DRIVE_READONLY_SCOPE,
@@ -175,4 +175,29 @@ describe('google-oauth', () => {
       I18N_KEYS.ProviderSetupGoogleScopeDenied,
     )
   })
+})
+
+it('retains the actual Drive account lookup request and status without the access token', async () => {
+  const response: ResponseInit = { status: 401 }
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('private detail', response))
+  try {
+    const request: Parameters<typeof googleOAuthSession.fetchGoogleAccountEmail>[0] = {
+      accessToken: 'private-token',
+      requireEmail: true,
+    }
+    const result = await googleOAuthSession.fetchGoogleAccountEmail(request)
+    assert(result.isErr())
+    const failure = result.error
+    expect(failure.translationKey).toBe(I18N_KEYS.AuthStorageGoogleDriveSignInExpired)
+    expect(failure.failure).toEqual({
+      kind: 'provider',
+      detail: {
+        request: { kind: 'googleDrive', detail: 'about' },
+        cause: { kind: 'answered', detail: { status: 401, meaning: 'unauthorized' } },
+      },
+    })
+    expect(JSON.stringify(failure)).not.toContain('private')
+  } finally {
+    fetch.mockRestore()
+  }
 })

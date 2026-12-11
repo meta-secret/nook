@@ -6,6 +6,7 @@ import initNookWasm, {
   type IdentityControlSnapshot,
 } from '$app-wasm'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -277,9 +278,7 @@ describe('IdentityPages', () => {
 
   test('a failed copy of the identity log says why', async () => {
     const vault = unlocked()
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
-    )
+    const failure = new NativeVaultStorageFailure(new Error('provider unavailable'))
     vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
       err(failure),
     )

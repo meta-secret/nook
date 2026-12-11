@@ -30,7 +30,6 @@ function translateKeys(): void {
   vi.spyOn(vault, 't').mockImplementation((request) =>
     typeof request === 'string' ? request : request.key,
   )
-  vi.spyOn(vault, 'resolveErrorMessage').mockImplementation((error) => error)
 }
 
 function inputValue(element: HTMLElement): string {

@@ -285,10 +285,7 @@ export class VaultInitializationActions {
         state.deviceProtectionStatus === DeviceProtectionStatus.Loading
           ? DeviceProtectionStatus.Error
           : state.deviceProtectionStatus;
-      state.errorMsg =
-        error instanceof Error
-          ? error.message
-          : "Failed to initialize Nook Session Manager.";
+      state.errorMsg = state.t(new NativeVaultStorageFailure(error).report(I18N_KEYS.ErrorsEngineUnavailable).messageKey);
       return;
     }
   }

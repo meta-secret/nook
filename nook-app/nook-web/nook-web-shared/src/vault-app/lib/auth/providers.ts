@@ -1,8 +1,8 @@
 import { provider_wasm_args, type NookStorageConnection } from "$app-wasm";
 import { err, ok, type Result } from "neverthrow";
 import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
+  type VaultStorageFailure,
+  NativeVaultStorageFailure,
 } from "$lib/runtime/storage-failure";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import {
@@ -74,9 +74,9 @@ export class AuthProviderPersistence {
     try {
       await manager.save_auth_providers_snapshot(snapshot);
       return ok(snapshot);
-    } catch {
+    } catch (cause) {
       return err(
-        new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        new NativeVaultStorageFailure(cause),
       );
     }
   }

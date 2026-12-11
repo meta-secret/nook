@@ -1,3 +1,5 @@
+import { I18N_KEYS } from "../../../generated/i18n-keys";
+import { ProviderSyncFailures } from "$lib/vault/provider-sync-failure";
 import { VaultSyncTrigger } from "$lib/vault/sync-schedule";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { err, ok, type Result } from "neverthrow";
@@ -121,7 +123,7 @@ export class ProviderSyncActions {
       {
         provider_type: provider.provider.type,
         failure_kind: failure.kind,
-        cause: failure.cause,
+        report: failure.report(I18N_KEYS.AuthStorageSyncFailed),
       };
     const failureContext = ProviderFailureLogContext.from(failureRequest);
     const warningContext: Parameters<typeof log.warnWithContext>[0] = {
@@ -165,6 +167,18 @@ export class ProviderSyncActions {
       provider.provider.type !== "local-folder" &&
       !initialConnection &&
       provider.syncCheckpoint?.state !== "synced";
+    const diagnostics = new ProviderSyncFailures(
+      (initialConnection && "connect") || trigger || "requested",
+    );
+    const present = (cause: VaultStorageFailure) => {
+      const presentation: ProviderFailurePresentation = {
+        provider,
+        visibility,
+        failureHandling,
+        failure: diagnostics.forRow($state.snapshot(provider))(cause),
+      };
+      return this.presentFailure(presentation);
+    };
     let rosterPulled = provider.provider.type === "local-folder";
     let unchanged = false;
     state.beginManualProviderSync(providerId);
@@ -177,13 +191,7 @@ export class ProviderSyncActions {
         };
         const synced = await this.syncLocalFolderProvider(localSync);
         if (synced.isErr()) {
-          const failurePresentation: ProviderFailurePresentation = {
-            provider,
-            visibility,
-            failureHandling,
-            failure: synced.error,
-          };
-          return this.presentFailure(failurePresentation);
+          return present(synced.error);
         }
       } else {
         const connection = state.providerWasmArgs(provider);
@@ -243,13 +251,7 @@ export class ProviderSyncActions {
           return result;
         });
         if (synced.isErr()) {
-          const failurePresentation: ProviderFailurePresentation = {
-            provider,
-            visibility,
-            failureHandling,
-            failure: synced.error,
-          };
-          return this.presentFailure(failurePresentation);
+          return present(synced.error);
         }
         if (synced.value === ProviderSyncOutcome.Skipped)
           return ok(ProviderSyncOutcome.Skipped);
@@ -262,18 +264,12 @@ export class ProviderSyncActions {
             unchanged = synced.value.changed === false;
           } catch (failure) {
             synced.value.free();
-            return err(new NativeVaultStorageFailure(failure));
+            return present(new NativeVaultStorageFailure(failure));
           }
         }
         const applied = state.applyVaultSyncResult(synced.value);
         if (applied.isErr()) {
-          const failurePresentation: ProviderFailurePresentation = {
-            provider,
-            visibility,
-            failureHandling,
-            failure: applied.error,
-          };
-          return this.presentFailure(failurePresentation);
+          return present(applied.error);
         }
       }
       if (rosterRound && !rosterRound.accepts(providerId))
@@ -281,14 +277,14 @@ export class ProviderSyncActions {
       if (state.isAuthenticated) {
         const secretRefresh1 = await state.refreshSecretsFromSession();
         if (secretRefresh1.isErr()) {
-          return err(secretRefresh1.error);
+          return present(secretRefresh1.error);
         }
       }
       if (rosterRound && !rosterRound.accepts(providerId))
         return ok(ProviderSyncOutcome.Skipped);
       const conflicts = await state.refreshReplacementConflicts();
       if (conflicts.isErr()) {
-        return err(conflicts.error);
+        return present(conflicts.error);
       }
       if (state.isAuthenticated && !rosterRound) {
         const roster = await state.hydrateMultiDeviceState();
@@ -306,13 +302,7 @@ export class ProviderSyncActions {
           yaml = await read_local_vault_yaml();
         } catch (failure) {
           const nativeFailure = new NativeVaultStorageFailure(failure);
-          const failurePresentation: ProviderFailurePresentation = {
-            provider,
-            visibility,
-            failureHandling,
-            failure: nativeFailure,
-          };
-          return this.presentFailure(failurePresentation);
+          return present(nativeFailure);
         }
         if (rosterRound && !rosterRound.accepts(providerId))
           return ok(ProviderSyncOutcome.Skipped);
@@ -327,13 +317,7 @@ export class ProviderSyncActions {
         const metadata =
           await state.updateProviderSyncMetadata(metadataRequest);
         if (metadata.isErr()) {
-          const failurePresentation: ProviderFailurePresentation = {
-            provider,
-            visibility,
-            failureHandling,
-            failure: metadata.error,
-          };
-          return this.presentFailure(failurePresentation);
+          return present(metadata.error);
         }
       }
       if (rosterPulled) rosterRound?.record(provider);

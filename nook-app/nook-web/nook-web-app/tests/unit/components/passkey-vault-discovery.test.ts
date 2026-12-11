@@ -20,8 +20,7 @@ import type { SecretPageRefreshSnapshot } from '$lib/vault/action-contexts'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { SecretComponentTestFixture } from './secret-component-test-fixture'
 import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
+  NativeVaultStorageFailure,
 } from '$lib/runtime/storage-failure'
 
 /** Supplies Rust-owned list projections without implementing search or filtering. */
@@ -211,7 +210,7 @@ test('discovers a website passkey in the complete vault and expands safe account
 test('shows an explicit error when passkey details cannot be read', async () => {
   const fixture = new PasskeyVaultDiscoveryFixture()
   fixture.passkeyDetails.mockResolvedValue(
-    err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
   )
   const view = render(SecretVault, fixture.props())
   const passkeyGroup = view.getByTestId('vault-group-passkey')

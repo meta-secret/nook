@@ -2,8 +2,7 @@ import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { err, ok, type Result } from 'neverthrow'
 import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
+  NativeVaultStorageFailure,
 } from '$lib/runtime/storage-failure'
 import { SerialOperationQueue } from '$lib/runtime/serial-operation-queue'
 import initNookWasm, {
@@ -183,7 +182,7 @@ test('retry after admission saves only the selected cloud beside the original wi
   const save = vi
     .spyOn(ProviderPersistenceActions.prototype, 'saveProviderForAddedIdentity')
     .mockResolvedValueOnce(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
   const draft = vault.providerDraft
@@ -226,7 +225,7 @@ test.each(['account', 'session', 'exit'])(
         'saveProviderForAddedIdentity',
       )
       .mockResolvedValue(
-        err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+        err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
       )
     await inventory.read()
     expect(

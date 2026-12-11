@@ -1,5 +1,7 @@
+import { OperationFailure } from "$lib/runtime/storage-failure";
+import type { MessageKey } from "$app-wasm";
 import { err, ok, type Result } from "neverthrow";
-import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
+import { I18N_KEYS } from "../../../generated/i18n-keys";
 import {
   add_google_drive_authorized_account,
   authorized_invite_account,
@@ -36,20 +38,10 @@ export enum AuthorizedAccountsFailureKind {
   Rejected = "rejected",
 }
 
-/** Rust account rules that reach the UI as their own translated message. */
-const ACCOUNT_RULE_KEYS: readonly I18nKey[] = [
-  I18N_KEYS.ErrorsValidationAuthorizedAccountExists,
-  I18N_KEYS.ErrorsValidationAuthorizedAccountMissing,
-  I18N_KEYS.ErrorsValidationAuthorizedAccountOwner,
-  I18N_KEYS.ErrorsValidationAuthorizedAccountReadOnly,
-  I18N_KEYS.ErrorsValidationSharedJoinerIdentityInvalid,
-  I18N_KEYS.ErrorsValidationSharedJoinerIdentityRequired,
-];
-
 export class AuthorizedAccountsFailure {
   constructor(readonly kind: AuthorizedAccountsFailureKind) {}
 
-  get translationKey(): I18nKey {
+  get translationKey(): MessageKey {
     switch (this.kind) {
       case AuthorizedAccountsFailureKind.SignInRequired:
         return I18N_KEYS.AuthorizedAccountsSignInRequired;
@@ -71,15 +63,19 @@ export class AuthorizedAccountsFailure {
   }
 }
 
-/** A Rust account rule rejected the change; its own message explains why. */
 class AuthorizedAccountRuleFailure extends AuthorizedAccountsFailure {
-  constructor(private readonly ruleKey: I18nKey) {
-    super(AuthorizedAccountsFailureKind.Rejected);
+  constructor(readonly rejection: AccountRejection) {
+    super(rejection.kind);
   }
 
-  override get translationKey(): I18nKey {
-    return this.ruleKey;
+  override get translationKey(): MessageKey {
+    return this.rejection.source.report(super.translationKey).messageKey;
   }
+}
+
+interface AccountRejection {
+  readonly kind: AuthorizedAccountsFailureKind;
+  readonly source: OperationFailure;
 }
 
 /** Maps a native WASM failure of one operation to its UI failure. */
@@ -90,12 +86,8 @@ class AccountFailureMapping {
   from<NativeCause = Error | string>(
     failure: NativeCause,
   ): AuthorizedAccountsFailure {
-    const message =
-      failure instanceof Error ? failure.message : String(failure);
-    const ruleKey = ACCOUNT_RULE_KEYS.find((key) => message.includes(key));
-    return ruleKey
-      ? new AuthorizedAccountRuleFailure(ruleKey)
-      : new AuthorizedAccountsFailure(this.kind);
+    const rejection: AccountRejection = { kind: this.kind, source: OperationFailure.caught(failure) };
+    return new AuthorizedAccountRuleFailure(rejection);
   }
 }
 

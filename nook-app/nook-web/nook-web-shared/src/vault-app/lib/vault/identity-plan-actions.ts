@@ -1,3 +1,4 @@
+import { OperationFailure } from "$lib/runtime/storage-failure";
 import { err, ok, type Result } from "neverthrow";
 import {
   DeviceProtectionStatus,
@@ -80,12 +81,12 @@ export class IdentityPlanFailure {
    * went wrong instead of only that something did. */
   message(vault: VaultState): string {
     const failed = vault.t(this.translationKey);
-    if (!this.refusal) return failed;
+    if (!this.refusal || this.refusal === this.translationKey) return failed;
     const request: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.ProviderIdentitiesFailedBecause,
       replacements: {
         failure: failed,
-        reason: vault.resolveErrorMessage(this.refusal),
+        reason: vault.t(this.refusal),
       },
     };
     return vault.t(request);
@@ -152,11 +153,8 @@ export class IdentityManagerCalls {
         const result = await call.run(admitted.value);
         return this.scope.current() ? ok(result) : err(call.failure);
       } catch (refusal) {
-        return err(
-          call.failure.because(
-            refusal instanceof Error ? refusal.message : String(refusal),
-          ),
-        );
+        const report = OperationFailure.caught(refusal).report(call.failure.translationKey);
+        return err(call.failure.because(report.messageKey));
       }
     });
     // A queue that refused the call (local data being deleted) is the call's

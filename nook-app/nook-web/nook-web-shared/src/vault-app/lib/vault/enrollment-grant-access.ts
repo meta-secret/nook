@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import { verify_joiner_account, type GoogleDriveAccess } from "$app-wasm";
-import { I18N_KEYS } from "../../../generated/i18n-keys";
+import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
 import {
   googleOAuthSession,
   GoogleOAuthPrompt,
@@ -9,9 +9,6 @@ import {
 } from "$lib/auth/google/oauth";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 
-export class EnrollmentAccountFailure {
-  constructor(readonly translationKey: string) {}
-}
 
 type VerifyAccount = { readonly invited: string; readonly email: string };
 type VerifyDrive = {
@@ -24,23 +21,19 @@ type DriveGrantAuthorization = {
 };
 type DriveGrantResult = Result<
   GoogleDriveAccess,
-  EnrollmentAccountFailure | OAuthFailure
+  NativeVaultStorageFailure | OAuthFailure
 >;
 
 export class EnrollmentGrantAccounts {
   static verify({
     invited,
     email,
-  }: VerifyAccount): Result<string, EnrollmentAccountFailure> {
+  }: VerifyAccount): Result<string, NativeVaultStorageFailure> {
     try {
       verify_joiner_account(invited, email);
       return ok(email);
-    } catch {
-      return err(
-        new EnrollmentAccountFailure(
-          I18N_KEYS.ErrorsValidationJoinerAccountMismatch,
-        ),
-      );
+    } catch (cause) {
+      return err(new NativeVaultStorageFailure(cause));
     }
   }
 

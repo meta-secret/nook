@@ -25,8 +25,6 @@
 
 import {
   type LogEntry,
-  classify_vault_recovery_error,
-  VaultRecoveryErrorKind,
   log_record,
   log_clear,
   log_count,
@@ -42,25 +40,6 @@ import { LogLevel } from "./log-level";
 export { LogLevel } from "./log-level";
 
 export type { LogEntry } from "$app-wasm";
-
-type RuntimeFailureDetails = {
-  readonly message: string;
-  readonly stack?: string;
-};
-
-export class RuntimeFailure {
-  readonly message: string;
-  readonly stack?: string;
-
-  constructor(details: RuntimeFailureDetails) {
-    this.message = details.message;
-    if (details.stack) this.stack = details.stack;
-  }
-
-  vaultRecoveryKind(): VaultRecoveryErrorKind {
-    return classify_vault_recovery_error(this.message);
-  }
-}
 
 const LOG_LEVELS: readonly LogLevel[] = [
   LogLevel.Error,
@@ -281,17 +260,6 @@ class BrowserLogRuntime {
     if (readiness.kind === LogRuntimeReadinessKind.Ready) return;
     await readiness.completion;
   }
-  runtimeFailure<NativeCause>(cause: NativeCause): RuntimeFailure {
-    const details: RuntimeFailureDetails =
-      cause instanceof Error
-        ? {
-            message: cause.message,
-            ...(cause.stack ? { stack: cause.stack } : {}),
-          }
-        : { message: String(cause) };
-    return new RuntimeFailure(details);
-  }
-
   runtimeError<NativeCause>(cause: NativeCause): Error {
     return cause instanceof Error ? cause : new Error(String(cause));
   }

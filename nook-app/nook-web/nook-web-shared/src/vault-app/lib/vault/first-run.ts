@@ -1,9 +1,9 @@
+import { OperationFailure } from "$lib/runtime/storage-failure";
 import { FirstRunKeyring } from "./first-run-keyring.svelte";
 import { err, ok, type Result } from "neverthrow";
 import {
   list_s3_vaults,
   provider_draft_credential_readiness,
-  provider_failure_translation_key,
   type NookProviderSource,
   type NookRemoteSource,
   type S3Connection,
@@ -501,15 +501,10 @@ export class FirstRunActions {
           );
           return { kind: FirstRunInventoryKind.Loaded, listing };
         } catch (cause) {
-          const keyRequest: Parameters<
-            typeof provider_failure_translation_key
-          >[0] = {
-            message: cause instanceof Error ? cause.message : String(cause),
-            operationFailedKey: I18N_KEYS.ProviderSetupS3ListFailed,
-          };
+          const report = OperationFailure.caught(cause).report(I18N_KEYS.ProviderSetupS3ListFailed);
           return {
             kind: FirstRunInventoryKind.Failed,
-            failure: provider_failure_translation_key(keyRequest),
+            failure: report.messageKey,
           };
         }
     }

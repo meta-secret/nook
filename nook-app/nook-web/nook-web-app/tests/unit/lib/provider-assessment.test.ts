@@ -1,3 +1,5 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
+import type { NookFailure } from '$app-wasm'
 import {
   draft_storage_args,
   NookVaultManager,
@@ -53,9 +55,14 @@ describe('GitHub provider assessment failure', () => {
     VaultStateTestFixture.runStorageImmediately(state)
 
     const sentinel = 'unit-test-secret-that-must-not-be-logged'
-    const nativeFailure = new Error(
-      `${I18N_KEYS.AuthStorageGithubTokenRejected}; Authorization: Bearer ${sentinel}`,
-    )
+    const rejection: NookFailure = {
+      kind: 'provider',
+      detail: {
+        request: { kind: 'gitHub', detail: 'authenticatedUser' },
+        cause: { kind: 'answered', detail: { status: 401, meaning: 'unauthorized' } },
+      },
+    }
+    const nativeFailure = new NookFailureFixture(rejection)
     vi.spyOn(manager, 'assess_vault_connect').mockRejectedValue(nativeFailure)
 
     const args = readyArgs(ProviderDraftFixture.githubEntered())
@@ -82,8 +89,9 @@ describe('GitHub provider assessment failure', () => {
     expect(JSON.parse(logContext.serializedContext)).toEqual({
       provider_type: 'github',
       failure_kind: VaultStorageFailureKind.OperationFailed,
-      // Rust reads the rejection's translation key as an unauthorized answer.
-      cause: 'unauthorized',
+      failure: rejection,
+      operation: I18N_KEYS.ErrorsVaultConnectionFailed,
+      messageKey: I18N_KEYS.AuthStorageGithubTokenRejected,
     })
     expect(JSON.stringify(logContext)).not.toContain(sentinel)
 
@@ -103,8 +111,7 @@ describe('S3 provider assessment failure', () => {
     const manager = new NookVaultManager()
     state.openManager(manager)
     VaultStateTestFixture.runStorageImmediately(state)
-    // Rust rejects a refused S3 key with this message and no code.
-    const refusal = new Error(I18N_KEYS.ErrorsS3KeyAccessDenied)
+    const refusal = NookFailureFixture.s3Denied()
     vi.spyOn(manager, 'assess_vault_connect').mockRejectedValue(refusal)
     const args = readyArgs(
       s3_provider_draft(S3ConnectionFixture.configuration()),
@@ -129,7 +136,9 @@ describe('S3 provider assessment failure', () => {
     expect(JSON.parse(logContext.serializedContext)).toEqual({
       provider_type: 's3',
       failure_kind: VaultStorageFailureKind.OperationFailed,
-      cause: 'forbidden',
+      failure: refusal.cause,
+      operation: I18N_KEYS.ErrorsVaultConnectionFailed,
+      messageKey: I18N_KEYS.ErrorsS3KeyAccessDenied,
     })
     expect(JSON.stringify(logContext)).not.toContain(S3ConnectionFixture.SECRET)
 
@@ -137,9 +146,9 @@ describe('S3 provider assessment failure', () => {
     manager.free()
   })
 
-  test('only the Rust reading of the message names an S3 refusal', () => {
+  test('only the typed cause names an S3 refusal', () => {
     const failure = new NativeVaultStorageFailure(
-      new Error(I18N_KEYS.ErrorsS3KeyAccessDenied),
+      NookFailureFixture.s3Denied(),
     )
 
     expect(failure.translationKey).toBe(I18N_KEYS.ErrorsS3KeyAccessDenied)
