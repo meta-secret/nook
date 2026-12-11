@@ -21,8 +21,9 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::{
-    CryptoFailure, FlowFailure, GitHubRequest, InviteRefusal, NookFailure, ProviderFailure,
-    ProviderFailureCause, ProviderRequest, Refusal, SignInFailure, StatusMeaning, VaultFailure,
+    CryptoFailure, FlowFailure, GitHubRequest, InviteJoinStep, InviteRefusal, NookFailure,
+    ProviderFailure, ProviderFailureCause, ProviderRequest, Refusal, SignInFailure, StatusMeaning,
+    VaultFailure,
 };
 use crate::{DeviceKeyProtectionErrorKind, EnrollmentErrorKind};
 
@@ -191,7 +192,10 @@ impl NookFailure {
             Self::Draft(gap) => FailureMessage::Own(MessageKey::of(gap.translation_key())),
             Self::Browser(failure) => failure.message(),
             Self::SignIn(failure) => failure.message(),
-            Self::Flow(FlowFailure::InviteJoin(join)) => join.source.invite_message(),
+            Self::Flow(FlowFailure::InviteJoin(join)) => match join.source.invite_message() {
+                own @ FailureMessage::Own(_) => own,
+                FailureMessage::Operation => FailureMessage::Own(join.step.operation()),
+            },
             Self::Flow(FlowFailure::ProviderSync(sync)) => sync.source.message(),
             Self::Crypto(CryptoFailure::DeviceKeyProtection(
                 DeviceKeyProtectionErrorKind::PinTooShort,
@@ -240,6 +244,24 @@ impl NookFailure {
             | Self::Browser(_)
             | Self::SignIn(_)
             | Self::Foreign(_) => InviteContinuation::Retryable,
+        }
+    }
+}
+
+impl InviteJoinStep {
+    /// An invite step supplies guidance when its cause has no message of its own.
+    fn operation(self) -> MessageKey {
+        match self {
+            Self::PayloadDecryption => MessageKey::of(keys::ReceiverKey::UnlockFailed),
+            Self::ProviderSave | Self::OtherProvidersSave => {
+                MessageKey::of(keys::ReceiverKey::SaveFailed)
+            }
+            Self::InviteFollow => MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed),
+            Self::ProviderPlan
+            | Self::ProviderGrant
+            | Self::DeviceIdentity
+            | Self::InvitationBinding
+            | Self::Provider(_) => MessageKey::of(keys::ProviderIdentitiesKey::JoinFailed),
         }
     }
 }
@@ -530,35 +552,41 @@ mod tests {
         use crate::{DeviceKeyProtectionError, EnrollmentError};
 
         let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
-        for (cause, key) in [
+        for (step, cause, key) in [
             (
+                InviteJoinStep::PayloadDecryption,
                 NookFailure::from(&EnrollmentError::WrongPassword),
                 MessageKey::of(keys::ReceiverKey::UnlockFailed),
             ),
             (
+                InviteJoinStep::PayloadDecryption,
                 NookFailure::from(&EnrollmentError::DecryptPasswordRequired),
                 MessageKey::of(keys::ErrorsKey::InvitePassphraseRequired),
             ),
             (
+                InviteJoinStep::PayloadDecryption,
                 NookFailure::from(&EnrollmentError::InvalidCode),
                 MessageKey::of(keys::ReceiverKey::Unavailable),
             ),
             (
+                InviteJoinStep::ProviderGrant,
                 NookFailure::SignIn(SignInFailure::GoogleCancelled),
                 MessageKey::of(keys::JoinKey::GoogleCancelled),
             ),
             (
+                InviteJoinStep::ProviderGrant,
                 NookFailure::SignIn(SignInFailure::GooglePopupBlocked),
                 MessageKey::of(keys::JoinKey::GooglePopupBlocked),
             ),
             (
+                InviteJoinStep::DeviceIdentity,
                 NookFailure::from(&DeviceKeyProtectionError::PinTooShort),
                 MessageKey::of(keys::DeviceProtectionKey::PinSecurityNote),
             ),
         ] {
             let failure = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
                 grant: InviteGrant::Undecided,
-                step: InviteJoinStep::PayloadDecryption,
+                step,
                 switch_back: ProviderSwitchBack::NotRequired,
                 source: Box::new(cause),
             }));
@@ -572,6 +600,42 @@ mod tests {
             sign_in.report(operation).message_key,
             MessageKey::of(keys::ErrorsKey::GoogleSignInRequired)
         );
+    }
+
+    #[test]
+    fn an_invite_step_explains_a_failure_without_its_own_message() {
+        let operation = MessageKey::of(keys::ProviderIdentitiesKey::JoinFailed);
+        let save_failed = MessageKey::of(keys::ReceiverKey::SaveFailed);
+        for (step, shown) in [
+            (
+                InviteJoinStep::PayloadDecryption,
+                MessageKey::of(keys::ReceiverKey::UnlockFailed),
+            ),
+            (InviteJoinStep::ProviderSave, save_failed.clone()),
+            (InviteJoinStep::OtherProvidersSave, save_failed),
+            (
+                InviteJoinStep::InviteFollow,
+                MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed),
+            ),
+            (InviteJoinStep::ProviderPlan, operation.clone()),
+            (InviteJoinStep::ProviderGrant, operation.clone()),
+            (InviteJoinStep::DeviceIdentity, operation.clone()),
+            (InviteJoinStep::InvitationBinding, operation.clone()),
+            (
+                InviteJoinStep::Provider(ProviderJoinStep::JoinConfirmation),
+                operation.clone(),
+            ),
+        ] {
+            let failure = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
+                grant: InviteGrant::Undecided,
+                step,
+                switch_back: ProviderSwitchBack::NotRequired,
+                source: Box::new(NookFailure::Engine(EngineFailure::Busy)),
+            }));
+            let report = failure.report(operation.clone());
+            assert_eq!(report.operation, operation);
+            assert_eq!(report.message_key, shown, "{step:?}");
+        }
     }
 
     #[test]
