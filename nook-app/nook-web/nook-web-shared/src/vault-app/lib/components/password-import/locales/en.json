@@ -53,7 +53,27 @@
     "passkey_invalid_user_handle": "Passkeys with a user handle of unsupported length: {count}.",
     "passkey_invalid_user_name": "Passkeys with an empty or padded user name: {count}.",
     "passkey_invalid_user_display_name": "Passkeys with an empty or padded display name: {count}.",
-    "passkey_invalid_flags": "Passkeys with unsupported credential flags: {count}."
+    "passkey_invalid_flags": "Passkeys with unsupported credential flags: {count}.",
+    "passkey_envelope_missing_member": "Passkeys whose key container lacks member {detail}: {count}.",
+    "passkey_envelope_duplicate_member": "Passkeys whose key container repeats member {detail}: {count}.",
+    "passkey_credential_missing_member": "Passkeys whose credential data lacks member {detail}: {count}.",
+    "passkey_credential_duplicate_member": "Passkeys whose credential data repeats member {detail}: {count}.",
+    "passkey_unsupported_extension": "Passkeys with a WebAuthn extension Nook does not support: {count}.",
+    "passkey_detail_truncated": "data ends early",
+    "passkey_detail_type_mismatch": "unexpected value type",
+    "passkey_detail_out_of_range": "number out of range",
+    "passkey_detail_length_mismatch": "length mismatch",
+    "passkey_detail_invalid_utf8": "invalid text encoding",
+    "passkey_detail_depth_limit": "nesting too deep",
+    "passkey_detail_trailing_bytes": "extra data after the end",
+    "passkey_detail_unknown_variant": "unknown value name",
+    "passkey_detail_invalid_value": "invalid value",
+    "passkey_detail_malformed": "malformed structure",
+    "passkey_detail_none": "none",
+    "passkey_detail_unrecognized": "unknown",
+    "passkey_detail_text_label": "text label",
+    "passkey_detail_private_use": "private use"
+
   },
   "bitwarden_import": {
     "button": "Import Bitwarden",

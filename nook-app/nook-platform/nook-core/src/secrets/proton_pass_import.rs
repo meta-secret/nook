@@ -153,7 +153,8 @@ pub(super) mod tests {
 
     use super::archive::DATA_FILE;
     use super::{MAX_ARCHIVE_BYTES, ProtonPassImportError, ProtonPassImportInput};
-    use crate::{LoginSecret, SecretValue, SecureNoteSecret};
+    use crate::{LoginSecret, ProtonPassImportRefusal, SecretValue, SecureNoteSecret};
+    use nook_i18n::keys::PasswordImportKey;
     use std::io::Cursor;
 
     pub(super) struct ProtonPassZipFixture<'a> {
@@ -345,6 +346,43 @@ pub(super) mod tests {
             ProtonPassImportInput::from_bytes(&oversized).plan(),
             Err(ProtonPassImportError::ExportTooLarge)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn every_malformed_export_shape_is_refused_as_invalid_data() -> anyhow::Result<()> {
+        let item = |data: &str| format!(r#"{{"vaults":{{"v":{{"items":[{data}]}}}}}}"#);
+        let cases = [
+            "not json".to_owned(),
+            String::new(),
+            "[]".to_owned(),
+            "{}".to_owned(),
+            r#"{"vaults":[]}"#.to_owned(),
+            r#"{"vaults":{"v":{"items":{}}}}"#.to_owned(),
+            r#"{"vaults":{"v":{"name":7}}}"#.to_owned(),
+            item("{}"),
+            item(r#"{"data":{}}"#),
+            item(r#"{"data":{"type":1}}"#),
+            item(r#"{"data":{"type":"login"},"state":256}"#),
+            item(r#"{"data":{"type":"login","content":{"password":false}}}"#),
+            r#"{"vaults":{}} trailing"#.to_owned(),
+        ];
+        for json in cases {
+            let error = ProtonPassImportInput::from_bytes(json.as_bytes())
+                .plan()
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("{json} was accepted"))?;
+            assert!(
+                matches!(error, ProtonPassImportError::InvalidData(_)),
+                "{json}: {error:?}"
+            );
+            assert_eq!(
+                ProtonPassImportRefusal::from(&error),
+                ProtonPassImportRefusal::InvalidData,
+                "{json}"
+            );
+            assert_eq!(error.translation_key(), PasswordImportKey::InvalidExport);
+        }
         Ok(())
     }
 }
