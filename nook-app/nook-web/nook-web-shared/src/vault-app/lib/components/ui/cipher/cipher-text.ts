@@ -128,7 +128,7 @@ function plain(text: string): CipherSegment {
   return { text, hot: false };
 }
 
-/** A single line of ciphertext that drifts while something stays encrypted. */
+/** A single line of decorative ciphertext. */
 export class CipherStripText {
   private value: string;
 
@@ -152,4 +152,30 @@ export function cipherMotionAllowed(): boolean {
   if (!("window" in globalThis)) return false;
   if (document.hidden) return false;
   return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Animate once on entry. Keep the last frame when interrupted or finished. */
+export class CipherIntro {
+  constructor(private readonly intervalMs: number) {}
+
+  play(advance: () => void) {
+    switch (cipherMotionAllowed()) {
+      case false:
+        return;
+      case true:
+        break;
+    }
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const timer = window.setInterval(advance, this.intervalMs);
+    const finish = window.setTimeout(stop, 1600);
+    function stop() {
+      window.clearInterval(timer);
+      window.clearTimeout(finish);
+      document.removeEventListener("visibilitychange", stop);
+      motion.removeEventListener("change", stop);
+    }
+    document.addEventListener("visibilitychange", stop);
+    motion.addEventListener("change", stop);
+    return stop;
+  }
 }
