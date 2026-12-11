@@ -1,7 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use nook_core::StoreId;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum StoreIdPresenceError {
@@ -67,9 +68,9 @@ impl NookStoreIdPresence {
         }
     }
 
-    pub fn store_id(&self) -> Result<NookStoreId, JsError> {
+    pub fn store_id(&self) -> Result<NookStoreId, NookError> {
         self.store_id_result()
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(NookError::from)
     }
 }
 

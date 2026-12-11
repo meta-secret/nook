@@ -8,7 +8,11 @@ use crate::{
     SecretValue, StoreId, VaultCrypto, VaultError, VaultOperation, VaultProjection,
 };
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(PasskeyDetailReadErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a passkey's details could not be read.")]
 pub enum PasskeyDetailReadError {
     #[error("The selected passkey is not in the current vault.")]
     NotFound,

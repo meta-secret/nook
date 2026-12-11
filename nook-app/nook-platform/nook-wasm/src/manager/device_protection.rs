@@ -2,7 +2,6 @@
 
 mod association;
 use nook_core::PasskeyAccessProfile;
-use wasm_bindgen::JsError;
 
 use super::NookVaultManager;
 use crate::BrowserPasskeyClient;
@@ -43,7 +42,7 @@ impl NookVaultManager {
         &mut self,
         rp_id: &str,
         purpose: AssertionPurpose,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let request_options = BrowserPasskeyClient::recovery_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let observation = BrowserPasskeyObservation::new(&credential).observe_assertion();
@@ -136,7 +135,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn device_protection_status(
         &self,
-    ) -> Result<nook_core::DeviceProtectionStatus, JsError> {
+    ) -> Result<nook_core::DeviceProtectionStatus, NookError> {
         if !self.device.identity_private_key.is_empty() {
             return Ok(DeviceProtectionStatus::Unlocked);
         }
@@ -148,7 +147,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn device_access_snapshot_request(
         &self,
-    ) -> Result<crate::NookDeviceAccessSnapshotRequest, JsError> {
+    ) -> Result<crate::NookDeviceAccessSnapshotRequest, NookError> {
         // A locked session must still project persisted passkey evidence. Do
         // not fail the dashboard when in-memory keys cannot be parsed after lock.
         let session_device_id = self.device.public_app_id();
@@ -164,7 +163,7 @@ impl NookVaultManager {
         app_id: String,
         credential_fingerprint: String,
         name: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         AppId::parse(&app_id)?;
         device_access::AppPasskeyNameUpdate {
             app_id: &app_id,
@@ -180,7 +179,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn device_protection_device_mode(
         &self,
-    ) -> Result<crate::DeviceProtectionDeviceModeState, JsError> {
+    ) -> Result<crate::DeviceProtectionDeviceModeState, NookError> {
         let ProtectedIdentityLookup::Configured(identity) =
             self.load_protected_local_identity().await?
         else {
@@ -200,7 +199,7 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn begin_device_protection(&mut self) -> Result<NookPasskeySetup, JsError> {
+    pub async fn begin_device_protection(&mut self) -> Result<NookPasskeySetup, NookError> {
         if !self.is_creating_local_identity()
             && self.device.identity_private_key.is_empty()
             && matches!(
@@ -226,7 +225,7 @@ impl NookVaultManager {
         rp_id: &str,
         rp_name: &str,
         passkey_label: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.setup_device_protection_with_passkey_mode(
             rp_id,
             rp_name,
@@ -247,9 +246,9 @@ impl NookVaultManager {
         rp_name: &str,
         passkey_label: &str,
         device_mode: nook_core::DeviceMode,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let creating_local_identity = self.is_creating_local_identity();
-        let result: Result<(), JsError> = async {
+        let result: Result<(), NookError> = async {
             let mode = NookVaultManager::passkey_mode_from_device_mode(device_mode);
             let passkey_label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
             let setup = self.begin_device_protection().await?;
@@ -366,7 +365,7 @@ impl NookVaultManager {
         user_handle: Vec<u8>,
         prf_input: Vec<u8>,
         prf_output: Vec<u8>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.finish_device_protection_with_mode(
             credential_id,
             user_handle,
@@ -392,7 +391,7 @@ impl NookVaultManager {
         prf_input: Vec<u8>,
         mut prf_output: Vec<u8>,
         device_mode: nook_core::DeviceMode,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let creating_local_identity = self.is_creating_local_identity();
         let mode = NookVaultManager::passkey_mode_from_device_mode(device_mode);
         let result = async {
@@ -421,7 +420,7 @@ impl NookVaultManager {
     pub async fn recover_device_protection_with_passkey(
         &mut self,
         rp_id: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.assert_passkey_for_device(rp_id, AssertionPurpose::RecoverMember)
             .await
     }
@@ -429,11 +428,11 @@ impl NookVaultManager {
     /// Set up an independent installation with a passkey the user already
     /// owns. The invite is verified separately before the device can join.
     #[wasm_bindgen]
-    pub async fn setup_invited_device_with_passkey(&mut self, rp_id: &str) -> Result<(), JsError> {
+    pub async fn setup_invited_device_with_passkey(&mut self, rp_id: &str) -> Result<(), NookError> {
         if self.is_creating_local_identity()
             || self.device_protection_status().await? != DeviceProtectionStatus::Missing
         {
-            return Err(JsError::new(
+            return Err(NookError::invariant(
                 keys::ErrorsKey::DeviceProtectionAuthorizationRequired.as_str(),
             ));
         }
@@ -454,7 +453,7 @@ impl NookVaultManager {
         credential_id: Vec<u8>,
         user_handle: Vec<u8>,
         mut prf_output: Vec<u8>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let result = async {
             let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
             let user_handle = WebAuthnUserHandle::try_from(user_handle)?;
@@ -474,7 +473,7 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn finish_pin_device_protection(&mut self, pin: String) -> Result<(), JsError> {
+    pub async fn finish_pin_device_protection(&mut self, pin: String) -> Result<(), NookError> {
         let creating_local_identity = self.is_creating_local_identity();
         let pin = Zeroizing::new(pin);
         let result = async {
@@ -508,7 +507,7 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn passkey_unlock_options(&self) -> Result<NookPasskeyUnlockOptions, JsError> {
+    pub async fn passkey_unlock_options(&self) -> Result<NookPasskeyUnlockOptions, NookError> {
         let ProtectedLocalIdentity {
             wrapped_identity: record,
             ..
@@ -525,7 +524,7 @@ impl NookVaultManager {
     pub async fn unlock_device_protection_with_passkey(
         &mut self,
         rp_id: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let options = self.passkey_unlock_options().await?;
         let request_options = options.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
@@ -555,7 +554,7 @@ impl NookVaultManager {
             reason = "FFI boundary: exchanges `unlock_device_identity` bytes with JavaScript as a Uint8Array"
         )
     )]
-    pub async fn unlock_device_identity(&mut self, mut prf_output: Vec<u8>) -> Result<(), JsError> {
+    pub async fn unlock_device_identity(&mut self, mut prf_output: Vec<u8>) -> Result<(), NookError> {
         let result: Result<(), NookError> = async {
             let ProtectedLocalIdentity {
                 app_id: stored_device_id,
@@ -580,7 +579,7 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn unlock_pin_device_identity(&mut self, pin: String) -> Result<(), JsError> {
+    pub async fn unlock_pin_device_identity(&mut self, pin: String) -> Result<(), NookError> {
         let pin = Zeroizing::new(pin);
         let result = async {
             let ProtectedLocalIdentity {

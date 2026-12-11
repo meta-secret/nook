@@ -10,7 +10,7 @@ use nook_core::CompactToken;
 use nook_core::SecretId;
 use nook_core::StorageProvider;
 use nook_core::{PasswordGenerationOptions, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod generation;
@@ -73,12 +73,12 @@ pub use s3_provider::*;
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn choose_local_folder_backup_directory()
--> Result<NookLocalFolderConfig, wasm_bindgen::JsError> {
+-> Result<NookLocalFolderConfig, crate::NookError> {
     NookLocalFolderConfig::choose().await.map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn remove_local_folder_handle(handle_id: String) -> Result<(), wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn remove_local_folder_handle(handle_id: String) -> Result<(), crate::NookError> {
     LocalFolderHandles::current()
         .remove(handle_id)
         .await
@@ -86,7 +86,7 @@ pub use s3_provider::*;
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_id() -> Result<String, wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_id() -> Result<String, crate::NookError> {
     Ok(CompactToken::generate()?.to_string())
 }
 
@@ -103,7 +103,7 @@ pub use s3_provider::*;
     rp_id: &str,
     credential_id: Vec<u8>,
     prf_input: Vec<u8>,
-) -> Result<BrowserCredentialRequestOptions, wasm_bindgen::JsError> {
+) -> Result<BrowserCredentialRequestOptions, crate::NookError> {
     BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
         rp_id,
         credential_id: &credential_id,
@@ -126,7 +126,7 @@ pub use s3_provider::*;
     passkey_label: &str,
     user_handle: Vec<u8>,
     prf_input: Vec<u8>,
-) -> Result<BrowserCredentialCreationOptions, wasm_bindgen::JsError> {
+) -> Result<BrowserCredentialCreationOptions, crate::NookError> {
     BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
         rp_id,
         rp_name,
@@ -139,12 +139,12 @@ pub use s3_provider::*;
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_passkey_recovery_request_options(
     rp_id: &str,
-) -> Result<BrowserCredentialRequestOptions, wasm_bindgen::JsError> {
+) -> Result<BrowserCredentialRequestOptions, crate::NookError> {
     BrowserPasskeyClient::recovery_options(rp_id)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_secret_id() -> Result<String, wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_secret_id() -> Result<String, crate::NookError> {
     Ok(SecretId::generate()?.to_string())
 }
 
@@ -156,7 +156,7 @@ pub use s3_provider::*;
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn default_password_generation_options()
--> Result<tsify::Ts<nook_core::PasswordGenerationOptions>, wasm_bindgen::JsError> {
+-> Result<tsify::Ts<nook_core::PasswordGenerationOptions>, crate::NookError> {
     let result = { PasswordGenerationOptions::default() };
     Ok(result.encode()?)
 }
@@ -169,10 +169,10 @@ pub fn default_password_generation_options()
 )]
 pub fn generate_password(
     options: &tsify::Ts<nook_core::PasswordGenerationOptions>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let options = options.decode()?;
 
-    Ok::<_, wasm_bindgen::JsError>(PasswordGenerationOptions::generate(options)?)
+    Ok::<_, crate::NookError>(PasswordGenerationOptions::generate(options)?)
 }
 
 /// Display-only strength estimate shown beside a revealed password or key.
@@ -194,10 +194,10 @@ pub fn generate_password(
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn generate_totp_code(
     secret: &str,
     unix_seconds: u64,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     Ok(NookTotpCode::authenticator_from_secret(secret)?
         .current_code(unix_seconds.into())
-        .map_err(|error| JsError::new(&error.to_string()))?
+        .map_err(NookError::from)?
         .code)
 }
 
@@ -214,7 +214,7 @@ pub fn generate_password(
     secret: &str,
     code: &str,
     unix_seconds: u64,
-) -> Result<bool, wasm_bindgen::JsError> {
+) -> Result<bool, crate::NookError> {
     let authenticator = NookTotpCode::authenticator_from_secret(secret)?;
     let trimmed = code.trim();
     if trimmed.len() < 6 || trimmed.len() > 8 || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
@@ -229,7 +229,7 @@ pub fn generate_password(
         };
         let candidate = authenticator
             .current_code(shifted.into())
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(NookError::from)?;
         if candidate.code == trimmed {
             return Ok(true);
         }
@@ -240,12 +240,12 @@ pub fn generate_password(
 impl NookTotpCode {
     fn authenticator_from_secret(
         secret: &str,
-    ) -> Result<nook_core::AuthenticatorSecret, wasm_bindgen::JsError> {
+    ) -> Result<nook_core::AuthenticatorSecret, crate::NookError> {
         Ok(nook_core::AuthenticatorSecret {
             issuer: "Nook".to_owned(),
             account: String::new(),
             website_url: String::new(),
-            secret: TotpSecret::parse(secret).map_err(|error| JsError::new(&error.to_string()))?,
+            secret: TotpSecret::parse(secret).map_err(NookError::from)?,
             algorithm: TotpAlgorithm::Sha1,
             digits: TotpDigits::default(),
             period: TotpPeriod::default(),
@@ -266,7 +266,7 @@ pub fn provider_storage_detail(
     google_signed_in: String,
     icloud_signed_in: String,
     local_folder_needs_reconnect: String,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let provider = provider.decode()?;
 
     let labels = nook_core::ProviderStorageDetailLabels {
@@ -311,7 +311,7 @@ pub fn update_provider_sync_metadata(
     revision: &NookProviderSyncRevision,
     manager_store_scope: &NookManagerStoreScope,
     synced_at: &str,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
     let mut snapshot = snapshot.decode()?;
 
     snapshot.providers = StorageProvider::update_sync_metadata(
@@ -322,7 +322,7 @@ pub fn update_provider_sync_metadata(
         manager_store_scope.as_core(),
         synced_at,
     );
-    let result = Ok::<_, wasm_bindgen::JsError>(snapshot)?;
+    let result = Ok::<_, crate::NookError>(snapshot)?;
     Ok(result.encode()?)
 }
 
@@ -346,7 +346,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn malformed_typed_inputs_are_rejected() -> Result<(), JsError> {
+    fn malformed_typed_inputs_are_rejected() -> Result<(), NookError> {
         assert!(
             super::generate_password(&Ts::new_unchecked(
                 Option::<bool>::None.serialize(&Serializer::json_compatible())?
@@ -372,10 +372,10 @@ mod browser_tests {
 
     struct ProviderFixture;
     impl ProviderFixture {
-        fn wire<T: Tsify + Serialize>(value: &T) -> Result<Ts<T>, JsError> {
+        fn wire<T: Tsify + Serialize>(value: &T) -> Result<Ts<T>, NookError> {
             Ok(value.encode()?)
         }
-        fn decode<T: Tsify + DeserializeOwned>(value: Ts<T>) -> Result<T, JsError>
+        fn decode<T: Tsify + DeserializeOwned>(value: Ts<T>) -> Result<T, NookError>
         where
             T::JsType: Clone,
         {
@@ -389,7 +389,7 @@ mod browser_tests {
                 provider,
             )
         }
-        fn github_provider() -> Result<StorageProvider, JsError> {
+        fn github_provider() -> Result<StorageProvider, NookError> {
             Ok(Self::row(
                 "provider-1",
                 StoredProvider::Github(GithubProvider {
@@ -398,13 +398,13 @@ mod browser_tests {
                 }),
             ))
         }
-        fn authorization() -> Result<GoogleDriveAuthorization, JsError> {
+        fn authorization() -> Result<GoogleDriveAuthorization, NookError> {
             Ok(GoogleDriveAuthorization {
                 access_token: ProviderSecretText::try_from("access-token".to_owned())?,
                 expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
             })
         }
-        fn shared_oauth_provider() -> Result<StorageProvider, JsError> {
+        fn shared_oauth_provider() -> Result<StorageProvider, NookError> {
             Ok(Self::row(
                 "oauth-provider",
                 StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(GoogleDriveProvider {
@@ -414,7 +414,7 @@ mod browser_tests {
                 })),
             ))
         }
-        fn shared_icloud_provider() -> Result<StorageProvider, JsError> {
+        fn shared_icloud_provider() -> Result<StorageProvider, NookError> {
             let share = ICloudSharedTarget::new(
                 ICloudShareRole::Owner,
                 "zone",
@@ -435,7 +435,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn public_helpers_project_password_totp_and_provider_rows() -> Result<(), JsError> {
+    fn public_helpers_project_password_totp_and_provider_rows() -> Result<(), NookError> {
         VaultSessionLock::set_vault_session_locked(VaultSessionLock::Locked);
         assert!(VaultSessionLock::is_vault_session_locked());
         VaultSessionLock::set_vault_session_locked(VaultSessionLock::Unlocked);
@@ -462,7 +462,7 @@ mod browser_tests {
             super::provider_wasm_args(&ProviderFixture::wire(&provider)?)?,
         )?
         else {
-            return Err(JsError::new("a GitHub row connects to GitHub"));
+            return Err(NookError::invariant("a GitHub row connects to GitHub"));
         };
         assert_eq!(token.expose(), "ghp_1234567890ABCDEF");
         assert_eq!(repo, "work-vault");
@@ -497,7 +497,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn public_provider_and_vault_architecture_helpers_project_success_paths() -> Result<(), JsError>
+    fn public_provider_and_vault_architecture_helpers_project_success_paths() -> Result<(), NookError>
     {
         let provider = ProviderFixture::github_provider()?;
         let architecture = super::default_vault_architecture();

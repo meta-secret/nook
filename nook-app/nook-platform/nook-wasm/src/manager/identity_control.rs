@@ -32,7 +32,7 @@ use nook_core::{
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
 use crate::storage::identity_log::IdentityLogWrite;
@@ -167,7 +167,7 @@ impl NookVaultManager {
     pub async fn sync_identity_log_with_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, NookError> {
         let connection = connection.decode()?;
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
@@ -197,7 +197,7 @@ impl NookVaultManager {
     pub async fn identity_control_snapshot(
         &mut self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<tsify::Ts<IdentityControlSnapshot>, JsError> {
+    ) -> Result<tsify::Ts<IdentityControlSnapshot>, NookError> {
         let providers = snapshot.decode()?.providers;
         let snapshot = self.current_identity_snapshot(&providers).await?;
         Ok(snapshot.encode()?)
@@ -348,7 +348,7 @@ mod browser_tests {
             Ok(Self { manager })
         }
 
-        fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+        fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
             result.map_err(|error| anyhow::anyhow!("{error:?}"))
         }
 

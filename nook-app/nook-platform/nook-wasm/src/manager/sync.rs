@@ -18,7 +18,6 @@ use nook_core::{
 };
 use nook_i18n::keys;
 use std::mem;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -28,10 +27,10 @@ impl NookVaultManager {
     pub async fn restore_active_vault_session(
         &mut self,
         store_id: &str,
-    ) -> Result<NookActiveVaultSelectionState, JsError> {
+    ) -> Result<NookActiveVaultSelectionState, NookError> {
         let selected = StoreId::parse(store_id)?;
         let id = selected.as_str();
-        let refused = || JsError::new(keys::ErrorsKey::VaultSelectionFailed.as_str());
+        let refused = || NookError::invariant(keys::ErrorsKey::VaultSelectionFailed.as_str());
         let app_key = self.unlocked_app_key()?;
         if !self.vault.store_id.is_empty() && self.vault.store_id != id {
             return Err(refused());
@@ -94,7 +93,7 @@ impl NookVaultManager {
     pub async fn should_sync_vault_on_wake(
         &self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<bool, JsError> {
+    ) -> Result<bool, NookError> {
         let StorageConnection::S3 { connection } = connection.decode()? else {
             return Ok(true);
         };
@@ -110,7 +109,7 @@ impl NookVaultManager {
     pub async fn sync_vault_from_storage(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<NookVaultSyncResult, JsError> {
+    ) -> Result<NookVaultSyncResult, NookError> {
         let connection = connection.decode()?;
         let storage_mode = connection.mode();
         tracing::debug!(
@@ -177,19 +176,19 @@ impl NookVaultManager {
         sync_result: Result<bool, NookError>,
         initial_storage_mode: StorageMode,
         storage_mode: StorageMode,
-    ) -> Result<NookVaultSyncResult, JsError> {
+    ) -> Result<NookVaultSyncResult, NookError> {
         let sync_result = match sync_result {
             Ok(changed) => {
                 self.build_event_log_sync_result(changed, storage_mode)
                     .await
             }
-            Err(error) => Err(JsError::new(&error.to_string())),
+            Err(error) => Err(NookError::invariant(&error.to_string())),
         };
         let restore_result = match initial_storage_mode {
             StorageMode::Local => self
                 .prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
                 .await
-                .map_err(|error| JsError::new(&error.to_string())),
+                .map_err(NookError::from),
             StorageMode::Github
             | StorageMode::GoogleDrive
             | StorageMode::ICloud
@@ -206,12 +205,12 @@ impl NookVaultManager {
         &mut self,
         changed: bool,
         storage_mode: StorageMode,
-    ) -> Result<NookVaultSyncResult, JsError> {
+    ) -> Result<NookVaultSyncResult, NookError> {
         if self.vault.crypto.is_unlocked() {
             if changed {
                 self.persist_projection_cache()
                     .await
-                    .map_err(|error| JsError::new(&error.to_string()))?;
+                    .map_err(NookError::from)?;
             }
         } else {
             // Locked sentinel joiners still need share/join meta for ceremony.
@@ -241,7 +240,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn startup_restores_only_the_active_held_vault_without_unlocking_it()
-    -> Result<(), JsError> {
+    -> Result<(), NookError> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
         owner
@@ -300,7 +299,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn sync_rejects_an_unknown_storage_mode_before_touching_session() -> Result<(), JsError> {
+    async fn sync_rejects_an_unknown_storage_mode_before_touching_session() -> Result<(), NookError> {
         use serde::Serialize;
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_sync_fixture".to_owned();
@@ -314,7 +313,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_sync_without_content_reports_a_new_vault() -> Result<(), JsError> {
+    async fn local_sync_without_content_reports_a_new_vault() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
@@ -334,7 +333,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_sync_with_matching_empty_content_reports_unchanged() -> Result<(), JsError> {
+    async fn local_sync_with_matching_empty_content_reports_unchanged() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
@@ -350,7 +349,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_sync_with_matching_content_returns_session_projection() -> Result<(), JsError> {
+    async fn local_sync_with_matching_content_returns_session_projection() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
@@ -369,7 +368,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn event_log_sync_restores_local_storage_after_projection() -> Result<(), JsError> {
+    async fn event_log_sync_restores_local_storage_after_projection() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::set_event_log_mode().await?;

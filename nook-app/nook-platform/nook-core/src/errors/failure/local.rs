@@ -9,11 +9,16 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use super::report::{FailureMessage, MessageKey};
+use nook_auth2::PublicKeyringLabelErrorKind;
+use nook_companion_core::{CompanionPairingErrorKind, LoginObservationErrorKind};
+
 use crate::{
-    AgeCryptoErrorKind, DatabaseErrorKind, DeviceKeyProtectionErrorKind, EnrollmentErrorKind,
-    EventErrorKind, MultiDeviceErrorKind, PasswordErrorKind, RecoveryPassphraseErrorKind,
-    SecretPayloadErrorKind, SessionErrorKind, VaultCryptoErrorKind, VaultEpochErrorKind,
-    VaultFormatErrorKind, VaultSyncErrorKind,
+    AgeCryptoErrorKind, AuthenticatorEnrollmentErrorKind, DatabaseErrorKind,
+    DeviceKeyProtectionErrorKind, EnrollmentErrorKind, EventErrorKind,
+    IdentityAppInventoryErrorKind, MultiDeviceErrorKind, PasskeyDetailReadErrorKind,
+    PasswordErrorKind, RecoveryPassphraseErrorKind, SecretHistoryErrorKind, SecretPayloadErrorKind,
+    SessionErrorKind, VaultCryptoErrorKind, VaultEpochErrorKind, VaultFormatErrorKind,
+    VaultHostPolicyErrorKind, VaultSyncErrorKind,
 };
 
 /// The step of a browser database (`IndexedDB`) operation that failed.
@@ -39,6 +44,20 @@ pub enum CryptoFailure {
     Age(AgeCryptoErrorKind),
     DeviceKeyProtection(DeviceKeyProtectionErrorKind),
     RecoveryPassphrase(RecoveryPassphraseErrorKind),
+    /// This app's protected key could not be used.
+    AppProtection(AppProtectionFailure),
+}
+
+/// Why this app's protected key could not be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum AppProtectionFailure {
+    /// The browser offers no protection for the app key.
+    Unavailable,
+    /// The protection belongs to another app.
+    BindingMismatch,
+    /// The passkey metadata no longer matches the protected app.
+    PasskeyMetadataChanged,
 }
 
 /// A value could not be encoded or decoded.
@@ -48,6 +67,9 @@ pub enum FormatFailure {
     Encode,
     Decode,
     NotUtf8,
+    /// A serde encoding or decoding failed; the raising site does not type
+    /// its direction yet.
+    Serialization,
 }
 
 /// A vault, keyring, or event-log rule stopped the operation.
@@ -64,6 +86,32 @@ pub enum VaultFailure {
     VaultSync(VaultSyncErrorKind),
     VaultEpoch(VaultEpochErrorKind),
     VaultFormat(VaultFormatErrorKind),
+    /// A publisher advanced beyond the event graph this operation admitted.
+    CloudInventoryConflict,
+    /// Reviewed authenticator enrollment input was refused.
+    AuthenticatorEnrollment(AuthenticatorEnrollmentErrorKind),
+    /// The bundled authenticator issuer catalog did not load.
+    AuthenticatorIssuerCatalog,
+    /// A website value names no valid host.
+    WebsiteHostInvalid,
+    /// A keyring name was refused.
+    KeyringLabel(PublicKeyringLabelErrorKind),
+    /// A secret's history does not match the event log.
+    SecretHistory(SecretHistoryErrorKind),
+    /// A passkey's details could not be read.
+    PasskeyDetail(PasskeyDetailReadErrorKind),
+    /// A vault's app inventory could not be derived.
+    IdentityAppInventory(IdentityAppInventoryErrorKind),
+    /// A companion pairing was refused.
+    CompanionPairing(CompanionPairingErrorKind),
+    /// A vault URL was refused.
+    VaultHost(VaultHostPolicyErrorKind),
+    /// A login observation was refused.
+    LoginObservation(LoginObservationErrorKind),
+    /// Imported extension event-log evidence is inconsistent.
+    ImportedExtensionEventLogInconsistent,
+    /// An extension event log does not match the requested vault.
+    ExtensionEventLogMismatch,
 }
 
 /// The vault engine itself could not run the operation.
@@ -104,7 +152,9 @@ impl EngineFailure {
                 | EnginePrecondition::ProtectedIdentityMissing
                 | EnginePrecondition::NotKeyringMember
                 | EnginePrecondition::IdentityLogMissing
-                | EnginePrecondition::RecoveryApprovalRejected,
+                | EnginePrecondition::RecoveryApprovalRejected
+                | EnginePrecondition::SentinelDeliveryNotPending
+                | EnginePrecondition::StateInvariant,
             ) => FailureMessage::Operation,
         }
     }
@@ -123,4 +173,9 @@ pub enum EnginePrecondition {
     NotKeyringMember,
     IdentityLogMissing,
     RecoveryApprovalRejected,
+    /// A Sentinel share delivery was completed while none awaits completion.
+    SentinelDeliveryNotPending,
+    /// The engine's state did not hold an invariant the operation checks;
+    /// the raising site does not type which invariant yet.
+    StateInvariant,
 }

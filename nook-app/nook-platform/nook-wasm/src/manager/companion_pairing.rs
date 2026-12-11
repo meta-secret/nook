@@ -7,7 +7,8 @@ use nook_companion_core::{
 };
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{AuthProvidersSnapshot, SigningIdentity, VaultApplication, VaultType};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 mod activation;
 pub use activation::{
@@ -27,29 +28,29 @@ impl NookCompanionPairingExtensionEndpoint {
     #[allow(clippy::needless_pass_by_value)]
     pub fn new(
         request: &tsify::Ts<CompanionPairingRequest>,
-    ) -> Result<Self, wasm_bindgen::JsError> {
+    ) -> Result<Self, crate::NookError> {
         let request = request.decode()?;
 
         Ok(Self {
             inner: CompanionExtensionPairingEndpoint::issue(request)
-                .map_err(|error| JsError::new(&error.to_string()))?,
+                .map_err(NookError::from)?,
         })
     }
 
-    pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, wasm_bindgen::JsError> {
+    pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, crate::NookError> {
         let result = self
             .inner
             .request()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(NookError::from)?;
         Ok(result.encode()?)
     }
 
-    pub fn take_authority(self) -> Result<NookCompanionPairingApprovalAuthority, JsError> {
+    pub fn take_authority(self) -> Result<NookCompanionPairingApprovalAuthority, NookError> {
         Ok(NookCompanionPairingApprovalAuthority {
             inner: self
                 .inner
                 .take_authority()
-                .map_err(|error| JsError::new(&error.to_string()))?,
+                .map_err(NookError::from)?,
         })
     }
 }
@@ -70,7 +71,7 @@ impl NookCompanionPairingApprovalAuthority {
 
         attempt: &tsify::Ts<CompanionPairingApprovalAttempt>,
         providers: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<NookPrevalidatedCompanionPairingApproval, wasm_bindgen::JsError> {
+    ) -> Result<NookPrevalidatedCompanionPairingApproval, crate::NookError> {
         let providers = providers.decode()?;
 
         let attempt = attempt.decode()?;
@@ -143,8 +144,8 @@ impl NookCompanionPairingApprovalAuthority {
 }
 
 impl NookVaultManager {
-    fn failure_js_error(failure: CompanionPairingFailure) -> JsError {
-        JsError::new(&format!("{failure:?}"))
+    fn failure_js_error(failure: CompanionPairingFailure) -> NookError {
+        NookError::invariant(&format!("{failure:?}"))
     }
 }
 

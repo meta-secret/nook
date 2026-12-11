@@ -14,18 +14,14 @@ use crate::{
 use crate::{TypedInput, TypedOutput};
 use nook_core::AuthenticationWorkflowMatch;
 use nook_core::{IdentityHealth, IdentityHealthAssessment};
-use nook_core::{
-    ProviderFailureCause, ProviderFailureCode, ProviderFailureMessageRequest,
-    VaultRecoveryErrorKind,
-};
 use nook_i18n::{AppLocale, SupportedAppLocale};
 use nook_i18n::{
-    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveErrorMessageRequest,
+    LookupTranslationRequest, MergeTranslationCatalogsRequest,
     ResolveTranslationCatalogRequest, TranslateFromCatalogRequest, TranslateRequest,
     TranslateWithReplacementsRequest, TranslationCatalog,
 };
 use nook_i18n::{TranslationCatalogSource, TranslationLookup};
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -53,35 +49,6 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
         locale,
         key,
     })
-}
-
-#[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn classify_vault_recovery_error(message: &str) -> nook_core::VaultRecoveryErrorKind {
-    VaultRecoveryErrorKind::classify_vault_recovery_error(message)
-}
-
-#[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn provider_failure_cause(message: &str) -> String {
-    ProviderFailureCause::classify(message).label().to_owned()
-}
-
-/// The stable code of a caught provider failure, read from the message every
-/// export rejects with: a rejected GitHub token or a refused S3 key, from any
-/// export, and `Unclassified` for every other failure.
-#[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn provider_failure_code(message: &str) -> ProviderFailureCode {
-    ProviderFailureCode::classify(message)
-}
-
-/// The translation key of the message a caught provider failure shows: the
-/// refusal's own, or the operation's failure key for every other failure.
-#[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn provider_failure_translation_key(request: &tsify::Ts<ProviderFailureMessageRequest>) -> Result<String, JsError> {
-    let request = request.decode()?;
-    Ok(request.translation_key().to_owned())
 }
 
 #[wasm_bindgen]
@@ -178,7 +145,7 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 )]
 pub fn resolve_app_locale_from_tags(
     tags: Vec<String>,
-) -> Result<tsify::Ts<NookAppLocale>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<NookAppLocale>, crate::NookError> {
     let result = { SupportedAppLocale::resolve(tags.iter().map(String::as_str)) };
     Ok(result.encode()?)
 }
@@ -190,11 +157,11 @@ pub fn resolve_app_locale_from_tags(
 )]
 pub fn supported_app_locale_code(
     locale: NookAppLocaleParse,
-) -> Result<tsify::Ts<NookAppLocale>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<NookAppLocale>, crate::NookError> {
     let result = match locale {
         NookAppLocaleParse::English => Ok(SupportedAppLocale::English),
         NookAppLocaleParse::Russian => Ok(SupportedAppLocale::Russian),
-        NookAppLocaleParse::Unsupported => Err(JsError::new(
+        NookAppLocaleParse::Unsupported => Err(NookError::invariant(
             "unsupported locale does not have an application locale code",
         )),
     }?;
@@ -208,14 +175,14 @@ pub fn supported_app_locale_code(
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn lookup_translation(catalog_json: &str, key: &str) -> Result<String, wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn lookup_translation(catalog_json: &str, key: &str) -> Result<String, crate::NookError> {
     match TranslationCatalog::lookup_translation_dynamic(LookupTranslationRequest {
         catalog_json,
         key,
     }) {
         TranslationLookup::Found(value) => Ok(value),
         TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-            Err(JsError::new(&format!("missing translation key: {key}")))
+            Err(NookError::invariant(&format!("missing translation key: {key}")))
         }
     }
 }
@@ -252,20 +219,10 @@ pub fn supported_app_locale_code(
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn resolve_error_message(catalog_json: &str, locale: &str, message: &str) -> String {
-    TranslationCatalog::resolve_error_message(ResolveErrorMessageRequest {
-        catalog_json,
-        locale,
-        message,
-    })
-}
-
-#[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn merge_translation_catalogs(
     base_json: &str,
     overlay_json: &str,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     TranslationCatalog::merge_translation_catalogs(MergeTranslationCatalogsRequest {
         base_json,
         overlay_json,
@@ -274,7 +231,7 @@ pub fn supported_app_locale_code(
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn resolve_translation_catalog(locale: &str, wasm_catalog_json: &str) -> Result<String, wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn resolve_translation_catalog(locale: &str, wasm_catalog_json: &str) -> Result<String, crate::NookError> {
     TranslationCatalog::resolve_translation_catalog(ResolveTranslationCatalogRequest {
         locale,
         wasm_catalog_json: TranslationCatalogSource::Supplied(wasm_catalog_json),
@@ -294,61 +251,12 @@ mod tests {
     use super::*;
     use nook_i18n::keys;
     use tsify::Tsify;
-    use wasm_bindgen::JsError;
+    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn refusals_from_any_export_classify_into_their_stable_codes() -> Result<(), JsError> {
-        use crate::NookError;
-        use nook_core::S3RequestFailure;
-        // Every export rejects with the error's message: for a refusal, its
-        // translation key.
-        for (error, code, cause) in [
-            (
-                NookError::S3Request(S3RequestFailure::KeyAccessDenied),
-                ProviderFailureCode::S3KeyAccessDenied,
-                "forbidden",
-            ),
-            (
-                NookError::GitHubTokenRejected,
-                ProviderFailureCode::GitHubTokenRejected,
-                "unauthorized",
-            ),
-            (
-                NookError::VaultFolderHoldsAnotherVault,
-                ProviderFailureCode::VaultFolderHoldsAnotherVault,
-                "other",
-            ),
-        ] {
-            let message = error.to_string();
-            assert_eq!(provider_failure_code(&message), code);
-            assert_eq!(provider_failure_cause(&message), cause);
-            let shown = provider_failure_translation_key(&Tsify::into_ts(
-                &ProviderFailureMessageRequest {
-                    message: message.clone(),
-                    operation_failed_key: keys::ProviderSetupKey::S3ListFailed.as_str().to_owned(),
-                },
-            )?)?;
-            assert_eq!(shown, message);
-        }
-        let other = "S3 request failed with status 503";
-        assert_eq!(
-            provider_failure_code(other),
-            ProviderFailureCode::Unclassified
-        );
-        let shown =
-            provider_failure_translation_key(&Tsify::into_ts(&ProviderFailureMessageRequest {
-                message: other.to_owned(),
-                operation_failed_key: keys::ProviderSetupKey::S3ListFailed.as_str().to_owned(),
-            })?)?;
-        assert_eq!(shown, keys::ProviderSetupKey::S3ListFailed.as_str());
-        Ok(())
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    #[wasm_bindgen_test]
-    fn localization_adapters_project_locales_and_catalog_operations() -> Result<(), JsError> {
+    fn localization_adapters_project_locales_and_catalog_operations() -> Result<(), NookError> {
         assert_eq!(parse_app_locale("en"), NookAppLocaleParse::English);
         assert_eq!(parse_app_locale("ru"), NookAppLocaleParse::Russian);
         assert_eq!(parse_app_locale("xx"), NookAppLocaleParse::Unsupported);
@@ -399,7 +307,6 @@ mod tests {
             )
             .is_empty()
         );
-        assert!(!resolve_error_message(&catalog, "en", "unknown error").is_empty());
         assert!(merge_translation_catalogs("{}", "{}").is_ok());
         assert!(resolve_translation_catalog("en", &catalog).is_ok());
         assert!(resolve_translation_catalog("en", "{").is_err());

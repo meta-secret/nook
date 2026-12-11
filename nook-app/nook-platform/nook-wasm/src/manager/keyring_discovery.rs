@@ -15,7 +15,8 @@
 
 use crate::{TypedInput, TypedOutput};
 use nook_core::ProviderKeyringDiscovery;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 use super::{NookVaultManager, PreparedProvider};
 use crate::storage::local_folder::{LocalFolderHandles, LocalFolderLocation};
@@ -29,7 +30,7 @@ impl NookVaultManager {
     pub async fn discover_provider_keyrings(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, JsError> {
+    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, NookError> {
         let connection = connection.decode()?;
         self.reset_vault_session();
         self.prepare_storage(&connection).await?;
@@ -50,7 +51,7 @@ impl NookVaultManager {
     pub async fn discover_backup_folder_keyrings(
         &mut self,
         handle_id: &str,
-    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, JsError> {
+    ) -> Result<tsify::Ts<ProviderKeyringDiscovery>, NookError> {
         self.reset_vault_session();
         let folder = OpenedLocation::LocalFolder(LocalFolderLocation {
             folder: LocalFolderHandles::current().open_folder(handle_id).await?,
@@ -78,7 +79,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn discovery_drops_stale_session_state() -> Result<(), JsError> {
+    async fn discovery_drops_stale_session_state() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_stale12345".to_owned();
         manager.vault.vault_name = VaultNameState::Named("Stale vault".to_owned());
@@ -87,7 +88,7 @@ mod tests {
             .discover_provider_keyrings(&Tsify::into_ts(&nook_core::StorageConnection::Local)?)
             .await?
             .to_rust()
-            .map_err(|_| JsError::new("discovery must decode"))?;
+            .map_err(|_| NookError::invariant("discovery must decode"))?;
 
         assert_eq!(discovered, ProviderKeyringDiscovery::Empty);
         assert!(manager.vault.store_id.is_empty());

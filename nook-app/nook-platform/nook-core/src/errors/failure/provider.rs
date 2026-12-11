@@ -400,8 +400,6 @@ pub enum ProtocolViolation {
     ManifestRollback,
     /// A manifest operation did not finish in time.
     ManifestHeadTimeout,
-    /// A publisher advanced beyond the graph this operation admitted.
-    CloudInventoryConflict,
     /// Different bytes sit at an event's content address: corruption.
     EventContentDiverged,
     /// A write found an event's key taken, but reading it found nothing.

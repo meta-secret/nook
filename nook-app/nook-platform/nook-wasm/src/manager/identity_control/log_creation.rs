@@ -10,7 +10,7 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::storage::identity_log::{IdentityLogCreationWrite, IdentityLogOrigin, IdentityLogWrite};
@@ -111,7 +111,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn ensure_identity_control_log(
         &mut self,
-    ) -> Result<tsify::Ts<NookIdentityLogEnsureOutcome>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityLogEnsureOutcome>, NookError> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let outcome = if NookDatabase::load_identity_log(&identity_id)
@@ -139,7 +139,7 @@ impl NookVaultManager {
         &mut self,
         identity_id: String,
         identity_label: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let invited = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let local_log = Self::local_identity_log(&app_key).await?;
@@ -169,9 +169,9 @@ impl NookVaultManager {
     /// Explicitly found and name this browser's fresh keyring. Retrying the
     /// same committed name is a no-op for the log.
     #[wasm_bindgen]
-    pub async fn name_fresh_identity(&mut self, label: String) -> Result<(), JsError> {
+    pub async fn name_fresh_identity(&mut self, label: String) -> Result<(), NookError> {
         let label =
-            PublicKeyringLabel::parse(&label).map_err(|error| JsError::new(&error.to_string()))?;
+            PublicKeyringLabel::parse(&label).map_err(NookError::from)?;
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
@@ -204,9 +204,9 @@ impl NookVaultManager {
 
     /// Explicitly publish a new display name for the unlocked current keyring.
     #[wasm_bindgen]
-    pub async fn rename_identity(&mut self, label: String) -> Result<(), JsError> {
+    pub async fn rename_identity(&mut self, label: String) -> Result<(), NookError> {
         let name =
-            PublicKeyringLabel::parse(&label).map_err(|error| JsError::new(&error.to_string()))?;
+            PublicKeyringLabel::parse(&label).map_err(NookError::from)?;
         self.append_identity_operations(vec![IdentityControlOperation::IdentityPublicNameSet {
             name,
         }])
@@ -222,7 +222,7 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 

@@ -6,14 +6,14 @@ use nook_core::{
     AppProtectionAppBinding, AppProtectionAppBindingRequest, PasskeyAccessProfile,
     PasskeyBrowserObservation,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn record_extension_passkey_creation(
         &self,
         passkey_label: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let ProtectedIdentityLookup::Configured(protected) =
             self.load_protected_local_identity().await?
         else {

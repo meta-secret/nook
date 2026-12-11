@@ -1,12 +1,12 @@
 //! Website login list/reveal for the unlocked extension vault session.
 
 use super::NookVaultManager;
-use crate::NookError;
 use crate::TypedInput;
 use crate::types::{NookFocusedLoginFillCredential, NookFocusedLoginFillRequest};
 use crate::types::{NookLoginAccount, NookLoginFillCredential};
 use nook_core::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretValue};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 struct RevealLoginRequest<'a> {
     secret_id: &'a str,
@@ -595,7 +595,7 @@ impl NookVaultManager {
     pub async fn reveal_website_login_for_focused_fill(
         &mut self,
         request: tsify::Ts<NookFocusedLoginFillRequest>,
-    ) -> Result<NookFocusedLoginFillCredential, JsError> {
+    ) -> Result<NookFocusedLoginFillCredential, NookError> {
         let request = request.decode()?;
         self.ensure_login_fill_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
@@ -607,7 +607,7 @@ impl NookVaultManager {
     pub async fn list_website_login_accounts(
         &mut self,
         origin: &str,
-    ) -> Result<Vec<NookLoginAccount>, JsError> {
+    ) -> Result<Vec<NookLoginAccount>, NookError> {
         self.ensure_login_fill_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.prepare_secret_search_catalog().await?;
@@ -620,7 +620,7 @@ impl NookVaultManager {
         &mut self,
         secret_id: &str,
         origin: &str,
-    ) -> Result<NookLoginFillCredential, JsError> {
+    ) -> Result<NookLoginFillCredential, NookError> {
         self.ensure_login_fill_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.reveal_matching_login_for_fill(&RevealLoginRequest { secret_id, origin })

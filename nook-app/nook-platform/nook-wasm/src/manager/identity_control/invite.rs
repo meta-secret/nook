@@ -12,7 +12,7 @@ use nook_core::{
     IdentityVaultEventId, InviteSigningSeed, IsoTimestamp, OpenedVaultDek,
     ReplicatedIdentityStanding, StorageConnection, StorageMode, VaultKeys,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::storage::identity_log::IdentityLogWrite;
@@ -163,7 +163,7 @@ impl NookVaultManager {
         &mut self,
         input: &NookEnrollmentIssueInput,
         passphrase: String,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         let state = self.current_identity_state().await?;
         let opened = self.opened_identity_vault_keys(&state)?;
         let invite_id = IdentityInviteId::generate()?;
@@ -213,7 +213,7 @@ impl NookVaultManager {
         code: String,
         passphrase: String,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let connection = connection.decode()?;
         let normalized = EnrollmentLinkInput { input: &code }.normalize();
         let payload = CheckedEnrollmentEnvelope::parse(&normalized)?.decrypt(&passphrase)?;

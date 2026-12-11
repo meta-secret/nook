@@ -55,12 +55,12 @@ pub use device_access::{
     DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileTransitionError,
     DeviceAccessProfileVersion, DeviceAccessProtectionKind, DeviceAccessProviderLabelError,
     DeviceCredentialProfile, DiscardedClientEnvironment, IdentityAppInventory,
-    IdentityAppInventoryError, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
-    IdentityVaultAppInventoryRequest, IdentityVaultLinks, IdentityVaultLinksRequest,
-    PasskeyAccessProfile, PasskeyAuthenticatorAttachment, PasskeyBackupState,
-    PasskeyBrowserObservation, PasskeyCreatedAtEvidence, PasskeyCreationCeremony,
-    PasskeyKeeperKind, PasskeyLastUsedAtEvidence, PasskeyMetadataUnrecorded,
-    PasskeyObservedBrowser, PasskeyObservedPlatform, PasskeyTransport,
+    IdentityAppInventoryError, IdentityAppInventoryErrorKind, IdentityVaultAppGrant,
+    IdentityVaultAppGrantKind, IdentityVaultAppInventoryRequest, IdentityVaultLinks,
+    IdentityVaultLinksRequest, PasskeyAccessProfile, PasskeyAuthenticatorAttachment,
+    PasskeyBackupState, PasskeyBrowserObservation, PasskeyCreatedAtEvidence,
+    PasskeyCreationCeremony, PasskeyKeeperKind, PasskeyLastUsedAtEvidence,
+    PasskeyMetadataUnrecorded, PasskeyObservedBrowser, PasskeyObservedPlatform, PasskeyTransport,
     PersistedDeviceIdentityState, VerifiedVaultAccess,
 };
 pub use nook_auth2::MemberLabelState;
@@ -87,11 +87,11 @@ pub(crate) use sync::{
 };
 pub use vault::domain_numbers::*;
 pub use vault::passkey_detail_read::{
-    PasskeyDetailRead, PasskeyDetailReadError, ResolvedPasskeyDetails,
+    PasskeyDetailRead, PasskeyDetailReadError, PasskeyDetailReadErrorKind, ResolvedPasskeyDetails,
 };
 pub use vault::secret_history::{
-    SecretHistory, SecretHistoryDevice, SecretHistoryError, SecretHistoryLocalSigner,
-    SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
+    SecretHistory, SecretHistoryDevice, SecretHistoryError, SecretHistoryErrorKind,
+    SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
     SimpleVaultSchema, VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
@@ -110,8 +110,8 @@ pub use apple_passwords_import::{
     ApplePasswordsImportPlan,
 };
 pub use authenticator::{
-    AuthenticatorEnrollmentError, AuthenticatorEnrollmentSave, AuthenticatorSecret,
-    BackupCodeApplication, BackupCodeAttachMode, BackupCodeInput,
+    AuthenticatorEnrollmentError, AuthenticatorEnrollmentErrorKind, AuthenticatorEnrollmentSave,
+    AuthenticatorSecret, BackupCodeApplication, BackupCodeAttachMode, BackupCodeInput,
     BackupCodePersistenceVerification, EnrollmentOtpauthUri, EnrollmentQrPayload,
     MAX_AUTHENTICATOR_BACKUP_CODE_LEN, MAX_AUTHENTICATOR_BACKUP_CODES,
     NookAuthenticatorEnrollmentCandidate, NookAuthenticatorEnrollmentCandidateRequest,
@@ -158,21 +158,22 @@ pub use enrollment::{
     SharedEnrollmentProviderData, SharedProviderGrant, TypedEnrollmentProvider,
 };
 pub use errors::{
-    AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, BrowserFailure, CryptoFailure, DatabaseError,
-    DatabaseErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind, DriveRequest,
-    EngineFailure, EnginePrecondition, EnrollmentError, EnrollmentErrorKind, EventError,
-    EventErrorKind, EventResult, FailureReport, FailureReportRequest, FlowFailure,
-    ForeignErrorClass, ForeignThrow, FormatFailure, GitHubRequest, ICloudRequest,
-    InviteContinuation, InviteGrant, InviteJoinFailure, InviteJoinStep, InviteRefusal,
-    LocalStoreFailure, MessageKey, MultiDeviceError, MultiDeviceErrorKind, NookFailure,
-    PasskeyRefusal, PasswordError, PasswordErrorKind, ProtocolViolation, ProtonPassImportRefusal,
-    ProviderAnswer, ProviderAnswerMismatch, ProviderFailure, ProviderFailureCause,
-    ProviderJoinStep, ProviderRequest, ProviderSwitchBack, ProviderSyncFailure, ProviderSyncOrigin,
-    RecoveryPassphraseErrorKind, Refusal, S3Request, SecretPayloadError, SecretPayloadErrorKind,
-    SessionError, SessionErrorKind, SignInFailure, StatusMeaning, TokenSource, TransportFailure,
-    UnknownMessageKey, ValidationError, ValidationKind, VaultCryptoError, VaultCryptoErrorKind,
-    VaultEpochError, VaultEpochErrorKind, VaultError, VaultFailure, VaultFormatError,
-    VaultFormatErrorKind, VaultResult, VaultSyncError, VaultSyncErrorKind,
+    AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, AppProtectionFailure, BrowserFailure,
+    CryptoFailure, DatabaseError, DatabaseErrorKind, DeviceKeyProtectionError,
+    DeviceKeyProtectionErrorKind, DriveRequest, EngineFailure, EnginePrecondition, EnrollmentError,
+    EnrollmentErrorKind, EventError, EventErrorKind, EventResult, FailureReport,
+    FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow, FormatFailure,
+    GitHubRequest, ICloudRequest, InviteContinuation, InviteGrant, InviteJoinFailure,
+    InviteJoinStep, InviteRefusal, LocalStoreFailure, MessageKey, MultiDeviceError,
+    MultiDeviceErrorKind, NookFailure, PasskeyRefusal, PasswordError, PasswordErrorKind,
+    ProtocolViolation, ProtonPassImportRefusal, ProviderAnswer, ProviderAnswerMismatch,
+    ProviderFailure, ProviderFailureCause, ProviderJoinStep, ProviderRequest, ProviderSwitchBack,
+    ProviderSyncFailure, ProviderSyncOrigin, RecoveryPassphraseErrorKind, Refusal, S3Request,
+    SecretPayloadError, SecretPayloadErrorKind, SessionError, SessionErrorKind, SignInFailure,
+    StatusMeaning, TokenSource, TransportFailure, UnknownMessageKey, ValidationError,
+    ValidationKind, VaultCryptoError, VaultCryptoErrorKind, VaultEpochError, VaultEpochErrorKind,
+    VaultError, VaultFailure, VaultFormatError, VaultFormatErrorKind, VaultResult, VaultSyncError,
+    VaultSyncErrorKind,
 };
 pub use errors::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
 pub use google_authenticator_import::{
@@ -218,8 +219,9 @@ pub use nook_companion_core::{
     DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS, DEFAULT_SIMPLE_VAULT_URL, LoginContextObservation,
     MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT, MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS,
     OAuthOriginSupport, OAuthOriginUnsupportedReason, PageInputFieldObservation, PageInputType,
-    VaultHostPolicyError, WebsiteLoginMatchAvailability, WebsiteLoginMatchAvailabilityKind,
-    WebsiteLoginMatchAvailabilityWire, WebsitePasskeyEvidence, WebsitePasskeyProposal,
+    VaultHostPolicyError, VaultHostPolicyErrorKind, WebsiteLoginMatchAvailability,
+    WebsiteLoginMatchAvailabilityKind, WebsiteLoginMatchAvailabilityWire, WebsitePasskeyEvidence,
+    WebsitePasskeyProposal,
 };
 pub use nook_companion_core::{
     AuthenticationFieldCount, AuthenticationPasskeyAccountCount,

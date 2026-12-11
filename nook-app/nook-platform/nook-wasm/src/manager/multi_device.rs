@@ -6,7 +6,6 @@
 use super::NookVaultManager;
 use super::verified_access::VerifiedVaultAccessFlow;
 use crate::BrowserTimestamp;
-use crate::NookError;
 use crate::{NookJoinRequest, NookVaultMember};
 use nook_core::{
     BuildMembersRecordsRequest, MemberFromIdentityRequest, ResolveMemberRosterRequest,
@@ -17,7 +16,7 @@ use nook_core::{
     DeviceId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel, MultiDeviceError,
     SentinelConfiguration, SymmetricKey, VaultMetaState, VaultOperation, VaultType,
 };
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 enum SentinelShareIssuance {
@@ -28,29 +27,29 @@ enum SentinelShareIssuance {
 #[wasm_bindgen]
 impl NookVaultManager {
     /// Verify that passkey authorization loaded this browser's device identity.
-    pub fn init_device(&mut self) -> Result<(), JsError> {
+    pub fn init_device(&mut self) -> Result<(), NookError> {
         self.ensure_device_identity()?;
         Ok(())
     }
 
-    pub fn list_pending_joins(&self) -> Result<Vec<NookJoinRequest>, JsError> {
+    pub fn list_pending_joins(&self) -> Result<Vec<NookJoinRequest>, NookError> {
         Ok(self.pending_joins()?)
     }
 
     /// Pull the latest vault file from storage when it changed; update the active session.
-    pub fn list_vault_members(&self) -> Result<Vec<NookVaultMember>, JsError> {
+    pub fn list_vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
         Ok(self.vault_members()?)
     }
 
     /// Ensure the genesis / approver device appears in the roster when keys are
     /// present but `members:` rows were not replayed from the event log.
     #[wasm_bindgen]
-    pub async fn ensure_vault_roster_hydrated_js(&mut self) -> Result<bool, JsError> {
+    pub async fn ensure_vault_roster_hydrated_js(&mut self) -> Result<bool, NookError> {
         Ok(self.ensure_vault_roster_hydrated().await?)
     }
 
     /// Device B publishes a join request record with its public key.
-    pub async fn create_join_request(&mut self, requested_at: String) -> Result<(), JsError> {
+    pub async fn create_join_request(&mut self, requested_at: String) -> Result<(), NookError> {
         let identity = self.device_identity()?;
         let signing = self.ensure_signing_identity().await?;
         let signing_pk =
@@ -70,7 +69,7 @@ impl NookVaultManager {
     }
 
     /// Device A approves a pending join by encrypting DEC for the requester.
-    pub async fn approve_join_request(&mut self, join_device_id: String) -> Result<(), JsError> {
+    pub async fn approve_join_request(&mut self, join_device_id: String) -> Result<(), NookError> {
         self.application
             .validate_session_access(self.vault.architecture.vault_type)?;
         let identity = self.device_identity()?;
@@ -248,7 +247,7 @@ impl NookVaultManager {
         join_public_key: String,
         join_signing_public_key: String,
         label: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.application
             .validate_extension_approval(self.vault.architecture.vault_type)?;
         let identity = self.device_identity()?;
@@ -293,12 +292,12 @@ impl NookVaultManager {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn device_signing_public_key_js(&mut self) -> Result<String, JsError> {
+    pub async fn device_signing_public_key_js(&mut self) -> Result<String, NookError> {
         let signing = self.ensure_signing_identity().await?;
         Ok(hex::encode(signing.verifying_key().as_bytes()))
     }
 
-    pub async fn deny_join_request(&mut self, join_device_id: String) -> Result<(), JsError> {
+    pub async fn deny_join_request(&mut self, join_device_id: String) -> Result<(), NookError> {
         let records = self.stored_records_snapshot();
         let join_device = DeviceId::parse(&join_device_id)?;
         if !records.iter().any(|record| {
@@ -321,7 +320,7 @@ impl NookVaultManager {
         &mut self,
         secrets_key: String,
         members_key: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
@@ -349,7 +348,7 @@ impl NookVaultManager {
     }
 
     /// Back-compat alias — `members_key` must equal `secrets_key` (legacy test path only).
-    pub async fn enroll_with_dec(&mut self, dec: String) -> Result<(), JsError> {
+    pub async fn enroll_with_dec(&mut self, dec: String) -> Result<(), NookError> {
         self.enroll_with_keys(dec.clone(), dec).await
     }
 }
@@ -491,12 +490,12 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
     #[wasm_bindgen_test]
-    fn empty_multi_device_queries_are_safe() -> Result<(), JsError> {
+    fn empty_multi_device_queries_are_safe() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.vault.members_key = nook_core::VaultKeys::generate()?
             .members_key
@@ -509,7 +508,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn guarded_multi_device_operations_fail_closed() -> Result<(), JsError> {
+    async fn guarded_multi_device_operations_fail_closed() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         assert!(
             manager
@@ -548,7 +547,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn multi_device_identity_and_join_guards_fail_closed() -> Result<(), JsError> {
+    async fn multi_device_identity_and_join_guards_fail_closed() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         assert!(manager.device_signing_public_key_js().await.is_err());
         assert!(

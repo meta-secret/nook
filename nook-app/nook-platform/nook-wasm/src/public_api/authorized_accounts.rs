@@ -8,7 +8,7 @@ use crate::DriveStorageClientShareFolderWithEmail;
 use crate::NookGoogleDriveFolder;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{AuthorizedAccountList, JoinerAccountCheck};
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 impl DriveStorageClient<'_> {
@@ -26,7 +26,7 @@ impl DriveStorageClient<'_> {
 struct AccountListOutput<'a>(&'a AuthorizedAccountList);
 
 impl AccountListOutput<'_> {
-    fn encode(self) -> Result<tsify::Ts<AuthorizedAccountList>, JsError> {
+    fn encode(self) -> Result<tsify::Ts<AuthorizedAccountList>, NookError> {
         Ok(self.0.encode()?)
     }
 }
@@ -39,7 +39,7 @@ impl AccountListOutput<'_> {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn connect_google_drive_vault_folder(
     access_token: &str,
-) -> Result<NookGoogleDriveFolder, wasm_bindgen::JsError> {
+) -> Result<NookGoogleDriveFolder, crate::NookError> {
     let token = DriveStorageClient::access_token(access_token)?;
     let folder = DriveStorageClient::new(&token)
         .connect_vault_folder()
@@ -52,7 +52,7 @@ impl AccountListOutput<'_> {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_google_drive_authorized_accounts(
     access_token: &str,
     folder_id: &str,
-) -> Result<tsify::Ts<AuthorizedAccountList>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
     let token = DriveStorageClient::access_token(access_token)?;
     let accounts = DriveStorageClient::new(&token)
         .authorized_accounts(folder_id)
@@ -67,7 +67,7 @@ impl AccountListOutput<'_> {
     access_token: &str,
     folder_id: &str,
     email: &str,
-) -> Result<tsify::Ts<AuthorizedAccountList>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
     let token = DriveStorageClient::access_token(access_token)?;
     let client = DriveStorageClient::new(&token);
     let email = client.authorized_accounts(folder_id).await?.addition(email)?;
@@ -87,7 +87,7 @@ impl AccountListOutput<'_> {
     access_token: &str,
     folder_id: &str,
     email: &str,
-) -> Result<tsify::Ts<AuthorizedAccountList>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
     let token = DriveStorageClient::access_token(access_token)?;
     let client = DriveStorageClient::new(&token);
     let accounts = client.authorized_accounts(folder_id).await?;
@@ -107,7 +107,7 @@ impl AccountListOutput<'_> {
 )]
 pub fn icloud_authorized_accounts(
     share: &tsify::Ts<nook_core::ICloudShareObservation>,
-) -> Result<tsify::Ts<AuthorizedAccountList>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookError> {
     let share = share.decode()?;
     AccountListOutput(&AuthorizedAccountList::from_icloud_participants(
         &share.participants,
@@ -125,7 +125,7 @@ pub fn icloud_authorized_accounts(
 pub fn authorized_invite_account(
     accounts: &tsify::Ts<AuthorizedAccountList>,
     email: &str,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let accounts = accounts.decode()?;
     Ok(accounts.invite_account(email)?.email.as_str().to_owned())
 }
@@ -135,7 +135,7 @@ pub fn authorized_invite_account(
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn verify_joiner_account(
     invited: &str,
     signed_in: &str,
-) -> Result<(), wasm_bindgen::JsError> {
+) -> Result<(), crate::NookError> {
     Ok(JoinerAccountCheck { invited, signed_in }.verify()?)
 }
 
@@ -149,7 +149,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn invites_and_joins_use_the_rust_account_rules() -> Result<(), JsError> {
+    fn invites_and_joins_use_the_rust_account_rules() -> Result<(), NookError> {
         let accounts =
             AuthorizedAccountList::from_drive_permissions(&[DrivePermissionObservation {
                 id: "w".into(),

@@ -3,7 +3,7 @@
 use crate::TypedOutput;
 use nook_core::{AuthenticationWorkflowMatch, SecretId, WebsiteLoginSaveDecision};
 use tsify::Tsify;
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Generated structural input for one explicitly selected credential value.
@@ -145,12 +145,12 @@ impl NookAuthenticationWorkflowMatch {
         }
     }
 
-    pub fn snapshot(&self) -> Result<NookAuthenticationWorkflowSnapshot, wasm_bindgen::JsError> {
+    pub fn snapshot(&self) -> Result<NookAuthenticationWorkflowSnapshot, crate::NookError> {
         match self.0 {
             AuthenticationWorkflowMatch::NoMatch => {
-                Err(JsError::new("authentication workflow was not detected"))
+                Err(NookError::invariant("authentication workflow was not detected"))
             }
-            AuthenticationWorkflowMatch::Rejected => Err(JsError::new(
+            AuthenticationWorkflowMatch::Rejected => Err(NookError::invariant(
                 "authentication workflow observations were rejected",
             )),
             AuthenticationWorkflowMatch::Matched(snapshot) => {
@@ -282,7 +282,7 @@ impl NookAuthenticationWorkflowSnapshot {
     #[wasm_bindgen(getter, js_name = approvalRequirement)]
     pub fn approval_requirement(
         &self,
-    ) -> Result<tsify::Ts<nook_core::AuthenticationApprovalRequirement>, wasm_bindgen::JsError>
+    ) -> Result<tsify::Ts<nook_core::AuthenticationApprovalRequirement>, crate::NookError>
     {
         let result = { self.0.approval_requirement };
         Ok(result.encode()?)
@@ -291,7 +291,7 @@ impl NookAuthenticationWorkflowSnapshot {
     #[wasm_bindgen(getter, js_name = savedLoginCapability)]
     pub fn saved_login_capability(
         &self,
-    ) -> Result<tsify::Ts<nook_core::AuthenticationSavedLoginCapability>, wasm_bindgen::JsError>
+    ) -> Result<tsify::Ts<nook_core::AuthenticationSavedLoginCapability>, crate::NookError>
     {
         let result = { self.0.saved_login_capability() };
         Ok(result.encode()?)
@@ -424,9 +424,9 @@ impl NookWebsiteLoginSavePlan {
     }
 
     #[wasm_bindgen(getter, js_name = secretId)]
-    pub fn secret_id(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn secret_id(&self) -> Result<String, crate::NookError> {
         match &self.target {
-            WebsiteLoginSaveTarget::NoExistingSecret => Err(JsError::new(
+            WebsiteLoginSaveTarget::NoExistingSecret => Err(NookError::invariant(
                 "login save decision does not target an existing secret",
             )),
             WebsiteLoginSaveTarget::ExistingSecret(secret_id) => Ok(secret_id.clone()),
@@ -483,7 +483,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn authentication_observation_and_snapshot_wrappers_project_fields() -> Result<(), JsError> {
+    fn authentication_observation_and_snapshot_wrappers_project_fields() -> Result<(), NookError> {
         let observation =
             NookAuthenticationPageObservation::new(1, 1, 0, 0, 1, false, true, false, true, 2);
         let mut observations = NookAuthenticationPageObservations::new();

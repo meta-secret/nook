@@ -6,7 +6,7 @@ use super::{
 };
 use crate::BrowserSelectedVaultContextKind;
 use crate::device_access::NookDeviceAccessSnapshot;
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -30,11 +30,11 @@ impl NookIdentityDirectorySnapshot {
             reason = "FFI boundary: accepts the identity-array index as a JavaScript Number scalar"
         )
     )]
-    pub fn identity(&self, index: usize) -> Result<NookIdentitySnapshot, wasm_bindgen::JsError> {
+    pub fn identity(&self, index: usize) -> Result<NookIdentitySnapshot, crate::NookError> {
         self.identities
             .get(index)
             .cloned()
-            .ok_or_else(|| JsError::new("Identity index is out of bounds"))
+            .ok_or_else(|| NookError::invariant("Identity index is out of bounds"))
     }
 
     #[wasm_bindgen(getter, js_name = selectedVaultContextKind)]
@@ -47,11 +47,11 @@ impl NookIdentityDirectorySnapshot {
         )
     }
 
-    pub fn current_browser_identity(&self) -> Result<NookIdentitySnapshot, wasm_bindgen::JsError> {
+    pub fn current_browser_identity(&self) -> Result<NookIdentitySnapshot, crate::NookError> {
         if self.selected_vault_context_kind()
             != NookSelectedVaultIdentityContextKind::LinkedWithCurrent
         {
-            return Err(JsError::new(
+            return Err(NookError::invariant(
                 "No linked identity grants this browser access to the selected vault",
             ));
         }
@@ -75,10 +75,10 @@ impl NookIdentityDirectorySnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = selectedIdentityId)]
-    pub fn selected_identity_id(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn selected_identity_id(&self) -> Result<String, crate::NookError> {
         match &self.selection {
             NookIdentityDirectorySelection::Empty => {
-                Err(JsError::new("Identity directory has no selection"))
+                Err(NookError::invariant("Identity directory has no selection"))
             }
             NookIdentityDirectorySelection::Selected(identity_id) => Ok(identity_id.clone()),
         }

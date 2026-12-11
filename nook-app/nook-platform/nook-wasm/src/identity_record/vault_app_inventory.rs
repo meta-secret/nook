@@ -5,7 +5,7 @@ use super::{
 };
 use crate::NookDatabase;
 use nook_core::{IdentityAppInventory, IdentityRecord, IdentityVaultAppInventoryRequest};
-use wasm_bindgen::JsError;
+use crate::NookError;
 
 pub(super) struct BrowserIdentityVaultAppInventory<'a> {
     pub(super) identity: &'a IdentityRecord,
@@ -18,21 +18,21 @@ impl NookIdentitySnapshot {
     pub(super) async fn with_vault_app_inventory(
         mut self,
         request: BrowserIdentityVaultAppInventory<'_>,
-    ) -> Result<Self, JsError> {
+    ) -> Result<Self, NookError> {
         let mut inventory = IdentityAppInventory::new(request.identity);
         for vault in &request.identity.vault_deks {
             let store = NookDatabase::load_local_event_store_strict(vault.store_id.as_str())
                 .await
-                .map_err(|error| JsError::new(&error.to_string()))?;
+                .map_err(NookError::from)?;
             let graph = store
                 .load_graph(vault.store_id.as_str())
-                .map_err(|error| JsError::new(&error.to_string()))?;
+                .map_err(NookError::from)?;
             inventory = inventory
                 .include_vault(&IdentityVaultAppInventoryRequest {
                     store_id: &vault.store_id,
                     graph: &graph,
                 })
-                .map_err(|error| JsError::new(&error.to_string()))?;
+                .map_err(NookError::from)?;
         }
         self.members = inventory
             .into_members()
@@ -46,7 +46,7 @@ impl NookIdentitySnapshot {
             })
             .collect();
         self.app_key_count =
-            u32::try_from(self.members.len()).map_err(|error| JsError::new(&error.to_string()))?;
+            u32::try_from(self.members.len()).map_err(NookError::from)?;
         Ok(self)
     }
 }

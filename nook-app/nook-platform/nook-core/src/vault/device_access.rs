@@ -26,7 +26,8 @@ mod credential_profile;
 pub use credential_profile::*;
 mod identity_app_inventory;
 pub use identity_app_inventory::{
-    IdentityAppInventory, IdentityAppInventoryError, IdentityVaultAppInventoryRequest,
+    IdentityAppInventory, IdentityAppInventoryError, IdentityAppInventoryErrorKind,
+    IdentityVaultAppInventoryRequest,
 };
 mod passkey_keeper;
 mod passkey_observation;

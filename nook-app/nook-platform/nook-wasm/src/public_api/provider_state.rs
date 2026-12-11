@@ -7,7 +7,8 @@ use nook_core::{
     DraftStorageConnection, GithubDraft, GithubPat, GithubPatMask, LocalFolderDraft, ProviderDraft,
     ProviderSelection, S3Draft, StagedStorageConnection, StorageConnection,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,10 +31,10 @@ impl NookProviderSelection {
         }
     }
     #[wasm_bindgen(getter, js_name = providerId)]
-    pub fn provider_id(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn provider_id(&self) -> Result<String, crate::NookError> {
         match &self.0 {
             ProviderSelection::Selected(id) => Ok(id.as_str().to_owned()),
-            ProviderSelection::Unavailable => Err(JsError::new("provider selection is missing")),
+            ProviderSelection::Unavailable => Err(NookError::invariant("provider selection is missing")),
         }
     }
 }
@@ -59,11 +60,11 @@ impl NookStagedStorageArgs {
         }
     }
     #[wasm_bindgen(getter)]
-    pub fn args(&self) -> Result<tsify::Ts<NookStorageConnection>, wasm_bindgen::JsError> {
+    pub fn args(&self) -> Result<tsify::Ts<NookStorageConnection>, crate::NookError> {
         let result = match &self.0 {
             StagedStorageConnection::Ready(args) => Ok(args.clone()),
             StagedStorageConnection::Incomplete => {
-                Err(JsError::new("staged storage is incomplete"))
+                Err(NookError::invariant("staged storage is incomplete"))
             }
         }?;
         Ok(result.encode()?)
@@ -97,10 +98,10 @@ impl NookGithubPatHint {
         }
     }
     #[wasm_bindgen(getter)]
-    pub fn value(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn value(&self) -> Result<String, crate::NookError> {
         match &self.0 {
             GithubPatMask::Hint(value) => Ok(value.clone()),
-            GithubPatMask::NoToken => Err(JsError::new("GitHub PAT hint is unavailable")),
+            GithubPatMask::NoToken => Err(NookError::invariant("GitHub PAT hint is unavailable")),
         }
     }
 }
@@ -110,7 +111,7 @@ impl NookGithubPatHint {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn local_vault_storage_args() -> Result<tsify::Ts<NookStorageConnection>, wasm_bindgen::JsError>
+pub fn local_vault_storage_args() -> Result<tsify::Ts<NookStorageConnection>, crate::NookError>
 {
     Ok(StorageConnection::Local.encode()?)
 }
@@ -122,7 +123,7 @@ pub fn local_vault_storage_args() -> Result<tsify::Ts<NookStorageConnection>, wa
 )]
 pub fn authenticated_vault_storage_args(
     provider: &tsify::Ts<nook_core::StorageProvider>,
-) -> Result<tsify::Ts<NookStorageConnection>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<NookStorageConnection>, crate::NookError> {
     let provider = provider.decode()?;
     Ok(provider.storage_connection().encode()?)
 }
@@ -136,7 +137,7 @@ pub fn authenticated_vault_storage_args(
 )]
 pub fn draft_storage_args(
     draft: &tsify::Ts<ProviderDraft>,
-) -> Result<tsify::Ts<DraftStorageConnection>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<DraftStorageConnection>, crate::NookError> {
     let draft = draft.decode()?;
     Ok(draft.storage_connection().encode()?)
 }
@@ -149,7 +150,7 @@ pub fn draft_storage_args(
 )]
 pub fn provider_draft_kind(
     draft: &tsify::Ts<ProviderDraft>,
-) -> Result<tsify::Ts<nook_core::ProviderKind>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::ProviderKind>, crate::NookError> {
     let draft = draft.decode()?;
     Ok(draft.kind().encode()?)
 }
@@ -162,7 +163,7 @@ pub fn provider_draft_kind(
 )]
 pub fn provider_row_draft(
     row: &tsify::Ts<nook_core::StorageProvider>,
-) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
     let row = row.decode()?;
     Ok(ProviderDraft::from(row.provider).encode()?)
 }
@@ -175,7 +176,7 @@ pub fn provider_row_draft(
 )]
 pub fn local_folder_provider_draft(
     folder: &NookLocalFolderConfig,
-) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
     let folder = folder.provider()?;
     Ok(ProviderDraft::LocalFolder(LocalFolderDraft::Selected(folder)).encode()?)
 }
@@ -190,7 +191,7 @@ pub fn local_folder_provider_draft(
 )]
 pub fn google_drive_authorization_freshness(
     check: &tsify::Ts<nook_core::GoogleDriveAuthorizationCheck>,
-) -> Result<tsify::Ts<nook_core::GoogleDriveAuthorizationFreshness>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::GoogleDriveAuthorizationFreshness>, crate::NookError> {
     Ok(check.decode()?.freshness()?.encode()?)
 }
 
@@ -203,7 +204,7 @@ pub fn google_drive_authorization_freshness(
 )]
 pub fn put_provider_sign_in(
     request: &tsify::Ts<nook_core::ProviderSignInUpdate>,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
     let request = request.decode()?;
     Ok(request.apply().encode()?)
 }
@@ -216,7 +217,7 @@ pub fn put_provider_sign_in(
 )]
 pub fn staged_storage_args(
     draft: &tsify::Ts<ProviderDraft>,
-) -> Result<NookStagedStorageArgs, wasm_bindgen::JsError> {
+) -> Result<NookStagedStorageArgs, crate::NookError> {
     let draft = draft.decode()?;
     Ok(NookStagedStorageArgs::new(draft.staged_connection()))
 }
@@ -229,7 +230,7 @@ pub fn staged_storage_args(
 )]
 pub fn provider_draft_label(
     draft: &tsify::Ts<ProviderDraft>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let draft = draft.decode()?;
     Ok(draft.label())
 }
@@ -242,7 +243,7 @@ pub fn provider_draft_label(
 )]
 pub fn provider_draft_credential_readiness(
     draft: &tsify::Ts<ProviderDraft>,
-) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, crate::NookError> {
     let draft = draft.decode()?;
     Ok(draft.credential_readiness().encode()?)
 }
@@ -255,7 +256,7 @@ pub fn provider_draft_credential_readiness(
 )]
 pub fn begin_provider_draft(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
     let kind = kind.decode()?;
     Ok(ProviderDraft::begin(kind).encode()?)
 }
@@ -269,7 +270,7 @@ pub fn begin_provider_draft(
 )]
 pub fn github_provider_draft(
     form: &tsify::Ts<nook_core::GithubDraftForm>,
-) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
     let form = form.decode()?;
     Ok(ProviderDraft::Github(GithubDraft::from(form)).encode()?)
 }
@@ -282,7 +283,7 @@ pub fn github_provider_draft(
 )]
 pub fn s3_provider_draft(
     connection: &tsify::Ts<nook_core::S3Connection>,
-) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
     let connection = connection.decode()?;
     Ok(ProviderDraft::S3(S3Draft::Ready(connection)).encode()?)
 }
@@ -297,7 +298,7 @@ pub fn s3_provider_draft(
 pub fn s3_draft_with_key(
     draft: &tsify::Ts<ProviderDraft>,
     key: &tsify::Ts<nook_core::S3KeyDraft>,
-) -> Result<tsify::Ts<nook_core::S3DraftValidation>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::S3DraftValidation>, crate::NookError> {
     let draft = draft.decode()?;
     let key = key.decode()?;
     Ok(draft.with_s3_key(&key)?.encode()?)
@@ -313,7 +314,7 @@ pub fn s3_draft_with_key(
 pub fn github_draft_with_token(
     draft: &tsify::Ts<ProviderDraft>,
     token: &str,
-) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<ProviderDraft>, crate::NookError> {
     let draft = draft.decode()?;
     Ok(draft.with_github_token(token)?.encode()?)
 }
@@ -326,7 +327,7 @@ pub fn github_draft_with_token(
 )]
 pub fn provider_draft_gap_translation_key(
     gap: &tsify::Ts<nook_core::ProviderDraftGap>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let gap = gap.decode()?;
     Ok(gap.translation_key().as_str().to_owned())
 }
@@ -353,24 +354,24 @@ mod tests {
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    fn ts<T: Tsify + Serialize>(value: &T) -> Result<tsify::Ts<T>, JsError> {
+    fn ts<T: Tsify + Serialize>(value: &T) -> Result<tsify::Ts<T>, NookError> {
         Ok(value.encode()?)
     }
 
     /// A request as the host sends it, for the request types that only decode.
-    fn wire<T: Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, JsError> {
+    fn wire<T: Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, NookError> {
         let value = value
             .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-            .map_err(|_| JsError::new("fixture"))?;
+            .map_err(|_| NookError::invariant("fixture"))?;
         Ok(tsify::Ts::new_unchecked(value))
     }
 
-    fn github_form(token: &str, repository: &str) -> Result<tsify::Ts<GithubDraftForm>, JsError> {
+    fn github_form(token: &str, repository: &str) -> Result<tsify::Ts<GithubDraftForm>, NookError> {
         wire(&serde_json::json!({ "token": token, "repository": repository }))
     }
 
     #[wasm_bindgen_test]
-    fn draft_exports_project_connections_labels_and_readiness() -> Result<(), JsError> {
+    fn draft_exports_project_connections_labels_and_readiness() -> Result<(), NookError> {
         let github = github_provider_draft(&github_form(" github_pat_TEST-ONLY ", " team ")?)?;
         assert_eq!(provider_draft_label(&github)?, "GitHub · team");
         assert!(matches!(
@@ -418,7 +419,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn a_row_a_chosen_folder_and_a_fresh_sign_in_become_drafts_and_rows() -> Result<(), JsError> {
+    fn a_row_a_chosen_folder_and_a_fresh_sign_in_become_drafts_and_rows() -> Result<(), NookError> {
         let row = WasmFixture::github_row("github", "github_pat_TEST-ONLY", "team")?;
         let draft = provider_row_draft(&ts(&row)?)?;
         assert_eq!(
@@ -440,7 +441,7 @@ mod tests {
             local_folder_provider_draft(&NookLocalFolderConfig::fixture("backups", " ")).is_err()
         );
 
-        let authorization = |token: &str| -> Result<GoogleDriveAuthorization, JsError> {
+        let authorization = |token: &str| -> Result<GoogleDriveAuthorization, NookError> {
             Ok(GoogleDriveAuthorization {
                 access_token: WasmFixture::secret(token)?,
                 expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
@@ -460,7 +461,7 @@ mod tests {
                 saved
                     .clone()
                     .complete()
-                    .map_err(|gap| JsError::new(gap.translation_key().as_str()))?,
+                    .map_err(|gap| NookError::invariant(gap.translation_key().as_str()))?,
             )],
             active_vault_store_id: ActiveVaultScope::Unselected,
         };
@@ -474,7 +475,7 @@ mod tests {
         }))?;
         let updated = put_provider_sign_in(&request)?.to_rust()?;
         let [row] = updated.providers.as_slice() else {
-            return Err(JsError::new("the row stays"));
+            return Err(NookError::invariant("the row stays"));
         };
         assert_eq!(
             row.provider.secrets().first().map(|token| token.expose()),
@@ -484,7 +485,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn the_pat_hint_never_shows_the_token() -> Result<(), JsError> {
+    fn the_pat_hint_never_shows_the_token() -> Result<(), NookError> {
         let hint = mask_github_pat_hint("github_pat_11AAAAAAAAAAAAAA");
         assert_eq!(hint.state(), NookGithubPatHintState::Available);
         assert_eq!(hint.value()?, "github_pat_11A…");

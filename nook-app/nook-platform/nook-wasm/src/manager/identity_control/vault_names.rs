@@ -11,7 +11,7 @@ use nook_core::{
     IdentityVaultReach, LocalEventWrite, ProviderRowLookup, ProviderRows, StorageConnection,
     StoreId,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::NookRemoteSource;
 use crate::manager::NookVaultManager;
@@ -29,7 +29,7 @@ impl NookVaultManager {
         &self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         store_id: &str,
-    ) -> Result<tsify::Ts<GrantedVaultNameRead>, JsError> {
+    ) -> Result<tsify::Ts<GrantedVaultNameRead>, NookError> {
         let providers = snapshot.decode()?.providers;
         let store_id = StoreId::parse(store_id)?;
         let rows = ProviderRows {

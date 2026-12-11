@@ -2,7 +2,8 @@
 use crate::storage::generation::SimpleGeneration;
 use crate::{TypedOutput, storage::generation::inventory::DeviceInventory};
 use nook_core::simple_release::compatibility::SimpleLocalInventory;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -15,26 +16,26 @@ pub enum SimpleVaultMigrationStatus {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn simple_vault_migration_status() -> Result<SimpleVaultMigrationStatus, JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn simple_vault_migration_status() -> Result<SimpleVaultMigrationStatus, NookError> {
     SimpleGeneration::status().await.map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn migrate_simple_vault_generation() -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn migrate_simple_vault_generation() -> Result<(), NookError> {
     SimpleGeneration::migrate().await.map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn simple_vault_can_clean_generations() -> Result<bool, JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn simple_vault_can_clean_generations() -> Result<bool, NookError> {
     SimpleGeneration::can_clean().await.map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn clean_simple_vault_generations() -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn clean_simple_vault_generations() -> Result<(), NookError> {
     SimpleGeneration::clean().await.map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn inspect_simple_local_formats() -> Result<tsify::Ts<SimpleLocalInventory>,JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn inspect_simple_local_formats() -> Result<tsify::Ts<SimpleLocalInventory>,NookError> {
     Ok(DeviceInventory::inspect().await.encode()?)
 }

@@ -1,8 +1,8 @@
 use super::NookVaultArchitecture;
-use crate::NookError;
 use nook_core::{MultiDeviceError, SentinelGenesisPhase, SentinelUnlockReadiness};
 use std::mem;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 #[wasm_bindgen]
 pub struct NookSentinelUnlockSessionStatus {
@@ -24,11 +24,11 @@ impl NookSentinelUnlockSessionStatus {
         }
     }
 
-    pub(crate) fn from_status(status: nook_core::SentinelUnlockStatus) -> Result<Self, JsError> {
+    pub(crate) fn from_status(status: nook_core::SentinelUnlockStatus) -> Result<Self, NookError> {
         Ok(Self {
             active: true,
             collected: u8::try_from(usize::from(status.collected)).map_err(|_| {
-                JsError::new(
+                NookError::invariant(
                     "Sentinel unlock contribution count exceeds the JavaScript bridge limit.",
                 )
             })?,
@@ -82,7 +82,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
     fn unlock_status_bridge_projects_counts_and_rejects_overflow()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let status = SentinelUnlockStatus {
             collected: 2.into(),
             threshold: 3.into(),

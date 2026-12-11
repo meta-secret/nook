@@ -33,7 +33,6 @@ use nook_core::{
     ConnectAccessStatus, EventGraphAuthorizationProjection, EventId, IdentityVaultDekEpoch,
     IdentityVaultEventId, StorageConnection, StorageMode, StoreId, VaultAccessStatus,
 };
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 impl NookError {
@@ -57,7 +56,7 @@ mod tests {
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
     use crate::test_fixtures::WasmFixture;
-    use wasm_bindgen::JsError;
+    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct CeremonyErrorScenario {
@@ -188,7 +187,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn local_assessment_reports_new_vault_and_stays_local() -> Result<(), JsError> {
+    async fn local_assessment_reports_new_vault_and_stays_local() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -217,7 +216,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    fn genesis_key_helpers_cover_simple_and_sentinel_architectures() -> Result<(), JsError> {
+    fn genesis_key_helpers_cover_simple_and_sentinel_architectures() -> Result<(), NookError> {
         let identity = nook_core::DeviceIdentity::generate()?;
         let mut simple = NookVaultManager::new();
         simple.initialize_genesis_vault(&identity)?;
@@ -277,7 +276,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn connect_fresh_local_bootstraps_genesis_and_can_be_assessed() -> Result<(), JsError> {
+    async fn connect_fresh_local_bootstraps_genesis_and_can_be_assessed() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -311,7 +310,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn connect_existing_local_content_rejects_legacy_without_event_log() -> Result<(), JsError>
+    async fn connect_existing_local_content_rejects_legacy_without_event_log() -> Result<(), NookError>
     {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
@@ -325,7 +324,7 @@ mod tests {
             .await
             .is_ok()
         {
-            return Err(JsError::new(
+            return Err(NookError::invariant(
                 "legacy local content must require the event log",
             ));
         }
@@ -341,7 +340,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn initialize_empty_local_session_persists_a_ready_event_log() -> Result<(), JsError> {
+    async fn initialize_empty_local_session_persists_a_ready_event_log() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -464,7 +463,7 @@ impl NookVaultManager {
     pub async fn connect(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let connection = connection.decode()?;
         self.connect_internal(&connection, nook_core::VaultGenesisIntent::DetectExisting)
             .await
@@ -474,7 +473,7 @@ impl NookVaultManager {
     pub async fn connect_fresh(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let connection = connection.decode()?;
         self.connect_internal(&connection, nook_core::VaultGenesisIntent::ForceFresh)
             .await
@@ -484,7 +483,7 @@ impl NookVaultManager {
         &mut self,
         connection: &StorageConnection,
         genesis_intent: nook_core::VaultGenesisIntent,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         tracing::info!(
             scope = "wasm-connect",
@@ -574,7 +573,7 @@ impl NookVaultManager {
         &mut self,
         identity: &nook_core::DeviceIdentity,
         content: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         if self.event_log_has_events().await? || self.ensure_event_log_mode().await? {
             self.event_log.enabled = true;
             let cache = match NookDatabase::load_from_indexed_db().await? {

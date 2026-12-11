@@ -14,7 +14,7 @@ use nook_core::{
     VaultProjection, VaultType,
 };
 use std::mem;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// The vault log can admit a device independently of the owning identity.
 /// An identity grant also has to match the epoch of the vault being opened.
@@ -126,7 +126,7 @@ impl NookVaultManager {
         source: &tsify::Ts<NookRemoteSource>,
         store_id: &str,
         page_limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         let app_key = self.unlocked_app_key()?;
         let store_id = StoreId::parse(store_id)?;
         let source = source.decode()?;

@@ -9,7 +9,7 @@ use nook_core::{
     VaultUserRecordBatch,
 };
 
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
 use crate::NookError;
@@ -76,10 +76,10 @@ pub(in crate::manager) enum CeremonyState<T> {
 }
 
 impl<T> CeremonyState<T> {
-    pub(in crate::manager) fn get(&self, message: &'static str) -> Result<&T, JsError> {
+    pub(in crate::manager) fn get(&self, message: &'static str) -> Result<&T, NookError> {
         match self {
             Self::Active(session) => Ok(session),
-            Self::Inactive => Err(JsError::new(message)),
+            Self::Inactive => Err(NookError::invariant(message)),
         }
     }
 }
@@ -447,7 +447,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn locking_or_resetting_drops_a_recovery_passphrase_waiting_to_be_confirmed()
-    -> Result<(), JsError> {
+    -> Result<(), NookError> {
         let pending = || {
             nook_core::PendingRecoveryPassphrase::begin(&nook_core::RecoveryPassphraseStart {
                 label: "Paper",
@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn ceremony_state_returns_active_sessions() -> Result<(), JsError> {
+    fn ceremony_state_returns_active_sessions() -> Result<(), NookError> {
         let active = CeremonyState::Active(7_u8);
         assert_eq!(active.get("unused")?, &7);
         Ok(())

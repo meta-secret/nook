@@ -4,7 +4,7 @@
 
 use crate::TypedOutput;
 use nook_core::{EventStorageBytes, IdentityControlState, PlacedNamespace};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookIdentityLogSyncOutcome;
 use crate::manager::NookVaultManager;
@@ -21,7 +21,7 @@ impl NookVaultManager {
     pub async fn sync_identity_log_with_local_folder(
         &mut self,
         handle_id: String,
-    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, NookError> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let folder = LocalFolderHandles::current()
@@ -82,7 +82,7 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 

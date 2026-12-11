@@ -330,7 +330,7 @@ impl NookSecretRecord {
     #[wasm_bindgen(getter, js_name = personalData)]
     pub fn personal_data(
         &self,
-    ) -> Result<tsify::Ts<nook_core::PersonalDataView>, wasm_bindgen::JsError> {
+    ) -> Result<tsify::Ts<nook_core::PersonalDataView>, crate::NookError> {
         let view = Zeroizing::new(
             nook_core::PersonalDataView::from_value(&self.record.data).map_err(NookError::from)?,
         );
@@ -353,32 +353,32 @@ mod personal_data_wasm_tests {
         NookSecretFormFields, NookSecretListItem, build_secret_yaml, secret_type_category,
     };
     use nook_core::{SecretCategory, SecretId, SecretRecord, SecretType, SecretValue};
-    use wasm_bindgen::JsError;
+    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    fn dto<T: tsify::Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, JsError> {
+    fn dto<T: tsify::Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, NookError> {
         let serializer = serde_wasm_bindgen::Serializer::json_compatible();
         serde::Serialize::serialize(value, &serializer)
             .map(tsify::Ts::new_unchecked)
-            .map_err(|_| JsError::new("Typed test input could not be encoded."))
+            .map_err(|_| NookError::invariant("Typed test input could not be encoded."))
     }
 
-    fn decoded(yaml: &str, secret_type: SecretType) -> Result<SecretRecord, JsError> {
+    fn decoded(yaml: &str, secret_type: SecretType) -> Result<SecretRecord, NookError> {
         Ok(SecretRecord {
             id: SecretId::from_vault_record("secret_personal"),
             secret_type,
             data: SecretValue::from_yaml_str(secret_type, yaml)
-                .map_err(|error| JsError::new(&error.to_string()))?,
+                .map_err(NookError::from)?,
         })
     }
 
-    fn view_json(record: &NookSecretRecord) -> Result<serde_json::Value, JsError> {
+    fn view_json(record: &NookSecretRecord) -> Result<serde_json::Value, NookError> {
         serde_wasm_bindgen::from_value(record.personal_data()?.into())
-            .map_err(|_| JsError::new("Typed test output could not be decoded."))
+            .map_err(|_| NookError::invariant("Typed test output could not be decoded."))
     }
 
     #[wasm_bindgen_test]
-    fn identity_document_list_masks_number_while_detail_reveals_it() -> Result<(), JsError> {
+    fn identity_document_list_masks_number_while_detail_reveals_it() -> Result<(), NookError> {
         let fields = NookSecretFormFields::identity_document(&dto(&serde_json::json!({
             "kind": "passport",
             "number": " X1234567 ",
@@ -422,7 +422,7 @@ mod personal_data_wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn international_account_list_masks_iban_and_detail_carries_bic() -> Result<(), JsError> {
+    fn international_account_list_masks_iban_and_detail_carries_bic() -> Result<(), NookError> {
         let fields = NookSecretFormFields::international_account(&dto(&serde_json::json!({
             "accountHolder": "Ada Lovelace",
             "bankName": "Analytical Bank",
@@ -455,7 +455,7 @@ mod personal_data_wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn domestic_account_list_masks_number_and_detail_carries_routing_number() -> Result<(), JsError>
+    fn domestic_account_list_masks_number_and_detail_carries_routing_number() -> Result<(), NookError>
     {
         let fields = NookSecretFormFields::domestic_account(&dto(&serde_json::json!({
             "accountHolder": "Ada Lovelace",
@@ -494,7 +494,7 @@ mod personal_data_wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn person_and_address_forms_validate_and_expose_typed_detail_views() -> Result<(), JsError> {
+    fn person_and_address_forms_validate_and_expose_typed_detail_views() -> Result<(), NookError> {
         let person = NookSecretFormFields::person(&dto(&serde_json::json!({
             "givenName": "Ada", "middleName": "", "familyName": "Lovelace",
             "birthDate": "1815-12-10", "email": "ada@example.com",
@@ -529,7 +529,7 @@ mod personal_data_wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn card_records_keep_card_getters_and_have_no_personal_view() -> Result<(), JsError> {
+    fn card_records_keep_card_getters_and_have_no_personal_view() -> Result<(), NookError> {
         let card = NookSecretRecord::from_record(decoded(
             "title: Card\ncardholderName: ''\nnumber: '4111111111111111'\nexpirationMonth: ''\nexpirationYear: ''\ncvv: ''\nnotes: ''\n",
             SecretType::CreditCard,

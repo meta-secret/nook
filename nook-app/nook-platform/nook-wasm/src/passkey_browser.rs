@@ -12,7 +12,8 @@ mod options;
 mod prf;
 pub(crate) use prf::*;
 
-use wasm_bindgen::{JsCast, JsError};
+use wasm_bindgen::JsCast;
+use crate::NookError;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions, PublicKeyCredential};
 
@@ -160,7 +161,7 @@ pub(crate) struct BrowserPasskeyGetOptionalBool<'a> {
 impl BrowserPasskeyClient {
     pub(crate) async fn create_credential(
         options: &CredentialCreationOptions,
-    ) -> Result<PublicKeyCredential, JsError> {
+    ) -> Result<PublicKeyCredential, NookError> {
         let client = BrowserPasskeyClient::require_passkey_support()?;
         let promise = client
             .window
@@ -186,7 +187,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     pub(crate) async fn get_credential(
         options: &CredentialRequestOptions,
-    ) -> Result<PublicKeyCredential, JsError> {
+    ) -> Result<PublicKeyCredential, NookError> {
         let client = BrowserPasskeyClient::require_passkey_support()?;
         let promise = client
             .window
@@ -235,7 +236,7 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    pub(crate) fn credential_id(credential: &PublicKeyCredential) -> Result<Vec<u8>, JsError> {
+    pub(crate) fn credential_id(credential: &PublicKeyCredential) -> Result<Vec<u8>, NookError> {
         BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
             value: &credential.raw_id(),
             name: "passkey rawId",
@@ -263,7 +264,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     pub(crate) fn assertion_user_handle(
         credential: &PublicKeyCredential,
-    ) -> Result<Vec<u8>, JsError> {
+    ) -> Result<Vec<u8>, NookError> {
         // WebAuthn responses are structurally typed browser objects. Some valid
         // implementations (including browser-compatible test doubles) do not
         // inherit from the exposed `AuthenticatorAssertionResponse` constructor,
@@ -274,7 +275,7 @@ impl BrowserPasskeyClient {
             credential.response().unchecked_into();
         let user_handle = response
             .user_handle()
-            .ok_or_else(|| JsError::new("Missing passkey userHandle"))?;
+            .ok_or_else(|| NookError::invariant("Missing passkey userHandle"))?;
         BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
             value: &user_handle,
             name: "passkey userHandle",
@@ -283,10 +284,10 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn require_passkey_support() -> Result<BrowserPasskeyClient, JsError> {
+    fn require_passkey_support() -> Result<BrowserPasskeyClient, NookError> {
         let window = gloo_utils::window();
         if !window.is_secure_context() {
-            return Err(JsError::new(
+            return Err(NookError::invariant(
                 "Passkeys require a secure context (HTTPS or localhost).",
             ));
         }
@@ -322,7 +323,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     async fn credential_from_promise(
         request: BrowserPasskeyCredentialFromPromise<'_>,
-    ) -> Result<PublicKeyCredential, JsError> {
+    ) -> Result<PublicKeyCredential, NookError> {
         let BrowserPasskeyCredentialFromPromise { method, promise } = request;
         let credential = JsFuture::from(promise).await.map_err(|error| {
             BrowserPasskeyClient::credential_ceremony_error(BrowserPasskeyCredentialCeremonyError {
@@ -332,12 +333,12 @@ impl BrowserPasskeyClient {
         })?;
         credential
             .dyn_into()
-            .map_err(|_| JsError::new(&format!("Passkey {method} ceremony was cancelled.")))
+            .map_err(|_| NookError::invariant(&format!("Passkey {method} ceremony was cancelled.")))
     }
 }
 
 impl BrowserPasskeyClient {
-    fn credential_ceremony_error(request: BrowserPasskeyCredentialCeremonyError<'_>) -> JsError {
+    fn credential_ceremony_error(request: BrowserPasskeyCredentialCeremonyError<'_>) -> NookError {
         let BrowserPasskeyCredentialCeremonyError { method, error } = request;
         let name = BrowserPasskeyClient::js_error_text(BrowserPasskeyJsErrorText {
             error,
@@ -347,7 +348,7 @@ impl BrowserPasskeyClient {
             error,
             property: "message",
         });
-        JsError::new(&BrowserPasskeyClient::credential_ceremony_error_message(
+        NookError::invariant(&BrowserPasskeyClient::credential_ceremony_error_message(
             BrowserPasskeyCredentialCeremonyErrorMessage {
                 method,
                 name: name.detail(),
@@ -412,15 +413,15 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn passkey_unavailable(message: &str) -> JsError {
-        JsError::new(&format!("{PASSKEY_UNAVAILABLE}: {message}"))
+    fn passkey_unavailable(message: &str) -> NookError {
+        NookError::invariant(&format!("{PASSKEY_UNAVAILABLE}: {message}"))
     }
 }
 
 impl BrowserPasskeyClient {
     async fn try_signal_current_user_details(
         request: BrowserPasskeyTrySignalCurrentUserDetails<'_>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let BrowserPasskeyTrySignalCurrentUserDetails {
             rp_id,
             user_handle,
@@ -445,7 +446,7 @@ impl BrowserPasskeyClient {
             return Ok(());
         };
         let method_fn: js_sys::Function = method_value.dyn_into().map_err(|_| {
-            JsError::new("PublicKeyCredential.signalCurrentUserDetails is not callable")
+            NookError::invariant("PublicKeyCredential.signalCurrentUserDetails is not callable")
         })?;
 
         let label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
@@ -455,42 +456,42 @@ impl BrowserPasskeyClient {
             &JsString::from("rpId"),
             &JsString::from(rp_id),
         )
-        .map_err(|_| JsError::new("Failed to set passkey rpId detail"))?;
+        .map_err(|_| NookError::invariant("Failed to set passkey rpId detail"))?;
         Reflect::set(
             details.as_ref(),
             &JsString::from("userId"),
             Uint8Array::from(user_handle).as_ref(),
         )
-        .map_err(|_| JsError::new("Failed to set passkey userId detail"))?;
+        .map_err(|_| NookError::invariant("Failed to set passkey userId detail"))?;
         Reflect::set(
             details.as_ref(),
             &JsString::from("name"),
             &JsString::from(label.as_str()),
         )
-        .map_err(|_| JsError::new("Failed to set passkey name detail"))?;
+        .map_err(|_| NookError::invariant("Failed to set passkey name detail"))?;
         Reflect::set(
             details.as_ref(),
             &JsString::from("displayName"),
             &JsString::from(label.as_str()),
         )
-        .map_err(|_| JsError::new("Failed to set passkey displayName detail"))?;
+        .map_err(|_| NookError::invariant("Failed to set passkey displayName detail"))?;
 
         let promise = method_fn
             .call1(&public_key_credential, details.as_ref())
-            .map_err(|_| JsError::new("Failed to signal updated passkey details"))?;
+            .map_err(|_| NookError::invariant("Failed to signal updated passkey details"))?;
         JsFuture::from(Promise::from(promise))
             .await
-            .map_err(|_| JsError::new("Updated passkey details were rejected"))?;
+            .map_err(|_| NookError::invariant("Updated passkey details were rejected"))?;
         Ok(())
     }
 }
 
 impl BrowserPasskeyClient {
-    fn bytes_from_buffer(request: BrowserPasskeyBytesFromBuffer<'_>) -> Result<Vec<u8>, JsError> {
+    fn bytes_from_buffer(request: BrowserPasskeyBytesFromBuffer<'_>) -> Result<Vec<u8>, NookError> {
         let BrowserPasskeyBytesFromBuffer { value, name } = request;
         let bytes = Uint8Array::new(value);
         if bytes.length() == 0 {
-            return Err(JsError::new(&format!("Empty {name}")));
+            return Err(NookError::invariant(&format!("Empty {name}")));
         }
         Ok(bytes.to_vec())
     }
@@ -499,14 +500,14 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn get_required_object(
         request: BrowserPasskeyGetRequiredObject<'_>,
-    ) -> Result<Object, JsError> {
+    ) -> Result<Object, NookError> {
         let BrowserPasskeyGetRequiredObject { target, field } = request;
         match BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
             target,
             field,
         })? {
             BrowserObjectProperty::Reported(value) => Ok(value),
-            BrowserObjectProperty::Undefined | BrowserObjectProperty::Null => Err(JsError::new(
+            BrowserObjectProperty::Undefined | BrowserObjectProperty::Null => Err(NookError::invariant(
                 &format!("Missing required passkey option field {field}"),
             )),
         }
@@ -515,10 +516,10 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn get_optional_object(
         request: BrowserPasskeyGetOptionalObject<'_>,
-    ) -> Result<BrowserObjectProperty, JsError> {
+    ) -> Result<BrowserObjectProperty, NookError> {
         let BrowserPasskeyGetOptionalObject { target, field } = request;
         let value = Reflect::get(target, &JsString::from(field))
-            .map_err(|_| JsError::new(&format!("Failed to read passkey option field {field}")))?;
+            .map_err(|_| NookError::invariant(&format!("Failed to read passkey option field {field}")))?;
         if value.is_undefined() {
             Ok(BrowserObjectProperty::Undefined)
         } else if value.is_null() {
@@ -531,7 +532,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn get_optional_array(
         request: BrowserPasskeyGetOptionalArray<'_>,
-    ) -> Result<BrowserArrayProperty, JsError> {
+    ) -> Result<BrowserArrayProperty, NookError> {
         let BrowserPasskeyGetOptionalArray { target, field } = request;
         Ok(
             match BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
@@ -550,7 +551,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn get_optional_buffer(
         request: BrowserPasskeyGetOptionalBuffer<'_>,
-    ) -> Result<BrowserBufferProperty, JsError> {
+    ) -> Result<BrowserBufferProperty, NookError> {
         let BrowserPasskeyGetOptionalBuffer { target, field } = request;
         Ok(
             match BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
@@ -569,10 +570,10 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn get_optional_bool(
         request: BrowserPasskeyGetOptionalBool<'_>,
-    ) -> Result<BrowserBooleanProperty, JsError> {
+    ) -> Result<BrowserBooleanProperty, NookError> {
         let BrowserPasskeyGetOptionalBool { target, field } = request;
         let value = Reflect::get(target, &JsString::from(field))
-            .map_err(|_| JsError::new(&format!("Failed to read passkey option field {field}")))?;
+            .map_err(|_| NookError::invariant(&format!("Failed to read passkey option field {field}")))?;
         Ok(match value.as_bool() {
             Some(true) => BrowserBooleanProperty::Enabled,
             Some(false) => BrowserBooleanProperty::Disabled,
@@ -678,15 +679,15 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js_error_message(error: JsError) -> String {
+    fn js_error_message(error: NookError) -> String {
         Reflect::get(&error.into(), &JsString::from("message"))
-            .expect("JsError must remain a JavaScript Error")
+            .expect("NookError must remain a JavaScript Error")
             .as_string()
-            .expect("JsError message must remain a string")
+            .expect("NookError message must remain a string")
     }
 
     #[wasm_bindgen_test]
-    fn browser_helpers_cover_binary_and_reflected_option_shapes() -> Result<(), JsError> {
+    fn browser_helpers_cover_binary_and_reflected_option_shapes() -> Result<(), NookError> {
         let empty = ArrayBuffer::new(0);
         let empty_error = BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
             value: &empty,
@@ -715,9 +716,9 @@ mod browser_tests {
             BrowserObjectProperty::Reported(_)
         ));
         let null = js_sys::JSON::parse("null")
-            .map_err(|_| JsError::new("failed to create null fixture"))?;
+            .map_err(|_| NookError::invariant("failed to create null fixture"))?;
         Reflect::set(&target, &JsString::from("nullable"), &null)
-            .map_err(|_| JsError::new("failed to set nullable fixture"))?;
+            .map_err(|_| NookError::invariant("failed to set nullable fixture"))?;
         assert!(!matches!(
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
                 target: &target,
@@ -734,7 +735,7 @@ mod browser_tests {
         );
 
         Reflect::set(&target, &JsString::from("array"), &js_sys::Array::new())
-            .map_err(|_| JsError::new("failed to set array fixture"))?;
+            .map_err(|_| NookError::invariant("failed to set array fixture"))?;
         assert!(matches!(
             BrowserPasskeyClient::get_optional_array(BrowserPasskeyGetOptionalArray {
                 target: &target,
@@ -743,7 +744,7 @@ mod browser_tests {
             BrowserArrayProperty::Reported(_)
         ));
         Reflect::set(&target, &JsString::from("buffer"), &buffer)
-            .map_err(|_| JsError::new("failed to set buffer fixture"))?;
+            .map_err(|_| NookError::invariant("failed to set buffer fixture"))?;
         assert!(matches!(
             BrowserPasskeyClient::get_optional_buffer(BrowserPasskeyGetOptionalBuffer {
                 target: &target,
@@ -757,7 +758,7 @@ mod browser_tests {
             &JsString::from("enabled"),
             &js_sys::Boolean::from(true),
         )
-        .map_err(|_| JsError::new("failed to set bool fixture"))?;
+        .map_err(|_| NookError::invariant("failed to set bool fixture"))?;
         assert_eq!(
             BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
                 target: &target,
@@ -770,7 +771,7 @@ mod browser_tests {
             &JsString::from("enabled"),
             &js_sys::Boolean::from(false),
         )
-        .map_err(|_| JsError::new("failed to set bool fixture"))?;
+        .map_err(|_| NookError::invariant("failed to set bool fixture"))?;
         assert_eq!(
             BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
                 target: &target,
@@ -779,7 +780,7 @@ mod browser_tests {
             BrowserBooleanProperty::Disabled
         );
         Reflect::set(&target, &JsString::from("enabled"), &JsString::from("true"))
-            .map_err(|_| JsError::new("failed to set string fixture"))?;
+            .map_err(|_| NookError::invariant("failed to set string fixture"))?;
         assert_eq!(
             BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
                 target: &target,
@@ -791,7 +792,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn browser_helpers_project_labels_and_browser_error_details() -> Result<(), JsError> {
+    fn browser_helpers_project_labels_and_browser_error_details() -> Result<(), NookError> {
         assert_eq!(
             BrowserPasskeyClient::passkey_label_with_device_id(
                 BrowserPasskeyPasskeyLabelWithDeviceId {
@@ -819,13 +820,13 @@ mod browser_tests {
             &JsString::from("name"),
             &JsString::from("AbortError"),
         )
-        .map_err(|_| JsError::new("failed to set error name"))?;
+        .map_err(|_| NookError::invariant("failed to set error name"))?;
         Reflect::set(
             &error,
             &JsString::from("message"),
             &JsString::from("cancelled"),
         )
-        .map_err(|_| JsError::new("failed to set error message"))?;
+        .map_err(|_| NookError::invariant("failed to set error message"))?;
         let converted = BrowserPasskeyClient::credential_ceremony_error(
             BrowserPasskeyCredentialCeremonyError {
                 method: "get",
@@ -838,7 +839,7 @@ mod browser_tests {
         );
 
         Reflect::set(&error, &JsString::from("message"), &JsString::from("  "))
-            .map_err(|_| JsError::new("failed to set blank error message"))?;
+            .map_err(|_| NookError::invariant("failed to set blank error message"))?;
         assert_eq!(
             BrowserPasskeyClient::js_error_text(BrowserPasskeyJsErrorText {
                 error: &error,
@@ -851,7 +852,7 @@ mod browser_tests {
             &JsString::from("name"),
             &JsString::from("NotAllowedError"),
         )
-        .map_err(|_| JsError::new("failed to set not-allowed error name"))?;
+        .map_err(|_| NookError::invariant("failed to set not-allowed error name"))?;
         assert_eq!(
             js_error_message(BrowserPasskeyClient::credential_ceremony_error(
                 BrowserPasskeyCredentialCeremonyError {

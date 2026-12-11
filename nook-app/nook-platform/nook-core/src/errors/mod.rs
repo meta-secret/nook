@@ -9,9 +9,9 @@ mod vault_sync;
 
 pub use database::{DatabaseError, DatabaseErrorKind, DatabaseResult};
 pub use failure::{
-    AnswerDefect, BrowserFailure, CryptoFailure, DriveRequest, EngineFailure, EnginePrecondition,
-    FailureReport, FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow,
-    FormatFailure, GitHubRequest, ICloudRequest, InviteContinuation, InviteGrant,
+    AnswerDefect, AppProtectionFailure, BrowserFailure, CryptoFailure, DriveRequest, EngineFailure,
+    EnginePrecondition, FailureReport, FailureReportRequest, FlowFailure, ForeignErrorClass,
+    ForeignThrow, FormatFailure, GitHubRequest, ICloudRequest, InviteContinuation, InviteGrant,
     InviteJoinFailure, InviteJoinStep, InviteRefusal, LocalStoreFailure, MessageKey, NookFailure,
     PasskeyRefusal, ProtocolViolation, ProtonPassImportRefusal, ProviderAnswer,
     ProviderAnswerMismatch, ProviderFailure, ProviderFailureCause, ProviderJoinStep,

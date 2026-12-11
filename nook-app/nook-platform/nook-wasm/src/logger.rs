@@ -126,7 +126,7 @@ pub struct NookLogEntries(Vec<LogEntry>);
 #[wasm_bindgen]
 impl NookLogEntries {
     #[wasm_bindgen]
-    pub fn to_array(&self) -> Result<Vec<tsify::Ts<LogEntry>>, wasm_bindgen::JsError> {
+    pub fn to_array(&self) -> Result<Vec<tsify::Ts<LogEntry>>, crate::NookError> {
         let result = { self.0.clone() };
         Ok(result
             .iter()
@@ -481,7 +481,7 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn log_set_level(level: &str) -> Result<(), wasm_bindgen::JsError> {
+pub fn log_set_level(level: &str) -> Result<(), crate::NookError> {
     Ok(LoggerState::log_set_level(level)?)
 }
 impl LoggerState {
@@ -524,7 +524,7 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn log_record(level: &str, scope: &str, message: &str) -> Result<(), wasm_bindgen::JsError> {
+pub fn log_record(level: &str, scope: &str, message: &str) -> Result<(), crate::NookError> {
     Ok(LoggerState::log_record_entry(LoggerLogRecordEntry {
         level,
         scope,
@@ -543,7 +543,7 @@ pub fn log_record_with_data(
     scope: &str,
     message: &str,
     data: String,
-) -> Result<(), wasm_bindgen::JsError> {
+) -> Result<(), crate::NookError> {
     Ok(LoggerState::log_record_entry(LoggerLogRecordEntry {
         level,
         scope,
@@ -584,11 +584,11 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_flush() -> Result<(), wasm_bindgen::JsError> {
+pub async fn log_flush() -> Result<(), crate::NookError> {
     LoggerState::log_flush().await
 }
 impl LoggerState {
-    async fn log_flush() -> Result<(), wasm_bindgen::JsError> {
+    async fn log_flush() -> Result<(), crate::NookError> {
         LoggerState::flush_pending().await?;
         Ok(())
     }
@@ -602,11 +602,11 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_dump() -> Result<NookLogEntries, wasm_bindgen::JsError> {
+pub async fn log_dump() -> Result<NookLogEntries, crate::NookError> {
     LoggerState::log_dump().await
 }
 impl LoggerState {
-    async fn log_dump() -> Result<NookLogEntries, wasm_bindgen::JsError> {
+    async fn log_dump() -> Result<NookLogEntries, crate::NookError> {
         let entries = LoggerState::dump_entries(LoggerDumpEntries {
             min_level: LogThreshold::AllLevels,
             limit: LogPageLimit::AllEntries,
@@ -633,7 +633,7 @@ pub async fn log_dump_page(
     min_level: String,
     limit: u32,
     offset: u32,
-) -> Result<NookLogEntries, wasm_bindgen::JsError> {
+) -> Result<NookLogEntries, crate::NookError> {
     LoggerState::log_dump_page(LoggerPage {
         min_level,
         limit,
@@ -642,7 +642,7 @@ pub async fn log_dump_page(
     .await
 }
 impl LoggerState {
-    async fn log_dump_page(request: LoggerPage) -> Result<NookLogEntries, wasm_bindgen::JsError> {
+    async fn log_dump_page(request: LoggerPage) -> Result<NookLogEntries, crate::NookError> {
         let LoggerPage {
             min_level,
             limit,
@@ -671,11 +671,11 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_count() -> Result<u32, wasm_bindgen::JsError> {
+pub async fn log_count() -> Result<u32, crate::NookError> {
     LoggerState::log_count().await
 }
 impl LoggerState {
-    async fn log_count() -> Result<u32, wasm_bindgen::JsError> {
+    async fn log_count() -> Result<u32, crate::NookError> {
         LoggerState::flush_pending().await?;
         let db = LoggerState::logs_db().await?;
         let transaction = db
@@ -702,11 +702,11 @@ impl LoggerState {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn log_clear() -> Result<(), wasm_bindgen::JsError> {
+pub async fn log_clear() -> Result<(), crate::NookError> {
     LoggerState::log_clear().await
 }
 impl LoggerState {
-    async fn log_clear() -> Result<(), wasm_bindgen::JsError> {
+    async fn log_clear() -> Result<(), crate::NookError> {
         LOGGER.with(|logger| logger.borrow_mut().pending.clear());
         let db = LoggerState::logs_db().await?;
         let transaction = db
@@ -751,13 +751,13 @@ impl LoggerState {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use wasm_bindgen::JsError;
+    use crate::NookError;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn logger_persists_filters_pages_and_clears_entries() -> Result<(), JsError> {
+    async fn logger_persists_filters_pages_and_clears_entries() -> Result<(), NookError> {
         log_clear().await?;
         log_set_level("debug")?;
         assert_eq!(log_get_level(), "debug");
@@ -783,7 +783,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn unknown_levels_are_refused_at_every_export() -> Result<(), JsError> {
+    async fn unknown_levels_are_refused_at_every_export() -> Result<(), NookError> {
         log_set_level("info")?;
         assert!(log_set_level("verbose").is_err());
         assert_eq!(log_get_level(), "info");
