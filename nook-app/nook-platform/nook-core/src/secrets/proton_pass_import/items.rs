@@ -12,7 +12,7 @@ enum ExportFieldExclusion {
     UnsupportedValue,
 }
 use super::super::import_support::{ImportMetadata, SourceLabelMetadata};
-use super::{ProtonPassImportError, ProtonPassImportPlan};
+use super::{ProtonPassImportError, ProtonPassImportPlan, ProtonPassPasskeySkips};
 use crate::CreditCardFields;
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use crate::{CreditCardSecret, LoginSecret, SecretValue, SecureNoteSecret};
@@ -364,7 +364,7 @@ impl ProtonPassExport {
     pub(super) fn plan(self) -> ProtonPassImportPlan {
         let mut source_count = 0;
         let mut skipped_unsupported = 0;
-        let mut skipped_passkeys = 0;
+        let mut passkey_skips = ProtonPassPasskeySkips::default();
         let mut items = Vec::new();
         for vault in self.vaults.into_values() {
             source_count += vault.items.len();
@@ -377,11 +377,11 @@ impl ProtonPassExport {
                     "login" => {
                         let keys = mem::take(&mut item.item.data.content.passkeys);
                         let converted = keys.convert();
-                        skipped_passkeys += converted.skipped;
                         if converted.keep_login(&item.item.data) {
                             items.push(item.login());
                         }
                         items.extend(converted.records);
+                        passkey_skips.absorb(converted.skips);
                         continue;
                     }
                     "note" => ImportItemDisposition::Imported(item.note()),
@@ -392,11 +392,12 @@ impl ProtonPassExport {
                 skipped_unsupported += disposition.append(&mut items);
             }
         }
+        passkey_skips.log();
         ProtonPassImportPlan {
             items,
             source_count: source_count.into(),
-            skipped_unsupported: (skipped_unsupported + skipped_passkeys).into(),
-            skipped_passkeys: skipped_passkeys.into(),
+            skipped_unsupported: (skipped_unsupported + usize::from(passkey_skips.total())).into(),
+            passkey_skips,
         }
     }
 }

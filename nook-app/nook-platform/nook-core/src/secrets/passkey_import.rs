@@ -76,10 +76,13 @@ impl ImportedEs256Key<'_> {
 }
 
 /// Why the vault refuses an otherwise decoded provider credential.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum PasskeyImportRejection {
+    #[error("imported signature counter exhausted")]
     CounterExhausted,
+    #[error("invalid imported ES256 credential")]
     InvalidKey,
+    #[error("imported passkey has an invalid {0:?}")]
     InvalidRecord(PasskeyRecordField),
 }
 

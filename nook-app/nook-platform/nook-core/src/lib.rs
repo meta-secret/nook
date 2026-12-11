@@ -236,14 +236,18 @@ pub use personal_data::{
 };
 pub use proton_pass_import::{
     ProtonPassDecryptor, ProtonPassImportError, ProtonPassImportInput, ProtonPassImportPlan,
-    ProtonPassMessage, ProtonPassPlaintext,
+    ProtonPassMessage, ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm,
+    ProtonPassPasskeyCurve, ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion,
+    ProtonPassPasskeyKeyParameter, ProtonPassPasskeyKeyType, ProtonPassPasskeyMember,
+    ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
+    ProtonPassPlaintext,
 };
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,
     LoginSecret, PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8,
-    PasskeyPublicKeyCose, PasskeyRecordField, PasskeySecret, PasskeySecretVersion, PasskeySignatureCount, SecretRecord,
-    SecretType, SecretValue, SecureNoteSecret, SeedPhraseSecret, StoredRecordPayload,
-    StoredSecretRecord,
+    PasskeyPublicKeyCose, PasskeyRecordField, PasskeySecret, PasskeySecretVersion,
+    PasskeySignatureCount, SecretRecord, SecretType, SecretValue, SecureNoteSecret,
+    SeedPhraseSecret, StoredRecordPayload, StoredSecretRecord,
 };
 pub use secret_view::{
     AddressListItem, AddressSecretForm, AddressView, DomesticAccountListItem,

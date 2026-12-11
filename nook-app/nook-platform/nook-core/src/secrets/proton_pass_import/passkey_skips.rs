@@ -203,9 +203,7 @@ impl ProtonPassPasskeySkipReason {
             Self::InvalidRecord(PasskeyRecordField::UserHandle) => {
                 Plain(Key::PasskeyInvalidUserHandle)
             }
-            Self::InvalidRecord(PasskeyRecordField::UserName) => {
-                Plain(Key::PasskeyInvalidUserName)
-            }
+            Self::InvalidRecord(PasskeyRecordField::UserName) => Plain(Key::PasskeyInvalidUserName),
             Self::InvalidRecord(PasskeyRecordField::UserDisplayName) => {
                 Plain(Key::PasskeyInvalidUserDisplayName)
             }
@@ -424,8 +422,12 @@ impl ProtonPassPasskeySkips {
 
     pub fn counts(
         &self,
-    ) -> impl Iterator<Item = (ProtonPassPasskeySkipReason, SecretImportUnsupportedRecordCount)> + '_
-    {
+    ) -> impl Iterator<
+        Item = (
+            ProtonPassPasskeySkipReason,
+            SecretImportUnsupportedRecordCount,
+        ),
+    > + '_ {
         self.0
             .iter()
             .map(|(reason, count)| (*reason, (*count).into()))
@@ -476,8 +478,7 @@ mod tests {
             }
         );
         assert_eq!(
-            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::UserDisplayName)
-                .label(),
+            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::UserDisplayName).label(),
             ProtonPassPasskeySkipLabel::Plain(ImportFeedbackKey::PasskeyInvalidUserDisplayName)
         );
     }
