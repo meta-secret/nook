@@ -201,6 +201,12 @@ impl NookVaultManager {
 
     #[wasm_bindgen]
     pub async fn begin_device_protection(&mut self) -> Result<NookPasskeySetup, crate::NookRejection> {
+        self.begin_device_protection_inner().await.map_err(Into::into)
+    }
+}
+
+impl NookVaultManager {
+    pub(in crate::manager) async fn begin_device_protection_inner(&mut self) -> Result<NookPasskeySetup, NookError> {
         if !self.is_creating_local_identity()
             && self.device.identity_private_key.is_empty()
             && matches!(
@@ -208,13 +214,16 @@ impl NookVaultManager {
                 DeviceProtectionStatus::Passkey | DeviceProtectionStatus::Pin
             )
         {
-            return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired)
-            .into());
+            return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired));
         }
 
         let setup = DeviceKeyProtectionSetup::generate()?;
         Ok(NookPasskeySetup::from_core(&setup))
     }
+}
+
+#[wasm_bindgen]
+impl NookVaultManager {
 
     #[wasm_bindgen]
     pub async fn setup_device_protection_with_passkey(
@@ -248,7 +257,7 @@ impl NookVaultManager {
         let result: Result<(), NookError> = async {
             let mode = NookVaultManager::passkey_mode_from_device_mode(device_mode);
             let passkey_label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
-            let setup = self.begin_device_protection().await?;
+            let setup = self.begin_device_protection_inner().await?;
             let user_handle = setup.user_handle();
             let prf_input = setup.prf_input();
             let creation_options =

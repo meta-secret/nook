@@ -11,7 +11,7 @@ use crate::storage::event_store::RemoteEventStore;
 use crate::storage::s3::S3Publication;
 use nook_core::{
     EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventLogLocation, KeyEpoch,
-    MultiDeviceError, NativeHistory, ProjectionEpoch, S3RequestFailure, StorageMode,
+    MultiDeviceError, NativeHistory, ProjectionEpoch, StorageMode,
     VaultMetaGraphProjection, VaultMetaState, VaultPlacement, VaultProjection, VaultType,
 };
 
@@ -24,10 +24,7 @@ impl NookVaultManager {
     pub(super) async fn flush_manifest(&mut self) -> Result<(), NookError> {
         let location = self.current_vault_location()?;
         let result = match self.publish_vault_manifest(&location).await {
-            Err(
-                NookError::S3Request { failure: S3RequestFailure::ManifestConflict, .. }
-                | NookError::CloudInventoryConflict,
-            ) => {
+            Err(error) if error.is_publication_conflict() => {
                 // A competing publisher advanced beyond the admitted set.
                 // Re-read every security boundary once, then leave durable retry to sync.
                 self.publish_vault_manifest(&location).await

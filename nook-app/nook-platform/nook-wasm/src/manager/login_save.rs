@@ -1,5 +1,5 @@
-use crate::TypedInput;
 //! Consented website-login create/update for the unlocked extension session.
+use crate::TypedInput;
 
 use super::NookVaultManager;
 use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};

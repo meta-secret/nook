@@ -199,3 +199,18 @@ impl NookError {
         Self::S3Request { request, failure }
     }
 }
+
+impl NookError {
+    /// A competing manifest writer requires one complete, reauthorized refresh.
+    pub(crate) fn is_publication_conflict(&self) -> bool {
+        use nook_core::{ProviderRequest, ProviderFailureCause, GitHubRequest};
+        match self {
+            Self::CloudInventoryConflict | Self::S3Request {failure: S3RequestFailure::ManifestConflict, ..} => true,
+            Self::Provider(ProviderFailure {
+                request: ProviderRequest::GitHub(GitHubRequest::FileWrite | GitHubRequest::CommitCreate),
+                cause: ProviderFailureCause::Answered(answer),
+            }) => matches!(answer.status(), reqwest::StatusCode::CONFLICT | reqwest::StatusCode::UNPROCESSABLE_ENTITY),
+            _ => false,
+        }
+    }
+}

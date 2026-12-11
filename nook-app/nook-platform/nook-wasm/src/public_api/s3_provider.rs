@@ -4,7 +4,7 @@
 //!
 //! Rust validates every field and reads the location; the web only renders
 //! the typed results. A refused key rejects like every export, with the
-//! message `provider_failure_code` classifies as `S3KeyAccessDenied`.
+//! typed cause selects the S3 key refusal message.
 use crate::storage::provider_vault_listing::ProviderLocation;
 use crate::storage::s3::{S3Storage, S3VaultListing};
 use crate::{TypedInput, TypedOutput};
@@ -211,11 +211,8 @@ mod tests {
 mod browser_tests {
     use super::list_s3_vaults;
     use crate::TypedOutput;
-    use crate::public_api::provider_failure_code;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::ProviderFailureCode;
-    use wasm_bindgen::JsCast;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -236,14 +233,10 @@ mod browser_tests {
         let Err(failure) = rejected else {
             anyhow::bail!("a refused key fails the listing");
         };
-        let message = js_sys::Error::unchecked_from_js(failure.into())
-            .message()
-            .as_string()
-            .unwrap_or_default();
-        assert_eq!(
-            provider_failure_code(&message),
-            ProviderFailureCode::S3KeyAccessDenied
-        );
+
+        let report = failure.failure().report(nook_core::MessageKey::of(nook_i18n::keys::AuthStorageKey::SyncFailed));
+        assert_eq!(report.message_key, nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied));
+
         Ok(())
     }
 }

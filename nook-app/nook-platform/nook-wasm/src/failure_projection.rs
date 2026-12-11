@@ -274,3 +274,45 @@ pub fn failure_ends_invite(failure: &Ts<NookFailure>) -> Result<bool, crate::Noo
     Ok(failure.decode()?.invite_continuation() == InviteContinuation::Ends)
 }
 
+
+ /// The recovery ceremony required for this failure.
+#[wasm_bindgen]
+#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
+pub fn classify_vault_recovery_error(failure: &Ts<NookFailure>) -> Result<nook_core::VaultRecoveryErrorKind, crate::NookRejection> {
+    Ok(failure.decode()?.recovery_kind())
+}
+
+ /// Whether a repository probe established that the repository was absent.
+#[wasm_bindgen]
+#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
+pub fn github_repository_outcome(failure: &Ts<NookFailure>) -> Result<nook_core::GitHubRepositoryOutcome, crate::NookRejection> {
+    Ok(failure.decode()?.github_repository())
+}
+
+ /// Storage mode of a provider selected on the page.
+#[wasm_bindgen]
+#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
+pub fn provider_storage_mode(kind: &Ts<nook_core::ProviderKind>) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
+    Ok(kind.decode()?.storage_mode().encode()?)
+}
+
+ /// Classify a browser HTTP response with the provider's exact status.
+#[wasm_bindgen]
+#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, raw_numeric_public_api, reason = "FFI boundary: wasm-bindgen export"))]
+pub fn provider_answer(status: u16) -> Result<Ts<nook_core::ProviderAnswer>, crate::NookRejection> {
+    Ok(nook_core::ProviderAnswer::from(reqwest::StatusCode::from_u16(status).map_err(|_| TypedBoundaryError::Input)?).encode()?)
+}
+
+ /// Localized passkey failure and available recovery action.
+#[wasm_bindgen]
+#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
+pub fn passkey_failure_report(request: &Ts<nook_core::PasskeyFailureRequest>) -> Result<Ts<nook_core::PasskeyFailureReport>, crate::NookRejection> {
+    Ok(request.decode()?.report().encode()?)
+}
+
+/// The canonical storage mode used in failure reports for this connection.
+#[wasm_bindgen]
+#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
+pub fn connection_storage_mode(connection: &Ts<crate::NookStorageConnection>) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
+    Ok(connection.decode()?.mode().encode()?)
+}

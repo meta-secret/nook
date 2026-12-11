@@ -278,6 +278,17 @@ impl NookVaultManager {
         secret_type: nook_core::SecretType,
         data: String,
     ) -> Result<(), crate::NookRejection> {
+        self.add_secret_inner(id, secret_type, data).await.map_err(Into::into)
+    }
+}
+
+impl NookVaultManager {
+    pub(in crate::manager) async fn add_secret_inner(
+        &mut self,
+        id: String,
+        secret_type: nook_core::SecretType,
+        data: String,
+    ) -> Result<(), NookError> {
         drop(self.status.tx.send("ADD_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -287,8 +298,7 @@ impl NookVaultManager {
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret creation.".to_owned(),
-            )
-            .into());
+            ));
         }
         let id = nook_core::SecretId::parse(&id)?;
         SecretValue::validate_secret_data(&data)?;
@@ -320,6 +330,10 @@ impl NookVaultManager {
         );
         Ok(())
     }
+}
+
+#[wasm_bindgen]
+impl NookVaultManager {
 
     // Replace a secret (new id + payload, single save)
     pub async fn replace_secret(
@@ -661,7 +675,7 @@ mod projection_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 

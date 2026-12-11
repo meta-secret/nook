@@ -145,17 +145,17 @@ impl NookVaultManager {
 
         if content.trim() == self.vault.last_synced_content.trim() {
             if self.vault.members_key.is_empty() {
-                return NookVaultSyncResult::sync_result_unchanged();
+                return NookVaultSyncResult::sync_result_unchanged().map_err(Into::into);
             }
             return NookVaultSyncResult::sync_result_session(SyncResultSessionRequest {
                 manager: self,
                 changed: false,
-            });
+            }).map_err(Into::into);
         }
 
         if content.trim().is_empty() {
             self.vault.last_synced_content = content.clone();
-            return NookVaultSyncResult::sync_result_access_status(VaultAccessStatus::NewVault);
+            return NookVaultSyncResult::sync_result_access_status(VaultAccessStatus::NewVault).map_err(Into::into);
         }
 
         if self.vault.members_key.is_empty() {
@@ -163,7 +163,7 @@ impl NookVaultManager {
             self.vault.last_synced_content = content.clone();
             let identity = self.ensure_device_identity()?;
             let status = nook_core::VaultContent::new(&content).access_status(&identity)?;
-            return NookVaultSyncResult::sync_result_access_status(status);
+            return NookVaultSyncResult::sync_result_access_status(status).map_err(Into::into);
         }
 
         Err(NookError::Precondition(nook_core::EnginePrecondition::VaultEventLogRequired).into())

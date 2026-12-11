@@ -250,7 +250,7 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
@@ -306,39 +306,34 @@ mod browser_tests {
             repo: "chosen".to_owned(),
         }
         .encode()?;
-        use nook_core::ProviderFailureCode;
-        use wasm_bindgen::JsCast;
+        use nook_core::GitHubRepositoryOutcome;
         for (failure, expected) in [
             (
                 vec![FetchRoute::failing("GET", REPO, 404)],
-                ProviderFailureCode::GitHubRepositoryNotFound,
+                GitHubRepositoryOutcome::NotFound,
             ),
             (
                 vec![FetchRoute::failing("GET", REPO, 403)],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
             (
                 vec![FetchRoute::failing("GET", TREE, 404), repo(), repo()],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
             (
                 vec![FetchRoute::failing("GET", TREE, 403), repo(), repo()],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
             (
                 vec![FetchRoute::failing("GET", TREE, 409), repo(), repo()],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
         ] {
             let stub = FetchStub::install(std::iter::once(user()).chain(failure).collect())?;
             let Err(error) = list_remote_vaults(&source, "").await else {
                 anyhow::bail!("an unreadable repository or tree cannot be reported empty");
             };
-            let message = js_sys::Error::unchecked_from_js(error.into()).message();
-            assert_eq!(
-                ProviderFailureCode::classify(&String::from(message)),
-                expected
-            );
+            assert_eq!(error.failure().github_repository(), expected);
             assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         }
         let mut routes = vec![user()];

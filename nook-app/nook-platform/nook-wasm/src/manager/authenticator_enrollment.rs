@@ -43,7 +43,7 @@ impl NookVaultManager {
         yaml: String,
     ) -> Result<String, NookError> {
         let yaml = Zeroizing::new(yaml);
-        self.add_secret(
+        self.add_secret_inner(
             id.clone(),
             SecretType::Authenticator,
             yaml.as_str().to_owned(),

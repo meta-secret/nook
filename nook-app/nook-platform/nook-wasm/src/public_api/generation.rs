@@ -3,7 +3,6 @@ use crate::storage::generation::SimpleGeneration;
 use crate::{TypedOutput, storage::generation::inventory::DeviceInventory};
 use nook_core::simple_release::compatibility::SimpleLocalInventory;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

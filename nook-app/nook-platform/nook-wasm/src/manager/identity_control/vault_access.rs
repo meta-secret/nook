@@ -65,7 +65,7 @@ impl NookVaultManager {
     async fn open_identity_vault(
         &mut self,
         opening: IdentityVaultOpening,
-    ) -> Result<NookSecretPage, NookError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         let IdentityVaultOpening {
             keys,
             records,
@@ -161,7 +161,7 @@ impl NookVaultManager {
     ) -> Result<NookSecretPage, crate::NookRejection> {
         let connection = connection.decode()?;
         self.open_identity_vault_through(&connection, &store_id, page_limit)
-            .await.map_err(Into::into)
+            .await
     }
 
     /// Open a vault of the current identity through the saved row that
@@ -185,14 +185,14 @@ impl NookVaultManager {
         match provider.decode()?.identity_vault_reach() {
             IdentityVaultReach::Connection(connection) => {
                 self.open_identity_vault_through(&connection, &store_id, page_limit)
-                    .await.map_err(Into::into)
+                    .await
             }
             IdentityVaultReach::FolderRecords(handle_id) => {
                 let location = EventLogLocation::Vault(StoreId::parse(&store_id)?);
                 let records =
                     Self::read_external_local_folder_records(handle_id.as_str(), &location).await?;
                 self.open_identity_vault_from_records(&store_id, records, page_limit)
-                    .await.map_err(Into::into)
+                    .await
             }
         }
     }
@@ -202,7 +202,7 @@ impl NookVaultManager {
         connection: &StorageConnection,
         store_id: &str,
         page_limit: u32,
-    ) -> Result<NookSecretPage, NookError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         let store_id = StoreId::parse(store_id)?;
         self.reset_vault_session();
@@ -238,7 +238,7 @@ impl NookVaultManager {
         page_limit: u32,
     ) -> Result<NookSecretPage, crate::NookRejection> {
         self.open_identity_vault_from_records(&store_id, records.0, page_limit)
-            .await.map_err(Into::into)
+            .await
     }
 
     async fn open_identity_vault_from_records(
@@ -246,7 +246,7 @@ impl NookVaultManager {
         store_id: &str,
         records: Vec<ExternalEventLogRecord>,
         page_limit: u32,
-    ) -> Result<NookSecretPage, NookError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         let store_id = StoreId::parse(store_id)?;
         self.reset_vault_session();

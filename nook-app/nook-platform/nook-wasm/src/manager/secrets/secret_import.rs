@@ -636,7 +636,7 @@ mod secret_import_browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 

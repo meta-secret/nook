@@ -345,7 +345,7 @@ mod browser_tests {
             Ok(Self { manager })
         }
 
-        fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
+        fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
             result.map_err(|error| anyhow::anyhow!("{error:?}"))
         }
 
@@ -461,6 +461,7 @@ mod browser_tests {
                     invite,
                     INVITE_PASSPHRASE.to_owned(),
                     &StorageConnection::Local.encode()?,
+                    &nook_core::InviteGrant::ProviderKey{provider: StorageMode::Local}.encode()?,
                 )
                 .await,
         )?;
@@ -764,6 +765,7 @@ mod browser_tests {
                     code,
                     INVITE_PASSPHRASE.to_owned(),
                     &StorageConnection::Local.encode()?,
+                    &nook_core::InviteGrant::ProviderKey{provider: StorageMode::Local}.encode()?,
                 )
                 .await,
         )?;
@@ -785,35 +787,36 @@ mod browser_tests {
         Founder::js(founder.manager.ensure_identity_control_log().await)?;
         let identity_id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
         let code = founder.issue_code(&identity_id).await?;
+        let grant = nook_core::InviteGrant::ProviderKey{provider: StorageMode::Local}.encode()?;
         let expired = founder.expired_code(&identity_id).await?;
         let local = StorageConnection::Local.encode()?;
         let mut first = Joiner::fresh_manager_at(&identity_id).await?;
         let Err(expiry) = first
-            .join_identity_with_invite(expired, INVITE_PASSPHRASE.to_owned(), &local)
+            .join_identity_with_invite(expired, INVITE_PASSPHRASE.to_owned(), &local, &grant)
             .await
         else {
             anyhow::bail!("an expired link cannot enroll a device");
         };
         assert_eq!(
-            js_sys::Error::from(wasm_bindgen::JsValue::from(expiry)).message(),
+            expiry.failure().report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed)).message_key.as_str(),
             keys::JoinKey::InviteExpired.as_str()
         );
         for _ in 0..2 {
             Founder::js(
                 first
-                    .join_identity_with_invite(code.clone(), INVITE_PASSPHRASE.to_owned(), &local)
+                    .join_identity_with_invite(code.clone(), INVITE_PASSPHRASE.to_owned(), &local, &grant)
                     .await,
             )?;
         }
         let mut second = Joiner::fresh_manager_at(&identity_id).await?;
         let Err(consumed) = second
-            .join_identity_with_invite(code, INVITE_PASSPHRASE.to_owned(), &local)
+            .join_identity_with_invite(code, INVITE_PASSPHRASE.to_owned(), &local, &grant)
             .await
         else {
             anyhow::bail!("another installation needs a fresh link");
         };
         assert_eq!(
-            js_sys::Error::from(wasm_bindgen::JsValue::from(consumed)).message(),
+            consumed.failure().report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed)).message_key.as_str(),
             keys::JoinKey::InviteAlreadyUsed.as_str()
         );
         Founder::js(second.delete_local_browser_data().await)?;

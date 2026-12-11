@@ -536,6 +536,14 @@ impl NookVaultManager {
             status: &self.status.tx,
         })
         .await?;
+
+        self.install_storage(prepared, connection);
+        Ok(())
+    }
+
+    /// Install only a fully prepared provider. A temporary operation can
+    /// keep the original handle to restore without another network request.
+    fn install_storage(&mut self, prepared: PreparedProvider, connection: &StorageConnection) -> PreparedProvider {
         let previous = mem::replace(&mut self.storage.provider, prepared);
         if let ProviderSwitch::OtherStorage = previous
             .cache_ref()
@@ -550,7 +558,7 @@ impl NookVaultManager {
                 connection: connection.clone(),
             });
         }
-        Ok(())
+        previous
     }
 
     pub(in crate::manager) async fn prepare_storage_preserving_vault_metadata(

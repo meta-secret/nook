@@ -50,10 +50,8 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     #[wasm_bindgen_test]
     async fn a_403_from_the_server_rejects_the_assessment_as_a_refused_key() -> anyhow::Result<()> {
-        use crate::public_api::provider_failure_code;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use js_sys::Reflect;
-        use nook_core::ProviderFailureCode;
         let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let connection = StorageConnection::S3 {
@@ -67,13 +65,10 @@ mod tests {
         let Err(failure) = manager.assess_vault_connect(&connection).await else {
             anyhow::bail!("a refused key fails the assessment");
         };
-        // The assessment rejects like every other export: its message is the
-        // refusal's translation key, which classifies into the stable code.
-        let message = failure.message().as_string().unwrap_or_default();
-        assert_eq!(
-            provider_failure_code(&message),
-            ProviderFailureCode::S3KeyAccessDenied
-        );
+
+        let report = failure.failure().report(nook_core::MessageKey::of(nook_i18n::keys::AuthStorageKey::SyncFailed));
+        assert_eq!(report.message_key, nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied));
+
         assert!(
             Reflect::get(&failure, &"code".into())
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?

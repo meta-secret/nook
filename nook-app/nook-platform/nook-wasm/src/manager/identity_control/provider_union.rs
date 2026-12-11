@@ -8,7 +8,7 @@ use crate::storage::remote_event::RemoteEventRead;
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventLogLocation, IdentityControlLog, IdentityControlState, IdentityEvent, IdentityId,
-    MultiDeviceError, S3RequestFailure, StorageMode,
+    MultiDeviceError, StorageMode,
 };
 
 impl NookVaultManager {
@@ -19,10 +19,7 @@ impl NookVaultManager {
         let log = NookDatabase::load_identity_log(identity_id).await?;
         let before = log.event_ids().len();
         match self.union_provider_identity_events(log).await {
-            Err(
-                NookError::S3Request { failure: S3RequestFailure::ManifestConflict, .. }
-                | NookError::CloudInventoryConflict,
-            ) => {
+            Err(error) if error.is_publication_conflict() => {
                 let durable = NookDatabase::load_identity_log(identity_id).await?;
                 self.union_provider_identity_events(durable)
                     .await
@@ -380,7 +377,7 @@ mod tests {
             manager
                 .union_identity_log_with_current_provider(&history.id)
                 .await,
-            Err(NookError::Provider(nook_core::ProviderFailure { cause: nook_core::ProviderFailureCause::Answered(answer), .. })) if answer.status() == reqwest::StatusCode::NOT_FOUND
+            Err(NookError::Provider(nook_core::ProviderFailure { request: nook_core::ProviderRequest::GitHub(nook_core::GitHubRequest::BlobRead), cause: nook_core::ProviderFailureCause::Answered(answer) })) if answer.status() == reqwest::StatusCode::NOT_FOUND
         ));
         assert!(
             NookDatabase::load_identity_log(&history.id)

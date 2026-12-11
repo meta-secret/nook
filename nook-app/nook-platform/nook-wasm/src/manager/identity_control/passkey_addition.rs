@@ -116,7 +116,7 @@ mod browser_tests {
     const CREDENTIAL_ID: [u8; 32] = [7; 32];
     const PRF_OUTPUT: [u8; 32] = [21; 32];
 
-    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
