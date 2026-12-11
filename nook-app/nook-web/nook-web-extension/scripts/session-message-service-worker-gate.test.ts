@@ -417,6 +417,7 @@ describe('installed offscreen listener gate', () => {
     for (const [, sender] of SessionSenders.extensionPages()) {
       expect(await fixture.send(request, sender)).toEqual({
         ...generic,
+        stage: ExtensionSessionMessageType.CreatePin,
         cause: { kind: 'foreign', detail: { class: 'error' } },
       })
     }

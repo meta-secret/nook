@@ -9,20 +9,16 @@ import type {
 } from './session-operations'
 import { ExtensionSessionMessageType } from '../lib/extension-session-message-type'
 import type { ExtensionSessionRequest } from './session-request-adapter'
-import { DeviceProtectionSessionFailure } from '../lib/passkey-ceremony-error'
+import {
+  DeviceProtectionSessionFailure,
+  ExtensionPasskeySetupFailureKind,
+} from '../lib/passkey-ceremony-error'
 import { PasskeyBrowserBytes } from './session-key-material'
 
 type ExtensionPasskeySetupPayload = Extract<
   ExtensionSessionRequest,
   { type: typeof ExtensionSessionMessageType.FinishPasskeySetup }
 >['payload']
-
-export enum ExtensionPasskeySetupFailureKind {
-  ManagerUnavailable = 'manager-unavailable',
-  ProtectionFailed = 'protection-failed',
-  AssociationFailed = 'association-failed',
-  ActivationFailed = 'activation-failed',
-}
 
 export type ExtensionPasskeySetupRequest = {
   readonly payload: ExtensionPasskeySetupPayload

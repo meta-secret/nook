@@ -614,6 +614,7 @@ export class ExtensionSessionMessageDispatcher<SessionResponse> {
                 const rejected: Parameters<typeof sendResponse>[0] = {
                   ok: false,
                   error: failure.kind,
+                  stage: failure.stage,
                   cause: failure.failure,
                 }
                 sendResponse(rejected)
