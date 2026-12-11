@@ -151,6 +151,7 @@ impl ProviderFailureMessageRequest {
             ]
             .into_iter()
             .any(|key| key.as_str() == message)
+            || keys::ErrorsKey::IdentityJoinPasskeyInUse.as_str() == message
         {
             return message;
         }

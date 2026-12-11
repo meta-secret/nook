@@ -5,8 +5,8 @@ use crate::TypedOutput;
 use nook_core::{
     IdentityControlLog, IdentityControlOperation, IdentityControlState, IdentityEvent,
     IdentityEventInsertStatus, IdentityEventSigning, IdentityGenesisRequest, IdentityId,
-    IdentityInvitationBinding, IdentityInvitationBindingRequest, IdentityMemberKind,
-    IdentityPublicName, LocalIdentityLog, MultiDeviceError, PublicKeyringLabel,
+    IdentityInvitationBinding, IdentityJoinKey, IdentityMemberKind, IdentityPublicName,
+    InviteBindingRefusal, LocalIdentityLog, MultiDeviceError, PublicKeyringLabel,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -143,14 +143,17 @@ impl NookVaultManager {
         let invited = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let local_log = Self::local_identity_log(&app_key).await?;
-        let binding = NookDatabase::load_identity_directory()
-            .await?
-            .invitation_binding(&IdentityInvitationBindingRequest {
-                app_key: &app_key,
-                invited: &invited,
-                local_log,
-            })
-            .map_err(NookDatabase::map_domain_error)?;
+        let binding = IdentityJoinKey {
+            directory: &NookDatabase::load_identity_directory().await?,
+            app_key: &app_key,
+            invited: &invited,
+            local_log,
+        }
+        .invite_binding()
+        .map_err(|refused| match refused {
+            InviteBindingRefusal::KeyInUse => NookError::InviteKeyInUse,
+            InviteBindingRefusal::Directory(error) => NookDatabase::map_domain_error(error),
+        })?;
         let IdentityInvitationBinding::Adopt { local_identity_id } = binding else {
             return Ok(());
         };

@@ -337,6 +337,11 @@ pub enum NookError {
     #[error("{}", keys::JoinKey::InstallationRemoved)]
     InstallationRemoved,
 
+    /// An invite cannot bind this browser's app key: it already holds
+    /// another keyring.
+    #[error("{}", nook_core::InviteBindingRefusal::KeyInUse)]
+    InviteKeyInUse,
+
     #[error("Drive error: {0}")]
     Drive(String),
 

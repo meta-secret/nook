@@ -305,6 +305,7 @@ pub use auth::identity_join::{
 };
 pub use auth::identity_vault_pairing::{IdentityVaultPairingPlan, IdentityVaultPairingRequest};
 pub use auth::identity_words::IdentityWords;
+pub use auth::invite_binding::InviteBindingRefusal;
 pub use auth::recovery_passphrase::{
     PendingRecoveryPassphrase, RecoveredKeyring, RecoveredKeyringLabel, RecoveredKeyringName,
     RecoveryPassphraseRecording, RecoveryPassphraseStart, RecoveryPassphraseUse,
