@@ -45,9 +45,9 @@ impl ProviderRequest {
     fn answer_message(self, meaning: StatusMeaning) -> FailureMessage {
         match self {
             Self::GoogleDrive(_) => match meaning {
-                StatusMeaning::Unauthorized => {
-                    FailureMessage::Own(MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired))
-                }
+                StatusMeaning::Unauthorized => FailureMessage::Own(MessageKey::of(
+                    keys::AuthStorageKey::GoogleDriveSignInExpired,
+                )),
                 StatusMeaning::Informational
                 | StatusMeaning::UnexpectedSuccess
                 | StatusMeaning::Redirection

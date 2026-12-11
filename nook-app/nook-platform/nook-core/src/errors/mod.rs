@@ -1,55 +1,38 @@
-#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
-
 //! Typed errors for the vault stack.
 
 mod database;
-mod provider_failure;
+mod failure;
 mod session;
 mod vault_epoch;
 mod vault_format;
 mod vault_sync;
 
-pub use database::{DatabaseError, DatabaseResult};
+pub use database::{DatabaseError, DatabaseErrorKind, DatabaseResult};
+pub use failure::{
+    AnswerDefect, BrowserFailure, CryptoFailure, DriveRequest, EngineFailure, EnginePrecondition,
+    FailureReport, FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow,
+    FormatFailure, GitHubRequest, ICloudRequest, InviteContinuation, InviteGrant,
+    InviteJoinFailure, InviteJoinStep, InviteRefusal, LocalStoreFailure, MessageKey, NookFailure,
+    PasskeyRefusal, ProtocolViolation, ProtonPassImportRefusal, ProviderAnswer,
+    ProviderAnswerMismatch, ProviderFailure, ProviderFailureCause, ProviderJoinStep,
+    ProviderRequest, ProviderSwitchBack, ProviderSyncFailure, ProviderSyncOrigin, Refusal,
+    S3Request, SignInFailure, StatusMeaning, TokenSource, TransportFailure, UnknownMessageKey,
+    VaultFailure,
+};
 pub use nook_auth2::{
-    AgeCryptoError, DeviceKeyProtectionError, EnrollmentError, MultiDeviceError, MultiDeviceResult,
-    PasswordError, PasswordResult, RecoveryPassphraseError, SecretPayloadError,
-    SecretPayloadResult, ValidationError, ValidationResult, VaultCryptoError,
+    AgeCryptoError, AgeCryptoErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind,
+    EnrollmentError, EnrollmentErrorKind, MultiDeviceError, MultiDeviceErrorKind,
+    MultiDeviceResult, PasswordError, PasswordErrorKind, PasswordResult, RecoveryPassphraseError,
+    RecoveryPassphraseErrorKind, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
+    ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
 };
-pub use nook_event_log::{EventError, EventResult};
-pub use provider_failure::{
-    ProviderFailureCause, ProviderFailureCode, ProviderFailureMessageRequest,
-};
-pub use session::{SessionError, SessionResult};
-pub use vault_epoch::{VaultEpochError, VaultEpochResult};
-pub use vault_format::{VaultFormatError, VaultFormatResult};
-pub use vault_sync::VaultSyncError;
+pub use nook_event_log::{EventError, EventErrorKind, EventResult};
+pub use session::{SessionError, SessionErrorKind, SessionResult};
+pub use vault_epoch::{VaultEpochError, VaultEpochErrorKind, VaultEpochResult};
+pub use vault_format::{VaultFormatError, VaultFormatErrorKind, VaultFormatResult};
+pub use vault_sync::{VaultSyncError, VaultSyncErrorKind};
 
 use thiserror::Error;
-use wasm_bindgen::prelude::wasm_bindgen;
-
-#[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VaultRecoveryErrorKind {
-    Other,
-    SentinelCeremonyRequired,
-}
-
-/// Classify a boundary error into the recovery action understood by hosts.
-/// Message compatibility stays in Rust until the boundary can transport the
-/// concrete error enum directly.
-impl VaultRecoveryErrorKind {
-    #[must_use]
-    pub fn classify_vault_recovery_error(message: &str) -> VaultRecoveryErrorKind {
-        let normalized = message.to_ascii_lowercase();
-        if normalized.contains("sentinel vault unlock requires an opened-share ceremony")
-            || normalized.contains("sentinelceremonyrequired")
-        {
-            VaultRecoveryErrorKind::SentinelCeremonyRequired
-        } else {
-            VaultRecoveryErrorKind::Other
-        }
-    }
-}
 
 pub type VaultResult<T> = Result<T, VaultError>;
 
@@ -96,23 +79,4 @@ pub enum VaultError {
 
     #[error(transparent)]
     RecoveryPassphrase(#[from] RecoveryPassphraseError),
-}
-
-#[cfg(test)]
-mod recovery_tests {
-    use super::*;
-
-    #[test]
-    fn sentinel_recovery_errors_are_classified_in_core() {
-        assert_eq!(
-            VaultRecoveryErrorKind::classify_vault_recovery_error(
-                "Sentinel vault unlock requires an opened-share ceremony; per-device auth envelopes cannot unlock this vault."
-            ),
-            VaultRecoveryErrorKind::SentinelCeremonyRequired
-        );
-        assert_eq!(
-            VaultRecoveryErrorKind::classify_vault_recovery_error("network failed"),
-            VaultRecoveryErrorKind::Other
-        );
-    }
 }

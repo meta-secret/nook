@@ -16,8 +16,8 @@
 //!    classifies them for the request that received them.
 //!
 //! A create-only write whose key is taken reads the key back and settles with
-//! [`S3ExistingEvent`]. Every refusal of the key surfaces as
-//! [`S3RequestFailure::KeyAccessDenied`].
+//! [`S3ExistingEvent`]. Every refusal of the key surfaces as a `403`
+//! [`S3RequestFailure::Answered`], which names the key as the failure.
 
 mod classification;
 mod heads;

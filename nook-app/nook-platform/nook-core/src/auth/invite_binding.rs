@@ -2,7 +2,9 @@
 //!
 //! An invite joins with the app key the browser already protects. When that
 //! key's local identity already belongs to another keyring, one passkey
-//! holds one keyring, so the invite refuses with the message that says so.
+//! holds one keyring, so the directory refuses with
+//! [`MultiDeviceError::AppKeyBelongsToAnotherIdentity`](nook_auth2::MultiDeviceError::AppKeyBelongsToAnotherIdentity), which every host
+//! reports as [`InviteRefusal::KeyInUse`](crate::InviteRefusal::KeyInUse).
 //! A join by request instead stages a new key for the next keyring
 //! ([`IdentityJoinKey::choose`]).
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
@@ -11,40 +13,20 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_auth2::{IdentityInvitationBinding, IdentityInvitationBindingRequest, MultiDeviceError};
-use nook_i18n::keys;
-use thiserror::Error;
+use nook_auth2::{IdentityInvitationBinding, IdentityInvitationBindingRequest, MultiDeviceResult};
 
 use super::identity_join::IdentityJoinKey;
-
-/// Why an invite does not bind this browser's app key.
-#[derive(Debug, Error)]
-pub enum InviteBindingRefusal {
-    /// The app key's local identity already belongs to another keyring. Its
-    /// message is its translation key, which the web shows as it is.
-    #[error("{}", keys::ErrorsKey::IdentityJoinPasskeyInUse)]
-    KeyInUse,
-    /// The identity directory refused the binding for another reason.
-    #[error(transparent)]
-    Directory(MultiDeviceError),
-}
 
 impl IdentityJoinKey<'_> {
     /// Bind the current app key to the identity an invite names. A key that
     /// already holds another keyring is refused: an invite never stages a
     /// second key.
-    pub fn invite_binding(&self) -> Result<IdentityInvitationBinding, InviteBindingRefusal> {
+    pub fn invite_binding(&self) -> MultiDeviceResult<IdentityInvitationBinding> {
         self.directory
             .invitation_binding(&IdentityInvitationBindingRequest {
                 app_key: self.app_key,
                 invited: self.invited,
                 local_log: self.local_log,
-            })
-            .map_err(|refused| match refused {
-                MultiDeviceError::AppKeyBelongsToAnotherIdentity { .. } => {
-                    InviteBindingRefusal::KeyInUse
-                }
-                other => InviteBindingRefusal::Directory(other),
             })
     }
 }
@@ -52,10 +34,13 @@ impl IdentityJoinKey<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ProviderFailureMessageRequest;
+    use crate::{InviteRefusal, MessageKey, NookFailure, Refusal, VaultFailure};
+    use nook_auth2::MultiDeviceError;
     use nook_auth2::{
-        AppKey, IdentityCreation, IdentityDirectory, IdentityId, LocalIdentityLog, MemberLabelState,
+        AppKey, IdentityCreation, IdentityDirectory, IdentityId, LocalIdentityLog,
+        MemberLabelState, MultiDeviceErrorKind,
     };
+    use nook_i18n::keys;
 
     fn protected(app_key: &AppKey) -> anyhow::Result<(IdentityDirectory, IdentityId)> {
         let created = IdentityDirectory::empty().create_identity(IdentityCreation {
@@ -81,16 +66,18 @@ mod tests {
         }
         .invite_binding();
 
-        let Err(refusal @ InviteBindingRefusal::KeyInUse) = refused else {
+        let Err(refusal @ MultiDeviceError::AppKeyBelongsToAnotherIdentity { .. }) = refused else {
             anyhow::bail!("expected the key-in-use refusal, got {refused:?}");
         };
-        let shown = ProviderFailureMessageRequest {
-            message: refusal.to_string(),
-            operation_failed_key: keys::AuthStorageKey::SyncFailed.as_str().to_owned(),
-        };
+        let failure = NookFailure::from(&refusal);
         assert_eq!(
-            shown.translation_key(),
-            keys::ErrorsKey::IdentityJoinPasskeyInUse.as_str()
+            failure,
+            NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse))
+        );
+        let report = failure.report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        assert_eq!(
+            report.message_key,
+            MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse)
         );
         Ok(())
     }
@@ -130,12 +117,19 @@ mod tests {
         }
         .invite_binding();
 
+        let Err(refusal) = refused else {
+            anyhow::bail!("expected a refusal, got {refused:?}");
+        };
         assert!(matches!(
-            refused,
-            Err(InviteBindingRefusal::Directory(
-                MultiDeviceError::IdentityEnrollmentRequired
-            ))
+            refusal,
+            MultiDeviceError::IdentityEnrollmentRequired
         ));
+        assert_eq!(
+            NookFailure::from(&refusal),
+            NookFailure::Vault(VaultFailure::MultiDevice(
+                MultiDeviceErrorKind::IdentityEnrollmentRequired
+            ))
+        );
         Ok(())
     }
 }

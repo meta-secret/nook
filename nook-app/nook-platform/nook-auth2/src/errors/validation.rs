@@ -519,3 +519,50 @@ impl ValidationKind {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rejection_names_its_message_without_the_rejected_text() -> anyhow::Result<()> {
+        for (error, kind, key) in [
+            (
+                ValidationError::UnknownVaultApplication {
+                    application: "private-app".to_owned(),
+                },
+                ValidationKind::UnknownVaultApplication,
+                keys::ErrorsKey::ValidationUnknownVaultApplication,
+            ),
+            (
+                ValidationError::UnsupportedProviderReplication {
+                    provider: "github".to_owned(),
+                    replication_type: "private-mode".to_owned(),
+                },
+                ValidationKind::UnsupportedProviderReplication,
+                keys::ErrorsKey::ValidationUnsupportedProviderReplication,
+            ),
+            (
+                ValidationError::LocalFolderHandleInvalid,
+                ValidationKind::LocalFolderHandleInvalid,
+                keys::ErrorsKey::ValidationLocalFolderHandleInvalid,
+            ),
+            (
+                ValidationError::GithubPatEmpty,
+                ValidationKind::GithubPatEmpty,
+                keys::ErrorsKey::ValidationGithubPatEmpty,
+            ),
+        ] {
+            assert_eq!(ValidationKind::from(&error), kind);
+            assert_eq!(error.translation_key(), key);
+            let wire = serde_json::to_string(&kind)?;
+            assert!(!wire.contains("private"), "{wire}");
+            assert_eq!(serde_json::from_str::<ValidationKind>(&wire)?, kind);
+        }
+        assert_eq!(
+            serde_json::to_value(ValidationKind::S3AccessKeyIdRequired)?,
+            serde_json::json!("s3AccessKeyIdRequired")
+        );
+        Ok(())
+    }
+}

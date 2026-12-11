@@ -18,7 +18,8 @@ pub use provider_configuration::*;
 ///
 /// New backends (S3, IPFS, …) plug in as new variants — the rest of the
 /// pipeline pattern-matches on the enum rather than threading raw strings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
 pub enum StorageMode {
     /// `IndexedDB` on this device only.
     Local,

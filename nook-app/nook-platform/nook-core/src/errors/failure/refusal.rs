@@ -177,7 +177,7 @@ pub enum PasskeyRefusal {
     CeremonyNotAllowed,
     /// The browser blocked the ceremony with `SecurityError`.
     CeremonyBlocked,
-    /// The WebAuthn request is malformed.
+    /// The `WebAuthn` request is malformed.
     InvalidRequest,
     /// The relying party does not match the request origin.
     RpOriginMismatch,
@@ -206,9 +206,7 @@ impl From<&PasskeyAuthenticatorError> for PasskeyRefusal {
             PasskeyAuthenticatorError::CredentialNotFound => Self::CredentialNotFound,
             PasskeyAuthenticatorError::AmbiguousCredential => Self::AmbiguousCredential,
             PasskeyAuthenticatorError::InvalidKeyMaterial => Self::InvalidKeyMaterial,
-            PasskeyAuthenticatorError::SignatureCounterExhausted => {
-                Self::SignatureCounterExhausted
-            }
+            PasskeyAuthenticatorError::SignatureCounterExhausted => Self::SignatureCounterExhausted,
             PasskeyAuthenticatorError::RandomnessUnavailable => Self::RandomnessUnavailable,
             PasskeyAuthenticatorError::Serialization => Self::Serialization,
         }

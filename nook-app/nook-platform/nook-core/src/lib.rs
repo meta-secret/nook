@@ -158,11 +158,21 @@ pub use enrollment::{
     SharedEnrollmentProviderData, SharedProviderGrant, TypedEnrollmentProvider,
 };
 pub use errors::{
-    DatabaseError, DeviceKeyProtectionError, EnrollmentError, EventError, EventResult,
-    MultiDeviceError, PasswordError, ProviderFailureCause, ProviderFailureCode,
-    ProviderFailureMessageRequest, SecretPayloadError, SessionError, ValidationError,
-    VaultCryptoError, VaultEpochError, VaultError, VaultFormatError, VaultRecoveryErrorKind,
-    VaultResult, VaultSyncError,
+    AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, BrowserFailure, CryptoFailure, DatabaseError,
+    DatabaseErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind, DriveRequest,
+    EngineFailure, EnginePrecondition, EnrollmentError, EnrollmentErrorKind, EventError,
+    EventErrorKind, EventResult, FailureReport, FailureReportRequest, FlowFailure,
+    ForeignErrorClass, ForeignThrow, FormatFailure, GitHubRequest, ICloudRequest,
+    InviteContinuation, InviteGrant, InviteJoinFailure, InviteJoinStep, InviteRefusal,
+    LocalStoreFailure, MessageKey, MultiDeviceError, MultiDeviceErrorKind, NookFailure,
+    PasskeyRefusal, PasswordError, PasswordErrorKind, ProtocolViolation, ProtonPassImportRefusal,
+    ProviderAnswer, ProviderAnswerMismatch, ProviderFailure, ProviderFailureCause,
+    ProviderJoinStep, ProviderRequest, ProviderSwitchBack, ProviderSyncFailure, ProviderSyncOrigin,
+    RecoveryPassphraseErrorKind, Refusal, S3Request, SecretPayloadError, SecretPayloadErrorKind,
+    SessionError, SessionErrorKind, SignInFailure, StatusMeaning, TokenSource, TransportFailure,
+    UnknownMessageKey, ValidationError, ValidationKind, VaultCryptoError, VaultCryptoErrorKind,
+    VaultEpochError, VaultEpochErrorKind, VaultError, VaultFailure, VaultFormatError,
+    VaultFormatErrorKind, VaultResult, VaultSyncError, VaultSyncErrorKind,
 };
 pub use google_authenticator_import::{
     GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan,
@@ -305,7 +315,7 @@ pub use auth::identity_join::{
 };
 pub use auth::identity_vault_pairing::{IdentityVaultPairingPlan, IdentityVaultPairingRequest};
 pub use auth::identity_words::IdentityWords;
-pub use auth::invite_binding::InviteBindingRefusal;
+
 pub use auth::recovery_passphrase::{
     PendingRecoveryPassphrase, RecoveredKeyring, RecoveredKeyringLabel, RecoveredKeyringName,
     RecoveryPassphraseRecording, RecoveryPassphraseStart, RecoveryPassphraseUse,
@@ -632,10 +642,9 @@ pub use nook_auth2::{
 };
 
 pub use nook_i18n::{
-    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveErrorMessageRequest,
-    ResolveTranslationCatalogRequest, TranslateFromCatalogRequest, TranslateRequest,
-    TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
-    TranslationLookup,
+    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveTranslationCatalogRequest,
+    TranslateFromCatalogRequest, TranslateRequest, TranslateWithReplacementsRequest,
+    TranslationCatalog, TranslationCatalogSource, TranslationLookup,
 };
 
 pub use nook_companion_core::AuthenticationControlText;

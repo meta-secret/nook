@@ -30,7 +30,10 @@ pub struct PasswordManagerExport<'a> {
     pub password: &'a str,
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(
+    Debug, Clone, Copy, Error, PartialEq, Eq, serde::Serialize, serde::Deserialize, tsify::Tsify,
+)]
+#[serde(rename_all = "camelCase")]
 pub enum PasswordManagerImportError {
     #[error("This database requires a password.")]
     PasswordRequired,

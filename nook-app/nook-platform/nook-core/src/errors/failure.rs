@@ -46,7 +46,6 @@ use crate::{ProviderDraftGap, ValidationKind};
 /// Why one operation failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
-#[tsify(into_wasm_abi, from_wasm_abi)]
 pub enum NookFailure {
     /// A storage provider request failed.
     Provider(ProviderFailure),

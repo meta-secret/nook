@@ -17,11 +17,14 @@ use std::str;
 
 use bytes::Bytes;
 use http::StatusCode;
-use nook_i18n::keys;
+
 use quick_xml::de;
 use serde::Deserialize;
 
-use crate::{EventId, EventStorageBytes, ProviderFailureCause};
+use crate::{
+    AnswerDefect, EventId, EventStorageBytes, ProtocolViolation, ProviderAnswer, ProviderFailure,
+    ProviderFailureCause, ProviderRequest, S3Request,
+};
 
 /// One answer to one request, as the transport received it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,16 +80,11 @@ pub enum S3RequestFailure {
     ManifestRollback,
     #[error("S3 publisher manifest changed concurrently")]
     ManifestConflict,
-    /// Any `403`: the server refused this key, did not know it, rejected its
-    /// signature, or gave it no access to the bucket and prefix.
-    #[error("{}", keys::ErrorsKey::S3KeyAccessDenied)]
-    KeyAccessDenied,
-    /// Any other failure, as its loggable category and status.
-    #[error("S3 request failed with status {}", .status.as_u16())]
-    Provider {
-        cause: ProviderFailureCause,
-        status: StatusCode,
-    },
+    /// A status the request did not expect, never its body. A `403` means
+    /// the server refused this key, did not know it, rejected its signature,
+    /// or gave it no access to the bucket and prefix.
+    #[error("S3 request failed with status {}", .0.status().as_u16())]
+    Answered(ProviderAnswer),
     /// A successful answer whose body is not what the request returns.
     #[error("S3 response could not be read")]
     MalformedResponse,
@@ -96,6 +94,38 @@ pub enum S3RequestFailure {
     /// The write found the key taken, but reading it found nothing.
     #[error("S3 reported event {event_id} as stored, but it could not be read back")]
     EventConflictUnresolved { event_id: EventId },
+}
+
+impl S3RequestFailure {
+    /// This failure of one request site, without the event it concerned.
+    #[must_use]
+    pub fn provider_failure(&self, request: S3Request) -> ProviderFailure {
+        let cause = match self {
+            Self::Answered(answer) => ProviderFailureCause::Answered(*answer),
+            Self::HeadTimeout => {
+                ProviderFailureCause::Protocol(ProtocolViolation::ManifestHeadTimeout)
+            }
+            Self::ManifestRollback => {
+                ProviderFailureCause::Protocol(ProtocolViolation::ManifestRollback)
+            }
+            Self::ManifestConflict => {
+                ProviderFailureCause::Protocol(ProtocolViolation::ManifestConflict)
+            }
+            Self::MalformedResponse => {
+                ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
+            }
+            Self::EventContentDiverged { .. } => {
+                ProviderFailureCause::Protocol(ProtocolViolation::EventContentDiverged)
+            }
+            Self::EventConflictUnresolved { .. } => {
+                ProviderFailureCause::Protocol(ProtocolViolation::EventConflictUnresolved)
+            }
+        };
+        ProviderFailure {
+            request: ProviderRequest::S3(request),
+            cause,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -228,16 +258,10 @@ impl S3Response {
         }
     }
 
-    /// Every `403` is the key's failure, whatever its body says; every other
-    /// failure keeps the category of its status.
+    /// Any status a request did not expect keeps only its status and meaning,
+    /// never its body.
     fn failure(&self) -> S3RequestFailure {
-        match self.status {
-            StatusCode::FORBIDDEN => S3RequestFailure::KeyAccessDenied,
-            status => S3RequestFailure::Provider {
-                cause: ProviderFailureCause::from(status),
-                status,
-            },
-        }
+        S3RequestFailure::Answered(ProviderAnswer::from(self.status))
     }
 
     /// Classify the answer to `GetObject`.
@@ -312,7 +336,10 @@ mod tests {
         S3ExistingEvent, S3ListingContinuation, S3ObjectDeletion, S3ObjectRead, S3ObjectWrite,
         S3RequestFailure, S3Response,
     };
-    use crate::{EventId, EventStorageBytes, ProviderFailureCause};
+    use crate::{
+        AnswerDefect, EventId, EventStorageBytes, MessageKey, NookFailure, ProtocolViolation,
+        ProviderAnswer, ProviderFailureCause, ProviderRequest, S3Request, StatusMeaning,
+    };
 
     const EVENT: &[u8] = b"event: first\n";
 
@@ -354,18 +381,17 @@ mod tests {
         })
     }
 
-    fn provider(cause: ProviderFailureCause, status: u16) -> anyhow::Result<S3RequestFailure> {
-        Ok(S3RequestFailure::Provider {
-            cause,
-            status: StatusCode::from_u16(status)?,
-        })
+    fn answered(status: u16) -> anyhow::Result<S3RequestFailure> {
+        Ok(S3RequestFailure::Answered(ProviderAnswer::from(
+            StatusCode::from_u16(status)?,
+        )))
     }
 
     #[test]
     fn each_status_means_what_its_request_asked_for() -> anyhow::Result<()> {
         let found = || Ok(S3ObjectRead::Found(EventStorageBytes::from(EVENT.to_vec())));
-        let denied = S3RequestFailure::KeyAccessDenied;
-        let other = |status| provider(ProviderFailureCause::Other, status);
+        let denied = answered(403)?;
+        let other = answered;
         // Each row: the status, then what a read, a create-only write, and a
         // deletion make of it. A listing fails like a read, except that its
         // success body must be a listing and a 404 is the provider's.
@@ -385,7 +411,7 @@ mod tests {
             (
                 404,
                 Ok(S3ObjectRead::Absent),
-                Err(provider(ProviderFailureCause::NotFound, 404)?),
+                Err(answered(404)?),
                 Ok(S3ObjectDeletion::Absent),
             ),
             (
@@ -415,7 +441,7 @@ mod tests {
         }
         for (status, listing) in [
             (200, S3RequestFailure::MalformedResponse),
-            (404, provider(ProviderFailureCause::NotFound, 404)?),
+            (404, answered(404)?),
             (412, other(412)?),
             (403, denied.clone()),
         ] {
@@ -425,35 +451,86 @@ mod tests {
                 "{status}"
             );
         }
-        // Every other failure keeps its category and status, never its body,
-        // and hosts that keep only the message classify it the same way.
-        for (status, cause) in [
-            (401, ProviderFailureCause::Unauthorized),
-            (429, ProviderFailureCause::RateLimited),
-            (500, ProviderFailureCause::ProviderError),
-            (503, ProviderFailureCause::ProviderError),
-            (301, ProviderFailureCause::Other),
-            (400, ProviderFailureCause::Other),
+        // Every other failure keeps its status and meaning, never its body.
+        // A 403 names the key; any other status shows its operation's message.
+        let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
+        for (status, meaning, shown) in [
+            (401, StatusMeaning::Unauthorized, operation.clone()),
+            (
+                403,
+                StatusMeaning::Forbidden,
+                MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied),
+            ),
+            (429, StatusMeaning::RateLimited, operation.clone()),
+            (500, StatusMeaning::ServerError, operation.clone()),
+            (503, StatusMeaning::ServerError, operation.clone()),
+            (301, StatusMeaning::Redirection, operation.clone()),
+            (400, StatusMeaning::ClientError, operation.clone()),
         ] {
-            let failure = provider(cause, status)?;
+            let failure = answered(status)?;
             let body = b"<Error><Message>No key team/meta-secret-nook/x</Message></Error>";
             assert_eq!(answer(status, body)?.into_listing(), Err(failure.clone()));
             assert_eq!(
                 answer(status, body)?.into_object_read(),
                 Err(failure.clone())
             );
-            let shown = failure.to_string();
-            assert_eq!(shown, format!("S3 request failed with status {status}"));
-            assert_eq!(ProviderFailureCause::classify(&shown), cause, "{shown}");
+            assert_eq!(
+                failure.to_string(),
+                format!("S3 request failed with status {status}")
+            );
+            let provider = failure.provider_failure(S3Request::ObjectList);
+            assert_eq!(
+                provider.cause,
+                ProviderFailureCause::Answered(ProviderAnswer::from(StatusCode::from_u16(status)?))
+            );
+            let ProviderFailureCause::Answered(answer) = provider.cause else {
+                anyhow::bail!("expected an answered failure for {status}");
+            };
+            assert_eq!(answer.meaning(), meaning, "{status}");
+            let report = NookFailure::Provider(provider).report(operation.clone());
+            assert_eq!(report.message_key, shown, "{status}");
         }
-        assert_eq!(
-            denied.to_string(),
-            keys::ErrorsKey::S3KeyAccessDenied.as_str()
-        );
-        assert_eq!(
-            ProviderFailureCause::classify(&denied.to_string()),
-            ProviderFailureCause::Forbidden
-        );
+        Ok(())
+    }
+
+    #[test]
+    fn protocol_failures_keep_their_violation_without_the_event() -> anyhow::Result<()> {
+        let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
+        for (failure, cause) in [
+            (
+                S3RequestFailure::HeadTimeout,
+                ProviderFailureCause::Protocol(ProtocolViolation::ManifestHeadTimeout),
+            ),
+            (
+                S3RequestFailure::ManifestRollback,
+                ProviderFailureCause::Protocol(ProtocolViolation::ManifestRollback),
+            ),
+            (
+                S3RequestFailure::ManifestConflict,
+                ProviderFailureCause::Protocol(ProtocolViolation::ManifestConflict),
+            ),
+            (
+                S3RequestFailure::MalformedResponse,
+                ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
+            ),
+            (
+                S3RequestFailure::EventContentDiverged {
+                    event_id: event_id.clone(),
+                },
+                ProviderFailureCause::Protocol(ProtocolViolation::EventContentDiverged),
+            ),
+            (
+                S3RequestFailure::EventConflictUnresolved { event_id },
+                ProviderFailureCause::Protocol(ProtocolViolation::EventConflictUnresolved),
+            ),
+        ] {
+            let provider = failure.provider_failure(S3Request::SegmentWrite);
+            assert_eq!(
+                provider.request,
+                ProviderRequest::S3(S3Request::SegmentWrite)
+            );
+            assert_eq!(provider.cause, cause);
+        }
         Ok(())
     }
 
