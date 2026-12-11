@@ -71,10 +71,9 @@
   "identity_protection": {
     "row_title": "Set up this keyring",
     "row_progress": "{done} of {total} done",
+    "progress_label": "Setup progress",
     "panel_title": "Set up {identity}",
     "hide_setup": "Hide setup",
-    "anytime_title": "Optional extras",
-    "anytime_detail": "Start with either action, even before setting up cloud sync.",
     "risk_local": "Your vaults are only in this browser. Clearing its data can erase them.",
     "risk_one_device": "Only this device can open this keyring. Add a second device so you keep access if this one is lost.",
     "copy_title": "Vault sync",
@@ -100,8 +99,10 @@
     "action_connect_extension": "Connect extension",
     "action_add_another_sync": "Add another provider",
     "done": "Done",
-    "recommended": "Recommended",
     "extension_connected": "Connected to this keyring.",
+    "finish_title": "Nook fully working",
+    "finish_detail": "Synced and open on every device.",
+    "finish_detail_extension": "Synced, on every device, and signing you in on websites.",
     "import_passwords": "Import passwords"
   },
   "identity_overview": {

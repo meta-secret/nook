@@ -127,6 +127,43 @@ pub struct IdentityProtectionChecklist {
     pub extension: IdentityExtensionStep,
 }
 
+/// Number of checklist steps: all of them, or the finished ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdentityProtectionStepCount(usize);
+
+impl From<usize> for IdentityProtectionStepCount {
+    fn from(value: usize) -> Self {
+        Self(value)
+    }
+}
+
+impl From<IdentityProtectionStepCount> for usize {
+    fn from(value: IdentityProtectionStepCount) -> Self {
+        value.0
+    }
+}
+
+/// How far the checklist has come: its finished steps out of every step it
+/// lists. Only a checklist counts it, so the done count never exceeds the
+/// total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdentityProtectionProgress {
+    done: IdentityProtectionStepCount,
+    total: IdentityProtectionStepCount,
+}
+
+impl IdentityProtectionProgress {
+    #[must_use]
+    pub const fn done(self) -> IdentityProtectionStepCount {
+        self.done
+    }
+
+    #[must_use]
+    pub const fn total(self) -> IdentityProtectionStepCount {
+        self.total
+    }
+}
+
 impl IdentityExtensionStep {
     /// The extension's row: none where the app does not offer it; install it,
     /// connect the installed one, or done once it has joined.
@@ -164,6 +201,20 @@ impl IdentityProtectionChecklist {
             IdentityExtensionStep::Offered(step) => slice::from_ref(step),
         };
         self.protections.iter().chain(extension).copied()
+    }
+
+    /// Finished rows out of every row, the extension's included where it is
+    /// offered.
+    #[must_use]
+    pub fn progress(&self) -> IdentityProtectionProgress {
+        IdentityProtectionProgress {
+            done: self
+                .steps()
+                .filter(|step| step.state == IdentityProtectionTaskState::Done)
+                .count()
+                .into(),
+            total: self.steps().count().into(),
+        }
     }
 }
 
@@ -588,6 +639,55 @@ mod tests {
             BrowserExtensionMembership::Joined,
         );
         assert!(joined.is_complete());
+    }
+
+    fn progress(health: &IdentityHealth) -> (usize, usize) {
+        let progress = health.checklist.progress();
+        (progress.done().into(), progress.total().into())
+    }
+
+    #[test]
+    fn progress_counts_only_the_protections_where_the_extension_is_not_offered() {
+        assert_eq!(progress(&assess(0, 0, 1, 0)), (0, 2));
+        assert_eq!(
+            progress(&assess(1, 1, 1, 5)),
+            (1, 2),
+            "a kept copy counts once, whatever it still offers"
+        );
+        assert_eq!(progress(&assess(0, 0, 2, 5)), (1, 2));
+        assert_eq!(progress(&assess(1, 1, 2, 5)), (2, 2));
+    }
+
+    #[test]
+    fn progress_counts_the_offered_extension_as_a_third_step() {
+        let protected = with_extension(
+            [1, 1, 2, 5],
+            BrowserExtensionInstallation::Installed,
+            BrowserExtensionMembership::NotJoined,
+        );
+        assert_eq!(progress(&protected), (2, 3));
+
+        let extension_first = with_extension(
+            [0, 0, 1, 0],
+            BrowserExtensionInstallation::Installed,
+            BrowserExtensionMembership::Joined,
+        );
+        assert_eq!(
+            progress(&extension_first),
+            (1, 3),
+            "a joined extension counts before any protection is done"
+        );
+    }
+
+    #[test]
+    fn a_complete_checklist_reports_every_step_done() {
+        let complete = with_extension(
+            [1, 1, 2, 5],
+            BrowserExtensionInstallation::Installed,
+            BrowserExtensionMembership::Joined,
+        );
+        assert!(complete.is_complete());
+        assert_eq!(progress(&complete), (3, 3));
     }
 
     #[test]

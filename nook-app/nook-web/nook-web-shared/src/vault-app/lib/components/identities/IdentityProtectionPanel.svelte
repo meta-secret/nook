@@ -1,6 +1,9 @@
-<!-- Optional import is part of setup but does not count toward protection progress. -->
+<!-- The keyring's setup journey: every checklist step in order, finished ones
+     folded to one line, the current one leading with its action, the rest
+     ahead on the rail, then what the finished journey unlocks. Optional
+     import follows as one quiet row; it is not a step. -->
 <script lang="ts">
-  import { ArrowRight, Check, ChevronRight, Download, Lock, Puzzle, X } from '@lucide/svelte'
+  import { ArrowRight, Check, ChevronDown, ChevronRight, Download, Flag, Lock, X } from '@lucide/svelte'
   import {
     NookIdentityNextStep,
     NookIdentityProtectionTask,
@@ -11,6 +14,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import ExtensionCapabilitiesGuide from './ExtensionCapabilitiesGuide.svelte'
+  import { JourneyPlace } from './protection-step'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -40,19 +44,25 @@
   } = $props()
 
   const panelId = $props.id()
-  const steps = $derived(health.checklist.filter(
-    (step) => step.task !== NookIdentityProtectionTask.BrowserExtension,
-  ))
-  const extension = $derived(health.checklist.find(
-    (step) => step.task === NookIdentityProtectionTask.BrowserExtension,
-  ))
-
-  /** The step the journey is at: the first one that can be done now, or -1
-   * when none can. */
-  const leadIndex = $derived(
-    steps.findIndex(
+  const progress = $derived(health.progress)
+  const journey = $derived.by(() => {
+    const steps = health.checklist
+    const current = steps.find(
       (step) => step.state === NookIdentityProtectionTaskState.Open,
-    ),
+    )
+    return steps.map((step) => ({
+      step,
+      place:
+        step.state === NookIdentityProtectionTaskState.Done
+          ? JourneyPlace.Done
+          : step === current
+            ? JourneyPlace.Current
+            : JourneyPlace.Ahead,
+    }))
+  })
+  const finished = $derived(progress.done === progress.total)
+  const offersExtension = $derived(
+    journey.some(({ step }) => step.task === NookIdentityProtectionTask.BrowserExtension),
   )
 
   const title = $derived.by(() => {
@@ -63,14 +73,20 @@
     return vault.t(titleRequest)
   })
 
+  const progressText = $derived.by(() => {
+    const progressRequest: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.IdentityProtectionRowProgress,
+      replacements: { done: String(progress.done), total: String(progress.total) },
+    }
+    return vault.t(progressRequest)
+  })
+
   /** The loss the identity is open to now: the first protection not done.
    * The browser extension protects nothing, so it names no risk. */
   const risk = $derived.by(() => {
-    const open = steps.find(
-      (step) => step.state !== NookIdentityProtectionTaskState.Done,
-    )
+    const open = journey.find(({ place }) => place !== JourneyPlace.Done)
     if (!open) return ''
-    switch (open.task) {
+    switch (open.step.task) {
       case NookIdentityProtectionTask.CopyOutsideBrowser:
         return vault.t(I18N_KEYS.IdentityProtectionRiskLocal)
       case NookIdentityProtectionTask.SecondDevice:
@@ -91,6 +107,17 @@
     }
   }
 
+  function taskState(step: NookIdentityProtectionStep): string {
+    switch (step.state) {
+      case NookIdentityProtectionTaskState.Done:
+        return 'done'
+      case NookIdentityProtectionTaskState.Open:
+        return 'open'
+      case NookIdentityProtectionTaskState.Blocked:
+        return 'blocked'
+    }
+  }
+
   function taskTitle(step: NookIdentityProtectionStep): string {
     switch (step.task) {
       case NookIdentityProtectionTask.CopyOutsideBrowser:
@@ -102,6 +129,7 @@
     }
   }
 
+  /** Why an unfinished step matters, or what it waits for. */
   function taskDetail(step: NookIdentityProtectionStep): string {
     if (step.state === NookIdentityProtectionTaskState.Blocked)
       return vault.t(I18N_KEYS.IdentityProtectionDeviceBlocked)
@@ -111,13 +139,23 @@
       case NookIdentityProtectionTask.SecondDevice:
         return vault.t(I18N_KEYS.IdentityProtectionDeviceWhy)
       case NookIdentityProtectionTask.BrowserExtension:
-        if (step.state === NookIdentityProtectionTaskState.Done)
-          return vault.t(I18N_KEYS.IdentityProtectionExtensionConnected)
         return vault.t(
           step.action === NookIdentityNextStep.ConnectExtension
             ? I18N_KEYS.IdentityProtectionExtensionConnectWhy
             : I18N_KEYS.IdentityProtectionExtensionWhy,
         )
+    }
+  }
+
+  /** What a finished step's one line names after its title. */
+  function doneSummary(step: NookIdentityProtectionStep): string {
+    switch (step.task) {
+      case NookIdentityProtectionTask.CopyOutsideBrowser:
+        return syncSummary
+      case NookIdentityProtectionTask.SecondDevice:
+        return ''
+      case NookIdentityProtectionTask.BrowserExtension:
+        return vault.t(I18N_KEYS.IdentityProtectionExtensionConnected)
     }
   }
 
@@ -139,178 +177,193 @@
   }
 </script>
 
-<div class="guide grid min-w-0 grid-cols-1 content-start gap-4" data-testid="identity-protection">
-  <header class="flex items-start justify-between gap-3">
-    <div class="grid min-w-0 gap-1.5">
+{#snippet doneLine(step: NookIdentityProtectionStep)}
+  {@const summary = doneSummary(step)}
+  <span class="marker" aria-hidden="true"><Check class="size-3.5" /></span>
+  <span class="done-copy">
+    <span class="done-title">
+      {taskTitle(step)} <span class="sr-only">{vault.t(I18N_KEYS.IdentityProtectionDone)}</span>
+    </span>
+    {#if summary}
+      <span class="separator" aria-hidden="true">·</span>
+      <span
+        class="done-summary"
+        {...step.task === NookIdentityProtectionTask.CopyOutsideBrowser
+          ? { 'data-testid': 'identity-protection-sync-summary' }
+          : {}}>{summary}</span
+      >
+    {/if}
+  </span>
+{/snippet}
+
+<div class="guide grid min-w-0 grid-cols-1 content-start gap-5" data-testid="identity-protection">
+  <header class="grid min-w-0 gap-3">
+    <div class="flex items-start justify-between gap-3">
       <h2 class="wrap-anywhere text-lg font-semibold tracking-tight text-foreground">
         {title}
       </h2>
-      {#if risk}
-        <p
-          class="max-w-[56ch] text-sm text-pretty text-muted-foreground"
-          data-testid="identity-protection-risk"
-        >
-          {risk}
-        </p>
-      {/if}
+      <button
+        type="button"
+        class="hide-guide"
+        data-testid="identity-protection-close"
+        onclick={onClose}
+      >
+        {vault.t(I18N_KEYS.IdentityProtectionHideSetup)}
+        <X class="size-4" aria-hidden="true" />
+      </button>
     </div>
-    <button
-      type="button"
-      class="hide-guide"
-      data-testid="identity-protection-close"
-      onclick={onClose}
-    >
-      {vault.t(I18N_KEYS.IdentityProtectionHideSetup)}
-      <X class="size-4" aria-hidden="true" />
-    </button>
+    <div class="progress">
+      <div
+        class="rail"
+        role="progressbar"
+        aria-label={vault.t(I18N_KEYS.IdentityProtectionProgressLabel)}
+        aria-valuemin={0}
+        aria-valuemax={progress.total}
+        aria-valuenow={progress.done}
+        aria-valuetext={progressText}
+        data-testid="identity-protection-progress"
+      >
+        {#each journey as { step, place } (step.task)}
+          <span class="segment" data-place={place}></span>
+        {/each}
+      </div>
+      <span class="progress-count" aria-hidden="true">{progressText}</span>
+    </div>
+    {#if risk}
+      <p
+        class="max-w-[56ch] text-sm text-pretty text-muted-foreground"
+        data-testid="identity-protection-risk"
+      >
+        {risk}
+      </p>
+    {/if}
   </header>
 
-  <ol class="grid min-w-0 grid-cols-1 gap-5">
-    {#each steps as step, index (step.task)}
-      {@const done = step.state === NookIdentityProtectionTaskState.Done}
-      {@const blocked = step.state === NookIdentityProtectionTaskState.Blocked}
-      {@const lead = index === leadIndex}
-      {@const summary =
-        done && step.task === NookIdentityProtectionTask.CopyOutsideBrowser
-          ? syncSummary
-          : ''}
+  <ol class="journey">
+    {#each journey as { step, place }, index (step.task)}
       <li
         class="step"
         data-testid="identity-protection-step"
         data-task={taskId(step)}
-        data-state={done ? 'done' : blocked ? 'blocked' : 'open'}
-        {...lead ? { 'aria-current': 'step' } : {}}
+        data-state={taskState(step)}
+        data-place={place}
+        {...place === JourneyPlace.Current ? { 'aria-current': 'step' } : {}}
       >
-        <span class="marker" aria-hidden="true">
-          {#if done}
-            <Check class="size-4" />
-          {:else if blocked}
-            <Lock class="size-3.5" />
+        {#if place === JourneyPlace.Done}
+          {#if step.action !== NookIdentityNextStep.Done}
+            <details class="done">
+              <summary class="done-line">
+                {@render doneLine(step)}
+                <ChevronDown class="done-chevron size-3.5" aria-hidden="true" />
+              </summary>
+              <div class="done-extra">
+                <button
+                  type="button"
+                  class="quiet-link"
+                  data-testid="identity-protection-add-another"
+                  disabled={busy}
+                  onclick={() => onAction(step.action)}
+                >
+                  {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
+                </button>
+              </div>
+            </details>
           {:else}
-            {index + 1}
+            <div class="done-line">{@render doneLine(step)}</div>
           {/if}
-        </span>
-        <div class="step-body">
-          <div class="step-copy">
-            <h3 class="step-title">
-              {taskTitle(step)}
-              {#if done}
-                <span class="sr-only">{vault.t(I18N_KEYS.IdentityProtectionDone)}</span>
-              {/if}
-            </h3>
-            {#if !done}
-              <span class="detail">{taskDetail(step)}</span>
-            {:else if summary}
-              <span class="detail" data-testid="identity-protection-sync-summary"
-                >{summary}</span
-              >
+        {:else}
+          <span class="marker" aria-hidden="true">
+            {#if step.state === NookIdentityProtectionTaskState.Blocked}
+              <Lock class="size-3.5" />
+            {:else}
+              {index + 1}
             {/if}
-            {#if done && step.action !== NookIdentityNextStep.Done}
-              <button
-                type="button"
-                class="quiet-link"
-                data-testid="identity-protection-add-another"
-                disabled={busy}
-                onclick={() => onAction(step.action)}
-              >
-                {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
-              </button>
-            {/if}
-          </div>
-          {#if lead}
-            <Button
-              type="button"
-              size="sm"
-              class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere"
-              data-testid="identity-protection-action"
-              disabled={busy}
-              onclick={() => onAction(step.action)}
-            >
-              {actionLabel(step.action)}
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          {/if}
-        </div>
-      </li>
-    {/each}
-  </ol>
-
-  {#if extension || onImport}
-    <section class="anytime" aria-labelledby={`${panelId}-anytime`}>
-      <div>
-        <h3 class="text-sm font-semibold" id={`${panelId}-anytime`}>
-          {vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle)}
-        </h3>
-        {#if extension && extension.state !== NookIdentityProtectionTaskState.Done && onImport}
-          <p class="detail">{vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail)}</p>
-        {/if}
-      </div>
-      <ul class="extras">
-        {#if extension}
-          {@const extensionAction = extension.action}
-          {@const done = extension.state === NookIdentityProtectionTaskState.Done}
-          <li class="step extra" data-testid="identity-protection-step" data-task="extension" data-state={done ? 'done' : 'open'}>
-            <span class="marker" aria-hidden="true">
-              {#if done}<Check class="size-4" />{:else}<Puzzle class="size-3.5" />{/if}
-            </span>
+          </span>
+          <div class="step-main">
             <div class="step-body">
               <div class="step-copy">
-                <span class="step-title">
-                  {taskTitle(extension)}
-                  {#if !done}<span class="tag">{vault.t(I18N_KEYS.IdentityProtectionRecommended)}</span>{/if}
-                </span>
-                <span class="detail" id={`${panelId}-extension`}>{taskDetail(extension)}</span>
+                <h3 class="step-title">{taskTitle(step)}</h3>
+                <span class="detail" id={`${panelId}-${taskId(step)}`}>{taskDetail(step)}</span>
               </div>
-              {#if !done}
+              {#if place === JourneyPlace.Current}
+                <Button
+                  type="button"
+                  size="sm"
+                  class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere"
+                  data-testid="identity-protection-action"
+                  disabled={busy}
+                  onclick={() => onAction(step.action)}
+                >
+                  {actionLabel(step.action)}
+                  <ArrowRight aria-hidden="true" />
+                </Button>
+              {:else if step.state === NookIdentityProtectionTaskState.Open}
+                <!-- Doable now beside the current step: a smaller alternative. -->
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  class="h-auto min-h-9 min-w-0 whitespace-normal wrap-anywhere"
+                  class="h-auto min-h-8 min-w-0 px-2.5 text-[0.8125rem] whitespace-normal wrap-anywhere"
                   data-testid="identity-protection-later-action"
-                  aria-describedby={`${panelId}-extension`}
+                  aria-describedby={`${panelId}-${taskId(step)}`}
                   disabled={busy}
-                  onclick={() => onAction(extensionAction)}
+                  onclick={() => onAction(step.action)}
                 >
-                  {actionLabel(extension.action)}
+                  {actionLabel(step.action)}
                 </Button>
               {/if}
             </div>
-            {#if !done}<div class="extension-guide"><ExtensionCapabilitiesGuide {vault} /></div>{/if}
-          </li>
+            {#if place === JourneyPlace.Current && step.task === NookIdentityProtectionTask.BrowserExtension}
+              <ExtensionCapabilitiesGuide {vault} />
+            {/if}
+          </div>
         {/if}
-        {#if onImport}
-          <li class="step extra">
-            <button
-              type="button"
-              class="row-action"
-              data-testid="identity-protection-import"
-              aria-label={vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
-              aria-describedby={`${panelId}-import-note ${panelId}-import`}
-              {...importChooser ? { 'aria-expanded': importChooser.expanded, 'aria-controls': importChooser.id } : {}}
-              disabled={busy}
-              onclick={onImport}
-            >
-              <span class="marker" aria-hidden="true"><Download class="size-3.5" /></span>
-              <span class="step-copy">
-                <span class="step-title">
-                  {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
-                  <span class="note" id={`${panelId}-import-note`}>{vault.t(I18N_KEYS.CommonOptional)}</span>
-                </span>
-                <span id={`${panelId}-import`} class="detail">
-                  {#if importVaultName}
-                    {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
-                  {:else}
-                    {vault.t(I18N_KEYS.ReceiverChooseVault)}
-                  {/if}
-                </span>
-              </span>
-              <ChevronRight class="row-chevron size-4 self-center" aria-hidden="true" />
-            </button>
-          </li>
-        {/if}
-      </ul>
-    </section>
+      </li>
+    {/each}
+    <li class="step finish" data-testid="identity-protection-finish" data-reached={finished}>
+      <span class="marker" aria-hidden="true"><Flag class="size-3.5" /></span>
+      <div class="step-copy">
+        <span class="step-title">{vault.t(I18N_KEYS.IdentityProtectionFinishTitle)}</span>
+        <span class="detail">
+          {vault.t(
+            offersExtension
+              ? I18N_KEYS.IdentityProtectionFinishDetailExtension
+              : I18N_KEYS.IdentityProtectionFinishDetail,
+          )}
+        </span>
+      </div>
+    </li>
+  </ol>
+
+  {#if onImport}
+    <div class="extra">
+      <button
+        type="button"
+        class="row-action"
+        data-testid="identity-protection-import"
+        aria-label={vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
+        aria-describedby={`${panelId}-import-note ${panelId}-import`}
+        {...importChooser ? { 'aria-expanded': importChooser.expanded, 'aria-controls': importChooser.id } : {}}
+        disabled={busy}
+        onclick={onImport}
+      >
+        <span class="marker" aria-hidden="true"><Download class="size-3.5" /></span>
+        <span class="step-copy">
+          <span class="step-title">
+            {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
+            <span class="note" id={`${panelId}-import-note`}>{vault.t(I18N_KEYS.CommonOptional)}</span>
+          </span>
+          <span id={`${panelId}-import`} class="detail">
+            {#if importVaultName}
+              {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
+            {:else}
+              {vault.t(I18N_KEYS.ReceiverChooseVault)}
+            {/if}
+          </span>
+        </span>
+        <ChevronRight class="row-chevron size-4 self-center" aria-hidden="true" />
+      </button>
+    </div>
   {/if}
 </div>
 
@@ -333,9 +386,146 @@
   .hide-guide:hover {
     color: var(--foreground);
   }
-  .hide-guide:focus-visible {
+  .hide-guide:focus-visible,
+  .quiet-link:focus-visible,
+  .done-line:focus-visible,
+  .row-action:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+  /* The journey at a glance: one flat segment per step. */
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .rail {
+    display: flex;
+    flex: 1;
+    gap: 0.25rem;
+    max-width: 18rem;
+  }
+  .segment {
+    flex: 1;
+    height: 0.25rem;
+    background: var(--border);
+  }
+  .segment[data-place='done'] {
+    background: var(--success);
+  }
+  .segment[data-place='current'] {
+    background: linear-gradient(to right, var(--primary) 50%, var(--border) 50%);
+  }
+  .progress-count {
+    color: var(--muted-foreground);
+    font: 500 0.75rem var(--font-mono);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .journey {
+    display: grid;
+    gap: 1rem;
+  }
+  /* Markers sit centred in one column so the rail runs straight through. */
+  .step {
+    --marker: 2rem;
+    --marker-top: 0.25rem;
+    position: relative;
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem;
+  }
+  .step[data-place='done'] {
+    --marker: 1.5rem;
+    --marker-top: 0;
+    display: block;
+  }
+  .step[data-place='current'] {
+    --marker: 2.5rem;
+    --marker-top: 0;
+  }
+  .journey > .step:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    top: calc(var(--marker-top) + var(--marker) + 0.25rem);
+    bottom: -0.75rem;
+    left: 1.25rem;
+    pointer-events: none;
+    border-left: 1px dashed var(--border);
+  }
+  .journey > .step[data-place='done']::before {
+    border-left-style: solid;
+    border-color: color-mix(in srgb, var(--success) 60%, transparent);
+  }
+  .marker {
+    display: grid;
+    place-items: center;
+    justify-self: center;
+    width: var(--marker);
+    height: var(--marker);
+    margin-top: var(--marker-top);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    color: var(--muted-foreground);
+    font: 500 0.8125rem var(--font-mono);
+  }
+  .step[data-place='current'] .marker {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--primary) 16%, transparent);
+    font-size: 0.9375rem;
+  }
+  .step[data-place='done'] .marker,
+  .finish[data-reached='true'] .marker {
+    color: var(--success);
+    border-color: currentColor;
+  }
+  /* A finished step folds to one line; its extras open beneath it. */
+  .done-line {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 1.5rem;
+  }
+  summary.done-line {
+    cursor: pointer;
+    list-style: none;
+  }
+  summary.done-line::-webkit-details-marker {
+    display: none;
+  }
+  .done-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.375rem;
+    min-width: 0;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .done-title {
+    font-weight: 600;
+  }
+  .separator,
+  .done-summary {
+    color: var(--muted-foreground);
+  }
+  .done-line :global(.done-chevron) {
+    color: var(--muted-foreground);
+    transition: rotate 120ms;
+  }
+  .done[open] :global(.done-chevron) {
+    rotate: 180deg;
+  }
+  summary.done-line:hover :global(.done-chevron) {
+    color: var(--foreground);
+  }
+  .done-extra {
+    display: grid;
+    padding: 0.25rem 0 0 3.25rem;
   }
   .quiet-link {
     justify-self: start;
@@ -348,145 +538,13 @@
   .quiet-link:enabled:hover {
     color: var(--foreground);
   }
-  .quiet-link:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   .quiet-link:disabled {
     opacity: 0.5;
   }
-  /* Optional extras: one flat list of rows, no card inside the panel. */
-  .anytime {
+  .step-main {
     display: grid;
-    gap: 0.75rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--border);
-  }
-  .extras {
-    display: grid;
-  }
-  .extras > li {
-    padding-block: 0.75rem;
-  }
-  .extras > li:first-child {
-    padding-top: 0.25rem;
-  }
-  .extras > li + li {
-    border-top: 1px solid var(--border);
-  }
-  /* The guide spans the text column under the title, description and action. */
-  .extension-guide {
-    grid-column: 2;
+    gap: 0.25rem;
     min-width: 0;
-  }
-  .tag {
-    color: var(--success);
-    font: 500 0.625rem/1.4 var(--font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .step {
-    position: relative;
-    display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr);
-    align-items: start;
-    gap: 0.75rem;
-  }
-  .row-action {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 0.75rem;
-    /* Extend the hit area into the gap without moving the step markers. */
-    min-height: 3.75rem;
-    margin-block: -0.5rem;
-    padding-block: 0.5rem;
-    padding-right: 0.5rem;
-    text-align: start;
-  }
-  .row-action:enabled {
-    cursor: pointer;
-  }
-  .row-action:enabled:is(:hover, :focus-visible) {
-    background:
-      radial-gradient(circle 1rem at calc(100% - 1rem) 50%, var(--accent), transparent),
-      radial-gradient(ellipse 46% 50% at 46% center, var(--accent) 30%, transparent);
-  }
-  .row-action:enabled:is(:hover, :focus-visible) .marker {
-    background: var(--accent);
-  }
-  .row-action .marker,
-  .row-action :global(.row-chevron) {
-    color: var(--muted-foreground);
-  }
-  .row-action:enabled:is(:hover, :focus-visible) .marker,
-  .row-action:enabled:is(:hover, :focus-visible) :global(.row-chevron) {
-    color: var(--foreground);
-    border-color: currentColor;
-  }
-  .row-action:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-  .row-action:disabled {
-    opacity: 0.5;
-  }
-  .step-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.5rem;
-    font-size: 0.9375rem;
-    font-weight: 600;
-  }
-  .note {
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-    font-weight: 500;
-  }
-  .note::first-letter {
-    text-transform: uppercase;
-  }
-  .detail {
-    color: var(--muted-foreground);
-    font-size: 0.8125rem;
-    text-wrap: pretty;
-  }
-  ol > .step:not(:last-child)::before {
-    content: '';
-    position: absolute;
-    top: 2.25rem;
-    bottom: -1.5rem;
-    left: 1rem;
-    pointer-events: none;
-    border-left: 1px dashed var(--border);
-  }
-  .step[data-state='done']::before {
-    border-left-style: solid;
-    border-color: var(--muted-foreground);
-  }
-  .marker {
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    margin-top: 0.25rem;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    font: 500 0.8125rem var(--font-mono);
-  }
-  .step[aria-current] .marker {
-    background: var(--primary);
-    color: var(--primary-foreground);
-    border-color: var(--primary);
-  }
-  .step[data-state='done'] .marker {
-    color: var(--success);
-    border-color: currentColor;
-  }
-  .step[data-state='blocked'] {
-    color: var(--muted-foreground);
   }
   .step-body {
     display: grid;
@@ -499,6 +557,81 @@
     display: grid;
     gap: 0.125rem;
     overflow-wrap: anywhere;
+  }
+  .step-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .step[data-place='current'] .step-title {
+    font-size: 1.0625rem;
+  }
+  /* Steps ahead and the finish wait quietly on the rail. */
+  .step[data-place='ahead'] .step-title {
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+  }
+  .step[data-place='ahead'] .step-body {
+    min-height: 2rem;
+  }
+  .detail {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    text-wrap: pretty;
+  }
+  .finish[data-reached='false'] .step-title {
+    color: var(--muted-foreground);
+  }
+  /* Optional import: one quiet row after the journey, not a step. */
+  .extra {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .note {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .note::first-letter {
+    text-transform: uppercase;
+  }
+  .row-action {
+    --marker: 2rem;
+    --marker-top: 0.25rem;
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 3.25rem;
+    padding-block: 0.25rem;
+    padding-right: 0.5rem;
+    text-align: start;
+  }
+  .row-action:enabled {
+    cursor: pointer;
+  }
+  .row-action:enabled:is(:hover, :focus-visible) {
+    background:
+      radial-gradient(circle 1rem at calc(100% - 1rem) 50%, var(--accent), transparent),
+      radial-gradient(ellipse 46% 50% at 46% center, var(--accent) 30%, transparent);
+  }
+  .row-action :global(.row-chevron) {
+    color: var(--muted-foreground);
+  }
+  .row-action:enabled:is(:hover, :focus-visible) .marker {
+    background: var(--accent);
+  }
+  .row-action:enabled:is(:hover, :focus-visible) .marker,
+  .row-action:enabled:is(:hover, :focus-visible) :global(.row-chevron) {
+    color: var(--foreground);
+    border-color: currentColor;
+  }
+  .row-action:disabled {
+    opacity: 0.5;
   }
   @container (width < 33rem) {
     .step-body {

@@ -22,7 +22,6 @@ panel sits inside the card, which then spans the full row.
     DeviceProtectionStatus,
     NookIdentitySetupState,
     NookIdentityNudge,
-    NookIdentityProtectionTaskState,
     type NookIdentityHealth,
     type NookIdentityNextStep,
   } from '$app-wasm'
@@ -204,20 +203,14 @@ panel sits inside the card, which then spans the full row.
       ? health
       : false,
   )
-  const protectionDone = $derived(
-    protection === false
-      ? 0
-      : protection.checklist.filter(
-          (step) => step.state === NookIdentityProtectionTaskState.Done,
-        ).length,
-  )
   const protectionProgress = $derived.by(() => {
     if (protection === false) return ''
+    const progress = protection.progress
     const progressRequest: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.IdentityProtectionRowProgress,
       replacements: {
-        done: String(protectionDone),
-        total: String(protection.checklist.length),
+        done: String(progress.done),
+        total: String(progress.total),
       },
     }
     return vault.t(progressRequest)

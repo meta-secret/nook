@@ -24,6 +24,7 @@ import {
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { en, ru } from '../../fixtures/locales'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
 function card(status: IdentityCardStatus): IdentityCardView {
   const view: IdentityCardView = {
@@ -443,6 +444,29 @@ describe('setup guide on the active keyring', () => {
     const view = render(IdentityCard, props)
     expect(view.queryByTestId('identity-protection-toggle')).toBeFalsy()
     expect(view.queryByTestId('identity-card-protection')).toBeFalsy()
+  })
+
+  test('the setup row counts finished steps, the offered extension included', () => {
+    const props: Props = {
+      ...guide(),
+      health: assess_identity_health(
+        1,
+        1,
+        2,
+        3,
+        NookBrowserExtensionInstallation.Installed,
+        NookBrowserExtensionMembership.NotJoined,
+      ),
+    }
+    const view = render(IdentityCard, props)
+    expect(
+      view.getByTestId('identity-protection-toggle').textContent,
+    ).toContain(
+      props.vault.t({
+        key: I18N_KEYS.IdentityProtectionRowProgress,
+        replacements: { done: '2', total: '3' },
+      }),
+    )
   })
 
   test('a vault panel takes priority, while another keyring’s stale selection does not', async () => {

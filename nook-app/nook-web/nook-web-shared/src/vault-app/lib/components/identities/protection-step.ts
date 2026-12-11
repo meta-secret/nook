@@ -16,6 +16,14 @@ export enum ProtectionStepPageKind {
   Done = "done",
 }
 
+/** Where a checklist step sits on the setup journey. */
+export enum JourneyPlace {
+  Done = "done",
+  /** The first step that can be done now: it leads the setup panel. */
+  Current = "current",
+  Ahead = "ahead",
+}
+
 export type ProtectionStepPage =
   | {
       readonly kind: ProtectionStepPageKind.Page;
