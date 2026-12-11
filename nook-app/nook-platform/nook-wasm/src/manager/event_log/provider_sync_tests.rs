@@ -163,8 +163,7 @@ fn wasm_projected_epoch_keys_reject_an_unknown_device() -> anyhow::Result<()> {
     };
     assert!(matches!(
         error,
-        NookError::Database(message)
-            if message == "The current security epoch no longer authorizes this device."
+        NookError::Precondition(nook_core::EnginePrecondition::SecurityEpochUnauthorized)
     ));
     Ok(())
 }

@@ -19,6 +19,7 @@ use tsify::Ts;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use crate::application::ConfiguredVaultApplication;
 use crate::error::{InviteJoinError, ProviderSyncError, SwitchBack};
 use crate::types::TypedBoundaryError;
 use crate::{NookError, TypedInput, TypedOutput};
@@ -341,7 +342,13 @@ pub fn provider_answer(status: u16) -> Result<Ts<nook_core::ProviderAnswer>, cra
 pub fn passkey_failure_report(
     request: &Ts<nook_core::PasskeyFailureRequest>,
 ) -> Result<Ts<nook_core::PasskeyFailureReport>, crate::NookRejection> {
-    Ok(request.decode()?.report().encode()?)
+    let request = request.decode()?;
+    let report = if ConfiguredVaultApplication::extension_configured() {
+        request.extension_report()
+    } else {
+        request.report()
+    };
+    Ok(report.encode()?)
 }
 
 /// The canonical storage mode used in failure reports for this connection.

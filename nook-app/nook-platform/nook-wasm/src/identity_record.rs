@@ -670,7 +670,7 @@ pub async fn select_identity(identity_id: String) -> Result<(), crate::NookRejec
         directory
             .select(&identity_id)
             .map(IdentityDirectoryWrite::from)
-            .map_err(|rejected| NookError::Database(rejected.into_cause().to_string()))
+            .map_err(|rejected| NookError::from(rejected.into_cause()))
     })
     .await
     .map_err(Into::into)

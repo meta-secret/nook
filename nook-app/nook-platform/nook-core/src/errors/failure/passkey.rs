@@ -62,6 +62,23 @@ pub struct PasskeyFailureReport {
 }
 
 impl PasskeyFailureRequest {
+    /// Extension setup has its own cancellation guidance. It shares the
+    /// same capability checks and PIN eligibility with the vault apps.
+    #[must_use]
+    pub fn extension_report(self) -> PasskeyFailureReport {
+        use nook_i18n::keys::ExtensionKey;
+        let action = self.action;
+        let mut report = self.report();
+        if let PasskeyDisposition::NotAllowed = report.disposition {
+            report.message_key = MessageKey::of(match action {
+                PasskeyAction::Create => ExtensionKey::DeviceSetupPasskeyCreateNotAllowed,
+                PasskeyAction::Recover => ExtensionKey::DeviceSetupPasskeyUseNotAllowed,
+                PasskeyAction::Unlock => ExtensionKey::DeviceSetupPasskeyUnlockNotAllowed,
+            });
+        }
+        report
+    }
+
     #[must_use]
     pub fn report(self) -> PasskeyFailureReport {
         let NookFailure::Refusal(Refusal::Passkey(refusal)) = self.failure.primary_cause() else {
@@ -140,6 +157,34 @@ impl PasskeyAction {
 mod tests {
     use super::*;
     use strum::IntoEnumIterator;
+
+    #[test]
+    fn extension_setup_selects_its_own_cancellation_guidance() {
+        use nook_i18n::keys::ExtensionKey;
+        for (action, key) in [
+            (
+                PasskeyAction::Create,
+                ExtensionKey::DeviceSetupPasskeyCreateNotAllowed,
+            ),
+            (
+                PasskeyAction::Recover,
+                ExtensionKey::DeviceSetupPasskeyUseNotAllowed,
+            ),
+            (
+                PasskeyAction::Unlock,
+                ExtensionKey::DeviceSetupPasskeyUnlockNotAllowed,
+            ),
+        ] {
+            let report = PasskeyFailureRequest {
+                action,
+                hostname: CeremonyHost::Other,
+                failure: NookFailure::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyNotAllowed)),
+            }
+            .extension_report();
+            assert_eq!(report.disposition, PasskeyDisposition::NotAllowed);
+            assert_eq!(report.message_key, MessageKey::of(key));
+        }
+    }
 
     #[test]
     fn only_setup_and_recovery_can_offer_a_pin_for_missing_browser_support() {

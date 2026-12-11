@@ -93,11 +93,12 @@ impl NookVaultManager {
         meta: &nook_core::VaultMetaState,
         identity: &nook_core::DeviceIdentity,
     ) -> Result<nook_core::VaultKeys, NookError> {
-        let envelopes = meta.auth.get(&identity.auth_id()).ok_or_else(|| {
-            NookError::Database(
-                "The current security epoch no longer authorizes this device.".to_owned(),
-            )
-        })?;
+        let envelopes = meta
+            .auth
+            .get(&identity.auth_id())
+            .ok_or(NookError::Precondition(
+                nook_core::EnginePrecondition::SecurityEpochUnauthorized,
+            ))?;
         Ok(nook_core::VaultKeys {
             secrets_key: identity.decrypt_envelope(&envelopes.secrets_key)?,
             members_key: identity.decrypt_envelope(&envelopes.members_key)?,
@@ -366,8 +367,8 @@ impl NookVaultManager {
         let local_ids = inventory.available();
         if self.storage.mode() != StorageMode::Local && remote_ids.is_empty() {
             if local_ids.is_empty() {
-                return Err(NookError::Database(
-                    "No committed cloud vault history.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::CloudHistoryMissing,
                 ));
             }
             // A never-published local log is eligible for bootstrap, not a

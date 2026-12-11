@@ -70,7 +70,6 @@ impl NookCompanionPairingApprovalAuthority {
         let attempt = attempt.decode()?;
 
         self.prevalidate_inner(manager, attempt, providers)
-            .map_err(NookVaultManager::failure_js_error)
             .map_err(Into::into)
     }
 }
@@ -137,9 +136,20 @@ impl NookCompanionPairingApprovalAuthority {
     }
 }
 
-impl NookVaultManager {
-    fn failure_js_error(failure: CompanionPairingFailure) -> NookError {
-        NookError::invariant(&format!("{failure:?}"))
+impl From<CompanionPairingFailure> for NookError {
+    fn from(failure: CompanionPairingFailure) -> Self {
+        use nook_companion_core::CompanionPairingError as Cause;
+        Self::CompanionPairing(match failure {
+            CompanionPairingFailure::InvalidValue => Cause::InvalidValue,
+            CompanionPairingFailure::RequestExpired => Cause::RequestExpired,
+            CompanionPairingFailure::RequestMismatch => Cause::RequestMismatch,
+            CompanionPairingFailure::AuthorityUnavailable => Cause::AuthorityUnavailable,
+            CompanionPairingFailure::InstallationMismatch => Cause::InstallationMismatch,
+            CompanionPairingFailure::VaultMismatch => Cause::VaultMismatch,
+            CompanionPairingFailure::ScopeMismatch => Cause::ScopeMismatch,
+            CompanionPairingFailure::ProviderManifestMismatch => Cause::ProviderManifestMismatch,
+            CompanionPairingFailure::ProviderRecipientMismatch => Cause::ProviderRecipientMismatch,
+        })
     }
 }
 
@@ -447,10 +457,17 @@ mod tests {
             .first_mut()
             .ok_or_else(|| anyhow::anyhow!("provider fixture must be present"))?
             .label = "Substituted".to_owned();
-        assert!(matches!(
-            fixture.prevalidate()?,
-            Err(CompanionPairingFailure::ProviderManifestMismatch)
-        ));
+        let Err(failure) = fixture.prevalidate()? else {
+            anyhow::bail!("substituted provider must be rejected");
+        };
+        assert_eq!(failure, CompanionPairingFailure::ProviderManifestMismatch);
+        assert_eq!(
+            crate::NookRejection::from(failure).failure(),
+            nook_core::NookFailure::Vault(nook_core::VaultFailure::CompanionPairing(
+                nook_companion_core::CompanionPairingErrorKind::ProviderManifestMismatch
+            ))
+        );
+
         Ok(())
     }
 

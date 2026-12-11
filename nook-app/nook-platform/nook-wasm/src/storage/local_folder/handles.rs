@@ -804,6 +804,21 @@ mod tests {
         )
     )]
     fn browser_boundary_helpers_preserve_error_and_option_shapes() -> anyhow::Result<()> {
+        let navigator = Object::new();
+        assert!(matches!(
+            NookLocalFolderConfig::picker_failure(&navigator),
+            NookError::Browser(BrowserFailure::LocalFolderUnavailable)
+        ));
+        Reflect::set(
+            &navigator,
+            &JsString::from("webdriver"),
+            &Boolean::from(true),
+        )
+        .map_err(|_| anyhow::anyhow!("fixture navigator"))?;
+        assert!(matches!(
+            NookLocalFolderConfig::picker_failure(&navigator),
+            NookError::Browser(BrowserFailure::LocalFolderAutomationUnavailable)
+        ));
         let string_error = JsString::from("permission denied");
         assert_eq!(
             FolderFailure::new(&string_error.unchecked_into())

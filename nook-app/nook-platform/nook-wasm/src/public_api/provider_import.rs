@@ -47,8 +47,10 @@ pub fn decode_extension_pairing_storage_provider(
 ) -> Result<tsify::Ts<ExtensionPairingStorageProviderPayload>, crate::NookRejection> {
     let admission = admission.decode()?;
 
-    let result = admission.decode().map_err(|_| {
-        NookError::invariant("Extension pairing provider credentials are not storage-safe.")
+    let result = admission.decode().map_err(|failure| match failure {
+        ExtensionPairingStorageProviderFailure::PlaintextCredential => {
+            NookError::Precondition(nook_core::EnginePrecondition::ProviderCredentialUnencrypted)
+        }
     })?;
     Ok(result.encode()?)
 }

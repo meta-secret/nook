@@ -289,9 +289,7 @@ impl NookVaultManager {
             operations,
         };
         let proposed = VaultEvent::sign(body, signing.signing_key())?;
-        let proposed_bytes: Vec<u8> = VaultEvent::serialize_event_storage_yaml(&proposed)
-            .map_err(|e| NookError::Serialization(e.to_string()))?
-            .into();
+        let proposed_bytes: Vec<u8> = VaultEvent::serialize_event_storage_yaml(&proposed)?.into();
         let bytes = if let GenesisContext::Pending(pending) = pending {
             let app_key = self.device_identity()?;
             let proposed_yaml = String::from_utf8(proposed_bytes)
@@ -384,8 +382,7 @@ impl NookVaultManager {
         };
         let genesis = VaultEvent::sign(body, signing.signing_key())?;
         let event_id = genesis.id()?;
-        let bytes = VaultEvent::serialize_event_storage_yaml(&genesis)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
         NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: &self.vault.store_id,
             event_id: event_id.as_str(),

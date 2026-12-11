@@ -172,6 +172,8 @@ impl EngineFailure {
                 | EnginePrecondition::SentinelDeliveryNotPending
                 | EnginePrecondition::SentinelGenesisInactive
                 | EnginePrecondition::VaultLocked
+                | EnginePrecondition::SecurityEpochUnauthorized
+                | EnginePrecondition::CloudHistoryMissing
                 | EnginePrecondition::StatusChannelClosed
                 | EnginePrecondition::ExtensionGrantMismatch
                 | EnginePrecondition::ExtensionGrantMissing
@@ -222,6 +224,8 @@ pub enum EnginePrecondition {
     EnrollmentPending,
     EnrollmentRequired,
     VaultLocked,
+    SecurityEpochUnauthorized,
+    CloudHistoryMissing,
     SentinelGenesisInactive,
     StatusChannelClosed,
     ExtensionGrantMismatch,

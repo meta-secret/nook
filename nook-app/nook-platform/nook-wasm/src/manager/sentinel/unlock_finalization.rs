@@ -200,9 +200,7 @@ mod tests {
     impl Fixture {
         fn require_invalid_key(result: Result<(), NookError>) -> anyhow::Result<()> {
             match result {
-                Err(NookError::Database(message)) => {
-                    use nook_core::ValidationError;
-                    assert_eq!(message, ValidationError::SymmetricKeyInvalid.to_string());
+                Err(NookError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)) => {
                     Ok(())
                 }
                 Err(error) => Err(error.into()),

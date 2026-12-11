@@ -391,6 +391,29 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
+    async fn a_locked_projection_failure_cannot_confirm_a_successful_pull() -> anyhow::Result<()> {
+        use crate::storage::event_db::EventDbSaveEventBytes;
+        let store = StoreId::generate()?;
+        let id = nook_core::EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
+        NookDatabase::save_event_bytes(EventDbSaveEventBytes {
+            store_id: store.as_str(),
+            event_id: id.as_str(),
+            bytes: b"corrupt event bytes",
+        })
+        .await?;
+        let mut manager = NookVaultManager::new();
+        manager.vault.store_id = store.as_str().to_owned();
+        assert!(!manager.vault.crypto.is_unlocked());
+        let result = manager
+            .finish_event_log_sync(Ok(true), StorageMode::Local, StorageMode::S3)
+            .await;
+        NookDatabase::clear_local_event_store(store.as_str()).await?;
+        assert!(matches!(result, Err(NookError::Event(_))));
+        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     async fn event_log_sync_propagates_github_403_and_restores_local_storage() -> anyhow::Result<()>
     {
         let mut manager = NookVaultManager::new();

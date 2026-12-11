@@ -24,10 +24,6 @@ impl NookVaultManager {
     }
 
     /// Persist a first-class Identity after connect, synthesizing from vault auth when needed.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "connect completion remains one ordered persistence transaction"
-    )]
     pub(in crate::manager) async fn ensure_identity_after_connect(
         &mut self,
         identity: &nook_core::DeviceIdentity,
