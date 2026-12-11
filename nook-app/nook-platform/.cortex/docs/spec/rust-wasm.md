@@ -121,9 +121,35 @@ current selection rules and cost tiers.
 
 **Use Rust-derived ABI types instead of authored raw `JsValue` for application
 data shapes.** Use `#[wasm_bindgen]` classes for object-owned boundaries. Use
-`Tsify` with `from_wasm_abi` when the declared ABI is a structural DTO. Errors
-surface as `JsError`. Browser adapters use the narrowest typed `web-sys` /
+`Tsify` with `from_wasm_abi` when the declared ABI is a structural DTO.
+Browser adapters use the narrowest typed `web-sys` /
 `js-sys` object supported by the external API.
+
+### Vault failures
+
+The [vault bridge](../../../nook-wasm/src/failure_projection.rs) converts a
+Rust `NookError` into a `NookRejection`. JavaScript receives a native
+`Error` named `NookFailure`. Its `cause` carries the typed failure.
+Display text carries no application decisions.
+
+- `read_nook_failure` decodes a Nook error’s cause. A missing or malformed
+  cause yields an explicit decoding failure.
+  - For other errors, Rust first recognizes `WebAssembly.RuntimeError`
+    as an engine trap. It then checks for wasm-bindgen’s fixed message
+    that indicates the engine is busy.
+  - Remaining errors contribute only their foreign error class.
+    No raw exception text enters the failure.
+- `failure_report` takes the failure and the operation’s catalog key.
+  Rust checks the key against the catalog. The report retains the
+  original `operation` and `failure` alongside the selected `messageKey`.
+- `failure_ends_invite` checks the primary cause. An expired or redeemed
+  invite requires a new link. A failure restoring the previous provider
+  cannot change that decision.
+
+The generated bindings and their consumers change together. The failure
+type changes the in-process API. The encrypted invite format, provider
+snapshots and vault records keep their existing schemas. No stored data
+needs migration.
 
 ### Required actions
 
@@ -282,7 +308,7 @@ ends.
     - Call the exported planner or operation through the generated binding.
     - Exercise ownership according to by-value or by-reference parameters.
     - Free every still-owned wrapper exactly once.
-    - Cover introduced or changed public `JsError` behavior through the
+    - Cover introduced or changed public error behavior through the
       relevant generated-package consumer test path.
   - **Prohibited actions**
     - Do not substitute a Serde round trip followed by a direct Rust call.

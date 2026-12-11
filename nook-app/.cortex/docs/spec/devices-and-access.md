@@ -345,7 +345,19 @@ Current dashboard requirements:
   - The joining installation connects the code's mount and joins at once.
     For Google Drive it signs in with the named account; for iCloud it accepts
     the share.
-  - A member renames or revokes apps there; no join waits for approval.
+  - An invite uses the app key this browser protects. A fresh local
+    identity can adopt the invited identity’s ID. It must have one
+    member, no vault keys and an empty local identity log.
+  - If the directory refuses to bind that key because another identity
+    owns it, the join stops. The existing keyring stays intact.
+    `InviteRefusal::KeyInUse` selects `errors.identity_join.passkey_in_use`.
+    The message explains that the browser’s passkey already holds a
+    keyring and suggests another browser profile.
+  - This refusal leaves the invite usable until it expires or someone
+    redeems it. A separate [join request](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md#ask-to-join)
+    stages a fresh key for approval.
+  - A member renames or revokes apps there. An invite requires no
+    separate approval.
 - Recovery passphrases are keys on the ring in **Keys management**.
   - Adding one takes a label and a Standard or High choice, then shows the
     generated words once and asks for them to be typed back.

@@ -139,6 +139,8 @@ Only Bitwarden and Proton Pass imports support website passkeys. Nook
 imports complete, discoverable ES256 (P-256) passkeys as separate vault
 items. Proton Pass entries that require HMAC or PRF support are skipped.
 The import summary includes skipped passkeys in the unsupported total.
+For Proton Pass, it also lists each reason and how many passkeys it affected.
+A skipped passkey leaves the rest of a valid login available for import.
 Keep access to your original manager until you’ve verified sign-in.
 
 For an encrypted file, enter its export or database password in Nook.
@@ -201,10 +203,13 @@ passkey-provider visibility.
 
 ### When you add another device
 
-1. Open Nook in the new browser and request to join.
-2. Approve the request on an enrolled device.
-3. The new device receives vault keys sealed to its public key and can unlock
-   independently.
+You can join a Simple keyring with a one-time invite from an enrolled
+device. The invite lets you join without a separate approval. If this
+browser’s passkey already protects another keyring, Nook keeps that
+keyring intact. Use another browser profile to join with the invite.
+
+If you find the keyring through a sync provider, you can also request to
+join. An enrolled device must approve that request.
 
 ### Current shipped architecture layers
 
