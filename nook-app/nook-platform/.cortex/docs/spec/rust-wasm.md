@@ -132,9 +132,13 @@ Rust `NookError` into a `NookRejection`. JavaScript receives a native
 `Error` named `NookFailure`. Its `cause` carries the typed failure.
 Display text carries no application decisions.
 
-- `read_nook_failure` decodes the caught error. A missing or malformed
-  cause on a Nook error yields an explicit decoding failure. A foreign
-  error contributes its class without its text.
+- `read_nook_failure` decodes a Nook error’s cause. A missing or malformed
+  cause yields an explicit decoding failure.
+  - For other errors, Rust first recognizes `WebAssembly.RuntimeError`
+    as an engine trap. It then checks for wasm-bindgen’s fixed message
+    that indicates the engine is busy.
+  - Remaining errors contribute only their foreign error class.
+    No raw exception text enters the failure.
 - `failure_report` takes the failure and the operation’s catalog key.
   Rust checks the key against the catalog. The report retains the
   original `operation` and `failure` alongside the selected `messageKey`.

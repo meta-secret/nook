@@ -313,12 +313,17 @@ response remains distinct from a protocol violation.
 
 Rust selects the message for a credential refusal by provider.
 
-- Google Drive `401` selects `auth_storage.google_drive_sign_in_expired`.
-- GitHub `401` selects `auth_storage.github_token_rejected`.
-- S3 `403` selects `errors.s3_key_access_denied`.
+- **Google Drive `401`**
+  - The message key is `auth_storage.google_drive_sign_in_expired`.
+- **GitHub `401`**
+  - The message key is `auth_storage.github_token_rejected`.
+- **S3 `403`**
+  - The message key is `errors.s3_key_access_denied`.
 
 The [vault bridge](../spec/rust-wasm.md#vault-failures) preserves the
-request even when several requests share a message.
+request even when several requests share a message. For example, only
+`201` confirms GitHub repository creation. A `422` response leaves the
+repository unverified and records a `RepositoryCreate` failure.
 
 ### Google Drive Nook root
 
