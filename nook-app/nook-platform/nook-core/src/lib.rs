@@ -241,7 +241,7 @@ pub use proton_pass_import::{
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,
     LoginSecret, PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8,
-    PasskeyPublicKeyCose, PasskeySecret, PasskeySecretVersion, PasskeySignatureCount, SecretRecord,
+    PasskeyPublicKeyCose, PasskeyRecordField, PasskeySecret, PasskeySecretVersion, PasskeySignatureCount, SecretRecord,
     SecretType, SecretValue, SecureNoteSecret, SeedPhraseSecret, StoredRecordPayload,
     StoredSecretRecord,
 };

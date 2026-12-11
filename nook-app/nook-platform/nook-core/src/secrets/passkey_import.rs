@@ -9,7 +9,7 @@
 use super::passkey_authenticator::encoding::CoseEncodedPoint;
 use crate::{
     PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
-    PasskeySecret,
+    PasskeyRecordField, PasskeySecret,
     errors::{SecretPayloadError, SecretPayloadResult},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -75,14 +75,23 @@ impl ImportedEs256Key<'_> {
     }
 }
 
+/// Why the vault refuses an otherwise decoded provider credential.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PasskeyImportRejection {
+    CounterExhausted,
+    InvalidKey,
+    InvalidRecord(PasskeyRecordField),
+}
+
 impl PasskeyImport<'_> {
-    pub(crate) fn into_secret(self) -> SecretPayloadResult<PasskeySecret> {
+    pub(crate) fn into_secret(self) -> Result<PasskeySecret, PasskeyImportRejection> {
         if self.signature_count == u32::MAX {
-            return Err(SecretPayloadError::InvalidPasskey {
-                reason: "imported signature counter exhausted".into(),
-            });
+            return Err(PasskeyImportRejection::CounterExhausted);
         }
-        let key = self.key.into_key()?;
+        let key = self
+            .key
+            .into_key()
+            .map_err(|_| PasskeyImportRejection::InvalidKey)?;
         let mut credential = PasskeySecret {
             version: PASSKEY_SECRET_VERSION,
             rp_id: self.rp_id.to_ascii_lowercase(),
@@ -97,9 +106,9 @@ impl PasskeyImport<'_> {
             backup_eligible: true,
             backup_state: true,
         };
-        if let Err(error) = credential.validate() {
+        if let Err(rejection) = credential.check() {
             credential.zeroize_plaintext();
-            return Err(error);
+            return Err(PasskeyImportRejection::InvalidRecord(rejection.field));
         }
         Ok(credential)
     }
@@ -190,10 +199,10 @@ mod tests {
                 y: &[0; 32],
             },
         ] {
-            assert!(matches!(
-                PasskeyImport::fixture(key).into_secret(),
-                Err(SecretPayloadError::InvalidPasskey { reason }) if reason == "invalid imported ES256 credential"
-            ));
+            assert_eq!(
+                PasskeyImport::fixture(key).into_secret().err(),
+                Some(PasskeyImportRejection::InvalidKey)
+            );
         }
     }
 
@@ -201,28 +210,44 @@ mod tests {
     fn imported_passkeys_require_usable_metadata_and_counter() -> anyhow::Result<()> {
         let der = ImportedEs256Key::synthetic_pkcs8()?;
         let fixture = || PasskeyImport::fixture(ImportedEs256Key::Pkcs8(&der));
-        for record in [
-            PasskeyImport {
-                rp_id: "https://example.com",
-                ..fixture()
-            },
-            PasskeyImport {
-                user_handle: "",
-                ..fixture()
-            },
-            PasskeyImport {
-                credential_id: "AQID",
-                ..fixture()
-            },
-            PasskeyImport {
-                signature_count: u32::MAX,
-                ..fixture()
-            },
+        for (record, rejection) in [
+            (
+                PasskeyImport {
+                    rp_id: "https://example.com",
+                    ..fixture()
+                },
+                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::RpId),
+            ),
+            (
+                PasskeyImport {
+                    user_handle: "",
+                    ..fixture()
+                },
+                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::UserHandle),
+            ),
+            (
+                PasskeyImport {
+                    credential_id: "AQID",
+                    ..fixture()
+                },
+                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::CredentialId),
+            ),
+            (
+                PasskeyImport {
+                    user_display_name: "",
+                    ..fixture()
+                },
+                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::UserDisplayName),
+            ),
+            (
+                PasskeyImport {
+                    signature_count: u32::MAX,
+                    ..fixture()
+                },
+                PasskeyImportRejection::CounterExhausted,
+            ),
         ] {
-            assert!(matches!(
-                record.into_secret(),
-                Err(SecretPayloadError::InvalidPasskey { .. })
-            ));
+            assert_eq!(record.into_secret().err(), Some(rejection));
         }
         Ok(())
     }

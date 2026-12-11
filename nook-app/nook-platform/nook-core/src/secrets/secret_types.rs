@@ -324,45 +324,86 @@ struct PasskeyEncodedField<'a> {
     maximum: usize,
 }
 
+/// Stored passkey member that failed vault validation. Carries no member value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PasskeyRecordField {
+    RpId,
+    RpName,
+    CredentialId,
+    UserHandle,
+    UserName,
+    UserDisplayName,
+    Key,
+    Discoverability,
+    BackupState,
+}
+
+impl PasskeyRecordField {
+    fn rejects(self) -> impl FnOnce(SecretPayloadError) -> PasskeyRecordRejection {
+        move |error| PasskeyRecordRejection { field: self, error }
+    }
+}
+
+/// A vault validation failure attributed to the passkey member that caused it.
+#[derive(Debug)]
+pub(crate) struct PasskeyRecordRejection {
+    pub(crate) field: PasskeyRecordField,
+    error: SecretPayloadError,
+}
+
 impl PasskeySecret {
     pub fn validate(&self) -> SecretPayloadResult<()> {
-        PasskeySecret::validate_rp_id(&self.rp_id)?;
+        self.check().map_err(|rejection| rejection.error)
+    }
+
+    /// Validate the record and name the first member the vault rejects.
+    pub(crate) fn check(&self) -> Result<(), PasskeyRecordRejection> {
+        PasskeySecret::validate_rp_id(&self.rp_id).map_err(PasskeyRecordField::RpId.rejects())?;
         PasskeySecret::validate_text_field(PasskeyTextField {
             name: "RP name",
             value: &self.rp_name,
             minimum: 1,
             maximum: 256,
-        })?;
+        })
+        .map_err(PasskeyRecordField::RpName.rejects())?;
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
             name: "credential id",
             encoded: &self.credential_id,
             minimum: 16,
             maximum: PASSKEY_CREDENTIAL_ID_MAX_LEN,
-        })?;
+        })
+        .map_err(PasskeyRecordField::CredentialId.rejects())?;
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
             name: "user handle",
             encoded: &self.user_handle,
             minimum: 1,
             maximum: PASSKEY_USER_HANDLE_MAX_LEN,
-        })?;
+        })
+        .map_err(PasskeyRecordField::UserHandle.rejects())?;
         PasskeySecret::validate_text_field(PasskeyTextField {
             name: "user name",
             value: &self.user_name,
             minimum: 1,
             maximum: 256,
-        })?;
+        })
+        .map_err(PasskeyRecordField::UserName.rejects())?;
         PasskeySecret::validate_text_field(PasskeyTextField {
             name: "user display name",
             value: &self.user_display_name,
             minimum: 1,
             maximum: 256,
-        })?;
-        self.key.validate()?;
+        })
+        .map_err(PasskeyRecordField::UserDisplayName.rejects())?;
+        self.key
+            .validate()
+            .map_err(PasskeyRecordField::Key.rejects())?;
         if !self.discoverable {
-            return PasskeySecret::invalid_passkey("passkey credentials must be discoverable");
+            return PasskeySecret::invalid_passkey("passkey credentials must be discoverable")
+                .map_err(PasskeyRecordField::Discoverability.rejects());
         }
         if self.backup_state && !self.backup_eligible {
-            return PasskeySecret::invalid_passkey("backup state requires backup eligibility");
+            return PasskeySecret::invalid_passkey("backup state requires backup eligibility")
+                .map_err(PasskeyRecordField::BackupState.rejects());
         }
         Ok(())
     }
