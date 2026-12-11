@@ -276,7 +276,9 @@ impl NookVaultManager {
     /// Bring the open vault in line with the identity log. Returns whether the
     /// identity log changed and must be pushed to its mounts.
     #[wasm_bindgen]
-    pub async fn reconcile_open_vault_with_identity_log(&mut self) -> Result<bool, crate::NookRejection> {
+    pub async fn reconcile_open_vault_with_identity_log(
+        &mut self,
+    ) -> Result<bool, crate::NookRejection> {
         if self.vault.architecture.vault_type == VaultType::Sentinel
             || !self.vault.crypto.is_unlocked()
         {

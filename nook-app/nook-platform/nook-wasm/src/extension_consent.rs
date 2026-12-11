@@ -1,12 +1,12 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use nook_companion_core::{
     ExtensionConsentApprovalAvailability, ExtensionConsentEvent, ExtensionConsentObservation,
     ExtensionConsentPhase, ExtensionConsentTransitionOutcome, ExtensionConsentTransitionRequest,
     ExtensionConsentVaultReadiness,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,7 +207,8 @@ mod tests {
     struct ConsentValueScenario;
 
     impl ConsentValueScenario {
-        fn assert_generated_values_drive_consent_without_wire_literals() -> Result<(), NookError> {
+        fn assert_generated_values_drive_consent_without_wire_literals()
+        -> Result<(), crate::NookRejection> {
             let awaiting = NookExtensionConsentPhase::awaiting_authorization();
             assert_eq!(
                 awaiting.state(),
@@ -263,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_values_drive_consent_without_wire_literals() -> Result<(), NookError> {
+    fn generated_values_drive_consent_without_wire_literals() -> Result<(), crate::NookRejection> {
         ConsentValueScenario::assert_generated_values_drive_consent_without_wire_literals()
     }
 

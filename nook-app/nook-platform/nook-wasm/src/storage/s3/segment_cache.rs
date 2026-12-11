@@ -160,10 +160,10 @@ impl RemovalSnapshot {
             }
         }
         if !missing.is_empty() || (current.is_empty() && !self.0.is_empty()) {
-            return Err(NookError::s3(
-                S3Request::HeadRead,
-                S3RequestFailure::ManifestRollback,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         }
 
         Ok(())
@@ -175,30 +175,34 @@ impl RemovalSnapshot {
 
     fn decode(array: &Array) -> Result<Self, NookError> {
         if array.length() == 0 || array.length() > MAX_PUBLISHERS {
-            return Err(NookError::s3(
-                S3Request::HeadRead,
-                S3RequestFailure::ManifestRollback,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         }
         let mut pins = BTreeSet::new();
         for item in array.iter() {
-            let text = item.dyn_into::<JsString>().map_err(|_| {
-                NookError::s3(S3Request::HeadRead, S3RequestFailure::ManifestRollback)
-            })?;
+            let text = item
+                .dyn_into::<JsString>()
+                .map_err(|_| NookError::S3Request {
+                    request: S3Request::HeadRead,
+                    failure: S3RequestFailure::ManifestRollback,
+                })?;
             if text.length() != 64 {
-                return Err(NookError::s3(
-                    S3Request::HeadRead,
-                    S3RequestFailure::ManifestRollback,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::HeadRead,
+                    failure: S3RequestFailure::ManifestRollback,
+                });
             }
-            let key = Sha256Hex::parse(&String::from(text)).map_err(|_| {
-                NookError::s3(S3Request::HeadRead, S3RequestFailure::ManifestRollback)
+            let key = Sha256Hex::parse(&String::from(text)).map_err(|_| NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
             })?;
             if !pins.insert(key) {
-                return Err(NookError::s3(
-                    S3Request::HeadRead,
-                    S3RequestFailure::ManifestRollback,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::HeadRead,
+                    failure: S3RequestFailure::ManifestRollback,
+                });
             }
         }
         Ok(Self(pins))
@@ -212,9 +216,16 @@ impl RemovalSnapshot {
             .map_err(Receipts::failed)?
         {
             None => Ok(Self::default()),
-            Some(value) => Self::decode(value.dyn_ref::<Array>().ok_or_else(|| {
-                NookError::s3(S3Request::HeadRead, S3RequestFailure::ManifestRollback)
-            })?),
+            Some(value) => {
+                Self::decode(
+                    value
+                        .dyn_ref::<Array>()
+                        .ok_or_else(|| NookError::S3Request {
+                            request: S3Request::HeadRead,
+                            failure: S3RequestFailure::ManifestRollback,
+                        })?,
+                )
+            }
         }
     }
 
@@ -244,10 +255,10 @@ impl SegmentCache {
         if RemovalSnapshot::snapshot(&key).await?.0.is_empty() {
             Ok(())
         } else {
-            Err(NookError::s3(
-                S3Request::HeadRead,
-                S3RequestFailure::ManifestRollback,
-            ))
+            Err(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
+            })
         }
     }
 
@@ -279,10 +290,10 @@ impl SegmentCache {
             .collect();
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         if current.len() > MAX_PUBLISHERS as usize {
-            return Err(NookError::s3(
-                S3Request::HeadRead,
-                S3RequestFailure::ManifestRollback,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         }
         let prior = RemovalSnapshot::read(&db, &scope).await?;
         if prior.0 == current {
@@ -315,10 +326,10 @@ impl SegmentCache {
         let scope = Self::scope(store);
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         if RemovalSnapshot::read(&db, &scope).await? != snapshot {
-            return Err(NookError::s3(
-                S3Request::HeadRead,
-                S3RequestFailure::ManifestRollback,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         }
         db.rows
             .delete(RemovalSnapshot::key(&scope).into())

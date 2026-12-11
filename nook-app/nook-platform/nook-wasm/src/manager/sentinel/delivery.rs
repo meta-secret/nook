@@ -33,7 +33,9 @@ impl NookSentinelStoredDeliveriesRequest {
 
 #[wasm_bindgen]
 impl NookSentinelStoredDeliveriesRequest {
-    pub async fn resolve(&self) -> Result<Vec<NookSentinelStoredDeliverySummary>, crate::NookRejection> {
+    pub async fn resolve(
+        &self,
+    ) -> Result<Vec<NookSentinelStoredDeliverySummary>, crate::NookRejection> {
         let mut summaries = Vec::new();
         for entry in
             NookDatabase::list_sentinel_genesis_share_deliveries(self.identity.device_id().as_str())
@@ -196,12 +198,9 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::CheckedSentinelGenesisResponse;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::StoreId;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultType;
     use nook_core::{
@@ -279,22 +278,19 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::NookError;
     use nook_core::AuthProvidersSnapshot;
     use tsify::Tsify;
-    use crate::NookError;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn onboarding_wrapper_runs_core_validation_after_json_parsing() -> Result<(), NookError> {
-        let (request, delivery, _) =
-            tests::delivery_fixture().map_err(NookError::from)?;
+    fn onboarding_wrapper_runs_core_validation_after_json_parsing() -> anyhow::Result<()> {
+        let (request, delivery, _) = tests::delivery_fixture()?;
         let manager = NookVaultManager::new();
-        let request_json =
-            serde_json::to_string(&request).map_err(NookError::from)?;
-        let delivery_json =
-            serde_json::to_string(&delivery).map_err(NookError::from)?;
+        let request_json = serde_json::to_string(&request).map_err(NookError::from)?;
+        let delivery_json = serde_json::to_string(&delivery).map_err(NookError::from)?;
 
         assert!(
             manager

@@ -114,8 +114,8 @@ pub enum NookError {
         failure: S3RequestFailure,
     },
     /// One S3 request could not be signed, so it was never sent.
-    #[error("S3 request {0:?} could not be signed")]
-    S3Signing(S3Request),
+    #[error("S3 request {0:?} could not be signed: {1}")]
+    S3Signing(S3Request, nook_core::S3SigningError),
     /// A publisher advanced beyond the graph this operation admitted.
     #[error("Cloud inventory changed during publication.")]
     CloudInventoryConflict,
@@ -139,15 +139,6 @@ pub enum NookError {
     /// An engine state invariant did not hold.
     #[error("Database error: {0}")]
     Database(String),
-    /// An engine state invariant on the decryption path did not hold.
-    #[error("Decryption failed: {0}")]
-    Decryption(String),
-    /// An engine state invariant on the encryption path did not hold.
-    #[error("Encryption failed: {0}")]
-    Encryption(String),
-    /// The engine's status channel failed.
-    #[error("Channel error: {0}")]
-    Channel(String),
     /// A serde encoding or decoding failed.
     #[error("Serialization error: {0}")]
     Serialization(String),
@@ -193,24 +184,42 @@ impl NookError {
     pub(crate) fn provider(failure: ProviderFailure) -> Self {
         Self::Provider(failure)
     }
-
-    /// One S3 request's typed protocol failure.
-    pub(crate) fn s3(request: S3Request, failure: S3RequestFailure) -> Self {
-        Self::S3Request { request, failure }
-    }
 }
 
 impl NookError {
     /// A competing manifest writer requires one complete, reauthorized refresh.
     pub(crate) fn is_publication_conflict(&self) -> bool {
-        use nook_core::{ProviderRequest, ProviderFailureCause, GitHubRequest};
+        use nook_core::{GitHubRequest, ProviderFailureCause, ProviderRequest};
         match self {
-            Self::CloudInventoryConflict | Self::S3Request {failure: S3RequestFailure::ManifestConflict, ..} => true,
+            Self::CloudInventoryConflict
+            | Self::S3Request {
+                failure: S3RequestFailure::ManifestConflict,
+                ..
+            } => true,
             Self::Provider(ProviderFailure {
-                request: ProviderRequest::GitHub(GitHubRequest::FileWrite | GitHubRequest::CommitCreate),
+                request:
+                    ProviderRequest::GitHub(GitHubRequest::FileWrite | GitHubRequest::CommitCreate),
                 cause: ProviderFailureCause::Answered(answer),
-            }) => matches!(answer.status(), reqwest::StatusCode::CONFLICT | reqwest::StatusCode::UNPROCESSABLE_ENTITY),
+            }) => matches!(
+                answer.status(),
+                reqwest::StatusCode::CONFLICT | reqwest::StatusCode::UNPROCESSABLE_ENTITY
+            ),
             _ => false,
         }
+    }
+}
+
+// Test fixtures also construct the raw tsify and serde representations to
+// verify that malformed wire data reaches the typed boundary.
+#[cfg(test)]
+impl From<tsify::Error> for NookError {
+    fn from(_: tsify::Error) -> Self {
+        Self::TypedBoundary(TypedBoundaryError::Input)
+    }
+}
+#[cfg(test)]
+impl From<serde_wasm_bindgen::Error> for NookError {
+    fn from(_: serde_wasm_bindgen::Error) -> Self {
+        Self::TypedBoundary(TypedBoundaryError::Input)
     }
 }

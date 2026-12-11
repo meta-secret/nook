@@ -3,13 +3,13 @@
 use super::{NookVaultManager, VaultNameState};
 use crate::IdentityDbGenerateVaultDekForIdentity;
 use crate::NookDatabase;
+use crate::NookError;
 use crate::storage::identity_record;
 use crate::storage::identity_record::StoredIdentityRecord;
 use nook_core::{
     GenesisMembersRecordsRequest, IdentityRecord, IdentityVaultGenesisRecordsRequest, VaultMember,
 };
 use nook_core::{SymmetricKey, VaultMetaState, VaultType};
-use crate::NookError;
 
 impl NookVaultManager {
     /// Create vault keys through a first-class Identity (fail closed without members).

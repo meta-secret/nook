@@ -1,8 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use crate::NookDecryptedEnrollmentPayload;
-use nook_core::{CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentLinkInput};
 use crate::NookError;
+use nook_core::{CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentLinkInput};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Generate a suggested passphrase for one new device invitation.
@@ -144,7 +144,8 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn generated_invite_passphrase_is_four_hyphen_separated_words() -> Result<(), NookError> {
+    fn generated_invite_passphrase_is_four_hyphen_separated_words()
+    -> Result<(), crate::NookRejection> {
         let phrase = generate_invite_passphrase()?;
         assert_eq!(phrase.split('-').count(), 4);
         assert!(

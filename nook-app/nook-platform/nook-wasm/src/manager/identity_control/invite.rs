@@ -3,8 +3,8 @@
 //! itself into the identity with them. No member approves the join.
 
 use crate::TypedInput;
-use crate::error::{InviteJoinError,SwitchBack};
-use crate::manager::{PreparedProvider,ProviderPreparation};
+use crate::error::{InviteJoinError, SwitchBack};
+use crate::manager::{PreparedProvider, ProviderPreparation};
 use nook_core::{InviteGrant, InviteJoinStep, ProviderJoinStep};
 
 use js_sys::Date;
@@ -31,6 +31,10 @@ struct InviteJoinAtProvider<'a> {
     invite: &'a EnrollmentInvite,
 }
 
+struct JoinContext {
+    grant: InviteGrant,
+    switch_back: SwitchBack,
+}
 
 struct JoinFailure {
     step: InviteJoinStep,
@@ -39,12 +43,19 @@ struct JoinFailure {
 
 impl JoinFailure {
     fn at(step: ProviderJoinStep) -> impl FnOnce(NookError) -> Self {
-        move |source| Self {step: InviteJoinStep::Provider(step), source}
+        move |source| Self {
+            step: InviteJoinStep::Provider(step),
+            source,
+        }
     }
 
-    fn with_grant(self, grant: InviteGrant, switch_back: SwitchBack) -> NookError {
+    fn with_grant(self, context: JoinContext) -> NookError {
+        let JoinContext { grant, switch_back } = context;
         NookError::InviteJoin(Box::new(InviteJoinError {
-            grant, step: self.step, source: self.source, switch_back,
+            grant,
+            step: self.step,
+            source: self.source,
+            switch_back,
         }))
     }
 }
@@ -116,15 +127,23 @@ impl NookVaultManager {
         let identity_id = Self::current_identity_id(&app_key).await?;
         let (log, _) = self
             .union_identity_log_with_current_provider(&identity_id)
-            .await.map_err(JoinFailure::at(ProviderJoinStep::RemoteKeyringFetch))?;
+            .await
+            .map_err(JoinFailure::at(ProviderJoinStep::RemoteKeyringFetch))?;
         if log.is_empty() {
-            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::KeyringNotVisible)).into());
+            return Err(JoinFailure::at(ProviderJoinStep::RemoteKeyringFetch)(
+                NookError::Refusal(nook_core::Refusal::Invite(
+                    nook_core::InviteRefusal::KeyringNotVisible,
+                )),
+            ));
         }
         let state = IdentityControlState::project(&log)?;
         match ReplicatedIdentityStanding::of(&state, app_key.app_id()) {
             ReplicatedIdentityStanding::ActiveMember => return Ok(()),
             ReplicatedIdentityStanding::Revoked => {
-                return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::InstallationRemoved)).into());
+                return Err(NookError::Refusal(nook_core::Refusal::Invite(
+                    nook_core::InviteRefusal::InstallationRemoved,
+                ))
+                .into());
             }
             ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {}
         }
@@ -132,15 +151,23 @@ impl NookVaultManager {
             .invite_claimant(&invite.invite_id)
             .is_some_and(|claimant| claimant != app_key.app_id())
         {
-            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::AlreadyUsed)).into());
+            return Err(NookError::Refusal(nook_core::Refusal::Invite(
+                nook_core::InviteRefusal::AlreadyUsed,
+            ))
+            .into());
         }
         let issued = log
             .issued_invite_now(&invite.invite_id)
-            .ok_or(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::NotPublished)))?;
+            .ok_or(NookError::Refusal(nook_core::Refusal::Invite(
+                nook_core::InviteRefusal::NotPublished,
+            )))?;
         // An unreadable expiry counts as expired.
         let expires_at = Date::parse(issued.expires_at.as_str());
         if expires_at.is_nan() || Date::now() > expires_at {
-            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::Expired)).into());
+            return Err(NookError::Refusal(nook_core::Refusal::Invite(
+                nook_core::InviteRefusal::Expired,
+            ))
+            .into());
         }
         let member = self.own_identity_member_keys(&app_key).await?;
         let signing = self.ensure_signing_identity().await?;
@@ -162,21 +189,31 @@ impl NookVaultManager {
         let bytes = event.serialize_storage_yaml()?;
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
         if inserted.status != IdentityEventInsertStatus::Applied {
-            return Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::NotAccepted)).into());
+            return Err(NookError::Refusal(nook_core::Refusal::Invite(
+                nook_core::InviteRefusal::NotAccepted,
+            ))
+            .into());
         }
         NookDatabase::save_identity_events(IdentityLogWrite {
             identity_id: &identity_id,
             events: &[(event_id, bytes)],
         })
-        .await.map_err(JoinFailure::at(ProviderJoinStep::LocalSave))?;
+        .await
+        .map_err(JoinFailure::at(ProviderJoinStep::LocalSave))?;
         let (merged, _) = self
             .union_identity_log_with_current_provider(&identity_id)
-            .await.map_err(JoinFailure::at(ProviderJoinStep::JoinConfirmation))?;
+            .await
+            .map_err(JoinFailure::at(ProviderJoinStep::JoinConfirmation))?;
         match merged.invite_claimant(&invite.invite_id) {
             Some(claimant) if claimant == app_key.app_id() => Ok(()),
-            Some(_) => Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::AlreadyUsed))),
-            None => Err(NookError::Refusal(nook_core::Refusal::Invite(nook_core::InviteRefusal::NotAccepted))),
-        }.map_err(JoinFailure::at(ProviderJoinStep::JoinConfirmation))
+            Some(_) => Err(NookError::Refusal(nook_core::Refusal::Invite(
+                nook_core::InviteRefusal::AlreadyUsed,
+            ))),
+            None => Err(NookError::Refusal(nook_core::Refusal::Invite(
+                nook_core::InviteRefusal::NotAccepted,
+            ))),
+        }
+        .map_err(JoinFailure::at(ProviderJoinStep::JoinConfirmation))
     }
 }
 
@@ -246,31 +283,50 @@ impl NookVaultManager {
         let connection = connection.decode()?;
         let grant = grant.decode()?;
         match grant {
-            InviteGrant::ProviderKey { provider } | InviteGrant::SharedSignIn {provider, ..}
+            InviteGrant::ProviderKey { provider } | InviteGrant::SharedSignIn { provider, .. }
                 if provider == connection.mode() => {}
             _ => return Err(crate::types::TypedBoundaryError::Input.into()),
         }
         let normalized = EnrollmentLinkInput { input: &code }.normalize();
         let payload = CheckedEnrollmentEnvelope::parse(&normalized)
             .and_then(|envelope| envelope.decrypt(&passphrase))
-            .map_err(|source| JoinFailure {step: InviteJoinStep::PayloadDecryption,source: source.into()}
-                .with_grant(grant, SwitchBack::NotRequired))?;
+            .map_err(|source| {
+                JoinFailure {
+                    step: InviteJoinStep::PayloadDecryption,
+                    source: source.into(),
+                }
+                .with_grant(JoinContext {
+                    grant,
+                    switch_back: SwitchBack::NotRequired,
+                })
+            })?;
 
         // Validate before changing the active session. A 401 here leaves
         // both the previous provider and the outbox untouched.
         let prepared = PreparedProvider::prepare(ProviderPreparation {
             connection: &connection,
             status: &self.status.tx,
-        }).await.map_err(|source| JoinFailure::at(ProviderJoinStep::TokenValidation)(source)
-            .with_grant(grant, SwitchBack::NotRequired))?;
+        })
+        .await
+        .map_err(|source| {
+            JoinFailure::at(ProviderJoinStep::TokenValidation)(source).with_grant(JoinContext {
+                grant,
+                switch_back: SwitchBack::NotRequired,
+            })
+        })?;
         let original_mode = self.storage.mode();
         let original_outbox = std::mem::take(&mut self.sync_outbox);
         let vault_name = self.vault.vault_name.clone();
-        let original_provider = self.install_storage(prepared, &connection);
+        let original_provider = self.install_storage(crate::manager::StorageInstallation {
+            prepared,
+            connection: &connection,
+        });
         self.vault.vault_name = vault_name;
-        let result = self.join_by_invite_at_current_provider(InviteJoinAtProvider {
-            invite: &payload.invite,
-        }).await;
+        let result = self
+            .join_by_invite_at_current_provider(InviteJoinAtProvider {
+                invite: &payload.invite,
+            })
+            .await;
         // Move the exact prior handle back. This cannot fail or substitute
         // a second provider failure for the cause that stopped the join.
         if result.is_err() || original_mode == StorageMode::Local {
@@ -283,6 +339,10 @@ impl NookVaultManager {
             (StorageMode::Local, StorageMode::Local) => SwitchBack::NotRequired,
             _ => SwitchBack::Restored,
         };
-        result.map_err(|failure| failure.with_grant(grant, switch_back).into())
+        result.map_err(|failure| {
+            failure
+                .with_grant(JoinContext { grant, switch_back })
+                .into()
+        })
     }
 }

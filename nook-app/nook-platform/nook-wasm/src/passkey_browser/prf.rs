@@ -2,7 +2,7 @@
 use super::{
     BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty,
     BrowserPasskeyBytesFromBuffer, BrowserPasskeyClient, BrowserPasskeyGetOptionalBool,
-    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject, PASSKEY_PRF_UNAVAILABLE,
+    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject,
 };
 use crate::NookError;
 use web_sys::PublicKeyCredential;
@@ -40,9 +40,9 @@ impl BrowserPasskeyClient {
             })?
         else {
             if requirement == PasskeyPrfRequirement::Enabled {
-                return Err(BrowserPasskeyClient::prf_unavailable(
-                    "This authenticator does not support the WebAuthn PRF extension required to protect device keys.",
-                ));
+                return Err(NookError::Refusal(nook_core::Refusal::Passkey(
+                    nook_core::PasskeyRefusal::PrfUnavailable,
+                )));
             }
             return Ok(PasskeyPrfEvaluation::NotEvaluated);
         };
@@ -52,9 +52,9 @@ impl BrowserPasskeyClient {
                 field: "enabled",
             })? != BrowserBooleanProperty::Enabled
         {
-            return Err(BrowserPasskeyClient::prf_unavailable(
-                "This authenticator does not support the WebAuthn PRF extension required to protect device keys.",
-            ));
+            return Err(NookError::Refusal(nook_core::Refusal::Passkey(
+                nook_core::PasskeyRefusal::PrfUnavailable,
+            )));
         }
 
         let BrowserObjectProperty::Reported(results) =
@@ -83,22 +83,18 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    pub(crate) fn require_prf_output(credential: &PublicKeyCredential) -> Result<Vec<u8>, NookError> {
+    pub(crate) fn require_prf_output(
+        credential: &PublicKeyCredential,
+    ) -> Result<Vec<u8>, NookError> {
         match BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
             credential,
             requirement: PasskeyPrfRequirement::OutputOnly,
         })? {
             PasskeyPrfEvaluation::Evaluated(output) => Ok(output),
-            PasskeyPrfEvaluation::NotEvaluated => Err(BrowserPasskeyClient::prf_unavailable(
-                "The passkey did not return the required PRF output.",
+            PasskeyPrfEvaluation::NotEvaluated => Err(NookError::Refusal(
+                nook_core::Refusal::Passkey(nook_core::PasskeyRefusal::PrfUnavailable),
             )),
         }
-    }
-}
-
-impl BrowserPasskeyClient {
-    pub(crate) fn prf_unavailable(message: &str) -> NookError {
-        NookError::invariant(&format!("{PASSKEY_PRF_UNAVAILABLE}: {message}"))
     }
 }
 

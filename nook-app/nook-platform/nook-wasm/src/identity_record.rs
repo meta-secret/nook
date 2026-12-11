@@ -153,7 +153,9 @@ impl NookIdentityMemberSnapshot {
     pub fn label(&self) -> Result<String, crate::NookRejection> {
         match &self.label {
             MemberLabelState::Named(label) => Ok(label.clone()),
-            MemberLabelState::Unnamed => Err(NookError::invariant("Identity member label is unknown").into()),
+            MemberLabelState::Unnamed => {
+                Err(NookError::invariant("Identity member label is unknown").into())
+            }
         }
     }
 }
@@ -467,7 +469,8 @@ impl NookIdentityDirectorySnapshotRequest {
                 selected_store_id: self.selected_store_id.scope(),
             },
         )
-        .await.map_err(Into::into)
+        .await
+        .map_err(Into::into)
     }
 }
 
@@ -654,7 +657,8 @@ pub async fn load_identity_directory_snapshot()
             selected_store_id: VaultSnapshotScope::Directory,
         },
     )
-    .await.map_err(Into::into)
+    .await
+    .map_err(Into::into)
 }
 
 #[wasm_bindgen]
@@ -663,8 +667,7 @@ pub async fn load_identity_directory_snapshot()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub async fn select_identity(identity_id: String) -> Result<(), crate::NookRejection> {
-    let identity_id =
-        IdentityId::parse(&identity_id).map_err(NookError::from)?;
+    let identity_id = IdentityId::parse(&identity_id).map_err(NookError::from)?;
     NookDatabase::update_identity_directory(move |directory| {
         directory
             .select(&identity_id)

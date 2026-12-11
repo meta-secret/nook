@@ -2,11 +2,11 @@
 use crate::TypedInput;
 
 use super::NookVaultManager;
+use crate::NookError;
 use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};
 use nook_companion_core::{LoginSaveEligibility, SubmittedLoginSaveTarget};
 use nook_core::{LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretType, SecretValue};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 use zeroize::{Zeroize, Zeroizing};
 
 struct LoginSavePlanRequest<'a> {
@@ -629,7 +629,9 @@ impl NookVaultManager {
             LoginSaveEligibility::Waiting
             | LoginSaveEligibility::Rejected
             | LoginSaveEligibility::Expired => {
-                return Err(NookError::invariant("Submitted login is not eligible to save.").into());
+                return Err(
+                    NookError::invariant("Submitted login is not eligible to save.").into(),
+                );
             }
         }
         let target = match request.target {

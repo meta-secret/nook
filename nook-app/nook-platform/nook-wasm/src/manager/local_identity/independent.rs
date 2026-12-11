@@ -3,6 +3,7 @@
 //! A new keyring must not consume the protected app key awaiting approval.
 
 use super::{LocalIdentityCreation, NookDatabase, NookVaultManager, StoredIdentityProtection};
+use crate::NookError;
 use crate::storage::identity_record::MemberSigner;
 use crate::{BrowserPasskeyClient, NookPasskeyUnlockOptions};
 use nook_core::{
@@ -10,7 +11,6 @@ use nook_core::{
     PasskeyRegistrationInput, PublicKeyringLabel, WebAuthnPrfOutput, WrappedDeviceIdentity,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 use zeroize::Zeroizing;
 
 #[wasm_bindgen]

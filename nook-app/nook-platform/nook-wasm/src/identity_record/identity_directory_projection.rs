@@ -5,8 +5,8 @@ use super::{
     NookIdentityDirectorySnapshot, NookIdentitySnapshot, NookSelectedVaultIdentityContextKind,
 };
 use crate::BrowserSelectedVaultContextKind;
-use crate::device_access::NookDeviceAccessSnapshot;
 use crate::NookError;
+use crate::device_access::NookDeviceAccessSnapshot;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -34,7 +34,8 @@ impl NookIdentityDirectorySnapshot {
         self.identities
             .get(index)
             .cloned()
-            .ok_or_else(|| NookError::invariant("Identity index is out of bounds")).map_err(Into::into)
+            .ok_or_else(|| NookError::invariant("Identity index is out of bounds"))
+            .map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = selectedVaultContextKind)]
@@ -53,9 +54,12 @@ impl NookIdentityDirectorySnapshot {
         {
             return Err(NookError::invariant(
                 "No linked identity grants this browser access to the selected vault",
-            ).into());
+            )
+            .into());
         }
-        NookIdentitySnapshot::current_browser_identity(&self.identities).cloned().map_err(Into::into)
+        NookIdentitySnapshot::current_browser_identity(&self.identities)
+            .cloned()
+            .map_err(Into::into)
     }
 
     /// Return access evidence captured from the same protected app ID as the

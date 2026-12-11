@@ -1,12 +1,12 @@
 //! Shared vault-package boundary for paired encrypted event-log admission.
 
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
     ExtensionVaultEventLogResponse, ExtensionVaultEventLogResponseDecodeRequest,
 };
 use tsify::Ts;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 #[cfg_attr(
@@ -17,9 +17,7 @@ pub fn decode_extension_vault_event_log_response(
     request: &Ts<ExtensionVaultEventLogResponseDecodeRequest>,
 ) -> Result<Ts<ExtensionVaultEventLogResponse>, crate::NookRejection> {
     let request = request.decode()?;
-    let response = request
-        .decode()
-        .map_err(NookError::from)?;
+    let response = request.decode().map_err(NookError::from)?;
     Ok(response.encode()?)
 }
 
@@ -47,7 +45,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn vault_package_decoder_preserves_typed_rejection_and_rejects_foreign_store()
-    -> Result<(), NookError> {
+    -> Result<(), crate::NookRejection> {
         let response = ExtensionVaultEventLogResponse::Rejected {
             reason: ExtensionVaultEventLogFailure::Locked,
         };
@@ -61,8 +59,7 @@ mod tests {
         );
         let fixture = ResponseFixture {
             response: ExtensionVaultEventLogResponse::Exported {
-                vault_store_id: StoreId::parse("store_lmnopqrstuv")
-                    .map_err(NookError::from)?,
+                vault_store_id: StoreId::parse("store_lmnopqrstuv").map_err(NookError::from)?,
                 event_log_records: Vec::new(),
             },
             vault_store_id: StoreId::before_genesis_placeholder(),

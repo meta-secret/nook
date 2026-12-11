@@ -34,17 +34,16 @@ use nook_core::{
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
-
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
+    use crate::NookError;
     #[cfg(feature = "browser-wasm-tests")]
     use crate::TypedOutput;
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
     use crate::test_fixtures::WasmFixture;
-    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -66,8 +65,13 @@ mod tests {
             anyhow::bail!("a refused key fails the assessment");
         };
 
-        let report = failure.failure().report(nook_core::MessageKey::of(nook_i18n::keys::AuthStorageKey::SyncFailed));
-        assert_eq!(report.message_key, nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied));
+        let report = failure.failure().report(nook_core::MessageKey::of(
+            nook_i18n::keys::AuthStorageKey::SyncFailed,
+        ));
+        assert_eq!(
+            report.message_key,
+            nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied)
+        );
 
         assert!(
             Reflect::get(&failure, &"code".into())
@@ -124,7 +128,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn local_assessment_reports_new_vault_and_stays_local() -> Result<(), NookError> {
+    async fn local_assessment_reports_new_vault_and_stays_local() -> Result<(), crate::NookRejection>
+    {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -213,7 +218,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn connect_fresh_local_bootstraps_genesis_and_can_be_assessed() -> Result<(), NookError> {
+    async fn connect_fresh_local_bootstraps_genesis_and_can_be_assessed()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -247,8 +253,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn connect_existing_local_content_rejects_legacy_without_event_log() -> Result<(), NookError>
-    {
+    async fn connect_existing_local_content_rejects_legacy_without_event_log()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -261,9 +267,9 @@ mod tests {
             .await
             .is_ok()
         {
-            return Err(NookError::invariant(
-                "legacy local content must require the event log",
-            ));
+            return Err(
+                NookError::invariant("legacy local content must require the event log").into(),
+            );
         }
         manager.delete_local_browser_data().await?;
         Ok(())
@@ -277,7 +283,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn initialize_empty_local_session_persists_a_ready_event_log() -> Result<(), NookError> {
+    async fn initialize_empty_local_session_persists_a_ready_event_log()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -382,14 +389,11 @@ impl NookVaultManager {
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
     ) -> Result<nook_core::VaultAccessStatus, crate::NookRejection> {
-        let connection = connection
-            .decode()
-            ?;
+        let connection = connection.decode()?;
         let assessed = self.assess_vault_connect_inner(&connection).await;
-        if let Err(NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault)) = &assessed {
-            self.restore_local_after_provider_assessment()
-                .await
-                ?;
+        if let Err(NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault)) = &assessed
+        {
+            self.restore_local_after_provider_assessment().await?;
         }
         assessed.map_err(Into::into)
     }
@@ -403,7 +407,8 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         self.connect_internal(&connection, nook_core::VaultGenesisIntent::DetectExisting)
-            .await.map_err(Into::into)
+            .await
+            .map_err(Into::into)
     }
 
     /// Replace storage with a fresh genesis vault for this device.
@@ -413,7 +418,8 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         self.connect_internal(&connection, nook_core::VaultGenesisIntent::ForceFresh)
-            .await.map_err(Into::into)
+            .await
+            .map_err(Into::into)
     }
 
     async fn connect_internal(
@@ -533,14 +539,20 @@ impl NookVaultManager {
                     self.apply_event_projection_to_session().await?;
                     Ok(())
                 }
-                Err(err) if nook_core::NookFailure::from(&err).recovery_kind() == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired => {
+                Err(err)
+                    if nook_core::NookFailure::from(&err).recovery_kind()
+                        == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
+                {
                     self.prepare_sentinel_ceremony_session(&cache)?;
                     Err(err.into())
                 }
                 Err(err) => Err(err.into()),
             }
         } else {
-            Err(NookError::Precondition(nook_core::EnginePrecondition::VaultEventLogRequired).into())
+            Err(
+                NookError::Precondition(nook_core::EnginePrecondition::VaultEventLogRequired)
+                    .into(),
+            )
         }
     }
 
@@ -626,7 +638,10 @@ impl NookVaultManager {
                 drop(self.status.tx.send("DECRYPT_SUCCESS".to_owned()));
                 Ok(())
             }
-            Err(err) if nook_core::NookFailure::from(&err).recovery_kind() == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired => {
+            Err(err)
+                if nook_core::NookFailure::from(&err).recovery_kind()
+                    == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
+            {
                 self.prepare_sentinel_ceremony_session(&projection)?;
                 Err(err)
             }

@@ -5,10 +5,10 @@
 //! lists themselves are the providers' own sharing state.
 use crate::DriveStorageClient;
 use crate::DriveStorageClientShareFolderWithEmail;
+use crate::NookError;
 use crate::NookGoogleDriveFolder;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{AuthorizedAccountList, JoinerAccountCheck};
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 impl DriveStorageClient<'_> {
@@ -112,7 +112,8 @@ pub fn icloud_authorized_accounts(
     AccountListOutput(&AuthorizedAccountList::from_icloud_participants(
         &share.participants,
     ))
-    .encode().map_err(Into::into)
+    .encode()
+    .map_err(Into::into)
 }
 
 /// The account a device invite names, checked against the provider's list.
@@ -149,7 +150,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn invites_and_joins_use_the_rust_account_rules() -> Result<(), NookError> {
+    fn invites_and_joins_use_the_rust_account_rules() -> Result<(), crate::NookRejection> {
         let accounts =
             AuthorizedAccountList::from_drive_permissions(&[DrivePermissionObservation {
                 id: "w".into(),

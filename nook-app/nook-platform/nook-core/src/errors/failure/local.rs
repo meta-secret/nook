@@ -170,6 +170,18 @@ impl EngineFailure {
                 | EnginePrecondition::IdentityLogMissing
                 | EnginePrecondition::RecoveryApprovalRejected
                 | EnginePrecondition::SentinelDeliveryNotPending
+                | EnginePrecondition::SentinelGenesisInactive
+                | EnginePrecondition::VaultLocked
+                | EnginePrecondition::StatusChannelClosed
+                | EnginePrecondition::ExtensionGrantMismatch
+                | EnginePrecondition::ExtensionGrantMissing
+                | EnginePrecondition::ProviderCredentialUnencrypted
+                | EnginePrecondition::AuthenticatorExpected
+                | EnginePrecondition::LoginExpected
+                | EnginePrecondition::LoginOriginMismatch
+                | EnginePrecondition::PersonalGroupMismatch
+                | EnginePrecondition::PersonalFieldMismatch
+                | EnginePrecondition::StoredBirthDateInvalid
                 | EnginePrecondition::StateInvariant,
             ) => FailureMessage::Operation,
         }
@@ -181,6 +193,18 @@ impl EngineFailure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum EnginePrecondition {
+    VaultLocked,
+    SentinelGenesisInactive,
+    StatusChannelClosed,
+    ExtensionGrantMismatch,
+    ExtensionGrantMissing,
+    ProviderCredentialUnencrypted,
+    AuthenticatorExpected,
+    LoginExpected,
+    LoginOriginMismatch,
+    PersonalGroupMismatch,
+    PersonalFieldMismatch,
+    StoredBirthDateInvalid,
     ManagerUninitialized,
     VaultStoreUninitialized,
     VaultEventLogRequired,

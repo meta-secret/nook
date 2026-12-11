@@ -3,8 +3,6 @@
 use super::NookVaultManager;
 use crate::{NookDatabase, NookPasskeyDetails};
 use nook_core::{PasskeyDetailRead, SecretId, StoreId, VaultProjection};
-#[cfg(test)]
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -14,7 +12,10 @@ impl NookVaultManager {
     /// The full record, including the private key, is zeroized before return
     /// on every path. Non-passkey items are rejected.
     #[wasm_bindgen]
-    pub async fn passkey_details_js(&self, id: &str) -> Result<NookPasskeyDetails, crate::NookRejection> {
+    pub async fn passkey_details_js(
+        &self,
+        id: &str,
+    ) -> Result<NookPasskeyDetails, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         let store = NookDatabase::load_local_event_store_strict(store_id.as_str()).await?;
@@ -37,6 +38,7 @@ impl NookVaultManager {
 mod browser_tests {
     use super::*;
     use crate::NookPasskeyNameState;
+    use crate::test_fixtures::WasmFixture;
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
         DeviceIdentity, LoginSecret, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
@@ -45,10 +47,6 @@ mod browser_tests {
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     #[wasm_bindgen_test]
     async fn empty_session_rejects_passkey_details() {
@@ -66,19 +64,21 @@ mod browser_tests {
         use crate::manager::secrets::event_log::NookExternalEventLogRecords;
 
         let mut extension = NookVaultManager::new();
-        js(extension.delete_local_browser_data().await)?;
+        WasmFixture::js(extension.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
         extension.device.identity_private_key = identity.secret_string().into_inner();
         extension.initialize_genesis_vault(&identity)?;
         extension.vault.store_id = StoreId::generate()?.to_string();
         extension.bootstrap_event_log_genesis().await?;
         let active = js_sys::Function::new_no_args("return true;");
-        let registration = js(decode_website_passkey_registration_request(
+        let registration = WasmFixture::js(decode_website_passkey_registration_request(
             r#"{"origin":"https://login.example.com","challenge":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc","relyingParty":{"id":"example.com","name":"Example"},"user":{"id":"dXNlci0xMjM","name":"alice@example.com","displayName":"Alice"},"algorithms":[-7],"residentKeyRequired":true,"userVerification":"required"}"#,
         ))?;
-        let registered = js(extension
-            .register_website_passkey(&registration, &active)
-            .await)?;
+        let registered = WasmFixture::js(
+            extension
+                .register_website_passkey(&registration, &active)
+                .await,
+        )?;
 
         let mut website = NookVaultManager::new();
         website.device.identity_private_key = identity.secret_string().into_inner();
@@ -97,14 +97,14 @@ mod browser_tests {
             .ok_or_else(|| anyhow::anyhow!("registration was not listed"))?
             .id
             .clone();
-        let before = js(website.passkey_details_js(selected.as_str()).await)?;
+        let before = WasmFixture::js(website.passkey_details_js(selected.as_str()).await)?;
         assert_eq!(before.current_record_id(), selected.as_str());
         assert_eq!(before.signature_count(), 0);
 
-        let assertion = js(decode_website_passkey_assertion_request(
+        let assertion = WasmFixture::js(decode_website_passkey_assertion_request(
             r#"{"origin":"https://login.example.com","challenge":"CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg","rpId":"example.com","userVerification":"required"}"#,
         ))?;
-        js(extension.assert_website_passkey(&assertion, &active).await)?;
+        WasmFixture::js(extension.assert_website_passkey(&assertion, &active).await)?;
         let exported = extension.export_event_log_records().await?;
         let imported = exported
             .into_iter()
@@ -113,11 +113,13 @@ mod browser_tests {
                 event: record.event,
             })
             .collect();
-        js(website
-            .sync_external_event_log_records_js(NookExternalEventLogRecords(imported))
-            .await)?;
+        WasmFixture::js(
+            website
+                .sync_external_event_log_records_js(NookExternalEventLogRecords(imported))
+                .await,
+        )?;
         assert!(!website.vault.meta.secrets.contains_key(&selected));
-        let details = js(website.passkey_details_js(selected.as_str()).await)?;
+        let details = WasmFixture::js(website.passkey_details_js(selected.as_str()).await)?;
         assert_eq!(details.credential_id(), registered.credential_id());
         assert_eq!(details.user_name(), "alice@example.com");
         assert_eq!(details.signature_count(), 1);
@@ -136,18 +138,18 @@ mod browser_tests {
             .clone();
         assert_eq!(details.current_record_id(), current.as_str());
         assert_ne!(details.current_record_id(), selected.as_str());
-        js(website.delete_secret(current.to_string()).await)?;
+        WasmFixture::js(website.delete_secret(current.to_string()).await)?;
         assert!(website.passkey_details_js(selected.as_str()).await.is_err());
         website.clear_vault_keys();
         assert!(website.passkey_details_js(selected.as_str()).await.is_err());
-        js(website.delete_local_browser_data().await)?;
+        WasmFixture::js(website.delete_local_browser_data().await)?;
         Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn stored_passkey_projects_details_and_other_items_are_rejected() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
@@ -173,13 +175,15 @@ mod browser_tests {
         };
         let credential = request.prepare(&[])?.generate()?.credential;
         let credential_id = credential.credential_id.clone();
-        let passkey_id = js(manager.generate_secret_id())?;
+        let passkey_id = WasmFixture::js(manager.generate_secret_id())?;
         let passkey_data = SecretValue::Passkey(credential).to_yaml()?.into_inner();
-        js(manager
-            .add_secret(passkey_id.clone(), SecretType::Passkey, passkey_data)
-            .await)?;
+        WasmFixture::js(
+            manager
+                .add_secret(passkey_id.clone(), SecretType::Passkey, passkey_data)
+                .await,
+        )?;
 
-        let details = js(manager.passkey_details_js(&passkey_id).await)?;
+        let details = WasmFixture::js(manager.passkey_details_js(&passkey_id).await)?;
         assert_eq!(details.current_record_id(), passkey_id);
         assert_eq!(details.credential_id(), credential_id);
         assert_eq!(
@@ -192,7 +196,7 @@ mod browser_tests {
         assert!(details.public_key_fingerprint().starts_with("SHA256:"));
         assert_eq!(details.signature_count(), 0);
 
-        let login_id = js(manager.generate_secret_id())?;
+        let login_id = WasmFixture::js(manager.generate_secret_id())?;
         let login_data = SecretValue::Login(LoginSecret {
             website_url: "https://example.com".to_owned(),
             username: "alice".to_owned(),
@@ -201,12 +205,14 @@ mod browser_tests {
         })
         .to_yaml()?
         .into_inner();
-        js(manager
-            .add_secret(login_id.clone(), SecretType::Login, login_data)
-            .await)?;
+        WasmFixture::js(
+            manager
+                .add_secret(login_id.clone(), SecretType::Login, login_data)
+                .await,
+        )?;
         assert!(manager.passkey_details_js(&login_id).await.is_err());
 
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

@@ -13,11 +13,11 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+#[cfg(test)]
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_core::ProviderKeyringDiscovery;
 use wasm_bindgen::prelude::wasm_bindgen;
-#[cfg(test)]
-use crate::NookError;
 
 use super::{NookVaultManager, PreparedProvider};
 use crate::storage::local_folder::{LocalFolderHandles, LocalFolderLocation};
@@ -80,7 +80,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn discovery_drops_stale_session_state() -> Result<(), NookError> {
+    async fn discovery_drops_stale_session_state() -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_stale12345".to_owned();
         manager.vault.vault_name = VaultNameState::Named("Stale vault".to_owned());

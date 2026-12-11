@@ -27,7 +27,7 @@ pub(super) trait SignedFor {
 
 impl SignedFor for Result<S3HttpRequest, S3SigningError> {
     fn signed_for(self, operation: S3Request) -> Result<SignedRequest, NookError> {
-        let http = self.map_err(|_| NookError::S3Signing(operation))?;
+        let http = self.map_err(|reason| NookError::S3Signing(operation, reason))?;
         Ok(SignedRequest { operation, http })
     }
 }
@@ -38,7 +38,10 @@ pub(super) trait Classified<T> {
 
 impl<T> Classified<T> for Result<T, S3RequestFailure> {
     fn at(self, operation: S3Request) -> Result<T, NookError> {
-        self.map_err(|failure| NookError::s3(operation, failure))
+        self.map_err(|failure| NookError::S3Request {
+            request: operation,
+            failure,
+        })
     }
 }
 
@@ -53,7 +56,10 @@ impl ManifestDeadline {
         let Self(operation) = self;
         match select(Box::pin(future), TimeoutFuture::new(TIMEOUT_MS)).await {
             Either::Left((result, _)) => result,
-            Either::Right(_) => Err(NookError::s3(operation, S3RequestFailure::HeadTimeout)),
+            Either::Right(_) => Err(NookError::S3Request {
+                request: operation,
+                failure: S3RequestFailure::HeadTimeout,
+            }),
         }
     }
 }

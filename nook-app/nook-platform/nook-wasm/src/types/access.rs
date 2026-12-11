@@ -58,7 +58,8 @@ impl NookPasskeySetup {
             passkey_label: passkey_browser::DEFAULT_PASSKEY_LABEL,
             user_handle: &self.user_handle,
             prf_input: &self.prf_input,
-        }).map_err(Into::into)
+        })
+        .map_err(Into::into)
     }
 
     /// Build browser registration options with the label chosen by the caller.
@@ -77,7 +78,8 @@ impl NookPasskeySetup {
             passkey_label,
             user_handle: &self.user_handle,
             prf_input: &self.prf_input,
-        }).map_err(Into::into)
+        })
+        .map_err(Into::into)
     }
 }
 
@@ -135,7 +137,8 @@ impl NookPasskeyUnlockOptions {
             rp_id,
             credential_id: &self.credential_id,
             prf_input: &self.prf_input,
-        }).map_err(Into::into)
+        })
+        .map_err(Into::into)
     }
 }
 

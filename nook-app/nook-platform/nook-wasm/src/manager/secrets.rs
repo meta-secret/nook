@@ -2,12 +2,12 @@
 //! status-channel poll).
 
 use super::NookVaultManager;
+use crate::NookError;
 use crate::TypedInput;
 use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode};
 use nook_core::{
     SecretId, SecretValue, StorageConnection, StorageMode, SymmetricKey, VaultOperation,
 };
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod event_log;
@@ -17,6 +17,12 @@ mod provider_vault_request;
 mod resolution;
 mod secret_history;
 mod secret_import;
+
+pub(super) struct SecretAdditionInput {
+    pub(super) id: String,
+    pub(super) secret_type: nook_core::SecretType,
+    pub(super) data: String,
+}
 
 pub(super) struct SecretReplacementInput {
     pub old_id: String,
@@ -126,7 +132,10 @@ impl NookVaultManager {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-    pub fn filter_secrets(&self, query: &str) -> Result<Vec<NookSecretRecord>, crate::NookRejection> {
+    pub fn filter_secrets(
+        &self,
+        query: &str,
+    ) -> Result<Vec<NookSecretRecord>, crate::NookRejection> {
         let mut records = self.get_records()?;
         records.retain(|record| record.matches_search(query));
         Ok(records)
@@ -247,12 +256,9 @@ impl NookVaultManager {
 
     // Expose status channel stream to Svelte client
     pub async fn next_status(&self) -> Result<String, crate::NookRejection> {
-        let msg = self
-            .status
-            .rx
-            .recv_async()
-            .await
-            .map_err(|e| NookError::Channel(format!("Receive error: {}", e)))?;
+        let msg = self.status.rx.recv_async().await.map_err(|_| {
+            NookError::Precondition(nook_core::EnginePrecondition::StatusChannelClosed)
+        })?;
         Ok(msg)
     }
 
@@ -278,17 +284,26 @@ impl NookVaultManager {
         secret_type: nook_core::SecretType,
         data: String,
     ) -> Result<(), crate::NookRejection> {
-        self.add_secret_inner(id, secret_type, data).await.map_err(Into::into)
+        self.add_secret_inner(SecretAdditionInput {
+            id,
+            secret_type,
+            data,
+        })
+        .await
+        .map_err(Into::into)
     }
 }
 
 impl NookVaultManager {
-    pub(in crate::manager) async fn add_secret_inner(
+    pub(super) async fn add_secret_inner(
         &mut self,
-        id: String,
-        secret_type: nook_core::SecretType,
-        data: String,
+        input: SecretAdditionInput,
     ) -> Result<(), NookError> {
+        let SecretAdditionInput {
+            id,
+            secret_type,
+            data,
+        } = input;
         drop(self.status.tx.send("ADD_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -334,7 +349,6 @@ impl NookVaultManager {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-
     // Replace a secret (new id + payload, single save)
     pub async fn replace_secret(
         &mut self,
@@ -350,7 +364,8 @@ impl NookVaultManager {
             data,
             verification: SecretProjectionVerification::None,
         })
-        .await.map_err(Into::into)
+        .await
+        .map_err(Into::into)
     }
 
     #[wasm_bindgen]
@@ -384,7 +399,8 @@ impl NookVaultManager {
         }
         .await;
         self.finish_event_outbox_provider_flush(flush_result, restore_local)
-            .await.map_err(Into::into)
+            .await
+            .map_err(Into::into)
     }
 
     #[wasm_bindgen]
@@ -670,14 +686,11 @@ mod wasm_tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod projection_tests {
     use super::*;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::{AuthenticatorSecret, DeviceIdentity, LoginSecret, SecretType, SecretValue};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     #[wasm_bindgen_test]
     fn empty_secret_session_exposes_safe_helpers() {
@@ -711,7 +724,7 @@ mod projection_tests {
     #[wasm_bindgen_test]
     async fn secret_crud_projection_and_status_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
@@ -719,7 +732,7 @@ mod projection_tests {
         manager.bootstrap_event_log_genesis().await?;
         manager.drain_status_log();
 
-        let original_id = js(manager.generate_secret_id())?;
+        let original_id = WasmFixture::js(manager.generate_secret_id())?;
         let original_data = SecretValue::Login(LoginSecret {
             website_url: "https://example.com/login".to_owned(),
             username: "alice".to_owned(),
@@ -728,9 +741,11 @@ mod projection_tests {
         })
         .to_yaml()?
         .into_inner();
-        js(manager
-            .add_secret(original_id.clone(), SecretType::Login, original_data)
-            .await)?;
+        WasmFixture::js(
+            manager
+                .add_secret(original_id.clone(), SecretType::Login, original_data)
+                .await,
+        )?;
         assert!(
             manager
                 .vault
@@ -744,10 +759,10 @@ mod projection_tests {
             vec!["ADD_SECRET_START".to_owned(), "READY".to_owned()]
         );
 
-        let filtered = js(manager.filter_secrets("alice"))?;
+        let filtered = WasmFixture::js(manager.filter_secrets("alice"))?;
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].username(), "alice");
-        let decrypted = js(manager.decrypt_secret_js(&original_id))?;
+        let decrypted = WasmFixture::js(manager.decrypt_secret_js(&original_id))?;
         assert_eq!(decrypted.password(), "first-password");
         assert_eq!(decrypted.notes(), "coverage fixture");
         assert!(
@@ -756,7 +771,8 @@ mod projection_tests {
                 .is_err()
         );
 
-        let mut page = js(manager.query_secret_page_js("", NookSecretTypeFilter::Login, 0, 10))?;
+        let mut page =
+            WasmFixture::js(manager.query_secret_page_js("", NookSecretTypeFilter::Login, 0, 10))?;
         assert_eq!(page.total(), 1);
         assert_eq!(page.offset(), 0);
         assert_eq!(page.limit(), 10);
@@ -764,7 +780,7 @@ mod projection_tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id(), original_id);
 
-        let replacement_id = js(manager.generate_secret_id())?;
+        let replacement_id = WasmFixture::js(manager.generate_secret_id())?;
         let replacement_data = SecretValue::Login(LoginSecret {
             website_url: "https://example.com/replaced".to_owned(),
             username: "alice".to_owned(),
@@ -773,20 +789,22 @@ mod projection_tests {
         })
         .to_yaml()?
         .into_inner();
-        js(manager
-            .replace_secret(
-                original_id.clone(),
-                replacement_id.clone(),
-                SecretType::Login,
-                replacement_data,
-            )
-            .await)?;
+        WasmFixture::js(
+            manager
+                .replace_secret(
+                    original_id.clone(),
+                    replacement_id.clone(),
+                    SecretType::Login,
+                    replacement_data,
+                )
+                .await,
+        )?;
         assert!(manager.decrypt_secret_js(&original_id).is_err());
         assert_eq!(
-            js(manager.decrypt_secret_js(&replacement_id))?.password(),
+            WasmFixture::js(manager.decrypt_secret_js(&replacement_id))?.password(),
             "second-password"
         );
-        js(manager.delete_secret(replacement_id.clone()).await)?;
+        WasmFixture::js(manager.delete_secret(replacement_id.clone()).await)?;
         assert!(manager.decrypt_secret_js(&replacement_id).is_err());
         assert_eq!(
             manager.drain_status_log(),
@@ -797,14 +815,14 @@ mod projection_tests {
                 "READY".to_owned(),
             ]
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn authenticator_projection_search_and_totp_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
@@ -812,16 +830,18 @@ mod projection_tests {
         manager.bootstrap_event_log_genesis().await?;
         manager.drain_status_log();
 
-        let secret_id = js(manager.generate_secret_id())?;
+        let secret_id = WasmFixture::js(manager.generate_secret_id())?;
         let authenticator = AuthenticatorSecret::from_otpauth_uri(
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
         let data = SecretValue::Authenticator(authenticator)
             .to_yaml()?
             .into_inner();
-        js(manager
-            .add_secret(secret_id.clone(), SecretType::Authenticator, data)
-            .await)?;
+        WasmFixture::js(
+            manager
+                .add_secret(secret_id.clone(), SecretType::Authenticator, data)
+                .await,
+        )?;
         assert!(
             manager
                 .vault
@@ -831,31 +851,37 @@ mod projection_tests {
                 .any(|id| id.to_string() == secret_id)
         );
 
-        let code = js(manager.current_authenticator_code(&secret_id, 1_750_000_000))?;
+        let code = WasmFixture::js(manager.current_authenticator_code(&secret_id, 1_750_000_000))?;
         assert_eq!(code.code().len(), 6);
         assert_eq!(code.period(), 30);
         assert!(code.seconds_remaining() <= code.period());
         assert!(code.expires_at_unix_seconds() > 1_750_000_000.0);
 
-        let mut prepared = js(manager
-            .query_prepared_secret_page_js(
-                "alice@example.com",
-                NookSecretTypeFilter::Authenticator,
-                0,
-                1,
-            )
-            .await)?;
+        let mut prepared = WasmFixture::js(
+            manager
+                .query_prepared_secret_page_js(
+                    "alice@example.com",
+                    NookSecretTypeFilter::Authenticator,
+                    0,
+                    1,
+                )
+                .await,
+        )?;
         assert_eq!(prepared.total(), 1);
         assert_eq!(prepared.offset(), 0);
         assert_eq!(prepared.limit(), 1);
         assert_eq!(prepared.take_items().len(), 1);
 
-        let mut filtered =
-            js(manager.query_secret_page_js("missing", NookSecretTypeFilter::All, 0, 10))?;
+        let mut filtered = WasmFixture::js(manager.query_secret_page_js(
+            "missing",
+            NookSecretTypeFilter::All,
+            0,
+            10,
+        ))?;
         assert_eq!(filtered.total(), 0);
         assert!(filtered.take_items().is_empty());
 
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }
@@ -875,7 +901,8 @@ mod outbox_browser_tests {
         manager.storage.provider =
             PreparedProvider::github_fixture("TEST-ONLY-token", "owner/repo")?;
         use crate::storage::provider_request::ProviderRequestExt;
-        let forbidden = nook_core::GitHubRequest::FileWrite.answered(reqwest::StatusCode::FORBIDDEN);
+        let forbidden =
+            nook_core::GitHubRequest::FileWrite.answered(reqwest::StatusCode::FORBIDDEN);
 
         let result = manager
             .finish_event_outbox_provider_flush(Err(forbidden), true)

@@ -1,4 +1,5 @@
 use super::{NookVaultManager, VaultNameState};
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
     AdmittedCompanionPairingApproval, CompanionExtensionPairingEndpoint, CompanionPairingApproval,
@@ -8,7 +9,6 @@ use nook_companion_core::{
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{AuthProvidersSnapshot, SigningIdentity, VaultApplication, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 mod activation;
 pub use activation::{
@@ -26,31 +26,24 @@ pub struct NookCompanionPairingExtensionEndpoint {
 impl NookCompanionPairingExtensionEndpoint {
     #[wasm_bindgen(constructor)]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn new(
-        request: &tsify::Ts<CompanionPairingRequest>,
-    ) -> Result<Self, crate::NookRejection> {
+    pub fn new(request: &tsify::Ts<CompanionPairingRequest>) -> Result<Self, crate::NookRejection> {
         let request = request.decode()?;
 
         Ok(Self {
-            inner: CompanionExtensionPairingEndpoint::issue(request)
-                .map_err(NookError::from)?,
+            inner: CompanionExtensionPairingEndpoint::issue(request).map_err(NookError::from)?,
         })
     }
 
     pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, crate::NookRejection> {
-        let result = self
-            .inner
-            .request()
-            .map_err(NookError::from)?;
+        let result = self.inner.request().map_err(NookError::from)?;
         Ok(result.encode()?)
     }
 
-    pub fn take_authority(self) -> Result<NookCompanionPairingApprovalAuthority, crate::NookRejection> {
+    pub fn take_authority(
+        self,
+    ) -> Result<NookCompanionPairingApprovalAuthority, crate::NookRejection> {
         Ok(NookCompanionPairingApprovalAuthority {
-            inner: self
-                .inner
-                .take_authority()
-                .map_err(NookError::from)?,
+            inner: self.inner.take_authority().map_err(NookError::from)?,
         })
     }
 }
@@ -77,7 +70,8 @@ impl NookCompanionPairingApprovalAuthority {
         let attempt = attempt.decode()?;
 
         self.prevalidate_inner(manager, attempt, providers)
-            .map_err(NookVaultManager::failure_js_error).map_err(Into::into)
+            .map_err(NookVaultManager::failure_js_error)
+            .map_err(Into::into)
     }
 }
 
@@ -165,7 +159,6 @@ mod tests {
         CompanionPairingApproval, CompanionPairingEpochMilliseconds, CompanionPairingInstallation,
         CompanionPairingProviderManifestDigest, ExtensionPairingVaultType,
     };
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::ProviderCredentialRejection;
     use nook_core::StoreId;

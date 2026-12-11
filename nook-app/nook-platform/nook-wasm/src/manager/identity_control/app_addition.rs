@@ -75,7 +75,9 @@ impl NookVaultManager {
 
     /// The control log of the keyring in use, for an app it just added.
     #[wasm_bindgen]
-    pub async fn export_identity_log(&self) -> Result<tsify::Ts<NookIdentityLogExport>, crate::NookRejection> {
+    pub async fn export_identity_log(
+        &self,
+    ) -> Result<tsify::Ts<NookIdentityLogExport>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
@@ -100,14 +102,11 @@ impl NookVaultManager {
 mod browser_tests {
     use super::*;
     use crate::TypedInput;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::{AppKey, SigningIdentity};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     /// The extension's keys as its connect request carries them.
     struct ExtensionKeys {
@@ -123,7 +122,10 @@ mod browser_tests {
             })
         }
 
-        async fn add_to(&self, manager: &mut NookVaultManager) -> Result<bool, NookError> {
+        async fn add_to(
+            &self,
+            manager: &mut NookVaultManager,
+        ) -> Result<bool, crate::NookRejection> {
             manager
                 .add_identity_member(
                     self.app.app_id().to_string(),
@@ -139,20 +141,22 @@ mod browser_tests {
     async fn the_web_app_adds_the_extension_once_and_hands_it_the_keyring_log() -> anyhow::Result<()>
     {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("web app pin".to_owned())
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("web app pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let extension = ExtensionKeys::generate()?;
 
-        assert!(js(extension.add_to(&mut manager).await)?);
+        assert!(WasmFixture::js(extension.add_to(&mut manager).await)?);
         // A member already: adding it again changes nothing.
-        assert!(!js(extension.add_to(&mut manager).await)?);
+        assert!(!WasmFixture::js(extension.add_to(&mut manager).await)?);
         let state = manager.current_identity_state().await?;
         assert!(state.member(extension.app.app_id()).is_some());
 
-        let export = js(manager.export_identity_log().await)?.decode()?;
+        let export = WasmFixture::js(manager.export_identity_log().await)?.decode()?;
         let identity_id =
             NookVaultManager::current_identity_id(&manager.unlocked_app_key()?).await?;
         assert_eq!(export.identity_id, identity_id.as_str());
@@ -163,18 +167,20 @@ mod browser_tests {
                 .storage_bytes()?
                 .len()
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn an_app_id_its_key_does_not_derive_is_refused() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("web app pin".to_owned())
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("web app pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let extension = ExtensionKeys::generate()?;
         let other = AppKey::generate()?;
 
@@ -191,7 +197,7 @@ mod browser_tests {
         let state = manager.current_identity_state().await?;
         assert!(state.member(extension.app.app_id()).is_none());
         assert!(state.member(other.app_id()).is_none());
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

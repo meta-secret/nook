@@ -1,12 +1,12 @@
 //! "This site" matches for the unlocked extension vault session.
 
 use super::NookVaultManager;
+use crate::NookError;
 use crate::TypedOutput;
 use nook_companion_core::SiteSecretMatches;
 use nook_core::SiteSecretOrigin;
 use tsify::Ts;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 impl NookVaultManager {
     fn list_matching_site_secrets(&self, origin: &str) -> Result<SiteSecretMatches, NookError> {

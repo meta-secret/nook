@@ -128,7 +128,9 @@ impl<'a> ProtectedIdentityPublication<'a> {
         if matches!(scope, NewIdentityScope::FirstInvitedDevice)
             && (!self.directory.identities().is_empty() || !keyring.entries().is_empty())
         {
-            return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired));
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+            ));
         }
         let created = self
             .directory

@@ -234,8 +234,13 @@ mod browser_tests {
             anyhow::bail!("a refused key fails the listing");
         };
 
-        let report = failure.failure().report(nook_core::MessageKey::of(nook_i18n::keys::AuthStorageKey::SyncFailed));
-        assert_eq!(report.message_key, nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied));
+        let report = failure.failure().report(nook_core::MessageKey::of(
+            nook_i18n::keys::AuthStorageKey::SyncFailed,
+        ));
+        assert_eq!(
+            report.message_key,
+            nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied)
+        );
 
         Ok(())
     }

@@ -1,9 +1,9 @@
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{ProviderCredentialStorageAdmission, StorageProvider};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 /// Unknown Chrome pairing value decoded through the canonical provider schema.
 #[derive(Deserialize, Tsify)]
@@ -74,9 +74,9 @@ pub fn decode_storage_providers(
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests {
     use super::*;
+    use crate::NookError;
     use js_sys::JSON;
     use tsify::Ts;
-    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const LEGACY_PROVIDER_SNAPSHOT: &str = r#"{
@@ -122,7 +122,8 @@ mod wasm_tests {
     fn decode_snapshot_json(
         input: &str,
     ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookError> {
-        let value = JSON::parse(input).map_err(|_| NookError::invariant("provider fixture must parse"))?;
+        let value =
+            JSON::parse(input).map_err(|_| NookError::invariant("provider fixture must parse"))?;
         // Preserve the actual JavaScript fixture for the typed owning export.
         Ok(Ts::new_unchecked(value))
     }
@@ -145,8 +146,8 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn provider_decoder_rejects_malformed_nested_javascript_variant()
-    -> Result<(), crate::NookError> {
+    fn provider_decoder_rejects_malformed_nested_javascript_variant() -> Result<(), crate::NookError>
+    {
         assert!(
             decode_storage_providers(&decode_snapshot_json(MALFORMED_PROVIDER_SNAPSHOT)?).is_err()
         );

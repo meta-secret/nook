@@ -89,10 +89,10 @@ impl S3Storage<'_> {
                 S3ListingContinuation::Complete => return Ok(()),
                 S3ListingContinuation::Continues(token) => {
                     if !continuations.insert(token.clone()) {
-                        return Err(NookError::s3(
-                            S3Request::ObjectList,
-                            S3RequestFailure::MalformedResponse,
-                        ));
+                        return Err(NookError::S3Request {
+                            request: S3Request::ObjectList,
+                            failure: S3RequestFailure::MalformedResponse,
+                        });
                     }
                     listing.page = S3ListPage::After(token);
                 }
@@ -215,10 +215,10 @@ impl S3EventStore<'_> {
                 }
             };
         }
-        Err(NookError::s3(
-            S3Request::ObjectWrite,
-            S3RequestFailure::ManifestConflict,
-        ))
+        Err(NookError::S3Request {
+            request: S3Request::ObjectWrite,
+            failure: S3RequestFailure::ManifestConflict,
+        })
     }
 }
 
@@ -243,12 +243,12 @@ impl EventStore for S3EventStore<'_> {
             {
                 S3ObjectRead::Found(bytes) => RemoteEventRead::Retrieved(bytes),
                 S3ObjectRead::Absent => {
-                    return Err(NookError::s3(
-                        S3Request::ObjectRead,
-                        S3RequestFailure::EventConflictUnresolved {
+                    return Err(NookError::S3Request {
+                        request: S3Request::ObjectRead,
+                        failure: S3RequestFailure::EventConflictUnresolved {
                             event_id: event_id.clone(),
                         },
-                    ));
+                    });
                 }
             },
         )
@@ -528,9 +528,13 @@ mod browser_tests {
         }
         async fn publish(&self) -> Result<(), NookError> {
             let location = self.vault.location();
-            let event = self.event.checked(location).map_err(|_| {
-                NookError::s3(S3Request::ObjectWrite, S3RequestFailure::MalformedResponse)
-            })?;
+            let event = self
+                .event
+                .checked(location)
+                .map_err(|_| NookError::S3Request {
+                    request: S3Request::ObjectWrite,
+                    failure: S3RequestFailure::MalformedResponse,
+                })?;
             self.store()
                 .publish_events(S3Publication {
                     publisher: &DeviceId::parse(DEVICE)?,

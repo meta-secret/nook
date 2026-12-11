@@ -112,8 +112,9 @@ impl S3Discovery {
             .snapshot
             .as_ref()
             .filter(|_| self.matches_scope(store))
-            .ok_or_else(|| {
-                NookError::s3(S3Request::HeadRead, S3RequestFailure::ManifestRollback)
+            .ok_or_else(|| NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
             })?;
         snapshot.pin(store).await?;
         if let Claim::Discovered(scope) = claim
@@ -162,10 +163,10 @@ impl Snapshot {
                 .difference(&self.ids)
                 .any(|id| !batch.contains(id))
         {
-            return Err(NookError::s3(
-                S3Request::HeadPublish,
-                S3RequestFailure::MalformedResponse,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::HeadPublish,
+                failure: S3RequestFailure::MalformedResponse,
+            });
         }
         Ok(())
     }
@@ -253,27 +254,27 @@ impl S3EventStore<'_> {
         let mut events = previous.map_or_else(BTreeSet::new, |chain| chain.events.clone());
         while previous.is_none_or(|chain| chain.tip != cursor) {
             if lineage.len() >= remaining || !lineage.insert(cursor.clone()) {
-                return Err(NookError::s3(
-                    S3Request::SegmentRead,
-                    S3RequestFailure::ManifestRollback,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::SegmentRead,
+                    failure: S3RequestFailure::ManifestRollback,
+                });
             }
             let entry = SegmentCache::read(self, &cursor).await?;
             if !events.insert(entry.event) {
-                return Err(NookError::s3(
-                    S3Request::SegmentRead,
-                    S3RequestFailure::MalformedResponse,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::SegmentRead,
+                    failure: S3RequestFailure::MalformedResponse,
+                });
             }
             changes.push(entry.change);
             match entry.previous {
                 S3PreviousSegment::Prior(prior) => cursor = prior,
                 S3PreviousSegment::First if previous.is_none() => break,
                 S3PreviousSegment::First => {
-                    return Err(NookError::s3(
-                        S3Request::SegmentRead,
-                        S3RequestFailure::ManifestRollback,
-                    ));
+                    return Err(NookError::S3Request {
+                        request: S3Request::SegmentRead,
+                        failure: S3RequestFailure::ManifestRollback,
+                    });
                 }
             }
         }
@@ -313,10 +314,10 @@ impl S3EventStore<'_> {
                     .any(|marker| marker.same_publisher(&chain.marker))
             })
         }) {
-            return Err(NookError::s3(
-                S3Request::HeadRead,
-                S3RequestFailure::ManifestRollback,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         }
         let mut remaining = MAX_SEGMENTS;
         let mut chains = Vec::with_capacity(markers.len());
@@ -327,11 +328,9 @@ impl S3EventStore<'_> {
                 Attempt::Complete(delta) => {
                     remaining = remaining
                         .checked_sub(delta.chain.lineage.len())
-                        .ok_or_else(|| {
-                            NookError::s3(
-                                S3Request::SegmentRead,
-                                S3RequestFailure::MalformedResponse,
-                            )
+                        .ok_or_else(|| NookError::S3Request {
+                            request: S3Request::SegmentRead,
+                            failure: S3RequestFailure::MalformedResponse,
                         })?;
                     chains.push(delta.chain);
                     changes.extend(delta.changes);
@@ -370,10 +369,10 @@ impl S3EventStore<'_> {
                 return Ok(ids);
             }
         }
-        Err(NookError::s3(
-            S3Request::HeadRead,
-            S3RequestFailure::ManifestConflict,
-        ))
+        Err(NookError::S3Request {
+            request: S3Request::HeadRead,
+            failure: S3RequestFailure::ManifestConflict,
+        })
     }
 
     async fn create_segment(&self, write: &S3SegmentWrite) -> Result<Attempt<()>, NookError> {
@@ -415,10 +414,10 @@ impl S3EventStore<'_> {
             .iter()
             .any(|event| event.location() != self.placed.location())
         {
-            return Err(NookError::s3(
-                S3Request::HeadPublish,
-                S3RequestFailure::MalformedResponse,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::HeadPublish,
+                failure: S3RequestFailure::MalformedResponse,
+            });
         }
         let batch = events
             .iter()
@@ -445,16 +444,16 @@ impl S3EventStore<'_> {
             // must admit any new history before we extend it or reuse it on wake.
             let observed = &snapshot.ids;
             if !approved.is_subset(observed) {
-                return Err(NookError::s3(
-                    S3Request::HeadPublish,
-                    S3RequestFailure::ManifestRollback,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::HeadPublish,
+                    failure: S3RequestFailure::ManifestRollback,
+                });
             }
             if observed.difference(approved).any(|id| !batch.contains(id)) {
-                return Err(NookError::s3(
-                    S3Request::HeadPublish,
-                    S3RequestFailure::ManifestConflict,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::HeadPublish,
+                    failure: S3RequestFailure::ManifestConflict,
+                });
             }
             for event in events {
                 if uploaded.insert(event.event_id().clone()) {
@@ -469,10 +468,10 @@ impl S3EventStore<'_> {
                 return Ok(());
             }
         }
-        Err(NookError::s3(
-            S3Request::HeadPublish,
-            S3RequestFailure::ManifestConflict,
-        ))
+        Err(NookError::S3Request {
+            request: S3Request::HeadPublish,
+            failure: S3RequestFailure::ManifestConflict,
+        })
     }
 
     async fn append_events(
@@ -495,10 +494,10 @@ impl S3EventStore<'_> {
                 continue;
             }
             if occupied + suffix.len() >= MAX_SEGMENTS {
-                return Err(NookError::s3(
-                    S3Request::SegmentWrite,
-                    S3RequestFailure::MalformedResponse,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::SegmentWrite,
+                    failure: S3RequestFailure::MalformedResponse,
+                });
             }
             let write = match suffix.last().or_else(|| prior.map(|chain| &chain.tip)) {
                 None => marker.first(event).at(S3Request::SegmentWrite)?,
@@ -556,10 +555,10 @@ impl S3EventStore<'_> {
 
     pub(super) async fn require_removed(&self) -> Result<(), NookError> {
         if !self.list_heads().await?.is_empty() {
-            return Err(NookError::s3(
-                S3Request::ObjectDelete,
-                S3RequestFailure::ManifestConflict,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::ObjectDelete,
+                failure: S3RequestFailure::ManifestConflict,
+            });
         }
         Ok(())
     }

@@ -4,8 +4,8 @@ use super::{
     CurrentAppIdentity, LocalAppProtection, NookIdentityMemberSnapshot, NookIdentitySnapshot,
 };
 use crate::NookDatabase;
-use nook_core::{IdentityAppInventory, IdentityRecord, IdentityVaultAppInventoryRequest};
 use crate::NookError;
+use nook_core::{IdentityAppInventory, IdentityRecord, IdentityVaultAppInventoryRequest};
 
 pub(super) struct BrowserIdentityVaultAppInventory<'a> {
     pub(super) identity: &'a IdentityRecord,
@@ -45,8 +45,8 @@ impl NookIdentitySnapshot {
                 )
             })
             .collect();
-        self.app_key_count =
-            u32::try_from(self.members.len()).map_err(|_| crate::types::TypedBoundaryError::Output)?;
+        self.app_key_count = u32::try_from(self.members.len())
+            .map_err(|_| crate::types::TypedBoundaryError::Output)?;
         Ok(self)
     }
 }

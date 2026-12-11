@@ -1,12 +1,12 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use crate::TypedOutput;
 use nook_core::{
     ManagerStoreScopeRef, ProviderJoinerIdentity, ProviderSyncRevision, ProviderSyncRevisionRef,
     SentinelConfiguration, SharedReplication, TotpDigits, VaultArchitecture, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +45,9 @@ impl NookProviderSyncRevision {
     #[wasm_bindgen(getter)]
     pub fn value(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
-            ProviderSyncRevision::Unknown => Err(NookError::invariant("provider revision is untracked").into()),
+            ProviderSyncRevision::Unknown => {
+                Err(NookError::invariant("provider revision is untracked").into())
+            }
             ProviderSyncRevision::Revision(revision) => Ok(revision.clone()),
         }
     }
@@ -103,7 +105,9 @@ impl NookManagerStoreScope {
     #[wasm_bindgen(getter, js_name = storeId)]
     pub fn store_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
-            ManagerStoreScope::Unscoped => Err(NookError::invariant("manager store scope is unscoped").into()),
+            ManagerStoreScope::Unscoped => {
+                Err(NookError::invariant("manager store scope is unscoped").into())
+            }
             ManagerStoreScope::Scoped(store_id) => Ok(store_id.clone()),
         }
     }
@@ -320,7 +324,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn revision_and_store_scope_wrappers_project_presence_and_values()
-    -> Result<(), crate::NookError> {
+    -> Result<(), crate::NookRejection> {
         let unknown = NookProviderSyncRevision::untracked();
         assert_eq!(unknown.state(), NookProviderSyncRevisionState::Untracked);
         assert!(matches!(
@@ -352,7 +356,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn vault_architecture_wrappers_project_simple_and_sentinel_policy()
-    -> Result<(), crate::NookError> {
+    -> Result<(), crate::NookRejection> {
         let simple =
             NookVaultArchitecture::simple(DeviceMode::Standard, ReplicationType::Personal)?;
         assert_eq!(simple.device_mode(), DeviceMode::Standard);
@@ -421,7 +425,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn the_capability_wrapper_names_its_kind_support_and_joiner() -> Result<(), NookError> {
+    fn the_capability_wrapper_names_its_kind_support_and_joiner() -> Result<(), crate::NookRejection>
+    {
         let local = NookProviderReplicationCapability::from_core(
             ProviderKind::Local.replication_capability(),
         );

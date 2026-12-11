@@ -28,8 +28,6 @@ use nook_core::{
     PasskeyRegistrationPrfOutput, VaultSessionProjection, WebAuthnCredentialId, WebAuthnPrfInput,
     WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
-#[cfg(test)]
-use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -200,13 +198,19 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn begin_device_protection(&mut self) -> Result<NookPasskeySetup, crate::NookRejection> {
-        self.begin_device_protection_inner().await.map_err(Into::into)
+    pub async fn begin_device_protection(
+        &mut self,
+    ) -> Result<NookPasskeySetup, crate::NookRejection> {
+        self.begin_device_protection_inner()
+            .await
+            .map_err(Into::into)
     }
 }
 
 impl NookVaultManager {
-    pub(in crate::manager) async fn begin_device_protection_inner(&mut self) -> Result<NookPasskeySetup, NookError> {
+    pub(in crate::manager) async fn begin_device_protection_inner(
+        &mut self,
+    ) -> Result<NookPasskeySetup, NookError> {
         if !self.is_creating_local_identity()
             && self.device.identity_private_key.is_empty()
             && matches!(
@@ -214,7 +218,9 @@ impl NookVaultManager {
                 DeviceProtectionStatus::Passkey | DeviceProtectionStatus::Pin
             )
         {
-            return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired));
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+            ));
         }
 
         let setup = DeviceKeyProtectionSetup::generate()?;
@@ -224,7 +230,6 @@ impl NookVaultManager {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-
     #[wasm_bindgen]
     pub async fn setup_device_protection_with_passkey(
         &mut self,
@@ -428,20 +433,28 @@ impl NookVaultManager {
         rp_id: &str,
     ) -> Result<(), crate::NookRejection> {
         self.assert_passkey_for_device(rp_id, AssertionPurpose::RecoverMember)
-            .await.map_err(Into::into)
+            .await
+            .map_err(Into::into)
     }
 
     /// Set up an independent installation with a passkey the user already
     /// owns. The invite is verified separately before the device can join.
     #[wasm_bindgen]
-    pub async fn setup_invited_device_with_passkey(&mut self, rp_id: &str) -> Result<(), crate::NookRejection> {
+    pub async fn setup_invited_device_with_passkey(
+        &mut self,
+        rp_id: &str,
+    ) -> Result<(), crate::NookRejection> {
         if self.is_creating_local_identity()
             || self.device_protection_status().await? != DeviceProtectionStatus::Missing
         {
-            return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired).into());
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+            )
+            .into());
         }
         self.assert_passkey_for_device(rp_id, AssertionPurpose::InvitedDevice)
-            .await.map_err(Into::into)
+            .await
+            .map_err(Into::into)
     }
 
     #[wasm_bindgen]
@@ -477,7 +490,10 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn finish_pin_device_protection(&mut self, pin: String) -> Result<(), crate::NookRejection> {
+    pub async fn finish_pin_device_protection(
+        &mut self,
+        pin: String,
+    ) -> Result<(), crate::NookRejection> {
         let creating_local_identity = self.is_creating_local_identity();
         let pin = Zeroizing::new(pin);
         let result = async {
@@ -488,7 +504,9 @@ impl NookVaultManager {
                     self.persisted_device_protection_status().await?,
                     DeviceProtectionStatus::Passkey | DeviceProtectionStatus::Pin
                 ) {
-                    return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired));
+                    return Err(NookError::Refusal(
+                        nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+                    ));
                 }
                 DeviceIdentity::generate()?
             } else {
@@ -507,7 +525,9 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn passkey_unlock_options(&self) -> Result<NookPasskeyUnlockOptions, crate::NookRejection> {
+    pub async fn passkey_unlock_options(
+        &self,
+    ) -> Result<NookPasskeyUnlockOptions, crate::NookRejection> {
         let ProtectedLocalIdentity {
             wrapped_identity: record,
             ..
@@ -554,7 +574,10 @@ impl NookVaultManager {
             reason = "FFI boundary: exchanges `unlock_device_identity` bytes with JavaScript as a Uint8Array"
         )
     )]
-    pub async fn unlock_device_identity(&mut self, mut prf_output: Vec<u8>) -> Result<(), crate::NookRejection> {
+    pub async fn unlock_device_identity(
+        &mut self,
+        mut prf_output: Vec<u8>,
+    ) -> Result<(), crate::NookRejection> {
         let result: Result<(), NookError> = async {
             let ProtectedLocalIdentity {
                 app_id: stored_device_id,
@@ -579,7 +602,10 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn unlock_pin_device_identity(&mut self, pin: String) -> Result<(), crate::NookRejection> {
+    pub async fn unlock_pin_device_identity(
+        &mut self,
+        pin: String,
+    ) -> Result<(), crate::NookRejection> {
         let pin = Zeroizing::new(pin);
         let result = async {
             let ProtectedLocalIdentity {
@@ -594,8 +620,8 @@ impl NookVaultManager {
             let secret = record.unwrap_pin(&pin)?;
             let identity = DeviceIdentity::from_secret_str(&secret)?;
             if identity.device_id().as_str() != stored_device_id.as_str() {
-                return Err(NookError::Decryption(
-                    "Protected device identity does not match device_id.".to_owned(),
+                return Err(NookError::AppProtection(
+                    nook_core::AppProtectionFailure::BindingMismatch,
                 ));
             }
             self.adopt_unlocked_local_identity(identity, &record).await

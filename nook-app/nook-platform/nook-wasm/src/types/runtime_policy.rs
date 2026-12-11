@@ -1,8 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 use nook_core::VaultEditMessage;
 use nook_core::{ActiveVaultStore, VaultAccessObservation, VaultClientPolicy, VaultSwitchDecision};
@@ -101,9 +101,9 @@ impl NookVaultClientPolicy {
             locale,
         }) {
             VaultEditMessage::Blocked(message) => Ok(message),
-            VaultEditMessage::Allowed => Err(NookError::invariant(
-                "blocked vault edit decision requires a message",
-            ).into()),
+            VaultEditMessage::Allowed => {
+                Err(NookError::invariant("blocked vault edit decision requires a message").into())
+            }
         }
     }
 
@@ -459,7 +459,9 @@ impl NookVaultSwitchDecision {
     pub fn target(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             VaultSwitchDecision::SwitchTo(target) => Ok(target.clone()),
-            VaultSwitchDecision::NoChange => Err(NookError::invariant("vault switch was not requested").into()),
+            VaultSwitchDecision::NoChange => {
+                Err(NookError::invariant("vault switch was not requested").into())
+            }
         }
     }
 }

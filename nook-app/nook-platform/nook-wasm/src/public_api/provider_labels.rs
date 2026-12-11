@@ -82,7 +82,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn provider_label_exports_cover_modes_and_details() -> Result<(), crate::NookError> {
+    fn provider_label_exports_cover_modes_and_details() -> Result<(), crate::NookRejection> {
         assert_eq!(default_github_repo(), "nook");
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(wasm_storage_mode_for_provider(&icloud)?, "icloud");
@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn the_connect_toast_and_setup_name_come_from_the_kind() -> Result<(), crate::NookError> {
+    fn the_connect_toast_and_setup_name_come_from_the_kind() -> Result<(), crate::NookRejection> {
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(
             provider_connected_toast_key(&icloud)?,

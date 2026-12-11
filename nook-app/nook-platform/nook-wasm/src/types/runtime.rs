@@ -1,12 +1,12 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::window;
+use crate::NookError;
 use crate::TypedOutput;
 use crate::storage::drive_shared::DriveVaultFolderConnection;
 use nook_core::{ClientRunMode, RuntimeConfigValue, VaultRuntimePolicy};
 use nook_i18n::SupportedAppLocale;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[tsify::declare]
 pub type NookAppLocale = nook_i18n::SupportedAppLocale;
@@ -107,7 +107,8 @@ impl NookClientRunModeUtil {
     pub fn parse(mode: &str) -> Result<NookClientRunMode, crate::NookRejection> {
         ClientRunMode::try_from(mode)
             .map(Into::into)
-            .map_err(|error| NookError::invariant(&error)).map_err(Into::into)
+            .map_err(|error| NookError::invariant(&error))
+            .map_err(Into::into)
     }
 }
 
@@ -342,7 +343,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn locale_run_modes_and_storage_wrappers_project_successful_values()
-    -> Result<(), crate::NookError> {
+    -> Result<(), crate::NookRejection> {
         let locale = NookBrowserLocale::from_tags(vec!["ru-RU".to_owned(), "en-US".to_owned()]);
         assert_eq!(locale.language_tags(), vec!["ru-RU", "en-US"]);
         assert_eq!(locale.app_locale()?.to_rust()?.code(), "ru");
@@ -413,7 +414,8 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn runtime_adapters_project_all_modes_and_overrides_in_wasm() -> Result<(), NookError> {
+    fn runtime_adapters_project_all_modes_and_overrides_in_wasm() -> Result<(), crate::NookRejection>
+    {
         let locale = NookBrowserLocale::from_tags(vec!["de-DE".into(), "ru-RU".into()]);
         assert_eq!(locale.language_tags(), vec!["de-DE", "ru-RU"]);
         assert_eq!(locale.app_locale()?.to_rust()?.code(), "ru");

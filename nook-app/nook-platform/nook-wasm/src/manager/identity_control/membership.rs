@@ -57,7 +57,10 @@ impl NookVaultManager {
     /// Revoke an app key from the identity. The open vault rotates now; every
     /// other owned vault rotates before its next write.
     #[wasm_bindgen]
-    pub async fn revoke_identity_member(&mut self, app_id: String) -> Result<(), crate::NookRejection> {
+    pub async fn revoke_identity_member(
+        &mut self,
+        app_id: String,
+    ) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let revocation = self
             .current_identity_state()

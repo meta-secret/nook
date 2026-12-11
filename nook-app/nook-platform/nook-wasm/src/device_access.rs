@@ -7,6 +7,7 @@ mod passkey_metadata;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::IdentityDbSaveNewProtectedLocalIdentity;
 use crate::NookDatabase;
+use crate::NookError;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::SaveVaultBlobRequest;
 use crate::storage::device_access::DeviceAccessProfileKey;
@@ -24,7 +25,6 @@ use nook_core::{
     PersistedDeviceIdentityState, StoreId,
 };
 pub use passkey_metadata::{NookPasskeyAttachmentState, NookPasskeyBackupState};
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::storage::device_access::{
@@ -227,7 +227,8 @@ impl NookDeviceAccessSnapshotRequest {
                 session_unlocked: self.session_unlocked,
             },
         )
-        .await.map_err(Into::into)
+        .await
+        .map_err(Into::into)
     }
 }
 

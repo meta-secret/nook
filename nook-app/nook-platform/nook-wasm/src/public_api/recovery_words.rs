@@ -2,8 +2,6 @@ use crate::TypedOutput;
 use nook_core::{RecoveryWordCount, RecoveryWordTyping};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-#[cfg(test)]
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// The word being typed into a recovery words field and the list words it

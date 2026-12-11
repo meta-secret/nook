@@ -5,6 +5,7 @@ use super::super::search_catalog::extension_hint::{
     ExtensionSearchCatalogSeed, NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
 };
 use super::NookVaultManager;
+use crate::NookError;
 use crate::NookSecurityConflict;
 use crate::{NookDatabase, NookReplacementConflict};
 use crate::{TypedInput, TypedOutput};
@@ -14,7 +15,6 @@ use serde::Serialize;
 #[cfg(all(test, target_arch = "wasm32"))]
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 pub struct NookEventLogStorageRecord(EventLogStorageRecord);
@@ -80,17 +80,16 @@ impl NookExtensionEventLogImportStatus {
         &self,
     ) -> Result<tsify::Ts<nook_core::ImportedExtensionEventLog>, crate::NookRejection> {
         let evidence = nook_core::ImportedExtensionEventLog {
-            vault_store_id: StoreId::parse(&self.0.vault_store_id)
-                .map_err(NookError::from)?,
+            vault_store_id: StoreId::parse(&self.0.vault_store_id).map_err(NookError::from)?,
             event_count: u32::try_from(self.0.event_count)
-                .map_err(|_| NookError::invariant("imported event count exceeds the browser contract"))?
+                .map_err(|_| {
+                    NookError::invariant("imported event count exceeds the browser contract")
+                })?
                 .into(),
             heads: self.0.heads.clone(),
             access_granted: self.0.access_granted,
         };
-        let result = evidence
-            .admit()
-            .map_err(NookError::from)?;
+        let result = evidence.admit().map_err(NookError::from)?;
         Ok(result.encode()?)
     }
 }
@@ -98,7 +97,9 @@ impl NookExtensionEventLogImportStatus {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn export_event_log_records_js(&self) -> Result<NookEventLogRecords, crate::NookRejection> {
+    pub async fn export_event_log_records_js(
+        &self,
+    ) -> Result<NookEventLogRecords, crate::NookRejection> {
         let records = self.export_event_log_records().await?;
         Ok(NookEventLogRecords(records))
     }
@@ -238,6 +239,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests {
     use super::*;
+    use crate::NookError;
     use js_sys::{Array, JSON, JsString, Object, Reflect};
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
@@ -257,7 +259,6 @@ mod wasm_tests {
     use nook_core::VaultOperation;
     use serde_wasm_bindgen::Serializer;
     use tsify::Ts;
-    use crate::NookError;
     use wasm_bindgen_test::*;
 
     #[derive(Serialize)]
@@ -299,18 +300,14 @@ mod wasm_tests {
     }
 
     fn event_fixture() -> Result<(nook_core::VaultEvent, String, String), NookError> {
-        let (signing_identity, _) =
-            SigningIdentity::generate().map_err(NookError::from)?;
+        let (signing_identity, _) = SigningIdentity::generate().map_err(NookError::from)?;
         let store_id = StoreId::generate().map_err(NookError::from)?;
         let key_epoch = EventId::from_sha256_hex(
             nook_auth2::Sha256Hex::from_bytes(b"nook-wasm-event-log-wrapper-test").as_str(),
         )
         .map_err(NookError::from)?;
-        let actor_id = signing_identity
-            .actor_id()
-            .map_err(NookError::from)?;
-        let created_at = IsoTimestamp::parse("2026-01-01T00:00:00Z")
-            .map_err(NookError::from)?;
+        let actor_id = signing_identity.actor_id().map_err(NookError::from)?;
+        let created_at = IsoTimestamp::parse("2026-01-01T00:00:00Z").map_err(NookError::from)?;
         let (event, bytes) = AppendEventInput::build(nook_core::AppendEventInput {
             store_id: &store_id,
             actor_id: &actor_id,
@@ -321,12 +318,9 @@ mod wasm_tests {
             operations: vec![VaultOperation::VaultCleared],
         })
         .map_err(NookError::from)?;
-        let event_id = event
-            .id()
-            .map_err(NookError::from)?
-            .to_string();
-        let content =
-            String::from_utf8(bytes.into()).map_err(NookError::from)?;
+        let event_id = event.id().map_err(NookError::from)?.to_string();
+        let content = String::from_utf8(bytes.into())
+            .map_err(|_| NookError::invariant("invalid UTF-8 fixture"))?;
         Ok((event, event_id, content))
     }
 
@@ -352,7 +346,8 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn event_log_storage_records_round_trip_through_js_wrappers() -> Result<(), NookError> {
+    fn event_log_storage_records_round_trip_through_js_wrappers() -> Result<(), crate::NookRejection>
+    {
         let (event, event_id, content) = event_fixture()?;
         let records = NookEventLogRecords(vec![EventLogStorageRecord {
             event_id: event_id.clone(),
@@ -362,11 +357,14 @@ mod wasm_tests {
         for record in records.to_array()? {
             array.push(&record.js_value());
         }
-        let transport = JSON::stringify(&array)
-            .map_err(|_| NookError::invariant("failed to encode event records for browser transport"))?;
+        let transport = JSON::stringify(&array).map_err(|_| {
+            NookError::invariant("failed to encode event records for browser transport")
+        })?;
         let transport: String = transport.into();
         let array: Array = JSON::parse(&transport)
-            .map_err(|_| NookError::invariant("failed to decode event records after browser transport"))?
+            .map_err(|_| {
+                NookError::invariant("failed to decode event records after browser transport")
+            })?
             .unchecked_into();
         assert_eq!(array.length(), 1);
         let record: Object = array.get(0).unchecked_into();
@@ -386,7 +384,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn external_event_log_records_accept_valid_objects_and_reject_missing_events()
-    -> Result<(), NookError> {
+    -> Result<(), crate::NookRejection> {
         let (event, event_id, _) = event_fixture()?;
         let valid = Object::new();
         Reflect::set(
@@ -422,7 +420,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn extension_import_status_projects_plain_js_values() -> Result<(), NookError> {
+    fn extension_import_status_projects_plain_js_values() -> Result<(), crate::NookRejection> {
         let status = NookExtensionEventLogImportStatus(ExtensionEventLogImportStatus {
             vault_store_id: "store_abcdefghijk".to_owned(),
             event_count: 3,
@@ -430,8 +428,7 @@ mod wasm_tests {
             access_granted: true,
         });
         let object = status.to_object()?.to_rust()?;
-        let expected_store_id = StoreId::parse("store_abcdefghijk")
-            .map_err(NookError::from)?;
+        let expected_store_id = StoreId::parse("store_abcdefghijk").map_err(NookError::from)?;
         assert_eq!(object.vault_store_id, expected_store_id);
         assert_eq!(object.event_count, 3.into());
         assert!(object.access_granted);
@@ -452,7 +449,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn empty_manager_exports_no_event_log_records() -> Result<(), NookError> {
+    async fn empty_manager_exports_no_event_log_records() -> Result<(), crate::NookRejection> {
         let manager = NookVaultManager::new();
         let records = manager.export_event_log_records_js().await?;
         assert_eq!(records.to_array()?.len(), 0);
@@ -461,8 +458,8 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn event_log_sync_and_extension_import_fail_closed_without_a_vault() -> Result<(), NookError>
-    {
+    async fn event_log_sync_and_extension_import_fail_closed_without_a_vault()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         let synced = manager
             .sync_external_event_log_records_js(NookExternalEventLogRecords(Vec::new()))

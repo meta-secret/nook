@@ -499,7 +499,7 @@ mod wasm_tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn provider_storage_modes_round_trip_in_wasm() -> Result<(), crate::NookError> {
+    fn provider_storage_modes_round_trip_in_wasm() -> Result<(), crate::NookRejection> {
         assert_eq!(
             wasm_storage_mode_for_provider(
                 &ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive).encode()?,
@@ -524,7 +524,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn totp_helpers_match_core_authenticator_for_fixture_seed() -> Result<(), crate::NookError>
+    fn totp_helpers_match_core_authenticator_for_fixture_seed() -> Result<(), crate::NookRejection>
     {
         let secret = "JBSWY3DPEHPK3PXP";
         let unix_seconds = 1_721_520_000_u64;
@@ -537,7 +537,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn authentication_workflow_snapshot_preserves_core_policy() -> Result<(), crate::NookError>
+    fn authentication_workflow_snapshot_preserves_core_policy() -> Result<(), crate::NookRejection>
     {
         let observation =
             NookAuthenticationPageObservation::new(1, 1, 0, 0, 0, false, false, false, false, 0);

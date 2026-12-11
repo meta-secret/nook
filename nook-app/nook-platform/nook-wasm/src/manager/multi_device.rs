@@ -6,6 +6,7 @@
 use super::NookVaultManager;
 use super::verified_access::VerifiedVaultAccessFlow;
 use crate::BrowserTimestamp;
+use crate::NookError;
 use crate::{NookJoinRequest, NookVaultMember};
 use nook_core::{
     BuildMembersRecordsRequest, MemberFromIdentityRequest, ResolveMemberRosterRequest,
@@ -16,7 +17,6 @@ use nook_core::{
     DeviceId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel, MultiDeviceError,
     SentinelConfiguration, SymmetricKey, VaultMetaState, VaultOperation, VaultType,
 };
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 enum SentinelShareIssuance {
@@ -49,7 +49,10 @@ impl NookVaultManager {
     }
 
     /// Device B publishes a join request record with its public key.
-    pub async fn create_join_request(&mut self, requested_at: String) -> Result<(), crate::NookRejection> {
+    pub async fn create_join_request(
+        &mut self,
+        requested_at: String,
+    ) -> Result<(), crate::NookRejection> {
         let identity = self.device_identity()?;
         let signing = self.ensure_signing_identity().await?;
         let signing_pk =
@@ -69,7 +72,10 @@ impl NookVaultManager {
     }
 
     /// Device A approves a pending join by encrypting DEC for the requester.
-    pub async fn approve_join_request(&mut self, join_device_id: String) -> Result<(), crate::NookRejection> {
+    pub async fn approve_join_request(
+        &mut self,
+        join_device_id: String,
+    ) -> Result<(), crate::NookRejection> {
         self.application
             .validate_session_access(self.vault.architecture.vault_type)?;
         let identity = self.device_identity()?;
@@ -297,7 +303,10 @@ impl NookVaultManager {
         Ok(hex::encode(signing.verifying_key().as_bytes()))
     }
 
-    pub async fn deny_join_request(&mut self, join_device_id: String) -> Result<(), crate::NookRejection> {
+    pub async fn deny_join_request(
+        &mut self,
+        join_device_id: String,
+    ) -> Result<(), crate::NookRejection> {
         let records = self.stored_records_snapshot();
         let join_device = DeviceId::parse(&join_device_id)?;
         if !records.iter().any(|record| {
@@ -463,8 +472,9 @@ mod tests {
         ];
         assert!(matches!(
             manager.maybe_issue_sentinel_shares(&roster),
-            Err(NookError::Encryption(message))
-                if message == MultiDeviceError::SentinelGenesisRosterFull.to_string()
+            Err(NookError::MultiDevice(
+                MultiDeviceError::SentinelGenesisRosterFull
+            ))
         ));
 
         let quorum_roster = roster
@@ -486,16 +496,13 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::test_fixtures::WasmFixture;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
-
     #[wasm_bindgen_test]
-    fn empty_multi_device_queries_are_safe() -> Result<(), NookError> {
+    fn empty_multi_device_queries_are_safe() -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.vault.members_key = nook_core::VaultKeys::generate()?
             .members_key
@@ -640,7 +647,7 @@ mod browser_tests {
     async fn simple_keys_join_lifecycle_updates_pending_requests_and_roster() -> anyhow::Result<()>
     {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
             .finish_pin_device_protection("multi-device owner pin".to_owned())
             .await
@@ -651,9 +658,9 @@ mod browser_tests {
         manager.bootstrap_event_log_genesis().await?;
 
         assert!(manager.init_device().is_ok());
-        assert!(js(manager.device_signing_public_key_js().await)?.len() > 10);
-        assert!(js(manager.list_pending_joins())?.is_empty());
-        let owner_auth_id = js(manager.list_vault_members())?
+        assert!(WasmFixture::js(manager.device_signing_public_key_js().await)?.len() > 10);
+        assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
+        let owner_auth_id = WasmFixture::js(manager.list_vault_members())?
             .into_iter()
             .next()
             .map(|member| member.auth_id())
@@ -663,27 +670,27 @@ mod browser_tests {
             .create_join_request("2026-09-07T00:00:00Z".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        let pending = js(manager.list_pending_joins())?;
+        let pending = WasmFixture::js(manager.list_pending_joins())?;
         assert_eq!(pending.len(), 1);
         let owner_join_device = pending[0].device_id();
         manager
             .deny_join_request(owner_join_device)
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        assert!(js(manager.list_pending_joins())?.is_empty());
+        assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
 
         let joiner = nook_core::DeviceIdentity::generate()?;
         let join_record =
             nook_core::JoinRequestIssuance::new(&joiner, "2026-09-07T00:01:00Z").issue()?;
         manager.vault.meta.apply_record(&join_record)?;
-        assert_eq!(js(manager.list_pending_joins())?.len(), 1);
+        assert_eq!(WasmFixture::js(manager.list_pending_joins())?.len(), 1);
 
         manager
             .approve_join_request(joiner.device_id().to_string())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        assert!(js(manager.list_pending_joins())?.is_empty());
-        let members = js(manager.list_vault_members())?;
+        assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
+        let members = WasmFixture::js(manager.list_vault_members())?;
         assert_eq!(members.len(), 2);
         assert!(
             members
@@ -695,12 +702,12 @@ mod browser_tests {
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert!(
-            js(manager.list_vault_members())?
+            WasmFixture::js(manager.list_vault_members())?
                 .iter()
                 .any(|member| member.auth_id() == owner_auth_id)
         );
 
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -708,7 +715,7 @@ mod browser_tests {
     async fn simple_member_mutations_cover_extension_enrollment_and_revocation()
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
             .finish_pin_device_protection("multi-device mutation pin".to_owned())
             .await
@@ -718,30 +725,32 @@ mod browser_tests {
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;
 
-        let owner_auth_id = js(manager.list_vault_members())?
+        let owner_auth_id = WasmFixture::js(manager.list_vault_members())?
             .into_iter()
             .next()
             .map(|member| member.auth_id())
             .ok_or_else(|| anyhow::anyhow!("genesis owner is missing from roster"))?;
-        let owner_signing_key = js(manager.device_signing_public_key_js().await)?;
+        let owner_signing_key = WasmFixture::js(manager.device_signing_public_key_js().await)?;
         let joiner = nook_core::DeviceIdentity::generate()?;
-        js(manager
-            .approve_extension_device(
-                joiner.device_id().to_string(),
-                joiner.public_key().to_string(),
-                owner_signing_key,
-                "Browser extension".to_owned(),
-            )
-            .await)?;
+        WasmFixture::js(
+            manager
+                .approve_extension_device(
+                    joiner.device_id().to_string(),
+                    joiner.public_key().to_string(),
+                    owner_signing_key,
+                    "Browser extension".to_owned(),
+                )
+                .await,
+        )?;
         assert!(manager.vault.meta.secrets.is_empty());
 
-        let extension_member = js(manager.list_vault_members())?
+        let extension_member = WasmFixture::js(manager.list_vault_members())?
             .into_iter()
             .find(|member| member.device_id() == joiner.device_id().to_string())
             .ok_or_else(|| anyhow::anyhow!("approved extension is missing from roster"))?;
         assert!(extension_member.label().is_empty());
         assert!(
-            js(manager.list_vault_members())?
+            WasmFixture::js(manager.list_vault_members())?
                 .into_iter()
                 .any(|member| member.auth_id() == owner_auth_id)
         );
@@ -753,23 +762,25 @@ mod browser_tests {
         enrollee.vault.store_id = nook_core::StoreId::generate()?.to_string();
         enrollee.bootstrap_event_log_genesis().await?;
         let keys = nook_core::VaultKeys::generate()?;
-        js(enrollee
-            .enroll_with_keys(
-                keys.secrets_key.as_str().to_owned(),
-                keys.members_key.as_str().to_owned(),
-            )
-            .await)?;
+        WasmFixture::js(
+            enrollee
+                .enroll_with_keys(
+                    keys.secrets_key.as_str().to_owned(),
+                    keys.members_key.as_str().to_owned(),
+                )
+                .await,
+        )?;
         assert!(enrollee.vault.meta.secrets.is_empty());
-        assert!(!js(enrollee.list_vault_members())?.is_empty());
+        assert!(!WasmFixture::js(enrollee.list_vault_members())?.is_empty());
 
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn sentinel_vaults_refuse_key_enrollment() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = nook_core::DeviceIdentity::generate()?;
         manager.device.id = identity.device_id().to_string();
         manager.device.identity_private_key = identity.secret_string().into_inner();
@@ -789,7 +800,7 @@ mod browser_tests {
                 .is_err()
         );
         assert!(manager.enroll_with_dec(String::new()).await.is_err());
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

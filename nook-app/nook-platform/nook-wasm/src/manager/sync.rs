@@ -150,12 +150,14 @@ impl NookVaultManager {
             return NookVaultSyncResult::sync_result_session(SyncResultSessionRequest {
                 manager: self,
                 changed: false,
-            }).map_err(Into::into);
+            })
+            .map_err(Into::into);
         }
 
         if content.trim().is_empty() {
             self.vault.last_synced_content = content.clone();
-            return NookVaultSyncResult::sync_result_access_status(VaultAccessStatus::NewVault).map_err(Into::into);
+            return NookVaultSyncResult::sync_result_access_status(VaultAccessStatus::NewVault)
+                .map_err(Into::into);
         }
 
         if self.vault.members_key.is_empty() {
@@ -240,7 +242,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn startup_restores_only_the_active_held_vault_without_unlocking_it()
-    -> Result<(), NookError> {
+    -> Result<(), crate::NookRejection> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
         owner
@@ -299,7 +301,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn sync_rejects_an_unknown_storage_mode_before_touching_session() -> Result<(), NookError> {
+    async fn sync_rejects_an_unknown_storage_mode_before_touching_session() -> Result<(), NookError>
+    {
         use serde::Serialize;
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_sync_fixture".to_owned();
@@ -313,7 +316,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_sync_without_content_reports_a_new_vault() -> Result<(), NookError> {
+    async fn local_sync_without_content_reports_a_new_vault() -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
@@ -333,7 +336,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_sync_with_matching_empty_content_reports_unchanged() -> Result<(), NookError> {
+    async fn local_sync_with_matching_empty_content_reports_unchanged()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
@@ -349,7 +353,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_sync_with_matching_content_returns_session_projection() -> Result<(), NookError> {
+    async fn local_sync_with_matching_content_returns_session_projection()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
@@ -368,7 +373,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn event_log_sync_restores_local_storage_after_projection() -> Result<(), NookError> {
+    async fn event_log_sync_restores_local_storage_after_projection()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::set_event_log_mode().await?;
@@ -395,11 +401,15 @@ mod browser_tests {
         use crate::storage::provider_request::ProviderRequestExt;
         let forbidden = nook_core::GitHubRequest::TreeRead.answered(reqwest::StatusCode::FORBIDDEN);
 
+        let expected = nook_core::NookFailure::from(&forbidden);
         let result = manager
             .finish_event_log_sync(Err(forbidden), StorageMode::Local, StorageMode::Github)
             .await;
 
-        assert!(result.is_err());
+        let Err(error) = result else {
+            anyhow::bail!("forbidden GitHub tree must reject sync")
+        };
+        assert_eq!(nook_core::NookFailure::from(&error), expected);
         assert_eq!(manager.storage.mode(), StorageMode::Local);
         Ok(())
     }

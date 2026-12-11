@@ -11,8 +11,7 @@ use nook_core::{
     AppProtectionFailure, CryptoFailure, EngineFailure, EnginePrecondition, FailureReport,
     FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow, FormatFailure,
     InviteContinuation, InviteJoinFailure, LocalStoreFailure, NookFailure, ProviderFailure,
-    ProviderFailureCause, ProviderRequest, ProviderSwitchBack, ProviderSyncFailure,
-    TransportFailure, VaultFailure,
+    ProviderFailureCause, ProviderRequest, ProviderSwitchBack, ProviderSyncFailure, VaultFailure,
 };
 use tsify::Ts;
 use wasm_bindgen::JsCast;
@@ -79,9 +78,9 @@ impl From<&NookError> for NookFailure {
             NookError::S3Request { request, failure } => {
                 Self::Provider(failure.provider_failure(*request))
             }
-            NookError::S3Signing(request) => Self::Provider(ProviderFailure {
+            NookError::S3Signing(request, reason) => Self::Provider(ProviderFailure {
                 request: ProviderRequest::S3(*request),
-                cause: ProviderFailureCause::Transport(TransportFailure::Builder),
+                cause: ProviderFailureCause::Signing(*reason),
             }),
             NookError::CloudInventoryConflict => Self::Vault(VaultFailure::CloudInventoryConflict),
             NookError::TypedBoundary(TypedBoundaryError::Input) | NookError::UnknownLogLevel => {
@@ -90,18 +89,19 @@ impl From<&NookError> for NookFailure {
             NookError::TypedBoundary(TypedBoundaryError::Output) => {
                 Self::Engine(EngineFailure::Output)
             }
-            NookError::InviteJoin(join) => Self::Flow(FlowFailure::InviteJoin(join.as_ref().into())),
+            NookError::InviteJoin(join) => {
+                Self::Flow(FlowFailure::InviteJoin(join.as_ref().into()))
+            }
             NookError::ProviderSync(sync) => {
                 Self::Flow(FlowFailure::ProviderSync(sync.as_ref().into()))
             }
             NookError::IndexedDb(_) => Self::LocalStore(LocalStoreFailure::Transaction),
-            NookError::Database(_)
-            | NookError::Decryption(_)
-            | NookError::Encryption(_)
-            | NookError::Channel(_) => {
-                Self::Engine(EngineFailure::Precondition(EnginePrecondition::StateInvariant))
+            NookError::Database(_) => Self::Engine(EngineFailure::Precondition(
+                EnginePrecondition::StateInvariant,
+            )),
+            NookError::Json(_) | NookError::Serialization(_) => {
+                Self::Format(FormatFailure::Serialization)
             }
-            NookError::Json(_) | NookError::Serialization(_) => Self::Format(FormatFailure::Serialization),
         }
     }
 }
@@ -167,7 +167,6 @@ impl From<ThrownValue> for NookFailure {
     }
 }
 
-
 // The browser owns the Error object. No Rust allocation or exception text
 // survives in its payload, and a host can inspect the cause repeatedly.
 #[wasm_bindgen]
@@ -193,6 +192,7 @@ impl<E: Into<NookError>> From<E> for NookRejection {
     }
 }
 
+#[cfg(test)]
 impl NookRejection {
     #[must_use]
     pub(crate) fn failure(&self) -> NookFailure {
@@ -260,7 +260,9 @@ pub fn read_nook_failure(thrown: &js_sys::Error) -> Result<Ts<NookFailure>, crat
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn failure_report(request: &Ts<FailureReportRequest>) -> Result<Ts<FailureReport>, crate::NookRejection> {
+pub fn failure_report(
+    request: &Ts<FailureReportRequest>,
+) -> Result<Ts<FailureReport>, crate::NookRejection> {
     Ok(request.decode()?.report().encode()?)
 }
 
@@ -274,45 +276,191 @@ pub fn failure_ends_invite(failure: &Ts<NookFailure>) -> Result<bool, crate::Noo
     Ok(failure.decode()?.invite_continuation() == InviteContinuation::Ends)
 }
 
-
- /// The recovery ceremony required for this failure.
+/// The recovery ceremony required for this failure.
 #[wasm_bindgen]
-#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
-pub fn classify_vault_recovery_error(failure: &Ts<NookFailure>) -> Result<nook_core::VaultRecoveryErrorKind, crate::NookRejection> {
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn classify_vault_recovery_error(
+    failure: &Ts<NookFailure>,
+) -> Result<nook_core::VaultRecoveryErrorKind, crate::NookRejection> {
     Ok(failure.decode()?.recovery_kind())
 }
 
- /// Whether a repository probe established that the repository was absent.
+/// Whether a repository probe established that the repository was absent.
 #[wasm_bindgen]
-#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
-pub fn github_repository_outcome(failure: &Ts<NookFailure>) -> Result<nook_core::GitHubRepositoryOutcome, crate::NookRejection> {
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn github_repository_outcome(
+    failure: &Ts<NookFailure>,
+) -> Result<nook_core::GitHubRepositoryOutcome, crate::NookRejection> {
     Ok(failure.decode()?.github_repository())
 }
 
- /// Storage mode of a provider selected on the page.
+/// Storage mode of a provider selected on the page.
 #[wasm_bindgen]
-#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
-pub fn provider_storage_mode(kind: &Ts<nook_core::ProviderKind>) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn provider_storage_mode(
+    kind: &Ts<nook_core::ProviderKind>,
+) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
     Ok(kind.decode()?.storage_mode().encode()?)
 }
 
- /// Classify a browser HTTP response with the provider's exact status.
+/// Classify a browser HTTP response with the provider's exact status.
 #[wasm_bindgen]
-#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, raw_numeric_public_api, reason = "FFI boundary: wasm-bindgen export"))]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(
+        unowned_function,
+        raw_numeric_public_api,
+        reason = "FFI boundary: wasm-bindgen export"
+    )
+)]
 pub fn provider_answer(status: u16) -> Result<Ts<nook_core::ProviderAnswer>, crate::NookRejection> {
-    Ok(nook_core::ProviderAnswer::from(reqwest::StatusCode::from_u16(status).map_err(|_| TypedBoundaryError::Input)?).encode()?)
+    Ok(nook_core::ProviderAnswer::from(
+        reqwest::StatusCode::from_u16(status).map_err(|_| TypedBoundaryError::Input)?,
+    )
+    .encode()?)
 }
 
- /// Localized passkey failure and available recovery action.
+/// Localized passkey failure and available recovery action.
 #[wasm_bindgen]
-#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
-pub fn passkey_failure_report(request: &Ts<nook_core::PasskeyFailureRequest>) -> Result<Ts<nook_core::PasskeyFailureReport>, crate::NookRejection> {
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn passkey_failure_report(
+    request: &Ts<nook_core::PasskeyFailureRequest>,
+) -> Result<Ts<nook_core::PasskeyFailureReport>, crate::NookRejection> {
     Ok(request.decode()?.report().encode()?)
 }
 
 /// The canonical storage mode used in failure reports for this connection.
 #[wasm_bindgen]
-#[cfg_attr(dylint_lib = "nook_domain_api",expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))]
-pub fn connection_storage_mode(connection: &Ts<crate::NookStorageConnection>) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn connection_storage_mode(
+    connection: &Ts<crate::NookStorageConnection>,
+) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
     Ok(connection.decode()?.mode().encode()?)
+}
+
+/// Decode a browser ceremony rejected by the extension's credentials API.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn passkey_ceremony_failure(
+    error: &js_sys::Error,
+) -> Result<Ts<NookFailure>, crate::NookRejection> {
+    Ok(NookFailure::from(
+        &crate::passkey_browser::BrowserPasskeyClient::credential_ceremony_error(error),
+    )
+    .encode()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::provider_request::ProviderRequestExt;
+    use nook_core::{
+        DriveRequest, InviteGrant, InviteJoinStep, MessageKey, MultiDeviceError, ProviderJoinStep,
+        StorageMode, TokenSource,
+    };
+    use nook_i18n::keys;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn a_join_keeps_its_request_and_rollback_without_forwarding_browser_data()
+    -> Result<(), NookRejection> {
+        let grant = InviteGrant::SharedSignIn {
+            provider: StorageMode::GoogleDrive,
+            token: TokenSource::SavedProvider,
+        };
+        let step = InviteJoinStep::Provider(ProviderJoinStep::TokenValidation);
+        let source = DriveRequest::About.answered(reqwest::StatusCode::UNAUTHORIZED);
+        let rejection = NookRejection::from(NookError::InviteJoin(Box::new(InviteJoinError {
+            grant,
+            step,
+            source,
+            switch_back: SwitchBack::Failed(NookError::IndexedDb("secret-canary".to_owned())),
+        })));
+        assert_eq!(rejection.name(), NOOK_FAILURE_NAME);
+        assert!(!String::from(rejection.message()).contains("secret-canary"));
+        let expected = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
+            grant,
+            step,
+            switch_back: ProviderSwitchBack::Failed(Box::new(NookFailure::LocalStore(
+                LocalStoreFailure::Transaction,
+            ))),
+            source: Box::new(NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GoogleDrive(DriveRequest::About),
+                cause: ProviderFailureCause::Answered(provider_answer(401)?.decode()?),
+            })),
+        }));
+        for _ in 0..2 {
+            let failure = read_nook_failure(&rejection)?;
+            assert_eq!(failure.decode()?, expected);
+            assert!(!failure_ends_invite(&failure)?);
+            let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+            let request = FailureReportRequest {
+                operation: operation.clone(),
+                failure: failure.decode()?,
+            };
+            let report = failure_report(&request.encode()?)?.decode()?;
+            assert_eq!(report.operation, operation);
+            assert_eq!(report.failure, expected);
+            assert_eq!(
+                report.message_key,
+                MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+            );
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn an_existing_app_key_has_its_own_actionable_failure() -> Result<(), NookRejection> {
+        let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherIdentity {
+            identity_id: "secret-identity".to_owned(),
+        });
+        assert!(!String::from(rejection.message()).contains("secret-identity"));
+        let failure = read_nook_failure(&rejection)?;
+        assert!(!failure_ends_invite(&failure)?);
+        let report = failure
+            .decode()?
+            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        assert_eq!(
+            report.message_key,
+            MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse)
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn foreign_and_malformed_errors_never_gain_authority_from_lookalike_text()
+    -> Result<(), NookRejection> {
+        let error = js_sys::TypeError::new("auth_storage.sync_failed 401 SentinelCeremonyRequired");
+        assert_eq!(
+            read_nook_failure(&error)?.decode()?,
+            NookFailure::Foreign(ForeignThrow {
+                class: ForeignErrorClass::TypeError
+            })
+        );
+        error.set_name(NOOK_FAILURE_NAME);
+        assert_eq!(
+            read_nook_failure(&error)?.decode()?,
+            NookFailure::Engine(EngineFailure::FailureUndecodable)
+        );
+        assert!(provider_answer(42).is_err());
+        Ok(())
+    }
 }

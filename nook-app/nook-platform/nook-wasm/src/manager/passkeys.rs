@@ -43,93 +43,28 @@ impl Drop for DecryptedPasskeys {
     }
 }
 
-impl NookVaultManager {
-    fn passkey_error(error: &nook_core::PasskeyAuthenticatorError) -> NookError {
-        NookError::invariant(NookVaultManager::passkey_error_code(error))
-    }
-}
-
-impl NookVaultManager {
-    fn passkey_error_code(error: &nook_core::PasskeyAuthenticatorError) -> &'static str {
-        match error {
-            PasskeyAuthenticatorError::InvalidRequest(_) => "passkey-invalid-request",
-            PasskeyAuthenticatorError::RpOriginMismatch => "passkey-rp-origin-mismatch",
-            PasskeyAuthenticatorError::UnsupportedAlgorithm => "passkey-unsupported-algorithm",
-            PasskeyAuthenticatorError::CredentialNotFound => "passkey-not-found",
-            PasskeyAuthenticatorError::AmbiguousCredential => "passkey-selection-required",
-            PasskeyAuthenticatorError::InvalidKeyMaterial => "passkey-invalid-key-material",
-            PasskeyAuthenticatorError::SignatureCounterExhausted => "passkey-counter-exhausted",
-            PasskeyAuthenticatorError::RandomnessUnavailable => "passkey-randomness-unavailable",
-            PasskeyAuthenticatorError::Serialization => "passkey-serialization-failed",
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::NookVaultManager;
     use crate::manager::VaultCryptoState;
     use nook_core::SecretId;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::VaultCrypto;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultKeys;
     use nook_core::{PasskeyAuthenticatorError, SecretType, StoredRecordPayload};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn randomness_failure_has_a_distinct_browser_error_code() {
+    fn randomness_failure_has_a_distinct_typed_cause() {
+        let rejection =
+            crate::NookRejection::from(PasskeyAuthenticatorError::RandomnessUnavailable);
         assert_eq!(
-            NookVaultManager::passkey_error_code(&PasskeyAuthenticatorError::RandomnessUnavailable),
-            "passkey-randomness-unavailable"
+            rejection.failure(),
+            nook_core::NookFailure::Refusal(nook_core::Refusal::Passkey(
+                nook_core::PasskeyRefusal::RandomnessUnavailable
+            ))
         );
-    }
-
-    #[wasm_bindgen_test]
-    fn every_passkey_failure_maps_to_a_stable_browser_code() {
-        let cases = [
-            (
-                PasskeyAuthenticatorError::InvalidRequest("fixture"),
-                "passkey-invalid-request",
-            ),
-            (
-                PasskeyAuthenticatorError::RpOriginMismatch,
-                "passkey-rp-origin-mismatch",
-            ),
-            (
-                PasskeyAuthenticatorError::UnsupportedAlgorithm,
-                "passkey-unsupported-algorithm",
-            ),
-            (
-                PasskeyAuthenticatorError::CredentialNotFound,
-                "passkey-not-found",
-            ),
-            (
-                PasskeyAuthenticatorError::AmbiguousCredential,
-                "passkey-selection-required",
-            ),
-            (
-                PasskeyAuthenticatorError::InvalidKeyMaterial,
-                "passkey-invalid-key-material",
-            ),
-            (
-                PasskeyAuthenticatorError::SignatureCounterExhausted,
-                "passkey-counter-exhausted",
-            ),
-            (
-                PasskeyAuthenticatorError::RandomnessUnavailable,
-                "passkey-randomness-unavailable",
-            ),
-            (
-                PasskeyAuthenticatorError::Serialization,
-                "passkey-serialization-failed",
-            ),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(NookVaultManager::passkey_error_code(&error), expected);
-        }
     }
 
     #[wasm_bindgen_test]
@@ -187,9 +122,7 @@ mod browser_tests {
     use super::*;
     use js_sys::Function;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::DeviceIdentity;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultKeys;
     use wasm_bindgen_test::*;
@@ -223,7 +156,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn website_passkey_accounts_return_empty_for_an_unmatched_rp() -> Result<(), NookError> {
+    async fn website_passkey_accounts_return_empty_for_an_unmatched_rp()
+    -> Result<(), crate::NookRejection> {
         let identity = DeviceIdentity::generate()?;
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
@@ -247,8 +181,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn website_passkey_mutations_fail_closed_when_ceremony_is_inactive() -> Result<(), NookError>
-    {
+    async fn website_passkey_mutations_fail_closed_when_ceremony_is_inactive()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         let inactive = Function::new_no_args("return false;");
 
@@ -271,13 +205,17 @@ mod browser_tests {
 impl NookVaultManager {
     fn ensure_ceremony_active(ceremony_active: &js_sys::Function) -> Result<(), NookError> {
         let receiver = Object::new();
-        let active = ceremony_active
-            .call0(&receiver)
-            .map_err(|_| NookError::invariant("passkey-ceremony-expired"))?;
+        let active = ceremony_active.call0(&receiver).map_err(|_| {
+            NookError::Refusal(nook_core::Refusal::Passkey(
+                nook_core::PasskeyRefusal::CeremonyAborted,
+            ))
+        })?;
         if active.as_bool() == Some(true) {
             Ok(())
         } else {
-            Err(NookError::invariant("passkey-ceremony-expired"))
+            Err(NookError::Refusal(nook_core::Refusal::Passkey(
+                nook_core::PasskeyRefusal::CeremonyAborted,
+            )))
         }
     }
 }
@@ -333,9 +271,7 @@ impl NookVaultManager {
     ) -> Result<Vec<NookPasskeyAccount>, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        (nook_core::PasskeyOrigin { rp_id, origin })
-            .validate()
-            .map_err(|error| NookVaultManager::passkey_error(&error))?;
+        (nook_core::PasskeyOrigin { rp_id, origin }).validate()?;
         let passkeys = self.decrypt_passkeys()?;
         Ok(passkeys.into_accounts(rp_id))
     }
@@ -361,8 +297,7 @@ impl NookVaultManager {
         );
         let mut result = request
             .prepare(&existing_values)
-            .and_then(CheckedPasskeyRegistration::generate)
-            .map_err(|error| NookVaultManager::passkey_error(&error))?;
+            .and_then(CheckedPasskeyRegistration::generate)?;
         let id = SecretId::generate()?;
         let encrypted = self.encrypt_passkey_secret(&id, &result.credential)?;
         let response = NookPasskeyRegistration::new(
@@ -398,15 +333,14 @@ impl NookVaultManager {
         );
         let mut result = request
             .prepare(&values)
-            .and_then(CheckedPasskeyAssertion::sign)
-            .map_err(|error| NookVaultManager::passkey_error(&error))?;
+            .and_then(CheckedPasskeyAssertion::sign)?;
         let old_id = passkeys
             .rows
             .iter()
             .filter(|(_, value)| value.credential_id == result.credential_id)
             .max_by_key(|(_, value)| value.signature_count)
             .map(|(id, _)| id.clone())
-            .ok_or_else(|| NookError::invariant("passkey-not-found"))?;
+            .ok_or(PasskeyAuthenticatorError::CredentialNotFound)?;
         let duplicate_ids = passkeys
             .rows
             .iter()
@@ -448,7 +382,11 @@ pub fn decode_website_passkey_registration_request(
     json: &str,
 ) -> Result<tsify::Ts<nook_core::PasskeyRegistrationRequest>, crate::NookRejection> {
     let result: nook_core::PasskeyRegistrationRequest =
-        serde_json::from_str(json).map_err(|_| NookError::invariant("passkey-invalid-request"))?;
+        serde_json::from_str(json).map_err(|_| {
+            NookError::Refusal(nook_core::Refusal::Passkey(
+                nook_core::PasskeyRefusal::InvalidRequest,
+            ))
+        })?;
     Ok(result.encode()?)
 }
 /// Decode the external JSON message exactly once into the canonical assertion request.
@@ -461,7 +399,11 @@ pub fn decode_website_passkey_assertion_request(
     json: &str,
 ) -> Result<tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>, crate::NookRejection> {
     let result: nook_core::WebsitePasskeyAssertionRequest =
-        serde_json::from_str(json).map_err(|_| NookError::invariant("passkey-invalid-request"))?;
+        serde_json::from_str(json).map_err(|_| {
+            NookError::Refusal(nook_core::Refusal::Passkey(
+                nook_core::PasskeyRefusal::InvalidRequest,
+            ))
+        })?;
     Ok(result.encode()?)
 }
 /// Whether the site's allow list admits a vault passkey; nook-core owns the rule.

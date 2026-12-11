@@ -1,12 +1,12 @@
 //! Authenticator metadata and one-time-code generation for the unlocked extension session.
 
 use super::NookVaultManager;
+use crate::NookError;
 use crate::types::{NookAuthenticatorAccount, NookTotpCode};
 use gloo_timers::future;
 use nook_core::{SecretId, SecretType, SecretValue};
 use std::time::Duration;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 enum AuthenticatorFill {
     Ready(NookTotpCode),
@@ -63,8 +63,8 @@ impl NookVaultManager {
                     Ok(AuthenticatorFill::Wait(delay))
                 }
             }
-            _ => Err(NookError::Decryption(
-                "Selected secret is not an authenticator item.".to_owned(),
+            _ => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::AuthenticatorExpected,
             )),
         };
         record.zeroize_plaintext();

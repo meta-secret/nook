@@ -35,8 +35,8 @@ impl VaultCryptoState {
     pub(in crate::manager) fn get(&self) -> Result<&nook_core::VaultCrypto, NookError> {
         match self {
             Self::Unlocked(crypto) => Ok(crypto),
-            Self::Locked => Err(NookError::Encryption(
-                "Vault crypto not initialized.".to_owned(),
+            Self::Locked => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked,
             )),
         }
     }
@@ -407,8 +407,9 @@ mod tests {
         assert!(!locked.is_unlocked());
         assert!(matches!(
             locked.get(),
-            Err(NookError::Encryption(message))
-                if message == "Vault crypto not initialized."
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked
+            ))
         ));
 
         let keys = nook_core::VaultKeys::generate()?;

@@ -61,10 +61,10 @@ impl S3EventStore<'_> {
         let events: Vec<_> = stream::iter(inventory.ids.iter())
             .map(|event_id| async move {
                 let RemoteEventRead::Retrieved(bytes) = self.read(event_id).await? else {
-                    return Err(NookError::s3(
-                        S3Request::ObjectRead,
-                        S3RequestFailure::MalformedResponse,
-                    ));
+                    return Err(NookError::S3Request {
+                        request: S3Request::ObjectRead,
+                        failure: S3RequestFailure::MalformedResponse,
+                    });
                 };
                 Ok(LocalEventWrite {
                     event_id: event_id.clone(),
@@ -102,10 +102,10 @@ impl ProviderLocation for S3VaultListing<'_> {
             if let EventLogLocation::Vault(id) = placed.location()
                 && self.storage.vault_placement(id).await? != VaultPlacement::Filed(placed.clone())
             {
-                return Err(NookError::s3(
-                    S3Request::PlacementRead,
-                    S3RequestFailure::ManifestRollback,
-                ));
+                return Err(NookError::S3Request {
+                    request: S3Request::PlacementRead,
+                    failure: S3RequestFailure::ManifestRollback,
+                });
             }
             visible.push(S3Namespace {
                 placed,
@@ -127,8 +127,9 @@ impl ProviderLocation for S3VaultListing<'_> {
             vault
                 .namespace
                 .inventory
-                .ok_or_else(|| {
-                    NookError::s3(S3Request::HeadRead, S3RequestFailure::MalformedResponse)
+                .ok_or_else(|| NookError::S3Request {
+                    request: S3Request::HeadRead,
+                    failure: S3RequestFailure::MalformedResponse,
                 })
                 .map(|inventory| {
                     CountedVaultNamespace {
@@ -154,10 +155,10 @@ impl ProviderLocation for S3VaultListing<'_> {
 
     async fn listed_vault_events(&self, id: &StoreId) -> Result<Vec<LocalEventWrite>, NookError> {
         let VaultPlacement::Filed(placed) = self.storage.vault_placement(id).await? else {
-            return Err(NookError::s3(
-                S3Request::PlacementRead,
-                S3RequestFailure::ManifestRollback,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::PlacementRead,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         };
         self.events(&S3Namespace {
             placed,

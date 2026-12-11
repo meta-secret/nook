@@ -138,7 +138,10 @@ impl NookVaultManager {
 
     /// Remember the initiator request so a later share delivery can be verified.
     #[wasm_bindgen]
-    pub fn remember_sentinel_genesis_request(&mut self, request_json: &str) -> Result<(), crate::NookRejection> {
+    pub fn remember_sentinel_genesis_request(
+        &mut self,
+        request_json: &str,
+    ) -> Result<(), crate::NookRejection> {
         let request_json = (nook_core::SentinelGenesisLinkInput {
             input: request_json,
         })
@@ -464,22 +467,15 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::SentinelShareVersion;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultKeys;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::VaultNameRef;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultRecordSet;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::VaultStoreIdentityRef;
-    #[cfg(test)]
-    #[cfg(test)]
     #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultVersionWrite;
@@ -740,8 +736,9 @@ mod tests {
 
         assert!(matches!(
             manager.prepare_sentinel_ceremony_session(&yaml),
-            Err(NookError::Encryption(message))
-                if message == MultiDeviceError::InvalidSentinelThreshold.to_string()
+            Err(NookError::MultiDevice(
+                MultiDeviceError::InvalidSentinelThreshold
+            ))
         ));
         assert!(manager.vault.store_id.is_empty());
         Ok(())
@@ -757,8 +754,9 @@ mod tests {
 
         assert!(matches!(
             manager.load_stored_vault_or_sentinel_ceremony(&yaml, &identity),
-            Err(NookError::Encryption(message))
-                if message == MultiDeviceError::SentinelCeremonyRequired.to_string()
+            Err(NookError::MultiDevice(
+                MultiDeviceError::SentinelCeremonyRequired
+            ))
         ));
 
         manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
@@ -775,7 +773,6 @@ mod tests {
 mod browser_tests {
     use super::*;
     use nook_core::AuthProvidersSnapshot;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::SentinelShareVersion;
     use nook_core::{
@@ -892,7 +889,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn ceremony_projection_and_delivery_completion_are_fail_closed() -> Result<(), NookError> {
+    fn ceremony_projection_and_delivery_completion_are_fail_closed()
+    -> Result<(), crate::NookRejection> {
         let identity = DeviceIdentity::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {

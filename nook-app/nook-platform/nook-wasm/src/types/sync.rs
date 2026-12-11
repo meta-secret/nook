@@ -188,7 +188,8 @@ impl NookEnrollmentProvider {
             )
             | EnrollmentProviderDataRef::Shared(_) => Err(NookError::invariant(
                 "enrollment provider does not carry an OAuth access token",
-            ).into()),
+            )
+            .into()),
         }
     }
 
@@ -201,7 +202,8 @@ impl NookEnrollmentProvider {
             }) => Ok(joiner_identity_kind.clone()),
             _ => Err(NookError::invariant(
                 "enrollment provider does not require a shared joiner identity",
-            ).into()),
+            )
+            .into()),
         }
     }
 
@@ -218,7 +220,8 @@ impl NookEnrollmentProvider {
             ) => Ok(joiner_identity.clone()),
             _ => Err(NookError::invariant(
                 "enrollment provider does not carry a shared joiner identity",
-            ).into()),
+            )
+            .into()),
         }
     }
 
@@ -235,7 +238,8 @@ impl NookEnrollmentProvider {
             ) => Ok(storage_target_id.clone()),
             EnrollmentProviderDataRef::Personal(_) => Err(NookError::invariant(
                 "enrollment provider is not a shared provider grant",
-            ).into()),
+            )
+            .into()),
         }
     }
 }
@@ -472,7 +476,8 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn enrollment_provider_projects_personal_and_shared_variants() -> Result<(), NookError> {
+    fn enrollment_provider_projects_personal_and_shared_variants()
+    -> Result<(), crate::NookRejection> {
         use nook_core::{IsoTimestamp, OAuthAccountIdentity};
         let local = NookEnrollmentProvider::local();
         assert_eq!(local.provider_type()?.to_rust()?, ProviderKind::Local);

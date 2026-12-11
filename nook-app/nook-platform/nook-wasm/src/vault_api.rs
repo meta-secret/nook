@@ -7,6 +7,7 @@ use crate::ConfiguredVaultApplication;
 use crate::ExtensionPairingDatabase;
 use crate::ExtensionPairingReconciliation;
 use crate::NookDatabase;
+use crate::NookError;
 #[cfg(all(test, target_arch = "wasm32"))]
 use crate::SetLocalVaultLabelRequest;
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -33,7 +34,6 @@ use nook_core::{
 };
 use nook_core::{DuplicateCandidatePolicy, DuplicateProviderSelection, LocalProviderRowRequest};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,9 +134,9 @@ impl NookProviderSaveOutcome {
     pub fn gap(&self) -> Result<tsify::Ts<nook_core::ProviderDraftGap>, crate::NookRejection> {
         let result = match &self.0 {
             ProviderSaveOutcome::Incomplete { gap } => Ok(*gap),
-            ProviderSaveOutcome::Saved { .. } | ProviderSaveOutcome::Duplicate => {
-                Err(NookError::invariant("provider save outcome is not incomplete"))
-            }
+            ProviderSaveOutcome::Saved { .. } | ProviderSaveOutcome::Duplicate => Err(
+                NookError::invariant("provider save outcome is not incomplete"),
+            ),
         }?;
         Ok(result.encode()?)
     }
@@ -325,7 +325,8 @@ impl NookVaultManager {
         ) {
             return Err(NookError::invariant(
                 "Presealed provider snapshot has no protected local app key",
-            ).into());
+            )
+            .into());
         }
         PresealedProviderSnapshotPublication {
             app_id: &app_id,
@@ -562,41 +563,32 @@ impl NookVaultManager {
 #[allow(unused_imports)]
 mod projection_tests {
     use super::*;
+    use crate::NookError;
     use crate::NookVaultSyncResult;
     use crate::types::NookVaultSyncAccessState;
     use crate::vault_api_local::*;
     use nook_core::ActiveProviderLoginSetup;
     use nook_core::ActiveVaultScope;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::AuthProvidersSnapshot;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::DeviceIdentity;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::DuplicateSyncProvider;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::IsoTimestamp;
     use nook_core::ProviderSaveOutcome;
     use nook_core::ProviderSaveSetup;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::StorageProvider;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultAccessStatus;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::VaultApplication;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultRecordSet;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::VaultStoreIdentityRef;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::VaultVersionWrite;
     #[cfg(test)]
@@ -605,12 +597,12 @@ mod projection_tests {
         ProviderVaultScope, StoredGithubRepository, StoredProvider,
     };
     use tsify::Tsify;
-    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn vault_policy_helpers_project_intents_and_reject_invalid_content() -> Result<(), NookError> {
+    fn vault_policy_helpers_project_intents_and_reject_invalid_content()
+    -> Result<(), crate::NookRejection> {
         assert!(vault_connect_intent_permits_empty_remote_genesis(
             "create-new"
         )?);
@@ -655,7 +647,8 @@ mod projection_tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn provider_setup_and_outcome_wrappers_project_all_states() -> Result<(), NookError> {
+    fn provider_setup_and_outcome_wrappers_project_all_states() -> Result<(), crate::NookRejection>
+    {
         assert_eq!(
             existing_provider_save_setup()?.to_rust()?,
             ProviderSaveSetup::Existing
@@ -700,7 +693,7 @@ mod projection_tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
     fn duplicate_provider_and_local_vault_wrappers_project_empty_and_present_states()
-    -> Result<(), NookError> {
+    -> Result<(), crate::NookRejection> {
         let provider = StorageProvider::never_synced(
             "provider-1".to_owned(),
             ProviderVaultScope::Unscoped,
@@ -769,7 +762,8 @@ mod projection_tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn vault_projection_helpers_cover_sync_actions_and_invalid_inputs() -> Result<(), NookError> {
+    fn vault_projection_helpers_cover_sync_actions_and_invalid_inputs()
+    -> Result<(), crate::NookRejection> {
         assert_eq!(simple_vault_app_url(""), "https://simple.nokey.sh/");
         assert_eq!(
             simple_vault_app_url(" https://example.test/// "),
@@ -807,7 +801,7 @@ mod projection_tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn provider_and_version_helpers_cover_valid_inputs() -> Result<(), NookError> {
+    fn provider_and_version_helpers_cover_valid_inputs() -> Result<(), crate::NookRejection> {
         let identity = DeviceIdentity::generate()?;
         let snapshot = AuthProvidersSnapshot::default();
         let sealed = seal_auth_providers_for_device_public_key(
@@ -840,7 +834,8 @@ mod projection_tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    async fn async_storage_adapters_fail_closed_without_a_local_identity() -> Result<(), NookError> {
+    async fn async_storage_adapters_fail_closed_without_a_local_identity() -> Result<(), NookError>
+    {
         let manager = NookVaultManager::new();
         let empty_snapshot = AuthProvidersSnapshot::default();
 
@@ -869,7 +864,8 @@ mod projection_tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    async fn local_vault_lifecycle_wrappers_project_browser_storage() -> Result<(), NookError> {
+    async fn local_vault_lifecycle_wrappers_project_browser_storage()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
 
@@ -887,7 +883,9 @@ mod projection_tests {
         {
             VaultSnapshotLookup::Stored(content) => content,
             VaultSnapshotLookup::NotStored => {
-                return Err(NookError::invariant("connected local vault blob was not persisted").into());
+                return Err(
+                    NookError::invariant("connected local vault blob was not persisted").into(),
+                );
             }
         };
         assert!(!store_id.is_empty());

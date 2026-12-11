@@ -250,10 +250,6 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
-
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -349,7 +345,7 @@ mod browser_tests {
             routes.push(repo());
         }
         let stub = FetchStub::install(routes)?;
-        let listing = js(list_remote_vaults(&source, "").await)?.decode()?;
+        let listing = WasmFixture::js(list_remote_vaults(&source, "").await)?.decode()?;
         assert!(listing.vaults.is_empty() && listing.identities.is_empty());
         assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         Ok(())
@@ -407,7 +403,7 @@ mod browser_tests {
                 .map(|_| FetchRoute::ok("POST", QUERY, r#"{"records":[]}"#))
                 .collect(),
         )?;
-        let listing = js(list_remote_vaults(&source, "").await)?.decode()?;
+        let listing = WasmFixture::js(list_remote_vaults(&source, "").await)?.decode()?;
         assert!(listing.vaults.is_empty() && listing.identities.is_empty());
         assert!(!stub.calls().is_empty());
         assert!(
@@ -439,11 +435,13 @@ mod browser_tests {
     async fn a_source_that_keeps_only_an_identity_log_holds_no_vault() -> anyhow::Result<()> {
         let folder = format!("check-{}", IdentityId::generate()?.as_str());
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("access check pin".to_owned())
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("access check pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let identity_id = NookDatabase::load_identity_directory()
             .await?
             .selected()?
@@ -475,7 +473,7 @@ mod browser_tests {
                     .any(|log| log.identity_id == identity_id)
             );
         }
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

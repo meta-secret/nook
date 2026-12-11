@@ -14,7 +14,10 @@ impl NookVaultManager {
     /// modified. Reads only signed event metadata and the member roster; the
     /// item's encrypted payload is never decrypted.
     #[wasm_bindgen]
-    pub async fn secret_history_js(&self, id: &str) -> Result<NookSecretHistory, crate::NookRejection> {
+    pub async fn secret_history_js(
+        &self,
+        id: &str,
+    ) -> Result<NookSecretHistory, crate::NookRejection> {
         if self.vault.store_id.is_empty() {
             return Err(
                 NookError::Database("Vault store id is not initialized.".to_owned()).into(),

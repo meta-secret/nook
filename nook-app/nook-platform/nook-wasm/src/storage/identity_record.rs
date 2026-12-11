@@ -504,7 +504,9 @@ impl NookDatabase {
                 resolved_identity.identity_id
             }
             AppKeyIdentityMembership::Unenrolled => {
-                return Err(NookError::from(MultiDeviceError::IdentityEnrollmentRequired));
+                return Err(NookError::from(
+                    MultiDeviceError::IdentityEnrollmentRequired,
+                ));
             }
         };
         let value = directory

@@ -182,9 +182,9 @@ impl NookVaultManager {
             RemoteEventLogClassification::Empty
             | RemoteEventLogClassification::SameStore { .. } => Ok(()),
             RemoteEventLogClassification::DifferentStore { .. }
-            | RemoteEventLogClassification::MultipleStores { .. } => {
-                Err(NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault))
-            }
+            | RemoteEventLogClassification::MultipleStores { .. } => Err(NookError::Refusal(
+                nook_core::Refusal::VaultFolderHoldsAnotherVault,
+            )),
         }
     }
 
@@ -397,7 +397,9 @@ impl NookVaultManager {
         if let RemoteEventLogClassification::SameStore { store_id } = classification
             && store_id != self.vault.store_id
         {
-            return Err(NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault));
+            return Err(NookError::Refusal(
+                nook_core::Refusal::VaultFolderHoldsAnotherVault,
+            ));
         }
         let admission = if self.storage.mode() == StorageMode::Local {
             Admission::Ordinary

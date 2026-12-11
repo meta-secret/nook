@@ -22,9 +22,9 @@ impl NookVaultManager {
             ProtectedIdentityLookup::Configured(identity) => {
                 Ok(identity.app_id.as_str().to_owned())
             }
-            ProtectedIdentityLookup::Unconfigured => Err(NookError::invariant(
-                "No protected local identity found for recovery.",
-            ).into()),
+            ProtectedIdentityLookup::Unconfigured => {
+                Err(NookError::invariant("No protected local identity found for recovery.").into())
+            }
         }
     }
 

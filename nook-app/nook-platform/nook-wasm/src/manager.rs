@@ -18,6 +18,11 @@
 
 use crate::VaultSnapshotLookup;
 
+struct StorageInstallation<'a> {
+    prepared: PreparedProvider,
+    connection: &'a StorageConnection,
+}
+
 use crate::AuthProviderDatabase;
 use crate::LoggerState;
 use crate::NookDatabase;
@@ -30,8 +35,6 @@ use nook_core::{
     VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{EnsureSelfInRosterRequest, VaultMetaState, VaultOperation};
-#[cfg(test)]
-use nook_i18n::keys;
 use std::mem;
 mod access_check;
 mod authenticator_enrollment;
@@ -86,9 +89,9 @@ pub(in crate::manager) use session::{
     StorageSession, SyncOutbox, VaultCryptoState, VaultNameState, VaultSessionState,
 };
 
+use crate::NookError;
 use crate::{NookJoinRequest, NookSecretRecord, NookVaultArchitecture, NookVaultMember};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 use zeroize::Zeroize;
 
 #[wasm_bindgen]
@@ -109,9 +112,10 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen(getter, js_name = vaultStoreIdPresence)]
-    pub fn vault_store_id_presence(&self) -> Result<crate::NookStoreIdPresence, crate::NookRejection> {
-        crate::NookStoreIdPresence::from_raw(&self.vault.store_id)
-            .map_err(Into::into)
+    pub fn vault_store_id_presence(
+        &self,
+    ) -> Result<crate::NookStoreIdPresence, crate::NookRejection> {
+        crate::NookStoreIdPresence::from_raw(&self.vault.store_id).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = vaultVersion)]
@@ -137,16 +141,15 @@ impl NookVaultManager {
         architecture: &NookVaultArchitecture,
     ) -> Result<(), crate::NookRejection> {
         let architecture = architecture.to_core();
-        architecture
-            .validate()
-            .map_err(NookError::from)?;
+        architecture.validate().map_err(NookError::from)?;
         self.application
             .validate_session_access(architecture.vault_type)
             .map_err(NookError::from)?;
         if !self.vault.store_id.is_empty() && architecture != self.vault.architecture {
             return Err(NookError::invariant(
                 "Vault architecture is immutable after vault creation.",
-            ).into());
+            )
+            .into());
         }
         architecture
             .validate_records(&self.stored_records_snapshot())
@@ -278,7 +281,8 @@ impl NookVaultManager {
             Err(NookError::invariant(&format!(
                 "Could not clear all local browser databases: {}",
                 errors.join("; ")
-            )).into())
+            ))
+            .into())
         }
     }
 }
@@ -468,8 +472,8 @@ impl NookVaultManager {
             self.vault.last_synced_content = cache;
             return Ok(());
         }
-        Err(NookError::Encryption(
-            "Vault crypto not initialized.".to_owned(),
+        Err(NookError::Precondition(
+            nook_core::EnginePrecondition::VaultLocked,
         ))
     }
 
@@ -537,13 +541,20 @@ impl NookVaultManager {
         })
         .await?;
 
-        self.install_storage(prepared, connection);
+        self.install_storage(StorageInstallation {
+            prepared,
+            connection,
+        });
         Ok(())
     }
 
     /// Install only a fully prepared provider. A temporary operation can
     /// keep the original handle to restore without another network request.
-    fn install_storage(&mut self, prepared: PreparedProvider, connection: &StorageConnection) -> PreparedProvider {
+    fn install_storage(&mut self, installation: StorageInstallation<'_>) -> PreparedProvider {
+        let StorageInstallation {
+            prepared,
+            connection,
+        } = installation;
         let previous = mem::replace(&mut self.storage.provider, prepared);
         if let ProviderSwitch::OtherStorage = previous
             .cache_ref()
@@ -575,7 +586,9 @@ impl NookVaultManager {
         &mut self,
     ) -> Result<nook_core::DeviceIdentity, NookError> {
         if self.device.identity_private_key.is_empty() {
-            return Err(NookError::Refusal(nook_core::Refusal::DeviceProtectionAuthorizationRequired));
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+            ));
         }
         self.device_identity()
     }

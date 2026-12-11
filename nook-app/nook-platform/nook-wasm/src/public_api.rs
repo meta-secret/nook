@@ -1,5 +1,6 @@
 use super::{NookLocalFolderConfig, NookStorageConnection};
 use crate::BrowserPasskeyRequestOptions;
+use crate::NookError;
 use crate::VaultSessionLock;
 use crate::storage::local_folder::LocalFolderHandles;
 use crate::types::{NookManagerStoreScope, NookProviderSyncRevision};
@@ -10,7 +11,6 @@ use nook_core::CompactToken;
 use nook_core::SecretId;
 use nook_core::StorageProvider;
 use nook_core::{PasswordGenerationOptions, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod generation;
@@ -435,7 +435,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn public_helpers_project_password_totp_and_provider_rows() -> Result<(), NookError> {
+    fn public_helpers_project_password_totp_and_provider_rows() -> Result<(), crate::NookRejection>
+    {
         VaultSessionLock::set_vault_session_locked(VaultSessionLock::Locked);
         assert!(VaultSessionLock::is_vault_session_locked());
         VaultSessionLock::set_vault_session_locked(VaultSessionLock::Unlocked);
@@ -462,7 +463,7 @@ mod browser_tests {
             super::provider_wasm_args(&ProviderFixture::wire(&provider)?)?,
         )?
         else {
-            return Err(NookError::invariant("a GitHub row connects to GitHub"));
+            return Err(NookError::invariant("a GitHub row connects to GitHub").into());
         };
         assert_eq!(token.expose(), "ghp_1234567890ABCDEF");
         assert_eq!(repo, "work-vault");
@@ -497,8 +498,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn public_provider_and_vault_architecture_helpers_project_success_paths() -> Result<(), NookError>
-    {
+    fn public_provider_and_vault_architecture_helpers_project_success_paths()
+    -> Result<(), crate::NookRejection> {
         let provider = ProviderFixture::github_provider()?;
         let architecture = super::default_vault_architecture();
         assert!(super::validate_vault_architecture(&architecture).is_ok());

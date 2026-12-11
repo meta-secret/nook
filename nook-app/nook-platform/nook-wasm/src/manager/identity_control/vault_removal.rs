@@ -18,7 +18,10 @@ impl NookVaultManager {
     /// recorded in the identity log, which replicates it; this browser drops
     /// its copy at once. The vault open in this session is refused.
     #[wasm_bindgen]
-    pub async fn delete_vault_everywhere(&mut self, store_id: String) -> Result<(), crate::NookRejection> {
+    pub async fn delete_vault_everywhere(
+        &mut self,
+        store_id: String,
+    ) -> Result<(), crate::NookRejection> {
         let store_id = StoreId::parse(&store_id)?;
         let state = self.current_identity_state().await?;
         let open_store_id = StoreId::parse(self.vault.store_id.trim()).ok();

@@ -2,12 +2,12 @@
 
 use super::NookVaultManager;
 use super::secrets::{SecretProjectionVerification, SecretReplacementInput};
+use crate::NookError;
 use nook_core::{
     AuthenticatorEnrollmentSave, BackupCodeAttachMode, NookReviewedAuthenticatorLabels, SecretId,
     SecretType, SecretValue, ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Proof that reviewed authenticator recovery codes were persisted exactly.
@@ -43,11 +43,11 @@ impl NookVaultManager {
         yaml: String,
     ) -> Result<String, NookError> {
         let yaml = Zeroizing::new(yaml);
-        self.add_secret_inner(
-            id.clone(),
-            SecretType::Authenticator,
-            yaml.as_str().to_owned(),
-        )
+        self.add_secret_inner(super::secrets::SecretAdditionInput {
+            id: id.clone(),
+            secret_type: SecretType::Authenticator,
+            data: yaml.as_str().to_owned(),
+        })
         .await?;
         Ok(id)
     }
@@ -90,8 +90,8 @@ impl NookVaultManager {
             }
             mut other => {
                 other.zeroize_plaintext();
-                Err(NookError::Decryption(
-                    "Selected secret is not an authenticator item.".to_owned(),
+                Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::AuthenticatorExpected,
                 ))
             }
         };
@@ -252,7 +252,8 @@ impl NookVaultManager {
             .map_err(NookError::from)?
             .to_string();
         self.persist_authenticator_yaml(id, yaml.as_str().to_owned())
-            .await.map_err(Into::into)
+            .await
+            .map_err(Into::into)
     }
 
     /// Attach reviewed recovery codes to an authenticator via replace/merge.
@@ -267,6 +268,7 @@ impl NookVaultManager {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.attach_authenticator_backup_codes_inner(secret_id, codes, mode)
-            .await.map_err(Into::into)
+            .await
+            .map_err(Into::into)
     }
 }

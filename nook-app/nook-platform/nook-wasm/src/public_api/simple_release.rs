@@ -45,7 +45,8 @@ pub fn simple_keyring_schema() -> Result<tsify::Ts<SimpleKeyringSchema>, crate::
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn simple_release_capabilities() -> Result<tsify::Ts<SimpleReleaseCapabilities>, crate::NookRejection> {
+pub fn simple_release_capabilities()
+-> Result<tsify::Ts<SimpleReleaseCapabilities>, crate::NookRejection> {
     Ok(SimpleReleaseCapabilities::compiled(SimpleGeneration::native_format()).encode()?)
 }
 
@@ -66,6 +67,7 @@ pub fn simple_release_compatibility(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn simple_compatibility_kinds() -> Result<tsify::Ts<SimpleCompatibilityKinds>, crate::NookRejection> {
+pub fn simple_compatibility_kinds()
+-> Result<tsify::Ts<SimpleCompatibilityKinds>, crate::NookRejection> {
     Ok(SimpleCompatibilityKinds::default().encode()?)
 }

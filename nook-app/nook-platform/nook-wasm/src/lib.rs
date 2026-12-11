@@ -70,6 +70,12 @@ mod test_fixtures {
     pub(crate) struct WasmFixture;
 
     impl WasmFixture {
+        /// Propagate a failed browser fixture operation to the test runner.
+        #[cfg(feature = "browser-wasm-tests")]
+        pub(crate) fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
+            result.map_err(|error| anyhow::anyhow!("{error:?}"))
+        }
+
         /// The secret access key of the S3 test connection.
         pub(crate) const S3_SECRET: &'static str = "TEST-ONLY-device-a-secret-not-real";
 
@@ -145,8 +151,8 @@ mod test_fixtures {
 }
 mod types;
 
-pub use error::{InviteJoinError, NookError, ProviderSyncError, SwitchBack};
 pub use device_access::*;
+pub use error::{InviteJoinError, NookError, ProviderSyncError, SwitchBack};
 pub use extension_consent::*;
 pub use identity_record::{
     NookIdentityDirectorySelectionKind, NookIdentityDirectorySnapshot,
@@ -267,17 +273,16 @@ pub fn companion_pairing_provider_manifest_digest(
     phase.translation_key().as_str().to_owned()
 }
 
-
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::NookError;
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::SentinelGenesisPhase;
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::StoreId;
-    use crate::NookError;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -296,7 +301,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn extension_scopes_and_sentinel_translation_are_typed() -> Result<(), NookError> {
+    fn extension_scopes_and_sentinel_translation_are_typed() -> Result<(), crate::NookRejection> {
         assert_eq!(
             extension_vault_access_scope()?.to_rust()?,
             ExtensionConnectScope::VaultAccess

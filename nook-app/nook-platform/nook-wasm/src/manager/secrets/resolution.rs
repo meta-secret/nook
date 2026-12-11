@@ -1,9 +1,9 @@
 //! Sign a replacement choice only for the verified alternatives shown by the dialog.
 
 use super::NookVaultManager;
+use crate::NookError;
 use nook_core::{SecretId, VaultOperation};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 impl NookVaultManager {

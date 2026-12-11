@@ -1,8 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use nook_core::StoreId;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum StoreIdPresenceError {
@@ -15,7 +15,9 @@ pub(crate) enum StoreIdPresenceError {
 impl From<StoreIdPresenceError> for NookError {
     fn from(value: StoreIdPresenceError) -> Self {
         match value {
-            StoreIdPresenceError::Absent => Self::Precondition(nook_core::EnginePrecondition::VaultStoreUninitialized),
+            StoreIdPresenceError::Absent => {
+                Self::Precondition(nook_core::EnginePrecondition::VaultStoreUninitialized)
+            }
             StoreIdPresenceError::Invalid(error) => Self::Validation(error),
         }
     }
@@ -78,8 +80,7 @@ impl NookStoreIdPresence {
     }
 
     pub fn store_id(&self) -> Result<NookStoreId, crate::NookRejection> {
-        self.store_id_result()
-            .map_err(Into::into)
+        self.store_id_result().map_err(Into::into)
     }
 }
 

@@ -1,13 +1,13 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use crate::ConfiguredVaultApplication;
+use crate::NookError;
 use crate::VaultSnapshotLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;
 use crate::{ImportVaultBlobRequest, NookDatabase, SetLocalVaultLabelRequest};
 use nook_core::ActiveVaultScope;
 use nook_core::{VaultApplication, VaultConnectIntent, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
@@ -251,7 +251,9 @@ impl NookActiveVaultSelection {
     pub fn store_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             ActiveVaultScope::StoreId(store_id) => Ok(store_id.clone()),
-            ActiveVaultScope::Unselected => Err(NookError::invariant("no active local vault is selected").into()),
+            ActiveVaultScope::Unselected => {
+                Err(NookError::invariant("no active local vault is selected").into())
+            }
         }
     }
 }

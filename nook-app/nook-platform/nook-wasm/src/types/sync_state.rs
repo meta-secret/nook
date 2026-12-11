@@ -1,8 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use nook_core::{ManualProviderSync, VaultLastSync};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 const MAX_SAFE_JAVASCRIPT_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -119,7 +119,9 @@ impl NookManualProviderSync {
     pub fn provider_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             ManualProviderSync::Running { provider_id } => Ok(provider_id.clone()),
-            ManualProviderSync::Idle => Err(NookError::invariant("manual provider sync is idle").into()),
+            ManualProviderSync::Idle => {
+                Err(NookError::invariant("manual provider sync is idle").into())
+            }
         }
     }
 }

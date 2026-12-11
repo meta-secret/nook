@@ -639,7 +639,8 @@ pub async fn log_dump_page(
         limit,
         offset,
     })
-    .await.map_err(Into::into)
+    .await
+    .map_err(Into::into)
 }
 impl LoggerState {
     async fn log_dump_page(request: LoggerPage) -> Result<NookLogEntries, crate::NookError> {
@@ -751,13 +752,13 @@ impl LoggerState {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use crate::NookError;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn logger_persists_filters_pages_and_clears_entries() -> Result<(), NookError> {
+    async fn logger_persists_filters_pages_and_clears_entries() -> Result<(), crate::NookRejection>
+    {
         log_clear().await?;
         log_set_level("debug")?;
         assert_eq!(log_get_level(), "debug");
@@ -783,7 +784,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn unknown_levels_are_refused_at_every_export() -> Result<(), NookError> {
+    async fn unknown_levels_are_refused_at_every_export() -> Result<(), crate::NookRejection> {
         log_set_level("info")?;
         assert!(log_set_level("verbose").is_err());
         assert_eq!(log_get_level(), "info");

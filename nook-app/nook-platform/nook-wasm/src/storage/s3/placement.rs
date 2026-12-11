@@ -73,10 +73,10 @@ impl S3EventStore<'_> {
             }
             return Ok(());
         }
-        Err(NookError::s3(
-            S3Request::PlacementWrite,
-            S3RequestFailure::ManifestConflict,
-        ))
+        Err(NookError::S3Request {
+            request: S3Request::PlacementWrite,
+            failure: S3RequestFailure::ManifestConflict,
+        })
     }
 
     pub(super) async fn placement_removal(&self) -> Result<PlacementRemoval, NookError> {
@@ -92,10 +92,10 @@ impl S3EventStore<'_> {
         let S3PlacementRemoval::Present(removal) =
             claim.removal(listing).at(S3Request::ObjectList)?
         else {
-            return Err(NookError::s3(
-                S3Request::ObjectList,
-                S3RequestFailure::ManifestRollback,
-            ));
+            return Err(NookError::S3Request {
+                request: S3Request::ObjectList,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         };
         let get = removal
             .read(self.storage.signer())

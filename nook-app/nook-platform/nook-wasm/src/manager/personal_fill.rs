@@ -5,10 +5,10 @@
 //! boundary, and the Rust copies are zeroized after encoding.
 
 use super::NookVaultManager;
+use crate::NookError;
 use crate::types::{NookPersonalFillRequest, NookPersonalFillResponse};
 use crate::{TypedInput, TypedOutput};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 use zeroize::Zeroizing;
 
 impl NookVaultManager {
@@ -26,7 +26,19 @@ impl NookVaultManager {
                 kinds: &request.kinds,
             }
             .reveal()
-            .map_err(|error| NookError::Decryption(error.to_string()))?,
+            .map_err(|error| {
+                NookError::Precondition(match error {
+                    nook_core::PersonalFillError::GroupMismatch { .. } => {
+                        nook_core::EnginePrecondition::PersonalGroupMismatch
+                    }
+                    nook_core::PersonalFillError::KindOutsideGroup { .. } => {
+                        nook_core::EnginePrecondition::PersonalFieldMismatch
+                    }
+                    nook_core::PersonalFillError::StoredBirthDateInvalid => {
+                        nook_core::EnginePrecondition::StoredBirthDateInvalid
+                    }
+                })
+            })?,
         );
         Ok(NookPersonalFillResponse::from(&*values))
     }

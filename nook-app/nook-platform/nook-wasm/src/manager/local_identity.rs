@@ -198,9 +198,11 @@ impl NookVaultManager {
     /// Stage a distinct local identity. No directory or keyring state is
     /// written until its browser-protection ceremony succeeds.
     #[wasm_bindgen]
-    pub async fn begin_local_identity_creation(&mut self, label: &str) -> Result<(), crate::NookRejection> {
-        let label =
-            PublicKeyringLabel::parse(label).map_err(NookError::from)?;
+    pub async fn begin_local_identity_creation(
+        &mut self,
+        label: &str,
+    ) -> Result<(), crate::NookRejection> {
+        let label = PublicKeyringLabel::parse(label).map_err(NookError::from)?;
         self.stage_local_identity_creation(label.as_str()).await?;
         Ok(())
     }
@@ -221,7 +223,10 @@ impl NookVaultManager {
     /// Select a protected identity on this browser and lock the prior one.
     /// The selected identity must authenticate before it can open vaults.
     #[wasm_bindgen]
-    pub async fn activate_local_identity(&mut self, identity_id: String) -> Result<(), crate::NookRejection> {
+    pub async fn activate_local_identity(
+        &mut self,
+        identity_id: String,
+    ) -> Result<(), crate::NookRejection> {
         let identity_id = IdentityId::parse(&identity_id)?;
         NookVaultManager::ensure_no_pending_vault_creation().await?;
         let selection = NookDatabase::select_local_identity(identity_id).await?;
@@ -241,9 +246,9 @@ impl NookVaultManager {
         let changes_live_identity = self.device.public_app_id() != app_id.as_str();
         let entry = match NookDatabase::load_entry_for_app_id(&app_id).await? {
             StoredIdentityProtection::Protected(value) => Ok(value),
-            StoredIdentityProtection::Unprotected => {
-                Err(NookError::invariant("App key has no protected local identity."))
-            }
+            StoredIdentityProtection::Unprotected => Err(NookError::invariant(
+                "App key has no protected local identity.",
+            )),
         }?;
         let selection = NookDatabase::select_local_identity(entry.identity_id().clone()).await?;
         if changes_live_identity {

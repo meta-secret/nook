@@ -5,25 +5,25 @@ mod presentation;
 pub use application::*;
 pub use presentation::*;
 
+use crate::NookError;
+#[cfg(all(test, target_arch = "wasm32"))]
+use crate::TypedInput;
+use crate::TypedOutput;
 use crate::types::NookAppLocale;
 use crate::{
     NookAuthenticationOutcomeObservation, NookAuthenticationOutcomeVerdict,
     NookAuthenticationPageObservations, NookAuthenticationWorkflowMatch,
     NookBrowserExtensionInstallation, NookBrowserExtensionMembership, NookIdentityHealth,
 };
-use crate::TypedOutput;
-#[cfg(all(test, target_arch = "wasm32"))]
-use crate::TypedInput;
 use nook_core::AuthenticationWorkflowMatch;
 use nook_core::{IdentityHealth, IdentityHealthAssessment};
 use nook_i18n::{AppLocale, SupportedAppLocale};
 use nook_i18n::{
-    LookupTranslationRequest, MergeTranslationCatalogsRequest,
-    ResolveTranslationCatalogRequest, TranslateFromCatalogRequest, TranslateRequest,
-    TranslateWithReplacementsRequest, TranslationCatalog,
+    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveTranslationCatalogRequest,
+    TranslateFromCatalogRequest, TranslateRequest, TranslateWithReplacementsRequest,
+    TranslationCatalog,
 };
 use nook_i18n::{TranslationCatalogSource, TranslationLookup};
-use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -251,14 +251,15 @@ pub fn supported_app_locale_code(
 #[allow(unused_imports)]
 mod tests {
     use super::*;
+    use crate::NookError;
     use nook_i18n::keys;
     use tsify::Tsify;
-    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn localization_adapters_project_locales_and_catalog_operations() -> Result<(), NookError> {
+    fn localization_adapters_project_locales_and_catalog_operations()
+    -> Result<(), crate::NookRejection> {
         assert_eq!(parse_app_locale("en"), NookAppLocaleParse::English);
         assert_eq!(parse_app_locale("ru"), NookAppLocaleParse::Russian);
         assert_eq!(parse_app_locale("xx"), NookAppLocaleParse::Unsupported);

@@ -5,14 +5,12 @@ use crate::{TypedInput, TypedOutput};
 use nook_core::VaultApplication;
 use nook_i18n::release_routes::ReleaseRoute;
 use nook_i18n::{
-    CatalogApplication, SupportedAppLocale,
-    TranslateFromCatalogRequest, TranslateWithReplacementsRequest,
+    CatalogApplication, SupportedAppLocale, TranslateFromCatalogRequest,
+    TranslateWithReplacementsRequest,
 };
 use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
-#[cfg(test)]
-use crate::NookError;
 
 impl ConfiguredVaultApplication {
     fn catalog_application() -> CatalogApplication {
@@ -90,7 +88,9 @@ pub fn resolve_preferred_app_locale(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn release_route_locale(relative_path: &str) -> Result<Ts<NookAppLocale>, crate::NookRejection> {
+pub fn release_route_locale(
+    relative_path: &str,
+) -> Result<Ts<NookAppLocale>, crate::NookRejection> {
     let locale = match ReleaseRoute::from_relative_path(relative_path) {
         Some(ReleaseRoute::Russian) => SupportedAppLocale::Russian,
         Some(ReleaseRoute::English) | None => SupportedAppLocale::English,
@@ -116,7 +116,9 @@ pub fn release_locale_suffix(locale: &Ts<NookAppLocale>) -> Result<String, crate
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn configured_vault_translation_catalog(locale: &Ts<NookAppLocale>) -> Result<String, crate::NookRejection> {
+pub fn configured_vault_translation_catalog(
+    locale: &Ts<NookAppLocale>,
+) -> Result<String, crate::NookRejection> {
     Ok(ConfiguredVaultApplication::catalog_application()
         .catalog(locale.decode()?)
         .to_owned())
@@ -206,7 +208,10 @@ pub fn configured_vault_translate_with_replacements(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn translate_extension_key(locale: &Ts<NookAppLocale>, key: &str) -> Result<String, crate::NookRejection> {
+pub fn translate_extension_key(
+    locale: &Ts<NookAppLocale>,
+    key: &str,
+) -> Result<String, crate::NookRejection> {
     Ok(CatalogApplication::Extension.translate_key(locale.decode()?, key))
 }
 
@@ -266,7 +271,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn static_release_aliases_select_the_displayed_locale() -> Result<(), NookError> {
+    fn static_release_aliases_select_the_displayed_locale() -> Result<(), crate::NookRejection> {
         for path in ["/releases/ru", "/releases/ru.html"] {
             assert!(is_release_route(path));
             let locale = release_route_locale(path)?;

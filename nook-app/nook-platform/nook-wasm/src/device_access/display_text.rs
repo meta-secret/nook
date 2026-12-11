@@ -1,8 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 //! Browser display projection for known or unavailable access metadata.
-use wasm_bindgen::prelude::wasm_bindgen;
 use crate::NookError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

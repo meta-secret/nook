@@ -22,7 +22,8 @@ impl ProviderFailure {
     pub(super) fn message(self) -> FailureMessage {
         match self.cause {
             ProviderFailureCause::Answered(answer) => self.request.answer_message(answer.meaning),
-            ProviderFailureCause::Transport(_)
+            ProviderFailureCause::Signing(_)
+            | ProviderFailureCause::Transport(_)
             | ProviderFailureCause::MalformedAnswer(_)
             | ProviderFailureCause::Protocol(_) => FailureMessage::Operation,
         }
@@ -185,6 +186,8 @@ pub enum S3Request {
     deny_unknown_fields
 )]
 pub enum ProviderFailureCause {
+    /// A local signing failure prevented a request from being sent.
+    Signing(crate::S3SigningError),
     /// The provider answered with a status the request did not expect.
     Answered(ProviderAnswer),
     /// The request never got an answer.
@@ -262,10 +265,9 @@ impl TryFrom<ProviderAnswerWire> for ProviderAnswer {
         let answer = StatusCode::from_u16(wire.status)
             .map(Self::from)
             .map_err(|_| ProviderAnswerMismatch::InvalidStatus)?;
-        match wire.meaning == answer.meaning {
-            true => Ok(answer),
-            false => Err(ProviderAnswerMismatch::MeaningMismatch),
-        }
+        (wire.meaning == answer.meaning)
+            .then_some(answer)
+            .ok_or(ProviderAnswerMismatch::MeaningMismatch)
     }
 }
 
@@ -461,6 +463,25 @@ mod tests {
                 serde_json::from_value::<ProviderAnswer>(rejected.clone()).is_err(),
                 "{rejected}"
             );
+        }
+        Ok(())
+    }
+    #[test]
+    fn an_unsigned_request_keeps_the_signing_failure_instead_of_a_transport_error()
+    -> anyhow::Result<()> {
+        use crate::{
+            ProviderFailure, ProviderFailureCause, ProviderRequest, S3Request, S3SigningError,
+        };
+        for reason in [
+            S3SigningError::RequestTimeOutOfRange,
+            S3SigningError::Unsignable,
+        ] {
+            let failure = ProviderFailure {
+                request: ProviderRequest::S3(S3Request::ObjectRead),
+                cause: ProviderFailureCause::Signing(reason),
+            };
+            let encoded = serde_json::to_string(&failure)?;
+            assert_eq!(serde_json::from_str::<ProviderFailure>(&encoded)?, failure);
         }
         Ok(())
     }

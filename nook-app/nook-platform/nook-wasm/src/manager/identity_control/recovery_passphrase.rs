@@ -208,7 +208,10 @@ impl NookVaultManager {
     /// now; every other vault rotates before its next write, so the removed
     /// words cannot read anything written afterwards.
     #[wasm_bindgen]
-    pub async fn remove_recovery_passphrase(&mut self, id: String) -> Result<(), crate::NookRejection> {
+    pub async fn remove_recovery_passphrase(
+        &mut self,
+        id: String,
+    ) -> Result<(), crate::NookRejection> {
         let id = AppId::parse(&id)?;
         let revocation = self
             .recovery_removal(&id)

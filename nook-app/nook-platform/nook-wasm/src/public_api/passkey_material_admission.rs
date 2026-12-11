@@ -1,4 +1,5 @@
 //! Unknown extension messages enter typed passkey schemas at this JS boundary.
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
     PasskeyByteMaterial, PasskeySetupAvailability, PasskeySetupMaterial,
@@ -8,7 +9,6 @@ use nook_companion_core::{
 use serde::Deserialize;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 /// Typed admission boundary for an untrusted Chrome setup response.
 #[derive(Deserialize, Tsify)]
@@ -93,7 +93,9 @@ pub fn decode_extension_session_device_response(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_device().map_err(|error| NookError::invariant(&error))?;
+    let result = value
+        .into_device()
+        .map_err(|error| NookError::invariant(&error))?;
     Ok(result.encode()?)
 }
 #[wasm_bindgen]
@@ -107,7 +109,9 @@ pub fn decode_extension_session_status_details(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_status().map_err(|error| NookError::invariant(&error))?;
+    let result = value
+        .into_status()
+        .map_err(|error| NookError::invariant(&error))?;
     Ok(result.encode()?)
 }
 
@@ -135,7 +139,6 @@ pub fn admit_extension_storage_providers(
 mod tests {
     use super::*;
     use anyhow::Error;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_companion_core::ExtensionSessionStatus;
 

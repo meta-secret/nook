@@ -349,11 +349,11 @@ impl NookSecretRecord {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod personal_data_wasm_tests {
     use super::NookSecretRecord;
+    use crate::NookError;
     use crate::{
         NookSecretFormFields, NookSecretListItem, build_secret_yaml, secret_type_category,
     };
     use nook_core::{SecretCategory, SecretId, SecretRecord, SecretType, SecretValue};
-    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn dto<T: tsify::Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, NookError> {
@@ -367,18 +367,18 @@ mod personal_data_wasm_tests {
         Ok(SecretRecord {
             id: SecretId::from_vault_record("secret_personal"),
             secret_type,
-            data: SecretValue::from_yaml_str(secret_type, yaml)
-                .map_err(NookError::from)?,
+            data: SecretValue::from_yaml_str(secret_type, yaml).map_err(NookError::from)?,
         })
     }
 
-    fn view_json(record: &NookSecretRecord) -> Result<serde_json::Value, NookError> {
+    fn view_json(record: &NookSecretRecord) -> Result<serde_json::Value, crate::NookRejection> {
         serde_wasm_bindgen::from_value(record.personal_data()?.into())
-            .map_err(|_| NookError::invariant("Typed test output could not be decoded."))
+            .map_err(|_| NookError::invariant("Typed test output could not be decoded.").into())
     }
 
     #[wasm_bindgen_test]
-    fn identity_document_list_masks_number_while_detail_reveals_it() -> Result<(), NookError> {
+    fn identity_document_list_masks_number_while_detail_reveals_it()
+    -> Result<(), crate::NookRejection> {
         let fields = NookSecretFormFields::identity_document(&dto(&serde_json::json!({
             "kind": "passport",
             "number": " X1234567 ",
@@ -422,7 +422,8 @@ mod personal_data_wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn international_account_list_masks_iban_and_detail_carries_bic() -> Result<(), NookError> {
+    fn international_account_list_masks_iban_and_detail_carries_bic()
+    -> Result<(), crate::NookRejection> {
         let fields = NookSecretFormFields::international_account(&dto(&serde_json::json!({
             "accountHolder": "Ada Lovelace",
             "bankName": "Analytical Bank",
@@ -455,8 +456,8 @@ mod personal_data_wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn domestic_account_list_masks_number_and_detail_carries_routing_number() -> Result<(), NookError>
-    {
+    fn domestic_account_list_masks_number_and_detail_carries_routing_number()
+    -> Result<(), crate::NookRejection> {
         let fields = NookSecretFormFields::domestic_account(&dto(&serde_json::json!({
             "accountHolder": "Ada Lovelace",
             "bankName": "Federal Bank",
@@ -494,7 +495,8 @@ mod personal_data_wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn person_and_address_forms_validate_and_expose_typed_detail_views() -> Result<(), NookError> {
+    fn person_and_address_forms_validate_and_expose_typed_detail_views()
+    -> Result<(), crate::NookRejection> {
         let person = NookSecretFormFields::person(&dto(&serde_json::json!({
             "givenName": "Ada", "middleName": "", "familyName": "Lovelace",
             "birthDate": "1815-12-10", "email": "ada@example.com",

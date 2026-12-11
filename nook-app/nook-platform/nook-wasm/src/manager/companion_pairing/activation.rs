@@ -1,6 +1,7 @@
 //! Side-effect-free preparation of an inert companion pairing activation.
 
 use super::NookPrevalidatedCompanionPairingApproval;
+use crate::NookError;
 use crate::manager::NookExternalEventLogRecords;
 use nook_core::DeviceAuthorization;
 use nook_core::VaultEvent;
@@ -13,7 +14,6 @@ use nook_core::{
 use nook_core::{CreateSentinelShareRecordsRequest, SentinelShareEnvelope};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 mod candidate;
 pub use candidate::{
@@ -197,7 +197,8 @@ impl NookPrevalidatedCompanionPairingApproval {
         records: NookExternalEventLogRecords,
     ) -> Result<NookPreparedCompanionPairingActivation, crate::NookRejection> {
         self.prepare_with_event_log(records)
-            .map_err(|error| error.js_error()).map_err(Into::into)
+            .map_err(|error| error.js_error())
+            .map_err(Into::into)
     }
 }
 

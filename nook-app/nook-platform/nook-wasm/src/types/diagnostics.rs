@@ -504,9 +504,7 @@ impl NookDiagnosticEpochState {
 }
 
 impl NookDiagnosticEpochState {
-    fn diagnostic_epoch_id(
-        epoch: &nook_core::DiagnosticEpoch,
-    ) -> Result<String, crate::NookError> {
+    fn diagnostic_epoch_id(epoch: &nook_core::DiagnosticEpoch) -> Result<String, crate::NookError> {
         match epoch {
             DiagnosticEpoch::Unknown => Err(NookError::invariant("diagnostic epoch is unknown")),
             DiagnosticEpoch::Known(epoch_id) => Ok(epoch_id.clone()),

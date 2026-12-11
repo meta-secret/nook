@@ -7,13 +7,13 @@
 //! passkey metadata parsing in Rust/WASM.
 
 use js_sys::{JsString, Object, Promise, Reflect, Uint8Array};
-use nook_core::DeviceId;
+use nook_core::{DeviceId, PasskeyRefusal, Refusal};
 mod options;
 mod prf;
 pub(crate) use prf::*;
 
-use wasm_bindgen::JsCast;
 use crate::NookError;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions, PublicKeyCredential};
 
@@ -39,33 +39,10 @@ pub(crate) enum BrowserBooleanProperty {
     Enabled,
     Disabled,
 }
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum BrowserErrorText {
-    Unreported,
-    Reported(String),
-}
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum BrowserErrorDetail<'a> {
-    Unreported,
-    Reported(&'a str),
-}
-impl BrowserErrorText {
-    fn detail(&self) -> BrowserErrorDetail<'_> {
-        match self {
-            Self::Unreported => BrowserErrorDetail::Unreported,
-            Self::Reported(value) => BrowserErrorDetail::Reported(value),
-        }
-    }
-}
-
 /// Browser capability admitted by secure-context and `WebAuthn` support checks.
 pub(crate) struct BrowserPasskeyClient {
     window: web_sys::Window,
 }
-pub(crate) const PASSKEY_PRF_UNAVAILABLE: &str = "PASSKEY_PRF_UNAVAILABLE";
-pub(crate) const PASSKEY_UNAVAILABLE: &str = "PASSKEY_UNAVAILABLE";
-pub(crate) const PASSKEY_CEREMONY_NOT_ALLOWED: &str = "PASSKEY_CEREMONY_NOT_ALLOWED";
-const PASSKEY_CEREMONY_BLOCKED: &str = "PASSKEY_CEREMONY_BLOCKED";
 pub(crate) const DEFAULT_PASSKEY_LABEL: &str = "Nook device";
 
 /// Named values required by `BrowserPasskeyClient::signal_current_user_details`.
@@ -80,33 +57,6 @@ pub(crate) struct BrowserPasskeySignalCurrentUserDetails<'a> {
 pub(crate) struct BrowserPasskeyPasskeyLabelWithDeviceId<'a> {
     pub(crate) passkey_label: &'a str,
     pub(crate) device_id: &'a str,
-}
-
-/// Named values required by `BrowserPasskeyClient::credential_from_promise`.
-pub(crate) struct BrowserPasskeyCredentialFromPromise<'a> {
-    pub(crate) method: &'a str,
-    pub(crate) promise: js_sys::Promise,
-}
-
-/// Named values required by `BrowserPasskeyClient::credential_ceremony_error`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyCredentialCeremonyError<'a> {
-    pub(crate) method: &'a str,
-    pub(crate) error: &'a js_sys::Object,
-}
-
-/// Named values required by `BrowserPasskeyClient::credential_ceremony_error_message`.
-pub(crate) struct BrowserPasskeyCredentialCeremonyErrorMessage<'a> {
-    pub(crate) method: &'a str,
-    pub(crate) name: BrowserErrorDetail<'a>,
-    pub(crate) message: BrowserErrorDetail<'a>,
-}
-
-/// Named values required by `BrowserPasskeyClient::js_error_text`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyJsErrorText<'a> {
-    pub(crate) error: &'a js_sys::Object,
-    pub(crate) property: &'a str,
 }
 
 /// Named values required by `BrowserPasskeyClient::try_signal_current_user_details`.
@@ -169,18 +119,9 @@ impl BrowserPasskeyClient {
             .credentials()
             .create_with_options(options)
             .map_err(|error| {
-                BrowserPasskeyClient::credential_ceremony_error(
-                    BrowserPasskeyCredentialCeremonyError {
-                        method: "create",
-                        error: &error.unchecked_into(),
-                    },
-                )
+                BrowserPasskeyClient::credential_ceremony_error(&error.unchecked_into())
             })?;
-        BrowserPasskeyClient::credential_from_promise(BrowserPasskeyCredentialFromPromise {
-            method: "create",
-            promise,
-        })
-        .await
+        BrowserPasskeyClient::credential_from_promise(promise).await
     }
 }
 
@@ -195,18 +136,9 @@ impl BrowserPasskeyClient {
             .credentials()
             .get_with_options(options)
             .map_err(|error| {
-                BrowserPasskeyClient::credential_ceremony_error(
-                    BrowserPasskeyCredentialCeremonyError {
-                        method: "get",
-                        error: &error.unchecked_into(),
-                    },
-                )
+                BrowserPasskeyClient::credential_ceremony_error(&error.unchecked_into())
             })?;
-        BrowserPasskeyClient::credential_from_promise(BrowserPasskeyCredentialFromPromise {
-            method: "get",
-            promise,
-        })
-        .await
+        BrowserPasskeyClient::credential_from_promise(promise).await
     }
 }
 
@@ -287,9 +219,9 @@ impl BrowserPasskeyClient {
     fn require_passkey_support() -> Result<BrowserPasskeyClient, NookError> {
         let window = gloo_utils::window();
         if !window.is_secure_context() {
-            return Err(NookError::invariant(
-                "Passkeys require a secure context (HTTPS or localhost).",
-            ));
+            return Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::Unavailable,
+            )));
         }
 
         if !matches!(
@@ -299,9 +231,9 @@ impl BrowserPasskeyClient {
             })?,
             BrowserObjectProperty::Reported(_)
         ) {
-            return Err(BrowserPasskeyClient::passkey_unavailable(
-                "Passkeys are not available in this browser.",
-            ));
+            return Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::Unavailable,
+            )));
         }
 
         let navigator: js_sys::Object = window.navigator().into();
@@ -312,9 +244,9 @@ impl BrowserPasskeyClient {
             })?,
             BrowserObjectProperty::Reported(_)
         ) {
-            return Err(BrowserPasskeyClient::passkey_unavailable(
-                "Passkeys are not available in this browser profile.",
-            ));
+            return Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::Unavailable,
+            )));
         }
         Ok(BrowserPasskeyClient { window })
     }
@@ -322,103 +254,33 @@ impl BrowserPasskeyClient {
 
 impl BrowserPasskeyClient {
     async fn credential_from_promise(
-        request: BrowserPasskeyCredentialFromPromise<'_>,
+        promise: js_sys::Promise,
     ) -> Result<PublicKeyCredential, NookError> {
-        let BrowserPasskeyCredentialFromPromise { method, promise } = request;
-        let credential = JsFuture::from(promise).await.map_err(|error| {
-            BrowserPasskeyClient::credential_ceremony_error(BrowserPasskeyCredentialCeremonyError {
-                method,
-                error: &error.unchecked_into(),
-            })
-        })?;
-        credential
+        JsFuture::from(promise)
+            .await
+            .map_err(|error| Self::credential_ceremony_error(&error.unchecked_into()))?
             .dyn_into()
-            .map_err(|_| NookError::invariant(&format!("Passkey {method} ceremony was cancelled.")))
+            .map_err(|_| NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted)))
     }
-}
 
-impl BrowserPasskeyClient {
-    fn credential_ceremony_error(request: BrowserPasskeyCredentialCeremonyError<'_>) -> NookError {
-        let BrowserPasskeyCredentialCeremonyError { method, error } = request;
-        let name = BrowserPasskeyClient::js_error_text(BrowserPasskeyJsErrorText {
-            error,
-            property: "name",
-        });
-        let message = BrowserPasskeyClient::js_error_text(BrowserPasskeyJsErrorText {
-            error,
-            property: "message",
-        });
-        NookError::invariant(&BrowserPasskeyClient::credential_ceremony_error_message(
-            BrowserPasskeyCredentialCeremonyErrorMessage {
-                method,
-                name: name.detail(),
-                message: message.detail(),
-            },
-        ))
-    }
-}
-
-impl BrowserPasskeyClient {
-    fn credential_ceremony_error_message(
-        request: BrowserPasskeyCredentialCeremonyErrorMessage<'_>,
-    ) -> String {
-        let BrowserPasskeyCredentialCeremonyErrorMessage {
-            method,
-            name,
-            message,
-        } = request;
-        // WebAuthn intentionally uses NotAllowedError for multiple
-        // privacy-sensitive outcomes, including cancellation, timeout, policy
-        // refusal, and an unavailable credential. Preserve that ambiguity as a
-        // typed result so presentation layers can explain it without guessing.
-        if name == BrowserErrorDetail::Reported("NotAllowedError") {
-            return format!(
-                "{PASSKEY_CEREMONY_NOT_ALLOWED}: Passkey {method} request did not finish."
-            );
-        }
-
-        // A SecurityError can include the requesting origin or relying-party ID.
-        if name == BrowserErrorDetail::Reported("SecurityError") {
-            return PASSKEY_CEREMONY_BLOCKED.to_owned();
-        }
-
-        let detail = match (name, message) {
-            (BrowserErrorDetail::Reported(name), BrowserErrorDetail::Reported(message)) => {
-                format!("{name}: {message}")
-            }
-            (BrowserErrorDetail::Reported(name), BrowserErrorDetail::Unreported) => name.to_owned(),
-            (BrowserErrorDetail::Unreported, BrowserErrorDetail::Reported(message)) => {
-                message.to_owned()
-            }
-            (BrowserErrorDetail::Unreported, BrowserErrorDetail::Unreported) => {
-                "unknown browser error".to_owned()
-            }
-        };
-
-        format!("Passkey {method} ceremony failed ({detail}).")
-    }
-}
-
-impl BrowserPasskeyClient {
-    fn js_error_text(request: BrowserPasskeyJsErrorText<'_>) -> BrowserErrorText {
-        let BrowserPasskeyJsErrorText { error, property } = request;
-        match Reflect::get(error, &JsString::from(property))
+    /// Only use the DOM exception name. The message may expose an origin,
+    /// account, or other browser details, and cancellation is ambiguous.
+    pub(crate) fn credential_ceremony_error(error: &js_sys::Object) -> NookError {
+        let name = Reflect::get(error, &JsString::from("name"))
             .ok()
-            .and_then(|value| value.as_string())
-        {
-            Some(value) if !value.trim().is_empty() => BrowserErrorText::Reported(value),
-            _ => BrowserErrorText::Unreported,
-        }
+            .and_then(|value| value.as_string());
+        let refusal = match name.as_deref() {
+            Some("NotAllowedError") => PasskeyRefusal::CeremonyNotAllowed,
+            Some("SecurityError") => PasskeyRefusal::CeremonyBlocked,
+            Some("AbortError") => PasskeyRefusal::CeremonyAborted,
+            Some("InvalidStateError") => PasskeyRefusal::CredentialExcluded,
+            Some("NotSupportedError") => PasskeyRefusal::CeremonyUnsupported,
+            Some("ConstraintError") => PasskeyRefusal::CeremonyConstraint,
+            _ => PasskeyRefusal::AuthenticatorFailed,
+        };
+        NookError::Refusal(Refusal::Passkey(refusal))
     }
-}
 
-impl BrowserPasskeyClient {
-    fn passkey_unavailable(message: &str) -> NookError {
-        NookError::invariant(&format!("{PASSKEY_UNAVAILABLE}: {message}"))
-    }
-}
-
-impl BrowserPasskeyClient {
     async fn try_signal_current_user_details(
         request: BrowserPasskeyTrySignalCurrentUserDetails<'_>,
     ) -> Result<(), NookError> {
@@ -507,9 +369,9 @@ impl BrowserPasskeyClient {
             field,
         })? {
             BrowserObjectProperty::Reported(value) => Ok(value),
-            BrowserObjectProperty::Undefined | BrowserObjectProperty::Null => Err(NookError::invariant(
-                &format!("Missing required passkey option field {field}"),
-            )),
+            BrowserObjectProperty::Undefined | BrowserObjectProperty::Null => Err(
+                NookError::invariant(&format!("Missing required passkey option field {field}")),
+            ),
         }
     }
 }
@@ -518,8 +380,9 @@ impl BrowserPasskeyClient {
         request: BrowserPasskeyGetOptionalObject<'_>,
     ) -> Result<BrowserObjectProperty, NookError> {
         let BrowserPasskeyGetOptionalObject { target, field } = request;
-        let value = Reflect::get(target, &JsString::from(field))
-            .map_err(|_| NookError::invariant(&format!("Failed to read passkey option field {field}")))?;
+        let value = Reflect::get(target, &JsString::from(field)).map_err(|_| {
+            NookError::invariant(&format!("Failed to read passkey option field {field}"))
+        })?;
         if value.is_undefined() {
             Ok(BrowserObjectProperty::Undefined)
         } else if value.is_null() {
@@ -572,8 +435,9 @@ impl BrowserPasskeyClient {
         request: BrowserPasskeyGetOptionalBool<'_>,
     ) -> Result<BrowserBooleanProperty, NookError> {
         let BrowserPasskeyGetOptionalBool { target, field } = request;
-        let value = Reflect::get(target, &JsString::from(field))
-            .map_err(|_| NookError::invariant(&format!("Failed to read passkey option field {field}")))?;
+        let value = Reflect::get(target, &JsString::from(field)).map_err(|_| {
+            NookError::invariant(&format!("Failed to read passkey option field {field}"))
+        })?;
         Ok(match value.as_bool() {
             Some(true) => BrowserBooleanProperty::Enabled,
             Some(false) => BrowserBooleanProperty::Disabled,
@@ -591,83 +455,24 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn not_allowed_ceremony_is_classified_without_claiming_an_exact_cause() {
-        assert_eq!(
-            BrowserPasskeyClient::credential_ceremony_error_message(
-                BrowserPasskeyCredentialCeremonyErrorMessage {
-                    method: "get",
-                    name: BrowserErrorDetail::Reported("NotAllowedError"),
-                    message: BrowserErrorDetail::Reported(
-                        "The operation either timed out or was not allowed."
-                    )
-                }
-            ),
-            format!("{PASSKEY_CEREMONY_NOT_ALLOWED}: Passkey get request did not finish.")
-        );
-    }
-
-    #[wasm_bindgen_test]
-    fn blocked_ceremonies_do_not_forward_browser_security_details() {
-        for method in ["create", "get"] {
+    fn webauthn_exceptions_use_only_their_names_and_never_their_messages() {
+        for (name, refusal) in [
+            ("NotAllowedError", PasskeyRefusal::CeremonyNotAllowed),
+            ("SecurityError", PasskeyRefusal::CeremonyBlocked),
+            ("AbortError", PasskeyRefusal::CeremonyAborted),
+            ("InvalidStateError", PasskeyRefusal::CredentialExcluded),
+            ("NotSupportedError", PasskeyRefusal::CeremonyUnsupported),
+            ("ConstraintError", PasskeyRefusal::CeremonyConstraint),
+            ("Other", PasskeyRefusal::AuthenticatorFailed),
+        ] {
+            let error = js_sys::Error::new("SecurityError: secret origin, NotAllowedError");
+            error.set_name(name);
+            let result = BrowserPasskeyClient::credential_ceremony_error(&error);
             assert_eq!(
-                BrowserPasskeyClient::credential_ceremony_error_message(
-                    BrowserPasskeyCredentialCeremonyErrorMessage {
-                        method,
-                        name: BrowserErrorDetail::Reported("SecurityError"),
-                        message: BrowserErrorDetail::Reported("An origin-specific browser detail"),
-                    }
-                ),
-                "PASSKEY_CEREMONY_BLOCKED"
+                nook_core::NookFailure::from(&result),
+                nook_core::NookFailure::Refusal(Refusal::Passkey(refusal))
             );
         }
-    }
-
-    #[wasm_bindgen_test]
-    fn other_ceremony_errors_keep_the_browser_detail() {
-        assert_eq!(
-            BrowserPasskeyClient::credential_ceremony_error_message(
-                BrowserPasskeyCredentialCeremonyErrorMessage {
-                    method: "create",
-                    name: BrowserErrorDetail::Reported("InvalidStateError"),
-                    message: BrowserErrorDetail::Reported("The credential already exists.")
-                }
-            ),
-            "Passkey create ceremony failed (InvalidStateError: The credential already exists.)."
-        );
-    }
-
-    #[wasm_bindgen_test]
-    fn ceremony_error_message_covers_partial_and_missing_browser_details() {
-        assert_eq!(
-            BrowserPasskeyClient::credential_ceremony_error_message(
-                BrowserPasskeyCredentialCeremonyErrorMessage {
-                    method: "get",
-                    name: BrowserErrorDetail::Reported("AbortError"),
-                    message: BrowserErrorDetail::Unreported
-                }
-            ),
-            "Passkey get ceremony failed (AbortError)."
-        );
-        assert_eq!(
-            BrowserPasskeyClient::credential_ceremony_error_message(
-                BrowserPasskeyCredentialCeremonyErrorMessage {
-                    method: "create",
-                    name: BrowserErrorDetail::Unreported,
-                    message: BrowserErrorDetail::Reported("cancelled")
-                }
-            ),
-            "Passkey create ceremony failed (cancelled)."
-        );
-        assert_eq!(
-            BrowserPasskeyClient::credential_ceremony_error_message(
-                BrowserPasskeyCredentialCeremonyErrorMessage {
-                    method: "get",
-                    name: BrowserErrorDetail::Unreported,
-                    message: BrowserErrorDetail::Unreported
-                }
-            ),
-            "Passkey get ceremony failed (unknown browser error)."
-        );
     }
 }
 
@@ -679,13 +484,6 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js_error_message(error: NookError) -> String {
-        Reflect::get(&error.into(), &JsString::from("message"))
-            .expect("NookError must remain a JavaScript Error")
-            .as_string()
-            .expect("NookError message must remain a string")
-    }
-
     #[wasm_bindgen_test]
     fn browser_helpers_cover_binary_and_reflected_option_shapes() -> Result<(), NookError> {
         let empty = ArrayBuffer::new(0);
@@ -694,7 +492,7 @@ mod browser_tests {
             name: "passkey rawId",
         })
         .expect_err("empty browser buffers must be rejected");
-        assert_eq!(js_error_message(empty_error), "Empty passkey rawId");
+        assert!(matches!(empty_error, NookError::Database(_)));
 
         let buffer = ArrayBuffer::new(3);
         let bytes = Uint8Array::new(&buffer);
@@ -827,41 +625,21 @@ mod browser_tests {
             &JsString::from("cancelled"),
         )
         .map_err(|_| NookError::invariant("failed to set error message"))?;
-        let converted = BrowserPasskeyClient::credential_ceremony_error(
-            BrowserPasskeyCredentialCeremonyError {
-                method: "get",
-                error: &error,
-            },
-        );
-        assert_eq!(
-            js_error_message(converted),
-            "Passkey get ceremony failed (AbortError: cancelled)."
-        );
-
-        Reflect::set(&error, &JsString::from("message"), &JsString::from("  "))
-            .map_err(|_| NookError::invariant("failed to set blank error message"))?;
-        assert_eq!(
-            BrowserPasskeyClient::js_error_text(BrowserPasskeyJsErrorText {
-                error: &error,
-                property: "message"
-            }),
-            BrowserErrorText::Unreported
-        );
+        let converted = BrowserPasskeyClient::credential_ceremony_error(&error);
+        assert!(matches!(
+            converted,
+            NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted))
+        ));
         Reflect::set(
             &error,
             &JsString::from("name"),
             &JsString::from("NotAllowedError"),
         )
         .map_err(|_| NookError::invariant("failed to set not-allowed error name"))?;
-        assert_eq!(
-            js_error_message(BrowserPasskeyClient::credential_ceremony_error(
-                BrowserPasskeyCredentialCeremonyError {
-                    method: "create",
-                    error: &error
-                }
-            )),
-            format!("{PASSKEY_CEREMONY_NOT_ALLOWED}: Passkey create request did not finish.")
-        );
+        assert!(matches!(
+            BrowserPasskeyClient::credential_ceremony_error(&error),
+            NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyNotAllowed))
+        ));
         Ok(())
     }
 
@@ -870,16 +648,13 @@ mod browser_tests {
         let plain_object = Object::new();
         let resolved_object = Promise::resolve(&plain_object);
         let cancelled =
-            BrowserPasskeyClient::credential_from_promise(BrowserPasskeyCredentialFromPromise {
-                method: "get",
-                promise: resolved_object.unchecked_into(),
-            })
-            .await
-            .expect_err("plain objects are not credentials");
-        assert_eq!(
-            js_error_message(cancelled),
-            "Passkey get ceremony was cancelled."
-        );
+            BrowserPasskeyClient::credential_from_promise(resolved_object.unchecked_into())
+                .await
+                .expect_err("plain objects are not credentials");
+        assert!(matches!(
+            cancelled,
+            NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted))
+        ));
 
         let rejection = Object::new();
         Reflect::set(
@@ -888,16 +663,12 @@ mod browser_tests {
             &JsString::from("NotAllowedError"),
         )
         .expect("set rejection name");
-        let rejected =
-            BrowserPasskeyClient::credential_from_promise(BrowserPasskeyCredentialFromPromise {
-                method: "create",
-                promise: Promise::reject(&rejection),
-            })
+        let rejected = BrowserPasskeyClient::credential_from_promise(Promise::reject(&rejection))
             .await
             .expect_err("rejected browser promises must remain errors");
-        assert_eq!(
-            js_error_message(rejected),
-            format!("{PASSKEY_CEREMONY_NOT_ALLOWED}: Passkey create request did not finish.")
-        );
+        assert!(matches!(
+            rejected,
+            NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyNotAllowed))
+        ));
     }
 }

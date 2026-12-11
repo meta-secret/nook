@@ -44,7 +44,10 @@ impl NookVaultManager {
         Ok(())
     }
 
-    pub async fn revoke_vault_member(&mut self, auth_id: String) -> Result<(), crate::NookRejection> {
+    pub async fn revoke_vault_member(
+        &mut self,
+        auth_id: String,
+    ) -> Result<(), crate::NookRejection> {
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelRevocationUnsupported.into());
         }

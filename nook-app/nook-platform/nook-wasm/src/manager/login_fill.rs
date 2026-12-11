@@ -1,12 +1,12 @@
 //! Website login list/reveal for the unlocked extension vault session.
 
 use super::NookVaultManager;
+use crate::NookError;
 use crate::TypedInput;
 use crate::types::{NookFocusedLoginFillCredential, NookFocusedLoginFillRequest};
 use crate::types::{NookLoginAccount, NookLoginFillCredential};
 use nook_core::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretValue};
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 struct RevealLoginRequest<'a> {
     secret_id: &'a str,
@@ -30,7 +30,16 @@ impl NookVaultManager {
         }
         .reveal()
         .map(NookFocusedLoginFillCredential::from)
-        .map_err(|error| NookError::Decryption(error.to_string()))
+        .map_err(|error| {
+            NookError::Precondition(match error {
+                nook_core::FocusedLoginFillError::NotLogin => {
+                    nook_core::EnginePrecondition::LoginExpected
+                }
+                nook_core::FocusedLoginFillError::OriginMismatch => {
+                    nook_core::EnginePrecondition::LoginOriginMismatch
+                }
+            })
+        })
     }
 
     fn ensure_login_fill_extension_capability(&self) -> Result<(), NookError> {
@@ -71,12 +80,12 @@ impl NookVaultManager {
                     login.username.clone(),
                     login.password.clone(),
                 )),
-                LoginHostMatch::Unmatched => Err(NookError::Decryption(
-                    "Login does not match the requesting website origin.".to_owned(),
+                LoginHostMatch::Unmatched => Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::LoginOriginMismatch,
                 )),
             },
-            _ => Err(NookError::Decryption(
-                "Selected secret is not a login credential.".to_owned(),
+            _ => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::LoginExpected,
             )),
         };
         record.zeroize_plaintext();
@@ -514,8 +523,9 @@ mod tests {
             assert!(
                 matches!(
                     &rejected,
-                    Err(NookError::Decryption(reason))
-                        if reason == "Selected secret is not a login credential."
+                    Err(NookError::Precondition(
+                        nook_core::EnginePrecondition::LoginExpected
+                    ))
                 ),
                 "{secret_id}"
             );

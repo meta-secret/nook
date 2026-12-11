@@ -1,8 +1,8 @@
 //! Identity-directory commands that require the unlocked local app key.
 
+use crate::NookError;
 use nook_core::StoreId;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 use super::NookVaultManager;
 use crate::identity_record::NookIdentityDirectorySnapshotRequest;
@@ -27,8 +27,7 @@ impl NookVaultManager {
         &self,
         store_id: &str,
     ) -> Result<NookIdentityDirectorySnapshotRequest, crate::NookRejection> {
-        let store_id =
-            StoreId::parse(store_id).map_err(NookError::from)?;
+        let store_id = StoreId::parse(store_id).map_err(NookError::from)?;
         let session_app_id = self.device.public_app_id();
         let session_unlocked = !self.device.identity_private_key.is_empty();
         Ok(NookIdentityDirectorySnapshotRequest::for_selected_vault(

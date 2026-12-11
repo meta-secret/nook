@@ -17,7 +17,9 @@ impl NookVaultManager {
         let ProtectedIdentityLookup::Configured(protected) =
             self.load_protected_local_identity().await?
         else {
-            return Err(NookError::AppProtection(nook_core::AppProtectionFailure::Unavailable).into());
+            return Err(
+                NookError::AppProtection(nook_core::AppProtectionFailure::Unavailable).into(),
+            );
         };
         let app = self.device_identity()?;
         match (AppProtectionAppBindingRequest {
@@ -28,7 +30,10 @@ impl NookVaultManager {
         {
             AppProtectionAppBinding::Matched => {}
             AppProtectionAppBinding::DifferentApp => {
-                return Err(NookError::AppProtection(nook_core::AppProtectionFailure::BindingMismatch).into());
+                return Err(NookError::AppProtection(
+                    nook_core::AppProtectionFailure::BindingMismatch,
+                )
+                .into());
             }
         }
         let credential = protected.wrapped_identity.credential_id()?;

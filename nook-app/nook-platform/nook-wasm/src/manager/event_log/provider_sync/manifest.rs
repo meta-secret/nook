@@ -11,8 +11,8 @@ use crate::storage::event_store::RemoteEventStore;
 use crate::storage::s3::S3Publication;
 use nook_core::{
     EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventLogLocation, KeyEpoch,
-    MultiDeviceError, NativeHistory, ProjectionEpoch, StorageMode,
-    VaultMetaGraphProjection, VaultMetaState, VaultPlacement, VaultProjection, VaultType,
+    MultiDeviceError, NativeHistory, ProjectionEpoch, StorageMode, VaultMetaGraphProjection,
+    VaultMetaState, VaultPlacement, VaultProjection, VaultType,
 };
 
 pub(in crate::manager) struct ManifestWrite<'a> {
@@ -62,19 +62,27 @@ impl NookVaultManager {
                     self.storage.mode(),
                     StorageMode::GoogleDrive | StorageMode::ICloud
                 ) {
-                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
+                    return Err(NookError::Event(
+                        nook_core::EventError::IncompleteEventManifest,
+                    ));
                 }
                 self.vault.crypto.get()?;
                 let super::LocalEventBytes::Stored(expected) = local.get_bytes(&visible) else {
-                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
+                    return Err(NookError::Event(
+                        nook_core::EventError::IncompleteEventManifest,
+                    ));
                 };
                 let super::RemoteEventRead::Retrieved(actual) =
                     self.read_provider_event_at(location, &visible).await?
                 else {
-                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
+                    return Err(NookError::Event(
+                        nook_core::EventError::IncompleteEventManifest,
+                    ));
                 };
                 if actual != expected {
-                    return Err(NookError::Event(nook_core::EventError::IncompleteEventManifest));
+                    return Err(NookError::Event(
+                        nook_core::EventError::IncompleteEventManifest,
+                    ));
                 }
             }
         }
@@ -326,7 +334,9 @@ mod tests {
         manager.clear_vault_keys();
         assert!(matches!(
             outcome.finish(&mut manager).await,
-            Err(NookError::Encryption(_))
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked
+            ))
         ));
         manager
             .delete_local_browser_data()

@@ -62,7 +62,10 @@ fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow:
         else {
             anyhow::bail!("another vault's events must stop sync");
         };
-        assert!(matches!(error, NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault)));
+        assert!(matches!(
+            error,
+            NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault)
+        ));
         assert_eq!(
             nook_core::NookFailure::from(&error),
             nook_core::NookFailure::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault)
@@ -86,7 +89,9 @@ fn remote_union_rejects_another_signed_store_and_mismatched_id() -> anyhow::Resu
     let classification = RemoteEventBatch::new(&signed).classify(active)?;
     assert!(matches!(
         NookVaultManager::guard_remote_event_log_classification(&classification),
-        Err(NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault))
+        Err(NookError::Refusal(
+            nook_core::Refusal::VaultFolderHoldsAnotherVault
+        ))
     ));
     let forged = [(EventId::from_sha256_hex(&"00".repeat(32))?, bytes)];
     assert!(matches!(
@@ -255,9 +260,10 @@ async fn wasm_sentinel_epoch_adoption_fails_closed_before_key_lookup() -> anyhow
         anyhow::bail!("sentinel adoption requires the ceremony");
     };
 
-    assert!(
-        matches!(error, NookError::MultiDevice(MultiDeviceError::SentinelCeremonyRequired))
-    );
+    assert!(matches!(
+        error,
+        NookError::MultiDevice(MultiDeviceError::SentinelCeremonyRequired)
+    ));
     assert!(manager.vault.secrets_key.is_empty());
     assert!(manager.vault.members_key.is_empty());
     assert!(!manager.vault.crypto.is_unlocked());

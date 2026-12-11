@@ -1,6 +1,7 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::NookStorageConnection;
+use crate::NookError;
 use crate::NookLocalFolderConfig;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
@@ -8,7 +9,6 @@ use nook_core::{
     ProviderSelection, S3Draft, StagedStorageConnection, StorageConnection,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +34,9 @@ impl NookProviderSelection {
     pub fn provider_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             ProviderSelection::Selected(id) => Ok(id.as_str().to_owned()),
-            ProviderSelection::Unavailable => Err(NookError::invariant("provider selection is missing").into()),
+            ProviderSelection::Unavailable => {
+                Err(NookError::invariant("provider selection is missing").into())
+            }
         }
     }
 }
@@ -101,7 +103,9 @@ impl NookGithubPatHint {
     pub fn value(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             GithubPatMask::Hint(value) => Ok(value.clone()),
-            GithubPatMask::NoToken => Err(NookError::invariant("GitHub PAT hint is unavailable").into()),
+            GithubPatMask::NoToken => {
+                Err(NookError::invariant("GitHub PAT hint is unavailable").into())
+            }
         }
     }
 }
@@ -371,7 +375,8 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn draft_exports_project_connections_labels_and_readiness() -> Result<(), NookError> {
+    fn draft_exports_project_connections_labels_and_readiness() -> Result<(), crate::NookRejection>
+    {
         let github = github_provider_draft(&github_form(" github_pat_TEST-ONLY ", " team ")?)?;
         assert_eq!(provider_draft_label(&github)?, "GitHub · team");
         assert!(matches!(
@@ -419,7 +424,8 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn a_row_a_chosen_folder_and_a_fresh_sign_in_become_drafts_and_rows() -> Result<(), NookError> {
+    fn a_row_a_chosen_folder_and_a_fresh_sign_in_become_drafts_and_rows()
+    -> Result<(), crate::NookRejection> {
         let row = WasmFixture::github_row("github", "github_pat_TEST-ONLY", "team")?;
         let draft = provider_row_draft(&ts(&row)?)?;
         assert_eq!(
@@ -441,12 +447,13 @@ mod tests {
             local_folder_provider_draft(&NookLocalFolderConfig::fixture("backups", " ")).is_err()
         );
 
-        let authorization = |token: &str| -> Result<GoogleDriveAuthorization, NookError> {
-            Ok(GoogleDriveAuthorization {
-                access_token: WasmFixture::secret(token)?,
-                expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
-            })
-        };
+        let authorization =
+            |token: &str| -> Result<GoogleDriveAuthorization, crate::NookRejection> {
+                Ok(GoogleDriveAuthorization {
+                    access_token: WasmFixture::secret(token)?,
+                    expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
+                })
+            };
         let saved = ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
             .with_google_drive_folder(GoogleDriveFolderId::parse("folder-1")?)?
             .with_google_drive_access(GoogleDriveAccess {
@@ -475,7 +482,7 @@ mod tests {
         }))?;
         let updated = put_provider_sign_in(&request)?.to_rust()?;
         let [row] = updated.providers.as_slice() else {
-            return Err(NookError::invariant("the row stays"));
+            return Err(NookError::invariant("the row stays").into());
         };
         assert_eq!(
             row.provider.secrets().first().map(|token| token.expose()),
@@ -485,7 +492,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn the_pat_hint_never_shows_the_token() -> Result<(), NookError> {
+    fn the_pat_hint_never_shows_the_token() -> Result<(), crate::NookRejection> {
         let hint = mask_github_pat_hint("github_pat_11AAAAAAAAAAAAAA");
         assert_eq!(hint.state(), NookGithubPatHintState::Available);
         assert_eq!(hint.value()?, "github_pat_11A…");
