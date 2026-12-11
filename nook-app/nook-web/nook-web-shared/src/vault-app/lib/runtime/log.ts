@@ -456,7 +456,8 @@ class BrowserLogRuntime {
   }
 
   private requestMethod([input, init]: LogFetchRequest): string {
-    const method = init?.method || (input instanceof Request && input.method) || "GET";
+    const method =
+      init?.method || (input instanceof Request && input.method) || "GET";
     switch (method.toUpperCase()) {
       case "GET":
         return "GET";

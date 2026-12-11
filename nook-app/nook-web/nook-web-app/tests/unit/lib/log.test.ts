@@ -30,7 +30,6 @@ describe('isIgnoredErrorSource', () => {
   })
 })
 
-
 it('persists only method, status and categories from untrusted browser interceptors', async () => {
   const canary = 'private-canary'
   const original = vi.fn()
@@ -47,12 +46,24 @@ it('persists only method, status and categories from untrusted browser intercept
   const wasm = await import('$app-wasm')
   await wasm.default()
   const record = vi.spyOn(wasm, 'log_record').mockImplementation(() => {})
-  vi.spyOn(window, 'addEventListener').mockImplementation(handlers.addEventListener.bind(handlers))
+  vi.spyOn(window, 'addEventListener').mockImplementation(
+    handlers.addEventListener.bind(handlers),
+  )
   vi.stubGlobal('console', consoleStub)
   vi.stubGlobal('fetch', fetchStub)
   const { browserLogRuntime: runtime } = await import('$lib/runtime/log')
   try {
-    const url = 'https://' + canary + ':' + canary + '@example.test/' + canary + '?key=' + canary + '#' + canary
+    const url =
+      'https://' +
+      canary +
+      ':' +
+      canary +
+      '@example.test/' +
+      canary +
+      '?key=' +
+      canary +
+      '#' +
+      canary
     const custom: RequestInit = { method: canary }
     await fetch(url, custom)
     const event: ErrorEventInit = { error, filename: url, message: canary }
@@ -67,11 +78,23 @@ it('persists only method, status and categories from untrusted browser intercept
     expect(original).toHaveBeenCalledWith(canary, error, object)
     const post: RequestInit = { method: 'POST' }
     await fetch(new Request('https://example.test/' + canary, post))
-    expect(record).toHaveBeenCalledWith('warn', 'fetch', 'HTTP 401 method=OTHER')
+    expect(record).toHaveBeenCalledWith(
+      'warn',
+      'fetch',
+      'HTTP 401 method=OTHER',
+    )
     expect(record).toHaveBeenCalledWith('warn', 'fetch', 'HTTP 401 method=POST')
     expect(record).toHaveBeenCalledWith('error', 'window', 'error')
-    expect(record).toHaveBeenCalledWith('error', 'unhandledrejection', 'nonError')
-    expect(record).toHaveBeenCalledWith('error', 'console', 'method=error arguments=3')
+    expect(record).toHaveBeenCalledWith(
+      'error',
+      'unhandledrejection',
+      'nonError',
+    )
+    expect(record).toHaveBeenCalledWith(
+      'error',
+      'console',
+      'method=error arguments=3',
+    )
     expect(object.toJSON).not.toHaveBeenCalled()
     expect(JSON.stringify(record.mock.calls)).not.toContain(canary)
     expect(JSON.stringify(record.mock.calls)).not.toContain('example.test')

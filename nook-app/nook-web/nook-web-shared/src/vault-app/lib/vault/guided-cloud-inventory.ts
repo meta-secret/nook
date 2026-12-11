@@ -233,11 +233,12 @@ export class GuidedCloudInventory {
       if (!current()) return { kind: GuidedInventoryKind.Stale };
       const caught = OperationFailure.caught(failure);
       const report = caught.report(I18N_KEYS.CloudInventoryFailed);
-      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] = {
-        provider: source.kind,
-        action: "list",
-        report,
-      };
+      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] =
+        {
+          provider: source.kind,
+          action: "list",
+          report,
+        };
       ProviderInventoryDiagnostics.record(warning);
       if (
         source.kind === "github" &&
@@ -270,12 +271,15 @@ export class GuidedCloudInventory {
         : { kind: GuidedInventoryKind.Stale };
     } catch (failure) {
       if (!this.current()) return { kind: GuidedInventoryKind.Stale };
-      const report = OperationFailure.caught(failure).report(I18N_KEYS.CloudInventoryFailed);
-      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] = {
-        provider: source.kind,
-        action: "createRepository",
-        report,
-      };
+      const report = OperationFailure.caught(failure).report(
+        I18N_KEYS.CloudInventoryFailed,
+      );
+      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] =
+        {
+          provider: source.kind,
+          action: "createRepository",
+          report,
+        };
       ProviderInventoryDiagnostics.record(warning);
       return this.failed(report.messageKey);
     }

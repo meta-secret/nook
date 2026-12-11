@@ -393,7 +393,10 @@ class ExtensionWasmRuntime {
       case true:
         break
     }
-    switch (Boolean(window.PublicKeyCredential) && Boolean(navigator.credentials)) {
+    switch (
+      Boolean(window.PublicKeyCredential) &&
+      Boolean(navigator.credentials)
+    ) {
       case false:
         throw PasskeyCeremonyFailure.unavailable()
       case true:

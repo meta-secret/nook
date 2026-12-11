@@ -118,10 +118,13 @@ interface ProviderInventoryWarning {
 
 /** Share only the provider kind with the log. The source itself contains credentials. */
 export class ProviderInventoryDiagnostics {
-  private static readonly log = browserLogRuntime.createLogger("provider-inventory");
+  private static readonly log =
+    browserLogRuntime.createLogger("provider-inventory");
 
   static record(warning: ProviderInventoryWarning): void {
-    const request: Parameters<typeof ProviderInventoryDiagnostics.log.warnWithContext>[0] = {
+    const request: Parameters<
+      typeof ProviderInventoryDiagnostics.log.warnWithContext
+    >[0] = {
       message: "provider inventory failed",
       serializedContext: JSON.stringify(warning),
     };
@@ -505,8 +508,14 @@ export class FirstRunActions {
           vault,
         ).listGoogleDriveVaults();
         if (listed.isErr()) {
-          const report = listed.error.report(I18N_KEYS.ProviderSetupGoogleVaultsListFailed);
-          const warning: ProviderInventoryWarning = { provider: source.kind, action: "list", report };
+          const report = listed.error.report(
+            I18N_KEYS.ProviderSetupGoogleVaultsListFailed,
+          );
+          const warning: ProviderInventoryWarning = {
+            provider: source.kind,
+            action: "list",
+            report,
+          };
           ProviderInventoryDiagnostics.record(warning);
           return {
             kind: FirstRunInventoryKind.Failed,
@@ -529,7 +538,11 @@ export class FirstRunActions {
           const report = OperationFailure.caught(cause).report(
             I18N_KEYS.ProviderSetupS3ListFailed,
           );
-          const warning: ProviderInventoryWarning = { provider: source.kind, action: "list", report };
+          const warning: ProviderInventoryWarning = {
+            provider: source.kind,
+            action: "list",
+            report,
+          };
           ProviderInventoryDiagnostics.record(warning);
           return {
             kind: FirstRunInventoryKind.Failed,

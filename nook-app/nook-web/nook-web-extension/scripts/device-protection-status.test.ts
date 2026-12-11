@@ -339,7 +339,7 @@ test('an insecure page blocks both passkey operations before missing APIs can of
 })
 
 test('session admission retains only a known setup stage and the typed cause', () => {
-  const cause = { kind: 'foreign', detail: { class: 'error' } }
+  const cause = { kind: 'foreign', detail: { class: 'error' } } as const
   const response = {
     ok: false,
     error: SessionOperationFailureKind.Failed,
