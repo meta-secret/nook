@@ -33,6 +33,7 @@ getrandom = "0.4.3"
 base64 = "0.23.1"
 prost = "0.14.6"
 thiserror = "2.0.21"
+strum = { version = "0.27.2", features = ["derive"] }
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
 aes = "0.9.4"
 cbc = { version = "0.2.1", features = ["alloc"] }

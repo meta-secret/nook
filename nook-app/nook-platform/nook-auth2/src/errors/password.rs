@@ -5,7 +5,11 @@ use thiserror::Error;
 
 pub type PasswordResult<T> = Result<T, PasswordError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(PasswordErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why password generation failed.")]
 pub enum PasswordError {
     #[error("Password length must be between {min} and {max}.")]
     LengthOutOfRange {

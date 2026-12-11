@@ -8,7 +8,13 @@ use thiserror::Error;
 
 pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(MultiDeviceErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(
+    doc = "Why a keyring or device membership operation failed, without its identifiers."
+)]
 pub enum MultiDeviceError {
     #[error("Failed to generate key: {0}")]
     GenerateKey(String),

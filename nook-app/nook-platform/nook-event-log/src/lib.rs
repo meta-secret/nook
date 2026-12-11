@@ -47,7 +47,7 @@ pub use epoch::{
 };
 pub use epoch_checkpoint_state::EpochMetadataState;
 pub use epoch_vault_name::EpochVaultName;
-pub use errors::{EventError, EventResult};
+pub use errors::{EventError, EventErrorKind, EventResult};
 pub use event::{
     EncryptedSecretPayload, EpochCheckpointRequirement, GenesisImportContents,
     GenesisImportPayload, GenesisImportRequest, SecurityRotationTrigger,

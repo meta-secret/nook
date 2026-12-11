@@ -9,11 +9,13 @@ mod secret_payload;
 mod validation;
 mod vault_crypto;
 
-pub use age_crypto::AgeCryptoError;
-pub use device_key_protection::{DeviceKeyProtectionError, DeviceKeyProtectionResult};
-pub use enrollment::{EnrollmentError, EnrollmentResult};
-pub use multi_device::{MultiDeviceError, MultiDeviceResult};
-pub use password::{PasswordError, PasswordResult};
-pub use secret_payload::{SecretPayloadError, SecretPayloadResult};
-pub use validation::{ValidationError, ValidationResult};
-pub use vault_crypto::{VaultCryptoError, VaultCryptoResult};
+pub use age_crypto::{AgeCryptoError, AgeCryptoErrorKind};
+pub use device_key_protection::{
+    DeviceKeyProtectionError, DeviceKeyProtectionErrorKind, DeviceKeyProtectionResult,
+};
+pub use enrollment::{EnrollmentError, EnrollmentErrorKind, EnrollmentResult};
+pub use multi_device::{MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult};
+pub use password::{PasswordError, PasswordErrorKind, PasswordResult};
+pub use secret_payload::{SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult};
+pub use validation::{ValidationError, ValidationKind, ValidationResult};
+pub use vault_crypto::{VaultCryptoError, VaultCryptoErrorKind, VaultCryptoResult};

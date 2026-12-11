@@ -50,7 +50,11 @@ impl RecoveryStrength {
 }
 
 /// Why typed words, a confirmation, or an unsealing were refused.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(RecoveryPassphraseErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why recovery words were refused, without the words.")]
 pub enum RecoveryPassphraseError {
     #[error("A recovery passphrase needs a label.")]
     LabelRequired,

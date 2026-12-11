@@ -5,7 +5,11 @@ use thiserror::Error;
 
 pub type SessionResult<T> = Result<T, SessionError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(SessionErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a vault session operation failed, without its identifiers.")]
 pub enum SessionError {
     #[error("projection cache is empty")]
     EmptyProjectionCache,

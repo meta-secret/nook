@@ -5,7 +5,11 @@ use thiserror::Error;
 
 pub type VaultFormatResult<T> = Result<T, VaultFormatError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(VaultFormatErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a stored vault could not be read or written, without its contents.")]
 pub enum VaultFormatError {
     #[error("Unrecognized vault format (first non-empty line: {first_line:?})")]
     UnrecognizedFormat { first_line: String },

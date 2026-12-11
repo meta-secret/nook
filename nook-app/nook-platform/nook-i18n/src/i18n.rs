@@ -104,14 +104,6 @@ pub struct TranslateWithReplacementsRequest<'a, K> {
     pub replacements: &'a [(String, String)],
 }
 
-/// Named values required by `TranslationCatalog::resolve_error_message`.
-#[derive(Clone, Copy)]
-pub struct ResolveErrorMessageRequest<'a> {
-    pub catalog_json: &'a str,
-    pub locale: &'a str,
-    pub message: &'a str,
-}
-
 /// Named values required by `TranslationCatalog::merge_translation_catalogs`.
 #[derive(Clone, Copy)]
 pub struct MergeTranslationCatalogsRequest<'a> {
@@ -130,10 +122,6 @@ pub enum TranslationLookup {
     Found(String),
     Missing,
     InvalidCatalog,
-}
-enum TranslationPrefixMatch<'a> {
-    Unmatched,
-    Remainder(&'a str),
 }
 
 #[derive(Clone, Copy)]
@@ -154,12 +142,6 @@ pub struct TranslateRequest<'a, K> {
 struct LookupKeyRequest<'a> {
     json_str: &'a str,
     key: &'a str,
-}
-
-#[derive(Clone, Copy)]
-struct TranslationPrefix<'a> {
-    value: &'a str,
-    prefix: &'a str,
 }
 
 impl TranslationCatalog {
@@ -297,14 +279,6 @@ impl TranslationCatalog {
     }
 }
 
-/// Removes stable storage-adapter prefixes and translates error keys.
-impl TranslationCatalog {
-    #[must_use]
-    pub fn resolve_error_message(request: ResolveErrorMessageRequest<'_>) -> String {
-        CatalogApplication::Full.resolve_error_message(request)
-    }
-}
-
 /// Deep-merges two JSON catalogs. Overlay wins on scalar and array conflicts.
 ///
 /// This keeps newer bundled keys available when an older wasm/catalog copy is
@@ -377,23 +351,6 @@ impl TranslationCatalog {
     fn lookup_key(request: LookupKeyRequest<'_>) -> TranslationLookup {
         let LookupKeyRequest { json_str, key } = request;
         CatalogApplication::Full.lookup_catalog(json_str, key)
-    }
-}
-
-impl TranslationCatalog {
-    fn strip_prefix_ignore_ascii_case(
-        request: TranslationPrefix<'_>,
-    ) -> TranslationPrefixMatch<'_> {
-        let TranslationPrefix { value, prefix } = request;
-        match value.get(..prefix.len()) {
-            Some(candidate) if candidate.eq_ignore_ascii_case(prefix) => {
-                match value.get(prefix.len()..) {
-                    Some(tail) => TranslationPrefixMatch::Remainder(tail),
-                    None => TranslationPrefixMatch::Unmatched,
-                }
-            }
-            _ => TranslationPrefixMatch::Unmatched,
-        }
     }
 }
 
@@ -606,22 +563,6 @@ mod tests {
             ),
             // A message that names a value twice shows it both times.
             "first first"
-        );
-        assert_eq!(
-            TranslationCatalog::resolve_error_message(ResolveErrorMessageRequest {
-                catalog_json: AppLocale::get_translation_catalog("en"),
-                locale: "en",
-                message: "GitHub error: Drive error: errors.engine_unavailable"
-            }),
-            "Vault engine is not available. Refresh the page and try again."
-        );
-        assert_eq!(
-            TranslationCatalog::resolve_error_message(ResolveErrorMessageRequest {
-                catalog_json: "{}",
-                locale: "en",
-                message: "Drive error: unavailable"
-            }),
-            "Drive error: unavailable"
         );
     }
 

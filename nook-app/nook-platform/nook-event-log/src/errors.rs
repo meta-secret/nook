@@ -9,7 +9,11 @@ use crate::identity_control::IdentityEventSchemaVersion;
 
 pub type EventResult<T> = Result<T, EventError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(EventErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why an event-log operation failed, without its identifiers.")]
 pub enum EventError {
     #[error("invalid or incomplete Automerge manifest change")]
     InvalidManifestChange,
