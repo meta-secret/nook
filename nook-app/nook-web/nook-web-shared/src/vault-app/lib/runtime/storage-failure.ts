@@ -30,7 +30,6 @@ export enum VaultStorageFailureKind {
   VaultSelectionFailed = "vaultSelectionFailed",
   DuplicateProvider = "duplicateProvider",
   LocalFolderUnsupported = "localFolderUnsupported",
-  LocalFolderAutomationUnavailable = "localFolderAutomationUnavailable",
   PeerTimeout = "peerTimeout",
   PeerFailed = "peerFailed",
   BroadcastFailed = "broadcastFailed",
@@ -50,10 +49,19 @@ export class OperationFailure {
 
   static caught<Thrown>(cause: Thrown): OperationFailure {
     return Match.value(cause).pipe(
-      Match.when(Match.instanceOf(OperationFailure), (failure): OperationFailure => failure),
-      Match.when(Match.instanceOf(Error), (error) => new OperationFailure(read_nook_failure(error))),
+      Match.when(
+        Match.instanceOf(OperationFailure),
+        (failure): OperationFailure => failure,
+      ),
+      Match.when(
+        Match.instanceOf(Error),
+        (error) => new OperationFailure(read_nook_failure(error)),
+      ),
       Match.orElse(() => {
-        const failure: NookFailure = { kind: "foreign", detail: { class: "nonError" } };
+        const failure: NookFailure = {
+          kind: "foreign",
+          detail: { class: "nonError" },
+        };
         return new OperationFailure(failure);
       }),
     );
@@ -106,10 +114,13 @@ export class VaultStorageFailure extends OperationFailure {
 
   private static browser(kind: AppStorageFailureKind): NookFailure {
     return Match.value(kind).pipe(
-      Match.when(VaultStorageFailureKind.DeviceAuthorizationRequired, (): NookFailure => ({
-        kind: "refusal",
-        detail: { kind: "deviceProtectionAuthorizationRequired" },
-      })),
+      Match.when(
+        VaultStorageFailureKind.DeviceAuthorizationRequired,
+        (): NookFailure => ({
+          kind: "refusal",
+          detail: { kind: "deviceProtectionAuthorizationRequired" },
+        }),
+      ),
       Match.orElse((detail): NookFailure => ({ kind: "browser", detail })),
     );
   }

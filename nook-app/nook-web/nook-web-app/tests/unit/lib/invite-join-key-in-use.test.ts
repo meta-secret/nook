@@ -1,5 +1,6 @@
+import { iCloudOAuthSession } from '$lib/auth/icloud/oauth'
 import { NookFailureFixture } from '../nook-failure-fixture'
-import type { GoogleDriveAccess, NookFailure, TokenSource } from '$app-wasm'
+import type { GoogleDriveAccess, InviteGrant, NookFailure, TokenSource } from '$app-wasm'
 import { unselectedVaultScope } from '$lib/auth/providers'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
@@ -206,3 +207,98 @@ test('a rejected saved Drive grant and a fresh retry each record only their own 
     manager.free()
   }
 })
+
+test.each(['trap', 'rejection'] as const)(
+  'iCloud reads the browser session and a provider %s after binding records only known rollback facts',
+  async (outcome) => {
+    const state = VaultStateTestFixture.create()
+    const manager = new NookVaultManager()
+    const architecture = default_vault_architecture()
+    state.openManager(manager)
+    VaultStateTestFixture.runStorageImmediately(state)
+    state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    const account = 'member@icloud.com'
+    const row = ProviderRowFixture.icloud(ProviderRowFixture.unscoped('shared'))
+    vi.spyOn(state, 'initDeviceIdentity').mockResolvedValue(
+      ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
+    )
+    vi.spyOn(manager, 'load_auth_providers_snapshot').mockResolvedValue({
+      providers: [],
+      activeVaultStoreId: unselectedVaultScope(),
+    })
+    vi.spyOn(iCloudOAuthSession, 'currentEnrollmentAccess').mockResolvedValue(
+      ok({
+        webAuthToken: ProviderFixtureCredentials.ICLOUD_TOKEN,
+        account: { state: 'email', email: account },
+      }),
+    )
+    vi.spyOn(iCloudOAuthSession, 'enrollmentTokenCurrent').mockReturnValue(true)
+    vi.spyOn(iCloudOAuthSession, 'acceptICloudSharedVault').mockResolvedValue(
+      ok({
+        role: 'owner', zoneName: 'zone', ownerRecordName: 'owner',
+        rootRecordName: 'root', shortGuid: 'guid',
+        storageTargetId: ProviderFixtureCredentials.ICLOUD_SHARE,
+      }),
+    )
+    decrypt.mockReturnValue({
+      providers: [enrollment_shared_provider_for_architecture(row, architecture, account)],
+      entryId: 'entry',
+      identityId: 'private-id',
+      identityLabel: 'private-label',
+      free: vi.fn(),
+    })
+    const grant: InviteGrant = {
+      kind: 'sharedSignIn',
+      detail: { provider: 'iCloud', token: 'browserSession' },
+    }
+    const trap: NookFailure = {
+      kind: 'flow',
+      detail: {
+        kind: 'inviteJoin',
+        detail: {
+          grant,
+          step: { kind: 'providerCall' },
+          switchBack: { kind: 'unknown' },
+          source: { kind: 'engine', detail: { kind: 'trapped' } },
+        },
+      },
+    }
+    const rejection: NookFailure = {
+      kind: 'flow',
+      detail: {
+        kind: 'inviteJoin',
+        detail: {
+          grant,
+          step: { kind: 'provider', detail: 'remoteKeyringFetch' },
+          switchBack: { kind: 'failed', detail: { kind: 'browser', detail: 'lockFailed' } },
+          source: { kind: 'browser', detail: 'timedOut' },
+        },
+      },
+    }
+    const bind = vi.spyOn(manager, 'bind_local_identity_to_invitation').mockResolvedValue()
+    const join = vi.spyOn(manager, 'join_identity_with_invite')
+    const failures = {
+      trap: { error: new WebAssembly.RuntimeError('private-trap'), expected: trap },
+      rejection: { error: new NookFailureFixture(rejection), expected: rejection },
+    }
+    const failure = failures[outcome]
+    join.mockRejectedValue(failure.error)
+    try {
+      await state.connectWithEnrollmentCode({ code: 'private-code', password: 'private-password', keys: [] })
+      expect(bind).toHaveBeenCalledOnce()
+      expect(join).toHaveBeenCalledOnce()
+      expect(join.mock.calls[0]?.[3]).toEqual(grant)
+      const [warning] = mockLogger.warnWithContext.mock.calls.flat()
+      expect(warning).toBeDefined()
+      if (!warning) throw new Error('missing provider warning')
+      expect(JSON.parse(warning.serializedContext)).toMatchObject({failure: failure.expected})
+      expect(warning.serializedContext).not.toContain('private-')
+      expect(warning.serializedContext).not.toContain(account)
+      expect(warning.serializedContext).not.toContain(ProviderFixtureCredentials.ICLOUD_TOKEN)
+    } finally {
+      architecture.free()
+      state.clearManager()
+      manager.free()
+    }
+  },
+)

@@ -3,6 +3,7 @@ import type {
   InviteJoinStep,
   MessageKey,
   NookFailure,
+  ProviderSwitchBack,
 } from "$app-wasm";
 import { browserLogRuntime } from "$lib/runtime/log";
 import { OperationFailure } from "$lib/runtime/storage-failure";
@@ -39,6 +40,23 @@ export class InviteJoinDiagnostics {
     return report.messageKey;
   }
 
+  private get switchBack(): ProviderSwitchBack {
+    switch (this.step.kind) {
+      case "providerCall":
+      case "provider":
+        return { kind: "unknown" };
+      case "payloadDecryption":
+      case "providerPlan":
+      case "providerGrant":
+      case "deviceIdentity":
+      case "invitationBinding":
+      case "providerSave":
+      case "otherProvidersSave":
+      case "inviteFollow":
+        return { kind: "notRequired" };
+    }
+  }
+
   private context(failure: OperationFailure): OperationFailure {
     const source = failure.failure;
     // The engine already recorded its precise join step and rollback.
@@ -53,7 +71,7 @@ export class InviteJoinDiagnostics {
             detail: {
               grant: this.grant,
               step: this.step,
-              switchBack: { kind: "notRequired" },
+              switchBack: this.switchBack,
               source,
             },
           },

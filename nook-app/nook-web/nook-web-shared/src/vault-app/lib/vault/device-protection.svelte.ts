@@ -51,7 +51,6 @@ class DeviceProtectionDiagnostics {
     log.warnWithContext(context);
     return report.messageKey;
   }
-
 }
 
 interface VaultDeviceProtectionSetupRequest {

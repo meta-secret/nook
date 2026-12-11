@@ -66,15 +66,6 @@ export class ProviderSelectionActions {
     try {
       folder = await choose_local_folder_backup_directory();
     } catch (failure) {
-      if (
-        failure instanceof Error &&
-        failure.message.includes("Page.setInterceptFileChooserDialog")
-      )
-        return err(
-          new VaultStorageFailure(
-            VaultStorageFailureKind.LocalFolderAutomationUnavailable,
-          ),
-        );
       return err(new NativeVaultStorageFailure(failure));
     }
     try {

@@ -528,7 +528,7 @@ export class PasswordEnrollmentActions {
       saved.kind === "existing" ? provider_row_draft(saved.provider) : grant;
     attempt.grant = {
       kind: "sharedSignIn",
-      detail: { provider: "iCloud", token: "freshSignIn" },
+      detail: { provider: "iCloud", token: "browserSession" },
     };
     const access = await iCloudOAuthSession.currentEnrollmentAccess();
     if (!current()) return this.interruptedGrant();
@@ -718,6 +718,7 @@ export class PasswordEnrollmentActions {
                     VaultStorageFailureKind.GenerationChanged,
                   ),
                 );
+              attempt.step = { kind: "providerCall" };
               await admittedManager.value.join_identity_with_invite(
                 code,
                 password,

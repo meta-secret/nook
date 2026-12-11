@@ -115,7 +115,9 @@ export class VaultConnectionActions {
             state,
           ).syncLocalFolderProvider(syncLocalFolderProviderArgs);
           if (localSync.isErr()) {
-            const failure = new ProviderSyncFailures("connect").forRow(provider)(localSync.error);
+            const failure = new ProviderSyncFailures("connect").forRow(
+              provider,
+            )(localSync.error);
             const report = failure.report(I18N_KEYS.AuthStorageSyncFailed);
             const warning: Parameters<typeof log.warnWithContext>[0] = {
               message: "local folder sync failed",
@@ -362,7 +364,9 @@ export class VaultConnectionActions {
           ProviderSyncFreshness.Forced,
         );
         if (synchronized.isErr()) {
-          const report = synchronized.error.report(I18N_KEYS.AuthStorageSyncFailed);
+          const report = synchronized.error.report(
+            I18N_KEYS.AuthStorageSyncFailed,
+          );
           const warning: Parameters<typeof log.warnWithContext>[0] = {
             message: "post-login synchronization failed",
             serializedContext: JSON.stringify(report),

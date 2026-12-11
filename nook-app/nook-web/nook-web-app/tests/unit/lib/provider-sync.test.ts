@@ -424,7 +424,10 @@ describe('provider synchronization', () => {
       kind: 'provider',
       detail: {
         request: { kind: 's3', detail: 'wakeProbe' },
-        cause: { kind: 'answered', detail: { status: 403, meaning: 'forbidden' } },
+        cause: {
+          kind: 'answered',
+          detail: { status: 403, meaning: 'forbidden' },
+        },
       },
     }
     hint.mockRejectedValue(new NookFailureFixture(source))

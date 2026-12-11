@@ -80,7 +80,9 @@ export class IdentityPlanFailure {
     Match.value(refusal).pipe(
       Match.when(Match.instanceOf(OperationFailure), (cause) => {
         const report = cause.report(this.translationKey);
-        const warning: Parameters<typeof IdentityPlanFailure.log.warnWithContext>[0] = {
+        const warning: Parameters<
+          typeof IdentityPlanFailure.log.warnWithContext
+        >[0] = {
           message: "identity operation failed",
           serializedContext: JSON.stringify(report),
         };
@@ -109,7 +111,10 @@ export class IdentityPlanFailure {
 
   private reason(): string | false {
     return Match.value(this.refusal).pipe(
-      Match.when(Match.instanceOfUnsafe(OperationFailure), (failure) => failure.report(this.translationKey).messageKey),
+      Match.when(
+        Match.instanceOfUnsafe(OperationFailure),
+        (failure) => failure.report(this.translationKey).messageKey,
+      ),
       Match.orElse((key) => key),
     );
   }
