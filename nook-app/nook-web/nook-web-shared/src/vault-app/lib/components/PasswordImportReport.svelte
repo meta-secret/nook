@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Effect } from 'effect'
   import { I18N_KEYS, type I18nKey } from '../../../generated/i18n-keys'
   import type { NookImportResult } from '$lib/nook'
   import type { VaultState } from '$lib/vault.svelte'
@@ -18,6 +19,20 @@
     testId: string
   } = $props()
 
+  // The panel transfers completed reports here. Release the previous report
+  // on replacement or teardown, independently of any language changes.
+  $effect(() => {
+    const report = result
+    return () => {
+      switch (report) {
+        case false:
+          return
+        default:
+          report.free()
+      }
+    }
+  })
+
   function reportLabels(report: NookImportResult) {
     const imported: TranslationRequest = {
       key: importedKey,
@@ -34,17 +49,22 @@
       key: I18N_KEYS.ImportFeedbackSkippedPasskeys,
       replacements: { count: String(report.skippedPasskeys) },
     }
-    const reasons = report.passkeySkips.map((skip) => {
-      const reason: TranslationRequest = {
-        key: skip.translationKey,
-        replacements: { count: String(skip.count), detail: skip.detail },
-      }
-      return vault.t(reason)
-    })
+    // The WASM getter returns a fresh array of owned handles. Release the
+    // entire batch even if one of the translations fails.
+    const skips = report.passkeySkips
+    const reasons = Effect.runSync(
+      Effect.sync(() => skips.map((skip) => skip.message(vault.translations))).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            for (const skip of skips) skip.free()
+          }),
+        ),
+      ),
+    )
     return {
       imported: vault.t(imported),
       skipped: vault.t(skipped),
-      passkeys: report.skippedPasskeys > 0 ? vault.t(passkeys) : '',
+      passkeys,
       reasons,
     }
   }
@@ -62,9 +82,9 @@
     >
       <p class="font-medium">{labels.imported}</p>
       <p class="text-xs text-muted-foreground">{labels.skipped}</p>
-      {#if labels.passkeys}
+      {#if result.skippedPasskeys > 0}
         <p class="font-medium text-warning" data-testid="import-skipped-passkeys">
-          {labels.passkeys}
+          {vault.t(labels.passkeys)}
         </p>
         {#if labels.reasons.length > 0}
           <ul class="list-disc space-y-0.5 pl-5 text-xs" data-testid="import-passkey-skip-reasons">

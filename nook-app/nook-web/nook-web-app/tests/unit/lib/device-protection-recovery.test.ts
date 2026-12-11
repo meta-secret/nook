@@ -1,6 +1,14 @@
 import { ok, type Result } from 'neverthrow'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+const warnWithContext = vi.hoisted(() => vi.fn())
+
+vi.mock('$lib/runtime/log', () => ({
+  browserLogRuntime: {
+    createLogger: () => ({ warnWithContext }),
+  },
+}))
+
 vi.mock('$app-wasm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('$app-wasm')>()
   return {
@@ -70,6 +78,11 @@ describe('device protection recovery', () => {
     expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Pin)
     expect(state.deviceProtectionLockedStatus).toBe(DeviceProtectionStatus.Pin)
     expect(state.errorMsg).toBe('Recovery failed')
+    const warnings = JSON.stringify(warnWithContext.mock.calls)
+    expect(warnings).toContain('device_protection.recovery_failed')
+    expect(warnings).toContain('foreign')
+    expect(warnings).not.toContain('provider cleanup failed')
+    expect(warnings).not.toContain('0123456789abcdef')
     expect(state.adoptLocalDataStorageGeneration).toHaveBeenCalledTimes(2)
   })
 })

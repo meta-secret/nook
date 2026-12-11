@@ -140,11 +140,6 @@ export function installMockPasskeyRuntime() {
       }
     }) {
       const mode = localStorage.getItem('nook_e2e_passkey_mode')
-      if (mode === 'unavailable') {
-        throw new Error(
-          'PASSKEY_UNAVAILABLE: passkeys are unavailable in this browser profile',
-        )
-      }
       if (mode === 'cancel') {
         throw new DOMException(
           'The operation was cancelled.',
@@ -214,11 +209,6 @@ export function installMockPasskeyRuntime() {
         await new Promise((resolve) => window.setTimeout(resolve, 50))
       }
       const mode = localStorage.getItem('nook_e2e_passkey_mode')
-      if (mode === 'unavailable') {
-        throw new Error(
-          'PASSKEY_UNAVAILABLE: passkeys are unavailable in this browser profile',
-        )
-      }
       if (mode === 'cancel') {
         throw new DOMException(
           'The operation was cancelled.',
@@ -252,8 +242,16 @@ export function installMockPasskeyRuntime() {
     configurable: true,
     value: credentials.get,
   })
-  Object.defineProperty(navigator, 'credentials', {
+  const availability: PropertyDescriptor = {
     configurable: true,
-    value: credentials,
-  })
+    get() {
+      switch (localStorage.getItem('nook_e2e_passkey_mode')) {
+        case 'unavailable':
+          return
+        default:
+          return credentials
+      }
+    },
+  }
+  Object.defineProperty(navigator, 'credentials', availability)
 }

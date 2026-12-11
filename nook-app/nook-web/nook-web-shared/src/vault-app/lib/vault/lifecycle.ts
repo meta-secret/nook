@@ -24,7 +24,7 @@ import {
   type NookVaultManager,
 } from "$app-wasm";
 import {
-  unlockDeviceProtection,
+  PasskeyDeviceProtection,
   type PasskeyCeremonyFailure,
 } from "$lib/auth/passkey-device-protection";
 import * as sentinelGenesisActions from "$lib/vault/sentinel-genesis";
@@ -192,9 +192,9 @@ export class VaultInitializationActions {
               > => {
                 const manager = state.admitManager();
                 if (manager.isErr()) return storageErr(manager.error);
-                return (await unlockDeviceProtection(manager.value)).map(
-                  () => DeviceIdentityAuthorizationState.PasskeyUnlocked,
-                );
+                return (
+                  await new PasskeyDeviceProtection(manager.value).unlock()
+                ).map(() => DeviceIdentityAuthorizationState.PasskeyUnlocked);
               },
             );
             if (authorization.isErr()) {
