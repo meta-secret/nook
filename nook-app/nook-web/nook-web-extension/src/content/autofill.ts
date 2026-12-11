@@ -149,6 +149,7 @@ export class AuthenticationScanRenderLifecycle {
   )
 
   private invalidateAndSchedule(): void {
+    this.idleEvidence.discardLabelReferences()
     this.request.scanState.invalidatePendingScan()
     this.schedule()
   }
@@ -693,17 +694,16 @@ export class AuthenticationScanRenderLifecycle {
 
   handleMutations(records: AuthenticationMutationBatch): void {
     this.checkpoint.revision++
-    if (this.checkpoint.present && this.checkpoint.changed()) return
     if (!this.requiresWorkflowObservation()) {
       const changes = idleDiscoveryChanges(records)
       if (!changes.length) return
-      if (this.fields.changed(changes)) {
-        this.invalidateAndSchedule()
-      } else {
-        this.idleEvidence.observe(changes)
-      }
+      if (this.fields.changed(changes)) this.invalidateAndSchedule()
+      else this.idleEvidence.observe(changes)
       return
     }
+    // Focused UI can close before a scheduled full scan resets idle evidence.
+    this.idleEvidence.discardLabelReferences()
+    if (this.checkpoint.present && this.checkpoint.changed()) return
     if (widgetState.host.kind === WidgetHostKind.Attached) {
       const mountedHost = widgetState.host.mountedElement
       const mountedHostWasRemoved = records.some(

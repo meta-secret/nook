@@ -210,3 +210,21 @@ test.each([
     expect(wake).toHaveBeenCalledTimes(expected ? 1 : 0)
   },
 )
+
+test('resuming idle after skipped mutations recognizes a newly linked external label', async () => {
+  document.body.innerHTML =
+    '<span id="action">Play</span><button>Continue</button>'
+  const label = document.getElementById('action')
+  const button = document.querySelector('button')
+  assert(label && button)
+  observe(() => label.append('back'))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(wake).not.toHaveBeenCalled()
+  evidence.discardLabelReferences()
+  button.setAttribute('aria-labelledby', 'action')
+  observe(() => {
+    label.textContent = 'Sign in with a passkey'
+  })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(wake).toHaveBeenCalledOnce()
+})

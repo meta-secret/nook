@@ -1,46 +1,85 @@
+import { type AuthenticationMutationBatch } from '../../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import { passkeyControlSelector } from '../../../../nook-web-shared/src/extension/password-form-fields'
 
-const labelledControl = ':is(' + passkeyControlSelector + ')[aria-labelledby]'
+const labelled = '[aria-labelledby]'
+
+type LabelReference = {
+  readonly tokens: string
+  readonly element: WeakRef<Element>
+}
 
 /** Native ID references let labels change outside their control's subtree. */
 export class IdlePasskeyLabels {
-  private byId: Map<string, Set<Element>> | false = false
+  private initialized = false
+  private readonly byId = new Map<string, Set<LabelReference>>()
+  private readonly byElement = new WeakMap<Element, LabelReference>()
 
-  invalidate(): void {
-    this.byId = false
+  private update(element: Element): void {
+    const previous = this.byElement.get(element)
+    const tokens =
+      element.getRootNode() === document
+        ? element.getAttribute('aria-labelledby') || ''
+        : ''
+    if ((previous?.tokens || '') === tokens) return
+    if (previous) {
+      for (const id of previous.tokens.split(/\s+/u)) {
+        const references = this.byId.get(id)
+        if (references?.delete(previous) && !references.size)
+          this.byId.delete(id)
+      }
+      this.byElement.delete(element)
+    }
+    if (!tokens) return
+    const reference: LabelReference = { tokens, element: new WeakRef(element) }
+    this.byElement.set(element, reference)
+    for (const id of tokens.split(/\s+/u).filter(Boolean)) {
+      const references = this.byId.get(id)
+      if (references) references.add(reference)
+      else this.byId.set(id, new Set([reference]))
+    }
   }
 
-  structureChanged(node: Element): void {
-    if (
-      this.byId &&
-      (node.matches(labelledControl) ||
-        (node.childElementCount && node.querySelector(labelledControl)))
-    )
-      this.invalidate()
-  }
-
-  private references(): Map<string, Set<Element>> {
-    if (this.byId) return this.byId
-    const references = new Map<string, Set<Element>>()
-    for (const control of document.querySelectorAll(labelledControl)) {
-      for (const id of (control.getAttribute('aria-labelledby') || '')
-        .split(/\s+/u)
-        .filter(Boolean)) {
-        const controls = references.get(id)
-        if (controls) controls.add(control)
-        else references.set(id, new Set([control]))
+  /** Records describe intermediate edits, but their nodes expose the final DOM. */
+  synchronize(records: AuthenticationMutationBatch): void {
+    if (!this.initialized) return
+    const roots = new Set<Element>()
+    for (const record of records) {
+      if (
+        record.attributeName === 'aria-labelledby' &&
+        record.target instanceof Element
+      ) {
+        this.update(record.target)
+      } else if (record.type === 'childList') {
+        for (const node of [...record.addedNodes, ...record.removedNodes])
+          if (node instanceof Element) roots.add(node)
       }
     }
-    this.byId = references
-    return references
+    for (const root of roots) {
+      if (root.hasAttribute('aria-labelledby') || this.byElement.has(root))
+        this.update(root)
+      if (root.childElementCount)
+        for (const child of root.querySelectorAll(labelled)) this.update(child)
+    }
   }
 
   affected(record: MutationRecord): Set<Element> {
-    const references = this.references()
     const controls = new Set<Element>()
-    if (!references.size) return controls
+    if (this.initialized && !this.byId.size) return controls
     const add = (id: string): void => {
-      for (const control of references.get(id) || []) controls.add(control)
+      if (!this.initialized) {
+        for (const element of document.querySelectorAll(labelled))
+          this.update(element)
+        this.initialized = true
+      }
+      // Read eligibility live so role, href, type and marker changes need no reindex.
+      for (const ref of this.byId.get(id) || []) {
+        const element = ref.element.deref()
+        if (
+          element?.getRootNode() === document &&
+          element.matches(passkeyControlSelector)
+        )
+          controls.add(element)
+      }
     }
     if (record.attributeName === 'id' && record.oldValue) add(record.oldValue)
     for (

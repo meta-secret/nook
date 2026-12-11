@@ -56,7 +56,7 @@ const visibilityAttributes = new Set([
  * Neither the projection nor its source nodes authorize an action. */
 export class IdleAuthenticationEvidence {
   private readonly addedMedia = new Set<Element>()
-  private readonly labels = new IdlePasskeyLabels()
+  private labels: IdlePasskeyLabels | false = false
   private readonly controls = new Set<Element>()
   private readonly media = new Set<Element>()
   private readonly headings = new Set<HTMLElement>()
@@ -76,10 +76,16 @@ export class IdleAuthenticationEvidence {
     this.controls.clear()
     this.media.clear()
     this.addedMedia.clear()
-    this.labels.invalidate()
+    this.discardLabelReferences()
+  }
+
+  discardLabelReferences(): void {
+    this.labels = false
   }
 
   observe(records: AuthenticationMutationBatch): void {
+    const labels = (this.labels ||= new IdlePasskeyLabels())
+    labels.synchronize(records)
     const { controls, media, headings } = this
     const collect = (element: Element): void => {
       if (element.matches(passkeyControlSelector)) controls.add(element)
@@ -106,24 +112,8 @@ export class IdleAuthenticationEvidence {
       )
         continue
       const attribute = record.attributeName || ''
-      if (
-        [
-          'aria-labelledby',
-          'role',
-          'href',
-          'type',
-          'data-nook-passkey-control',
-        ].includes(attribute)
-      )
-        this.labels.invalidate()
-      if (record.type === 'childList') {
-        for (const node of [...record.addedNodes, ...record.removedNodes]) {
-          if (node instanceof Element) this.labels.structureChanged(node)
-        }
-      }
       if (record.type !== 'attributes' || attribute === 'id')
-        for (const control of this.labels.affected(record))
-          controls.add(control)
+        for (const control of labels.affected(record)) controls.add(control)
       const copyChanged =
         record.type !== 'attributes' || controlCopyAttributes.has(attribute)
       if (copyChanged) {
