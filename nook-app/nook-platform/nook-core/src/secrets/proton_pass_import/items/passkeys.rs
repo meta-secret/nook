@@ -189,7 +189,7 @@ impl ExportedKey {
         let bytes = Self::decoded(&self.content.0, Field::Content)?;
         let credential = Credential::open(&bytes)?;
         let key = credential.key()?;
-        credential.reject_prf_state()?;
+        credential.check_extensions()?;
         if !self.rp_id.is_empty() && !self.rp_id.eq_ignore_ascii_case(credential.rp_id()) {
             return Err(Reason::RpIdMismatch);
         }
@@ -583,7 +583,25 @@ mod tests {
                     .entry()?,
                 Reason::InvalidKey,
             ),
+            (
+                base()?
+                    .credential("/key/par/0/1", json!({"t":"bytes","c":[1]}))?
+                    .entry()?,
+                Reason::InvalidKeyParameter(Parameter::Crv),
+            ),
             (base()?.credential("/ext", prf)?.entry()?, Reason::PrfState),
+            (
+                base()?
+                    .credential("/ext", json!({"hmac_secret": null, "cred_protect": 2}))?
+                    .entry()?,
+                Reason::UnsupportedExtension,
+            ),
+            (
+                base()?
+                    .credential("/ext", json!({"cred_protect": null}))?
+                    .entry()?,
+                Reason::UnsupportedExtension,
+            ),
             (
                 base()?.export("userDisplayName", json!(""))?.entry()?,
                 Reason::InvalidRecord(PasskeyRecordField::UserDisplayName),

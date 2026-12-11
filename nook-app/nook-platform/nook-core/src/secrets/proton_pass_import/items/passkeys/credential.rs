@@ -23,7 +23,7 @@ use serde::{
     Deserialize,
     de::{DeserializeOwned, IgnoredAny},
 };
-use std::io::Cursor;
+use std::{collections::BTreeMap, io::Cursor};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// `SerializedPassKey.v` accepted by upstream `deserialize_passkey`.
@@ -63,6 +63,16 @@ impl Failure {
         }
     }
 
+    /// The one named string classification in this decoder, kept because no
+    /// typed alternative exists: `rmp_serde::decode::Error` does not override
+    /// serde's `de::Error::{missing_field, duplicate_field, invalid_type,
+    /// invalid_length, invalid_value, unknown_variant}`, so each reaches it
+    /// only through `de::Error::custom` as `Error::Syntax(String)` with
+    /// serde's fixed default wording. Typing these would need a second
+    /// `Deserializer` with its own error type. Only those fixed prefixes and
+    /// this format's own member names are read; nothing else from the message
+    /// is kept. Any other message, including `custom` errors from derived
+    /// enums, is `Malformed`.
     fn from_serde_message(message: &str) -> Self {
         let member = |rest: &str| {
             rest.split('`')
@@ -107,11 +117,26 @@ pub(super) struct Credential {
     ext: Option<Extensions>,
 }
 
-/// Upstream `ProtonPassCredentialExtensions`; PRF seeds are never retained.
+/// Upstream `ProtonPassCredentialExtensions` as member name to value.
+/// Values are never retained, so a PRF seed is discarded while decoding.
+/// Any member other than `hmac_secret` fails closed: a new extension may
+/// carry credential state Nook would silently drop.
 #[derive(Deserialize)]
-struct Extensions {
-    #[serde(default)]
-    hmac_secret: Option<IgnoredAny>,
+#[serde(transparent)]
+struct Extensions(BTreeMap<String, Option<IgnoredAny>>);
+
+impl Extensions {
+    const HMAC_SECRET: &'static str = "hmac_secret";
+
+    fn check(&self) -> Result<(), Reason> {
+        if self.0.keys().any(|name| name != Self::HMAC_SECRET) {
+            return Err(Reason::UnsupportedExtension);
+        }
+        match self.0.get(Self::HMAC_SECRET) {
+            Some(Some(_)) => Err(Reason::PrfState),
+            Some(None) | None => Ok(()),
+        }
+    }
 }
 
 /// Upstream `ProtonKey`. `kid`, `kops` and `biv` do not affect signing.
@@ -186,7 +211,28 @@ impl ParameterValue {
     fn bytes(&self, parameter: Parameter) -> Result<&[u8], Reason> {
         match self {
             Self::Bytes(bytes) => Ok(bytes),
-            _ => Err(Reason::InvalidKeyParameter(parameter)),
+            Self::Integer(_)
+            | Self::Float(_)
+            | Self::Text(_)
+            | Self::Bool(_)
+            | Self::Null
+            | Self::Tag(_)
+            | Self::Array(_)
+            | Self::Map(_) => Err(Reason::InvalidKeyParameter(parameter)),
+        }
+    }
+
+    fn integer(&self, parameter: Parameter) -> Result<&IntegerBytes, Reason> {
+        match self {
+            Self::Integer(integer) => Ok(integer),
+            Self::Bytes(_)
+            | Self::Float(_)
+            | Self::Text(_)
+            | Self::Bool(_)
+            | Self::Null
+            | Self::Tag(_)
+            | Self::Array(_)
+            | Self::Map(_) => Err(Reason::InvalidKeyParameter(parameter)),
         }
     }
 }
@@ -234,12 +280,11 @@ impl Credential {
         self.cnt.unwrap_or(0)
     }
 
-    pub(super) fn reject_prf_state(&self) -> Result<(), Reason> {
+    /// Reject unknown extension members and stored PRF state.
+    pub(super) fn check_extensions(&self) -> Result<(), Reason> {
         match &self.ext {
-            Some(Extensions {
-                hmac_secret: Some(_),
-            }) => Err(Reason::PrfState),
-            Some(Extensions { hmac_secret: None }) | None => Ok(()),
+            Some(extensions) => extensions.check(),
+            None => Ok(()),
         }
     }
 
@@ -273,10 +318,7 @@ impl Key {
             None => return Err(Reason::Algorithm(Algorithm::Absent)),
         }
         let [crv, x, y, d] = self.parameters()?;
-        let curve = match crv {
-            ParameterValue::Integer(integer) => integer.value()?,
-            _ => return Err(Reason::InvalidKeyParameter(Parameter::Crv)),
-        };
+        let curve = crv.integer(Parameter::Crv)?.value()?;
         if curve != P256 {
             return Err(Reason::Curve(Curve::from_cose(curve)));
         }
