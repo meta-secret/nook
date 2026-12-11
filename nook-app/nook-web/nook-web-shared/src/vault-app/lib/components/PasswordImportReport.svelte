@@ -34,10 +34,18 @@
       key: I18N_KEYS.ImportFeedbackSkippedPasskeys,
       replacements: { count: String(report.skippedPasskeys) },
     }
+    const reasons = report.passkeySkips.map((skip) => {
+      const reason: TranslationRequest = {
+        key: skip.translationKey,
+        replacements: { count: String(skip.count), detail: skip.detail },
+      }
+      return vault.t(reason)
+    })
     return {
       imported: vault.t(imported),
       skipped: vault.t(skipped),
       passkeys: report.skippedPasskeys > 0 ? vault.t(passkeys) : '',
+      reasons,
     }
   }
 </script>
@@ -58,6 +66,13 @@
         <p class="font-medium text-warning" data-testid="import-skipped-passkeys">
           {labels.passkeys}
         </p>
+        {#if labels.reasons.length > 0}
+          <ul class="list-disc space-y-0.5 pl-5 text-xs" data-testid="import-passkey-skip-reasons">
+            {#each labels.reasons as reason (reason)}
+              <li>{reason}</li>
+            {/each}
+          </ul>
+        {/if}
       {/if}
     </div>
   {/if}

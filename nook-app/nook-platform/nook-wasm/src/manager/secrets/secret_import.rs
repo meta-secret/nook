@@ -790,7 +790,7 @@ mod secret_import_browser_tests {
             .map_err(|_| anyhow::anyhow!("expected one reason"))?;
         assert_eq!(
             reason.translation_key(),
-            "import_feedback.passkey_malformed_entry"
+            keys::ImportFeedbackKey::PasskeyMalformedEntry.as_str()
         );
         assert_eq!(reason.detail(), "");
         assert_eq!(reason.count(), 2);

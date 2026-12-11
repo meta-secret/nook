@@ -12,6 +12,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import {
   NookImportResult,
+  NookPasskeySkip,
   NookVaultManager,
   VaultEditDecision,
 } from '$app-wasm'
@@ -74,13 +75,29 @@ vi.spyOn(vault, 't').mockImplementation((request: TranslationRequest) => {
   return values.length > 0 ? `${key} ${values.join(' ')}` : key
 })
 
+function passkeySkip(
+  translationKey: string,
+  detail: string,
+  count: number,
+): NookPasskeySkip {
+  return {
+    translationKey,
+    detail,
+    count,
+    free: vi.fn(),
+    [Symbol.dispose]: vi.fn(),
+  } satisfies NookPasskeySkip
+}
+
 function importResult(
   skippedPasskeys = 0,
+  passkeySkips: NookPasskeySkip[] = [],
 ): SecretOperationResult<NookImportResult> {
   const result = {
     imported: 2,
     skippedUnsupported: 2,
     skippedPasskeys,
+    passkeySkips,
     skippedDuplicates: 3,
     free: vi.fn(),
     [Symbol.dispose]: vi.fn(),
@@ -152,6 +169,38 @@ describe('passkey import feedback', () => {
     expect(await view.findByTestId('proton-pass-import-result')).toBeTruthy()
     expect(view.queryByTestId('import-skipped-passkeys')).toBeFalsy()
   })
+
+  test.each([en, ru])(
+    'Proton lists each skipped passkey reason from the catalog',
+    async (locale) => {
+      const localized = VaultStateTestFixture.create()
+      localized.translations = JSON.stringify(locale)
+      const view = render(PasswordManagerImportPanel, {
+        ...PASSWORD_IMPORT_PRESETS.ProtonPass,
+        vault: localized,
+        isSaving: false,
+        onImport: async () =>
+          importResult(3, [
+            passkeySkip(I18N_KEYS.ImportFeedbackPasskeyKeyType, 'OKP', 1),
+            passkeySkip(I18N_KEYS.ImportFeedbackPasskeyPrfState, '', 2),
+          ]),
+      })
+      await fireEvent.change(view.getByTestId('proton-pass-export-file'), {
+        target: { files: [new File(['{}'], 'synthetic.json')] },
+      })
+      await fireEvent.click(view.getByTestId('proton-pass-import-submit'))
+      const reasons = await view.findByTestId('import-passkey-skip-reasons')
+      const items = Array.from(reasons.querySelectorAll('li'), (item) =>
+        item.textContent?.trim(),
+      )
+      expect(items).toEqual([
+        locale.import_feedback.passkey_key_type
+          .replace('{detail}', 'OKP')
+          .replace('{count}', '1'),
+        locale.import_feedback.passkey_prf_state.replace('{count}', '2'),
+      ])
+    },
+  )
 })
 
 describe('password import session ownership', () => {
