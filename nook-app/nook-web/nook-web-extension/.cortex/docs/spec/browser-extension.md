@@ -121,9 +121,10 @@ administer vault items.
 
 1. The user clicks the extension toolbar button. The side panel opens on the
    standard device-protection ceremony, "Connect your passkey", in place.
-2. One user action creates or recovers the separate extension device and
-   protects its private key using WebAuthn PRF through Rust/WASM. Existing
-   protected devices ask only for their passkey or PIN unlock.
+2. The person uses an existing passkey or chooses to create one for the
+   separate extension device. Rust/WASM protects its private key with
+   WebAuthn PRF or, when [PIN setup](#device-protection-failures) is
+   available, with a PIN. Existing devices ask only for their own unlock.
 3. When the person unlocks or sets up the extension in the side panel with
    no identity connected, the panel starts the connect itself, once. Otherwise
    the user starts it with Connect an identity, Connect another identity, or
@@ -361,8 +362,9 @@ intact.
     the title "Connect your passkey". Its primary action, "Use my passkey",
     authenticates with an existing passkey. The explicit "No passkey yet?
     Create one" action creates a new passkey instead. A cancelled prompt never
-    establishes credential absence. When passkeys cannot protect this browser,
-    the ceremony offers PIN setup.
+    establishes credential absence. The
+    [device protection rules](#device-protection-failures) determine when
+    to offer PIN setup.
   - **PIN locked:** a PIN field and Unlock.
   - **Passkey locked:** Unlock with passkey, run in place.
   - **Unlocked with a paired vault:** This site leads, with one section for
@@ -1499,6 +1501,20 @@ section. The page therefore loads no WASM.
 
 ## Device-Key And Storage Boundary
 
+### Device protection failures
+
+The offscreen session returns a typed failure only to the admitted extension
+page that requested the device passkey or PIN operation. Rust validates the
+cause and selects the message key. The side panel or authentication tab
+shows the translated guidance. The failure carries no credential or browser
+error text.
+
+During setup or recovery, Rust offers PIN setup only when the passkey API
+is unavailable or the authenticator supplies no PRF result. If the person
+cancels a passkey lookup, they can choose to create a passkey. Creation
+always requires that choice. A failed unlock never changes the device's
+protection method.
+
 ### Paired-vault identity label
 
 Each stored pairing grant carries `identityLabel`, the name of the identity
@@ -1622,15 +1638,15 @@ phone or computer is.
     omits the hint when it could make the browser message exceed its size
     limit. Existing pairings and the encrypted catalog storage format support
     this rollout directly.
-- **Extension unlock:** Wrap the private device key in extension-origin
-  IndexedDB with WebAuthn PRF.
+- **Extension unlock:** Store the private device key in extension-origin
+  IndexedDB wrapped with WebAuthn PRF or the configured PIN.
   - Event replication may run while it is locked.
   - Decrypting, matching, or filling requires extension-origin unlock.
   - Bind the passkey to the stable extension runtime ID, not the website origin.
 - **Projection decryption:** The extension database does not need the website
   private key.
   1. The event log carries a vault-key envelope for the extension public key.
-  2. The extension passkey unlocks its age device key.
+  2. The extension passkey or PIN unlocks its age device key.
   3. Rust/WASM opens the envelope and decrypts the local projection.
 - **Extension metadata:** Keep non-secret grant and selected-vault status in
   WASM-managed extension-origin Rexie/IndexedDB.
@@ -1670,7 +1686,9 @@ locked Nook sessions use the original browser WebAuthn implementation.
 The service worker binds each request to its exact tab, frame, sender origin,
 and RP. The offscreen manager opens only a currently approved Simple Vault
 grant. Rust/WASM owns the complete authenticator operation and commits the
-encrypted event before a public response returns. See
+encrypted event before a public response returns. If the Nook ceremony fails
+after consent, the website receives only `NotAllowedError`. The bridge never
+forwards the extension's typed failure. See
 [passkey-manager.md](../architecture/passkey-manager.md) for ceremony rules,
 counter convergence, and the threat model.
 
