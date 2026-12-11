@@ -138,13 +138,13 @@ impl NookDatabase {
 }
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
+    use crate::NookError;
     use crate::storage::identity_record;
     use crate::storage::identity_record::RecoveryTarget;
     use crate::storage::identity_record::simple_genesis;
     use crate::storage::indexed_db::StoredStringRecord;
     use nook_core::{AppKey, DeviceIdentity, DeviceKeyProtectionSetup, DeviceProtectionStatus};
     use rexie::Rexie;
-    use crate::NookError;
 
     use super::*;
     use wasm_bindgen_test::*;
@@ -180,9 +180,9 @@ mod tests {
             ..
         } = *match NookDatabase::load_wrapped_device_identity().await? {
             ProtectedIdentityLookup::Configured(value) => Ok(value),
-            ProtectedIdentityLookup::Unconfigured => {
-                Err(NookError::invariant("wrapped device identity record should exist"))
-            }
+            ProtectedIdentityLookup::Unconfigured => Err(NookError::invariant(
+                "wrapped device identity record should exist",
+            )),
         }?;
         assert_eq!(reloaded.protection_mode(), "passkey");
         assert_eq!(reloaded.device_mode()?, "standard");

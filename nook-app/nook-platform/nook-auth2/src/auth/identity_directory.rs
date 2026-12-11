@@ -8,7 +8,9 @@ pub use invitation::{
     FreshIdentityNaming, IdentityConnectionKey, IdentityConnectionKeyRequest,
     IdentityInvitationBinding, IdentityInvitationBindingRequest, LocalIdentityLog,
 };
-pub use public_name::{IdentityPublicName, PublicKeyringLabel, PublicKeyringLabelError, PublicKeyringLabelErrorKind};
+pub use public_name::{
+    IdentityPublicName, PublicKeyringLabel, PublicKeyringLabelError, PublicKeyringLabelErrorKind,
+};
 pub use recovery::RecoveryRetirement;
 pub use replication::{
     AdoptedIdentityLabel, ReplicatedIdentityAddition, ReplicatedIdentityAdoption,

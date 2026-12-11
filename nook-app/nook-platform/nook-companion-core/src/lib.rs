@@ -156,9 +156,8 @@ pub use companion_pairing::{
     AdmittedCompanionPairingApproval, AuthorizedCompanionPairingApproval,
     AuthorizedCompanionWebsitePairing, CompanionExtensionPairingEndpoint, CompanionPairingApproval,
     CompanionPairingApprovalAttempt, CompanionPairingEpochMilliseconds, CompanionPairingError,
-    CompanionPairingErrorKind,
-    CompanionPairingFailure, CompanionPairingInstallation, CompanionPairingIssue,
-    CompanionPairingProviderManifestDigest, CompanionPairingRequest,
+    CompanionPairingErrorKind, CompanionPairingFailure, CompanionPairingInstallation,
+    CompanionPairingIssue, CompanionPairingProviderManifestDigest, CompanionPairingRequest,
     CompanionPairingRequestObservation, CompanionPairingWebsiteAuthorization,
     CompanionPairingWebsiteAuthorizationOutcome, CompanionWebsitePairingEndpoint,
     ConsumedCompanionPairingAuthority,
@@ -241,7 +240,9 @@ pub use simple_vault_target::{
     KnownSimpleVault, ProductionSimpleVaultTargetError, SimpleVaultBaseUrl, SimpleVaultHost,
     SimpleVaultTarget, SimpleVaultTargetError, SimpleVaultTargetInput,
 };
-pub use vault_host_policy::{DEFAULT_SIMPLE_VAULT_URL, VaultHostPolicyError, VaultHostPolicyErrorKind};
+pub use vault_host_policy::{
+    DEFAULT_SIMPLE_VAULT_URL, VaultHostPolicyError, VaultHostPolicyErrorKind,
+};
 pub use website_login_options_response::{
     WebsiteLoginAccountOption, WebsiteLoginOptions, WebsiteLoginOptionsDecodeError,
     WebsiteLoginOptionsWireValue,

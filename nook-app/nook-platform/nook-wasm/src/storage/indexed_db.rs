@@ -602,8 +602,7 @@ mod sentinel_genesis_storage_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_vault_import_label_switch_and_legacy_cleanup()
-    -> Result<(), crate::NookError> {
+    async fn local_vault_import_label_switch_and_legacy_cleanup() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let first_id = nook_core::StoreId::generate()?.to_string();
         let second_id = nook_core::StoreId::generate()?.to_string();

@@ -86,8 +86,9 @@ pub use auth::identity_directory::{
     IdentityDirectoryRejection, IdentityDirectoryResolution, IdentityDirectoryVaultKeys,
     IdentityInvitationBinding, IdentityInvitationBindingRequest, IdentityPublicName,
     IdentitySelection, LocalIdentityKeyRetirement, LocalIdentityLog, PublicKeyringLabel,
-    PublicKeyringLabelError, PublicKeyringLabelErrorKind, RecoveryRetirement, ReplicatedIdentityAddition,
-    ReplicatedIdentityAdoption, ReplicatedIdentityMembership, ReplicatedVaultGrant,
+    PublicKeyringLabelError, PublicKeyringLabelErrorKind, RecoveryRetirement,
+    ReplicatedIdentityAddition, ReplicatedIdentityAdoption, ReplicatedIdentityMembership,
+    ReplicatedVaultGrant,
 };
 
 pub use auth::local_identity_keyring::{

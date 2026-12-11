@@ -4,6 +4,7 @@ use crate::BrowserPasskeyClient;
 use crate::BrowserPasskeyGetOptionalArray;
 use crate::BrowserPasskeyGetOptionalObject;
 use crate::BrowserPasskeyGetRequiredObject;
+use crate::NookError;
 use coset::iana;
 use getrandom::fill;
 use iana::Algorithm;
@@ -28,7 +29,6 @@ use serde::Serialize;
 use serde_wasm_bindgen::{Error, Serializer};
 use std::collections::HashMap;
 use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
-use crate::NookError;
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions};
 
 mod recovery;
@@ -127,12 +127,11 @@ impl BrowserPasskeyClient {
             user_handle,
             prf_input,
         } = request;
-        let user_handle = WebAuthnUserHandle::try_from(user_handle.to_vec())
-            .map_err(NookError::from)?;
-        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec())
-            .map_err(NookError::from)?;
-        let setup = DeviceKeyProtectionSetup::new(user_handle, prf_input)
-            .map_err(NookError::from)?;
+        let user_handle =
+            WebAuthnUserHandle::try_from(user_handle.to_vec()).map_err(NookError::from)?;
+        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
+        let setup =
+            DeviceKeyProtectionSetup::new(user_handle, prf_input).map_err(NookError::from)?;
         let passkey_label = BrowserPasskeyClient::passkey_label_with_passkey_handle(
             BrowserPasskeyPasskeyLabelWithPasskeyHandle {
                 passkey_label,
@@ -166,10 +165,9 @@ impl BrowserPasskeyClient {
             credential_id,
             prf_input,
         } = request;
-        let credential_id = WebAuthnCredentialId::try_from(credential_id.to_vec())
-            .map_err(NookError::from)?;
-        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec())
-            .map_err(NookError::from)?;
+        let credential_id =
+            WebAuthnCredentialId::try_from(credential_id.to_vec()).map_err(NookError::from)?;
+        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
         let request = PasskeyAssertionRequest::new(credential_id, prf_input);
         let options =
             BrowserPasskeyClient::request_options_struct(BrowserPasskeyRequestOptionsStruct {
@@ -316,7 +314,9 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn set_uint8_array_field(request: BrowserPasskeySetUint8ArrayField<'_>) -> Result<(), NookError> {
+    fn set_uint8_array_field(
+        request: BrowserPasskeySetUint8ArrayField<'_>,
+    ) -> Result<(), NookError> {
         let BrowserPasskeySetUint8ArrayField { target, field } = request;
         let BrowserObjectProperty::Reported(bytes) =
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
@@ -683,9 +683,9 @@ mod tests {
             .allow_credentials
             .as_ref()
             .ok_or_else(|| NookError::invariant("Allowed passkey credential is required"))?;
-        let allowed_credential = allowed_credentials
-            .first()
-            .ok_or_else(|| NookError::invariant("Allowed passkey credential list must not be empty"))?;
+        let allowed_credential = allowed_credentials.first().ok_or_else(|| {
+            NookError::invariant("Allowed passkey credential list must not be empty")
+        })?;
         assert_eq!(allowed_credential.id.len(), 32);
         let extensions = public_key
             .extensions
@@ -736,8 +736,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn creation_options_serialize_webauthn_bytes_as_uint8_arrays()
-    -> Result<(), crate::NookError> {
+    fn creation_options_serialize_webauthn_bytes_as_uint8_arrays() -> Result<(), crate::NookError> {
         let options = BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
             rp_id: "localhost",
             rp_name: "Nook",
@@ -762,8 +761,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn request_options_serialize_webauthn_bytes_as_uint8_arrays()
-    -> Result<(), crate::NookError> {
+    fn request_options_serialize_webauthn_bytes_as_uint8_arrays() -> Result<(), crate::NookError> {
         let credential_id = [7u8; 32];
         let options = BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
             rp_id: "localhost",
@@ -788,8 +786,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn normalization_keeps_optional_binary_sections_optional() -> Result<(), crate::NookError>
-    {
+    fn normalization_keeps_optional_binary_sections_optional() -> Result<(), crate::NookError> {
         let value = js_sys::Object::new();
         let public_key = js_sys::Object::new();
         Reflect::set(&value, &JsString::from("publicKey"), public_key.as_ref())

@@ -140,8 +140,8 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    async fn atomic_update_writes_and_rejects_an_unparseable_guard()
-    -> Result<(), crate::NookError> {
+    async fn atomic_update_writes_and_rejects_an_unparseable_guard() -> Result<(), crate::NookError>
+    {
         let _ = Rexie::delete("nook_db").await;
         assert_eq!(
             NookDatabase::idb_update_string(IndexedDbUpdate {

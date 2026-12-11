@@ -5,13 +5,13 @@ use super::{
     BrowserCredentialRequestOptions, BrowserPasskeyClient, BrowserPasskeyPrfExtension,
     PrfCredentialSelection, RelyingPartySelection,
 };
+use crate::NookError;
 use nook_core::WebAuthnPrfInput;
 use passkey_types::webauthn::{
     AttestationConveyancePreference, CredentialRequestOptions as PasskeyRequestOptions,
     PublicKeyCredentialRequestOptions, UserVerificationRequirement,
 };
 use wasm_bindgen::JsCast;
-use crate::NookError;
 
 /// Named values required by `BrowserPasskeyClient::recovery_options_struct`.
 #[derive(Clone, Copy)]
@@ -76,7 +76,8 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn recovery_options_use_discoverable_credentials_and_global_prf_input() -> Result<(), NookError> {
+    fn recovery_options_use_discoverable_credentials_and_global_prf_input() -> Result<(), NookError>
+    {
         let value =
             BrowserPasskeyClient::recovery_options_struct(BrowserPasskeyRecoveryOptionsStruct {
                 rp_id: "localhost",
@@ -116,8 +117,7 @@ mod wasm_tests {
     use wasm_bindgen_test::*;
 
     #[wasm_bindgen_test]
-    fn recovery_options_serialize_webauthn_bytes_as_uint8_arrays()
-    -> Result<(), crate::NookError> {
+    fn recovery_options_serialize_webauthn_bytes_as_uint8_arrays() -> Result<(), crate::NookError> {
         let options = BrowserPasskeyClient::recovery_options("localhost")?;
         let public_key = get(&options, "publicKey")?;
         let extensions = get(&public_key, "extensions")?;
@@ -130,8 +130,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn picker_recovery_options_never_ask_for_an_immediate_prompt()
-    -> Result<(), crate::NookError> {
+    fn picker_recovery_options_never_ask_for_an_immediate_prompt() -> Result<(), crate::NookError> {
         // Brave quits on an immediate (uiMode) request from an extension page.
         let options = BrowserPasskeyClient::recovery_options("localhost")?;
         for field in ["mediation", "uiMode"] {

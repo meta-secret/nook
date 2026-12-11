@@ -1,8 +1,8 @@
 use super::NookVaultArchitecture;
+use crate::NookError;
 use nook_core::{MultiDeviceError, SentinelGenesisPhase, SentinelUnlockReadiness};
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
-use crate::NookError;
 
 #[wasm_bindgen]
 pub struct NookSentinelUnlockSessionStatus {
@@ -81,8 +81,7 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn unlock_status_bridge_projects_counts_and_rejects_overflow()
-    -> Result<(), crate::NookError> {
+    fn unlock_status_bridge_projects_counts_and_rejects_overflow() -> Result<(), crate::NookError> {
         let status = SentinelUnlockStatus {
             collected: 2.into(),
             threshold: 3.into(),

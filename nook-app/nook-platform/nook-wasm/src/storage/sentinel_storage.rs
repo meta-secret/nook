@@ -235,8 +235,8 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn verified_sentinel_genesis_share_delivery_round_trips()
-    -> Result<(), crate::NookError> {
+    async fn verified_sentinel_genesis_share_delivery_round_trips() -> Result<(), crate::NookError>
+    {
         let _ = Rexie::delete("nook_db").await;
         let store_id = "store_testsentinel11";
         let device_id = "0123456789abcdef";
@@ -273,8 +273,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn sentinel_storage_rejects_empty_inputs_without_writes()
-    -> Result<(), crate::NookError> {
+    async fn sentinel_storage_rejects_empty_inputs_without_writes() -> Result<(), crate::NookError>
+    {
         let _ = Rexie::delete("nook_db").await;
         assert!(
             NookDatabase::save_sentinel_genesis_share_delivery(
