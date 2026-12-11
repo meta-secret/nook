@@ -21,6 +21,7 @@ use crate::errors::{ValidationError, ValidationResult};
 use crate::{
     ProviderSecretText, S3AccessKey, S3Connection, S3DraftField, S3DraftFieldError,
     S3EnrollmentKey, S3EnrollmentLocation, S3KeyDraft, S3Location, StorageProvider, StoredProvider,
+    ValidationKind,
 };
 
 /// What saving a spare key on an S3 row did.
@@ -64,10 +65,10 @@ impl S3SpareKeyRequest {
         };
         if connection.saves_key(&access_key_id) {
             return Ok(S3SpareKeyAddition::Invalid {
-                fields: vec![S3DraftFieldError {
-                    field: S3DraftField::AccessKeyId,
-                    error_key: ValidationError::S3AccessKeyIdDuplicate.to_string(),
-                }],
+                fields: vec![S3DraftFieldError::new(
+                    S3DraftField::AccessKeyId,
+                    ValidationKind::S3AccessKeyIdDuplicate,
+                )],
             });
         }
         connection.spare_keys.push(S3AccessKey {

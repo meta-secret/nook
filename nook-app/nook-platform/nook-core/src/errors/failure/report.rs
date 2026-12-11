@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! The message a failure shows and the record a host logs for it.
 //!
 //! A failure that names what to fix shows its own message: a refusal, a

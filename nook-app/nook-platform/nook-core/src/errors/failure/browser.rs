@@ -16,6 +16,7 @@ pub enum BrowserFailure {
     InviteKeysRequired,
     GoogleSignInRequired,
     SentinelActionUnavailable,
+    VerificationInProgress,
     DeletionActive,
     GenerationChanged,
     GenerationUnavailable,
@@ -48,7 +49,9 @@ impl BrowserFailure {
             }
             Self::InviteKeysRequired => MessageKey::of(keys::JoinKey::KeysRequired),
             Self::GoogleSignInRequired => MessageKey::of(keys::ProviderSetupKey::SignInWithGoogle),
-            Self::SentinelActionUnavailable => return FailureMessage::Operation,
+            Self::SentinelActionUnavailable | Self::VerificationInProgress => {
+                return FailureMessage::Operation;
+            }
             Self::DuplicateProvider => MessageKey::of(keys::AuthStorageKey::DuplicateSyncProvider),
             Self::LocalFolderUnsupported => {
                 MessageKey::of(keys::ProviderSetupKey::LocalFolderUnsupportedBrowser)
@@ -238,6 +241,7 @@ mod tests {
                 MessageKey::of(keys::ProviderSetupKey::SignInWithGoogle),
             ),
             (BrowserFailure::SentinelActionUnavailable, operation.clone()),
+            (BrowserFailure::VerificationInProgress, operation.clone()),
         ] {
             let report = NookFailure::Browser(reason).report(operation.clone());
             assert_eq!(report.message_key, message);
