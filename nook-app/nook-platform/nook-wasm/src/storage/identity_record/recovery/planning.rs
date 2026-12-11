@@ -314,7 +314,9 @@ mod tests {
         .await;
         assert!(matches!(
             stale_result,
-            Err(NookError::Database(message)) if message.contains("retired")
+            Err(NookError::MultiDevice(
+                nook_core::MultiDeviceError::RetiredAppKey
+            ))
         ));
 
         let replacement_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
