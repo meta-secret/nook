@@ -446,7 +446,7 @@ describe('setup guide on the active keyring', () => {
     expect(view.queryByTestId('identity-card-protection')).toBeFalsy()
   })
 
-  test('the setup row counts finished steps, the offered extension included', () => {
+  test('the setup row counts finished steps and promises autologin when the extension is offered', () => {
     const props: Props = {
       ...guide(),
       health: assess_identity_health(
@@ -459,13 +459,43 @@ describe('setup guide on the active keyring', () => {
       ),
     }
     const view = render(IdentityCard, props)
-    expect(
-      view.getByTestId('identity-protection-toggle').textContent,
-    ).toContain(
+    const toggle = view.getByTestId('identity-protection-toggle')
+    expect(toggle.textContent).toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowTitle),
+    )
+    const detail = view.getByTestId('identity-protection-row-detail')
+    expect(detail.textContent).toContain(
       props.vault.t({
         key: I18N_KEYS.IdentityProtectionRowProgress,
         replacements: { done: '2', total: '3' },
       }),
+    )
+    expect(detail.textContent).toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefitExtension),
+    )
+    expect(detail.textContent).not.toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefit),
+    )
+  })
+
+  test('without the extension the setup row promises access on every device, not autologin', () => {
+    const props = guide()
+    const view = render(IdentityCard, props)
+    expect(
+      view.getByTestId('identity-protection-toggle').textContent,
+    ).toContain(props.vault.t(I18N_KEYS.IdentityProtectionRowTitle))
+    const detail = view.getByTestId('identity-protection-row-detail')
+    expect(detail.textContent).toContain(
+      props.vault.t({
+        key: I18N_KEYS.IdentityProtectionRowProgress,
+        replacements: { done: '0', total: '2' },
+      }),
+    )
+    expect(detail.textContent).toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefit),
+    )
+    expect(detail.textContent).not.toContain(
+      props.vault.t(I18N_KEYS.IdentityProtectionRowBenefitExtension),
     )
   })
 

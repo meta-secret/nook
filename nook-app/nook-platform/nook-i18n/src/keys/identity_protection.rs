@@ -37,6 +37,8 @@ pub enum IdentityProtectionKey {
     ProgressLabel,
     RiskLocal,
     RiskOneDevice,
+    RowBenefit,
+    RowBenefitExtension,
     RowProgress,
     RowTitle,
 }
@@ -78,6 +80,8 @@ impl IdentityProtectionKey {
             Self::ProgressLabel => "identity_protection.progress_label",
             Self::RiskLocal => "identity_protection.risk_local",
             Self::RiskOneDevice => "identity_protection.risk_one_device",
+            Self::RowBenefit => "identity_protection.row_benefit",
+            Self::RowBenefitExtension => "identity_protection.row_benefit_extension",
             Self::RowProgress => "identity_protection.row_progress",
             Self::RowTitle => "identity_protection.row_title",
         }

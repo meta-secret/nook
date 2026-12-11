@@ -1717,6 +1717,8 @@ export const I18N_KEYS = {
   IdentityProtectionProgressLabel: 'identity_protection.progress_label',
   IdentityProtectionRiskLocal: 'identity_protection.risk_local',
   IdentityProtectionRiskOneDevice: 'identity_protection.risk_one_device',
+  IdentityProtectionRowBenefit: 'identity_protection.row_benefit',
+  IdentityProtectionRowBenefitExtension: 'identity_protection.row_benefit_extension',
   IdentityProtectionRowProgress: 'identity_protection.row_progress',
   IdentityProtectionRowTitle: 'identity_protection.row_title',
   ImportFeedbackSkippedPasskeys: 'import_feedback.skipped_passkeys',

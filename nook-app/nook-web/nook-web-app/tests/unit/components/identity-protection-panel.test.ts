@@ -72,6 +72,21 @@ function expectProgress(
 }
 
 describe('identity protection journey', () => {
+  test('the title names the outcome and the keyring name stays a secondary label', () => {
+    const view = renderPanel(
+      assess_identity_health(0, 0, 1, 3, NOT_OFFERED, NOT_JOINED),
+      { identityName: 'Work keys' },
+    )
+
+    const title = view.vault.t(I18N_KEYS.IdentityProtectionPanelTitle)
+    const heading = view.getByRole('heading', { level: 2 })
+    expect(heading.textContent?.trim()).toBe(title)
+    expect(heading.textContent).not.toContain('Work keys')
+    const name = view.getByTestId('identity-protection-identity')
+    expect(name.textContent?.trim()).toBe('Work keys')
+    expect(heading.contains(name)).toBe(false)
+  })
+
   test('a browser-only identity names the risk and leads with a sync provider', async () => {
     const view = renderPanel(
       assess_identity_health(0, 0, 1, 3, NOT_OFFERED, NOT_JOINED),

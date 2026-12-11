@@ -14,7 +14,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import ExtensionCapabilitiesGuide from './ExtensionCapabilitiesGuide.svelte'
-  import { JourneyPlace } from './protection-step'
+  import { JourneyPlace, offersBrowserExtension } from './protection-step'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -61,17 +61,7 @@
     }))
   })
   const finished = $derived(health.isComplete)
-  const offersExtension = $derived(
-    journey.some(({ step }) => step.task === NookIdentityProtectionTask.BrowserExtension),
-  )
-
-  const title = $derived.by(() => {
-    const titleRequest: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.IdentityProtectionPanelTitle,
-      replacements: { identity: identityName },
-    }
-    return vault.t(titleRequest)
-  })
+  const offersExtension = $derived(offersBrowserExtension(health))
 
   const progressText = $derived.by(() => {
     const progressRequest: Parameters<typeof vault.t>[0] = {
@@ -199,9 +189,19 @@
 <div class="guide grid min-w-0 grid-cols-1 content-start gap-5" data-testid="identity-protection">
   <header class="grid min-w-0 gap-3">
     <div class="flex items-start justify-between gap-3">
-      <h2 class="wrap-anywhere text-lg font-semibold tracking-tight text-foreground">
-        {title}
-      </h2>
+      <!-- The title names the outcome; the keyring's own name stays a quiet
+           label below it so several keyrings can still be told apart. -->
+      <div class="grid min-w-0 gap-0.5">
+        <h2 class="wrap-anywhere text-lg font-semibold tracking-tight text-foreground">
+          {vault.t(I18N_KEYS.IdentityProtectionPanelTitle)}
+        </h2>
+        <p
+          class="wrap-anywhere text-xs text-muted-foreground"
+          data-testid="identity-protection-identity"
+        >
+          <bdi>{identityName}</bdi>
+        </p>
+      </div>
       <button
         type="button"
         class="hide-guide"

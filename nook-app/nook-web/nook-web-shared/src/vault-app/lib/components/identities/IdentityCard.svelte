@@ -8,7 +8,10 @@ panel sits inside the card, which then spans the full row.
 <script lang="ts">
   import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import type { Snippet } from 'svelte'
-  import type { ProtectionSelection } from './protection-step'
+  import {
+    offersBrowserExtension,
+    type ProtectionSelection,
+  } from './protection-step'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
   import {
     localizeProviderLabel,
@@ -215,6 +218,16 @@ panel sits inside the card, which then spans the full row.
     }
     return vault.t(progressRequest)
   })
+  /** What finishing setup gives: autologin only when the extension is offered. */
+  const protectionBenefit = $derived(
+    protection === false
+      ? ''
+      : vault.t(
+          offersBrowserExtension(protection)
+            ? I18N_KEYS.IdentityProtectionRowBenefitExtension
+            : I18N_KEYS.IdentityProtectionRowBenefit,
+        ),
+  )
 
   function dismissGuide(): void {
     guideDismissed = true
@@ -609,7 +622,10 @@ panel sits inside the card, which then spans the full row.
               class="wrap-anywhere whitespace-normal text-xs {protection.nudge ===
               NookIdentityNudge.Urge
                 ? 'text-destructive'
-                : 'setup-progress'}">{protectionProgress}</span
+                : 'setup-progress'}"
+              data-testid="identity-protection-row-detail"
+              >{protectionProgress} <span aria-hidden="true">·</span>
+              {protectionBenefit}</span
             >
           </span>
           <ChevronRight
