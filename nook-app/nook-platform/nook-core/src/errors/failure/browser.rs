@@ -125,7 +125,6 @@ pub enum SignInFailure {
     SharedCreation,
     SharedIdentifierMissing,
     SharedConnection,
-    ProviderPersistence,
 }
 
 impl SignInFailure {
@@ -184,8 +183,7 @@ impl SignInFailure {
             | Self::CleanupFailed
             | Self::BrowserStorage
             | Self::InvalidChallenge
-            | Self::InvalidConfiguration
-            | Self::ProviderPersistence => {
+            | Self::InvalidConfiguration => {
                 MessageKey::of(keys::ProviderSetupKey::IcloudSignInFailed)
             }
         })
