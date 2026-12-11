@@ -120,7 +120,8 @@ class LoginSaveInteraction {
   )
 
   readonly captureSubmissionIntent = (event: Event): void => {
-    const capture = this.submissionCapture.captureEffect(event)
+    const capture = this.submissionCapture.pendingCapture(event)
+    if (!capture) return
     Effect.runFork(
       capture.pipe(
         Effect.catchTag('LoginSubmissionCaptureFailure', () =>

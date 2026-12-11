@@ -93,12 +93,16 @@ describe('submitted login DOM snapshot', () => {
     const options: MutationObserverInit = { childList: true }
     observer.observe(updates, options)
     const queries = vi.spyOn(document, 'querySelectorAll')
+    const leaf = document.createElement('span')
+    const leafQueries = vi.spyOn(leaf, 'querySelectorAll')
     for (let update = 0; update < 8; update += 1) {
-      updates.textContent = `Video progress ${update}`
+      leaf.textContent = `Video progress ${update}`
+      updates.replaceChildren(leaf)
       fixture.rememberPasswordMutations(observer.takeRecords())
     }
     observer.disconnect()
     expect(queries).not.toHaveBeenCalled()
+    expect(leafQueries).not.toHaveBeenCalled()
   })
 
   test('remembers a dynamic password field under its latest password identity', () => {

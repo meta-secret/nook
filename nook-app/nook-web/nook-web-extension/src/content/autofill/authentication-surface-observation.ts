@@ -10,10 +10,12 @@ import {
 import { pageQrCapture } from '../../lib/page-qr-capture'
 
 export const AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER = [
+  'aria-describedby',
   'aria-disabled',
   'aria-hidden',
   'aria-label',
   'aria-labelledby',
+  'aria-modal',
   'alt',
   'action',
   'autocomplete',
@@ -115,6 +117,18 @@ type PreviousIdentityDependencyRequest = {
 
 /** Owns the browser runtime resources shared by these interactions. */
 class AuthenticationSurfaceObservation {
+  hasCredentialSurface(root: Document): boolean {
+    const query: Parameters<
+      typeof passwordFieldDiscovery.findPasswordFields
+    >[0] = { root }
+    return (
+      passwordFieldDiscovery.findPasswordFields(query).length > 0 ||
+      passwordFieldDiscovery.findUsernameFields(query).length > 0 ||
+      passwordFieldDiscovery.findOneTimeCodeFields(query).length > 0 ||
+      passwordFieldDiscovery.pageHasPasskeyControl(root)
+    )
+  }
+
   private mutationTouchesAuthenticationRecoveryCopy(
     record: MutationRecord,
   ): boolean {
@@ -501,3 +515,34 @@ class AuthenticationSurfaceObservation {
 
 export const authenticationSurfaceObservation =
   new AuthenticationSurfaceObservation()
+
+/** An in-flight widget requires current Rust checkpoint evidence before it can mount. */
+export class AuthenticationCheckpointObservation {
+  revision = 0
+  present = false
+
+  constructor(private readonly wake: () => void) {}
+
+  observePage(): void {
+    this.present = passwordFieldDiscovery.pageHasManualCheckpoint(document)
+  }
+
+  async canPublishAfterMutations(revision: number): Promise<boolean> {
+    if (revision !== this.revision) {
+      // The visible page copy may be new to Rust since this scan began.
+      const classification = passwordFieldDiscovery.nextClassification
+      await passwordFieldDiscovery.prepareCompanionClassification(document)
+      if (!passwordFieldDiscovery.classificationIsCurrent(classification))
+        return false
+    }
+    return !this.changed()
+  }
+
+  changed(): boolean {
+    const checkpoint = passwordFieldDiscovery.pageHasManualCheckpoint(document)
+    if (checkpoint === this.present) return false
+    this.present = checkpoint
+    this.wake()
+    return true
+  }
+}

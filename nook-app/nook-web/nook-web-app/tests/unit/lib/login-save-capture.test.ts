@@ -262,7 +262,9 @@ class LoginCaptureFailureFixture {
     const trust: PropertyDescriptor = { value: true }
     Object.defineProperty(event, 'isTrusted', trust)
     form.dispatchEvent(event)
-    return this.capture.captureEffect(event)
+    const capture = this.capture.pendingCapture(event)
+    if (!capture) throw new Error('Expected a staged submission')
+    return capture
   }
 }
 
@@ -274,6 +276,13 @@ afterEach(() => {
 })
 
 describe('submitted login capture through the typed classifier', () => {
+  test('ordinary typing starts no submission effect', () => {
+    const fixture = new LoginSaveCaptureFixture()
+    const event = new KeyboardEvent('keydown', { key: 'a' })
+    expect(fixture.capture.pendingCapture(event)).toBeUndefined()
+    expect(fixture.ingress).toHaveLength(0)
+  })
+
   test('retains bounded typed failures and disposes snapshots for synchronous and rejected staging', async () => {
     for (const mode of [
       LoginCaptureFailureMode.Synchronous,

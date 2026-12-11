@@ -102,6 +102,14 @@ test.each(['button', 'input'])(
     expect(localStartup.count).toBe(0)
     const field = document.createElement(tag)
     if (field instanceof HTMLInputElement) field.type = 'password'
+    if (field instanceof HTMLButtonElement) {
+      const form = document.createElement('form')
+      form.id = 'late-advance-owner'
+      form.append(document.createElement('input'))
+      document.body.append(form)
+      observer.takeRecords()
+      field.setAttribute('form', form.id)
+    }
     document.body.append(field)
     lifecycle.handleMutations(observer.takeRecords())
     observer.disconnect()
@@ -111,6 +119,27 @@ test.each(['button', 'input'])(
     expect(checkpoint).not.toHaveBeenCalled()
   },
 )
+
+test('delegated focus ignores a slider and respects widget dismissal', () => {
+  const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
+  const schedule = vi.spyOn(lifecycle, 'schedule').mockImplementation(() => {})
+  const retain = vi.spyOn(focusedCredentialTargetSensor, 'retain')
+  const input = document.createElement('input')
+  input.type = 'range'
+  input.addEventListener('focusin', lifecycle.observeField.bind(lifecycle))
+  input.dispatchEvent(new Event('focusin'))
+  const dismissed = widgetState.dismissed
+  try {
+    widgetState.dismissed = true
+    input.type = 'password'
+    input.dispatchEvent(new Event('focusin'))
+    expect(retain).not.toHaveBeenCalled()
+    expect(schedule).not.toHaveBeenCalled()
+  } finally {
+    widgetState.dismissed = dismissed
+    retain.mockRestore()
+  }
+})
 
 test('removes the live authentication widget as soon as a checkpoint appears', () => {
   const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
@@ -438,4 +467,17 @@ test('preserves password focus when an older eligible username scan finishes aft
 test('clears a mounted focused widget when the current classification transport is unavailable', () => {
   const fixture = new FocusedFormTransitionFixture()
   return Effect.runPromise(fixture.currentUnavailable())
+})
+
+test('a current login form gets another discovery pass when QR instructions change during classification', async () => {
+  const fixture = new FocusedFormTransitionFixture()
+  vi.spyOn(
+    pageQrCapture,
+    'authenticationAuthenticatorSetupSnapshotIsCurrent',
+  ).mockReturnValue(false)
+  const schedule = vi
+    .spyOn(fixture.lifecycle, 'schedule')
+    .mockImplementation(() => {})
+  await fixture.lifecycle.scanAndRender()
+  expect(schedule).toHaveBeenCalledOnce()
 })

@@ -1,10 +1,11 @@
-import { Schema } from 'effect'
 import { authenticationSubmissionBridge } from '../../../nook-web-shared/src/extension/authentication-direct-submit-bridge'
 import {
   SiteSidePanelOpenKind,
   SiteSidePanelOpenMessageType,
-  type SiteSidePanelOpenMessage,
-  type SiteSidePanelOpenResponse,
+} from '../lib/site-side-panel-message-types'
+import type {
+  SiteSidePanelOpenMessage,
+  SiteSidePanelOpenResponse,
 } from '../lib/site-side-panel-messages'
 export {}
 
@@ -31,15 +32,10 @@ import {
   WebsitePasskeyUnavailableReason,
 } from './webauthn-options-response'
 import {
-  ConcreteDecoderResultKind,
-  runConcreteDecoder,
-} from '../lib/concrete-decoder'
-import {
   PasskeyLookupKind,
   PasskeyPrompt,
   PasskeyPromptChoiceKind,
   type PasskeyLookup,
-  type PasskeyOption,
   type PasskeyPromptOpenArgs,
   type PasskeyPromptRequest,
   type PasskeyPromptUnlock,
@@ -92,8 +88,6 @@ type PageRequestBodyDecode =
       userName: PageRequestBodyStringField
     }
 
-type PasskeyAccount = NonNullable<PasskeyOption['account']>
-
 type WebAuthnPageResponseDelivery = {
   requestId: string
   action: PageResponseAction
@@ -143,49 +137,6 @@ class WebAuthnRuntimeTransport<T> {
   }
 }
 
-type PasskeyAccountSchemaFields = {
-  credentialId: typeof Schema.String
-  userName: typeof Schema.String
-  userDisplayName: typeof Schema.String
-}
-const passkeyAccountSchemaFields: PasskeyAccountSchemaFields = {
-  credentialId: Schema.String,
-  userName: Schema.String,
-  userDisplayName: Schema.String,
-}
-const passkeyAccountSchema = Schema.Struct(
-  passkeyAccountSchemaFields,
-) satisfies Schema.Codec<PasskeyAccount>
-type PasskeyOptionSchemaFields = {
-  vaultStoreId: typeof Schema.String
-  vaultName: typeof Schema.String
-  account: Schema.optionalKey<typeof passkeyAccountSchema>
-}
-const passkeyOptionSchemaFields: PasskeyOptionSchemaFields = {
-  vaultStoreId: Schema.String,
-  vaultName: Schema.String,
-  account: Schema.optionalKey(passkeyAccountSchema),
-}
-const passkeyOptionSchema = Schema.Struct(
-  passkeyOptionSchemaFields,
-) satisfies Schema.Codec<PasskeyOption>
-
-function decodePasskeyOption(value: unknown) {
-  return Schema.decodeUnknownEffect(passkeyOptionSchema)(value)
-}
-
-function validOptions(value: unknown): PasskeyOption[] {
-  if (!Array.isArray(value)) return []
-  const options: PasskeyOption[] = []
-  for (const candidate of value) {
-    const decoded = runConcreteDecoder(decodePasskeyOption, candidate)
-    if (decoded.kind === ConcreteDecoderResultKind.Decoded) {
-      options.push(decoded.value)
-    }
-  }
-  return options
-}
-
 function removePrompt(requestId: string): void {
   prompts.get(requestId)?.close()
   prompts.delete(requestId)
@@ -206,7 +157,8 @@ async function lookupOffer(request: PageRequest): Promise<PasskeyLookup> {
     await new WebAuthnRuntimeTransport<WebsitePasskeyOptionsResponse>(
       nookTypedArgs0_4,
     ).send()
-  const options = validOptions(
+  const { decodePasskeyOptions } = await import('./webauthn-passkey-options')
+  const options = decodePasskeyOptions(
     optionsResponse.ok ? optionsResponse.options : [],
   )
   const dispositionArgs: Parameters<

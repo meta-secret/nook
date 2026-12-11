@@ -511,7 +511,7 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
       case node instanceof HTMLInputElement:
         this.rememberCurrentPasswordField(node)
         return
-      case node instanceof Element:
+      case node instanceof Element && node.childElementCount > 0:
         for (const field of node.querySelectorAll<HTMLInputElement>(
           'input[type="password"]',
         )) {

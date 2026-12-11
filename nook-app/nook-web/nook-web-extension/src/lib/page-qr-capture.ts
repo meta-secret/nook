@@ -176,6 +176,7 @@ class PageQrCapture {
   private setupObservation: SetupObservationPreparation = {
     kind: SetupObservationPreparationKind.Unprepared,
   }
+  private observedMedia: WeakRef<Element>[] = []
   private readonly raster: QrMediaRaster
   private readonly setupKeyTexts: SetupKeyTextCandidates
   private readonly visibility: RenderedElementVisibility
@@ -247,6 +248,7 @@ class PageQrCapture {
    */
   private authenticatorSetupMetadata(): AuthenticationAuthenticatorSetupBatch {
     const media = this.collectQrMedia()
+    this.observedMedia = media.map((item) => new WeakRef(item.element))
     switch (media.length === 0) {
       case false:
         return {
@@ -843,6 +845,22 @@ class PageQrCapture {
       return [{ kind: QrMediaKind.Vector, element }]
     }
     return []
+  }
+
+  /** Only read pre-consent instructions for media that can be a QR candidate. */
+  idleMediaInstructionCopy(element: Element): string | undefined {
+    if (!this.isVisibleElement(element) || !this.looksLikeQrMedia(element))
+      return undefined
+    return this.instructionCopy(this.nearbyInstructionCandidates(element))
+  }
+
+  idleDialogInstructionCopy(dialog: HTMLElement): string {
+    const request: DialogHeadingRequest = { dialog }
+    return this.instructionCopy(this.dialogHeadingCandidates(request))
+  }
+
+  get lastObservedMedia(): readonly WeakRef<Element>[] {
+    return this.observedMedia
   }
 
   private collectQrMedia(): QrMedia[] {

@@ -1,4 +1,9 @@
 import { Effect } from 'effect'
+import {
+  editableField,
+  IdleAuthenticationFields,
+} from './autofill/idle-authentication-fields'
+import { IdleAuthenticationEvidence } from './autofill/idle-authentication-evidence'
 import { PassiveLoginScan } from './autofill/passive-login-scan'
 /* eslint-disable nook-typed-api/no-raw-object-arguments -- DOM observations are converted into typed Rust requests at this content boundary. */
 import {
@@ -33,7 +38,6 @@ import {
 } from '../../../nook-web-shared/src/extension/password-forms'
 import { simpleVaultRuntime } from '../lib/simple-vault-runtime'
 import {
-  AuthenticationGesture,
   NamecheapWidgetDisplayEligibility,
   NamecheapWidgetDisplayGate,
 } from '../lib/auth-widget-policy'
@@ -48,6 +52,7 @@ import { authenticatorInteraction } from './autofill/authenticator-actions'
 import {
   AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER,
   AUTHENTICATION_VIEWPORT_EVENTS,
+  AuthenticationCheckpointObservation,
   authenticationSurfaceObservation,
 } from './autofill/authentication-surface-observation'
 import {
@@ -113,26 +118,6 @@ type AuthenticationScanRenderLifecycleRequest = {
   readonly scanState: typeof scanState
 }
 
-/** Owns trusted recognition of Namecheap's same-document Sign in drawer control. */
-class NamecheapLoginDrawerActivation {
-  constructor(private readonly gate: NamecheapWidgetDisplayGate) {}
-
-  observe(event: MouseEvent): boolean {
-    if (!new AuthenticationGesture(event).trusted) return false
-    const target = event.target
-    if (!(target instanceof Element)) return false
-    const control = target.closest(
-      'a, button, input[type="button"], input[type="submit"], [role="button"]',
-    )
-    if (!(control instanceof HTMLElement)) return false
-    const label =
-      control instanceof HTMLInputElement ? control.value : control.textContent
-    if (label?.trim().toLowerCase() !== 'sign in') return false
-    this.gate.observeSignInGesture(new AuthenticationGesture(event))
-    return true
-  }
-}
-
 export class AuthenticationScanRenderLifecycle {
   constructor(
     private readonly request: AuthenticationScanRenderLifecycleRequest,
@@ -145,39 +130,86 @@ export class AuthenticationScanRenderLifecycle {
   }
 
   private removeInconclusiveWidget(): void {
-    switch (focusedCredentialInteraction.hasSurface) {
-      case FocusedSurfaceKind.Visible:
-        return
-      case FocusedSurfaceKind.Empty:
-        break
-    }
-    switch (personalFillInteraction.hasSurface) {
-      case PersonalFillSurfaceKind.Visible:
-        return
-      case PersonalFillSurfaceKind.Empty:
-        removeScannedWidget()
-    }
-  }
-
-  /** The focused field has no credential opportunity; Rust may still plan a personal fill. */
-  private async renderPersonalFill(sequence: number): Promise<void> {
-    const rendered = await personalFillInteraction.tryRender()
-    switch (sequence === scanState.sequence) {
-      case false:
-        return
-      case true:
-        break
-    }
-    switch (rendered) {
-      case PersonalFillDisposition.Unavailable:
-        removeScannedWidget()
-        return
-      case PersonalFillDisposition.Ready:
-        return
-    }
+    if (
+      focusedCredentialInteraction.hasSurface === FocusedSurfaceKind.Empty &&
+      personalFillInteraction.hasSurface === PersonalFillSurfaceKind.Empty
+    )
+      removeScannedWidget()
   }
 
   private lastScan: PassiveLoginScan | false = false
+  private focusedDiscoverySequence = -1
+  private readonly checkpoint = new AuthenticationCheckpointObservation(() =>
+    this.invalidateAndSchedule(),
+  )
+  private readonly fields = new IdleAuthenticationFields(document)
+  private readonly idleEvidence = new IdleAuthenticationEvidence(() =>
+    this.invalidateAndSchedule(),
+  )
+
+  private invalidateAndSchedule(): void {
+    this.request.scanState.invalidatePendingScan()
+    this.schedule()
+  }
+
+  private async renderFocusedField(
+    sequence: number,
+  ): Promise<FocusedUiDisposition> {
+    const rendered = await focusedCredentialInteraction.tryRender()
+    if (
+      rendered === FocusedUiDisposition.Unavailable &&
+      sequence === this.request.scanState.sequence
+    ) {
+      const personal = await personalFillInteraction.tryRender()
+      if (
+        personal === PersonalFillDisposition.Unavailable &&
+        sequence === this.request.scanState.sequence
+      )
+        removeScannedWidget()
+    }
+    return rendered
+  }
+
+  observeField(event: Event): void {
+    const field = editableField(event.target)
+    if (
+      !field ||
+      widgetState.dismissed ||
+      authenticatorEnrollmentInteraction.enrollmentScanBlocked()
+    )
+      return
+    focusedCredentialTargetSensor.retain(field)
+    personalFillTargetSensor.retain(field)
+    const state = this.request.scanState
+    if (
+      this.focusedDiscoverySequence === state.sequence &&
+      state.scheduleState.kind === ScanScheduleKind.Idle &&
+      !this.requiresWorkflowObservation()
+    ) {
+      state.invalidatePendingScan()
+      this.focusedDiscoverySequence = state.sequence
+      void this.renderFocusedField(state.sequence)
+      return
+    }
+    state.invalidatePendingScan()
+    this.schedule()
+  }
+
+  private requiresWorkflowObservation(): boolean {
+    return (
+      widgetState.host.kind === WidgetHostKind.Attached ||
+      this.checkpoint.present ||
+      sidePanelPageChangeNotice.hasSetup ||
+      widgetState.busy ||
+      !widgetState.googleLoginContinuation.idle ||
+      widgetState.credentialActuation !== WidgetCredentialActuation.Idle ||
+      pickerState.authenticator.kind === AuthenticatorPickerKind.Open ||
+      pickerState.login.kind === LoginPickerKind.Open ||
+      saveOfferState.display.kind === SaveOfferDisplayKind.Visible ||
+      saveOfferState.watch.kind === SavePageWatchKind.Watching ||
+      saveOfferState.confirmationActive
+    )
+  }
 
   private async performScanAndRender(
     passive: PassiveLoginScan,
@@ -251,6 +283,7 @@ export class AuthenticationScanRenderLifecycle {
       this.recordDiagnostic(diagnostic)
       return AuthenticationScanOutcome.Watching
     }
+    const revision = this.checkpoint.revision
     const fieldClassification =
       passwordFieldDiscovery.prepareCompanionClassification(document)
     await fieldClassification
@@ -261,13 +294,18 @@ export class AuthenticationScanRenderLifecycle {
       await pageQrCapture.prepareAuthenticationAuthenticatorSetupObservation(
         AuthenticationObservationPurpose.PassiveScan,
       )
+    if (sequence !== this.request.scanState.sequence)
+      return AuthenticationScanOutcome.Stale
     if (
-      sequence !== this.request.scanState.sequence ||
       !pageQrCapture.authenticationAuthenticatorSetupSnapshotIsCurrent(
         setupSnapshot,
       )
-    )
+    ) {
+      if (authenticationSurfaceObservation.hasCredentialSurface(document))
+        this.schedule()
       return AuthenticationScanOutcome.Stale
+    }
+    this.checkpoint.observePage()
     sidePanelPageChangeNotice.observe(setupSnapshot.observation)
     const { copy: recoveryCopy, hint: backupCodesHint } =
       recoveryCopyObservation.authenticationRecoveryEvidence()
@@ -360,8 +398,7 @@ export class AuthenticationScanRenderLifecycle {
             // This existing generated enrollment ABI requires a boolean scalar.
             authenticatorSetupHint: enrollmentHints.qr === 'present',
             backupCodesCopy: recoveryCopy,
-            manualCheckpointPresent:
-              passwordFieldDiscovery.pageHasManualCheckpoint(document),
+            manualCheckpointPresent: this.checkpoint.present,
           },
         })
       if (
@@ -404,6 +441,11 @@ export class AuthenticationScanRenderLifecycle {
         snapshot: enrollmentMatch.snapshot,
         vaultConnection,
       }
+      if (
+        !(await this.checkpoint.canPublishAfterMutations(revision)) ||
+        sequence !== this.request.scanState.sequence
+      )
+        return AuthenticationScanOutcome.Stale
       authenticationWidgetRenderer.renderEnrollmentWidget(nookTypedArgs0_0)
       const diagnostic: AuthenticationDiagnosticObservation = {
         gate: AuthenticationDiagnosticGate.WidgetRendering,
@@ -548,6 +590,11 @@ export class AuthenticationScanRenderLifecycle {
       WidgetVaultPresentationKind.Unavailable
     )
       passive.snapshotDelivered()
+    if (
+      !(await this.checkpoint.canPublishAfterMutations(revision)) ||
+      sequence !== this.request.scanState.sequence
+    )
+      return AuthenticationScanOutcome.Stale
     await authenticationWidgetRenderer.renderWidget(nookTypedArgs0_1)
     const diagnostic: AuthenticationDiagnosticObservation = {
       gate: AuthenticationDiagnosticGate.WidgetRendering,
@@ -563,6 +610,8 @@ export class AuthenticationScanRenderLifecycle {
   }
 
   private runScan(previous: PassiveLoginScan | false): Promise<void> {
+    this.fields.refresh()
+    this.idleEvidence.reset()
     const passive = new PassiveLoginScan(previous)
     this.lastScan = passive
     const generatorContext: AuthenticationScanRenderLifecycleGeneratorContext =
@@ -575,8 +624,9 @@ export class AuthenticationScanRenderLifecycle {
         switch (outcome) {
           case AuthenticationScanOutcome.Inconclusive: {
             const sequence = scanState.sequence
+            this.focusedDiscoverySequence = sequence
             const rendered = yield* Effect.promise(() =>
-              focusedCredentialInteraction.tryRender(),
+              this.renderFocusedField(sequence),
             )
             switch (sequence === scanState.sequence) {
               case false:
@@ -586,7 +636,6 @@ export class AuthenticationScanRenderLifecycle {
             }
             switch (rendered) {
               case FocusedUiDisposition.Unavailable:
-                yield* Effect.promise(() => this.renderPersonalFill(sequence))
                 break
               case FocusedUiDisposition.Ready:
                 passive.rememberMount()
@@ -619,6 +668,7 @@ export class AuthenticationScanRenderLifecycle {
     ) {
       return
     }
+    this.focusedDiscoverySequence = -1
     // Any explicit wake wins, even if a DOM update shares this timer.
     this.lastScan = false
     this.enqueue()
@@ -641,6 +691,16 @@ export class AuthenticationScanRenderLifecycle {
   }
 
   handleMutations(records: AuthenticationMutationBatch): void {
+    this.checkpoint.revision++
+    if (this.checkpoint.present && this.checkpoint.changed()) return
+    if (!this.requiresWorkflowObservation()) {
+      if (this.fields.changed(records)) {
+        this.invalidateAndSchedule()
+      } else {
+        this.idleEvidence.observe(records)
+      }
+      return
+    }
     if (widgetState.host.kind === WidgetHostKind.Attached) {
       const mountedHost = widgetState.host.mountedElement
       const mountedHostWasRemoved = records.some(
@@ -796,9 +856,6 @@ const authenticationScanRenderLifecycle = new AuthenticationScanRenderLifecycle(
   authenticationScanRenderLifecycleRequest,
 )
 const namecheapWidgetDisplayGate = new NamecheapWidgetDisplayGate()
-const namecheapLoginDrawerActivation = new NamecheapLoginDrawerActivation(
-  namecheapWidgetDisplayGate,
-)
 
 function handleViewportChange(): void {
   if (widgetState.host.kind !== WidgetHostKind.Attached) return
@@ -866,18 +923,22 @@ void runAfterCompanionWasmReady({
       loginSaveInteraction.discardSubmissionCapture()
       return
     }
+    const focused = editableField(document.activeElement)
+    if (focused) {
+      focusedCredentialTargetSensor.retain(focused)
+      personalFillTargetSensor.retain(focused)
+    }
     void authenticationScanRenderLifecycle.scanAndRender()
     loginSaveInteraction.rememberSubmissionPasswordFields()
     loginSaveInteraction.enableSubmissionCapture()
     document.addEventListener(
       'click',
       (event) => {
-        focusedCredentialTargetSensor.observe(event)
-        personalFillTargetSensor.observe(event)
+        authenticationScanRenderLifecycle.observeField(event)
         authenticationScanRenderLifecycle.handleAuthenticationControlActivation(
           event,
         )
-        if (!namecheapLoginDrawerActivation.observe(event)) return
+        if (!namecheapWidgetDisplayGate.observeDrawerActivation(event)) return
         authenticationScanRenderLifecycle.schedule()
       },
       true,
@@ -885,12 +946,9 @@ void runAfterCompanionWasmReady({
 
     document.addEventListener(
       'focusin',
-      focusedCredentialTargetSensor.observe.bind(focusedCredentialTargetSensor),
-      true,
-    )
-    document.addEventListener(
-      'focusin',
-      personalFillTargetSensor.observe.bind(personalFillTargetSensor),
+      authenticationScanRenderLifecycle.observeField.bind(
+        authenticationScanRenderLifecycle,
+      ),
       true,
     )
     const observer = new MutationObserver((mutations) => {

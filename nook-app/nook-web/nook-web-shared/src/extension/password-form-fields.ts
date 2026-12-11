@@ -152,7 +152,7 @@ export type PasskeyControlCandidate = {
   explicitlyMarked: boolean;
 };
 
-const passkeyControlSelector =
+export const passkeyControlSelector =
   '[data-nook-passkey-control], button, a[href], [role="button"], input[type="button"], input[type="submit"]';
 
 /** Owns this browser host’s resources and interaction lifecycle. */
@@ -168,6 +168,10 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
   private requestedClassification = 0;
   private appliedClassification = 0;
   private completeClassification = 0;
+
+  get hasClassifiedPasskeyLabels(): boolean {
+    return this.companionLabels.has(CompanionWasmLabelKind.PasskeyControl);
+  }
 
   get nextClassification(): number {
     return this.requestedClassification + 1;

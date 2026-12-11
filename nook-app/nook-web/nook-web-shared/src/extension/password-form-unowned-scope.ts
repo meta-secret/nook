@@ -82,7 +82,7 @@ export abstract class PasswordFormUnownedScopeDiscovery extends AuthenticationIn
   protected abstract findFields(
     request: ScopedInputFieldQuery,
   ): HTMLInputElement[];
-  protected localActivationControlLabel(control: Element): string {
+  localActivationControlLabel(control: Element): string {
     const labelledBy = ((v) => (v ? v : ""))(
       control.getAttribute("aria-labelledby"),
     )
