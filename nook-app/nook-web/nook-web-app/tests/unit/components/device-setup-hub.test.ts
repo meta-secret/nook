@@ -126,6 +126,32 @@ function show(mounts: StorageProvider[], deviceCount = 1, locale = en) {
   return { vault, view, onOpenVault }
 }
 
+test('cloud entry waits for post-login verification before focusing the picker', async () => {
+  const { vault, view } = show([])
+  vault.isVerifying = true
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
+  const first = view.getByTestId('provider-option-oauth-file')
+  expect(
+    view.getByTestId('provider-picker-list').hasAttribute('disabled'),
+  ).toBe(true)
+  expect(document.activeElement).not.toBe(first)
+  vault.isVerifying = false
+  await tick()
+  expect(document.activeElement).toBe(first)
+})
+
+test('deferred picker focus respects a user who moved to another control', async () => {
+  const { vault, view } = show([])
+  vault.isVerifying = true
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
+  const menu = view.getByTestId('keyring-more-options')
+  menu.focus()
+  expect(document.activeElement).toBe(menu)
+  vault.isVerifying = false
+  await tick()
+  expect(document.activeElement).toBe(menu)
+})
+
 test.each([en, ru])(
   'the ready step offers cloud sync first and keeps local access available',
   async (locale) => {

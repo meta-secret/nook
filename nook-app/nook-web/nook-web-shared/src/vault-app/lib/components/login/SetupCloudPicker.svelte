@@ -131,7 +131,15 @@
       )
     )
       void drive.prepare()
-    if (!focusCurrent) return
+  })
+
+  // Post-login sync can keep this fieldset disabled after the workspace
+  // appears. Focus it once when enabled, unless the user has moved on.
+  let focusPending = $state(true)
+  $effect(() => {
+    if (!focusPending || !focusCurrent || vault.isVerifying) return
+    focusPending = false
+    if (document.activeElement !== document.body) return
     const current = field.querySelector<HTMLButtonElement>(
       'button[aria-current="true"]',
     )

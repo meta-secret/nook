@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test'
-import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
+import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test } from './fixtures'
 import {
   createLocalVaultOnLogin,
@@ -99,15 +99,18 @@ test('exposes only the project capability and rejects the opposite vault type', 
       manager.set_vault_architecture(oppositeArchitecture)
       return ''
     } catch (caught) {
-      return caught instanceof Error ? caught.message : String(caught)
+      if (!(caught instanceof Error)) throw new Error('Expected a WASM error')
+      return { name: caught.name, cause: caught.cause }
     } finally {
       oppositeArchitecture.free()
       current.free()
     }
   }, isSimple)
-  expect(error).toContain(
-    I18N_KEYS.ErrorsValidationVaultApplicationTypeMismatch,
-  )
+  const cause: NookFailure = {
+    kind: 'validation',
+    detail: 'vaultApplicationTypeMismatch',
+  }
+  expect(error).toEqual({ name: 'NookFailure', cause })
 })
 
 test('opens and dismisses the onboarding options popover on desktop and phone', async ({

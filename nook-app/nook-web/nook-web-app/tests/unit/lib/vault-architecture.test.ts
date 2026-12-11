@@ -1,7 +1,9 @@
+import { OperationFailure } from '$lib/runtime/storage-failure'
 import { NookFailureFixture } from '../nook-failure-fixture'
 import { beforeAll, describe, expect, test } from 'vitest'
 import initNookWasm, {
   DeviceMode,
+  type NookFailure,
   NookVaultArchitecture,
   OnboardingType,
   ReplicationType,
@@ -53,6 +55,21 @@ function sharedICloudProvider(): StorageProvider {
 }
 
 describe('vault architecture adapter', () => {
+  test('a vault from the other application keeps its specific validation message', () => {
+    const cause: NookFailure = {
+      kind: 'validation',
+      detail: 'vaultApplicationTypeMismatch',
+    }
+    const rejected = new NookFailureFixture(cause)
+    const report = OperationFailure.caught(rejected).report(
+      I18N_KEYS.ErrorsVaultConnectionFailed,
+    )
+    expect(report.failure).toEqual(rejected.cause)
+    expect(report.messageKey).toBe(
+      I18N_KEYS.ErrorsValidationVaultApplicationTypeMismatch,
+    )
+  })
+
   test('defaults select the simple personal standard vault', () => {
     const architecture = default_vault_architecture()
     expect({
