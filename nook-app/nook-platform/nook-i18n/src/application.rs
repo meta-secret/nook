@@ -1,8 +1,9 @@
 //! Each application resolves messages against its own bundled vocabulary.
 use super::{
-    AppLocale, MergeTranslationCatalogsRequest, ResolveTranslationCatalogRequest,
-    SupportedAppLocale, TranslateFromCatalogRequest, TranslateWithReplacementsRequest,
-    TranslationCatalog, TranslationCatalogSource, TranslationLookup, TranslationNode,
+    AppLocale, BundledLookupRequest, MergeTranslationCatalogsRequest,
+    ResolveTranslationCatalogRequest, SupportedAppLocale, TranslateFromCatalogRequest,
+    TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
+    TranslationLookup, TranslationNode,
 };
 use flate2::read::ZlibDecoder;
 use serde::de::Error as DecodeError;
@@ -116,8 +117,8 @@ impl CatalogApplication {
 
     /// What this application's bundled catalog holds at a runtime key.
     #[must_use]
-    pub fn lookup(self, locale: SupportedAppLocale, key: &str) -> TranslationLookup {
-        self.embedded(locale).lookup(key)
+    pub fn lookup(self, request: BundledLookupRequest<'_>) -> TranslationLookup {
+        self.embedded(request.locale).lookup(request.key)
     }
 
     /// Looks up an authored or runtime key in this application's bundled catalog.

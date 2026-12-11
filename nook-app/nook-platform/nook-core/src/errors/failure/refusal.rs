@@ -397,7 +397,9 @@ mod tests {
 
     #[test]
     fn every_invite_refusal_has_its_own_translated_guidance() {
-        use nook_i18n::{CatalogApplication, SupportedAppLocale, TranslationLookup};
+        use nook_i18n::{
+            BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationLookup,
+        };
         let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
         for refusal in InviteRefusal::iter() {
             let failure = NookFailure::Refusal(Refusal::Invite(refusal));
@@ -406,7 +408,10 @@ mod tests {
             for locale in SupportedAppLocale::ALL {
                 assert!(
                     matches!(
-                        CatalogApplication::Full.lookup(locale, report.message_key.as_str()),
+                        CatalogApplication::Full.lookup(BundledLookupRequest {
+                            locale,
+                            key: report.message_key.as_str(),
+                        }),
                         TranslationLookup::Found(message) if !message.is_empty()
                     ),
                     "{locale:?}: {report:?}"
