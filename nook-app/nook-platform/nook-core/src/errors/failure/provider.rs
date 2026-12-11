@@ -354,7 +354,7 @@ pub enum AnswerDefect {
     UnexpectedShape,
 }
 
-/// A CloudKit response that violates the requested operation's contract.
+/// A `CloudKit` response that violates the requested operation's contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum ICloudViolation {

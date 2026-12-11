@@ -163,6 +163,7 @@ impl EngineFailure {
             | Self::Precondition(
                 EnginePrecondition::VaultStoreUninitialized
                 | EnginePrecondition::VaultEventLogRequired
+                | EnginePrecondition::VaultNotAtProvider
                 | EnginePrecondition::JoinRequestNotFound
                 | EnginePrecondition::ProtectedIdentityMissing
                 | EnginePrecondition::NotKeyringMember
@@ -183,6 +184,7 @@ pub enum EnginePrecondition {
     ManagerUninitialized,
     VaultStoreUninitialized,
     VaultEventLogRequired,
+    VaultNotAtProvider,
     JoinRequestNotFound,
     ProtectedIdentityMissing,
     NotKeyringMember,
