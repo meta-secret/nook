@@ -25,8 +25,6 @@
 )]
 
 use nook_companion_core::ExtensionConnectScope;
-use nook_core::WebsiteHostError;
-use nook_i18n::keys;
 /// Compiled descriptors owned by the browser's persistent control records.
 pub struct VersionedTypes;
 
@@ -42,7 +40,8 @@ impl VersionedTypes {
 mod application;
 mod conversion;
 mod device_access;
-mod error_mapping;
+mod error;
+mod failure_projection;
 mod extension_consent;
 mod identity_record;
 mod logger;
@@ -145,6 +144,7 @@ mod test_fixtures {
 }
 mod types;
 
+pub use error::{InviteJoinError, NookError, ProviderSyncError, SwitchBack};
 pub use device_access::*;
 pub use extension_consent::*;
 pub use identity_record::{
@@ -190,7 +190,7 @@ pub use types::{
     NookVaultLastSyncState, NookVaultMember, NookVaultSecretAccessDiagnostic, NookVaultSyncResult,
     NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[cfg_attr(
@@ -198,7 +198,7 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_vault_access_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, wasm_bindgen::JsError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
     let result = { ExtensionConnectScope::VaultAccess };
     Ok(result.encode()?)
 }
@@ -209,7 +209,7 @@ pub fn extension_vault_access_scope()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_password_filling_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, wasm_bindgen::JsError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
     let result = { ExtensionConnectScope::PasswordFilling };
     Ok(result.encode()?)
 }
@@ -220,7 +220,7 @@ pub fn extension_password_filling_scope()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_passkey_management_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, wasm_bindgen::JsError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
     let result = { ExtensionConnectScope::PasskeyManagement };
     Ok(result.encode()?)
 }
@@ -231,7 +231,7 @@ pub fn extension_passkey_management_scope()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extension_sync_provider_credentials_scope()
--> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, wasm_bindgen::JsError> {
+-> Result<tsify::Ts<nook_companion_core::ExtensionConnectScope>, crate::NookError> {
     let result = { ExtensionConnectScope::SyncProviderCredentials };
     Ok(result.encode()?)
 }
@@ -250,12 +250,12 @@ pub fn extension_sync_provider_credentials_scope()
 )]
 pub fn companion_pairing_provider_manifest_digest(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let snapshot = snapshot.decode()?;
 
     Ok(snapshot
         .companion_pairing_manifest_digest()
-        .map_err(|error| JsError::new(&error.to_string()))?
+        .map_err(NookError::from)?
         .as_str()
         .to_owned())
 }
@@ -266,121 +266,6 @@ pub fn companion_pairing_provider_manifest_digest(
     phase.translation_key().as_str().to_owned()
 }
 
-#[derive(thiserror::Error, Debug)]
-pub enum NookError {
-    #[error("Invalid requesting login origin: {0}")]
-    LoginFillOrigin(#[from] WebsiteHostError),
-    #[error(transparent)]
-    AuthenticatorIssuerHosts(#[from] nook_core::AuthenticatorIssuerHostsError),
-    #[error(transparent)]
-    AuthenticatorEnrollment(#[from] nook_core::AuthenticatorEnrollmentError),
-
-    #[error("App protection is unavailable")]
-    AppProtectionUnavailable,
-    #[error("App protection belongs to another app")]
-    AppProtectionBindingMismatch,
-    #[error("Passkey metadata no longer matches protected app")]
-    PasskeyMetadataGuardRejected,
-
-    #[error("IndexedDB error: {0}")]
-    IndexedDb(String),
-
-    #[error("GitHub error: {0}")]
-    GitHub(String),
-
-    /// A publisher advanced beyond the graph this operation admitted.
-    #[error("Cloud inventory changed during publication.")]
-    CloudInventoryConflict,
-
-    #[error("Cloud event history is incomplete.")]
-    IncompleteEventManifest,
-
-    /// Its message is its translation key, which the web classifies through
-    /// `provider_failure_code` like every other refusal.
-    #[error("{}", keys::AuthStorageKey::GithubTokenRejected)]
-    GitHubTokenRejected,
-
-    /// Google Drive rejected the stored sign-in (401): it expired or was
-    /// revoked. Its message is its translation key, like the GitHub refusal.
-    #[error("{}", keys::AuthStorageKey::GoogleDriveSignInExpired)]
-    GoogleDriveSignInExpired,
-
-    #[error("{}", nook_core::ProviderFailureCode::GITHUB_REPOSITORY_NOT_FOUND)]
-    GitHubRepositoryNotFound,
-
-    /// A vault's folder on a provider holds another vault's events, so
-    /// sync stops there. Its message is its translation key, classified like
-    /// every other refusal.
-    #[error("{}", keys::AuthStorageKey::VaultFolderHoldsAnotherVault)]
-    VaultFolderHoldsAnotherVault,
-
-    #[error("{}", keys::JoinKey::InviteExpired)]
-    InviteExpired,
-
-    #[error("{}", keys::JoinKey::InviteAlreadyUsed)]
-    InviteAlreadyUsed,
-
-    /// The joining account reads no identity at the invite's provider: it
-    /// cannot see the shared keyring there.
-    #[error("{}", keys::JoinKey::InviteKeyringNotVisible)]
-    InviteKeyringNotVisible,
-
-    /// The identity log at the provider does not hold the issued invite yet.
-    #[error("{}", keys::JoinKey::InviteNotPublished)]
-    InviteNotPublished,
-
-    /// The identity log rejected, or did not keep, this device's join.
-    #[error("{}", keys::JoinKey::InviteNotAccepted)]
-    InviteNotAccepted,
-
-    /// The identity log revoked this installation.
-    #[error("{}", keys::JoinKey::InstallationRemoved)]
-    InstallationRemoved,
-
-    /// An invite cannot bind this browser's app key: it already holds
-    /// another keyring.
-    #[error("{}", nook_core::InviteBindingRefusal::KeyInUse)]
-    InviteKeyInUse,
-
-    #[error("Drive error: {0}")]
-    Drive(String),
-
-    #[error("iCloud error: {0}")]
-    ICloud(String),
-
-    /// An S3 answer, as its typed failure: a refused key, or a category and
-    /// status without the request or the body.
-    #[error(transparent)]
-    S3Request(#[from] nook_core::S3RequestFailure),
-
-    #[error(transparent)]
-    S3Signing(#[from] nook_core::S3SigningError),
-
-    #[error("Decryption failed: {0}")]
-    Decryption(String),
-
-    #[error("Encryption failed: {0}")]
-    Encryption(String),
-
-    #[error("Database error: {0}")]
-    Database(String),
-
-    #[error("Channel error: {0}")]
-    Channel(String),
-
-    #[error("Network request failed: {0}")]
-    Network(#[from] reqwest::Error),
-
-    #[error("Serialization error: {0}")]
-    Serialization(String),
-
-    #[error(transparent)]
-    TypedBoundary(#[from] TypedBoundaryError),
-
-    /// A log level string that names none of the five levels.
-    #[error("Unknown log level.")]
-    UnknownLogLevel,
-}
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
@@ -391,18 +276,18 @@ mod browser_tests {
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::StoreId;
-    use wasm_bindgen::JsError;
+    use crate::NookError;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn typed_vault_identity_exports_are_available_at_the_crate_boundary() -> Result<(), JsError> {
+    fn typed_vault_identity_exports_are_available_at_the_crate_boundary() -> Result<(), NookError> {
         let store_id = NookStoreId::from(StoreId::before_genesis_placeholder());
         assert_eq!(store_id.value(), "store_abcdefghijk");
         assert_eq!(
             NookStoreIdPresence::from_raw("")
-                .map_err(|error| JsError::new(&error.to_string()))?
+                .map_err(NookError::from)?
                 .state(),
             NookStoreIdPresenceState::Absent,
         );
@@ -410,7 +295,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn extension_scopes_and_sentinel_translation_are_typed() -> Result<(), JsError> {
+    fn extension_scopes_and_sentinel_translation_are_typed() -> Result<(), NookError> {
         assert_eq!(
             extension_vault_access_scope()?.to_rust()?,
             ExtensionConnectScope::VaultAccess

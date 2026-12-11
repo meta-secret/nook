@@ -7,7 +7,11 @@ const MAX_LABEL_CHARS: usize = 80;
 #[serde(try_from = "String")]
 pub struct PublicKeyringLabel(String);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(PublicKeyringLabelErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a keyring name was refused, without the name.")]
 pub enum PublicKeyringLabelError {
     #[error("A keyring name cannot be empty.")]
     Empty,

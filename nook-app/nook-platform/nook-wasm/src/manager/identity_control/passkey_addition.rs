@@ -8,7 +8,8 @@ use crate::{TypedInput, TypedOutput};
 use nook_core::{AddedIdentitySelection, IdentityId, ProviderIdentityLogEvents};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 use crate::NookDatabase;
 use crate::manager::NookVaultManager;
@@ -39,7 +40,7 @@ impl NookVaultManager {
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
         rp_id: &str,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, NookError> {
         self.clear_keyring_passkey_check();
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
@@ -53,7 +54,7 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, NookError> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let passkey = self.take_checked_keyring(&source, &identity_id)?;
@@ -67,7 +68,7 @@ impl NookVaultManager {
         source: &NookProviderSource,
         identity_id: IdentityId,
         passkey: DerivedPasskey,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, NookError> {
         let events = self
             .identity_source(source)
             .await?
@@ -115,7 +116,7 @@ mod browser_tests {
     const CREDENTIAL_ID: [u8; 32] = [7; 32];
     const PRF_OUTPUT: [u8; 32] = [21; 32];
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 

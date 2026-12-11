@@ -16,6 +16,7 @@ pub use context::{
 };
 pub use outcome::{
     LoginAuthFieldPresence, LoginControlLabel, LoginManualCheckpoint, LoginObservationError,
+    LoginObservationErrorKind,
     LoginSaveEligibility, LoginSaveOutcomeDecision, LoginSaveOutcomeObservation,
     LoginSubmissionOrigin, LoginSubmissionPresence, LoginSubmissionTransition,
 };

@@ -15,7 +15,7 @@ use nook_core::{
     VaultHolderRotation, VaultKeys, VaultMetaState, VaultOperation, VaultRevocationDue,
     VaultRevokedHolders, VaultType,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookExternalEventLogRecords;
 use crate::manager::NookVaultManager;
@@ -65,7 +65,7 @@ impl NookVaultManager {
     async fn open_identity_vault(
         &mut self,
         opening: IdentityVaultOpening,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         let IdentityVaultOpening {
             keys,
             records,
@@ -127,7 +127,7 @@ impl NookVaultManager {
         &self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         store_id: &str,
-    ) -> Result<tsify::Ts<StorageProvider>, JsError> {
+    ) -> Result<tsify::Ts<StorageProvider>, NookError> {
         let providers = snapshot.decode()?.providers;
         let store_id = StoreId::parse(store_id)?;
         let rows = ProviderRows {
@@ -158,7 +158,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
         store_id: String,
         page_limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         let connection = connection.decode()?;
         self.open_identity_vault_through(&connection, &store_id, page_limit)
             .await
@@ -181,7 +181,7 @@ impl NookVaultManager {
         provider: &tsify::Ts<StorageProvider>,
         store_id: String,
         page_limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         match provider.decode()?.identity_vault_reach() {
             IdentityVaultReach::Connection(connection) => {
                 self.open_identity_vault_through(&connection, &store_id, page_limit)
@@ -202,7 +202,7 @@ impl NookVaultManager {
         connection: &StorageConnection,
         store_id: &str,
         page_limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         let store_id = StoreId::parse(store_id)?;
         self.reset_vault_session();
@@ -236,7 +236,7 @@ impl NookVaultManager {
         store_id: String,
         records: NookExternalEventLogRecords,
         page_limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         self.open_identity_vault_from_records(&store_id, records.0, page_limit)
             .await
     }
@@ -246,7 +246,7 @@ impl NookVaultManager {
         store_id: &str,
         records: Vec<ExternalEventLogRecord>,
         page_limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         let store_id = StoreId::parse(store_id)?;
         self.reset_vault_session();
@@ -276,7 +276,7 @@ impl NookVaultManager {
     /// Bring the open vault in line with the identity log. Returns whether the
     /// identity log changed and must be pushed to its mounts.
     #[wasm_bindgen]
-    pub async fn reconcile_open_vault_with_identity_log(&mut self) -> Result<bool, JsError> {
+    pub async fn reconcile_open_vault_with_identity_log(&mut self) -> Result<bool, NookError> {
         if self.vault.architecture.vault_type == VaultType::Sentinel
             || !self.vault.crypto.is_unlocked()
         {

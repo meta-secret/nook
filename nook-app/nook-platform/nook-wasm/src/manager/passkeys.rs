@@ -13,7 +13,7 @@ use nook_core::VaultSecretSession;
 use crate::{NookError, NookPasskeyAccount, NookPasskeyAssertion, NookPasskeyRegistration};
 use js_sys::Object;
 use nook_core::{PasskeyAuthenticatorError, SecretType, SecretValue, SymmetricKey, VaultOperation};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 struct DecryptedPasskeys {
@@ -44,8 +44,8 @@ impl Drop for DecryptedPasskeys {
 }
 
 impl NookVaultManager {
-    fn passkey_error(error: &nook_core::PasskeyAuthenticatorError) -> JsError {
-        JsError::new(NookVaultManager::passkey_error_code(error))
+    fn passkey_error(error: &nook_core::PasskeyAuthenticatorError) -> NookError {
+        NookError::invariant(NookVaultManager::passkey_error_code(error))
     }
 }
 
@@ -197,7 +197,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn ceremony_activity_is_fail_closed() -> Result<(), JsError> {
+    fn ceremony_activity_is_fail_closed() -> Result<(), NookError> {
         let active = Function::new_no_args("return true;");
         assert!(NookVaultManager::ensure_ceremony_active(&active).is_ok());
 
@@ -209,7 +209,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn website_passkey_origin_validation_rejects_malformed_input() -> Result<(), JsError> {
+    async fn website_passkey_origin_validation_rejects_malformed_input() -> Result<(), NookError> {
         let identity = DeviceIdentity::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner();
@@ -223,7 +223,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn website_passkey_accounts_return_empty_for_an_unmatched_rp() -> Result<(), JsError> {
+    async fn website_passkey_accounts_return_empty_for_an_unmatched_rp() -> Result<(), NookError> {
         let identity = DeviceIdentity::generate()?;
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
@@ -247,7 +247,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn website_passkey_mutations_fail_closed_when_ceremony_is_inactive() -> Result<(), JsError>
+    async fn website_passkey_mutations_fail_closed_when_ceremony_is_inactive() -> Result<(), NookError>
     {
         let mut manager = NookVaultManager::new();
         let inactive = Function::new_no_args("return false;");
@@ -269,15 +269,15 @@ mod browser_tests {
 }
 
 impl NookVaultManager {
-    fn ensure_ceremony_active(ceremony_active: &js_sys::Function) -> Result<(), JsError> {
+    fn ensure_ceremony_active(ceremony_active: &js_sys::Function) -> Result<(), NookError> {
         let receiver = Object::new();
         let active = ceremony_active
             .call0(&receiver)
-            .map_err(|_| JsError::new("passkey-ceremony-expired"))?;
+            .map_err(|_| NookError::invariant("passkey-ceremony-expired"))?;
         if active.as_bool() == Some(true) {
             Ok(())
         } else {
-            Err(JsError::new("passkey-ceremony-expired"))
+            Err(NookError::invariant("passkey-ceremony-expired"))
         }
     }
 }
@@ -330,7 +330,7 @@ impl NookVaultManager {
         &mut self,
         rp_id: &str,
         origin: &str,
-    ) -> Result<Vec<NookPasskeyAccount>, JsError> {
+    ) -> Result<Vec<NookPasskeyAccount>, NookError> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         (nook_core::PasskeyOrigin { rp_id, origin })
@@ -345,7 +345,7 @@ impl NookVaultManager {
         &mut self,
         request: &tsify::Ts<nook_core::PasskeyRegistrationRequest>,
         ceremony_active: &js_sys::Function,
-    ) -> Result<NookPasskeyRegistration, wasm_bindgen::JsError> {
+    ) -> Result<NookPasskeyRegistration, crate::NookError> {
         let request = request.decode()?;
 
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
@@ -374,7 +374,7 @@ impl NookVaultManager {
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
         self.append_vault_operations(vec![VaultOperation::SecretCreated { secret: encrypted }])
             .await?;
-        Ok::<_, wasm_bindgen::JsError>(response)
+        Ok::<_, crate::NookError>(response)
     }
 
     #[wasm_bindgen]
@@ -382,7 +382,7 @@ impl NookVaultManager {
         &mut self,
         request: &tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>,
         ceremony_active: &js_sys::Function,
-    ) -> Result<NookPasskeyAssertion, wasm_bindgen::JsError> {
+    ) -> Result<NookPasskeyAssertion, crate::NookError> {
         let request = request.decode()?;
 
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
@@ -406,7 +406,7 @@ impl NookVaultManager {
             .filter(|(_, value)| value.credential_id == result.credential_id)
             .max_by_key(|(_, value)| value.signature_count)
             .map(|(id, _)| id.clone())
-            .ok_or_else(|| JsError::new("passkey-not-found"))?;
+            .ok_or_else(|| NookError::invariant("passkey-not-found"))?;
         let duplicate_ids = passkeys
             .rows
             .iter()
@@ -434,7 +434,7 @@ impl NookVaultManager {
         );
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
         self.append_vault_operations(operations).await?;
-        Ok::<_, wasm_bindgen::JsError>(response)
+        Ok::<_, crate::NookError>(response)
     }
 }
 
@@ -446,9 +446,9 @@ impl NookVaultManager {
 )]
 pub fn decode_website_passkey_registration_request(
     json: &str,
-) -> Result<tsify::Ts<nook_core::PasskeyRegistrationRequest>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::PasskeyRegistrationRequest>, crate::NookError> {
     let result: nook_core::PasskeyRegistrationRequest =
-        serde_json::from_str(json).map_err(|_| JsError::new("passkey-invalid-request"))?;
+        serde_json::from_str(json).map_err(|_| NookError::invariant("passkey-invalid-request"))?;
     Ok(result.encode()?)
 }
 /// Decode the external JSON message exactly once into the canonical assertion request.
@@ -459,9 +459,9 @@ pub fn decode_website_passkey_registration_request(
 )]
 pub fn decode_website_passkey_assertion_request(
     json: &str,
-) -> Result<tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>, crate::NookError> {
     let result: nook_core::WebsitePasskeyAssertionRequest =
-        serde_json::from_str(json).map_err(|_| JsError::new("passkey-invalid-request"))?;
+        serde_json::from_str(json).map_err(|_| NookError::invariant("passkey-invalid-request"))?;
     Ok(result.encode()?)
 }
 /// Whether the site's allow list admits a vault passkey; nook-core owns the rule.
@@ -473,7 +473,7 @@ pub fn decode_website_passkey_assertion_request(
 pub fn website_passkey_request_allows_credential(
     request: &tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>,
     credential_id: &str,
-) -> Result<bool, wasm_bindgen::JsError> {
+) -> Result<bool, crate::NookError> {
     let request = request.decode()?;
     Ok(request.allows_credential(credential_id))
 }

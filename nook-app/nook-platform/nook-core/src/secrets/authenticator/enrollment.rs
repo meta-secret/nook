@@ -26,7 +26,13 @@ pub use reviewed_labels::{
 pub use setup_key_text::{SetupKeyTextClassification, VisibleSetupKeyText};
 
 /// Rejected enrollment input. Variants never carry page text, payloads, or keys.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(AuthenticatorEnrollmentErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(
+    doc = "Why reviewed authenticator enrollment input was refused, without the input."
+)]
 pub enum AuthenticatorEnrollmentError {
     #[error("too many QR payloads in one enrollment request")]
     QrPayloadCountExceeded,

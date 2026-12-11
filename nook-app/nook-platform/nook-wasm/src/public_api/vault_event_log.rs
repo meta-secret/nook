@@ -5,7 +5,8 @@ use nook_companion_core::{
     ExtensionVaultEventLogResponse, ExtensionVaultEventLogResponseDecodeRequest,
 };
 use tsify::Ts;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 #[wasm_bindgen]
 #[cfg_attr(
@@ -14,11 +15,11 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 )]
 pub fn decode_extension_vault_event_log_response(
     request: &Ts<ExtensionVaultEventLogResponseDecodeRequest>,
-) -> Result<Ts<ExtensionVaultEventLogResponse>, JsError> {
+) -> Result<Ts<ExtensionVaultEventLogResponse>, NookError> {
     let request = request.decode()?;
     let response = request
         .decode()
-        .map_err(|error| JsError::new(&error.to_string()))?;
+        .map_err(NookError::from)?;
     Ok(response.encode()?)
 }
 
@@ -37,7 +38,7 @@ mod tests {
     }
 
     impl ResponseFixture {
-        fn into_ts(self) -> Result<Ts<ExtensionVaultEventLogResponseDecodeRequest>, JsError> {
+        fn into_ts(self) -> Result<Ts<ExtensionVaultEventLogResponseDecodeRequest>, NookError> {
             Ok(Ts::new_unchecked(
                 self.serialize(&Serializer::json_compatible())?,
             ))
@@ -46,7 +47,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn vault_package_decoder_preserves_typed_rejection_and_rejects_foreign_store()
-    -> Result<(), JsError> {
+    -> Result<(), NookError> {
         let response = ExtensionVaultEventLogResponse::Rejected {
             reason: ExtensionVaultEventLogFailure::Locked,
         };
@@ -61,7 +62,7 @@ mod tests {
         let fixture = ResponseFixture {
             response: ExtensionVaultEventLogResponse::Exported {
                 vault_store_id: StoreId::parse("store_lmnopqrstuv")
-                    .map_err(|error| JsError::new(&error.to_string()))?,
+                    .map_err(NookError::from)?,
                 event_log_records: Vec::new(),
             },
             vault_store_id: StoreId::before_genesis_placeholder(),

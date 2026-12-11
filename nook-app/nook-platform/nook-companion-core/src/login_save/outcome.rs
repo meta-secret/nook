@@ -13,7 +13,11 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(LoginObservationErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a login observation was refused, without its content.")]
 pub enum LoginObservationError {
     #[error("login submission context is invalid")]
     InvalidSubmissionContext,

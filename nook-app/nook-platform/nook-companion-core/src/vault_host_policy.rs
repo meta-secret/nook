@@ -50,7 +50,11 @@ const NOOK_VAULT_APP_EXCLUDE_MATCH_PATTERNS: &[&str] = &[
     "https://*.nokey-sentinel.pages.dev/*",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(VaultHostPolicyErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a vault URL was refused, without the URL.")]
 pub enum VaultHostPolicyError {
     #[error("The Simple Vault URL must use HTTPS, except for localhost development.")]
     InsecureNonLocalhost,

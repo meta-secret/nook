@@ -51,7 +51,7 @@ impl NookPasskeySetup {
         &self,
         rp_id: &str,
         rp_name: &str,
-    ) -> Result<BrowserCredentialCreationOptions, wasm_bindgen::JsError> {
+    ) -> Result<BrowserCredentialCreationOptions, crate::NookError> {
         BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
             rp_id,
             rp_name,
@@ -70,7 +70,7 @@ impl NookPasskeySetup {
         rp_id: &str,
         rp_name: &str,
         passkey_label: &str,
-    ) -> Result<BrowserCredentialCreationOptions, wasm_bindgen::JsError> {
+    ) -> Result<BrowserCredentialCreationOptions, crate::NookError> {
         BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
             rp_id,
             rp_name,
@@ -130,7 +130,7 @@ impl NookPasskeyUnlockOptions {
     pub fn request_options(
         &self,
         rp_id: &str,
-    ) -> Result<BrowserCredentialRequestOptions, wasm_bindgen::JsError> {
+    ) -> Result<BrowserCredentialRequestOptions, crate::NookError> {
         BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
             rp_id,
             credential_id: &self.credential_id,

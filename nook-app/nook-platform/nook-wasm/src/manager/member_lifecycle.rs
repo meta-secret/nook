@@ -8,7 +8,8 @@ use nook_core::{
     VaultMetaState, VaultOperation, VaultType,
 };
 use std::mem;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 #[wasm_bindgen]
 impl NookVaultManager {
@@ -16,7 +17,7 @@ impl NookVaultManager {
         &mut self,
         auth_id: String,
         label: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let records = self.stored_records_snapshot();
         let parsed_auth_id = AuthKeyId::parse(&auth_id)?;
         let members_key = SymmetricKey::parse(&self.vault.members_key)?;
@@ -44,7 +45,7 @@ impl NookVaultManager {
         Ok(())
     }
 
-    pub async fn revoke_vault_member(&mut self, auth_id: String) -> Result<(), JsError> {
+    pub async fn revoke_vault_member(&mut self, auth_id: String) -> Result<(), NookError> {
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelRevocationUnsupported.into());
         }

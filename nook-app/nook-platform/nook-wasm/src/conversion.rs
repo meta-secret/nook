@@ -6,7 +6,6 @@ use crate::types::NookVaultSyncResult;
 use crate::{NookError, NookVaultManager};
 use js_sys::Date;
 use nook_core::{ResolveMemberRosterRequest, SymmetricKey, VaultMember};
-use wasm_bindgen::JsError;
 
 /// Named values required by `NookVaultSyncResult::sync_result_session`.
 #[derive(Clone, Copy)]
@@ -16,7 +15,7 @@ pub(crate) struct SyncResultSessionRequest<'a> {
 }
 
 impl NookVaultSyncResult {
-    pub(crate) fn sync_result_unchanged() -> Result<NookVaultSyncResult, JsError> {
+    pub(crate) fn sync_result_unchanged() -> Result<NookVaultSyncResult, NookError> {
         Ok(NookVaultSyncResult::unchanged())
     }
 }
@@ -24,7 +23,7 @@ impl NookVaultSyncResult {
 impl NookVaultSyncResult {
     pub(crate) fn sync_result_access_status(
         status: nook_core::VaultAccessStatus,
-    ) -> Result<NookVaultSyncResult, JsError> {
+    ) -> Result<NookVaultSyncResult, NookError> {
         Ok(NookVaultSyncResult::with_access_status(status))
     }
 }
@@ -32,7 +31,7 @@ impl NookVaultSyncResult {
 impl NookVaultSyncResult {
     pub(crate) fn sync_result_session(
         request: SyncResultSessionRequest<'_>,
-    ) -> Result<NookVaultSyncResult, JsError> {
+    ) -> Result<NookVaultSyncResult, NookError> {
         let SyncResultSessionRequest { manager, changed } = request;
         Ok(NookVaultSyncResult::session(manager, changed)?)
     }

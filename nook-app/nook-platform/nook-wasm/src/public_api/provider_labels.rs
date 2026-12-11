@@ -14,7 +14,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 )]
 pub fn wasm_storage_mode_for_provider(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let kind = kind.decode()?;
     Ok(kind.storage_mode().as_str().to_owned())
 }
@@ -29,7 +29,7 @@ pub fn wasm_storage_mode_for_provider(
 pub fn provider_default_label(
     kind: &tsify::Ts<nook_core::ProviderKind>,
     detail: &str,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let kind = kind.decode()?;
     Ok(kind.label_with_detail(detail))
 }
@@ -41,7 +41,7 @@ pub fn provider_default_label(
 )]
 pub fn provider_default_label_without_detail(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let kind = kind.decode()?;
     Ok(kind.bare_label())
 }
@@ -54,7 +54,7 @@ pub fn provider_default_label_without_detail(
 )]
 pub fn provider_connected_toast_key(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let kind = kind.decode()?;
     Ok(kind.connected_toast_key().as_str().to_owned())
 }
@@ -68,7 +68,7 @@ pub fn provider_connected_toast_key(
 )]
 pub fn provider_setup_name_key(
     request: &tsify::Ts<nook_core::ProviderSetupNameRequest>,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookError> {
     let request = request.decode()?;
     Ok(request.translation_key().to_owned())
 }
@@ -82,7 +82,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn provider_label_exports_cover_modes_and_details() -> Result<(), wasm_bindgen::JsError> {
+    fn provider_label_exports_cover_modes_and_details() -> Result<(), crate::NookError> {
         assert_eq!(default_github_repo(), "nook");
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(wasm_storage_mode_for_provider(&icloud)?, "icloud");
@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn the_connect_toast_and_setup_name_come_from_the_kind() -> Result<(), wasm_bindgen::JsError> {
+    fn the_connect_toast_and_setup_name_come_from_the_kind() -> Result<(), crate::NookError> {
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(
             provider_connected_toast_key(&icloud)?,

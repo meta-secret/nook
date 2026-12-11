@@ -9,7 +9,7 @@ use nook_core::{
     VaultCrypto, VaultProjectionObservation, VaultProjectionRefresh, VaultSessionProjection,
     VaultType,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 struct ExtensionVaultOpenRequest {
     store_id: StoreId,
@@ -184,7 +184,7 @@ impl NookVaultManager {
         expected_device_id: &str,
         expected_device_public_key: &str,
         expected_device_signing_public_key: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.open_extension_passkey_vault(&ExtensionVaultOpenRequest {
             store_id: StoreId::parse(expected_store_id)?,
             app_id: DeviceId::parse(expected_device_id)?,
@@ -512,11 +512,11 @@ mod tests {
 mod browser_tests {
     use super::NookVaultManager;
     use nook_core::{DeviceIdentity, StoreId};
-    use wasm_bindgen::JsError;
+    use crate::NookError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    async fn opening_passkey_vault_rejects_malformed_grants_before_storage() -> Result<(), JsError>
+    async fn opening_passkey_vault_rejects_malformed_grants_before_storage() -> Result<(), NookError>
     {
         let identity = DeviceIdentity::generate()?;
         let store_id = StoreId::generate()?.to_string();

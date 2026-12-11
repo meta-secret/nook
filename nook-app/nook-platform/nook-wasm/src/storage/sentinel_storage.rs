@@ -236,7 +236,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn verified_sentinel_genesis_share_delivery_round_trips()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let store_id = "store_testsentinel11";
         let device_id = "0123456789abcdef";
@@ -274,7 +274,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn sentinel_storage_rejects_empty_inputs_without_writes()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         assert!(
             NookDatabase::save_sentinel_genesis_share_delivery(
@@ -316,7 +316,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn sentinel_catalog_replaces_same_identity_and_filters_devices()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         NookDatabase::save_sentinel_genesis_share_delivery(
             SentinelDbSaveSentinelGenesisShareDelivery {
@@ -354,7 +354,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn finalization_pending_round_trip_can_be_cleared() -> Result<(), wasm_bindgen::JsError> {
+    async fn finalization_pending_round_trip_can_be_cleared() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         NookDatabase::save_sentinel_genesis_finalization_pending("{\"store\":\"pending\"}").await?;
         assert_eq!(

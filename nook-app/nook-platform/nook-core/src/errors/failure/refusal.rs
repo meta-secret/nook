@@ -195,6 +195,24 @@ pub enum PasskeyRefusal {
     RandomnessUnavailable,
     /// The passkey could not be serialized.
     Serialization,
+    /// This browser or profile offers no passkeys, or the page is not a
+    /// secure context.
+    Unavailable,
+    /// The passkey did not return the PRF output the vault needs.
+    PrfUnavailable,
+    /// The ceremony was aborted (`AbortError`), or ended without a credential.
+    CeremonyAborted,
+    /// The authenticator already holds an excluded credential
+    /// (`InvalidStateError`).
+    CredentialExcluded,
+    /// The authenticator supports none of the requested options
+    /// (`NotSupportedError`).
+    CeremonyUnsupported,
+    /// The authenticator cannot meet a required option (`ConstraintError`).
+    CeremonyConstraint,
+    /// The authenticator failed for a reason it does not report
+    /// (`UnknownError`).
+    AuthenticatorFailed,
 }
 
 impl From<&PasskeyAuthenticatorError> for PasskeyRefusal {

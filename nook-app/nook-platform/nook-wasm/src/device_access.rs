@@ -24,7 +24,7 @@ use nook_core::{
     PersistedDeviceIdentityState, StoreId,
 };
 pub use passkey_metadata::{NookPasskeyAttachmentState, NookPasskeyBackupState};
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::storage::device_access::{
@@ -94,12 +94,12 @@ impl NookPasskeyTimestampEvidence {
         }
     }
 
-    pub fn value(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn value(&self) -> Result<String, crate::NookError> {
         match &self.0 {
             NookPasskeyTimestampEvidenceValue::Known(value) => Ok(value.clone()),
             NookPasskeyTimestampEvidenceValue::Unavailable
             | NookPasskeyTimestampEvidenceValue::NotYetObserved => {
-                Err(JsError::new("Passkey timestamp evidence is unavailable"))
+                Err(NookError::invariant("Passkey timestamp evidence is unavailable"))
             }
         }
     }
@@ -220,7 +220,7 @@ impl NookDeviceAccessSnapshotRequest {
 impl NookDeviceAccessSnapshotRequest {
     /// Resolve the browser-backed projection without retaining a borrow of the
     /// live vault manager across `IndexedDB` work.
-    pub async fn resolve(&self) -> Result<NookDeviceAccessSnapshot, wasm_bindgen::JsError> {
+    pub async fn resolve(&self) -> Result<NookDeviceAccessSnapshot, crate::NookError> {
         NookDeviceAccessSnapshot::device_access_snapshot_for_session(
             BrowserDeviceAccessSnapshotForSession {
                 session_device_id: &self.session_device_id,
@@ -378,7 +378,7 @@ impl NookDeviceAccessSnapshot {
 impl NookDeviceAccessSnapshot {
     pub(crate) async fn device_access_snapshot_for_session(
         request: BrowserDeviceAccessSnapshotForSession<'_>,
-    ) -> Result<NookDeviceAccessSnapshot, wasm_bindgen::JsError> {
+    ) -> Result<NookDeviceAccessSnapshot, crate::NookError> {
         let BrowserDeviceAccessSnapshotForSession {
             session_device_id,
             session_unlocked,
@@ -407,7 +407,7 @@ impl NookDeviceAccessSnapshot {
     )]
     pub(crate) async fn device_access_snapshot_for_session_with_protected(
         request: BrowserDeviceAccessSnapshotForSessionWithProtected<'_>,
-    ) -> Result<NookDeviceAccessSnapshot, wasm_bindgen::JsError> {
+    ) -> Result<NookDeviceAccessSnapshot, crate::NookError> {
         let BrowserDeviceAccessSnapshotForSessionWithProtected {
             session_device_id,
             session_unlocked,
@@ -545,7 +545,7 @@ impl NookDeviceAccessSnapshot {
 impl NookDeviceVaultAccess {
     pub(crate) async fn device_vault_access_for_identity(
         request: BrowserDeviceVaultAccessForIdentity<'_>,
-    ) -> Result<Vec<NookDeviceVaultAccess>, wasm_bindgen::JsError> {
+    ) -> Result<Vec<NookDeviceVaultAccess>, crate::NookError> {
         let BrowserDeviceVaultAccessForIdentity {
             identity,
             local_app_ids,
@@ -640,7 +640,7 @@ impl NookDeviceVaultAccess {
 pub async fn set_device_access_passkey_provider_label(
     credential_fingerprint: String,
     label: String,
-) -> Result<(), wasm_bindgen::JsError> {
+) -> Result<(), crate::NookError> {
     device_access::PasskeyProviderLabelUpdate {
         credential_fingerprint: &credential_fingerprint,
         label: &label,

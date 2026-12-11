@@ -144,7 +144,7 @@ mod tests {
     use crate::storage::indexed_db::StoredStringRecord;
     use nook_core::{AppKey, DeviceIdentity, DeviceKeyProtectionSetup, DeviceProtectionStatus};
     use rexie::Rexie;
-    use wasm_bindgen::JsError;
+    use crate::NookError;
 
     use super::*;
     use wasm_bindgen_test::*;
@@ -152,7 +152,7 @@ mod tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn verified_passkey_identity_metadata_round_trips() -> Result<(), wasm_bindgen::JsError> {
+    async fn verified_passkey_identity_metadata_round_trips() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         assert_eq!(
             NookDatabase::device_identity_protection_status().await?,
@@ -181,7 +181,7 @@ mod tests {
         } = *match NookDatabase::load_wrapped_device_identity().await? {
             ProtectedIdentityLookup::Configured(value) => Ok(value),
             ProtectedIdentityLookup::Unconfigured => {
-                Err(JsError::new("wrapped device identity record should exist"))
+                Err(NookError::invariant("wrapped device identity record should exist"))
             }
         }?;
         assert_eq!(reloaded.protection_mode(), "passkey");
@@ -195,7 +195,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    async fn pin_identity_reports_explicit_pin_device_mode() -> Result<(), wasm_bindgen::JsError> {
+    async fn pin_identity_reports_explicit_pin_device_mode() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let identity = DeviceIdentity::generate()?;
         let wrapped =
@@ -216,7 +216,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     async fn live_app_id_lookup_is_independent_of_persisted_selection()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let first_key = AppKey::generate()?;
         let second_key = AppKey::generate()?;
@@ -247,7 +247,7 @@ mod tests {
         {
             ProtectedIdentityLookup::Configured(value) => Ok(value),
             ProtectedIdentityLookup::Unconfigured => {
-                Err(JsError::new("first identity record is missing"))
+                Err(NookError::invariant("first identity record is missing"))
             }
         }?;
 
@@ -257,7 +257,7 @@ mod tests {
             match NookDatabase::load_wrapped_device_identity().await? {
                 ProtectedIdentityLookup::Configured(value) => Ok(value),
                 ProtectedIdentityLookup::Unconfigured =>
-                    Err(JsError::new("selected identity record is missing")),
+                    Err(NookError::invariant("selected identity record is missing")),
             }?
             .app_id,
             second_key.app_id().clone()
@@ -267,7 +267,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     async fn recovery_atomically_forgets_app_key_and_identity_ownership()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let identity = DeviceIdentity::generate()?;
         let wrapped =

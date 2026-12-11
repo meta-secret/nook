@@ -16,7 +16,6 @@ use crate::storage::auth_providers::ProviderSnapshotPublication;
 
 use crate::{NookError, NookSentinelStoredDeliverySummary};
 use nook_core::{DeviceMode, SentinelGenesisPhase, VaultArchitecture, VaultMetaState};
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Owns the protected identity needed to resolve stored Sentinel deliveries
@@ -34,7 +33,7 @@ impl NookSentinelStoredDeliveriesRequest {
 
 #[wasm_bindgen]
 impl NookSentinelStoredDeliveriesRequest {
-    pub async fn resolve(&self) -> Result<Vec<NookSentinelStoredDeliverySummary>, JsError> {
+    pub async fn resolve(&self) -> Result<Vec<NookSentinelStoredDeliverySummary>, NookError> {
         let mut summaries = Vec::new();
         for entry in
             NookDatabase::list_sentinel_genesis_share_deliveries(self.identity.device_id().as_str())
@@ -70,7 +69,7 @@ impl NookVaultManager {
         request_json: &str,
         delivery_json: &str,
         provider_snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-    ) -> Result<String, wasm_bindgen::JsError> {
+    ) -> Result<String, crate::NookError> {
         let provider_snapshot = provider_snapshot.decode()?;
 
         let request: nook_core::SentinelGenesisRequest = serde_json::from_str(request_json)
@@ -92,7 +91,7 @@ impl NookVaultManager {
     pub async fn accept_sentinel_onboarding_package(
         &mut self,
         package_json: String,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         let package = SentinelOnboardingPackage::decode(&package_json)?;
         let identity = self.ensure_device_identity()?;
         let accepted = SentinelOnboardingRecipient {
@@ -129,7 +128,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn sentinel_stored_deliveries_request(
         &self,
-    ) -> Result<NookSentinelStoredDeliveriesRequest, JsError> {
+    ) -> Result<NookSentinelStoredDeliveriesRequest, NookError> {
         Ok(NookSentinelStoredDeliveriesRequest::new(
             self.device_identity()?,
         ))
@@ -140,7 +139,7 @@ impl NookVaultManager {
     pub async fn load_sentinel_genesis_share_delivery(
         &mut self,
         store_id: String,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         let identity = self.ensure_device_identity()?;
         let stored_json = match NookDatabase::load_sentinel_genesis_share_delivery(
             SentinelDbLoadSentinelGenesisShareDelivery {
@@ -152,7 +151,7 @@ impl NookVaultManager {
         {
             StoredSentinelShareDelivery::Delivered(value) => Ok(value),
             StoredSentinelShareDelivery::NotDelivered => Err({
-                JsError::new("No Sentinel share delivery exists for this vault and device.")
+                NookError::invariant("No Sentinel share delivery exists for this vault and device.")
             }),
         }?;
         let stored: StoredSentinelGenesisDelivery = serde_json::from_str(&stored_json)
@@ -282,20 +281,20 @@ mod browser_tests {
     use super::*;
     use nook_core::AuthProvidersSnapshot;
     use tsify::Tsify;
-    use wasm_bindgen::JsError;
+    use crate::NookError;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn onboarding_wrapper_runs_core_validation_after_json_parsing() -> Result<(), JsError> {
+    fn onboarding_wrapper_runs_core_validation_after_json_parsing() -> Result<(), NookError> {
         let (request, delivery, _) =
-            tests::delivery_fixture().map_err(|error| JsError::new(&error.to_string()))?;
+            tests::delivery_fixture().map_err(NookError::from)?;
         let manager = NookVaultManager::new();
         let request_json =
-            serde_json::to_string(&request).map_err(|error| JsError::new(&error.to_string()))?;
+            serde_json::to_string(&request).map_err(NookError::from)?;
         let delivery_json =
-            serde_json::to_string(&delivery).map_err(|error| JsError::new(&error.to_string()))?;
+            serde_json::to_string(&delivery).map_err(NookError::from)?;
 
         assert!(
             manager
@@ -319,7 +318,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn onboarding_delivery_guards_fail_closed() -> Result<(), JsError> {
+    async fn onboarding_delivery_guards_fail_closed() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         assert!(
             manager

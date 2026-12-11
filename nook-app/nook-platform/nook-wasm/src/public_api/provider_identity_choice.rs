@@ -10,7 +10,7 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// A listing, the checks run on its page, and whether an identity is in use.
@@ -36,7 +36,7 @@ pub struct NookProviderIdentityChoices {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn provider_identity_choices(
     request: &tsify::Ts<NookProviderIdentityChoicesRequest>,
-) -> Result<tsify::Ts<NookProviderIdentityChoices>, JsError> {
+) -> Result<tsify::Ts<NookProviderIdentityChoices>, NookError> {
     let request = request.decode()?;
     let choices = NookProviderIdentityChoices {
         identities: ProviderIdentityChoices {

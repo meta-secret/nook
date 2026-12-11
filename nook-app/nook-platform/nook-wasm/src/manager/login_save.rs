@@ -1,11 +1,11 @@
 //! Consented website-login create/update for the unlocked extension session.
 
 use super::NookVaultManager;
-use crate::NookError;
 use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};
 use nook_companion_core::{LoginSaveEligibility, SubmittedLoginSaveTarget};
 use nook_core::{LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretType, SecretValue};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 use zeroize::{Zeroize, Zeroizing};
 
 struct LoginSavePlanRequest<'a> {
@@ -581,7 +581,7 @@ impl NookVaultManager {
         origin: &str,
         username: &str,
         password: &str,
-    ) -> Result<NookWebsiteLoginSavePlan, JsError> {
+    ) -> Result<NookWebsiteLoginSavePlan, NookError> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.plan_matching_login_save(&LoginSavePlanRequest {
@@ -599,7 +599,7 @@ impl NookVaultManager {
         username: &str,
         password: &str,
         replace_secret_id: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         let target = LoginSaveTarget::from_external(replace_secret_id);
@@ -619,7 +619,7 @@ impl NookVaultManager {
     pub async fn commit_submitted_website_login_save(
         &mut self,
         request: &tsify::Ts<nook_companion_core::SubmittedWebsiteLoginSaveRequest>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         let request = request.to_rust()?;
@@ -628,7 +628,7 @@ impl NookVaultManager {
             LoginSaveEligibility::Waiting
             | LoginSaveEligibility::Rejected
             | LoginSaveEligibility::Expired => {
-                return Err(JsError::new("Submitted login is not eligible to save."));
+                return Err(NookError::invariant("Submitted login is not eligible to save."));
             }
         }
         let target = match request.target {

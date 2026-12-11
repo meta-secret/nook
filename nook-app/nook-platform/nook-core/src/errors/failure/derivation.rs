@@ -6,6 +6,8 @@
 mod crypto;
 mod event;
 mod multi_device;
+mod records;
+mod secret_entry;
 mod vault;
 
 #[cfg(test)]

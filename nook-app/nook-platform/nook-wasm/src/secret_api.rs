@@ -384,7 +384,7 @@ impl NookSecretFormFields {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_secret_yaml(fields: &NookSecretFormFields) -> Result<String, wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_secret_yaml(fields: &NookSecretFormFields) -> Result<String, crate::NookError> {
     (fields).build_secret_yaml_inner().map_err(Into::into)
 }
 
@@ -392,7 +392,7 @@ impl NookSecretFormFields {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authenticator_setup_key_changed(
     stored_key: &str,
     candidate_key: &str,
-) -> Result<bool, wasm_bindgen::JsError> {
+) -> Result<bool, crate::NookError> {
     nook_core::TotpSecret::parse(stored_key)
         .and_then(|stored| stored.replacement_differs(candidate_key))
         .map_err(NookError::from)
@@ -400,7 +400,7 @@ impl NookSecretFormFields {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn preview_otpauth_uri(uri: &str) -> Result<types::NookOtpauthPreview, wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn preview_otpauth_uri(uri: &str) -> Result<types::NookOtpauthPreview, crate::NookError> {
     AuthenticatorSecret::preview_otpauth_uri(uri)
         .map(NookOtpauthPreview::from_core)
         .map_err(NookError::from)
@@ -417,7 +417,7 @@ impl NookSecretFormFields {
 )]
 pub fn resolve_authenticator_enrollment_candidates(
     request: &tsify::Ts<nook_core::NookAuthenticatorEnrollmentCandidateRequest>,
-) -> Result<tsify::Ts<nook_core::NookAuthenticatorEnrollmentCandidates>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::NookAuthenticatorEnrollmentCandidates>, crate::NookError> {
     let request = request.decode()?;
     let candidates = request.resolve().map_err(NookError::from)?;
     Ok(candidates.encode()?)
@@ -432,7 +432,7 @@ pub fn resolve_authenticator_enrollment_candidates(
 )]
 pub fn validate_reviewed_authenticator_labels(
     labels: &tsify::Ts<nook_core::NookReviewedAuthenticatorLabels>,
-) -> Result<tsify::Ts<nook_core::NookReviewedAuthenticatorLabelsVerdict>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::NookReviewedAuthenticatorLabelsVerdict>, crate::NookError> {
     let labels = labels.decode()?;
     Ok(labels.verdict().encode()?)
 }
@@ -440,7 +440,7 @@ pub fn validate_reviewed_authenticator_labels(
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn current_code_from_otpauth_uri(
     uri: &str,
-) -> Result<types::NookTotpCode, wasm_bindgen::JsError> {
+) -> Result<types::NookTotpCode, crate::NookError> {
     let millis = Date::now();
     if !(millis.is_finite() && millis >= 0.0) {
         return Err(NookError::from(ValidationError::AuthenticatorSecretInvalid).into());
@@ -455,7 +455,7 @@ pub fn validate_reviewed_authenticator_labels(
 
 #[wasm_bindgen]
 #[allow(clippy::needless_pass_by_value)]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_backup_codes(codes: Vec<String>) -> Result<Vec<String>, wasm_bindgen::JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_backup_codes(codes: Vec<String>) -> Result<Vec<String>, crate::NookError> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
     nook_core::BackupCodeInput::new(&codes)
         .normalize()
@@ -469,7 +469,7 @@ pub fn validate_reviewed_authenticator_labels(
     existing: Vec<String>,
     incoming: Vec<String>,
     mode: &str,
-) -> Result<Vec<String>, wasm_bindgen::JsError> {
+) -> Result<Vec<String>, crate::NookError> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
     let mode = BackupCodeAttachMode::parse(mode)
         .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
@@ -499,7 +499,7 @@ mod wasm_tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn provider_storage_modes_round_trip_in_wasm() -> Result<(), wasm_bindgen::JsError> {
+    fn provider_storage_modes_round_trip_in_wasm() -> Result<(), crate::NookError> {
         assert_eq!(
             wasm_storage_mode_for_provider(
                 &ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive).encode()?,
@@ -524,7 +524,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn totp_helpers_match_core_authenticator_for_fixture_seed() -> Result<(), wasm_bindgen::JsError>
+    fn totp_helpers_match_core_authenticator_for_fixture_seed() -> Result<(), crate::NookError>
     {
         let secret = "JBSWY3DPEHPK3PXP";
         let unix_seconds = 1_721_520_000_u64;
@@ -537,7 +537,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn authentication_workflow_snapshot_preserves_core_policy() -> Result<(), wasm_bindgen::JsError>
+    fn authentication_workflow_snapshot_preserves_core_policy() -> Result<(), crate::NookError>
     {
         let observation =
             NookAuthenticationPageObservation::new(1, 1, 0, 0, 0, false, false, false, false, 0);

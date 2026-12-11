@@ -13,7 +13,7 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::{NookDatabase, NookError};
@@ -41,7 +41,7 @@ impl NookVaultManager {
         encryption_public_key: String,
         signing_public_key: String,
         label: String,
-    ) -> Result<bool, JsError> {
+    ) -> Result<bool, NookError> {
         // Only the Simple app adds the extension; Sentinel never connects to it.
         self.application.validate_extension_keyring_approval()?;
         let app_id = AppId::parse(&app_id)?;
@@ -75,7 +75,7 @@ impl NookVaultManager {
 
     /// The control log of the keyring in use, for an app it just added.
     #[wasm_bindgen]
-    pub async fn export_identity_log(&self) -> Result<tsify::Ts<NookIdentityLogExport>, JsError> {
+    pub async fn export_identity_log(&self) -> Result<tsify::Ts<NookIdentityLogExport>, NookError> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
@@ -105,7 +105,7 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
@@ -123,7 +123,7 @@ mod browser_tests {
             })
         }
 
-        async fn add_to(&self, manager: &mut NookVaultManager) -> Result<bool, JsError> {
+        async fn add_to(&self, manager: &mut NookVaultManager) -> Result<bool, NookError> {
             manager
                 .add_identity_member(
                     self.app.app_id().to_string(),

@@ -7,7 +7,7 @@
 )]
 
 use nook_core::{EventLogLocation, StoreId};
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
@@ -24,7 +24,7 @@ impl NookVaultManager {
         &mut self,
         access_token: String,
         store_id: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let store_id = StoreId::parse(&store_id)?;
         let token = crate::DriveStorageClient::access_token(&access_token)?;
         let root = crate::DriveStorageClient::new(&token)

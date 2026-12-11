@@ -25,8 +25,8 @@ pub use flow::{
     ProviderSwitchBack, ProviderSyncFailure, ProviderSyncOrigin, TokenSource,
 };
 pub use local::{
-    CryptoFailure, EngineFailure, EnginePrecondition, FormatFailure, LocalStoreFailure,
-    VaultFailure,
+    AppProtectionFailure, CryptoFailure, EngineFailure, EnginePrecondition, FormatFailure,
+    LocalStoreFailure, VaultFailure,
 };
 pub use provider::{
     AnswerDefect, DriveRequest, GitHubRequest, ICloudRequest, ProtocolViolation, ProviderAnswer,

@@ -10,7 +10,11 @@ use crate::{
     IdentityVaultBinding, MemberLabel, MemberLabelState, MultiDeviceError, StoreId, VaultOperation,
 };
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(IdentityAppInventoryErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a vault's app inventory could not be derived.")]
 pub enum IdentityAppInventoryError {
     #[error(transparent)]
     Event(#[from] EventError),

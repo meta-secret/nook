@@ -2,12 +2,12 @@
 
 use super::NookVaultManager;
 use super::secrets::{SecretProjectionVerification, SecretReplacementInput};
-use crate::NookError;
 use nook_core::{
     AuthenticatorEnrollmentSave, BackupCodeAttachMode, NookReviewedAuthenticatorLabels, SecretId,
     SecretType, SecretValue, ValidationError,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Proof that reviewed authenticator recovery codes were persisted exactly.
@@ -41,7 +41,7 @@ impl NookVaultManager {
         &mut self,
         id: String,
         yaml: String,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         let yaml = Zeroizing::new(yaml);
         self.add_secret(
             id.clone(),
@@ -57,7 +57,7 @@ impl NookVaultManager {
         secret_id: &str,
         codes: Vec<String>,
         mode: &str,
-    ) -> Result<NookAuthenticatorBackupAttachResult, JsError> {
+    ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
         let mode = BackupCodeAttachMode::parse(mode)
             .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
         let reviewed_codes = Zeroizing::new(
@@ -228,7 +228,7 @@ impl NookVaultManager {
         page_origin: &str,
         reviewed_issuer: &str,
         reviewed_account: &str,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         let authenticator = AuthenticatorEnrollmentSave {
@@ -263,7 +263,7 @@ impl NookVaultManager {
         secret_id: &str,
         codes: Vec<String>,
         mode: &str,
-    ) -> Result<NookAuthenticatorBackupAttachResult, JsError> {
+    ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.attach_authenticator_backup_codes_inner(secret_id, codes, mode)

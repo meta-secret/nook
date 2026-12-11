@@ -16,7 +16,8 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 use crate::manager::NookVaultManager;
 use crate::storage::auth_providers::{
@@ -55,7 +56,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn keyring_provider_shares(
         &self,
-    ) -> Result<tsify::Ts<NookKeyringProviderShares>, JsError> {
+    ) -> Result<tsify::Ts<NookKeyringProviderShares>, NookError> {
         let app_key = self.unlocked_app_key()?;
         let membership = NookDatabase::load_identity_directory()
             .await?
@@ -97,7 +98,7 @@ impl NookVaultManager {
     pub async fn take_keyring_provider_shares(
         &self,
         shares: &tsify::Ts<NookKeyringProviderSharesAdmission>,
-    ) -> Result<u32, JsError> {
+    ) -> Result<u32, NookError> {
         let mut shares = shares.decode()?;
         let mut taken = 0_usize;
         for share in &mut shares.0.apps {
@@ -134,7 +135,7 @@ impl NookVaultManager {
         &self,
         identity_id: String,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let identity_id = IdentityId::parse(&identity_id)?;
         let snapshot = snapshot.decode()?;
         let keyring = NookDatabase::load_keyring().await?;
@@ -183,7 +184,7 @@ mod browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 

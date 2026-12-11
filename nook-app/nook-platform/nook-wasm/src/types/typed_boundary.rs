@@ -53,7 +53,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn malformed_input_fails_with_the_fixed_text_only() -> Result<(), wasm_bindgen::JsError> {
+    fn malformed_input_fails_with_the_fixed_text_only() -> Result<(), crate::NookError> {
         let secret = "TEST-ONLY-not-a-provider-kind";
         let malformed = Ts::<ProviderKind>::new_unchecked(serde_wasm_bindgen::to_value(secret)?);
         assert!(matches!(malformed.decode(), Err(TypedBoundaryError::Input)));

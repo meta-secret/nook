@@ -5,10 +5,10 @@
 //! boundary, and the Rust copies are zeroized after encoding.
 
 use super::NookVaultManager;
-use crate::NookError;
 use crate::types::{NookPersonalFillRequest, NookPersonalFillResponse};
 use crate::{TypedInput, TypedOutput};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 use zeroize::Zeroizing;
 
 impl NookVaultManager {
@@ -40,7 +40,7 @@ impl NookVaultManager {
     pub async fn reveal_personal_data_for_fill(
         &mut self,
         request: tsify::Ts<NookPersonalFillRequest>,
-    ) -> Result<tsify::Ts<NookPersonalFillResponse>, JsError> {
+    ) -> Result<tsify::Ts<NookPersonalFillResponse>, NookError> {
         let request = request.decode()?;
         // Same extension Simple Vault boundary as website login fill.
         self.ensure_passkey_extension_capability()?;

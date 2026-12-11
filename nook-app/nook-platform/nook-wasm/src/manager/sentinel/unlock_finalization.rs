@@ -6,7 +6,6 @@ use super::super::{CeremonyState, NookVaultManager};
 use crate::EventDbSaveEventBytes;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::NookDatabase;
-use crate::NookError;
 use nook_core::{
     DeviceIdentity, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockQuorum,
     SentinelUnlockSession, StoreId, VaultMetaState, VaultType,
@@ -14,12 +13,13 @@ use nook_core::{
 #[cfg(test)]
 use std::future;
 use std::mem;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
+use crate::NookError;
 
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn finalize_sentinel_unlock(&mut self) -> Result<(), JsError> {
+    pub async fn finalize_sentinel_unlock(&mut self) -> Result<(), NookError> {
         let identity = self.ensure_device_identity()?;
         let session = self.take_sentinel_unlock()?;
         let quorum = match session.into_quorum(&identity) {
@@ -37,10 +37,10 @@ impl NookVaultManager {
 }
 
 impl NookVaultManager {
-    pub(super) fn take_sentinel_unlock(&mut self) -> Result<SentinelUnlockSession, JsError> {
+    pub(super) fn take_sentinel_unlock(&mut self) -> Result<SentinelUnlockSession, NookError> {
         match mem::replace(&mut self.sentinel_unlock, CeremonyState::Inactive) {
             CeremonyState::Active(session) => Ok(session),
-            CeremonyState::Inactive => Err(JsError::new("No Sentinel unlock ceremony is active.")),
+            CeremonyState::Inactive => Err(NookError::invariant("No Sentinel unlock ceremony is active.")),
         }
     }
 }

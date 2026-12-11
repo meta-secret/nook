@@ -2,13 +2,12 @@
 //! status-channel poll).
 
 use super::NookVaultManager;
-use crate::NookError;
 use crate::TypedInput;
 use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode};
 use nook_core::{
     SecretId, SecretValue, StorageConnection, StorageMode, SymmetricKey, VaultOperation,
 };
-use wasm_bindgen::JsError;
+use crate::NookError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod event_log;
@@ -40,7 +39,7 @@ impl NookVaultManager {
     pub(super) async fn replace_secret_with_projection_verification(
         &mut self,
         input: SecretReplacementInput,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         drop(self.status.tx.send("REPLACE_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -127,14 +126,14 @@ impl NookVaultManager {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-    pub fn filter_secrets(&self, query: &str) -> Result<Vec<NookSecretRecord>, JsError> {
+    pub fn filter_secrets(&self, query: &str) -> Result<Vec<NookSecretRecord>, NookError> {
         let mut records = self.get_records()?;
         records.retain(|record| record.matches_search(query));
         Ok(records)
     }
 
     #[wasm_bindgen]
-    pub async fn prepare_secret_search_js(&mut self) -> Result<(), JsError> {
+    pub async fn prepare_secret_search_js(&mut self) -> Result<(), NookError> {
         self.prepare_secret_search_catalog()
             .await
             .map_err(Into::into)
@@ -155,7 +154,7 @@ impl NookVaultManager {
         secret_type_filter: NookSecretTypeFilter,
         offset: u32,
         limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         // The default vault view uses an empty query, but it still decrypts
         // records below. Restore the session key before either the default or
         // search path reads the page after a provider/session transition.
@@ -181,7 +180,7 @@ impl NookVaultManager {
         secret_type_filter: NookSecretTypeFilter,
         offset: u32,
         limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, NookError> {
         Ok(NookSecretPage::from_core(self.query_secret_page(
             query,
             secret_type_filter.to_core(),
@@ -192,7 +191,7 @@ impl NookVaultManager {
 
     /// Decrypt one full record only after an explicit reveal or secret-value copy.
     #[wasm_bindgen]
-    pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, JsError> {
+    pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, NookError> {
         let crypto = self.vault.crypto.get()?;
         let id = SecretId::from_vault_record(id);
         let record =
@@ -218,7 +217,7 @@ impl NookVaultManager {
         &self,
         id: &str,
         unix_seconds: u32,
-    ) -> Result<NookTotpCode, JsError> {
+    ) -> Result<NookTotpCode, NookError> {
         let crypto = self.vault.crypto.get()?;
         let id = SecretId::from_vault_record(id);
         let mut record =
@@ -237,17 +236,17 @@ impl NookVaultManager {
     }
 
     /// Prefixed secret item id (`secret_{token}`).
-    pub fn generate_secret_id(&self) -> Result<String, JsError> {
+    pub fn generate_secret_id(&self) -> Result<String, NookError> {
         Ok(nook_core::SecretId::generate()?.to_string())
     }
 
     /// Compact random token (11 chars, base64url) without a type prefix.
-    pub fn generate_id(&self) -> Result<String, JsError> {
+    pub fn generate_id(&self) -> Result<String, NookError> {
         Ok(nook_core::CompactToken::generate()?.to_string())
     }
 
     // Expose status channel stream to Svelte client
-    pub async fn next_status(&self) -> Result<String, JsError> {
+    pub async fn next_status(&self) -> Result<String, NookError> {
         let msg = self
             .status
             .rx
@@ -278,7 +277,7 @@ impl NookVaultManager {
         id: String,
         secret_type: nook_core::SecretType,
         data: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         drop(self.status.tx.send("ADD_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -329,7 +328,7 @@ impl NookVaultManager {
         new_id: String,
         secret_type: nook_core::SecretType,
         data: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         self.replace_secret_with_projection_verification(SecretReplacementInput {
             old_id,
             new_id,
@@ -344,7 +343,7 @@ impl NookVaultManager {
     pub async fn merge_remote_joins_from_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<Vec<crate::NookJoinRequest>, JsError> {
+    ) -> Result<Vec<crate::NookJoinRequest>, NookError> {
         let connection = connection.decode()?;
         let restore_local = self.storage.mode() == StorageMode::Local;
         self.prepare_storage_preserving_vault_metadata(&connection)
@@ -361,7 +360,7 @@ impl NookVaultManager {
     pub async fn flush_event_outbox_for_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let connection = connection.decode()?;
         let restore_local = self.storage.mode() == StorageMode::Local;
         let flush_result = async {
@@ -378,7 +377,7 @@ impl NookVaultManager {
     pub async fn sync_event_log_for_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         let connection = connection.decode()?;
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
@@ -391,7 +390,7 @@ impl NookVaultManager {
     pub async fn sync_local_folder_provider_js(
         &mut self,
         handle_id: &str,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         self.sync_local_folder_provider(handle_id)
             .await
             .map_err(Into::into)
@@ -402,10 +401,10 @@ impl NookVaultManager {
     pub async fn sync_local_folder_provider_row_js(
         &mut self,
         provider: &tsify::Ts<nook_core::StorageProvider>,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         let provider = provider.decode()?;
         let nook_core::StoredProvider::LocalFolder(folder) = &provider.provider else {
-            return Err(JsError::new("The provider is not a local folder."));
+            return Err(NookError::invariant("The provider is not a local folder."));
         };
         self.sync_local_folder_provider(folder.handle_id.as_str())
             .await
@@ -413,7 +412,7 @@ impl NookVaultManager {
     }
 
     // Delete a secret
-    pub async fn delete_secret(&mut self, id: String) -> Result<(), JsError> {
+    pub async fn delete_secret(&mut self, id: String) -> Result<(), NookError> {
         drop(self.status.tx.send("DELETE_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         let id = nook_core::SecretId::parse(&id)?;
@@ -438,12 +437,12 @@ impl NookVaultManager {
         &mut self,
         flush_result: Result<(), NookError>,
         restore_local: bool,
-    ) -> Result<(), JsError> {
-        let flush_result = flush_result.map_err(|error| JsError::new(&error.to_string()));
+    ) -> Result<(), NookError> {
+        let flush_result = flush_result.map_err(NookError::from);
         let restore_result = if restore_local {
             self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
                 .await
-                .map_err(|error| JsError::new(&error.to_string()))
+                .map_err(NookError::from)
         } else {
             Ok(())
         };
@@ -662,7 +661,7 @@ mod projection_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 

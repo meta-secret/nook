@@ -16,7 +16,6 @@ use nook_core::{
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
 use nook_core::{SecretImportUnsupportedRecordCount, SymmetricKey, VaultOperation, VaultType};
 use nook_i18n::keys;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -91,9 +90,9 @@ impl SecretImportSource {
 impl NookVaultManager {
     // An integer WASM parameter would wrap File.size at 4 GiB before Rust
     // could reject the file. Decode a safe integer without truncation.
-    fn checked_export_length(size: f64) -> Result<usize, JsError> {
+    fn checked_export_length(size: f64) -> Result<usize, NookError> {
         serde_wasm_bindgen::from_value(size.into())
-            .map_err(|_| JsError::new(keys::PasswordImportKey::ExportTooLarge.as_str()))
+            .map_err(|_| NookError::invariant(keys::PasswordImportKey::ExportTooLarge.as_str()))
     }
 
     async fn import_csv_or_kdbx(
@@ -101,14 +100,14 @@ impl NookVaultManager {
         source: PasswordManagerSource,
         export: Zeroizing<Vec<u8>>,
         password: Zeroizing<String>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let plan = PasswordManagerExport {
             source,
             bytes: export.as_slice(),
             password: password.as_str(),
         }
         .plan()
-        .map_err(|error| JsError::new(error.translation_key().as_str()))?;
+        .map_err(|error| NookError::invariant(error.translation_key().as_str()))?;
         drop(password);
         drop(export);
         let source = match source {
@@ -124,7 +123,7 @@ impl NookVaultManager {
         items: Vec<nook_core::SecretValue>,
         skipped_unsupported: SecretImportUnsupportedRecordCount,
         source: SecretImportSource,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         drop(self.status.tx.send(source.status().to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -166,7 +165,7 @@ impl PreparedSecretImport {
         manager: &mut NookVaultManager,
         source: SecretImportSource,
         skipped_unsupported: SecretImportUnsupportedRecordCount,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let Self {
             operations,
             catalog,
@@ -227,9 +226,9 @@ impl NookVaultManager {
             reason = "FFI boundary: checks the browser File.size Number before reading an export"
         )
     )]
-    pub fn check_proton_pass_size(size: f64) -> Result<(), JsError> {
+    pub fn check_proton_pass_size(size: f64) -> Result<(), NookError> {
         ProtonPassImportInput::check_file_size(Self::checked_export_length(size)?)
-            .map_err(|error| JsError::new(error.translation_key().as_str()))
+            .map_err(|error| NookError::invariant(error.translation_key().as_str()))
     }
 
     /// Bytes needed to distinguish KDBX from CSV.
@@ -255,10 +254,10 @@ impl NookVaultManager {
             reason = "FFI boundary: consumes a browser Uint8Array prefix and File.size Number"
         )
     )]
-    pub fn check_password_manager_size(prefix: Vec<u8>, size: f64) -> Result<(), JsError> {
+    pub fn check_password_manager_size(prefix: Vec<u8>, size: f64) -> Result<(), NookError> {
         let prefix = Zeroizing::new(prefix);
         PasswordManagerExport::check_file_size(&prefix, Self::checked_export_length(size)?)
-            .map_err(|error| JsError::new(error.translation_key().as_str()))
+            .map_err(|error| NookError::invariant(error.translation_key().as_str()))
     }
 
     /// Import supported entries from a plaintext or password-protected encrypted
@@ -269,7 +268,7 @@ impl NookVaultManager {
         &mut self,
         json: String,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let json = Zeroizing::new(json);
         let password = Zeroizing::new(password);
         let plan = nook_core::BitwardenExport {
@@ -302,7 +301,7 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         self.import_csv_or_kdbx(
             PasswordManagerSource::KeePassXc,
             Zeroizing::new(export),
@@ -315,7 +314,7 @@ impl NookVaultManager {
     /// export in one signed event. The CSV is parsed in memory and never
     /// persisted.
     #[wasm_bindgen]
-    pub async fn import_lastpass_csv(&mut self, csv: String) -> Result<NookImportResult, JsError> {
+    pub async fn import_lastpass_csv(&mut self, csv: String) -> Result<NookImportResult, NookError> {
         let csv = Zeroizing::new(csv);
         let plan = LastPassCsvInput::new(csv.as_str())
             .plan()
@@ -342,7 +341,7 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         self.import_csv_or_kdbx(
             PasswordManagerSource::Keeper,
             Zeroizing::new(export),
@@ -364,7 +363,7 @@ impl NookVaultManager {
     pub async fn import_onepassword_pux(
         &mut self,
         archive: Vec<u8>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let archive = Zeroizing::new(archive);
         let plan = OnePasswordExport::from_bytes(archive.as_slice())
             .plan()
@@ -392,7 +391,7 @@ impl NookVaultManager {
     pub async fn import_apple_passwords_export(
         &mut self,
         export: Vec<u8>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let export = Zeroizing::new(export);
         let plan = ApplePasswordsExportInput::from_bytes(export.as_slice())
             .plan()
@@ -412,7 +411,7 @@ impl NookVaultManager {
     pub async fn import_chrome_passwords_csv(
         &mut self,
         csv: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let csv = Zeroizing::new(csv);
         let plan = ChromePasswordsCsvInput::new(csv.as_str())
             .plan()
@@ -439,7 +438,7 @@ impl NookVaultManager {
     pub async fn import_dashlane_export(
         &mut self,
         export: Vec<u8>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let export = Zeroizing::new(export);
         let plan = DashlaneExport::from_bytes(export.as_slice())
             .plan()
@@ -459,7 +458,7 @@ impl NookVaultManager {
     pub async fn import_google_authenticator_migration(
         &mut self,
         migration_uris: Vec<String>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let migration_uris = Zeroizing::new(migration_uris);
         let plan = GoogleAuthenticatorMigrationInput::from_uris(migration_uris.as_slice())
             .plan()
@@ -486,13 +485,13 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let export = Zeroizing::new(export);
         let password = Zeroizing::new(password);
         let plan = ProtonPassImportInput::from_bytes(export.as_slice())
             .plan_with_password(password.as_str(), &ProtonPassCrypto)
             .await
-            .map_err(|error| JsError::new(error.translation_key().as_str()))?;
+            .map_err(|error| NookError::invariant(error.translation_key().as_str()))?;
         drop(password);
         drop(export);
         self.commit_secret_import(
@@ -606,13 +605,13 @@ mod prepared_page_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn default_page_restores_crypto_from_the_cached_projection() -> Result<(), JsError> {
+    async fn default_page_restores_crypto_from_the_cached_projection() -> Result<(), NookError> {
         let identity = DeviceIdentity::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(NookError::from)?
             .to_string();
         manager.vault.last_synced_content = manager.serialize_current_projection_yaml()?;
         manager.vault.secrets_key.clear();
@@ -637,7 +636,7 @@ mod secret_import_browser_tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
+    fn js<T>(result: Result<T, NookError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
@@ -661,7 +660,7 @@ mod secret_import_browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn import_size_checks_reject_unrepresentable_browser_lengths() -> Result<(), JsError> {
+    fn import_size_checks_reject_unrepresentable_browser_lengths() -> Result<(), NookError> {
         let prefix = b"Titl".to_vec();
         assert_eq!(
             NookVaultManager::password_manager_prefix_length(),

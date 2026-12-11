@@ -7,7 +7,7 @@ use wasm_bindgen_test::*;
 wasm_bindgen_test_configure!(run_in_browser);
 
 #[wasm_bindgen_test]
-async fn device_protection_projection_and_material_guards_fail_closed() -> Result<(), JsError> {
+async fn device_protection_projection_and_material_guards_fail_closed() -> Result<(), NookError> {
     let mut manager = NookVaultManager::new();
     manager.delete_local_browser_data().await?;
 
@@ -87,7 +87,7 @@ async fn device_protection_projection_and_material_guards_fail_closed() -> Resul
 }
 
 #[wasm_bindgen_test]
-async fn pin_device_protection_roundtrip_restores_identity() -> Result<(), JsError> {
+async fn pin_device_protection_roundtrip_restores_identity() -> Result<(), NookError> {
     let mut manager = NookVaultManager::new();
     manager.delete_local_browser_data().await?;
 
@@ -130,7 +130,7 @@ async fn pin_device_protection_roundtrip_restores_identity() -> Result<(), JsErr
 }
 
 #[wasm_bindgen_test]
-async fn invited_device_reuses_passkey_without_reusing_membership() -> Result<(), JsError> {
+async fn invited_device_reuses_passkey_without_reusing_membership() -> Result<(), NookError> {
     let mut manager = NookVaultManager::new();
     manager.delete_local_browser_data().await?;
     let input = nook_core::PasskeyRecoveryInput {
