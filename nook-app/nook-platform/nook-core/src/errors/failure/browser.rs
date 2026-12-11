@@ -8,6 +8,7 @@ use tsify::Tsify;
 use super::report::{FailureMessage, MessageKey};
 
 /// A browser-side step the app runs itself failed.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum BrowserFailure {
@@ -75,6 +76,7 @@ impl BrowserFailure {
 }
 
 /// A provider sign-in did not complete.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum SignInFailure {
@@ -199,4 +201,149 @@ pub enum ForeignErrorClass {
     DomException,
     /// A thrown value that is no `Error` at all.
     NonError,
+}
+
+#[cfg(test)]
+mod tests {
+    use nook_i18n::keys;
+    use strum::IntoEnumIterator;
+
+    use super::*;
+    use crate::NookFailure;
+
+    /// The message each browser step shows: one arm per variant, so a new
+    /// variant does not compile until its message is stated here.
+    fn browser_message(failure: BrowserFailure) -> MessageKey {
+        match failure {
+            BrowserFailure::DeletionActive
+            | BrowserFailure::GenerationChanged
+            | BrowserFailure::GenerationUnavailable => {
+                MessageKey::of(keys::ErrorsKey::ValidationLocalDataChangedInAnotherTab)
+            }
+            BrowserFailure::LockUnavailable
+            | BrowserFailure::LockFailed
+            | BrowserFailure::ExtensionPublicationFailed => {
+                MessageKey::of(keys::AuthStorageKey::SyncFailed)
+            }
+            BrowserFailure::LocalFolderUnavailable => {
+                MessageKey::of(keys::ErrorsKey::LocalBackupFolderRequired)
+            }
+            BrowserFailure::ManagerUnavailable => {
+                MessageKey::of(keys::ErrorsKey::EngineUnavailable)
+            }
+            BrowserFailure::TimedOut => MessageKey::of(keys::ToastsKey::ErrorTimeout),
+            BrowserFailure::VaultSelectionFailed => {
+                MessageKey::of(keys::ErrorsKey::VaultSelectionFailed)
+            }
+            BrowserFailure::DuplicateProvider => {
+                MessageKey::of(keys::AuthStorageKey::DuplicateSyncProvider)
+            }
+            BrowserFailure::LocalFolderUnsupported => {
+                MessageKey::of(keys::ProviderSetupKey::LocalFolderUnsupportedBrowser)
+            }
+            BrowserFailure::LocalFolderAutomationUnavailable => {
+                MessageKey::of(keys::ProviderSetupKey::LocalFolderAutomatedBrowserError)
+            }
+            BrowserFailure::PeerTimeout
+            | BrowserFailure::PeerFailed
+            | BrowserFailure::BroadcastFailed
+            | BrowserFailure::BrowserCleanupFailed
+            | BrowserFailure::DatabaseCleanupFailed
+            | BrowserFailure::LoggingCleanupFailed
+            | BrowserFailure::ReloadFailed => MessageKey::of(keys::SettingsKey::DeleteLocalError),
+            BrowserFailure::ExtensionApprovalContextChanged => {
+                MessageKey::of(keys::ExtensionKey::ConsentApprovalFailed)
+            }
+            BrowserFailure::ExtensionProvidersHandOverFailed => {
+                MessageKey::of(keys::ExtensionKey::ProvidersHandoverFailed)
+            }
+        }
+    }
+
+    /// The message each sign-in failure shows, one arm per variant.
+    fn sign_in_message(failure: SignInFailure) -> MessageKey {
+        match failure {
+            SignInFailure::GoogleConfiguration => {
+                MessageKey::of(keys::ProviderSetupKey::GoogleOauthUnconfigured)
+            }
+            SignInFailure::GoogleScript
+            | SignInFailure::GoogleRequest
+            | SignInFailure::GoogleResponse
+            | SignInFailure::GoogleAccountLookup
+            | SignInFailure::GoogleInvalidConfiguration
+            | SignInFailure::GoogleCancelled
+            | SignInFailure::GooglePopupBlocked
+            | SignInFailure::RequestInProgress => {
+                MessageKey::of(keys::ErrorsKey::GoogleSignInRequired)
+            }
+            SignInFailure::GoogleScopeDenied => {
+                MessageKey::of(keys::ProviderSetupKey::GoogleScopeDenied)
+            }
+            SignInFailure::CloudKitScript
+            | SignInFailure::CloudKitUnavailable
+            | SignInFailure::CloudKitAuthentication
+            | SignInFailure::ControlUnavailable
+            | SignInFailure::TokenUnavailable
+            | SignInFailure::Cancelled
+            | SignInFailure::PopupBlocked
+            | SignInFailure::CleanupFailed
+            | SignInFailure::BrowserStorage
+            | SignInFailure::InvalidChallenge
+            | SignInFailure::InvalidConfiguration
+            | SignInFailure::ProviderPersistence => {
+                MessageKey::of(keys::ProviderSetupKey::IcloudSignInFailed)
+            }
+            SignInFailure::TimedOut => MessageKey::of(keys::ProviderSetupKey::IcloudSignInTimeout),
+            SignInFailure::GoogleSharedSignInRequired => {
+                MessageKey::of(keys::ProviderSetupKey::GoogleSharedSignInFirst)
+            }
+            SignInFailure::GoogleSharedCreation => {
+                MessageKey::of(keys::ProviderSetupKey::GoogleSharedCreateFailed)
+            }
+            SignInFailure::GoogleVaultFolderAmbiguous => {
+                MessageKey::of(keys::ErrorsKey::ValidationGoogleDriveVaultFolderAmbiguous)
+            }
+            SignInFailure::GoogleVaultListing => {
+                MessageKey::of(keys::ProviderSetupKey::GoogleVaultsListFailed)
+            }
+            SignInFailure::SharedLinkRequired => {
+                MessageKey::of(keys::ProviderSetupKey::IcloudSharedLinkRequired)
+            }
+            SignInFailure::SharedLocationMissing => {
+                MessageKey::of(keys::ProviderSetupKey::IcloudSharedLocationMissing)
+            }
+            SignInFailure::SharedSignInRequired => {
+                MessageKey::of(keys::ProviderSetupKey::IcloudSharedSignInFirst)
+            }
+            SignInFailure::SharedCreation => {
+                MessageKey::of(keys::ProviderSetupKey::IcloudSharedCreateFailed)
+            }
+            SignInFailure::SharedIdentifierMissing => {
+                MessageKey::of(keys::ProviderSetupKey::IcloudSharedIdentifierMissing)
+            }
+            SignInFailure::SharedConnection => {
+                MessageKey::of(keys::ProviderSetupKey::IcloudSharedConnectFailed)
+            }
+        }
+    }
+
+    #[test]
+    fn every_browser_step_shows_its_own_message() {
+        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        for failure in BrowserFailure::iter() {
+            let report = NookFailure::Browser(failure).report(operation.clone());
+            assert_eq!(report.message_key, browser_message(failure), "{failure:?}");
+            assert_eq!(report.failure, NookFailure::Browser(failure));
+        }
+    }
+
+    #[test]
+    fn every_sign_in_failure_shows_its_own_message() {
+        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        for failure in SignInFailure::iter() {
+            let report = NookFailure::SignIn(failure).report(operation.clone());
+            assert_eq!(report.message_key, sign_in_message(failure), "{failure:?}");
+            assert_eq!(report.failure, NookFailure::SignIn(failure));
+        }
+    }
 }

@@ -191,15 +191,16 @@ impl fmt::Display for MessageKey {
 mod tests {
     use http::StatusCode;
     use nook_i18n::keys;
+    use strum::IntoEnumIterator;
 
     use super::*;
     use crate::{
-        BrowserFailure, DriveRequest, EngineFailure, FlowFailure, ForeignErrorClass, ForeignThrow,
-        GitHubRequest, ICloudRequest, InviteGrant, InviteJoinFailure, InviteJoinStep,
-        LocalStoreFailure, ProviderAnswer, ProviderDraftGap, ProviderFailure, ProviderFailureCause,
-        ProviderJoinStep, ProviderRequest, ProviderSwitchBack, ProviderSyncFailure,
-        ProviderSyncOrigin, S3Request, SignInFailure, StorageMode, TokenSource, TransportFailure,
-        ValidationKind,
+        BrowserFailure, DriveRequest, EngineFailure, EnginePrecondition, FlowFailure,
+        ForeignErrorClass, ForeignThrow, GitHubRequest, ICloudRequest, InviteGrant,
+        InviteJoinFailure, InviteJoinStep, LocalStoreFailure, ProviderAnswer, ProviderDraftGap,
+        ProviderFailure, ProviderFailureCause, ProviderJoinStep, ProviderRequest,
+        ProviderSwitchBack, ProviderSyncFailure, ProviderSyncOrigin, S3Request, SignInFailure,
+        StorageMode, TokenSource, TransportFailure, ValidationKind,
     };
 
     fn answered(request: ProviderRequest, status: StatusCode) -> NookFailure {
@@ -364,6 +365,53 @@ mod tests {
             let report = failure.clone().report(operation.clone());
             assert_eq!(report.message_key.as_str(), shown, "{failure:?}");
             assert_eq!(report.failure, failure);
+        }
+    }
+
+    /// The message each engine failure shows, one arm per variant.
+    fn engine_message(failure: EngineFailure, operation: &MessageKey) -> MessageKey {
+        match failure {
+            EngineFailure::Trapped => MessageKey::of(keys::ErrorsKey::EngineUnavailable),
+            EngineFailure::Precondition(EnginePrecondition::ManagerUninitialized) => {
+                MessageKey::of(keys::ErrorsKey::ManagerUninitialized)
+            }
+            EngineFailure::Busy
+            | EngineFailure::Input
+            | EngineFailure::Output
+            | EngineFailure::FailureUndecodable
+            | EngineFailure::Precondition(
+                EnginePrecondition::VaultStoreUninitialized
+                | EnginePrecondition::VaultEventLogRequired
+                | EnginePrecondition::JoinRequestNotFound
+                | EnginePrecondition::ProtectedIdentityMissing
+                | EnginePrecondition::NotKeyringMember
+                | EnginePrecondition::IdentityLogMissing
+                | EnginePrecondition::RecoveryApprovalRejected,
+            ) => operation.clone(),
+        }
+    }
+
+    #[test]
+    fn only_a_trapped_or_unstarted_engine_shows_its_own_message() {
+        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        let unit_failures = [
+            EngineFailure::Busy,
+            EngineFailure::Trapped,
+            EngineFailure::Input,
+            EngineFailure::Output,
+            EngineFailure::FailureUndecodable,
+        ];
+        for failure in unit_failures
+            .into_iter()
+            .chain(EnginePrecondition::iter().map(EngineFailure::Precondition))
+        {
+            assert_eq!(
+                NookFailure::Engine(failure)
+                    .report(operation.clone())
+                    .message_key,
+                engine_message(failure, &operation),
+                "{failure:?}"
+            );
         }
     }
 

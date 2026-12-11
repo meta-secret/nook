@@ -111,6 +111,7 @@ impl EngineFailure {
 }
 
 /// What an operation needed that did not exist yet.
+#[cfg_attr(test, derive(strum::EnumIter))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum EnginePrecondition {
