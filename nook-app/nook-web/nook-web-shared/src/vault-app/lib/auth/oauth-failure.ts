@@ -36,7 +36,6 @@ export enum OAuthFailureKind {
   SharedCreation = "sharedCreation",
   SharedIdentifierMissing = "sharedIdentifierMissing",
   SharedConnection = "sharedConnection",
-  ProviderPersistence = "providerPersistence",
 }
 
 interface SignInRejection {
