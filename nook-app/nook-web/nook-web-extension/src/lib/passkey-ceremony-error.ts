@@ -1,4 +1,5 @@
 import {
+  log_record_with_data,
   passkey_ceremony_failure,
   read_nook_failure,
   type NookFailure,
@@ -50,6 +51,13 @@ export class DeviceProtectionSessionFailure extends SessionOperationFailure {
         stage,
         failure: PasskeyCeremonyFailure.caught(cause),
       }
+      // Only the admitted stage and Rust's safe cause leave this boundary.
+      log_record_with_data(
+        'warn',
+        'extension-device-protection',
+        'device protection failed',
+        JSON.stringify(request),
+      )
       return new DeviceProtectionSessionFailure(request)
     }
   }
@@ -103,7 +111,7 @@ export class PasskeyCeremonyFailure extends Error {
       case true:
         break
     }
-    return this.aborted()
+    return new PasskeyCeremonyFailure(this.caught(cause))
   }
 
   static caught(cause: unknown): NookFailure {

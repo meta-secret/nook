@@ -422,18 +422,11 @@ export class DeviceProtectionFailureMap {
               kind: DeviceProtectionFailureKind.PinFallback,
               notice: report.messageKey,
             }
-          case 'notAllowed': {
-            // Use the compact copy written for the extension's side panel.
-            const notices: Readonly<Record<PasskeyAction, I18nKey>> = {
-              create: I18N_KEYS.ExtensionDeviceSetupPasskeyCreateNotAllowed,
-              recover: I18N_KEYS.ExtensionDeviceSetupPasskeyUseNotAllowed,
-              unlock: I18N_KEYS.ExtensionDeviceSetupPasskeyUnlockNotAllowed,
-            }
+          case 'notAllowed':
             return {
               kind: DeviceProtectionFailureKind.NotAllowed,
-              message: notices[operation],
+              message: report.messageKey,
             }
-          }
           case 'unchanged':
             return {
               kind: DeviceProtectionFailureKind.Message,
