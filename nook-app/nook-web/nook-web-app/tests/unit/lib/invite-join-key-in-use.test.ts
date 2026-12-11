@@ -313,8 +313,8 @@ test.each(['trap', 'rejection'] as const)(
       expect(bind).toHaveBeenCalledOnce()
       expect(join).toHaveBeenCalledOnce()
       expect(join.mock.calls[0]?.[3]).toEqual(grant)
+      expect(mockLogger.warnWithContext).toHaveBeenCalledOnce()
       const [warning] = mockLogger.warnWithContext.mock.calls.flat()
-      expect(warning).toBeDefined()
       if (!warning) throw new Error('missing provider warning')
       expect(JSON.parse(warning.serializedContext)).toMatchObject({
         failure: failure.expected,

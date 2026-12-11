@@ -19,6 +19,7 @@ import {
   FirstRunActions,
   FirstRunConnectionKind,
   FirstRunInventoryKind,
+  ProviderInventoryAction,
   ProviderInventoryDiagnostics,
 } from "./first-run";
 import {
@@ -236,7 +237,7 @@ export class GuidedCloudInventory {
       const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] =
         {
           provider: source.kind,
-          action: "list",
+          action: ProviderInventoryAction.List,
           report,
         };
       ProviderInventoryDiagnostics.record(warning);
@@ -277,7 +278,7 @@ export class GuidedCloudInventory {
       const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] =
         {
           provider: source.kind,
-          action: "createRepository",
+          action: ProviderInventoryAction.CreateRepository,
           report,
         };
       ProviderInventoryDiagnostics.record(warning);

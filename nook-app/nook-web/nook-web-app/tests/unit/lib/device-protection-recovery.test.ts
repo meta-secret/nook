@@ -1,5 +1,6 @@
 import { ok, type Result } from 'neverthrow'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
 const warnWithContext = vi.hoisted(() => vi.fn())
 
@@ -79,7 +80,7 @@ describe('device protection recovery', () => {
     expect(state.deviceProtectionLockedStatus).toBe(DeviceProtectionStatus.Pin)
     expect(state.errorMsg).toBe('Recovery failed')
     const warnings = JSON.stringify(warnWithContext.mock.calls)
-    expect(warnings).toContain('device_protection.recovery_failed')
+    expect(warnings).toContain(I18N_KEYS.DeviceProtectionRecoveryFailed)
     expect(warnings).toContain('foreign')
     expect(warnings).not.toContain('provider cleanup failed')
     expect(warnings).not.toContain('0123456789abcdef')

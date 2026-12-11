@@ -11,6 +11,7 @@ import { PasskeyCeremonyFailure } from '../src/lib/passkey-ceremony-error'
 import {
   DeviceProtectionFailureMap,
   DeviceProtectionFailureKind,
+  PinProtectionOperation,
   type DeviceProtectionFailureRequest,
 } from '../src/popup/device-protection-ceremony'
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
@@ -258,7 +259,7 @@ test('a PIN refusal survives the extension response and selects its localized gu
     .createExtensionPin('5261')
     .catch((cause: unknown) => cause)
   const request: DeviceProtectionFailureRequest = {
-    operation: 'pinSetup',
+    operation: PinProtectionOperation.Setup,
     reported: PasskeyCeremonyFailure.reported(rejected),
   }
   expect(DeviceProtectionFailureMap.from(request)).toEqual({
@@ -284,7 +285,7 @@ test('a locked session survives transport without parsing exception text', async
     .unlockExtensionPin('526159')
     .catch((cause: unknown) => cause)
   const request: DeviceProtectionFailureRequest = {
-    operation: 'pinUnlock',
+    operation: PinProtectionOperation.Unlock,
     reported: PasskeyCeremonyFailure.reported(rejected),
   }
   expect(DeviceProtectionFailureMap.from(request)).toEqual({

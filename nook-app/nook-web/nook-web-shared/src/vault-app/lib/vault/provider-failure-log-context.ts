@@ -5,10 +5,8 @@ import type {
 } from "$app-wasm";
 import type { VaultStorageFailureKind } from "$lib/runtime/storage-failure";
 
-type ProviderType = NookStorageConnection["mode"] | ProviderKind["type"];
-
 interface ProviderFailureLogContextRequest {
-  readonly provider_type: ProviderType;
+  readonly provider_type: NookStorageConnection["mode"] | ProviderKind["type"];
   readonly failure_kind: VaultStorageFailureKind;
   readonly report: FailureReport;
 }
@@ -29,7 +27,13 @@ export class ProviderFailureLogContext {
   serialize(): string {
     const { provider_type, failure_kind, report } = this.request;
     const context: Omit<ProviderFailureLogContextRequest, "report"> &
-      FailureReport = { provider_type, failure_kind, ...report };
+      FailureReport = {
+      provider_type,
+      failure_kind,
+      operation: report.operation,
+      messageKey: report.messageKey,
+      failure: report.failure,
+    };
     return JSON.stringify(context);
   }
 }
