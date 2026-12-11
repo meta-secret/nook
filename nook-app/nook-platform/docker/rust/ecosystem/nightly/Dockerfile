@@ -55,6 +55,7 @@ COPY nook-app/nook-platform/nook-replication/Cargo.toml nook-replication/Cargo.t
 COPY nook-app/nook-platform/nook-event-log/Cargo.toml nook-event-log/Cargo.toml
 COPY nook-app/nook-platform/nook-companion-core/Cargo.toml nook-companion-core/Cargo.toml
 COPY nook-app/nook-platform/nook-core/Cargo.toml nook-core/Cargo.toml
+COPY nook-app/nook-platform/nook-integrations/Cargo.toml nook-integrations/Cargo.toml
 COPY nook-app/nook-platform/nook-companion-wasm/Cargo.toml nook-companion-wasm/Cargo.toml
 COPY nook-app/nook-platform/nook-wasm/Cargo.toml nook-wasm/Cargo.toml
 COPY nook-app/nook-platform/nook-wasm-composition-tests/Cargo.toml nook-wasm-composition-tests/Cargo.toml
@@ -67,6 +68,7 @@ RUN mkdir -p \
       nook-event-log/src \
       nook-companion-core/src \
       nook-core/src \
+      nook-integrations/src \
       nook-companion-wasm/src \
       nook-wasm/src \
       nook-wasm-composition-tests/src \
@@ -79,6 +81,7 @@ RUN mkdir -p \
       nook-event-log/src/lib.rs \
       nook-companion-core/src/lib.rs \
       nook-core/src/lib.rs \
+      nook-integrations/src/lib.rs \
       nook-companion-wasm/src/lib.rs \
       nook-wasm/src/lib.rs \
       nook-wasm-composition-tests/src/lib.rs
@@ -116,7 +119,7 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo dylint --all -- --locked --all-targets \
       -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 \
-      -p nook-replication -p nook-event-log -p nook-companion-core -p nook-core
+      -p nook-replication -p nook-event-log -p nook-companion-core -p nook-core -p nook-integrations
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo dylint --all -- --locked --target wasm32-unknown-unknown --all-targets \
@@ -148,14 +151,14 @@ COPY --from=i18n-catalog-inputs / /meta-secret/nook/
 WORKDIR /meta-secret/nook/nook-app/nook-platform
 RUN find \
       nook-app-common nook-i18n nook-authenticator-domain nook-auth2 nook-replication \
-      nook-event-log nook-companion-core nook-core nook-companion-wasm \
+      nook-event-log nook-companion-core nook-core nook-integrations nook-companion-wasm \
       nook-wasm nook-wasm-composition-tests \
       -type f -name '*.rs' -exec touch {} +
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo dylint --all -- --locked --all-targets \
       -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 \
-      -p nook-replication -p nook-event-log -p nook-companion-core -p nook-core \
+      -p nook-replication -p nook-event-log -p nook-companion-core -p nook-core -p nook-integrations \
     && nook-sccache-report rust-dylint-native
 FROM rust-dylint-native AS rust-dylint-wasm
 WORKDIR /meta-secret/nook/nook-app/nook-platform

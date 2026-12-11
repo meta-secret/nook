@@ -1,3 +1,4 @@
+import { OpenCompanionLauncherIntent } from '../../../../nook-web-shared/src/extension/companion-launcher-message'
 import { ok, err } from 'neverthrow'
 import { Effect } from 'effect'
 import type { QrCodeReader } from '$lib/qr/qr-code-reader'
@@ -19,6 +20,8 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
 import { en, ru } from '../../fixtures/locales'
 import BitwardenImportPanel from '$lib/components/BitwardenImportPanel.svelte'
+import { extensionSetupBrowser } from '$lib/app/extension-setup'
+import { extensionConnectionBrowser } from '$lib/extension/connect'
 import PasswordManagerImportPanel from '$lib/components/PasswordManagerImportPanel.svelte'
 import { PASSWORD_IMPORT_PRESETS } from '$lib/components/password-manager-import-presets'
 import GoogleAuthenticatorImportPanel from '$lib/components/GoogleAuthenticatorImportPanel.svelte'
@@ -80,6 +83,8 @@ function importResult(
   const result = {
     imported: 2,
     skippedUnsupported: 2,
+    skippedOrganization: 0,
+    skippedDeleted: 0,
     skippedPasskeys,
     skippedDuplicates: 3,
     free: vi.fn(),
@@ -87,6 +92,62 @@ function importResult(
   } satisfies NookImportResult
   return ok(result)
 }
+
+test.each([
+  OpenCompanionLauncherIntent.BitwardenImport,
+  OpenCompanionLauncherIntent.ProtonPassImport,
+])(
+  'follows extension availability for %s without requesting credentials on the web',
+  async (intent) => {
+    const proton = intent === OpenCompanionLauncherIntent.ProtonPassImport
+    const prefix = proton ? 'proton-pass' : 'bitwarden-cloud'
+    const presence = 'data-nook-extension-runtime-id'
+    document.documentElement.removeAttribute(presence)
+    onTestFinished(() => document.documentElement.removeAttribute(presence))
+    const props = {
+      vault,
+      isSaving: false,
+      onImport: async () => importResult(),
+    }
+    const view = proton
+      ? render(PasswordManagerImportPanel, {
+          ...PASSWORD_IMPORT_PRESETS.ProtonPass,
+          ...props,
+        })
+      : render(BitwardenImportPanel, props)
+    expect(view.queryByTestId('proton-pass-token')).toBeFalsy()
+    const installer = vi
+      .spyOn(extensionSetupBrowser, 'openExtensionInstaller')
+      .mockResolvedValue()
+    const launcher = vi
+      .spyOn(extensionConnectionBrowser, 'openDirectImport')
+      .mockResolvedValue(true)
+    onTestFinished(() => {
+      installer.mockRestore()
+      launcher.mockRestore()
+    })
+    const direct = view.getByTestId(`${prefix}-open`)
+    await fireEvent.click(direct)
+    expect(view.getByTestId(`${prefix}-extension-required`)).toBeTruthy()
+    await fireEvent.click(view.getByTestId(`${prefix}-install`))
+    expect(installer).toHaveBeenCalledOnce()
+    expect(launcher).not.toHaveBeenCalled()
+
+    document.documentElement.setAttribute(
+      presence,
+      'abcdefghijklmnopabcdefghijklmnop',
+    )
+    await waitFor(() =>
+      expect(view.queryByTestId(`${prefix}-install`)).toBeFalsy(),
+    )
+    await fireEvent.click(direct)
+    expect(launcher).toHaveBeenCalledExactlyOnceWith(intent)
+
+    document.documentElement.removeAttribute(presence)
+    await view.findByTestId(`${prefix}-install`)
+    expect(view.getByTestId(`${prefix}-open`)).toBe(direct)
+  },
+)
 
 describe('passkey import feedback', () => {
   test.each([en, ru])(

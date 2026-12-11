@@ -1,5 +1,4 @@
-//! Only new-generation migration and erase coordinators take this lock. Old
-//! binaries' writes are serialized by the source `IndexedDB` transaction.
+//! Exclusive browser locks used by origin-local storage operations that span databases.
 use crate::NookError;
 use js_sys::{Error, Promise, Undefined};
 use std::future::Future;
@@ -16,14 +15,25 @@ extern "C" {
     ) -> Result<Promise<Undefined>, Error>;
 }
 
-pub(super) struct GenerationLock;
+pub(crate) enum BrowserStorageLock {
+    VaultGeneration,
+    ExtensionPairing,
+}
 
-impl GenerationLock {
-    fn unavailable() -> NookError {
-        NookError::IndexedDb("This browser cannot lock the local vault for migration".into())
+impl BrowserStorageLock {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::VaultGeneration => "nook.simple.vault-generation",
+            Self::ExtensionPairing => "nook.extension.pairing",
+        }
     }
 
-    pub(super) async fn run<T: 'static>(
+    fn unavailable(&self) -> NookError {
+        NookError::IndexedDb(format!("Browser storage lock unavailable: {}", self.name()))
+    }
+
+    pub(crate) async fn run<T: 'static>(
+        &self,
         operation: impl Future<Output = Result<T, NookError>> + 'static,
     ) -> Result<T, NookError> {
         let (tx, rx) = flume::bounded(1);
@@ -33,11 +43,10 @@ impl GenerationLock {
                 Ok(Undefined::UNDEFINED)
             })
         });
-        let pending =
-            request("nook.simple.vault-generation", &callback).map_err(|_| Self::unavailable())?;
+        let pending = request(self.name(), &callback).map_err(|_| self.unavailable())?;
         JsFuture::from(pending)
             .await
-            .map_err(|_| Self::unavailable())?;
-        rx.try_recv().map_err(|_| Self::unavailable())?
+            .map_err(|_| self.unavailable())?;
+        rx.try_recv().map_err(|_| self.unavailable())?
     }
 }

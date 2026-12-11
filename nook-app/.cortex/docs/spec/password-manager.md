@@ -92,7 +92,10 @@ flowchart TD
    - For password-protected files, enter the export or database password
      after choosing the file. Leave the password blank for plain exports.
      A failed attempt allows a retry with the same file.
-   - The user selects a plaintext or password-protected Bitwarden JSON
+   - With the paired extension, Simple Vault can start a
+     [direct Bitwarden Cloud import](../../../nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md#direct-bitwarden-cloud-import)
+     for personal V1 logins.
+   - For a file import, the user selects a plaintext or password-protected Bitwarden JSON
      export. Account-restricted exports are unsupported.
    - Rust parses the export and maps:
      - Bitwarden login items → Nook logins
@@ -168,6 +171,14 @@ flowchart TD
    - IDs, personal-info name and address rows, and `bank` payment rows map to personal data records.
    - Alternate usernames and categories are preserved under a Dashlane notes section.
    - Wi-Fi, passkeys, attachments, encrypted DASH archives, and Credential Exchange transfers are not imported.
+   - The [direct Proton Pass import](../../../nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md#direct-proton-pass-import)
+     maps eligible logins to their username and password, using email when
+     the username is absent. Encrypted notes retain the source name, notes,
+     secondary email, TOTP URI, and URLs with their matching modes. Imported
+     URLs stay out of autofill matching. The extension skips non-login items,
+     logins with passkeys, Android app restrictions or custom fields, and
+     entries with no username, email, password or TOTP. Malformed records
+     stop the import before any write.
    - A Proton Pass ZIP must contain exactly one recognized data file.
      Nook recognizes plain JSON at `Proton Pass/data.json` and encrypted
      `data.pgp` at the archive root or in a folder. Users can also select
@@ -178,7 +189,7 @@ flowchart TD
    - Rust maps login, note, credit-card, and identity items.
    - Rust preserves supported vault, state, pin, TOTP, alternate URL/email, and custom-field metadata in encrypted item notes.
    - Aliases, attachments, and other unsupported types are skipped.
-   - Only the Bitwarden and Proton Pass formats above support website
+   - Only the Bitwarden and Proton Pass file formats support website
      passkey migration. Rust validates each discoverable ES256 (P-256)
      passkey and imports it as a separate encrypted vault item. Importing
      a website passkey leaves Nook’s device protection unchanged.

@@ -15,8 +15,10 @@ a tab whose intent matches the requested action. It leaves an open tab with
 another intent untouched and opens the requested intent in a separate tab in
 that window. When the user connects an identity, the extension sends its
 public keys directly to the configured Simple Vault deployment.
-That deployment remains the only surface for creating, importing, unlocking,
-browsing, editing, recovering, and administering vaults.
+That deployment owns vault creation, import management, unlock, browsing,
+editing, recovery, and administration. Its import panels launch the
+extension’s direct imports for [Bitwarden Cloud](#direct-bitwarden-cloud-import)
+and [Proton Pass](#direct-proton-pass-import).
 
 The extension owns browser-only responsibilities:
 
@@ -116,6 +118,56 @@ or create, edit, delete, recover, or administer vault items. A bounded extension
 authenticator picker may show searchable non-secret 2FA metadata for one
 explicit fill choice. It cannot create, reveal, edit, delete, recover, or
 administer vault items.
+
+### Direct Bitwarden Cloud import
+
+Simple Vault always shows the direct import action in its Bitwarden panel.
+If the extension is missing, selecting the action offers installation.
+With the extension installed, the action opens an extension-owned import tab.
+The user chooses a Simple Vault paired with the unlocked identity and the
+US or EU Bitwarden Cloud region. The API key link opens Bitwarden’s web
+vault for that region. Under **Settings → Security → Keys**, the user selects
+**View API key** and reauthenticates with Bitwarden. Back in the extension,
+the user enters the personal API client ID, client secret, and master
+password, then explicitly confirms the import. A session change clears the
+form and requires a fresh import.
+
+Before sending an extension message, the tab uses Rust/WASM to seal the
+credentials, region, and destination grant to the approved device's public
+key. The service worker accepts the sealed request only from the top-level
+import tab. The offscreen runtime checks the active recipient and grant,
+opens the request, and exchanges the personal API key for an access token.
+It uses the token to fetch the encrypted vault, matches the returned profile
+ID to the personal client ID, and validates the profile email. It sends that
+email to the same region’s prelogin endpoint for key derivation settings.
+Rust/WASM uses the master password locally to unlock the source vault.
+
+The offscreen runtime rechecks the grant before decrypting supported V1
+personal logins and committing them to the destination. The
+[provider integration](../../../../../.cortex/docs/architecture/packages.md#external-provider-integrations-nook-integrations)
+runs in Rust/WASM. Simple Vault receives encrypted events through the pairing
+bridge. The tab reports counts for imported and skipped records. Unsupported
+encryption or unlock settings stop the import and direct the user to the
+Bitwarden JSON file option in Simple Vault.
+
+### Direct Proton Pass import
+
+In Proton Pass, the user [creates a regular access token](https://proton.me/support/pass-access-tokens)
+with Viewer access to the source vaults they want to import. The import
+covers all vaults granted directly to the token. Group and individual item
+shares are unsupported. In Simple Vault, the user opens the Proton Pass
+import tab in the extension, chooses a paired destination under the unlocked
+identity, enters the `pst_…::…` token, and confirms.
+
+The tab seals the token and destination grant to the approved device before
+extension messaging. The offscreen Rust/WASM runtime checks the grant and
+uses only the authentication portion of the token to open a session with
+Proton. It keeps the key material local, authenticates and decrypts the
+records in memory, and checks the grant again before committing. A lock,
+identity change, or revoked grant stops a pending import. Nook never stores
+the token or an intermediate export. The tab receives only result counts or
+a failure status. Simple Vault receives encrypted events through the pairing
+bridge.
 
 ## First Run And Approval
 

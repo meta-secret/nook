@@ -1,3 +1,4 @@
+import { BitwardenImportLifetime } from '../src/offscreen/bitwarden-import-lifetime'
 import './session-message-dispatch-test-support'
 import { beforeAll, expect, spyOn, test } from 'bun:test'
 import {
@@ -28,6 +29,7 @@ class ExtensionPasskeySetupFixture {
 
   context(): SessionOperationContext {
     return {
+      bitwardenImportLifetime: new BitwardenImportLifetime(),
       ensureWasm: async () => {
         throw new Error('Setup must use the retained manager')
       },

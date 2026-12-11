@@ -13,21 +13,26 @@ export enum OpenCompanionLauncherIntent {
   Default = "default",
   Pair = "pair",
   PilotAuth = "pilot-auth",
+  BitwardenImport = "bitwarden-import",
+  ProtonPassImport = "proton-pass-import",
 }
+
+export type DirectImportIntent =
+  | OpenCompanionLauncherIntent.BitwardenImport
+  | OpenCompanionLauncherIntent.ProtonPassImport;
 
 type NormalizedCompanionLauncherPayload = {
   readonly intent:
-    OpenCompanionLauncherIntent.Pair | OpenCompanionLauncherIntent.PilotAuth;
+    | OpenCompanionLauncherIntent.Pair
+    | OpenCompanionLauncherIntent.PilotAuth
+    | DirectImportIntent;
 };
 
 /** Structural browser wire value; validation requires no instance methods or runtime state. */
 export class OpenCompanionLauncherMessage {
   private constructor() {}
   declare readonly type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher;
-  declare readonly payload?: {
-    intent:
-      OpenCompanionLauncherIntent.Pair | OpenCompanionLauncherIntent.PilotAuth;
-  };
+  declare readonly payload?: NormalizedCompanionLauncherPayload;
   static decode<WireMessage>(
     message: WireMessage,
   ): Effect.Effect<
@@ -94,6 +99,10 @@ export class NormalizedOpenCompanionLauncherMessage {
         return OpenCompanionLauncherIntent.Pair;
       case OpenCompanionLauncherIntent.PilotAuth:
         return OpenCompanionLauncherIntent.PilotAuth;
+      case OpenCompanionLauncherIntent.ProtonPassImport:
+        return OpenCompanionLauncherIntent.ProtonPassImport;
+      case OpenCompanionLauncherIntent.BitwardenImport:
+        return OpenCompanionLauncherIntent.BitwardenImport;
     }
   }
 }
@@ -101,6 +110,8 @@ export class NormalizedOpenCompanionLauncherMessage {
 const normalizedCompanionLauncherIntentSchema = Schema.Literals([
   OpenCompanionLauncherIntent.Pair,
   OpenCompanionLauncherIntent.PilotAuth,
+  OpenCompanionLauncherIntent.BitwardenImport,
+  OpenCompanionLauncherIntent.ProtonPassImport,
 ]);
 type NormalizedCompanionLauncherPayloadFields = {
   readonly intent: typeof normalizedCompanionLauncherIntentSchema;

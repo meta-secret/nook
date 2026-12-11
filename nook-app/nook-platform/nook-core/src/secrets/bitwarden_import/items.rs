@@ -145,6 +145,15 @@ struct BitwardenField {
 struct BitwardenUri {
     #[serde(default)]
     uri: BitwardenText,
+    #[serde(skip)]
+    usage: BitwardenUriUse,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BitwardenUriUse {
+    #[default]
+    Website,
+    Note,
 }
 
 #[derive(Deserialize)]
@@ -215,20 +224,39 @@ impl BitwardenItem {
         let BitwardenLoginPayload::Login(login) = self.login else {
             return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
         };
+        ImportItemDisposition::Imported(SecretValue::Login(Self::login_fields(
+            &self.name,
+            &self.name,
+            self.notes,
+            self.fields,
+            login,
+        )))
+    }
+
+    fn login_fields(
+        name: &str,
+        fallback_url: &str,
+        notes: BitwardenText,
+        fields: Vec<BitwardenField>,
+        login: BitwardenLogin,
+    ) -> LoginSecret {
         let uris = login
             .uris
             .into_iter()
-            .map(|entry| entry.uri.trim().to_owned())
-            .filter(|uri| !uri.is_empty())
+            .filter(|entry| !entry.uri.trim().is_empty())
             .collect::<Vec<_>>();
-        let website_url = uris
-            .first()
-            .cloned()
-            .unwrap_or_else(|| self.name.trim().to_owned());
+        let website_position = uris
+            .iter()
+            .position(|entry| entry.usage == BitwardenUriUse::Website);
+        let website_url = website_position
+            .and_then(|i| uris.get(i))
+            .map_or(fallback_url, |entry| entry.uri.trim())
+            .trim()
+            .to_owned();
         let mut metadata = Vec::new();
         if let Ok(name) = (SourceLabelMetadata {
             key: "name",
-            label: &self.name,
+            label: name,
             website_url: &website_url,
         })
         .entry()
@@ -238,25 +266,20 @@ impl BitwardenItem {
         metadata.push(("totp".to_owned(), login.totp.0));
         metadata.extend(
             uris.into_iter()
-                .skip(1)
                 .enumerate()
-                .map(|(index, uri)| (format!("uri[{}]", index + 2), uri)),
+                .filter(|(i, _)| Some(*i) != website_position)
+                .map(|(index, entry)| (format!("uri[{}]", index + 1), entry.uri.trim().to_owned())),
         );
-        metadata.extend(
-            BitwardenFields {
-                fields: self.fields,
-            }
-            .metadata(),
-        );
-        let mut notes = self.notes.0;
+        metadata.extend(BitwardenFields { fields }.metadata());
+        let mut notes = notes.0;
         BitwardenNotes { notes: &mut notes }.append(metadata);
 
-        ImportItemDisposition::Imported(SecretValue::Login(LoginSecret {
-            website_url: website_url.trim().to_owned(),
+        LoginSecret {
+            website_url,
             username: login.username.0,
             password: login.password.0,
             notes,
-        }))
+        }
     }
 }
 impl BitwardenItem {
@@ -341,6 +364,50 @@ impl BitwardenNotes<'_> {
             entries: metadata,
         }
         .append_to(self.notes);
+    }
+}
+
+/// Authenticated sync fields retain the provider URI ordering and eligibility.
+pub struct OpenedLoginFields {
+    pub non_fillable_label: String,
+    pub name: String,
+    pub notes: String,
+    pub username: String,
+    pub password: String,
+    pub totp: String,
+    pub uris: Vec<(BitwardenUriUse, String)>,
+    pub custom: Vec<(String, String)>,
+}
+
+impl OpenedLoginFields {
+    #[must_use]
+    pub fn into_login(self) -> LoginSecret {
+        BitwardenItem::login_fields(
+            &self.name,
+            &self.non_fillable_label,
+            BitwardenText(self.notes),
+            self.custom
+                .into_iter()
+                .map(|(name, value)| BitwardenField {
+                    name: BitwardenText(name),
+                    value: BitwardenText(value),
+                })
+                .collect(),
+            BitwardenLogin {
+                username: BitwardenText(self.username),
+                password: BitwardenText(self.password),
+                totp: BitwardenText(self.totp),
+                uris: self
+                    .uris
+                    .into_iter()
+                    .map(|(usage, uri)| BitwardenUri {
+                        usage,
+                        uri: BitwardenText(uri),
+                    })
+                    .collect(),
+                passkeys: BitwardenPasskeys::default(),
+            },
+        )
     }
 }
 

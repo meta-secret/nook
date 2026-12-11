@@ -94,6 +94,7 @@ export class ExtensionSessionLifecycle {
   closeExtensionSessionDocument(): Promise<
     ExtensionSessionTransportResult<ExtensionSessionDocumentStateKind.Closed>
   > {
+    this.vaultRevision.sessionChanged()
     return this.document.close()
   }
 

@@ -127,7 +127,9 @@ export class CompanionLauncher {
       case OpenCompanionLauncherIntent.Pair:
         return `${popupUrl}?intent=${OpenCompanionLauncherIntent.Pair}`
       case OpenCompanionLauncherIntent.PilotAuth:
-        return `${popupUrl}?intent=${OpenCompanionLauncherIntent.PilotAuth}`
+      case OpenCompanionLauncherIntent.ProtonPassImport:
+      case OpenCompanionLauncherIntent.BitwardenImport:
+        return `${popupUrl}?intent=${intent}`
     }
   }
 

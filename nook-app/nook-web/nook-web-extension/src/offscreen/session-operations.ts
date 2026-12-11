@@ -1,3 +1,6 @@
+import { importProtonPass } from './proton-pass-import'
+import type { BitwardenImportLifetime } from './bitwarden-import-lifetime'
+import { importBitwardenCloud } from './bitwarden-cloud-import'
 import { LoginSaveSessionOperations } from './session-login-save-operations'
 import { FocusedLoginRevealOperation } from './session-focused-login-reveal'
 import {
@@ -160,6 +163,7 @@ type AuthenticatorCodeResponse = {
 }
 
 export type SessionOperationContext = {
+  bitwardenImportLifetime: BitwardenImportLifetime
   ensureWasm: () => ReturnType<typeof initNookWasm>
   getManager: () => Promise<NookVaultManager>
   activateSession: () => Promise<DeviceResult>
@@ -208,6 +212,22 @@ export async function handleSessionMessage({
         }
         return ok(classifySessionGrantAuthority(args))
       }
+      case ExtensionSessionMessageType.ProtonPassImport: {
+        const request: Parameters<typeof importProtonPass>[0] = {
+          signal: context.bitwardenImportLifetime.signal,
+          manager: await getManager(),
+          payload: message.payload,
+        }
+        return ok(await importProtonPass(request))
+      }
+      case ExtensionSessionMessageType.BitwardenImport: {
+        const request: Parameters<typeof importBitwardenCloud>[0] = {
+          signal: context.bitwardenImportLifetime.signal,
+          manager: await getManager(),
+          payload: message.payload,
+        }
+        return ok(await importBitwardenCloud(request))
+      }
       case ExtensionSessionMessageType.ExportVaultEventLog: {
         const request: ConstructorParameters<
           typeof SessionVaultEventLogExport
@@ -216,6 +236,7 @@ export async function handleSessionMessage({
         return ok(await Effect.runPromise(operation.run()))
       }
       case ExtensionSessionMessageType.Reset: {
+        context.bitwardenImportLifetime.beginVaultReset()
         pendingLoginSaveOfferStore.clearAll()
         sessionWebsitePasskeys.clearWebsitePasskeyRequests()
         context.resetOperations(
@@ -223,6 +244,7 @@ export async function handleSessionMessage({
         )
         const activeManager = await getManager()
         activeManager.reset_vault_session()
+        context.bitwardenImportLifetime.finishVaultReset()
         const response: SessionAcknowledgement = { ok: true }
         return ok(response)
       }

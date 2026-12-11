@@ -1,5 +1,6 @@
 //! Concrete browser-extension session ingress contracts.
 
+mod bitwarden_import;
 mod login_picker;
 mod login_save;
 pub use login_save::*;

@@ -1,0 +1,26 @@
+[package]
+name = "nook-integrations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Direct password manager imports for Nook."
+repository.workspace = true
+
+[dependencies]
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+base64 = "0.23.1"
+prost = "0.14.6"
+sha2 = "0.11.3"
+nook-auth2 = { path = "../nook-auth2" }
+nook-core = { path = "../nook-core" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+url = "2.5.9"
+zeroize = { version = "1.9.2", features = ["derive"] }
+
+[dev-dependencies]
+anyhow = "1.0.105"
+
+[lints]
+workspace = true

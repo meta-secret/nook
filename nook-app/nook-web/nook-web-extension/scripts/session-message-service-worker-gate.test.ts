@@ -177,6 +177,10 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.UpdateVault]:
     ExtensionSessionRequestAudience.ServiceWorker,
+  [ExtensionSessionMessageType.ProtonPassImport]:
+    ExtensionSessionRequestAudience.ServiceWorker,
+  [ExtensionSessionMessageType.BitwardenImport]:
+    ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.ExportVaultEventLog]:
     ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.VaultSummary]:

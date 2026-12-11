@@ -1,5 +1,7 @@
 <script lang="ts">
   import { TriangleAlert, Upload } from '@lucide/svelte'
+  import DirectImportLauncher from './DirectImportLauncher.svelte'
+  import { OpenCompanionLauncherIntent } from '$web-shared/extension/companion-launcher-message'
   import ImportFilePicker from './ImportFilePicker.svelte'
   import { ImportPasswordField } from './import-panel'
   import { onDestroy, tick } from 'svelte'
@@ -129,6 +131,8 @@
       </p>
     </div>
   {/if}
+
+  <DirectImportLauncher {vault} {busy} intent={OpenCompanionLauncherIntent.BitwardenImport} />
 
   <div class="space-y-3">
       <ImportFilePicker
