@@ -9,6 +9,9 @@ use crate::BrowserTimestamp;
 use crate::IdentityDbEnsureLocalIdentityForAppKey;
 use crate::StoredStringRecord;
 use crate::{IndexedDbUpdate, NookDatabase};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use nook_core::{IsoTimestamp, StoreId};
 mod event;
 pub(crate) use event::SimpleGenesisEventInput;
@@ -22,19 +25,48 @@ use crate::storage::indexed_db::StringUpdateGuard;
 
 pub(crate) const PENDING_SIMPLE_GENESIS_KEY: &str = "pending_simple_genesis_v1";
 
+// The IndexedDB key selects V1. The pinned signed event and sealed seed stay unmodified.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PendingSimpleGenesis {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PendingSimpleGenesisV1 {
     pub(crate) store_id: nook_core::StoreId,
     pub(crate) identity_id: nook_core::IdentityId,
     pub(crate) created_at: nook_core::IsoTimestamp,
     pub(crate) event_state: PendingSimpleGenesisEvent,
 }
 
+impl Versioned for PendingSimpleGenesisV1 {
+    type Family = PendingSimpleGenesisVersions;
+    const VERSION: u32 = 1;
+}
+
+pub(crate) type PendingSimpleGenesis = Current<PendingSimpleGenesisVersions>;
+
+pub(crate) enum PendingSimpleGenesisVersions {
+    V1(PendingSimpleGenesisV1),
+}
+
+impl VersionFamily for PendingSimpleGenesisVersions {
+    type History = Initial<PendingSimpleGenesisV1>;
+    const ID: ObjectId = ObjectId::PendingSimpleGenesis;
+
+    fn version(&self) -> u32 {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub(crate) enum PendingSimpleGenesisEvent {
-    AwaitingEvent,
+    // An empty struct rejects extra state fields that a unit variant would ignore.
+    AwaitingEvent {},
     EventPinned {
         #[serde(rename = "eventYaml")]
         event_yaml: String,
@@ -70,17 +102,18 @@ impl SimpleGenesisProgress {
     }
 }
 
-impl PendingSimpleGenesis {
-    pub(super) fn decode(raw: &str) -> Result<Self, NookError> {
-        serde_json::from_str(raw).map_err(|error| {
-            NookError::IndexedDb(format!("Pending Simple genesis decode error: {error}"))
-        })
+impl PendingSimpleGenesisV1 {
+    pub(super) fn decode(raw: &str) -> Result<PendingSimpleGenesis, NookError> {
+        let stored: Self = serde_json::from_str(raw)
+            .map_err(|_| NookError::IndexedDb("Pending Simple genesis decode error.".to_owned()))?;
+        PendingSimpleGenesisVersions::V1(stored)
+            .curr()
+            .map_err(nook_core::MultiDeviceError::from)
+            .map_err(NookError::from)
     }
     pub(super) fn encode(&self) -> Result<String, NookError> {
-        let pending = self;
-        serde_json::to_string(pending).map_err(|error| {
-            NookError::IndexedDb(format!("Pending Simple genesis encode error: {error}"))
-        })
+        serde_json::to_string(self)
+            .map_err(|_| NookError::IndexedDb("Pending Simple genesis encode error.".to_owned()))
     }
     pub(crate) async fn load_for_store(store_id: &str) -> Result<SimpleGenesisProgress, NookError> {
         if store_id.is_empty() {
@@ -128,7 +161,7 @@ impl OrdinarySimpleGenesisRequest<'_> {
             identity_id: identity.identity_id,
             created_at: IsoTimestamp::parse(&BrowserTimestamp::now().into_iso_string())
                 .map_err(|error| NookError::Database(error.to_string()))?,
-            event_state: PendingSimpleGenesisEvent::AwaitingEvent,
+            event_state: PendingSimpleGenesisEvent::AwaitingEvent {},
         };
         let selected = Rc::new(RefCell::new(Err(NookError::IndexedDb(
             "Pending Simple genesis produced no result.".to_owned(),
@@ -172,6 +205,33 @@ mod tests {
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
+
+    #[test]
+    fn genesis_key_identifies_an_untagged_marker_and_unknown_state_is_rejected()
+    -> anyhow::Result<()> {
+        let pending = PendingSimpleGenesis {
+            store_id: nook_core::StoreId::parse("store_abcdefghijk")?,
+            identity_id: IdentityId::parse("idn_abcdefghijk")?,
+            created_at: IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
+            event_state: super::PendingSimpleGenesisEvent::AwaitingEvent {},
+        };
+        let encoded = pending.encode()?;
+        assert_eq!(PENDING_SIMPLE_GENESIS_KEY, "pending_simple_genesis_v1");
+        assert_eq!(
+            encoded,
+            r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event"}}"#
+        );
+        assert_eq!(PendingSimpleGenesis::decode(&encoded)?.encode()?, encoded);
+        for invalid in [
+            r#"{"version":2,"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event"}}"#,
+            r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event","unexpected":true}}"#,
+            r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"unknown-state"}}"#,
+        ] {
+            assert!(matches!(PendingSimpleGenesis::decode(invalid),
+                Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis decode error."));
+        }
+        Ok(())
+    }
 
     #[cfg_attr(
         dylint_lib = "nook_domain_api",

@@ -5,18 +5,49 @@
 )]
 //! Serialized marker progression, separate from runtime continuations.
 use super::NookError;
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use nook_core::{AgeArmoredCiphertext, IdentityVaultEventId, StoreId};
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct PendingIdentityReconciliation {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PendingIdentityReconciliationV2 {
     pub(super) store_id: StoreId,
     pub(super) previous_key_epoch: IdentityVaultEventId,
     pub(super) previous_checkpoint: IdentityVaultEventId,
     pub(super) progress: PendingIdentityReconciliationProgress,
 }
 
+impl Versioned for PendingIdentityReconciliationV2 {
+    type Family = PendingIdentityReconciliationVersions;
+    const VERSION: u32 = 2;
+}
+
+pub(crate) type PendingIdentityReconciliation = Current<PendingIdentityReconciliationVersions>;
+
+pub(crate) enum PendingIdentityReconciliationVersions {
+    V2(PendingIdentityReconciliationV2),
+}
+
+impl VersionFamily for PendingIdentityReconciliationVersions {
+    type History = Initial<PendingIdentityReconciliationV2>;
+    const ID: ObjectId = ObjectId::PendingIdentityReconciliation;
+
+    fn version(&self) -> u32 {
+        match self {
+            Self::V2(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V2(value) = self;
+        Ok(value)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub(super) enum PendingIdentityReconciliationProgress {
     Prepared {
         plan_envelope: AgeArmoredCiphertext,
@@ -31,20 +62,21 @@ pub(super) enum PendingIdentityReconciliationProgress {
     },
 }
 
-impl PendingIdentityReconciliation {
-    pub(super) fn decode(raw: &str) -> Result<Self, NookError> {
-        serde_json::from_str(raw).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "Identity reconciliation marker decode error: {error}"
-            ))
-        })
+impl PendingIdentityReconciliationV2 {
+    pub(super) fn decode(raw: &str) -> Result<PendingIdentityReconciliation, NookError> {
+        let stored: Self = serde_json::from_str(raw).map_err(|_| {
+            NookError::IndexedDb(
+                "Identity reconciliation marker decode error: invalid record.".to_owned(),
+            )
+        })?;
+        PendingIdentityReconciliationVersions::V2(stored)
+            .curr()
+            .map_err(nook_core::MultiDeviceError::from)
+            .map_err(NookError::from)
     }
     pub(super) fn encode(&self) -> Result<String, NookError> {
-        let pending = self;
-        serde_json::to_string(pending).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "Identity reconciliation marker encode error: {error}"
-            ))
+        serde_json::to_string(self).map_err(|_| {
+            NookError::IndexedDb("Identity reconciliation marker encode error.".to_owned())
         })
     }
 }
@@ -138,6 +170,37 @@ mod tests {
     use crate::NookError;
     use nook_core::{AppKey, IdentityVaultEventId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[test]
+    fn current_marker_uses_only_the_v2_store_key_and_preserves_committed_progress()
+    -> anyhow::Result<()> {
+        use super::super::IdentityReconciliationStore;
+        let marker = PendingIdentityReconciliation {
+            store_id: StoreId::parse("store_abcdefghijk")?,
+            previous_key_epoch: ProgressFixture::event_id('a')?,
+            previous_checkpoint: ProgressFixture::event_id('b')?,
+            progress: PendingIdentityReconciliationProgress::Committed {
+                key_epoch: ProgressFixture::event_id('c')?,
+                checkpoint: ProgressFixture::event_id('d')?,
+            },
+        };
+        let store = IdentityReconciliationStore::new(&marker.store_id);
+        assert_eq!(
+            store.key(),
+            "pending_identity_reconciliation_v2:store_abcdefghijk"
+        );
+        assert!(IdentityReconciliationStore::matches_key(
+            "pending_identity_reconciliation_v1:store_abcdefghijk"
+        ));
+        let encoded = marker.encode()?;
+        assert!(encoded.starts_with(r#"{"storeId":"store_abcdefghijk","previousKeyEpoch":"#));
+        assert!(encoded.contains(r#""progress":{"kind":"committed","key_epoch":"#));
+        assert!(!encoded.contains("version"));
+        let read = PendingIdentityReconciliation::decode(&encoded)?;
+        assert_eq!(read, marker);
+        assert_eq!(read.encode()?, encoded);
+        Ok(())
+    }
 
     struct ProgressFixture {
         prepared: PendingIdentityReconciliation,
