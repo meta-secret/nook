@@ -109,7 +109,7 @@
     "site_unknown": "Site not recorded",
     "passkey_domain": "Passkey domain",
     "device_hint": "Check a passkey to see which devices belong to the keyring.",
-    "devices_locked": "Unlock the keyring to see its devices.",
+    "devices_locked": "See devices in the active keyring or after a successful passkey check.",
     "created_by": "Created by",
     "registered_by": "Registered by",
     "device_unreadable": "Couldn’t decrypt the device type.",
