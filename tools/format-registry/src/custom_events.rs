@@ -85,10 +85,10 @@ impl EvidenceReader {
                 Self::check::<IdentityProvenanceV1>(observation())?
             }
             "nook_event_log::identity_control::provenance::IdentityProvenanceV2" => {
-                Self::check::<IdentityProvenanceV2>(json!([
-                    CreationRpIdV1::VERSION,
-                    observation()
-                ]))?
+                Self::check::<IdentityProvenanceV2>(json!({
+                    "version": format!("V{}", CreationRpIdV1::VERSION),
+                    "data": observation()
+                }))?
             }
             _ => return Ok(false),
         }

@@ -46,7 +46,6 @@ pub(super) struct Graph {
     pub versions: BTreeMap<String, Declaration>,
     pub families: BTreeMap<String, Family>,
     pub conversions_from: BTreeSet<(String, String)>,
-    pub nested_readers: BTreeMap<String, BTreeSet<String>>,
     pub handwritten: BTreeSet<String>,
     pub derived_writers: BTreeSet<String>,
     pub serializers: BTreeSet<String>,
@@ -85,8 +84,8 @@ impl Graph {
             .ok_or_else(|| err(format!("missing family {path}")))
     }
 
-    // Preserve compiler declaration order. Never sort the variants or infer
-    // missing revisions from a suffix, the current type or an archived list.
+    // The payload's declared ObjectVersion determines age and adjacency.
+    // The enum establishes membership, regardless of declaration order.
     pub(super) fn payloads(&self, name: &str) -> Result<Vec<&str>> {
         let stem = name
             .rsplit("::")
@@ -97,8 +96,7 @@ impl Graph {
         if shape.kind != "enum" {
             return Err(err(format!("expected a version enum at {name}")));
         }
-        let mut payloads = Vec::new();
-        let mut previous = None;
+        let mut payloads = BTreeMap::new();
         for variant in array(&shape.definition["variants"])? {
             let body = &variant["body"];
             let [field] = array(&body["fields"])?.as_slice() else {
@@ -110,12 +108,14 @@ impl Graph {
                 .get(payload)
                 .ok_or_else(|| err(format!("unregistered payload {payload} in {name}")))?;
             let version = declaration.version;
+            if payloads.insert(version, payload).is_some() {
+                return Err(err(format!("duplicate revision {version} in {name}")));
+            }
             let suffix = format!("V{version}");
             let leaf = payload.rsplit("::").next();
             if body["style"] != "tuple"
                 || !field["ty"]["args"].is_null()
                 || declaration.family != name
-                || previous.is_some_and(|prior| prior >= version)
                 || string(&variant["name"])? != suffix
                 || leaf != Some(format!("{stem}{suffix}").as_str())
             {
@@ -123,10 +123,8 @@ impl Graph {
                     "invalid revision {version} for {payload} in {name}"
                 )));
             }
-            previous = Some(version);
-            payloads.push(payload);
         }
-        Ok(payloads)
+        Ok(payloads.into_values().collect())
     }
 
     pub(super) fn check_families(&self) -> Result<BTreeMap<String, &str>> {
@@ -148,7 +146,7 @@ impl Graph {
             let latest = family.current.as_str();
             if payloads.last().copied() != Some(latest) {
                 return Err(err(format!(
-                    "{name} must select its final variant as Current"
+                    "{name} must select its highest revision as Current"
                 )));
             }
             if payloads.len() > 1 && !family.advances {
@@ -198,7 +196,7 @@ impl Graph {
             Value::Object(fields) => {
                 if let Some(Value::String(name)) = fields.get_mut("nested") {
                     let id = self.nested_family(name)?.id;
-                    *ty = json!({"nested": id.wire_id(), "encoding": "[version,payload]"});
+                    *ty = json!({"nested": id.wire_id(), "encoding": "{version:Vn,data}"});
                     return Ok(());
                 }
                 if let Some(Value::String(path)) = fields.get_mut("path") {
@@ -425,9 +423,7 @@ impl Doc<'_> {
         }
         if !matches!(
             path.as_str(),
-            "nook_app_common::versioned::VersionFamily"
-                | "nook_app_common::versioned::Versioned"
-                | "nook_app_common::versioned::nested::ReadNested"
+            "nook_app_common::versioned::VersionFamily" | "nook_app_common::versioned::Versioned"
         ) {
             return Ok(());
         }
@@ -449,19 +445,6 @@ impl Doc<'_> {
                 .ok_or_else(|| err(format!("missing {name} on {owner}")))
         };
         match path.as_str() {
-            "nook_app_common::versioned::nested::ReadNested" => {
-                member("CURRENT_VARIANT")?;
-                let variants = match members.iter().find(|entry| entry["name"] == "read_older") {
-                    Some(method) => {
-                        let implementation: super::source_span::SourceSpan =
-                            serde_json::from_value(item["span"].clone())?;
-                        let span = serde_json::from_value(method["span"].clone())?;
-                        implementation.historical((self.1, span))?
-                    }
-                    None => BTreeSet::new(),
-                };
-                graph.nested_readers.insert(owner, variants);
-            }
             "nook_app_common::versioned::VersionFamily" => {
                 member("curr")?;
                 if members.iter().any(|item| item["name"] == "CURRENT") {

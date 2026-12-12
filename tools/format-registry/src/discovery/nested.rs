@@ -36,36 +36,19 @@ impl Graph {
     pub(super) fn nested_family(&self, name: &str) -> Result<&Family> {
         let family = self.family(name)?;
         let shape = self.shape(name)?;
-        let readers = self
-            .nested_readers
-            .get(name)
-            .ok_or_else(|| err(format!("nested family {name} requires ReadNested")))?;
-        let variants = array(&shape.definition["variants"])?;
-        let (_, historical) = variants
-            .split_last()
-            .ok_or_else(|| err("empty nested family"))?;
-        if historical.len() != readers.len()
-            || !historical.iter().all(|variant| {
-                variant["name"]
-                    .as_str()
-                    .is_some_and(|tag| readers.contains(tag))
-            })
-        {
-            return Err(err(format!(
-                "nested family {name} requires read_older to cover each historical variant exactly once"
-            )));
-        }
+        let contract = r#"#[serde(tag = "version", content = "data", deny_unknown_fields)]"#;
         if shape.kind != "enum"
-            || shape.definition["attrs"] != json!(["#[serde(untagged)]"])
+            || shape.definition["attrs"] != json!([contract])
             || !self.serializers.contains(name)
+            || !self.deserializers.contains(name)
             || self.handwritten.contains(name)
         {
             return Err(err(format!(
-                "nested family {name} requires derived untagged serialization"
+                "nested family {name} requires derived Serialize and Deserialize with {contract}"
             )));
         }
-        // A variant hook could bypass the registered payload's writer.
-        for variant in variants {
+        // Hooks could bypass the registered payload's reader or writer.
+        for variant in array(&shape.definition["variants"])? {
             if !array(&variant["attrs"])?.is_empty()
                 || !array(&variant["body"]["fields"][0]["attrs"])?.is_empty()
             {
