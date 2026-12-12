@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nook_app_common::ObjectId;
-use semver::Version;
 use serde_json::{Value, json};
 
 use super::{Result, err};
@@ -9,12 +8,18 @@ use super::{Result, err};
 pub(super) struct Shape {
     pub kind: String,
     pub definition: Value,
-    pub links: BTreeSet<String>,
+    pub links: BTreeSet<Link>,
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Link {
+    Concrete(String),
+    Nested(String),
 }
 
 pub(super) struct Declaration {
     pub family: String,
-    pub version: Version,
+    pub version: u32,
 }
 
 pub(super) struct Family {
@@ -44,6 +49,8 @@ pub(super) struct Graph {
     pub versions: BTreeMap<String, Declaration>,
     pub families: BTreeMap<String, Family>,
     pub handwritten: BTreeSet<String>,
+    pub serializers: BTreeSet<String>,
+    pub deserializers: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
 }
 
@@ -92,11 +99,8 @@ impl Graph {
                     .versions
                     .get(payload)
                     .ok_or_else(|| err(format!("unregistered payload {payload} in {name}")))?;
-                let version = &declaration.version;
-                let suffix = match (version.minor, version.patch) {
-                    (0, 0) => format!("V{}", version.major),
-                    _ => format!("V{}_{}_{}", version.major, version.minor, version.patch),
-                };
+                let version = declaration.version;
+                let suffix = format!("V{version}");
                 let leaf = payload.rsplit("::").next();
                 if declaration.family != *name
                     || !owned.insert(payload)
@@ -133,32 +137,36 @@ impl Graph {
     // the qualified name of a checked family member at that exact revision.
     pub(super) fn archive_path<'a>(&self, path: &'a str) -> &'a str {
         match self.versions.get(path) {
-            Some(payload) if payload.version == Version::new(1, 0, 0) => {
-                path.strip_suffix("V1").unwrap_or(path)
-            }
+            Some(payload) if payload.version == 1 => path.strip_suffix("V1").unwrap_or(path),
             _ => path,
         }
     }
 
     // A Rustdoc field type can contain paths inside generic arguments.
     // Leave field names, Serde attributes, variants and codec samples alone.
-    pub(super) fn archive_references(&self, ty: &mut Value) {
+    pub(super) fn archive_references(&self, ty: &mut Value) -> Result<()> {
         match ty {
             Value::Object(fields) => {
+                if let Some(Value::String(name)) = fields.get_mut("nested") {
+                    let id = self.nested_family(name)?.id;
+                    *ty = json!({"nested": id.wire_id(), "encoding": "[version,payload]"});
+                    return Ok(());
+                }
                 if let Some(Value::String(path)) = fields.get_mut("path") {
                     *path = self.archive_path(path).to_owned();
                 }
                 for child in fields.values_mut() {
-                    self.archive_references(child);
+                    self.archive_references(child)?;
                 }
             }
             Value::Array(children) => {
                 for child in children {
-                    self.archive_references(child);
+                    self.archive_references(child)?;
                 }
             }
             _ => {}
         }
+        Ok(())
     }
 }
 
@@ -177,10 +185,23 @@ impl Doc<'_> {
             .collect::<Result<Vec<_>>>()?
             .join("::"))
     }
-    fn ty(&self, ty: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
+    fn ty(&self, ty: &Value, links: &mut BTreeSet<Link>) -> Result<Value> {
         if let Some(reference) = ty.get("resolved_path") {
             let path = self.path(&reference["id"])?;
-            links.insert(path.clone());
+            if path == "nook_app_common::versioned::nested::Nested" {
+                let args = &reference["args"]["angle_bracketed"];
+                let [family] = array(&args["args"])?.as_slice() else {
+                    return Err(err("Nested requires exactly one concrete family"));
+                };
+                let family = &family["type"]["resolved_path"];
+                if !family["args"].is_null() || !array(&args["constraints"])?.is_empty() {
+                    return Err(err("Nested requires a concrete family"));
+                }
+                let name = self.path(&family["id"])?;
+                links.insert(Link::Nested(name.clone()));
+                return Ok(json!({"nested": name}));
+            }
+            links.insert(Link::Concrete(path.clone()));
             return Ok(json!({"path":path,"args":self.ty(&reference["args"],links)?}));
         }
         match ty {
@@ -202,7 +223,7 @@ impl Doc<'_> {
             other => Ok(other.clone()),
         }
     }
-    fn fields(&self, kind: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
+    fn fields(&self, kind: &Value, links: &mut BTreeSet<Link>) -> Result<Value> {
         if matches!(kind.as_str(), Some("unit" | "plain")) {
             return Ok(json!({"style":"unit","fields":[]}));
         }
@@ -319,12 +340,17 @@ impl Doc<'_> {
             path.as_str(),
             "serde_core::ser::Serialize" | "serde_core::de::Deserialize"
         ) {
-            if let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"])
-                && !array(&item["attrs"])?
+            if let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"]) {
+                match path.as_str() {
+                    "serde_core::ser::Serialize" => graph.serializers.insert(owner.clone()),
+                    _ => graph.deserializers.insert(owner.clone()),
+                };
+                if !array(&item["attrs"])?
                     .iter()
                     .any(|v| v == "automatically_derived")
-            {
-                graph.handwritten.insert(owner);
+                {
+                    graph.handwritten.insert(owner);
+                }
             }
             return Ok(());
         }
@@ -366,7 +392,7 @@ impl Doc<'_> {
             _ => {
                 let family =
                     self.path(&member("Family")?["assoc_type"]["type"]["resolved_path"]["id"])?;
-                let version = self.revision(&member("Revision")?["assoc_type"]["type"])?;
+                let version = Declaration::version(&member("VERSION")?["assoc_const"])?;
                 let declaration = Declaration { family, version };
                 if graph.versions.insert(owner.clone(), declaration).is_some() {
                     return Err(err(format!(
@@ -396,25 +422,17 @@ impl Doc<'_> {
         history.push(self.path(&payload["type"]["resolved_path"]["id"])?);
         Ok(history)
     }
+}
 
-    fn revision(&self, ty: &Value) -> Result<Version> {
-        let reference = &ty["resolved_path"];
-        let path = self.path(&reference["id"])?;
-        let args = array(&reference["args"]["angle_bracketed"]["args"])?;
-        let ("nook_app_common::versioned::Revision", [major, minor, patch]) =
-            (path.as_str(), args.as_slice())
-        else {
-            return Err(err(format!(
-                "expected Revision<major, minor, patch>, got {path}"
-            )));
-        };
-        let number = |arg: &Value| {
-            let literal = string(&arg["const"]["expr"])?;
-            literal
-                .parse::<u64>()
-                .map_err(|_| err(format!("expected revision number, got {literal}")))
-        };
-        Ok(Version::new(number(major)?, number(minor)?, number(patch)?))
+impl Declaration {
+    fn version(constant: &Value) -> Result<u32> {
+        let literal = string(&constant["value"])?;
+        match literal.parse::<u32>() {
+            Ok(number) if number > 0 && constant["type"]["primitive"] == "u32" => Ok(number),
+            _ => Err(err(format!(
+                "expected a positive u32 VERSION literal, got {literal}"
+            ))),
+        }
     }
 }
 
@@ -478,21 +496,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiler_paths_and_complete_semantic_revision_literals_are_required() -> Result<()> {
-        let raw = json!({"paths":{"1":{"path":["nook_app_common","versioned","Revision"]},
-            "2":{"path":["other","Revision"]}}});
-        let doc = Doc(&raw);
-        let mut ty = json!({"resolved_path":{"id":1,"args":{"angle_bracketed":{"args":[
-            {"const":{"expr":"12"}},{"const":{"expr":"6"}},{"const":{"expr":"19"}}
-        ]}}}});
-        assert_eq!(doc.revision(&ty)?, Version::new(12, 6, 19));
-        ty["resolved_path"]["id"] = 2.into();
-        assert!(doc.revision(&ty).is_err());
-        ty["resolved_path"]["id"] = 1.into();
-        for value in ["_", "VERSION", "18446744073709551616", "-1"] {
-            ty["resolved_path"]["args"]["angle_bracketed"]["args"][0]["const"]["expr"] =
-                value.into();
-            assert!(doc.revision(&ty).is_err());
+    fn a_concrete_positive_integer_and_known_family_id_are_required() -> Result<()> {
+        let mut item = json!({"type":{"primitive":"u32"},"value":"12"});
+        assert_eq!(Declaration::version(&item)?, 12);
+        item["type"]["primitive"] = "u64".into();
+        assert!(Declaration::version(&item).is_err());
+        item["type"]["primitive"] = "u32".into();
+        for value in ["0", "_", "VERSION", "1.0.0", "4294967296", "-1"] {
+            item["value"] = value.into();
+            assert!(Declaration::version(&item).is_err());
         }
         for value in ["ObjectId::Unknown", "Other::VaultEvent", "vault-event"] {
             assert!(Family::identity(value).is_err());

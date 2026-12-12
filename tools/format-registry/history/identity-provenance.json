@@ -4,5 +4,21 @@
     "operation": "added",
     "summary": "IdentityProvenance records an independently signed creation origin, ceremony RP evidence and member-sealed platform hints. Older readers omit this field.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "previousDescriptorSha256": "42de43f2825a66b50f94788542a5861224b2c3058ebde5186f2e88f66e3d1829",
+    "summary": "Recorded evidence carries a separately versioned RP observation. The original evidence signature still covers the observed value.",
+    "details": [
+      {
+        "variants": [
+          "Recorded"
+        ],
+        "before": "The RP observation was stored directly.",
+        "after": "The RP observation includes its own integer revision and payload."
+      }
+    ]
   }
 ]

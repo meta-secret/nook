@@ -3,7 +3,7 @@
 //! unrecognized writer expression requires an explicit new adapter.
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
-use nook_app_common::Revisioned;
+use nook_app_common::Versioned;
 use nook_event_log::IdentityEventV2;
 use quote::ToTokens;
 use serde_json::{Value, json};
@@ -150,7 +150,7 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
     }
 }
 
-/// Rustdoc links the Serde conversion to semver::Version. The provider of
+/// Rustdoc links the Serde conversion to u32. The provider of
 /// that scalar must be the payload's derived revision, never a second literal.
 struct EnvelopeWriter;
 
@@ -164,7 +164,7 @@ impl EnvelopeWriter {
                 continue;
             };
             if trait_path.to_token_stream().to_string() != "From < IdentityEnvelopeVersion >"
-                || conversion.self_ty.to_token_stream().to_string() != "Version"
+                || conversion.self_ty.to_token_stream().to_string() != "u32"
             {
                 continue;
             }
@@ -175,7 +175,7 @@ impl EnvelopeWriter {
                 [Stmt::Expr(Expr::Path(path), None)]
                     if path.path.to_token_stream().to_string() == "IdentityEventV2 :: VERSION" =>
                 {
-                    return Ok(json!({"semver": IdentityEventV2::VERSION}));
+                    return Ok(json!({"version": IdentityEventV2::VERSION}));
                 }
                 _ => return Err("expected the derived identity envelope revision".into()),
             }
@@ -465,8 +465,8 @@ mod tests {
             root.join("nook-app/nook-platform/nook-event-log/src/identity_control/wire/storage.rs"),
         )?;
         let derived = EnvelopeWriter::describe(&syn::parse_file(&source)?)?;
-        assert_eq!(derived["semver"], json!(IdentityEventV2::VERSION));
-        let duplicate = source.replace("IdentityEventV2::VERSION", "Version::new(2, 0, 0)");
+        assert_eq!(derived["version"], json!(IdentityEventV2::VERSION));
+        let duplicate = source.replace("IdentityEventV2::VERSION", "2");
         assert!(EnvelopeWriter::describe(&syn::parse_file(&duplicate)?).is_err());
         Ok(())
     }

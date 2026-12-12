@@ -1,5 +1,5 @@
 //! Witnesses come from the production readers and writers of custom scalar and omitted fields.
-use nook_app_common::Revisioned;
+use nook_app_common::Versioned;
 use nook_auth2::{DeviceSigningPublicKey, OpaqueCiphertext, Sha256Hex};
 use nook_event_log::{
     Ed25519Signature, EpochMetadataState, EpochVaultName, EventId, IdentityEventV1,
@@ -11,6 +11,29 @@ use std::{error::Error, path::Path};
 
 pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Box<dyn Error>> {
     let value = match rust_type {
+        "nook_core::vault::device_access::passkey_observation::DiscardedClientEnvironment" => {
+            let mut legacy = serde_json::to_value(nook_core::PasskeyBrowserObservation::default())?;
+            let current = legacy.clone();
+            legacy["clientEnvironment"] = json!("historical display label");
+            let restored: nook_core::PasskeyBrowserObservation = serde_json::from_value(legacy)?;
+            if serde_json::to_value(restored)? != current {
+                return Err("legacy environment metadata survived reserialization".into());
+            }
+            json!({"legacy":"clientEnvironment","read":"discard","write":"omit"})
+        }
+        "nook_event_log::identity_control::provenance::StoredRpId" => {
+            use nook_event_log::CreationRpIdV1;
+            let observation = json!({"state":"Observed","id":"example.test"});
+            let payload: CreationRpIdV1 = serde_json::from_value(observation.clone())?;
+            if serde_json::to_value(payload)? != observation
+                || serde_json::from_value::<CreationRpIdV1>(json!([1, "example.test"])).is_ok()
+                || serde_json::from_value::<CreationRpIdV1>(json!({"state":"Unrecorded","id":null}))
+                    .is_ok()
+            {
+                return Err("unexpected relying party evidence codec".into());
+            }
+            json!({"input":"map","observed":observation,"unrecorded":{"state":"Unrecorded"}})
+        }
         "nook_event_log::identity_control::wire::storage::StoredIdentityEvent" => {
             EnvelopeReader::observe()?
         }
@@ -90,7 +113,18 @@ impl EnvelopeReader {
         if serde_json::from_value::<IdentityEventV2>(positional).is_ok() {
             return Err("identity envelope reader accepted positional fields".into());
         }
-        Ok(json!({"input":"map", "untagged":"legacy", "version":encoded["version"]}))
+        let mut draft = encoded.clone();
+        draft["version"] = json!("2.0.0");
+        if serde_json::from_value::<IdentityEventV2>(draft.clone())? != current {
+            return Err("identity draft envelope changed its payload".into());
+        }
+        draft["version"] = json!("2.0.1");
+        if serde_json::from_value::<IdentityEventV2>(draft).is_ok() {
+            return Err("identity draft reader accepted an unknown version".into());
+        }
+        Ok(
+            json!({"input":"map", "untagged":"legacy", "draft":"2.0.0", "version":encoded["version"]}),
+        )
     }
 }
 

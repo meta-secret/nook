@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
+#[cfg(test)]
+mod edges;
 mod strict_json;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -387,7 +389,7 @@ fn merge(
         for (index, payload) in record.historical.iter().enumerate() {
             match archive.get(index) {
                 Some(stored)
-                    if stored.change.version == payload.version
+                    if stored.change.version == payload.archive_version()
                         && stored.rust_type == payload.archive_path
                         && stored.type_kind == payload.type_kind
                         && stored.wire == payload.wire => {}
@@ -618,7 +620,7 @@ mod tests {
             .push(nook_format_registry::HistoricalPayload {
                 archive_path: original.rust_type,
                 type_kind: original.type_kind,
-                version: original.version,
+                version: 1,
                 wire: original.wire,
             });
         let updated = compare(vec![current.clone()], &base, Some(&base))?;

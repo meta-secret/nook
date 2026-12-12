@@ -80,7 +80,7 @@ impl CompiledTypes {
         let mut types = Vec::new();
         for object in declared {
             let id = object.id.wire_id();
-            let version = object.version;
+            let version = TypeRecord::archive_version(object.version);
             let Some(AuthoredHistory::Active(changes)) = records.remove(id) else {
                 return Err(RegistryError::Invalid(format!(
                     "{id}: linked type needs an active history"
@@ -89,12 +89,15 @@ impl CompiledTypes {
             let revisions = object
                 .historical
                 .iter()
-                .map(|payload| &payload.version)
-                .chain(std::iter::once(&version));
+                .map(HistoricalPayload::archive_version)
+                .chain(std::iter::once(version.clone()));
             match changes.last() {
                 Some(head)
                     if head.operation != ChangeOperation::Retired
-                        && changes.iter().map(|entry| &entry.version).eq(revisions) => {}
+                        && changes
+                            .iter()
+                            .map(|entry| entry.version.clone())
+                            .eq(revisions) => {}
                 _ => {
                     return Err(RegistryError::Invalid(format!(
                         "{id}: history must match all compiled revisions through {version}"
@@ -201,10 +204,7 @@ fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::{
-        Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-        Versioned,
-    };
+    use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
     use serde_json::json;
 
     struct UnusedV1;
@@ -213,7 +213,7 @@ mod tests {
     }
 
     impl Versioned for UnusedV1 {
-        type Revision = Revision<1, 0, 0>;
+        const VERSION: u32 = 1;
         type Family = UnusedVersions;
     }
 
@@ -221,9 +221,8 @@ mod tests {
         const ID: ObjectId = ObjectId::VaultName;
         type History = Initial<UnusedV1>;
 
-        fn version(&self) -> Version {
-            let Self::V1(value) = self;
-            value.revision()
+        fn version(&self) -> u32 {
+            UnusedV1::VERSION
         }
 
         fn into_payload(self) -> Result<Current<Self>, MigrationError> {
@@ -254,16 +253,16 @@ mod tests {
         let descriptor = Unused::descriptor();
         let compiled = CompiledTypes(vec![Unused::discovered()]);
         assert_eq!(UnusedVersions::V1(UnusedV1).version(), descriptor.version());
-        assert!(compiled.check_membership(vec![descriptor.clone()]).is_ok());
+        assert!(compiled.check_membership(vec![descriptor]).is_ok());
         assert!(compiled.check_membership(vec![]).is_err());
         assert!(
             CompiledTypes(vec![])
-                .check_membership(vec![descriptor.clone()])
+                .check_membership(vec![descriptor])
                 .is_err()
         );
         assert!(
             compiled
-                .check_membership(vec![descriptor.clone(), descriptor.clone()])
+                .check_membership(vec![descriptor, descriptor])
                 .is_err()
         );
         let mut wrong = Unused::discovered();
@@ -299,7 +298,7 @@ mod tests {
         fs::write(&active, serde_json::to_vec(&json!([note]))?)?;
         assert!(CompiledTypes(vec![]).read_histories(dir.path()).is_err());
         let mut changed: TypeChange = serde_json::from_value(note.clone())?;
-        changed.version = Version::new(1, 1, 0);
+        changed.version = semver::Version::new(1, 1, 0);
         fs::write(&active, serde_json::to_vec(&[changed])?)?;
         assert!(
             CompiledTypes(vec![Unused::discovered()])

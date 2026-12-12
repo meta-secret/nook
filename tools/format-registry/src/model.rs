@@ -73,7 +73,7 @@ pub struct DiscoveredType {
     pub archive_path: String,
     pub type_kind: TypeKind,
     pub formats: Vec<String>,
-    pub version: Version,
+    pub version: u32,
     pub historical: Vec<HistoricalPayload>,
     pub wire: Value,
 }
@@ -82,6 +82,21 @@ pub struct DiscoveredType {
 pub struct HistoricalPayload {
     pub archive_path: String,
     pub type_kind: TypeKind,
-    pub version: Version,
+    pub version: u32,
     pub wire: Value,
+}
+
+// The release archive predates numbered payloads. Preserve its exact
+// descriptor spelling and digest without introducing SemVer into migrations.
+impl TypeRecord {
+    pub(crate) fn archive_version(number: u32) -> Version {
+        Version::new(number.into(), 0, 0)
+    }
+}
+
+impl HistoricalPayload {
+    #[must_use]
+    pub fn archive_version(&self) -> Version {
+        TypeRecord::archive_version(self.version)
+    }
 }

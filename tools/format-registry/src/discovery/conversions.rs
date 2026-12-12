@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use syn::{Expr, Lit, Meta, Token, parse::Parser, punctuated::Punctuated};
 
-use super::{Result, err};
+use super::{Result, document::Link, err};
 
 #[derive(Default)]
-pub(super) struct Conversions(BTreeMap<(String, String, String), BTreeSet<String>>);
+pub(super) struct Conversions(BTreeMap<(String, String, String), BTreeSet<Link>>);
 
 fn spelling(ty: &Value, short: bool) -> Option<String> {
     if let Some(primitive) = ty["primitive"].as_str() {
@@ -38,7 +38,7 @@ impl Conversions {
         operation: &str,
         input: &Value,
         canonical: &Value,
-        links: BTreeSet<String>,
+        links: BTreeSet<Link>,
     ) {
         let Some(owner) = owner["path"].as_str() else {
             return;
@@ -61,7 +61,7 @@ impl Conversions {
         }
     }
 
-    pub(super) fn links(&self, owner: &str, attrs: &Value) -> Result<BTreeSet<String>> {
+    pub(super) fn links(&self, owner: &str, attrs: &Value) -> Result<BTreeSet<Link>> {
         let mut links = BTreeSet::new();
         for text in attrs
             .as_array()
