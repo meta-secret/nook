@@ -1,5 +1,7 @@
-use super::{VaultName, VaultStoreIdentity};
+// Keep the archived Serde callback paths bound to V1 when the current types advance.
+use self::StoredVaultYamlV1 as StoredVaultYaml;
 use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
+use super::{VaultNameV1 as VaultName, VaultStoreIdentityV1 as VaultStoreIdentity};
 use crate::RecordTypeDeclaration;
 use crate::errors::{VaultFormatError, VaultFormatResult};
 use crate::{
@@ -58,8 +60,6 @@ impl Versioned for StoredVaultYamlV1 {
     type Family = StoredVaultYamlVersions;
     type Revision = Revision<1, 0, 0>;
 }
-
-pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
 
 pub(crate) enum StoredVaultYamlVersions {
     V1(StoredVaultYamlV1),
@@ -225,7 +225,8 @@ mod tests {
     use std::slice;
 
     use super::super::{
-        VaultFormatDocument, VaultNameRef, VaultRecordSet, VaultStoreIdentityRef, VaultVersionWrite,
+        StoredVaultYaml as CurrentVaultYaml, VaultFormatDocument, VaultNameRef, VaultRecordSet,
+        VaultStoreIdentityRef, VaultVersionWrite,
     };
     use super::*;
 
@@ -268,8 +269,8 @@ mod tests {
 
         fn partition_yaml_records(
             records: &[StoredSecretRecord],
-        ) -> VaultFormatResult<StoredVaultYaml> {
-            StoredVaultYaml::from_records(records)
+        ) -> VaultFormatResult<CurrentVaultYaml> {
+            CurrentVaultYaml::from_records(records)
         }
     }
 
