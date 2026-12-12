@@ -8,6 +8,7 @@ use crate::RecordTypeDeclaration;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
 use age::pq::Identity;
+use nook_app_common::{ObjectId, ObjectVersion};
 use std::collections::HashMap;
 
 pub const MEMBER_RECORD_PREFIX: &str = "member:";
@@ -79,8 +80,8 @@ pub enum VaultMetaRecord {
 }
 
 impl nook_app_common::Versioned for VaultMetaRecord {
-    const ID: &'static str = "vault-meta-record";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::VaultMetaRecord;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl StoredSecretRecord {

@@ -1,6 +1,7 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde::{Deserialize, Serialize};
 
 #[wasm_bindgen]
@@ -16,8 +17,8 @@ pub enum DeviceMode {
 }
 
 impl nook_app_common::Versioned for DeviceMode {
-    const ID: &'static str = "device-mode";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::DeviceMode;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl DeviceMode {

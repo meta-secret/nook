@@ -15,6 +15,7 @@
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -43,8 +44,8 @@ pub enum VaultType {
 }
 
 impl nook_app_common::Versioned for VaultType {
-    const ID: &'static str = "vault-type";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::VaultType;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl VaultType {
@@ -87,8 +88,8 @@ pub enum ReplicationType {
 }
 
 impl nook_app_common::Versioned for ReplicationType {
-    const ID: &'static str = "replication-type";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::ReplicationType;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl TryFrom<String> for ReplicationType {
@@ -161,8 +162,8 @@ pub enum SentinelConfiguration {
 }
 
 impl nook_app_common::Versioned for SentinelConfiguration {
-    const ID: &'static str = "sentinel-configuration";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::SentinelConfiguration;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl SentinelConfiguration {

@@ -1,3 +1,4 @@
+use nook_app_common::{ObjectId, ObjectVersion};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -64,10 +65,10 @@ pub struct VariantChange {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiscoveredType {
-    pub id: String,
+    pub id: ObjectId,
     pub rust_type: String,
     pub type_kind: TypeKind,
     pub formats: Vec<String>,
-    pub version: Version,
+    pub version: ObjectVersion,
     pub wire: Value,
 }

@@ -12,6 +12,7 @@ mod fingerprint;
 mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
+use nook_app_common::{ObjectId, ObjectVersion};
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -36,8 +37,8 @@ pub enum VaultGenerationFormat {
 }
 
 impl nook_app_common::Versioned for VaultGenerationFormat {
-    const ID: &'static str = "vault-generation-format";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::VaultGenerationFormat;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,8 +148,8 @@ pub enum VaultGenerationStore {
 }
 
 impl nook_app_common::Versioned for VaultGenerationStore {
-    const ID: &'static str = "vault-generation-store";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::VaultGenerationStore;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl VaultGenerationStore {
@@ -191,8 +192,8 @@ pub enum VaultGenerationValue {
 }
 
 impl nook_app_common::Versioned for VaultGenerationValue {
-    const ID: &'static str = "vault-generation-value";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::VaultGenerationValue;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl VaultGenerationValue {

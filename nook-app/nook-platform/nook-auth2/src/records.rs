@@ -9,6 +9,7 @@
 
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -34,8 +35,8 @@ pub enum SecretType {
 }
 
 impl nook_app_common::Versioned for SecretType {
-    const ID: &'static str = "secret-type";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::SecretType;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 /// Vault section that owns a secret type: credentials and keys, or personal data
@@ -160,8 +161,8 @@ pub enum RecordTypeDeclaration {
 }
 
 impl nook_app_common::Versioned for RecordTypeDeclaration {
-    const ID: &'static str = "record-type-declaration";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::RecordTypeDeclaration;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl RecordTypeDeclaration {

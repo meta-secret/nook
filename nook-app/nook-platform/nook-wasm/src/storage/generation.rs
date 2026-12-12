@@ -3,6 +3,7 @@
 use super::NookDatabase;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
+use nook_app_common::{ObjectId, ObjectVersion};
 use nook_core::{
     VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore, VaultGenerationValue,
 };
@@ -72,8 +73,8 @@ pub(crate) enum GenerationState {
 }
 
 impl nook_app_common::Versioned for GenerationState {
-    const ID: &'static str = "browser-generation-state";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::BrowserGenerationState;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl GenerationState {

@@ -15,4 +15,4 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(raw_numeric_public_api))]
 
 mod versioned;
-pub use versioned::{Versioned, VersionedObject};
+pub use versioned::{ObjectId, ObjectVersion, RustType, Versioned, VersionedObject};

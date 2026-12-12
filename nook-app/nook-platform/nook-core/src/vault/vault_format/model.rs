@@ -1,3 +1,4 @@
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde::{Deserialize, Serialize};
 
 /// On-disk vault serialization format.
@@ -15,8 +16,8 @@ pub enum VaultStoreIdentity {
 }
 
 impl nook_app_common::Versioned for VaultStoreIdentity {
-    const ID: &'static str = "vault-store-identity";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::VaultStoreIdentity;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,8 +35,8 @@ pub enum VaultName {
 }
 
 impl nook_app_common::Versioned for VaultName {
-    const ID: &'static str = "vault-name";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::VaultName;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

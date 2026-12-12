@@ -5,6 +5,7 @@ use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
 };
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -50,8 +51,8 @@ pub(crate) struct StoredVaultYaml {
 }
 
 impl nook_app_common::Versioned for StoredVaultYaml {
-    const ID: &'static str = "stored-vault-yaml";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::StoredVaultYaml;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl AuthYamlRecord {

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde_json::{Value, json};
 
 use super::{Result, err};
@@ -9,10 +10,45 @@ pub(super) struct Shape {
     pub definition: Value,
     pub links: BTreeSet<String>,
 }
+
+pub(super) struct Declaration {
+    pub id: ObjectId,
+    pub version: ObjectVersion,
+}
+
+impl Declaration {
+    // Rustdoc preserves named paths but may redact expressions such as constructor calls.
+    // Require the exact enum paths in the owning impl, independent of the linked list.
+    fn from_members(members: &[&Value]) -> Result<Self> {
+        let value = |name: &str| {
+            members
+                .iter()
+                .find(|member| member["name"] == name)
+                .and_then(|member| member["inner"]["assoc_const"]["value"].as_str())
+                .ok_or_else(|| err(format!("missing Versioned::{name} declaration")))
+        };
+        let id = value("ID")?;
+        let version = value("VERSION")?;
+        let id = id
+            .strip_prefix("ObjectId::")
+            .and_then(|variant| variant.parse().ok())
+            .ok_or_else(|| err(format!("expected a known ObjectId variant, got {id}")))?;
+        let version = version
+            .strip_prefix("ObjectVersion::")
+            .and_then(|variant| variant.parse().ok())
+            .ok_or_else(|| {
+                err(format!(
+                    "expected a known ObjectVersion variant, got {version}"
+                ))
+            })?;
+        Ok(Self { id, version })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Graph {
     pub shapes: BTreeMap<String, Result<Shape>>,
-    pub versions: BTreeMap<String, (String, semver::Version)>,
+    pub versions: BTreeMap<String, Declaration>,
     pub handwritten: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
 }
@@ -196,29 +232,14 @@ impl Doc<'_> {
             .iter()
             .map(|id| self.index(id))
             .collect::<Result<Vec<_>>>()?;
-        let literal = |name: &str| -> Result<String> {
-            let value = members
-                .iter()
-                .find(|m| m["name"] == name)
-                .and_then(|m| m["inner"]["assoc_const"]["value"].as_str())
-                .ok_or_else(|| err(format!("{owner} must declare its {name} string literal")))?;
-            syn::parse_str::<syn::LitStr>(value)
-                .map(|s| s.value())
-                .map_err(|_| err(format!("{owner}::{name} must be a string literal")))
-        };
-        let id = literal("ID")?;
-        let version = semver::Version::parse(&literal("VERSION")?)
-            .map_err(|e| err(format!("{owner}: {e}")))?;
-        if graph
-            .versions
-            .insert(owner.clone(), (id, version))
-            .is_some()
-        {
-            return Err(err(format!(
+        let declaration = Declaration::from_members(&members)
+            .map_err(|error| err(format!("{owner}: {error}")))?;
+        match graph.versions.insert(owner.clone(), declaration) {
+            None => Ok(()),
+            Some(_) => Err(err(format!(
                 "duplicate Versioned implementation for {owner}"
-            )));
+            ))),
         }
-        Ok(())
     }
 }
 
@@ -280,6 +301,26 @@ fn serde_attrs(item: &Value) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undeclared_objects_and_versions_cannot_enter_the_inventory() {
+        let mut id = json!({"name":"ID","inner":{"assoc_const":{"value":"ObjectId::VaultEvent"}}});
+        let mut version =
+            json!({"name":"VERSION","inner":{"assoc_const":{"value":"ObjectVersion::V1_0_0"}}});
+        for value in [
+            "ObjectId::FutureObject",
+            "Other::VaultEvent",
+            r#""vault-event""#,
+        ] {
+            id["inner"]["assoc_const"]["value"] = value.into();
+            assert!(Declaration::from_members(&[&id, &version]).is_err());
+        }
+        id["inner"]["assoc_const"]["value"] = "ObjectId::VaultEvent".into();
+        for value in ["ObjectVersion::V9_9_9", r#""1.0.0""#, "_"] {
+            version["inner"]["assoc_const"]["value"] = value.into();
+            assert!(Declaration::from_members(&[&id, &version]).is_err());
+        }
+    }
 
     #[test]
     fn incomplete_or_unknown_compiler_facts_block_inventory() {

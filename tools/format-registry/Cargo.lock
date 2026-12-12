@@ -1989,6 +1989,9 @@ dependencies = [
 [[package]]
 name = "nook-app-common"
 version = "1.0.0"
+dependencies = [
+ "strum",
+]
 
 [[package]]
 name = "nook-auth2"

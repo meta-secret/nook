@@ -4,31 +4,31 @@ use crate::{
     DeviceSigningPublicKey, LocalIdentityKeyring, RecordTypeDeclaration, RecoveryStrength,
     S3KeyPrefix, WrappedDeviceIdentity,
 };
-use nook_app_common::{Versioned, VersionedObject};
+use nook_app_common::{ObjectId, ObjectVersion, Versioned, VersionedObject};
 
 impl Versioned for LocalIdentityKeyring {
-    const ID: &'static str = "local-identity-keyring";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::LocalIdentityKeyring;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl Versioned for WrappedDeviceIdentity {
-    const ID: &'static str = "wrapped-device-identity";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl Versioned for DeviceSigningPublicKey {
-    const ID: &'static str = "device-signing-public-key";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl Versioned for RecoveryStrength {
-    const ID: &'static str = "recovery-strength";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::RecoveryStrength;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 impl Versioned for S3KeyPrefix {
-    const ID: &'static str = "s3-key-prefix";
-    const VERSION: &'static str = "1.0.0";
+    const ID: ObjectId = ObjectId::S3KeyPrefix;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
 pub struct VersionedTypes;
