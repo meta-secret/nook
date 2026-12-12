@@ -15,7 +15,7 @@
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -25,17 +25,17 @@ mod device_mode;
 mod provider_replication;
 
 pub use application::{VaultApplication, VaultConnectIntent};
-pub use device_mode::DeviceMode;
+pub use device_mode::{DeviceMode, DeviceModeV1, DeviceModeVersions};
 pub use provider_replication::{
     ProviderJoinerIdentity, ProviderReplicationCapability, ReplicationSupport,
     SharedJoinerIdentityKind, SharedReplication,
 };
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = VaultType)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum VaultType {
+pub enum VaultTypeV1 {
     /// Existing per-device full vault-key envelope model.
     #[default]
     Simple,
@@ -43,9 +43,30 @@ pub enum VaultType {
     Sentinel,
 }
 
-impl nook_app_common::Versioned for VaultType {
+impl Versioned for VaultTypeV1 {
     const ID: ObjectId = ObjectId::VaultType;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::VaultTypeV1 as VaultType;
+
+pub enum VaultTypeVersions {
+    V1(VaultTypeV1),
+}
+
+impl VersionFamily for VaultTypeVersions {
+    type Current = VaultTypeV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => VaultTypeV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl VaultType {
@@ -75,11 +96,11 @@ impl TryFrom<String> for VaultType {
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = ReplicationType)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum ReplicationType {
+pub enum ReplicationTypeV1 {
     /// Same owner / highly trusted devices may reuse sync-provider credentials.
     #[default]
     Personal,
@@ -87,9 +108,30 @@ pub enum ReplicationType {
     Shared,
 }
 
-impl nook_app_common::Versioned for ReplicationType {
+impl Versioned for ReplicationTypeV1 {
     const ID: ObjectId = ObjectId::ReplicationType;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::ReplicationTypeV1 as ReplicationType;
+
+pub enum ReplicationTypeVersions {
+    V1(ReplicationTypeV1),
+}
+
+impl VersionFamily for ReplicationTypeVersions {
+    type Current = ReplicationTypeV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => ReplicationTypeV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl TryFrom<String> for ReplicationType {
@@ -155,15 +197,36 @@ pub struct SentinelPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "state", content = "policy", rename_all = "snake_case")]
-pub enum SentinelConfiguration {
+pub enum SentinelConfigurationV1 {
     #[default]
     Disabled,
     Enabled(SentinelPolicy),
 }
 
-impl nook_app_common::Versioned for SentinelConfiguration {
+impl Versioned for SentinelConfigurationV1 {
     const ID: ObjectId = ObjectId::SentinelConfiguration;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::SentinelConfigurationV1 as SentinelConfiguration;
+
+pub enum SentinelConfigurationVersions {
+    V1(SentinelConfigurationV1),
+}
+
+impl VersionFamily for SentinelConfigurationVersions {
+    type Current = SentinelConfigurationV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => SentinelConfigurationV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl SentinelConfiguration {
@@ -239,23 +302,31 @@ pub struct VaultArchitecture {
 #[derive(Deserialize)]
 struct VaultArchitectureWire {
     #[serde(default)]
-    device_mode: DeviceMode,
+    device_mode: DeviceModeV1,
     #[serde(default)]
-    vault_type: VaultType,
+    vault_type: VaultTypeV1,
     #[serde(default)]
-    replication_type: ReplicationType,
+    replication_type: ReplicationTypeV1,
     #[serde(default)]
-    sentinel: SentinelConfiguration,
+    sentinel: SentinelConfigurationV1,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum ArchitectureReadError {
+    #[error(transparent)]
+    Migration(#[from] MigrationError),
+    #[error(transparent)]
+    Validation(#[from] ValidationError),
 }
 
 impl TryFrom<VaultArchitectureWire> for VaultArchitecture {
-    type Error = ValidationError;
+    type Error = ArchitectureReadError;
     fn try_from(wire: VaultArchitectureWire) -> Result<Self, Self::Error> {
         let architecture = Self {
-            device_mode: wire.device_mode,
-            vault_type: wire.vault_type,
-            replication_type: wire.replication_type,
-            sentinel: wire.sentinel,
+            device_mode: DeviceModeVersions::V1(wire.device_mode).into_current()?,
+            vault_type: VaultTypeVersions::V1(wire.vault_type).into_current()?,
+            replication_type: ReplicationTypeVersions::V1(wire.replication_type).into_current()?,
+            sentinel: SentinelConfigurationVersions::V1(wire.sentinel).into_current()?,
         };
         architecture.validate()?;
         Ok(architecture)

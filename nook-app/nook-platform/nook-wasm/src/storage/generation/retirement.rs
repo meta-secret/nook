@@ -82,10 +82,11 @@ impl GenerationRetirement {
             .map_err(Self::error)?
             .await
             .map_err(Self::error)?;
-        if state.and_then(|s| s.as_string()).as_deref() == Some("retired") {
-            Ok(())
-        } else {
-            Err(SimpleGeneration::failure())
+        let raw = state.and_then(|s| s.as_string()).ok_or_else(SimpleGeneration::failure)?;
+        match GenerationState::decode(&raw)? {
+            GenerationState::Retired => Ok(()),
+            GenerationState::Active | GenerationState::Staged | GenerationState::Empty
+            | GenerationState::Retained(_) => Err(SimpleGeneration::failure()),
         }
     }
 
@@ -99,7 +100,9 @@ impl GenerationRetirement {
         let state = state
             .and_then(|value| value.as_string())
             .ok_or_else(SimpleGeneration::failure)?;
-        let seal = SimpleGeneration::retained_seal(&state)?;
+        let GenerationState::Retained(Some(seal)) = GenerationState::decode(&state)? else {
+            return Err(SimpleGeneration::failure());
+        };
         let mut stores = BTreeMap::new();
         for name in VaultGenerationStore::ALL {
             let store = tx.object_store(name.as_str()).map_err(Self::error)?;

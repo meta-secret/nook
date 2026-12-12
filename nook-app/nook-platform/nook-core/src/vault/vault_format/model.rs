@@ -1,4 +1,4 @@
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 
 /// On-disk vault serialization format.
@@ -9,15 +9,36 @@ pub enum VaultFormat {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(untagged)]
-pub enum VaultStoreIdentity {
+pub enum VaultStoreIdentityV1 {
     #[default]
     Unassigned,
     Assigned(String),
 }
 
-impl nook_app_common::Versioned for VaultStoreIdentity {
+impl Versioned for VaultStoreIdentityV1 {
     const ID: ObjectId = ObjectId::VaultStoreIdentity;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::VaultStoreIdentityV1 as VaultStoreIdentity;
+
+pub enum VaultStoreIdentityVersions {
+    V1(VaultStoreIdentityV1),
+}
+
+impl VersionFamily for VaultStoreIdentityVersions {
+    type Current = VaultStoreIdentityV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => VaultStoreIdentityV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,15 +49,36 @@ pub enum VaultStoreIdentityRef<'a> {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(untagged)]
-pub enum VaultName {
+pub enum VaultNameV1 {
     #[default]
     Unnamed,
     Named(String),
 }
 
-impl nook_app_common::Versioned for VaultName {
+impl Versioned for VaultNameV1 {
     const ID: ObjectId = ObjectId::VaultName;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::VaultNameV1 as VaultName;
+
+pub enum VaultNameVersions {
+    V1(VaultNameV1),
+}
+
+impl VersionFamily for VaultNameVersions {
+    type Current = VaultNameV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => VaultNameV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
