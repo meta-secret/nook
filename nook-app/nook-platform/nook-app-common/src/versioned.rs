@@ -326,7 +326,7 @@ pub trait Versioned: Sized + 'static {
             assert!(
                 T::VERSION.get() > Self::VERSION.get(),
                 "object versions must strictly increase"
-            )
+            );
         }
         T::from(self)
     }
@@ -397,7 +397,7 @@ impl VersionedObject {
             assert!(
                 T::VERSION.get() <= Current::<T::Family>::VERSION.get(),
                 "current payload is older than a supported version"
-            )
+            );
         }
         T::VERSION
     }
