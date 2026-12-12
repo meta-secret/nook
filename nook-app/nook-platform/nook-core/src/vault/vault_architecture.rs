@@ -293,16 +293,16 @@ impl SentinelPolicy {
 #[serde(rename_all = "snake_case")]
 pub struct VaultArchitecture {
     #[serde(default)]
-    pub device_mode: DeviceMode,
+    pub device_mode: DeviceModeV1,
     #[serde(default)]
-    pub vault_type: VaultType,
+    pub vault_type: VaultTypeV1,
     /// New vault genesis does not select or derive behavior from replication;
     /// providers are configured after creation.
     #[serde(default, skip_serializing_if = "ReplicationType::is_default")]
-    pub replication_type: ReplicationType,
+    pub replication_type: ReplicationTypeV1,
     /// Sentinel quorum policy.
     #[serde(default)]
-    pub sentinel: SentinelConfiguration,
+    pub sentinel: SentinelConfigurationV1,
 }
 
 #[derive(Deserialize)]
