@@ -106,9 +106,11 @@ to the Rust crate that reads and writes each type.
 
 - **Local records.** Register the persisted object. For example,
   `SecretSearchCatalog` groups entries in memory. The encrypted
-  `SecretSearchCatalogBucket` is the persisted unit. Its original
-  narrow version field keeps its existing encoding. Validate the
-  stored number against the concrete type's version.
+  `SecretSearchCatalogBucket` is the persisted unit.
+- **Existing encodings.** Map the original wire tag to the concrete
+  type's integer version. V1 search buckets keep their `u8` field.
+  The sealed GitHub discovery checkpoint keeps its string tag `"V1"`.
+  Registering these families requires no rewrite.
 - **Shared protocols.** The S3 placement record in `S3PlacementClaim`,
   the inventory `Pointer` and `SegmentWire` use their protocol's wire
   versions. Sentinel exchanges also use their own protocol rules.
@@ -372,8 +374,11 @@ reflect Serde structure or an explicit adapter for a custom encoding.
 - A nested field refers to the child's stable ID and its
   `[version, payload]` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
-  The registry tests check the set of independently tagged fields
-  and the references that must retain their original encoding.
+- The registry checks the exact parent and child versions allowed in
+  `tools/format-registry/src/discovery/frozen.rs`.
+  An exception never carries over to a new parent version. Pre-existing
+  components without independent tags remain part of the V1 owner's
+  descriptor. Give independently evolving children their own families.
 - Supply the chronological change history at
   `tools/format-registry/history/<id>.json`. The archive renders object
   version `2` as `2.0.0` to preserve its established history format.

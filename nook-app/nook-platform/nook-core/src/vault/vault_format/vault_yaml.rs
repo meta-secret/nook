@@ -478,7 +478,7 @@ mod tests {
     struct VaultYamlTestData;
 
     impl VaultYamlTestData {
-        const MIXED: &'static str = r#"schema_version: 2
+        const MIXED: &'static str = r"schema_version: 2
 vault_version: 17
 store_id: [1, store_SMypl8K0w9Y]
 name: [1, Team]
@@ -494,7 +494,7 @@ secrets:
 - id: second
   type: [2, {kind: secret, secret: [1, api-key]}]
   data: second-ciphertext
-"#;
+";
 
         fn assert_rejected(stored: &str) {
             let doc = VaultFormatDocument::new(stored);
@@ -552,10 +552,12 @@ secrets:
         };
         assert_eq!(old.secret_type.as_family().version(), 1);
         assert_eq!(sibling.secret_type.as_family().version(), 2);
+        let normalized = StoredVaultYamlVersions::V2(mixed.clone()).curr()?;
         let doc = VaultFormatDocument::new(VaultYamlTestData::MIXED);
         let records = doc.deserialize_yaml()?;
         let rewritten = doc.rename("Team")?;
         let current: StoredVaultYamlV2 = serde_yaml::from_str(rewritten.as_str())?;
+        assert_eq!(normalized, current);
         let [upgraded, preserved] = current.secrets.as_slice() else {
             anyhow::bail!("migration dropped a row");
         };

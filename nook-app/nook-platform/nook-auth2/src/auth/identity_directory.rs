@@ -24,15 +24,16 @@ pub enum AppKeyIdentityMembership {
     Unenrolled,
 }
 
-use std::collections::HashSet;
+use std::{collections::HashSet, mem};
 
+use nook_app_common::VersionFamily;
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{
-    AppKey, DeviceSigningPublicKey, IdentityId, IdentityLegacyVaultImport,
-    IdentityLegacyVaultReconciliation, IdentityMember, IdentityRecord, IdentityVaultKeyOpening,
-    StoreId,
+    AppKey, DeviceSigningPublicKey, DeviceSigningPublicKeyVersions, IdentityId,
+    IdentityLegacyVaultImport, IdentityLegacyVaultReconciliation, IdentityMember, IdentityRecord,
+    IdentityVaultKeyOpening, StoreId,
 };
 
 mod transition;
@@ -87,6 +88,19 @@ impl IdentityDirectory {
         };
         directory.validate()?;
         Ok(directory)
+    }
+
+    /// Interpret the directory's untagged member keys using their stored V1
+    /// schema, then check the complete directory before exposing it to callers.
+    pub fn into_validated(mut self) -> MultiDeviceResult<Self> {
+        for record in &mut self.identities {
+            for member in &mut record.members {
+                let key = mem::take(&mut member.signing_public_key);
+                member.signing_public_key = DeviceSigningPublicKeyVersions::V1(key).curr()?;
+            }
+        }
+        self.validate()?;
+        Ok(self)
     }
 
     pub fn validate(&self) -> MultiDeviceResult<()> {
@@ -669,10 +683,43 @@ mod tests {
     }
 
     #[test]
+    fn directory_read_preserves_omitted_and_scalar_signing_keys() -> anyhow::Result<()> {
+        let app_key = AppKey::generate()?;
+        let record =
+            IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let key = DeviceSigningPublicKey::parse(&"11".repeat(32))?;
+        let signed =
+            record
+                .clone()
+                .set_member_signing_public_key(crate::IdentityMemberSigningUpdate {
+                    app_id: app_key.app_id(),
+                    signing_public_key: &key,
+                })?;
+        for identity in [record, signed] {
+            let selected = IdentitySelection::Selected(identity.identity_id.clone());
+            let directory = IdentityDirectory::from_records(vec![identity], selected)?;
+            let stored = serde_json::to_vec(&directory)?;
+            let read: IdentityDirectory = serde_json::from_slice(&stored)?;
+            let current = read.into_validated()?;
+            assert_eq!(current, directory);
+            assert_eq!(serde_json::to_vec(&current)?, stored);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rejects_invalid_persisted_state() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
         let record =
             IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let invalid = IdentityDirectory {
+            identities: vec![record.clone(), record.clone()],
+            ..IdentityDirectory::empty()
+        };
+        assert!(matches!(
+            invalid.into_validated(),
+            Err(MultiDeviceError::DuplicateIdentity { .. })
+        ));
         let duplicate = record.clone();
         assert!(
             IdentityDirectory::from_records(vec![record, duplicate], IdentitySelection::Empty,)

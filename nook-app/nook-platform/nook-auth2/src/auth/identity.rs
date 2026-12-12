@@ -126,8 +126,12 @@ pub struct IdentityMember {
     pub app_id: AppId,
     pub auth_id: AuthKeyId,
     pub public_key: DevicePublicKey,
-    #[serde(default, skip_serializing_if = "DeviceSigningPublicKey::is_empty")]
-    pub signing_public_key: DeviceSigningPublicKey,
+    // The local directory stores the original scalar, with no tag for this child.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::DeviceSigningPublicKeyV1::is_empty"
+    )]
+    pub signing_public_key: crate::DeviceSigningPublicKeyV1,
     #[serde(default, skip_serializing_if = "MemberLabelState::is_unnamed")]
     pub label: MemberLabelState,
 }

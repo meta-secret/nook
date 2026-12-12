@@ -15,7 +15,6 @@ use std::collections::HashSet;
 
 use ed25519_dalek::SigningKey;
 use semver::Version;
-use serde::de::Error as DecodeError;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -24,6 +23,7 @@ use crate::{
     WrappedDeviceIdentityVersions,
 };
 
+mod storage;
 mod transition;
 pub use transition::{
     KeyringEntryRejection, KeyringRejection, RemovedLocalIdentityKey, WrappedAppKeyReplacement,
@@ -78,6 +78,12 @@ impl From<LocalIdentityKeyringEntry> for LocalIdentityKeyringEntryV2 {
 }
 
 impl LocalIdentityKeyringEntryV2 {
+    fn validate_protection(key: &WrappedDeviceIdentity) -> MultiDeviceResult<()> {
+        key.validate_protection_metadata().map_err(|_| {
+            MultiDeviceError::InvalidDeviceIdentity("invalid wrapped app key metadata".to_owned())
+        })
+    }
+
     fn curr(mut self) -> Result<Self, MigrationError> {
         self.wrapped_app_key = Nested::new(self.wrapped_app_key.curr()?.into());
         Ok(self)
@@ -89,6 +95,7 @@ impl LocalIdentityKeyringEntryV2 {
         wrapped_app_key: WrappedDeviceIdentity,
         signing_seed: &str,
     ) -> MultiDeviceResult<Self> {
+        Self::validate_protection(&wrapped_app_key)?;
         let signing_public_key = DeviceSigningPublicKey::derive_from_seed(signing_seed)?;
         let signing_seed_envelope = app_key.seal_utf8(signing_seed)?;
         let entry = Self {
@@ -147,6 +154,9 @@ impl LocalIdentityKeyringEntryV2 {
                     "cannot replace a wrapped app key owned by a different app id".to_owned(),
                 ),
             });
+        }
+        if let Err(cause) = Self::validate_protection(&request.wrapped_app_key) {
+            return Err(KeyringEntryRejection { entry: self, cause });
         }
         self.wrapped_app_key = Nested::new(request.wrapped_app_key.into());
         Ok(self)
@@ -279,52 +289,7 @@ impl VersionFamily for LocalIdentityKeyringVersions {
     }
 }
 
-// Only the reader accepts untrusted version fields. A concrete V1 or V2
-// payload must never deserialize with another revision's tag.
-#[derive(Deserialize)]
-struct KeyringHeader {
-    version: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredKeyring<Entry> {
-    version: u32,
-    entries: Vec<Entry>,
-}
-
 impl LocalIdentityKeyringV2 {
-    /// Select the contract of the protected envelope before admitting any of its keys.
-    pub fn decode(raw: &str) -> serde_json::Result<Self> {
-        let header: KeyringHeader = serde_json::from_str(raw)?;
-        let keyring = match header.version {
-            LocalIdentityKeyringV1::VERSION => {
-                let StoredKeyring { version, entries } = serde_json::from_str(raw)?;
-                LocalIdentityKeyringVersions::V1(LocalIdentityKeyringV1 { version, entries })
-            }
-            Self::VERSION => {
-                let StoredKeyring { version, entries } = serde_json::from_str(raw)?;
-                LocalIdentityKeyringVersions::V2(Self { version, entries })
-            }
-            _ => {
-                return Err(DecodeError::custom(
-                    "unsupported local identity keyring version",
-                ));
-            }
-        };
-        let current = keyring.curr().map_err(serde_json::Error::custom)?;
-        current
-            .validate()
-            .map_err(|_| serde_json::Error::custom("invalid local keyring ownership"))?;
-        for entry in current.entries() {
-            entry
-                .wrapped_app_key()
-                .validate_protection_metadata()
-                .map_err(serde_json::Error::custom)?;
-        }
-        Ok(current)
-    }
-
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/local-identity-keyring.json");
 
@@ -361,6 +326,7 @@ impl LocalIdentityKeyringV2 {
         let mut identity_ids = HashSet::with_capacity(self.entries.len());
         let mut app_ids = HashSet::with_capacity(self.entries.len());
         for entry in &self.entries {
+            LocalIdentityKeyringEntryV2::validate_protection(entry.wrapped_app_key())?;
             if !identity_ids.insert(entry.identity_id()) {
                 return Err(MultiDeviceError::DuplicateIdentity {
                     identity_id: entry.identity_id().to_string(),
@@ -396,6 +362,14 @@ impl LocalIdentityKeyringV2 {
         mut self,
         request: WrappedAppKeyReplacement<'_>,
     ) -> Result<Self, KeyringRejection> {
+        if let Err(cause) =
+            LocalIdentityKeyringEntryV2::validate_protection(&request.wrapped_app_key)
+        {
+            return Err(KeyringRejection {
+                keyring: self,
+                cause,
+            });
+        }
         match self
             .entries
             .iter()
@@ -436,6 +410,7 @@ impl LocalIdentityKeyringV2 {
     }
 
     fn admit_insertion(&self, entry: &LocalIdentityKeyringEntryV2) -> MultiDeviceResult<()> {
+        LocalIdentityKeyringEntryV2::validate_protection(entry.wrapped_app_key())?;
         match self.entry(entry.identity_id()) {
             LocalIdentityProtection::Protected(_) => Err(MultiDeviceError::DuplicateIdentity {
                 identity_id: entry.identity_id().to_string(),
@@ -477,6 +452,7 @@ impl LocalIdentityKeyringV2 {
     }
 
     fn admit_replacement(&self, entry: &LocalIdentityKeyringEntryV2) -> MultiDeviceResult<usize> {
+        LocalIdentityKeyringEntryV2::validate_protection(entry.wrapped_app_key())?;
         self.validate()?;
         let index = self.entry_index(entry.identity_id())?;
         if self
@@ -570,6 +546,7 @@ impl Default for LocalIdentityKeyringV2 {
 
 #[cfg(test)]
 mod tests {
+    use super::storage::StoredKeyring;
     use crate::WrappedAppKeyReplacement;
     use std::cmp::Ordering;
 
@@ -779,7 +756,74 @@ mod tests {
             anyhow::bail!("expected a PIN-protected key")
         };
         record.version = crate::DeviceKeyProtectionVersion::PASSKEY_DERIVED;
+        let invalid = LocalIdentityKeyringV2::from(mismatched.clone());
+        assert!(invalid.validate().is_err());
+        let [entry] = invalid.entries() else {
+            anyhow::bail!("expected one mismatched key")
+        };
+        assert!(LocalIdentityKeyring::empty().insert(entry.clone()).is_err());
+        let valid = LocalIdentityKeyring::from_entries(vec![fixture.entry])?;
+        assert!(valid.replace(entry.clone()).is_err());
         ProtectedEntryFixture::expect_both_rejected(mismatched)?;
+        Ok(())
+    }
+
+    #[test]
+    fn positional_entries_and_wrapped_records_are_never_keyring_objects() -> anyhow::Result<()> {
+        use serde_json::Value;
+
+        let fixture = ProtectedEntryFixture::new()?;
+        let original = fixture.v1_keyring();
+        let current = LocalIdentityKeyring::from_entries(vec![fixture.entry])?;
+        for mut wire in [
+            serde_json::to_value(original)?,
+            serde_json::to_value(current)?,
+        ] {
+            let mut positional = wire.clone();
+            let entry = positional
+                .pointer_mut("/entries/0")
+                .ok_or_else(|| anyhow::anyhow!("missing entry"))?;
+            *entry = Value::Array(
+                [
+                    "identityId",
+                    "appId",
+                    "wrappedAppKey",
+                    "signingSeedEnvelope",
+                ]
+                .into_iter()
+                .filter_map(|name| entry.get(name).cloned())
+                .collect(),
+            );
+            assert_eq!(entry.as_array().map(Vec::len), Some(4));
+            assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&positional)?).is_err());
+
+            let wrapped = wire
+                .pointer_mut("/entries/0/wrappedAppKey")
+                .ok_or_else(|| anyhow::anyhow!("missing key"))?;
+            let record = match wrapped {
+                Value::Array(pair) => pair
+                    .last_mut()
+                    .ok_or_else(|| anyhow::anyhow!("missing record"))?,
+                record => record,
+            };
+            *record = Value::Array(
+                [
+                    "version",
+                    "protection",
+                    "kdf",
+                    "iterations",
+                    "salt",
+                    "cipher",
+                    "nonce",
+                    "ciphertext",
+                ]
+                .into_iter()
+                .filter_map(|name| record.get(name).cloned())
+                .collect(),
+            );
+            assert_eq!(record.as_array().map(Vec::len), Some(8));
+            assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&wire)?).is_err());
+        }
         Ok(())
     }
 

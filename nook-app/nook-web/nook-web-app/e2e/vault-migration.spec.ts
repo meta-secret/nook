@@ -261,6 +261,9 @@ catalogTest(
     await language.click()
     await chooser.getByRole('option', { name: 'Русский' }).click()
     await expect(chooser.getByTestId('device-format-result')).toBeVisible()
+    await expect(chooser.getByTestId('device-format-result')).toContainText(
+      'Структура хранилища и версия связки ключей совпадают.',
+    )
     await expect(
       chooser.getByRole('link', {
         name: 'Открыть подходящую версию v3.0.1',
@@ -270,17 +273,14 @@ catalogTest(
     await chooser.getByRole('option', { name: 'English' }).click()
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await expect(originalReader).toHaveAttribute('href', '/simple/')
-    await expect(
-      page
-        .locator('#release-index')
-        .getByRole('listitem')
-        .filter({ hasText: 'v3.0.1' }),
-    ).toContainText('Reads your vault and keyring in their current formats.')
     const originalRow = page
       .locator('#release-index')
       .getByRole('listitem')
       .filter({ hasText: 'v3.0.1' })
-    await expect(originalRow.getByText('Reads as stored')).toBeVisible()
+    await expect(originalRow).toContainText(
+      'Matches the vault storage layout and keyring version.',
+    )
+    await expect(originalRow.getByText('Format match')).toBeVisible()
     await expect(originalRow.locator('.format-fact').first()).toContainText(
       'Vault 1.0.0',
     )

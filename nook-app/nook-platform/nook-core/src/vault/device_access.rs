@@ -12,6 +12,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize};
 use std::{error, fmt};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -39,8 +42,26 @@ pub use passkey_observation::*;
 pub const DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS: usize = 80;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
+#[serde(try_from = "u32")]
 pub struct DeviceAccessProfileVersion(u32);
+
+impl TryFrom<u32> for DeviceAccessProfileVersion {
+    type Error = &'static str;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: validates the stored device access profile version"
+        )
+    )]
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        match value {
+            DeviceAccessProfileV1::VERSION => Ok(Self(value)),
+            _ => Err("unsupported device access profile version"),
+        }
+    }
+}
 
 impl DeviceAccessProfileVersion {
     #[must_use]
@@ -54,7 +75,8 @@ impl DeviceAccessProfileVersion {
     }
 }
 
-pub const DEVICE_ACCESS_PROFILE_VERSION: DeviceAccessProfileVersion = DeviceAccessProfileVersion(1);
+pub const DEVICE_ACCESS_PROFILE_VERSION: DeviceAccessProfileVersion =
+    DeviceAccessProfileVersion(DeviceAccessProfile::VERSION);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceAccessProviderLabelError {
@@ -188,7 +210,7 @@ impl TryFrom<VerifiedVaultAccessWire> for VerifiedVaultAccess {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DeviceAccessProfile {
+pub struct DeviceAccessProfileV1 {
     pub version: DeviceAccessProfileVersion,
     #[serde(
         default,
@@ -200,6 +222,40 @@ pub struct DeviceAccessProfile {
     pub verified_vaults: Vec<VerifiedVaultAccess>,
 }
 
+impl Versioned for DeviceAccessProfileV1 {
+    type Family = DeviceAccessProfileVersions;
+    const VERSION: u32 = 1;
+}
+
+pub type DeviceAccessProfile = Current<DeviceAccessProfileVersions>;
+
+pub enum DeviceAccessProfileVersions {
+    V1(DeviceAccessProfileV1),
+}
+
+impl VersionFamily for DeviceAccessProfileVersions {
+    type History = Initial<DeviceAccessProfileV1>;
+    const ID: ObjectId = ObjectId::DeviceAccessProfile;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeviceAccessProfileDecodeResult {
     Current(Box<DeviceAccessProfile>),
@@ -209,13 +265,14 @@ pub enum DeviceAccessProfileDecodeResult {
 
 #[derive(Deserialize)]
 struct DeviceAccessProfileVersionEnvelope {
-    version: DeviceAccessProfileVersion,
+    // Preserve unknown markers long enough to distinguish future profiles from corrupt ones.
+    version: u32,
 }
 
-impl Default for DeviceAccessProfile {
+impl Default for DeviceAccessProfileV1 {
     fn default() -> Self {
         Self {
-            version: DEVICE_ACCESS_PROFILE_VERSION,
+            version: DeviceAccessProfileVersion(Self::VERSION),
             credential: DeviceCredentialProfile::Unrecorded,
             verified_vaults: Vec::new(),
         }
@@ -251,7 +308,7 @@ impl fmt::Display for DeviceAccessProfileRejection {
 }
 impl error::Error for DeviceAccessProfileRejection {}
 
-impl DeviceAccessProfile {
+impl DeviceAccessProfileV1 {
     #[allow(clippy::result_large_err)]
     pub fn set_passkey_name(
         mut self,
@@ -579,6 +636,8 @@ mod tests {
         let serialized = serde_json::to_string(&profile)?;
         let decoded: DeviceAccessProfile = serde_json::from_str(&serialized)?;
 
+        assert_eq!(serialized, r#"{"version":1,"verifiedVaults":[]}"#);
+        assert!(serde_json::from_str::<DeviceAccessProfileV1>(r#"{"version":2}"#).is_err());
         assert!(decoded.version.is_current());
         assert_eq!(
             DeviceAccessProfile::decode(&serialized),
