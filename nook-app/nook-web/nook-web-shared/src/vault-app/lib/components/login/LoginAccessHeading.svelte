@@ -1,30 +1,18 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { ProviderKind } from '$lib/auth/providers'
+  import { LoginAccessKind, type LoginAccessSheet } from './login-access'
   import BackButton from '../workspace/BackButton.svelte'
 
   let {
     vault,
     framed,
-    showProviderSetup,
-    showSetup,
-    addProviderOpen,
-    showSentinelCeremony,
-    driveRecovery,
-    setupType,
-    setupProviderName,
+    access,
     onBack,
   }: {
     vault: VaultState
     framed: boolean
-    showProviderSetup: boolean
-    showSetup: boolean
-    addProviderOpen: boolean
-    showSentinelCeremony: boolean
-    driveRecovery: boolean
-    setupType: ProviderKind['type'] | false
-    setupProviderName: string
+    access: LoginAccessSheet
     onBack: () => void
   } = $props()
 </script>
@@ -35,7 +23,7 @@
     : ''}"
 >
   <!-- Recovery opened from the first screen goes back from its title. -->
-  {#if showProviderSetup && !showSetup && !addProviderOpen}
+  {#if access.kind === LoginAccessKind.Recovery}
     <BackButton
       label={vault.t(I18N_KEYS.FirstRunBack)}
       testId="login-back-to-get-started"
@@ -48,19 +36,19 @@
       tabindex="-1"
       class="text-lg font-semibold tracking-tight text-foreground"
     >
-      {#if showSentinelCeremony && !showSetup && !showProviderSetup}
+      {#if access.kind === LoginAccessKind.Ceremony}
         {vault.t(I18N_KEYS.LoginUnlockVault)}
-      {:else if driveRecovery}
-        {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
-      {:else if showSetup}
-        {(() => {
-          const tArgs: Parameters<typeof vault.t>[0] = {
+      {:else if access.kind === LoginAccessKind.Setup}
+        {#if access.driveRecovery}
+          {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
+        {:else}
+          {@const title: Parameters<typeof vault.t>[0] = {
             key: I18N_KEYS.OnboardingConnectTo,
-            replacements: { provider: setupProviderName },
-          }
-          return vault.t(tArgs)
-        })()}
-      {:else if addProviderOpen}
+            replacements: { provider: access.name },
+          }}
+          {vault.t(title)}
+        {/if}
+      {:else if access.kind === LoginAccessKind.AddProvider}
         {vault.t(I18N_KEYS.OnboardingAddProvider)}
       {:else if vault.keyringRecoveryActive}
         {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
@@ -68,26 +56,24 @@
         {vault.t(I18N_KEYS.OnboardingSetupStorage)}
       {/if}
     </h2>
-    {#if showSetup && setupType === 'github'}
-      <p class="text-sm text-pretty text-muted-foreground">
-        {vault.t(I18N_KEYS.OnboardingGithubDescription)}
-      </p>
-    {:else if showSetup && setupType === 'oauth-file'}
-      {#if !driveRecovery}
-        <p class="text-sm text-pretty text-muted-foreground">
-          {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
-        </p>
-      {/if}
-    {:else if showSetup && setupType === 's3'}
-      <!-- The title names the task; the S3 form carries its one line. -->
-    {:else if showSetup}
-      <p class="text-sm text-pretty text-muted-foreground">
-        {vault.t(I18N_KEYS.OnboardingLocalDescription)}
-      </p>
-    {:else if addProviderOpen}
+    {#if access.kind === LoginAccessKind.AddProvider}
       <p class="text-sm text-pretty text-muted-foreground">
         {vault.t(I18N_KEYS.OnboardingAnotherProvider)}
       </p>
+    {:else if access.kind === LoginAccessKind.Setup}
+      {#if access.provider === 'github'}
+        <p class="text-sm text-pretty text-muted-foreground">
+          {vault.t(I18N_KEYS.OnboardingGithubDescription)}
+        </p>
+      {:else if access.provider === 'oauth-file' && !access.driveRecovery}
+        <p class="text-sm text-pretty text-muted-foreground">
+          {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
+        </p>
+      {:else if access.provider === 'local' || access.provider === 'local-folder'}
+        <p class="text-sm text-pretty text-muted-foreground">
+          {vault.t(I18N_KEYS.OnboardingLocalDescription)}
+        </p>
+      {/if}
     {/if}
   </div>
 </header>
