@@ -10,10 +10,9 @@ import {
   type NookSentinelGenesisParticipantStatus,
   type NookSentinelGenesisStatus,
 } from '$app-wasm'
-import SentinelTerminalDashboard from '$lib/components/login/SentinelTerminalDashboard.svelte'
+import SentinelDashboardSurface from '$lib/components/login/SentinelDashboardSurface.svelte'
 import { SentinelDashboard } from '$lib/components/login/sentinel-dashboard-state'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
-import SentinelCardStackDashboard from '$lib/components/login/SentinelCardStackDashboard.svelte'
 import type { VaultState } from '$lib/vault.svelte'
 import {
   SentinelGenesisActions,
@@ -24,8 +23,7 @@ import {
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
 
-type GenesisDashboardProps = ComponentProps<typeof SentinelCardStackDashboard> &
-  ComponentProps<typeof SentinelTerminalDashboard>
+type GenesisDashboardProps = ComponentProps<typeof SentinelDashboardSurface>
 
 class GenesisFinalizationFixture {
   readonly previousParticipant = {
@@ -129,9 +127,11 @@ class GenesisFinalizationFixture {
     expect(this.manager.finalize_sentinel_genesis).toHaveBeenCalledOnce()
   }
 
-  dashboardProps(): GenesisDashboardProps {
+  dashboardProps(dashboard: SentinelDashboard): GenesisDashboardProps {
     const props: GenesisDashboardProps = {
       vault: this.state,
+      dashboard,
+      participantResponse: '',
       name: 'Genesis fixture',
       participantCount: 3,
       threshold: 2,
@@ -148,8 +148,8 @@ class GenesisFinalizationFixture {
       onAddParticipant: vi.fn(async () =>
         ok(SentinelGenesisParticipantResponseOutcome.Added),
       ),
-      onFinalize: this.finalizeAction,
-      onCompleteDelivery: vi.fn(async () =>
+      onFinalizeSentinelGenesis: this.finalizeAction,
+      onCompleteSentinelGenesisDelivery: vi.fn(async () =>
         ok(SentinelGenesisDeliveryCompletionOutcome.Completed),
       ),
     }
@@ -157,10 +157,7 @@ class GenesisFinalizationFixture {
   }
 
   renderDashboard(surface: SentinelDashboard) {
-    const props = this.dashboardProps()
-    return surface === SentinelDashboard.CardStack
-      ? render(SentinelCardStackDashboard, props)
-      : render(SentinelTerminalDashboard, props)
+    return render(SentinelDashboardSurface, this.dashboardProps(surface))
   }
 
   expectNoAutomaticAction(): void {
@@ -184,9 +181,9 @@ describe('Sentinel participant admission', () => {
       })
       try {
         const props: GenesisDashboardProps = {
-          ...fixture.dashboardProps(),
+          ...fixture.dashboardProps(surface),
           status: SentinelGenesisPhase.DeliveringShares,
-          deliveries: ['first', 'second'].map((deviceId) => ({
+          deliveries: ['initiator', 'first', 'second'].map((deviceId) => ({
             deviceId,
             fingerprint: deviceId,
             payload: deviceId.repeat(700),
@@ -196,10 +193,7 @@ describe('Sentinel participant admission', () => {
             },
           })),
         }
-        const view =
-          surface === SentinelDashboard.CardStack
-            ? render(SentinelCardStackDashboard, props)
-            : render(SentinelTerminalDashboard, props)
+        const view = render(SentinelDashboardSurface, props)
         const buttons = view.getAllByTestId('sentinel-genesis-copy-delivery')
         expect(buttons).toHaveLength(2)
         const [first, second] = buttons
@@ -224,15 +218,13 @@ describe('Sentinel participant admission', () => {
         return ok(SentinelGenesisParticipantResponseOutcome.Added)
       })
       const props: GenesisDashboardProps = {
-        ...fixture.dashboardProps(),
+        ...fixture.dashboardProps(surface),
         status: SentinelGenesisPhase.CollectingParticipants,
         participantResponse: 'first response',
         onAddParticipant,
       }
       const card = surface === SentinelDashboard.CardStack
-      const view = card
-        ? render(SentinelCardStackDashboard, props)
-        : render(SentinelTerminalDashboard, props)
+      const view = render(SentinelDashboardSurface, props)
       const response = view.getByTestId('sentinel-genesis-response-input')
       const add = requireButtonElement(
         view.getByTestId('sentinel-genesis-add-participant'),
@@ -249,7 +241,7 @@ describe('Sentinel participant admission', () => {
       expect(onAddParticipant).toHaveBeenCalledExactlyOnceWith(
         card
           ? { payload: 'first response', participantLabel: 'Member B' }
-          : 'first response',
+          : { payload: 'first response' },
       )
       expect(add.disabled).toBe(true)
       if (card) {
@@ -274,7 +266,7 @@ describe('Sentinel participant admission', () => {
       expect(onAddParticipant).toHaveBeenLastCalledWith(
         card
           ? { payload: 'second response', participantLabel: 'Member C' }
-          : 'second response',
+          : { payload: 'second response' },
       )
     })
   }
@@ -291,11 +283,51 @@ describe('Sentinel genesis finalization projection', () => {
       vault.locale = locale
       vault.translations = configured_vault_translation_catalog(locale)
       const fixture = new GenesisFinalizationFixture()
-      const props = { ...fixture.dashboardProps(), vault }
-      const view = render(SentinelCardStackDashboard, props)
+      const props = {
+        ...fixture.dashboardProps(SentinelDashboard.CardStack),
+        vault,
+      }
+      const view = render(SentinelDashboardSurface, props)
       expect(view.getByText(heading)).toBeTruthy()
     },
   )
+
+  test('a pending Start leaves the card policy visible until the ceremony phase changes', async () => {
+    const fixture = new GenesisFinalizationFixture()
+    const props: GenesisDashboardProps = {
+      ...fixture.dashboardProps(SentinelDashboard.CardStack),
+      status: SentinelGenesisPhase.Inactive,
+      name: '  Genesis fixture  ',
+    }
+    let finish = () => {}
+    const start = new Promise<boolean>((resolve) => {
+      finish = () => resolve(true)
+    })
+    fixture.start.mockReturnValueOnce(start)
+    const view = render(SentinelDashboardSurface, props)
+    await fireEvent.click(view.getByTestId('sentinel-onboarding-continue-policy'))
+    const begin = requireButtonElement(
+      view.getByTestId('sentinel-onboarding-continue-devices'),
+    )
+    await fireEvent.click(begin)
+    expect(begin.disabled).toBe(true)
+    expect(fixture.start).toHaveBeenCalledExactlyOnceWith({
+      label: 'Genesis fixture',
+      participantCount: 3,
+      threshold: 2,
+    })
+    finish()
+    await waitFor(() => expect(begin.disabled).toBe(false))
+    expect(view.getByTestId('sentinel-genesis-policy-step')).toBeTruthy()
+    await view.rerender({
+      ...props,
+      status: SentinelGenesisPhase.CollectingParticipants,
+    })
+    expect(view.getByTestId('sentinel-genesis-participant-fields')).toBeTruthy()
+    await view.rerender({ ...props, status: SentinelGenesisPhase.Inactive })
+    expect(view.getByTestId('sentinel-genesis-name-step')).toBeTruthy()
+    expect(fixture.start).toHaveBeenCalledTimes(1)
+  })
 
   test('retains collecting admission state with Finalize disabled', async () => {
     const fixture = new GenesisFinalizationFixture()
@@ -375,7 +407,7 @@ describe('Sentinel genesis finalization projection', () => {
       await expect(
         new SentinelGenesisActions(fixture.state).finalize(),
       ).resolves.toEqual(err(new NativeVaultStorageFailure(fixture.failure)))
-      await view.rerender(fixture.dashboardProps())
+      await view.rerender(fixture.dashboardProps(surface))
       expect(
         requireButtonElement(view.getByTestId('sentinel-genesis-finalize'))
           .disabled,
@@ -387,7 +419,7 @@ describe('Sentinel genesis finalization projection', () => {
       await expect(
         new SentinelGenesisActions(fixture.state).finalize(),
       ).resolves.toEqual(err(new NativeVaultStorageFailure(fixture.failure)))
-      await view.rerender(fixture.dashboardProps())
+      await view.rerender(fixture.dashboardProps(surface))
       expect(view.queryAllByTestId('sentinel-genesis-finalize')).toHaveLength(0)
       expect(fixture.manager.start_sentinel_genesis).not.toHaveBeenCalled()
       expect(fixture.manager.finalize_sentinel_genesis).toHaveBeenCalledTimes(3)

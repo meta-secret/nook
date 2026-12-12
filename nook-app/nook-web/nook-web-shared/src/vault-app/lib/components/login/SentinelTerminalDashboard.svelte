@@ -2,137 +2,79 @@
   import { Button } from "$lib/components/ui/button";
   import { Label } from "$lib/components/ui/label";
   import { Textarea } from "$lib/components/ui/textarea";
-  import type {
-    SentinelActionResult,
-    SentinelGenesisDeliveryCompletionOutcome,
-    SentinelGenesisFinalizationOutcome,
-    SentinelGenesisParticipantResponseOutcome,
-  } from "$lib/vault/sentinel-genesis";
+  import type { SentinelDashboardView } from "./sentinel-dashboard-surface-contract";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import {
     Check,
-    Copy,
     KeyRound,
     RefreshCw,
     Terminal,
   } from "@lucide/svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
-  import { tick } from "svelte";
-  import SentinelDeliveryCopy from "./SentinelDeliveryCopy.svelte";
-  import EnrollmentQrCode from "$lib/components/EnrollmentQrCode.svelte";
+  import SentinelCopyButton from "./SentinelCopyButton.svelte";
+  import SentinelMemberDeliveries from "./SentinelMemberDeliveries.svelte";
+  import SentinelTerminalPolicy from "./SentinelTerminalPolicy.svelte";
   import {
-    SentinelRequestClipboard,
-    SentinelDashboardInteraction,
-  } from "$lib/components/login/sentinel-dashboard-actions";
-  import {
+    SentinelDashboard,
     SentinelTerminalLineTone,
     SentinelTerminalPolicyStep,
   } from "$lib/components/login/sentinel-dashboard-state";
-  import type { VaultState } from "$lib/vault.svelte";
   import {
     SentinelGenesisPhase,
-    evaluate_sentinel_policy_draft,
     sentinel_genesis_phase_translation_key,
     sentinel_terminal_phase_label,
-    type NookSentinelGenesisDelivery,
-    type NookSentinelGenesisParticipantStatus,
-    type StartSentinelGenesisArgs,
   } from "$app-wasm";
 
   type Line = { text: string; tone: SentinelTerminalLineTone };
 
   let {
     vault,
-    name = $bindable(""),
+    name,
     participantCount = $bindable(3),
     threshold = $bindable(2),
     status,
     request,
     participants,
-    deliveries,
+    memberDeliveries,
+    showDeliveries,
+    actionBusy,
+    canFinalize,
+    policyDraft,
+    policyValid,
     isBusy,
     onBack,
     onStart,
     onAddParticipant,
     onFinalize,
     onCompleteDelivery,
-  }: {
-    vault: VaultState;
-    name: string;
-    participantCount: number;
-    threshold: number;
-    status: SentinelGenesisPhase;
-    request: string;
-    participants: NookSentinelGenesisParticipantStatus[];
-    deliveries: NookSentinelGenesisDelivery[];
-    isBusy: boolean;
-    onBack: () => void;
-    onStart: (args: StartSentinelGenesisArgs) => Promise<boolean>;
-    onAddParticipant: (
-      payload: string,
-    ) => Promise<
-      SentinelActionResult<SentinelGenesisParticipantResponseOutcome>
-    >;
-    onFinalize: () => Promise<
-      SentinelActionResult<SentinelGenesisFinalizationOutcome>
-    >;
-    onCompleteDelivery: () => Promise<
-      SentinelActionResult<SentinelGenesisDeliveryCompletionOutcome>
-    >;
-  } = $props();
+  }: SentinelDashboardView = $props();
 
   let policyStep = $state<SentinelTerminalPolicyStep>(
     SentinelTerminalPolicyStep.Total,
   );
   let response = $state("");
-  let actionBusy = $state(false);
-  let copied = $state(false);
-  let outputElement = $state<HTMLDivElement>();
 
-  const canFinalize = $derived(
-    status === SentinelGenesisPhase.ReadyToFinalize ||
-      status === SentinelGenesisPhase.AwaitingCompletionCheck,
-  );
-
-  function finalize() {
-    const action: ConstructorParameters<
-      typeof SentinelDashboardInteraction
-    >[0] = {
-      allowed: canFinalize && !isBusy && !actionBusy,
-      setBusy: (value) => (actionBusy = value),
-      action: async () => {
-        const finalized = await onFinalize();
-        if (finalized.isErr())
-          vault.errorMsg = vault.t(finalized.error.translationKey);
-      },
-    };
-    return new SentinelDashboardInteraction(action).execute();
-  }
-
-  const memberDeliveries = $derived(
-    deliveries.filter((delivery) => delivery.deviceId !== vault.deviceId),
-  );
-  const policyRequest = $derived<
-    Parameters<typeof evaluate_sentinel_policy_draft>[0]
-  >({ participants: participantCount, threshold });
-  const policyDraft = $derived(evaluate_sentinel_policy_draft(policyRequest));
-  const policyValid = $derived(
-    name.trim().length > 0 && policyDraft.admission.kind === "accepted",
-  );
   const rosterCount = $derived(Math.max(1, participants.length));
-  const workflowStage = $derived(
-    status === SentinelGenesisPhase.DeliveringShares ||
-      status === SentinelGenesisPhase.Complete
-      ? 5
-      : canFinalize
-        ? 4
-        : status === SentinelGenesisPhase.CollectingParticipants
-          ? 3
-          : policyStep === SentinelTerminalPolicyStep.Total ||
-              policyStep === SentinelTerminalPolicyStep.Threshold
-            ? 2
-            : 3,
-  );
+  const workflowStage = $derived.by(() => {
+    switch (status) {
+      case SentinelGenesisPhase.DeliveringShares:
+      case SentinelGenesisPhase.Complete:
+        return 5;
+      case SentinelGenesisPhase.ReadyToFinalize:
+      case SentinelGenesisPhase.AwaitingCompletionCheck:
+        return 4;
+      case SentinelGenesisPhase.CollectingParticipants:
+        return 3;
+      case SentinelGenesisPhase.Inactive:
+        switch (policyStep) {
+          case SentinelTerminalPolicyStep.Total:
+          case SentinelTerminalPolicyStep.Threshold:
+            return 2;
+          case SentinelTerminalPolicyStep.Confirm:
+            return 3;
+        }
+    }
+  });
   const vaultNameLine = $derived<Parameters<typeof vault.t>[0]>({
     key: I18N_KEYS.LoginSentinelTerminalVaultLine,
     replacements: { name },
@@ -167,61 +109,41 @@
     },
   ]);
 
-  async function scrollOutput() {
-    await tick();
-    if (outputElement) outputElement.scrollTop = outputElement.scrollHeight;
+  function scrollOutput(node: HTMLDivElement) {
+    switch (policyStep) {
+      case SentinelTerminalPolicyStep.Total:
+        return;
+      case SentinelTerminalPolicyStep.Threshold:
+      case SentinelTerminalPolicyStep.Confirm:
+        node.scrollTop = node.scrollHeight;
+    }
   }
 
   function chooseTotal(value: number) {
     participantCount = value;
-    const request: Parameters<typeof evaluate_sentinel_policy_draft>[0] = {
-      participants: value,
-      threshold,
-    };
-    const choices = evaluate_sentinel_policy_draft(request).thresholdChoices;
+    const choices = policyDraft.thresholdChoices;
     if (!choices.includes(threshold)) {
       const lastChoice = choices[choices.length - 1];
       if (lastChoice) threshold = lastChoice;
     }
     policyStep = SentinelTerminalPolicyStep.Threshold;
-    void scrollOutput();
   }
 
   function chooseThreshold(value: number) {
     threshold = value;
     policyStep = SentinelTerminalPolicyStep.Confirm;
-    void scrollOutput();
-  }
-
-  async function start() {
-    if (!policyValid || isBusy || actionBusy) return;
-    actionBusy = true;
-    try {
-      const onStartArgs: Parameters<typeof onStart>[0] = {
-        label: name.trim(),
-        participantCount,
-        threshold,
-      };
-      await onStart(onStartArgs);
-    } finally {
-      actionBusy = false;
-    }
   }
 
   async function addParticipant() {
     const payload = response.trim();
     if (!payload || isBusy || actionBusy) return;
-    actionBusy = true;
-    try {
-      const added = await onAddParticipant(payload);
-      if (added.isErr()) {
-        vault.errorMsg = vault.t(added.error.translationKey);
-        return;
-      }
-      if (response.trim() === payload) response = "";
-    } finally {
-      actionBusy = false;
+    const request: Parameters<typeof onAddParticipant>[0] = { payload };
+    const added = await onAddParticipant(request);
+    if (added.isErr()) {
+      vault.errorMsg = vault.t(added.error.translationKey);
+      return;
     }
+    if (response.trim() === payload) response = "";
   }
 </script>
 
@@ -268,7 +190,7 @@
           <span>INTERACTIVE GENESIS / SESSION 0x7F21</span>
         </div>
         <div
-          bind:this={outputElement}
+          {@attach scrollOutput}
           class="min-h-[39rem] flex-1 overflow-y-auto p-6 text-sm leading-7 sm:p-8"
           aria-live="polite"
         >
@@ -317,35 +239,13 @@
                 data-testid="sentinel-genesis-request-output"
                 value={request}
               />
-              <Button
+              <SentinelCopyButton
+                {vault}
+                payload={request}
                 variant="terminal"
                 class="inline-flex items-center gap-2 border-dim"
-                data-testid="sentinel-genesis-copy-request"
-                onclick={() =>
-                  void (() => {
-                    const copySentinelRequestArgs: ConstructorParameters<
-                      typeof SentinelRequestClipboard
-                    >[0] = {
-                      request,
-                      onCopied: () => {
-                        copied = true;
-                        setTimeout(() => (copied = false), 1500);
-                      },
-                      onFailure: () =>
-                        (vault.errorMsg = vault.t(
-                          I18N_KEYS.LoginSentinelGenesisCopyFailed,
-                        )),
-                    };
-                    return new SentinelRequestClipboard(
-                      copySentinelRequestArgs,
-                    ).execute();
-                  })()}
-              >
-                <Copy class="size-4" />
-                {copied
-                  ? vault.t(I18N_KEYS.CommonCopied)
-                  : vault.t(I18N_KEYS.CommonCopy)}
-              </Button>
+                testId="sentinel-genesis-copy-request"
+              />
               {#if status === SentinelGenesisPhase.CollectingParticipants}
                 <Label variant="plain" class="block text-terminal">
                   ? {vault.t(I18N_KEYS.LoginSentinelGenesisResponseLabel)} ›
@@ -376,70 +276,25 @@
           {/if}
 
           <div class="mt-7">
-            {#if status === SentinelGenesisPhase.Inactive && policyStep === SentinelTerminalPolicyStep.Total}
-              <p>
-                <span class="text-terminal">?</span>
-                {vault.t(I18N_KEYS.LoginSentinelTerminalTotalQuestion)}
-              </p>
-              <div class="mt-3 flex flex-wrap gap-2">
-                {#each policyDraft.participantChoices as choice (choice)}
-                  <Button
-                    variant="terminal"
-                    {...choice === participantCount
-                      ? {
-                          "data-testid": "sentinel-genesis-participant-count",
-                        }
-                      : {}}
-                    class={choice === participantCount ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}
-                    data-participant-count={choice}
-                    onclick={() => chooseTotal(choice)}
-                    >❯ {choice}
-                    {vault.t(I18N_KEYS.LoginSentinelTerminalDevices)}</Button
-                  >
-                {/each}
-              </div>
-            {:else if status === SentinelGenesisPhase.Inactive && policyStep === SentinelTerminalPolicyStep.Threshold}
-              <p>
-                <span class="text-terminal">?</span>
-                {vault.t(I18N_KEYS.LoginSentinelTerminalThresholdQuestion)}
-              </p>
-              <div class="mt-3 flex flex-wrap gap-2">
-                {#each policyDraft.thresholdChoices as choice (choice)}
-                  <Button
-                    variant="terminal"
-                    {...choice === threshold
-                      ? { "data-testid": "sentinel-genesis-threshold" }
-                      : {}}
-                    class={choice === threshold ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}
-                    onclick={() => chooseThreshold(choice)}
-                    >❯ {choice} of {participantCount}</Button
-                  >
-                {/each}
-              </div>
-            {:else if status === SentinelGenesisPhase.Inactive}
-              <div class="flex flex-wrap items-center justify-between gap-4">
-                <p>
-                  <span class="text-terminal">?</span>
-                  {vault.t(I18N_KEYS.LoginSentinelTerminalStartQuestion)}
-                </p>
-                <Button
-                  variant="terminal"
-                  class="flex items-center gap-2 border-terminal bg-secondary px-5 py-3 text-foreground disabled:opacity-30"
-                  data-testid="sentinel-genesis-start"
-                  disabled={!policyValid || isBusy || actionBusy}
-                  onclick={() => void start()}
-                >
-                  <KeyRound class="size-4" />
-                  {vault.t(I18N_KEYS.LoginSentinelGenesisStart)}
-                </Button>
-              </div>
+            {#if status === SentinelGenesisPhase.Inactive}
+              <SentinelTerminalPolicy
+                {vault}
+                {policyStep}
+                {policyDraft}
+                {participantCount}
+                {threshold}
+                disabled={!policyValid || isBusy || actionBusy}
+                {chooseTotal}
+                {chooseThreshold}
+                {onStart}
+              />
             {:else if canFinalize}
               <Button
                 variant="terminal"
                 class="flex items-center gap-2 border-terminal bg-secondary px-5 py-3 text-foreground disabled:opacity-30"
                 data-testid="sentinel-genesis-finalize"
                 disabled={!canFinalize || isBusy || actionBusy}
-                onclick={() => void finalize()}
+                onclick={() => void onFinalize()}
               >
                 <KeyRound class="size-4" />
                 {vault.t(
@@ -451,7 +306,7 @@
             {/if}
           </div>
 
-          {#if status === SentinelGenesisPhase.DeliveringShares || deliveries.length > 0}
+          {#if showDeliveries}
             <div
               class="mt-7 border border-terminal bg-secondary p-5 text-terminal"
               data-testid="sentinel-genesis-deliveries"
@@ -463,32 +318,11 @@
               <p class="mt-2 text-xs text-muted-foreground">
                 {vault.t(I18N_KEYS.LoginSentinelGenesisDeliveryDescription)}
               </p>
-              {#each memberDeliveries as delivery, index (delivery.deviceId)}
-              {@const participantMessage: Parameters<typeof vault.t>[0] = { key: I18N_KEYS.LoginSentinelGenesisNumberedParticipant, replacements: { number: String(index + 2) } }}
-                <div class="mt-4 grid gap-3 sm:grid-cols-[110px_1fr]">
-                  <EnrollmentQrCode
-                    enrollmentLink={delivery.payload}
-                    fallbackLabel={vault.t(I18N_KEYS.LoginSentinelQrTooLong)}
-                    loadingLabel={vault.t(
-                      I18N_KEYS.LoginSentinelGenesisQrLoading,
-                    )}
-                    dense
-                  />
-                  <div>
-                    <p class="text-xs">
-                      {vault.t(participantMessage)}
-                    </p>
-                    <Textarea
-                      variant="code"
-                      class="mt-2 min-h-20 rounded-none bg-card py-3"
-                      readonly
-                      data-testid="sentinel-genesis-delivery-output"
-                      value={delivery.payload}
-                    />
-                    <SentinelDeliveryCopy {vault} payload={delivery.payload} />
-                  </div>
-                </div>
-              {/each}
+              <SentinelMemberDeliveries
+                {vault}
+                {memberDeliveries}
+                dashboard={SentinelDashboard.Terminal}
+              />
               <p class="mt-5 font-bold">
                 {vault.t(I18N_KEYS.LoginSentinelOnboardingVaultReadyTitle)}
               </p>
@@ -502,11 +336,7 @@
                 class="mt-5 border-terminal px-5 py-3 disabled:opacity-30"
                 data-testid="sentinel-genesis-delivery-complete"
                 disabled={memberDeliveries.length === 0}
-                onclick={async () => {
-                  const completed = await onCompleteDelivery();
-                  if (completed.isErr())
-                    vault.errorMsg = vault.t(completed.error.translationKey);
-                }}
+                onclick={() => void onCompleteDelivery()}
               >
                 {vault.t(I18N_KEYS.LoginSentinelOnboardingFinishAction)}
               </Button>

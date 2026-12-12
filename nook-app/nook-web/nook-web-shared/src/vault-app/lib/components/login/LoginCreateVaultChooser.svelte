@@ -1,20 +1,8 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
-  import { err } from "neverthrow";
-  import {
-    VaultStorageFailure,
-    VaultStorageFailureKind,
-  } from "$lib/runtime/storage-failure";
-  import type {
-    LoginCreateVaultChooserProps,
-    SentinelGenesisParticipation,
-  } from "./login-create-vault-chooser-contract";
-  import type { SentinelParticipation } from "./sentinel-card-stack-contract";
+  import { VaultStorageFailureKind } from "$lib/runtime/storage-failure";
+  import type { LoginCreateVaultChooserProps } from "./login-create-vault-chooser-contract";
   import type { SentinelDashboardSurfaceProps } from "./sentinel-dashboard-surface-contract";
-  import type {
-    SentinelActionResult,
-    SentinelGenesisParticipantResponseOutcome,
-  } from "$lib/vault/sentinel-genesis";
 
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { getContext, type ComponentProps } from "svelte";
@@ -48,7 +36,6 @@
   import { sentinelGenesisBrowser } from "$lib/enrollment/sentinel-genesis-link";
   import {
     SentinelGenesisPhase,
-    evaluate_sentinel_policy_draft,
     VaultApplication,
     sentinel_genesis_participant_fingerprint,
   } from "$app-wasm";
@@ -106,20 +93,15 @@
     return props;
   });
 
-  type DashboardOptionalProps = Partial<
-    Pick<
-      SentinelDashboardSurfaceProps,
-      "onFinalizeSentinelGenesis" | "onCompleteSentinelGenesisDelivery"
-    >
-  >;
-  const dashboardOptionalProps = $derived.by(() => {
-    const props: DashboardOptionalProps = {};
-    if (onFinalizeSentinelGenesis)
-      props.onFinalizeSentinelGenesis = onFinalizeSentinelGenesis;
-    if (onCompleteSentinelGenesisDelivery)
-      props.onCompleteSentinelGenesisDelivery =
-        onCompleteSentinelGenesisDelivery;
-    return props;
+  const dashboardOptionalProps = $derived<Pick<
+    SentinelDashboardSurfaceProps,
+    "onAddParticipant" | "onFinalizeSentinelGenesis" | "onCompleteSentinelGenesisDelivery"
+  >>({
+    ...(onAddSentinelGenesisParticipantResponse && {
+      onAddParticipant: onAddSentinelGenesisParticipantResponse,
+    }),
+    ...(onFinalizeSentinelGenesis && { onFinalizeSentinelGenesis }),
+    ...(onCompleteSentinelGenesisDelivery && { onCompleteSentinelGenesisDelivery }),
   });
 
   type JoinIdentityProps = Partial<
@@ -163,31 +145,6 @@
   let initiatorKeyLoading = $state(false);
   let initiatorPasskeyRequested = $state(false);
   let importedParticipantResponse = $state("");
-
-  function participantActionFailure(): SentinelActionResult<SentinelGenesisParticipantResponseOutcome> {
-    return err(
-      new VaultStorageFailure(VaultStorageFailureKind.SentinelActionUnavailable),
-    );
-  }
-
-  function addCardParticipant(
-    request: SentinelParticipation,
-  ): Promise<SentinelActionResult<SentinelGenesisParticipantResponseOutcome>> {
-    return onAddSentinelGenesisParticipantResponse
-      ? onAddSentinelGenesisParticipantResponse(request)
-      : Promise.resolve(participantActionFailure());
-  }
-
-  function addTerminalParticipant(
-    payload: string,
-  ): Promise<SentinelActionResult<SentinelGenesisParticipantResponseOutcome>> {
-    const terminalParticipantRequest: SentinelGenesisParticipation = {
-      payload,
-    };
-    return onAddSentinelGenesisParticipantResponse
-      ? onAddSentinelGenesisParticipantResponse(terminalParticipantRequest)
-      : Promise.resolve(participantActionFailure());
-  }
 
   $effect(() => {
     if (
@@ -244,19 +201,6 @@
     }
   });
 
-  const sentinelNameReady = $derived(sentinelName.trim().length > 0);
-  const sentinelPolicyRequest = $derived<
-    Parameters<typeof evaluate_sentinel_policy_draft>[0]
-  >({
-    participants: sentinelParticipantCount,
-    threshold: sentinelThreshold,
-  });
-  const sentinelPolicy = $derived(
-    evaluate_sentinel_policy_draft(sentinelPolicyRequest),
-  );
-  const sentinelPolicyValid = $derived(
-    sentinelPolicy.admission.kind === "accepted",
-  );
   const activeDashboard = $derived.by((): SentinelDashboardChoice => {
     switch (wizardStep) {
       case VaultCreationWizardStep.SentinelPolicy:
@@ -427,35 +371,6 @@
       }
     }
   }
-
-  async function startSentinelGenesis(): Promise<boolean> {
-    if (
-      !sentinelNameReady ||
-      !sentinelPolicyValid ||
-      isBusy ||
-      sentinelActionBusy
-    ) {
-      return false;
-    }
-    sentinelActionBusy = true;
-    try {
-      const onStartSentinelGenesisArgs: Parameters<
-        typeof onStartSentinelGenesis
-      >[0] = {
-        label: sentinelName.trim(),
-        participantCount: sentinelParticipantCount,
-        threshold: sentinelThreshold,
-      };
-      const started = await onStartSentinelGenesis(onStartSentinelGenesisArgs);
-      if (started !== false) {
-        wizardStep = VaultCreationWizardStep.SentinelCeremony;
-        return true;
-      }
-      return false;
-    } finally {
-      sentinelActionBusy = false;
-    }
-  }
 </script>
 
 {#snippet dashboardUtilities()}
@@ -494,14 +409,13 @@
         participantResponse={sentinelParticipantResponse}
         participants={sentinelGenesisParticipants}
         deliveries={sentinelGenesisDeliveries}
-        isBusy={isBusy || sentinelActionBusy}
+        {isBusy}
+        bind:actionBusy={sentinelActionBusy}
         {initiatorFingerprint}
         initiatorKeyLoading={initiatorKeyLoading || isBusy}
         onPrepareInitiator={prepareInitiatorDeviceKeys}
         onBack={goBack}
-        onStart={startSentinelGenesis}
-        onAddCardParticipant={addCardParticipant}
-        onAddTerminalParticipant={addTerminalParticipant}
+        onStart={onStartSentinelGenesis}
         {...dashboardOptionalProps}
       />
     </Dialog.Content>
