@@ -408,7 +408,16 @@ impl StoredVaultYamlV1 {
     }
 
     fn is_local_device_wrapper(value: &str) -> bool {
-        let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(value) else {
+        let Ok(payload) = serde_json::from_str::<serde_json::Value>(value) else {
+            return false;
+        };
+        // A versioned keyring contains [version, wrapper]. Even a bad
+        // discriminator must not let browser-local key material through.
+        let candidate = match payload.as_array().map(Vec::as_slice) {
+            Some([_, wrapper]) => wrapper,
+            _ => &payload,
+        };
+        let Some(fields) = candidate.as_object() else {
             return false;
         };
         // Marker fields can be missing or malformed in corrupted/future local wrappers.
