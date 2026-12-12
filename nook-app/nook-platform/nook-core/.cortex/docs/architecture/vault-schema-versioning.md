@@ -120,12 +120,13 @@ by the presence of `provenance`.
   The migration preserves the event ID, body and signature. It never
   infers the creation site from the browser reading the event.
   The writer omits unrecorded provenance, so V1 events need no rewrite.
-- **Present field.** The reader decodes
-  `IdentityEventVersions::V2(IdentityEventV2)`. It rejects malformed
-  provenance, including an explicit null. A second actor signature
-  covers the purpose, event ID, origin, relying party ID state and
-  encrypted platform reports. Readers verify this signature before
-  using the hints. The hints confer no access.
+- **Present field.** The reader requires `IdentityProvenance::Recorded`
+  to construct `IdentityEventVersions::V2(IdentityEventV2)`. It rejects
+  an explicit `Unrecorded` state, null or malformed evidence.
+  Only `Recorded` carries a second actor signature. It covers the
+  purpose, event ID, origin, relying party ID state and encrypted
+  platform reports. Readers verify this signature before using the
+  hints. The hints confer no access.
 
 The family rejects a V2-to-V1 downgrade. Older writers can verify the
 original event but drop its hints when they serialize it again. This
