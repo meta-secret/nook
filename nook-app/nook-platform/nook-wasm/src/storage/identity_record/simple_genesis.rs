@@ -11,7 +11,8 @@ use crate::IdentityDbEnsureLocalIdentityForAppKey;
 use crate::StoredStringRecord;
 use crate::{IndexedDbUpdate, NookDatabase};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_core::{IsoTimestamp, StoreId};
 mod event;
@@ -38,7 +39,7 @@ pub(crate) struct PendingSimpleGenesisV1 {
 
 impl Versioned for PendingSimpleGenesisV1 {
     type Family = PendingSimpleGenesisVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub(crate) type PendingSimpleGenesis = Current<PendingSimpleGenesisVersions>;
@@ -51,7 +52,7 @@ impl VersionFamily for PendingSimpleGenesisVersions {
     type History = Initial<PendingSimpleGenesisV1>;
     const ID: ObjectId = ObjectId::PendingSimpleGenesis;
 
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

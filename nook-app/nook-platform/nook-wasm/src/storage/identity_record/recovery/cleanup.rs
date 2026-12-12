@@ -8,7 +8,8 @@
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{NookDatabase, NookError};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use rexie::TransactionMode;
 
@@ -35,7 +36,7 @@ pub(crate) struct LocalIdentityRecoveryV1 {
 
 impl Versioned for LocalIdentityRecoveryV1 {
     type Family = LocalIdentityRecoveryVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub(crate) type LocalIdentityRecovery = Current<LocalIdentityRecoveryVersions>;
@@ -48,7 +49,7 @@ impl VersionFamily for LocalIdentityRecoveryVersions {
     type History = Initial<LocalIdentityRecoveryV1>;
     const ID: ObjectId = ObjectId::LocalIdentityRecovery;
 
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
