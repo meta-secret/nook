@@ -1,7 +1,7 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import { LoginAccessKind, type LoginAccessSheet } from './login-access'
+  import { LoginAccessKind, LoginSetupPurpose, type LoginAccessSheet } from './login-access'
   import BackButton from '../workspace/BackButton.svelte'
 
   let {
@@ -39,7 +39,7 @@
       {#if access.kind === LoginAccessKind.Ceremony}
         {vault.t(I18N_KEYS.LoginUnlockVault)}
       {:else if access.kind === LoginAccessKind.Setup}
-        {#if access.driveRecovery}
+        {#if access.purpose === LoginSetupPurpose.DriveRecovery}
           {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
         {:else}
           {@const title: Parameters<typeof vault.t>[0] = {
@@ -65,7 +65,7 @@
         <p class="text-sm text-pretty text-muted-foreground">
           {vault.t(I18N_KEYS.OnboardingGithubDescription)}
         </p>
-      {:else if access.provider === 'oauth-file' && !access.driveRecovery}
+      {:else if access.provider === 'oauth-file' && access.purpose === LoginSetupPurpose.Connect}
         <p class="text-sm text-pretty text-muted-foreground">
           {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
         </p>

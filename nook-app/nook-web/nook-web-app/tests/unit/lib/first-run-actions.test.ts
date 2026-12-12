@@ -10,6 +10,7 @@ import initNookWasm, {
   NookVaultManager,
   list_s3_vaults,
   s3_provider_draft,
+  type NookGoogleDriveVaultListing,
   type NookIdentityJoinCompletion,
   type NookIdentityJoinRequested,
   type NookProviderSource,
@@ -25,10 +26,12 @@ import {
   ProviderInventoryAction,
   ProviderInventoryDiagnostics,
   type FirstRunProviderSource,
+  type FirstRunVaultRead,
   type RecoveredBackup,
   type FirstRunIdentityRun,
 } from '$lib/vault/first-run'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
+import type { ProviderInventoryWarning } from '$lib/vault/first-run-inventory'
 import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
 import { ProviderPersistenceActions } from '$lib/vault/provider-persistence.svelte'
 import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
@@ -636,28 +639,32 @@ describe('first-run provider inventory', () => {
     }
     const failure = new OAuthFailure(OAuthFailureKind.GoogleVaultListing)
     const report = failure.report(I18N_KEYS.ProviderSetupGoogleVaultsListFailed)
+    const absent: NookGoogleDriveVaultListing = { root: 'absent' }
     vi.spyOn(VaultOAuthActions.prototype, 'listGoogleDriveVaults')
-      .mockResolvedValueOnce(ok({ root: 'absent' }))
+      .mockResolvedValueOnce(ok(absent))
       .mockResolvedValueOnce(err(failure))
     const record = vi
       .spyOn(ProviderInventoryDiagnostics, 'record')
       .mockImplementation(() => {})
     const save = vi.spyOn(vault, 'ensureProviderSaved')
 
-    expect(await actions.listVaults(source)).toEqual({
+    const empty: FirstRunVaultRead = {
       kind: FirstRunInventoryKind.Loaded,
       listing: { identities: [], vaults: [] },
-    })
-    expect(record).not.toHaveBeenCalled()
-    expect(await actions.listVaults(source)).toEqual({
+    }
+    const failed: FirstRunVaultRead = {
       kind: FirstRunInventoryKind.Failed,
       failure: report.messageKey,
-    })
-    expect(record).toHaveBeenCalledExactlyOnceWith({
+    }
+    const warning: ProviderInventoryWarning = {
       provider: source.kind,
       action: ProviderInventoryAction.List,
       report,
-    })
+    }
+    expect(await actions.listVaults(source)).toEqual(empty)
+    expect(record).not.toHaveBeenCalled()
+    expect(await actions.listVaults(source)).toEqual(failed)
+    expect(record).toHaveBeenCalledExactlyOnceWith(warning)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -676,16 +683,18 @@ describe('first-run provider inventory', () => {
       .mockImplementation(() => {})
     const list = vi.mocked(list_s3_vaults).mockRejectedValueOnce(cause)
 
-    expect(await new FirstRunActions(vault).listVaults(source)).toEqual({
+    const failed: FirstRunVaultRead = {
       kind: FirstRunInventoryKind.Failed,
       failure: report.messageKey,
-    })
-    expect(list).toHaveBeenCalledWith(source.configuration, vault.deviceId)
-    expect(record).toHaveBeenCalledExactlyOnceWith({
+    }
+    const warning: ProviderInventoryWarning = {
       provider: source.kind,
       action: ProviderInventoryAction.List,
       report,
-    })
+    }
+    expect(await new FirstRunActions(vault).listVaults(source)).toEqual(failed)
+    expect(list).toHaveBeenCalledWith(source.configuration, vault.deviceId)
+    expect(record).toHaveBeenCalledExactlyOnceWith(warning)
     expect(JSON.stringify(record.mock.calls)).not.toContain(
       S3ConnectionFixture.SECRET,
     )

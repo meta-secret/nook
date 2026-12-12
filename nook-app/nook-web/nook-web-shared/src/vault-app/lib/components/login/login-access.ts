@@ -9,6 +9,11 @@ export enum LoginAccessKind {
   Setup = "setup",
 }
 
+export enum LoginSetupPurpose {
+  Connect = "connect",
+  DriveRecovery = "drive-recovery",
+}
+
 export type LoginAccessSheet =
   | { readonly kind: LoginAccessKind.Ceremony }
   | { readonly kind: LoginAccessKind.AddProvider }
@@ -17,8 +22,12 @@ export type LoginAccessSheet =
       readonly kind: LoginAccessKind.Setup;
       readonly provider: ProviderKind["type"];
       readonly name: string;
-      readonly driveRecovery: boolean;
+      readonly purpose: LoginSetupPurpose;
     };
+
+export type LoginAccess =
+  | { readonly kind: LoginAccessKind.Closed }
+  | LoginAccessSheet;
 
 export enum GuidedBackupStep {
   Inactive = "inactive",

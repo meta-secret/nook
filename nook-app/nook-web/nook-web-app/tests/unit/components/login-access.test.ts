@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/svelte'
+import type { ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vitest'
 import { VaultApplication } from '$app-wasm'
 import LoginGate from '$lib/components/LoginGate.svelte'
@@ -11,7 +12,14 @@ import { en } from '../../fixtures/locales'
 import { ProviderDraftFixture } from '../provider-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
-function renderLogin(returning: boolean) {
+type LoginProps = ComponentProps<typeof LoginGate>
+
+enum LoginEntry {
+  Welcome = 'welcome',
+  Returning = 'returning',
+}
+
+function renderLogin(entry: LoginEntry) {
   const vault = VaultStateTestFixture.create()
   vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
   vault.translations = JSON.stringify(en)
@@ -22,9 +30,9 @@ function renderLogin(returning: boolean) {
       selection: { kind: IdentityDirectorySelectionKind.Empty },
     },
   }
-  const props = {
+  const props: LoginProps = {
     vault,
-    returning,
+    returning: entry === LoginEntry.Returning,
     appKind: VaultApplication.Simple,
     isVerifying: false,
     isInitializing: false,
@@ -40,13 +48,14 @@ function renderLogin(returning: boolean) {
   function openDrive() {
     vault.stageProviderDraft(ProviderDraftFixture.googleDriveAwaitingSignIn())
     vault.activateLoginSetup(ProviderSetupKinds.GOOGLE_DRIVE)
-    return view.rerender({ ...props, loginSetup: vault.loginSetup })
+    const drive: LoginProps = { ...props, loginSetup: vault.loginSetup }
+    return view.rerender(drive)
   }
   return { view, props, vault, openDrive }
 }
 
 test('provider setup takes over the recovery picker and follows the active operation', async () => {
-  const { view, vault, props, openDrive } = renderLogin(false)
+  const { view, vault, props, openDrive } = renderLogin(LoginEntry.Welcome)
   vault.beginKeyringRecovery()
   vault.keyringRecoveryOpen = true
   await view.findByTestId('login-provider-setup')
@@ -54,19 +63,18 @@ test('provider setup takes over the recovery picker and follows the active opera
   await openDrive()
   expect(view.queryByTestId('login-provider-setup')).toBeFalsy()
   expect(view.queryByTestId('login-back-to-get-started')).toBeFalsy()
-  expect(view.getByRole('heading', {
+  const heading: Parameters<typeof view.getByRole>[1] = {
     name: en.first_run.restore_title,
-  })).toBeTruthy()
+  }
+  expect(view.getByRole('heading', heading)).toBeTruthy()
   expect(view.queryByText(en.auth_storage.sync_setup_desc)).toBeFalsy()
 
-  await view.rerender({
-    ...props,
-    loginSetup: vault.loginSetup,
-    addProviderOpen: true,
-  })
+  const addProvider: LoginProps = { ...props, addProviderOpen: true }
+  const connect: LoginProps = { ...addProvider, loginSetup: vault.loginSetup }
+  await view.rerender(connect)
   expect(view.getByText(en.auth_storage.sync_setup_desc)).toBeTruthy()
   vault.clearLoginSetup()
-  await view.rerender({ ...props, addProviderOpen: true })
+  await view.rerender(addProvider)
   expect(view.getByText(en.onboarding.another_provider)).toBeTruthy()
   expect(view.queryByTestId('login-back-to-get-started')).toBeFalsy()
   expect(props.onUnlock).not.toHaveBeenCalled()
@@ -74,7 +82,7 @@ test('provider setup takes over the recovery picker and follows the active opera
 })
 
 test('guided restore goes back through provider selection to the returning user routes', async () => {
-  const { view, vault, props, openDrive } = renderLogin(true)
+  const { view, vault, props, openDrive } = renderLogin(LoginEntry.Returning)
   await fireEvent.click(view.getByTestId('login-connect-storage-btn'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   expect(props.onBeginSetup).toHaveBeenCalledWith(

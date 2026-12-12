@@ -1,9 +1,5 @@
 <script lang="ts">
-
-  import {
-    WorkspacePath,
-    WorkspaceRouteLookupKind,
-  } from '$lib/app/workspace-route'
+  import { WorkspacePath, WorkspaceRoute, WorkspaceRouteLookupKind } from '$lib/app/workspace-route'
   import type {
     IdentitySectionTarget,
     IdentityVaultTarget,
@@ -24,8 +20,9 @@
   import {
     GuidedBackupStep,
     LoginAccessKind,
+    LoginSetupPurpose,
     type GuidedBackup,
-    type LoginAccessSheet,
+    type LoginAccess,
   } from '$lib/components/login/login-access'
   import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
   import { ReceiverStage } from '$lib/components/join/receiver-stage'
@@ -52,12 +49,10 @@
   } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
   import type { ProviderKind } from '$lib/auth/providers'
-  import { WorkspaceRoute } from '$lib/app/workspace-route'
-  import { WorkspaceSectionRoute } from '$lib/vault/ui'
+  import { VaultWorkspaceActions, WorkspaceSectionRoute } from '$lib/vault/ui'
   import { ProviderConnectionActions } from '$lib/vault/provider-connection'
   import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { IdentityPages } from '$lib/vault/identity-pages'
-  import { VaultWorkspaceActions } from '$lib/vault/ui'
   import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
   import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
   import GitHubProviderSetupWizard from '$lib/components/GitHubProviderSetupWizard.svelte'
@@ -601,7 +596,15 @@
   /** With identity cards on screen, storage setup and restore open beside
    * the current card instead of as a sheet of their own. */
   const accessBesideCard = $derived(identityCardsShown && storageOpen)
-  const access = $derived.by((): LoginAccessSheet | { kind: LoginAccessKind.Closed } => {
+  const setupPurpose = $derived.by(() => {
+    switch (vault.keyringRecoveryOpen && vault.keyringRecoveryActive &&
+      !addProviderOpen && !vault.identityInUse &&
+      setupView.kind === SetupDraftForm.OAuth && setupView.draft.preset === 'google-drive') {
+      case true: return LoginSetupPurpose.DriveRecovery
+      case false: return LoginSetupPurpose.Connect
+    }
+  })
+  const access = $derived.by((): LoginAccess => {
     switch (loginSetup.kind) {
       case LoginSetupKind.Active: {
         const request: ProviderSetupNameRequest = {
@@ -613,9 +616,7 @@
           kind: LoginAccessKind.Setup,
           provider: loginSetup.providerKind.type,
           name: new ProviderSetupName(request).text(),
-          driveRecovery: vault.keyringRecoveryOpen && vault.keyringRecoveryActive &&
-            !addProviderOpen && !vault.identityInUse &&
-            setupView.kind === SetupDraftForm.OAuth && setupView.draft.preset === 'google-drive',
+          purpose: setupPurpose,
         }
       }
       case LoginSetupKind.Inactive:
@@ -777,7 +778,7 @@
           <OAuthProviderSetupWizard
             {vault}
             draft={setupView.draft}
-            driveRecovery={access.driveRecovery}
+            driveRecovery={access.purpose === LoginSetupPurpose.DriveRecovery}
             {backupRestore}
             {isVerifying}
             {isInitializing}
