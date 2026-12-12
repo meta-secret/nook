@@ -106,7 +106,11 @@ impl NookVaultManager {
             StoredStringRecord::Stored(value) if epoch != value => return Ok(false),
             StoredStringRecord::MissingKey | StoredStringRecord::Stored(_) => {}
         }
-        if self.session_projection_yaml()?.as_str() != self.vault.last_synced_content {
+        if self
+            .session_projection_yaml(&self.vault.last_synced_content)?
+            .as_str()
+            != self.vault.last_synced_content
+        {
             return Ok(false);
         }
         Ok(
