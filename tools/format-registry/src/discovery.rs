@@ -35,6 +35,22 @@ impl From<serde_json::Error> for DiscoveryError {
 
 const ROOTS: &[(&str, &str)] = &[
     (
+        "pendingSimpleGenesis",
+        "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesis",
+    ),
+    (
+        "pendingIdentityReconciliation",
+        "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliation",
+    ),
+    (
+        "localIdentityRecovery",
+        "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecovery",
+    ),
+    (
+        "identityDirectory",
+        "nook_auth2::auth::identity_directory::IdentityDirectory",
+    ),
+    (
         "deviceAccessProfile",
         "nook_core::vault::device_access::DeviceAccessProfile",
     ),
@@ -190,7 +206,9 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                     "unregistered durable enum {path} reachable from {family} via {start}: implement Versioned and list it in its owning crate"
                 )));
             }
-            families.entry(path).or_default().insert(family.into());
+            if !graph.predates_directory_registration((family, start, &path))? {
+                families.entry(path).or_default().insert(family.into());
+            }
         }
     }
     let mut descriptions = BTreeMap::new();
@@ -262,6 +280,11 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
         let mut wire = json!({"root":archive_path,"definitions":definitions});
         if let Some(tag) = graph.outer_tag(declaration)? {
             wire["envelope"] = tag;
+        } else if let Some(namespace) = crate::custom::RecordNamespace(root)
+            .describe((path, declaration.version))
+            .map_err(|error| err(format!("{path}: {error}")))?
+        {
+            wire["envelope"] = namespace;
         }
         payloads.insert(
             path.as_str(),

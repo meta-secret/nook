@@ -3,16 +3,70 @@
 //! or persisted. Exceptions do not carry over to the next parent revision.
 use nook_app_common::ObjectId::{
     CreationRpId, DeviceMode, DeviceSigningPublicKey, EpochMetadataState, EpochVaultName,
-    IdentityControlOperation, IdentityEvent, IdentityMountTarget, IdentityProvenance,
-    LocalIdentityKeyring, MemberDevice, RecordTypeDeclaration, RecoveryStrength, ReplicationType,
-    S3KeyPrefix, SecretType, SentinelConfiguration, StoredVaultYaml, VaultEvent, VaultMetaRecord,
-    VaultName, VaultOperation, VaultStoreIdentity, VaultType, WrappedDeviceIdentity,
+    IdentityControlOperation, IdentityDirectory, IdentityEvent, IdentityMountTarget,
+    IdentityProvenance, LocalIdentityKeyring, MemberDevice, RecordTypeDeclaration,
+    RecoveryStrength, ReplicationType, S3KeyPrefix, SecretType, SentinelConfiguration,
+    StoredVaultYaml, VaultEvent, VaultMetaRecord, VaultName, VaultOperation, VaultStoreIdentity,
+    VaultType, WrappedDeviceIdentity,
 };
+use serde_json::Value;
 
 use super::document::Graph;
 use super::{Result, err};
 
+const DIRECTORY_V1: &str = "nook_auth2::auth::identity_directory::IdentityDirectoryV1";
+const DIRECTORY_MEMBER: &str = "nook_auth2::auth::identity::IdentityMember";
+const MEMBER_KEY_V1: &str = "nook_auth2::wire::metadata::DeviceSigningPublicKeyV1";
+
 impl Graph {
+    // Rustdoc's dependency set coalesces duplicate types. Inspect each field,
+    // including container arguments, before granting the one scalar exception.
+    fn directory_signing_slot(fields: &[Value]) -> bool {
+        let mut found = false;
+        for field in fields {
+            let mut pending = vec![&field["ty"]];
+            while let Some(node) = pending.pop() {
+                match node {
+                    Value::Object(_) if node["path"] == MEMBER_KEY_V1 => {
+                        if found
+                            || field["name"] != "signing_public_key"
+                            || field["ty"]["path"] != MEMBER_KEY_V1
+                            || !node["args"].is_null()
+                        {
+                            return false;
+                        }
+                        found = true;
+                    }
+                    Value::Object(map) => pending.extend(map.values()),
+                    Value::Array(items) => pending.extend(items),
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
+
+    // This namespace already stored the key before its directory had a
+    // registry entry. Keep the key's original V1 format list. The directory
+    // itself records the edge, and both shapes are checked independently.
+    pub(super) fn predates_directory_registration(
+        &self,
+        route: (&str, &str, &str),
+    ) -> Result<bool> {
+        if route != ("identityDirectory", DIRECTORY_V1, MEMBER_KEY_V1) {
+            return Ok(false);
+        }
+        self.fixed_child((DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1))?;
+        let member = self.shape(DIRECTORY_MEMBER)?;
+        let fields = super::document::array(&member.definition["body"]["fields"])?;
+        if !Self::directory_signing_slot(fields) {
+            return Err(err(
+                "expected a single identity_directory_v1 member signing key",
+            ));
+        }
+        Ok(true)
+    }
+
     pub(super) fn fixed_child(&self, edge: (&str, &str, &str)) -> Result<()> {
         let (owner, carrier, child) = edge;
         let parent = self
@@ -38,6 +92,12 @@ impl Graph {
                 RecoveryStrength | DeviceSigningPublicKey | IdentityMountTarget | MemberDevice
             ),
             (IdentityMountTarget, 1) => matches!(inner, S3KeyPrefix),
+            // The identity_directory_v1 namespace stores an untagged
+            // member signing key. No other carrier may reuse this exception.
+            (IdentityDirectory, 1) => {
+                inner == DeviceSigningPublicKey
+                    && (owner, carrier, child) == (DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1)
+            }
             (IdentityEvent, 1 | 2) => {
                 matches!(inner, DeviceSigningPublicKey | IdentityControlOperation)
                     && matches!(carrier,
@@ -73,9 +133,27 @@ impl Graph {
     }
 
     // These pre-existing components have no independent discriminator. Their
-    // complete enum definitions stay in the named owner's V1 descriptor.
+    // complete enum definitions stay in the named owner's original descriptor.
     pub(super) fn frozen_component(&self, edge: (&str, &str)) -> bool {
         match edge {
+            (
+                "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesisV1",
+                "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesisEvent",
+            )
+            | (
+                "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliationV2",
+                "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliationProgress",
+            )
+            | (
+                "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecoveryV1",
+                "nook_wasm::storage::identity_record::recovery::target::RetiredInstallation",
+            )
+            | (
+                DIRECTORY_V1,
+                "nook_auth2::auth::identity_directory::IdentitySelection"
+                | "nook_auth2::auth::identity::IdentityVaultDekEpoch"
+                | "nook_auth2::member_label::MemberLabelState",
+            ) => true,
             ("nook_core::vault::device_access::DeviceAccessProfileV1", component) => matches!(
                 component.strip_prefix("nook_core::vault::device_access::"),
                 Some(
@@ -107,12 +185,31 @@ impl Graph {
 }
 
 #[test]
+fn a_directory_member_cannot_gain_a_second_frozen_key() {
+    use serde_json::json;
+
+    let key = json!({"path":MEMBER_KEY_V1,"args":null});
+    let signing = json!({"name":"signing_public_key","ty":key});
+    assert!(Graph::directory_signing_slot(std::slice::from_ref(
+        &signing
+    )));
+    let nested = json!({"path":"alloc::vec::Vec","args":[key]});
+    for ty in [key, nested] {
+        let other = json!({"name":"other","ty":ty});
+        assert!(!Graph::directory_signing_slot(&[signing.clone(), other]));
+    }
+}
+
+#[test]
 fn identity_exceptions_do_not_authorize_new_fields_outside_signed_and_draft_carriers() {
     use super::document::{Declaration, Family};
 
     let mut graph = Graph::default();
     for (name, id, version) in [
         ("event", IdentityEvent, 2),
+        (DIRECTORY_V1, IdentityDirectory, 1),
+        ("directory-v2", IdentityDirectory, 2),
+        (MEMBER_KEY_V1, DeviceSigningPublicKey, 1),
         ("signed-key", DeviceSigningPublicKey, 1),
         ("operation", IdentityControlOperation, 1),
         ("evidence", IdentityProvenance, 1),
@@ -134,6 +231,18 @@ fn identity_exceptions_do_not_authorize_new_fields_outside_signed_and_draft_carr
     }
 
     let body = "nook_event_log::identity_control::wire::IdentityEventBody";
+    assert!(
+        graph
+            .fixed_child((DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1))
+            .is_ok()
+    );
+    for invalid in [
+        ("directory-v2", DIRECTORY_MEMBER, MEMBER_KEY_V1),
+        (DIRECTORY_V1, "sibling", MEMBER_KEY_V1),
+        (DIRECTORY_V1, DIRECTORY_MEMBER, "signed-key"),
+    ] {
+        assert!(graph.fixed_child(invalid).is_err());
+    }
     let reader = "nook_event_log::identity_control::wire::storage::TypedFields";
     let draft = "nook_event_log::identity_control::wire::storage::ProvenanceInput";
     for child in ["signed-key", "operation"] {

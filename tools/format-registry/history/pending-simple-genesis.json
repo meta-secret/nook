@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "added",
+    "summary": "Register the pending Simple genesis marker at pending_simple_genesis_v1 with its original event and encrypted seed envelope.",
+    "details": []
+  }
+]
