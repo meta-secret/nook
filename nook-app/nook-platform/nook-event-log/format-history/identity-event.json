@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "The envelope always carries its semantic version outside the signed body, including when hints are absent. IdentityProvenance adds signed site hints and encrypted device platform details to keyring creation and vault registration. Earlier writers drop the hints when copying events.",
+    "summary": "The identity envelope carries integer version 2 outside the signed body. Optional site evidence and its relying party observation have independent integer revisions. Evidence V2 wraps the original RP observation without changing either actor signature. Readers accept untagged legacy events and the previous 2.0.0 draft format.",
     "enumChanges": [
       {
         "operation": "added",

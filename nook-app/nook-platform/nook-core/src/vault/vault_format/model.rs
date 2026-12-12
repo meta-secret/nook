@@ -47,7 +47,7 @@ impl VersionFamily for VaultStoreIdentityVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultStoreIdentityV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -103,7 +103,7 @@ impl VersionFamily for VaultNameVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultNameV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 

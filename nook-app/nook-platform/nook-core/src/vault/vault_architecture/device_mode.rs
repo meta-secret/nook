@@ -48,7 +48,7 @@ impl VersionFamily for DeviceModeVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => DeviceModeV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 

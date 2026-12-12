@@ -15,13 +15,12 @@ use nook_app_common::{
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
-    DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IdentityId, IdentityInviteId,
-    IsoTimestamp, MemberLabel, PublicKeyringLabel, RecoverySealedSecret, RecoveryStrengthV1,
-    S3KeyPrefixV1, S3KeyPrefixVersions, StoreId,
+    DeviceSigningPublicKeyV1, IdentityId, IdentityInviteId, IsoTimestamp, MemberLabel,
+    PublicKeyringLabel, RecoverySealedSecret, RecoveryStrengthV1, S3KeyPrefixV1,
+    S3KeyPrefixVersions, StoreId,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::IdentityProvenanceVersions;
 use crate::canonical::{Ed25519Signature, EventId};
@@ -173,9 +172,16 @@ impl VersionFamily for MemberDeviceVersions {
     const ID: ObjectId = ObjectId::MemberDevice;
     type History = Initial<MemberDeviceV1>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => MemberDeviceV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -254,9 +260,16 @@ impl VersionFamily for IdentityMountTargetVersions {
     const ID: ObjectId = ObjectId::IdentityMountTarget;
     type History = Initial<IdentityMountTargetV1>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => IdentityMountTargetV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -446,9 +459,16 @@ impl VersionFamily for IdentityControlOperationVersions {
     const ID: ObjectId = ObjectId::IdentityControlOperation;
     type History = Initial<IdentityControlOperationV1>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => IdentityControlOperationV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -470,26 +490,6 @@ pub struct IdentityEventBody {
     pub parents: Vec<EventId>,
     pub created_at: IsoTimestamp,
     pub operations: Vec<IdentityControlOperationV1>,
-}
-
-impl IdentityEventBody {
-    pub fn to_canonical_bytes(&self) -> EventResult<CanonicalEventBodyBytes> {
-        let mut body = self.clone();
-        body.parents
-            .sort_by(|left, right| left.as_str().cmp(right.as_str()));
-        // The generic canonical JSON writer is the signing wire boundary.
-        let value: Value = serde_json::to_value(&body).map_err(EventError::EventBodySerialize)?;
-        CanonicalEventBodyBytes::from_json(&value)
-    }
-
-    pub fn event_id(&self) -> EventResult<EventId> {
-        Ok(EventId::from_body_bytes(&self.to_canonical_bytes()?))
-    }
-
-    #[must_use]
-    pub fn is_genesis(&self) -> bool {
-        self.parents.is_empty()
-    }
 }
 
 /// The original envelope, before signed creation evidence.
@@ -571,10 +571,17 @@ impl VersionFamily for IdentityEventVersions {
     const ID: ObjectId = ObjectId::IdentityEvent;
     type History = Next<Initial<IdentityEventV1>, IdentityEventV2>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => IdentityEventV1::VERSION,
-            Self::V2(_) => IdentityEventV2::VERSION,
+            Self::V1(value) => value.version(),
+            Self::V2(value) => value.version(),
         }
     }
 
@@ -586,15 +593,7 @@ impl VersionFamily for IdentityEventVersions {
             });
         };
         event.provenance = Nested::new(IdentityProvenanceVersions::V2(event.provenance.curr()?));
-        event.body.actor_signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key).curr()?;
-        event.body.operations = event
-            .body
-            .operations
-            .into_iter()
-            .map(IdentityControlOperationVersions::V1)
-            .map(VersionFamily::curr)
-            .collect::<Result<_, _>>()?;
+        event.body = event.body.resolve_signed_fields()?;
         Ok(event)
     }
 }

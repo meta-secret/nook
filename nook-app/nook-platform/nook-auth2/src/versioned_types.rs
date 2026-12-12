@@ -17,6 +17,16 @@ use nook_app_common::{Versioned, VersionedObject};
 /// const _: () = <Mixed as History>::CHECK;
 /// ```
 ///
+/// Repeating the same concrete revision is invalid even though it can
+/// be converted to itself and wrapped in its family.
+///
+/// ```compile_fail,E0080
+/// use nook_app_common::{History, Initial, Next};
+/// use nook_auth2::RecordTypeDeclarationV1;
+/// type Duplicate = Next<Initial<RecordTypeDeclarationV1>, RecordTypeDeclarationV1>;
+/// const _: () = <Duplicate as History>::CHECK;
+/// ```
+///
 /// Even an otherwise complete chain of conversions must advance the revision.
 ///
 /// ```compile_fail,E0080

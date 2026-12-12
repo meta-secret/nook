@@ -82,7 +82,30 @@ impl ObjectId {
     }
 }
 
-/// First payload in an object's history.
+/// First payload in an object's history. Version zero is never valid.
+///
+/// ```compile_fail,E0080
+/// use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+/// struct Payload;
+/// impl Versioned for Payload {
+///     const VERSION: u32 = 0;
+///     type Family = Family;
+/// }
+/// enum Family { V1(Payload) }
+/// impl VersionFamily for Family {
+///     const ID: ObjectId = ObjectId::DeviceMode;
+///     type History = Initial<Payload>;
+///     fn version(&self) -> u32 {
+///         let Self::V1(value) = self;
+///         value.version()
+///     }
+///     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+///         let Self::V1(value) = self;
+///         Ok(value)
+///     }
+/// }
+/// const _: () = Family::CHECK;
+/// ```
 pub struct Initial<T>(PhantomData<T>);
 
 /// Append a payload with an infallible conversion from its predecessor.
@@ -438,7 +461,7 @@ mod tests {
     #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
     struct ProfileV1 {
         mode: Nested<ModeVersions>,
-        label: LabelV1,
+        label: Nested<LabelVersions>,
     }
 
     #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -447,7 +470,41 @@ mod tests {
         Shared,
     }
 
-    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[derive(Debug, Eq, PartialEq, Serialize)]
+    #[serde(untagged)]
+    enum LabelVersions {
+        V1(LabelV1),
+    }
+
+    impl Versioned for LabelV1 {
+        const VERSION: u32 = 1;
+        type Family = LabelVersions;
+    }
+
+    impl From<LabelV1> for LabelVersions {
+        fn from(label: LabelV1) -> Self {
+            Self::V1(label)
+        }
+    }
+
+    impl VersionFamily for LabelVersions {
+        const ID: ObjectId = ObjectId::EpochVaultName;
+        type History = Initial<LabelV1>;
+
+        fn version(&self) -> u32 {
+            match self {
+                Self::V1(label) => label.version(),
+            }
+        }
+
+        fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+            let Self::V1(label) = self;
+            Ok(label)
+        }
+    }
+
+    #[derive(Debug, Eq, PartialEq, Serialize)]
+    #[serde(untagged)]
     enum ProfileVersions {
         V1(ProfileV1),
     }
@@ -455,6 +512,12 @@ mod tests {
     impl Versioned for ProfileV1 {
         const VERSION: u32 = 1;
         type Family = ProfileVersions;
+    }
+
+    impl From<ProfileV1> for ProfileVersions {
+        fn from(profile: ProfileV1) -> Self {
+            Self::V1(profile)
+        }
     }
 
     impl VersionFamily for ProfileVersions {
@@ -470,6 +533,7 @@ mod tests {
         fn into_payload(self) -> Result<Current<Self>, MigrationError> {
             let Self::V1(ProfileV1 { mode, label }) = self;
             let mode = Nested::from(ModeVersions::V4(mode.curr()?));
+            let label = Nested::from(LabelVersions::V1(label.curr()?));
             Ok(ProfileV1 { mode, label })
         }
     }
@@ -638,25 +702,78 @@ mod tests {
 
     #[test]
     fn only_the_nested_mode_changes_when_reading_a_v1_profile() -> anyhow::Result<()> {
-        let stored = serde_json::to_vec(&ProfileVersions::V1(ProfileV1 {
-            mode: Nested::new(ModeVersions::V2(ModeV2::Offline)),
-            label: LabelV1::Shared,
-        }))?;
-        let decoded: ProfileVersions = serde_json::from_slice(&stored)?;
+        let stored = r#"[1,{"mode":[2,"Offline"],"label":[1,"Shared"]}]"#;
+        let decoded: Nested<ProfileVersions> = serde_json::from_str(stored)?;
+        assert_eq!(serde_json::to_string(&decoded)?, stored);
+
         let current = decoded.curr()?;
-        assert_eq!(current.label, LabelV1::Shared);
         assert_eq!(
-            current.mode.into_family(),
-            ModeVersions::V4(ModeV4 {
+            current.label.as_family(),
+            &LabelVersions::V1(LabelV1::Shared)
+        );
+        assert_eq!(
+            current.mode.as_family(),
+            &ModeVersions::V4(ModeV4 {
                 location: Location::Local
             })
         );
 
-        let rewritten = serde_json::to_vec(&ProfileVersions::V1(current))?;
-        let reloaded: ProfileVersions = serde_json::from_slice(&rewritten)?;
-        assert_eq!(reloaded.version(), ProfileV1::VERSION);
-        let unchanged = ProfileVersions::V1(reloaded.curr()?);
-        assert_eq!(serde_json::to_vec(&unchanged)?, rewritten);
+        let rewritten = serde_json::to_string(&Nested::from(ProfileVersions::V1(current)))?;
+        assert_eq!(
+            rewritten,
+            r#"[1,{"mode":[4,{"location":"Local"}],"label":[1,"Shared"]}]"#
+        );
+        let reloaded: Nested<ProfileVersions> = serde_json::from_str(&rewritten)?;
+        assert_eq!(reloaded.as_family().version(), ProfileV1::VERSION);
+        let unchanged = Nested::new(ProfileVersions::V1(reloaded.curr()?));
+        assert_eq!(serde_json::to_string(&unchanged)?, rewritten);
+        Ok(())
+    }
+
+    #[test]
+    fn nested_payloads_dispatch_by_version_before_migration() -> anyhow::Result<()> {
+        let mode: Nested<ModeVersions> = serde_json::from_str("[1,null]")?;
+        assert_eq!(mode.as_family(), &ModeVersions::V1(ModeV1));
+        assert_eq!(mode.curr()?.location, Location::Local);
+        let mode: Nested<ModeVersions> = serde_json::from_str(r#"[2,"Online"]"#)?;
+        assert_eq!(mode.into_family(), ModeVersions::V2(ModeV2::Online));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_nested_headers_shapes_and_misrouted_payloads() {
+        for invalid in [
+            r#"[0,"Online"]"#,
+            r#"[-1,"Online"]"#,
+            r#"[4294967296,"Online"]"#,
+            r#"["2","Online"]"#,
+            r#"[3,"Online"]"#,
+            r#"[5,{"location":"Cloud"}]"#,
+            r#"[4,"Online"]"#,
+            r#"[2,{"location":"Cloud"}]"#,
+            r#"[4,{"location":"Stalled"}]"#,
+            r#"[2,"Online",1]"#,
+            "[2]",
+            "[]",
+        ] {
+            assert!(
+                serde_json::from_str::<Nested<ModeVersions>>(invalid).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn failed_child_upgrade_propagates_through_the_parent() -> anyhow::Result<()> {
+        let stored = r#"[1,{"mode":[2,"Stalled"],"label":[1,"Personal"]}]"#;
+        let decoded: Nested<ProfileVersions> = serde_json::from_str(stored)?;
+        assert_eq!(
+            decoded.curr(),
+            Err(MigrationError::TargetMismatch {
+                requested: ModeV4::VERSION,
+                actual: ModeV2::VERSION,
+            })
+        );
         Ok(())
     }
 
@@ -701,7 +818,7 @@ mod tests {
     fn only_the_mode_supports_a_v4_destination_and_it_cannot_downgrade() {
         let profile = ProfileVersions::V1(ProfileV1 {
             mode: Nested::new(ModeVersions::V2(ModeV2::Online)),
-            label: LabelV1::Personal,
+            label: Nested::new(LabelVersions::V1(LabelV1::Personal)),
         });
         let upgrade = Migration {
             from: ProfileV1::VERSION,
