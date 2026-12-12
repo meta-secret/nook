@@ -1,3 +1,5 @@
+mod device_wrapper;
+
 // Keep the archived Serde callback paths bound to V1 when the current types advance.
 use self::StoredVaultYamlV1 as StoredVaultYaml;
 use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
@@ -11,6 +13,7 @@ use crate::{
     DeviceModeVersions, RecordTypeDeclarationV1, ReplicationTypeVersions,
     SentinelConfigurationVersions, VaultTypeVersions,
 };
+use device_wrapper::DeviceWrapper;
 use nook_app_common::{
     Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -307,7 +310,7 @@ impl StoredVaultYamlV2 {
         );
         if records
             .iter()
-            .any(|record| StoredVaultYamlV1::is_local_device_wrapper(record.value.as_str()))
+            .any(|record| DeviceWrapper::detected_in(record.value.as_str()))
         {
             return Err(VaultFormatError::InvalidAuthRecord(
                 "browser-local device wrapper in vault projection".to_owned(),
@@ -384,7 +387,7 @@ impl StoredVaultYamlV1 {
             // Device-protection wrappers are browser-local state. Keep this final
             // serialization boundary defensive even if a caller accidentally
             // mixes an IndexedDB wrapper into the vault record collection.
-            if Self::is_local_device_wrapper(record.value.as_str()) {
+            if DeviceWrapper::detected_in(record.value.as_str()) {
                 if !record.secret_type.is_undeclared() {
                     return Err(VaultFormatError::InvalidAuthRecord(
                         "browser-local device wrapper cannot be a typed vault secret".to_owned(),
@@ -419,39 +422,6 @@ impl StoredVaultYamlV1 {
     #[allow(clippy::trivially_copy_pass_by_ref)]
     pub(super) fn version_is_zero(version: &u64) -> bool {
         *version == 0
-    }
-
-    fn is_local_device_wrapper(value: &str) -> bool {
-        let Ok(payload) = serde_json::from_str::<serde_json::Value>(value) else {
-            return false;
-        };
-        // Even a malformed tag must not let browser-local key material through.
-        let candidate = match payload.as_array().map(Vec::as_slice) {
-            Some([_, wrapper]) => wrapper,
-            _ => &payload,
-        };
-        Self::has_device_wrapper_markers(candidate)
-            || payload
-                .get("data")
-                .is_some_and(Self::has_device_wrapper_markers)
-    }
-
-    fn has_device_wrapper_markers(candidate: &serde_json::Value) -> bool {
-        if let Some([_, protection, ..]) = candidate.as_array().map(Vec::as_slice) {
-            return matches!(
-                protection.as_str(),
-                Some("passkey-derived" | "passkey-wrapped-local" | "pin")
-            );
-        }
-        let Some(fields) = candidate.as_object() else {
-            return false;
-        };
-        // Marker fields can be missing or malformed in corrupted/future local wrappers.
-        // Identify browser-local material by the remaining required structural fields.
-        let has_fields =
-            |required: &[&str]| required.iter().all(|field| fields.contains_key(*field));
-        has_fields(&["credentialId", "userHandle", "prfInput", "kdf"])
-            || has_fields(&["kdf", "iterations", "salt", "cipher", "nonce", "ciphertext"])
     }
 }
 
@@ -657,6 +627,32 @@ secrets:
   data: '{"credentialId":"id","userHandle":"user","prfInput":"input","kdf":"local"}'
 "#,
         );
+    }
+
+    #[test]
+    fn duplicate_data_cannot_hide_local_device_wrappers() -> anyhow::Result<()> {
+        for opaque in [
+            r#"{"version":"V1","data":{"credentialId":"id","userHandle":"user","prfInput":"input","kdf":"local"},"data":{}}"#,
+            r#"{"version":"V1","data":{},"data":{"credentialId":"id","userHandle":"user","prfInput":"input","kdf":"local"}}"#,
+        ] {
+            let stored =
+                VaultYamlTestData::MIXED.replace("second-ciphertext", &format!("'{opaque}'"));
+            VaultYamlTestData::assert_rejected(&stored);
+            let record = StoredSecretRecord {
+                key: VaultYamlTestData::sid("second"),
+                secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
+                value: StoredRecordPayload::from_trusted(opaque.to_owned()),
+            };
+            assert!(matches!(
+                StoredVaultYamlV2::from_records(&[record]),
+                Err(VaultFormatError::InvalidAuthRecord(_))
+            ));
+        }
+        let ordinary = r#"'{"data":"opaque","data":{}}'"#;
+        let stored = VaultYamlTestData::MIXED.replace("second-ciphertext", ordinary);
+        let records = VaultFormatDocument::new(&stored).deserialize_yaml()?;
+        assert_eq!(StoredVaultYamlV2::from_records(&records)?.secrets.len(), 2);
+        Ok(())
     }
 
     #[test]
