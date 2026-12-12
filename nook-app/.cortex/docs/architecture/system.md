@@ -144,7 +144,9 @@ Detailed package design, module breakdowns, and service boundaries live in
 
 ### Rust Platform Tier
 
-- **`nook-app-common`** owns version histories, typed migration and nested field encoding.
+- **`nook-app-common`** owns the shared migration loop and nested field
+  encoding. Each [owning crate](packages.md#persisted-type-ownership)
+  declares its version enums and conversions.
 - **`nook-i18n` (Localization):** Owns the translation runtime and assembles locale bundles from feature-owned messages.
 - **`nook-auth2` (Identity & Authorization):** Owns logical identities, app-key derivation, passkey PRF wrapping, and per-vault DEK authorization envelopes.
 - **`nook-replication` (Replication Mechanics):** Owns causal DAG index calculations, topological event ordering, and provider-agnostic replica repair.
