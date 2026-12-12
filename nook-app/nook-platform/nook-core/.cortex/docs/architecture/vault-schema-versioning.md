@@ -405,9 +405,10 @@ or an explicit adapter for a custom encoding.
   The parent descriptor stays fixed as child versions advance.
 - The registry checks the exact parent and child versions allowed in
   `tools/format-registry/src/discovery/frozen.rs`.
-  An exception never carries over to a new parent version. Pre-existing
-  components without independent tags remain part of the V1 owner's
-  descriptor. Give independently evolving children their own families.
+  An exception never carries over to a new parent version. The exact
+  parent version owns the descriptor for components without independent
+  tags. For example, `PendingIdentityReconciliationV2` owns its progress
+  states. Give independently evolving children their own families.
 - The `identityDirectory` root records the frozen V1 reference from
   `IdentityMember.signing_public_key` to `DeviceSigningPublicKeyV1`.
   Preserve the signing key's existing V1 archive entry and format list.
