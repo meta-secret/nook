@@ -460,6 +460,32 @@ mod tests {
     }
 
     #[test]
+    fn signed_evidence_requires_one_explicit_current_version() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let annotated = author
+            .genesis()?
+            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
+        let json = serde_json::to_string(&annotated)?;
+        let version = format!(r#""version":"{}","#, IdentityEventV2::VERSION);
+        assert!(json.contains(&version));
+        assert_eq!(serde_json::from_str::<IdentityEventV2>(&json)?, annotated);
+        assert!(serde_json::from_str::<IdentityEventV1>(&json).is_err());
+        for replacement in [
+            String::new(),
+            format!(r#""version":"{}","#, IdentityEventV1::VERSION),
+            format!("{version}{version}"),
+            r#""version":null,"#.to_owned(),
+            r#""version":"99.0.0","#.to_owned(),
+        ] {
+            let altered = json.replacen(&version, &replacement, 1);
+            assert!(serde_json::from_str::<IdentityEventV1>(&altered).is_err());
+            assert!(serde_json::from_str::<IdentityEventV2>(&altered).is_err());
+            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn mixed_copies_never_hide_tampering_transplants_or_conflicting_hints() -> anyhow::Result<()> {
         let author = Author::new()?;
         let bare = author.genesis()?;
