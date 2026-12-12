@@ -12,8 +12,7 @@ use crate::{
     SentinelConfigurationVersions, VaultTypeVersions,
 };
 use nook_app_common::{
-    Current, MigrationError, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationVersions;
 use serde::{Deserialize, Serialize};
@@ -107,13 +106,14 @@ impl From<VaultArchitecture> for ProjectionArchitecture {
 }
 
 impl ProjectionArchitecture {
-    pub(super) fn curr(self) -> Result<VaultArchitecture, MigrationError> {
-        Ok(VaultArchitecture {
-            device_mode: self.device_mode.curr()?,
-            vault_type: self.vault_type.curr()?,
-            replication_type: self.replication_type.curr()?,
-            sentinel: self.sentinel.curr()?,
-        })
+    #[must_use]
+    pub(super) fn curr(self) -> VaultArchitecture {
+        VaultArchitecture {
+            device_mode: self.device_mode.curr(),
+            vault_type: self.vault_type.curr(),
+            replication_type: self.replication_type.curr(),
+            sentinel: self.sentinel.curr(),
+        }
     }
 }
 
@@ -147,15 +147,16 @@ enum ProjectionSection {
 }
 
 impl ProjectionRecord {
-    fn curr(mut self) -> Result<Self, MigrationError> {
-        self.secret_type = Nested::new(self.secret_type.curr()?.into());
-        Ok(self)
+    #[must_use]
+    fn curr(mut self) -> Self {
+        self.secret_type = Nested::new(self.secret_type.curr().into());
+        self
     }
 
     fn into_stored(self, section: ProjectionSection) -> VaultFormatResult<StoredSecretRecord> {
         let row = StoredSecretRecord {
             key: self.key,
-            secret_type: self.secret_type.curr()?.into_stored()?,
+            secret_type: self.secret_type.curr().into_stored(),
             value: self.value,
         };
         let kind = row
@@ -223,34 +224,31 @@ impl VersionFamily for StoredVaultYamlVersions {
     }
 
     fn advance(self) -> Self {
-        match self {
-            Self::V1(value) => Self::V2(value.upgrade()),
-            current @ Self::V2(_) => current,
-        }
+        Self::V2(self.into_v2())
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        let Self::V2(mut vault) = self else {
-            return Err(MigrationError::TargetMismatch {
-                requested: Self::CURRENT,
-                actual: StoredVaultYamlV1::VERSION,
-            });
-        };
+    fn curr(self) -> Current<Self> {
+        let mut vault = self.into_v2();
         // This pass runs even when the parent is already V2.
-        vault.name = Nested::new(vault.name.curr()?.into());
-        vault.store_id = Nested::new(vault.store_id.curr()?.into());
-        vault.architecture = vault.architecture.curr()?.into();
-        vault.secrets = Self::current_records(vault.secrets)?;
-        vault.joins = Self::current_records(vault.joins)?;
-        vault.sentinel_shares = Self::current_records(vault.sentinel_shares)?;
-        Ok(vault)
+        vault.name = Nested::new(vault.name.curr().into());
+        vault.store_id = Nested::new(vault.store_id.curr().into());
+        vault.architecture = vault.architecture.curr().into();
+        vault.secrets = Self::current_records(vault.secrets);
+        vault.joins = Self::current_records(vault.joins);
+        vault.sentinel_shares = Self::current_records(vault.sentinel_shares);
+        vault
     }
 }
 
 impl StoredVaultYamlVersions {
-    fn current_records(
-        records: Vec<ProjectionRecord>,
-    ) -> Result<Vec<ProjectionRecord>, MigrationError> {
+    fn into_v2(self) -> StoredVaultYamlV2 {
+        match self {
+            Self::V1(value) => value.upgrade(),
+            Self::V2(value) => value,
+        }
+    }
+
+    fn current_records(records: Vec<ProjectionRecord>) -> Vec<ProjectionRecord> {
         records.into_iter().map(ProjectionRecord::curr).collect()
     }
 }
@@ -267,12 +265,12 @@ impl StoredVaultYamlV2 {
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         // The signed-row partitioner also rejects browser-local credentials.
         let partition = StoredVaultYamlV1::from_records(records)?;
-        Ok(StoredVaultYamlVersions::V1(partition).curr()?)
+        Ok(StoredVaultYamlVersions::V1(partition).curr())
     }
 
     /// Validate every section before exposing even a label or authorizing a rewrite.
     pub(super) fn admit(self) -> VaultFormatResult<ValidatedProjection> {
-        let store_id = match self.store_id.curr()? {
+        let store_id = match self.store_id.curr() {
             super::VaultStoreIdentity::Assigned(id) => {
                 super::VaultStoreIdentity::Assigned(crate::StoreId::parse(&id)?.to_string())
             }
@@ -315,12 +313,12 @@ impl StoredVaultYamlV2 {
                 "browser-local device wrapper in vault projection".to_owned(),
             ));
         }
-        let architecture = self.architecture.curr()?;
+        let architecture = self.architecture.curr();
         architecture.validate_records(&records)?;
         Ok(ValidatedProjection {
             records,
             architecture,
-            name: self.name.curr()?,
+            name: self.name.curr(),
             store_id,
             vault_version: self.vault_version,
         })
@@ -551,7 +549,7 @@ secrets:
             sibling.secret_type.as_family().version(),
             RecordTypeDeclarationVersions::CURRENT
         );
-        let normalized = StoredVaultYamlVersions::V2(mixed.clone()).curr()?;
+        let normalized = StoredVaultYamlVersions::V2(mixed.clone()).curr();
         let doc = VaultFormatDocument::new(VaultYamlTestData::MIXED);
         let records = doc.deserialize_yaml()?;
         let rewritten = doc.rename("Team")?;
@@ -686,7 +684,7 @@ secrets:
 
     #[test]
     fn projection_migration_preserves_nested_values_and_opaque_rows() -> anyhow::Result<()> {
-        use nook_app_common::Migration;
+        use nook_app_common::{Migration, MigrationError};
 
         let record = StoredSecretRecord {
             key: VaultYamlTestData::sid("example"),

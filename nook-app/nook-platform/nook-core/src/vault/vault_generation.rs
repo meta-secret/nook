@@ -13,7 +13,7 @@ mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::IdentityDirectoryV1;
 use std::collections::BTreeMap;
@@ -61,9 +61,9 @@ impl VersionFamily for VaultGenerationFormatVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -148,18 +148,17 @@ impl VaultGenerationFormatV1 {
 /// Oldest through native writer target, inclusive. Serialized as an array so
 /// old consumers can safely skip unfamiliar or incomplete migration histories.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "Vec<VaultGenerationFormatV1>")]
+#[serde(from = "Vec<VaultGenerationFormatV1>")]
 pub struct VaultGenerationLineage(Vec<VaultGenerationFormat>);
 
-impl TryFrom<Vec<VaultGenerationFormatV1>> for VaultGenerationLineage {
-    type Error = MigrationError;
-
-    fn try_from(formats: Vec<VaultGenerationFormatV1>) -> Result<Self, Self::Error> {
-        formats
-            .into_iter()
-            .map(|format| VaultGenerationFormatVersions::V1(format).curr())
-            .collect::<Result<_, _>>()
-            .map(Self)
+impl From<Vec<VaultGenerationFormatV1>> for VaultGenerationLineage {
+    fn from(formats: Vec<VaultGenerationFormatV1>) -> Self {
+        Self(
+            formats
+                .into_iter()
+                .map(|format| VaultGenerationFormatVersions::V1(format).curr())
+                .collect(),
+        )
     }
 }
 
@@ -206,9 +205,9 @@ impl VersionFamily for VaultGenerationStoreVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -272,9 +271,9 @@ impl VersionFamily for VaultGenerationValueVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -348,14 +347,10 @@ impl VaultGenerationImage {
         }
         let mut stores = BTreeMap::new();
         for (store, rows) in scanned {
-            let store = VaultGenerationStoreVersions::V1(store)
-                .curr()
-                .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+            let store = VaultGenerationStoreVersions::V1(store).curr();
             let mut records = RecordMap::new();
             for (key, value) in rows {
-                let value = VaultGenerationValueVersions::V1(value)
-                    .curr()
-                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+                let value = VaultGenerationValueVersions::V1(value).curr();
                 if records.insert(key, value).is_some() {
                     return Err(VaultGenerationMigrationError::DuplicateKey);
                 }
@@ -627,7 +622,7 @@ mod tests {
 
     #[test]
     fn layout_transition_keeps_independent_object_versions() -> anyhow::Result<()> {
-        use nook_app_common::Migration;
+        use nook_app_common::{Migration, MigrationError};
         assert!(VaultGenerationFormat::DECL.contains("type VaultGenerationFormat ="));
         assert!(!VaultGenerationLineage::DECL.contains("VaultGenerationFormatV1"));
         let encoded = serde_json::to_string(&VaultGenerationFormat::Isolated.lineage())?;
@@ -655,8 +650,7 @@ mod tests {
                 actual: VaultGenerationValueV1::VERSION
             }) if declared == wrong_source.from
         ));
-        let current =
-            VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).curr()?;
+        let current = VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).curr();
         assert_eq!(current.as_str(), "projections");
         Ok(())
     }

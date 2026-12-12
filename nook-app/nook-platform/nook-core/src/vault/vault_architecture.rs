@@ -16,8 +16,7 @@
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
-    VersionedObject,
+    Current, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -79,9 +78,9 @@ impl VersionFamily for VaultTypeVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -157,9 +156,9 @@ impl VersionFamily for ReplicationTypeVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -265,9 +264,9 @@ impl VersionFamily for SentinelConfigurationVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -353,22 +352,14 @@ struct VaultArchitectureWire {
     sentinel: SentinelConfigurationV1,
 }
 
-#[derive(Debug, thiserror::Error)]
-enum ArchitectureReadError {
-    #[error(transparent)]
-    Migration(#[from] MigrationError),
-    #[error(transparent)]
-    Validation(#[from] ValidationError),
-}
-
 impl TryFrom<VaultArchitectureWire> for VaultArchitecture {
-    type Error = ArchitectureReadError;
+    type Error = ValidationError;
     fn try_from(wire: VaultArchitectureWire) -> Result<Self, Self::Error> {
         let architecture = Self {
-            device_mode: DeviceModeVersions::V1(wire.device_mode).curr()?,
-            vault_type: VaultTypeVersions::V1(wire.vault_type).curr()?,
-            replication_type: ReplicationTypeVersions::V1(wire.replication_type).curr()?,
-            sentinel: SentinelConfigurationVersions::V1(wire.sentinel).curr()?,
+            device_mode: DeviceModeVersions::V1(wire.device_mode).curr(),
+            vault_type: VaultTypeVersions::V1(wire.vault_type).curr(),
+            replication_type: ReplicationTypeVersions::V1(wire.replication_type).curr(),
+            sentinel: SentinelConfigurationVersions::V1(wire.sentinel).curr(),
         };
         architecture.validate()?;
         Ok(architecture)

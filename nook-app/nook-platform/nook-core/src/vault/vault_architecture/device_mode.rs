@@ -2,8 +2,7 @@
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
-    VersionedObject,
+    Current, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -52,9 +51,9 @@ impl VersionFamily for DeviceModeVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 

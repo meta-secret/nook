@@ -217,7 +217,7 @@ mod tests {
             }
         );
         assert_eq!(App::new()?.open(&parsed)?, CreatorDevice::Unavailable);
-        let mut evidence = parsed.provenance.curr()?;
+        let mut evidence = parsed.provenance.curr();
         let IdentityProvenance::Recorded { recipients, .. } = &mut evidence else {
             anyhow::bail!("missing creation evidence");
         };

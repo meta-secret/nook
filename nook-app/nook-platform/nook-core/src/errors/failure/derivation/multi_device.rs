@@ -74,7 +74,6 @@ impl From<&MultiDeviceError> for NookFailure {
             | MultiDeviceError::InvalidSentinelShareEncoding
             | MultiDeviceError::SentinelRevocationUnsupported
             | MultiDeviceError::MemberRosterBuildFailed
-            | MultiDeviceError::RecordMigration(_)
             | MultiDeviceError::MissingSecretType { .. } => {
                 Self::Vault(VaultFailure::MultiDevice(MultiDeviceErrorKind::from(error)))
             }
