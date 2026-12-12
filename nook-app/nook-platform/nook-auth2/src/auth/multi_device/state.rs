@@ -9,8 +9,7 @@ use crate::{AppId, AuthKeyId, DeviceId};
 use crate::{RecordTypeDeclarationV1, SecretTypeVersions};
 use age::pq::Identity;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use std::collections::HashMap;
 
@@ -94,7 +93,7 @@ pub enum VaultMetaRecordVersions {
 }
 
 impl VersionFamily for VaultMetaRecordVersions {
-    type History = Initial<VaultMetaRecordV1>;
+    type Current = VaultMetaRecordV1;
     const ID: ObjectId = ObjectId::VaultMetaRecord;
 
     fn version(&self) -> ObjectVersion {

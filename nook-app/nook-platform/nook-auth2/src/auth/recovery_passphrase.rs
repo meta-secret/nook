@@ -16,8 +16,7 @@ mod seal;
 mod words;
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use std::fmt;
 
@@ -56,7 +55,7 @@ pub enum RecoveryStrengthVersions {
 }
 
 impl VersionFamily for RecoveryStrengthVersions {
-    type History = Initial<RecoveryStrengthV1>;
+    type Current = RecoveryStrengthV1;
     const ID: ObjectId = ObjectId::RecoveryStrength;
 
     fn version(&self) -> ObjectVersion {

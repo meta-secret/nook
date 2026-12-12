@@ -7,77 +7,29 @@ use crate::{
 };
 use nook_app_common::{Versioned, VersionedObject};
 
-/// Each registered type belongs to one family, even when two objects share
-/// the same version number. A history cannot cross that boundary.
+/// Only the current payload can be registered. Earlier revisions remain readable.
 ///
 /// ```compile_fail,E0271
-/// use nook_app_common::{History, Initial, Next};
-/// use nook_auth2::{RecoveryStrengthV1, SecretTypeV1};
-/// type Mixed = Next<Initial<SecretTypeV1>, RecoveryStrengthV1>;
-/// const _: () = <Mixed as History>::CHECK;
-/// ```
-///
-/// Repeating the same concrete revision is invalid even though it can
-/// be converted to itself and wrapped in its family.
-///
-/// ```compile_fail,E0080
-/// use nook_app_common::{History, Initial, Next};
+/// use nook_app_common::Versioned;
 /// use nook_auth2::RecordTypeDeclarationV1;
-/// type Duplicate = Next<Initial<RecordTypeDeclarationV1>, RecordTypeDeclarationV1>;
-/// const _: () = <Duplicate as History>::CHECK;
+/// let _ = RecordTypeDeclarationV1::descriptor();
 /// ```
 ///
-/// Even an otherwise complete chain of conversions must advance the revision.
+/// An upgrade cannot reuse its own revision, even through the identity conversion.
 ///
 /// ```compile_fail,E0080
-/// use nook_app_common::{
-///     Current, Initial, MigrationError, Next, ObjectId, ObjectVersion, VersionFamily, Versioned,
-/// };
-/// struct First;
-/// struct Later;
-/// enum Family { First(First), Later(Later) }
-/// impl Versioned for First {
-///     type Family = Family;
-///     const VERSION: ObjectVersion = ObjectVersion::new(2);
-/// }
-/// impl Versioned for Later {
-///     type Family = Family;
-///     const VERSION: ObjectVersion = ObjectVersion::new(1);
-/// }
-/// impl From<First> for Later {
-///     fn from(_: First) -> Self { Later }
-/// }
-/// impl From<Later> for Family {
-///     fn from(value: Later) -> Self { Self::Later(value) }
-/// }
-/// impl TryFrom<Family> for First {
-///     type Error = MigrationError;
-///     fn try_from(value: Family) -> Result<Self, MigrationError> {
-///         match value {
-///             Family::First(first) => Ok(first),
-///             Family::Later(_) => Err(MigrationError::TargetMismatch {
-///                 requested: First::VERSION, actual: Later::VERSION,
-///             }),
-///         }
-///     }
-/// }
-/// impl VersionFamily for Family {
-///     const ID: ObjectId = ObjectId::SecretType;
-///     type History = Next<Initial<First>, Later>;
-///     fn version(&self) -> ObjectVersion {
-///         match self {
-///             Self::First(_) => First::VERSION,
-///             Self::Later(_) => Later::VERSION,
-///         }
-///     }
-///     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-///         match self {
-///             Self::First(first) => Ok(first.into()),
-///             Self::Later(later) => Ok(later),
-///         }
-///     }
-/// }
-/// const _: () = Family::CHECK;
+/// use nook_app_common::Versioned;
+/// use nook_auth2::RecordTypeDeclarationV1;
+/// let _: RecordTypeDeclarationV1 = RecordTypeDeclarationV1::Undeclared.upgrade();
+/// ```
+///
+/// A migration step requires a conversion in the requested direction.
+/// The declaration family only provides V1 to V2.
+///
+/// ```compile_fail,E0277
+/// use nook_app_common::Versioned;
+/// use nook_auth2::{RecordTypeDeclarationV1, RecordTypeDeclarationV2};
+/// let _: RecordTypeDeclarationV1 = RecordTypeDeclarationV2::Undeclared.upgrade();
 /// ```
 pub struct VersionedTypes;
 

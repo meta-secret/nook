@@ -3,8 +3,7 @@
 use std::{fmt, mem};
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
@@ -18,7 +17,7 @@ impl Versioned for IdentityDirectoryV1 {
 }
 
 impl VersionFamily for IdentityDirectoryVersions {
-    type History = Initial<IdentityDirectoryV1>;
+    type Current = IdentityDirectoryV1;
     const ID: ObjectId = ObjectId::IdentityDirectory;
 
     fn version(&self) -> ObjectVersion {
@@ -38,8 +37,6 @@ impl VersionFamily for IdentityDirectoryVersions {
         Ok(directory)
     }
 }
-
-const _: () = IdentityDirectoryVersions::CHECK;
 
 // Serde's derived struct reader also accepts positional arrays. Require
 // named fields while keeping duplicate detection in the derived reader.
