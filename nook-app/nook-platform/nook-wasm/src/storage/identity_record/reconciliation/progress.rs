@@ -4,14 +4,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Serialized marker progression, separate from runtime continuations.
-use super::super::marker::MarkerObject;
+use super::super::marker::PendingMarker;
 use super::NookError;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_core::{AgeArmoredCiphertext, IdentityVaultEventId, StoreId};
-use serde::de::IgnoredAny;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -34,7 +32,7 @@ pub(crate) enum PendingIdentityReconciliationVersions {
 }
 
 impl VersionFamily for PendingIdentityReconciliationVersions {
-    type History = Initial<PendingIdentityReconciliationV2>;
+    type Current = PendingIdentityReconciliationV2;
     const ID: ObjectId = ObjectId::PendingIdentityReconciliation;
 
     fn version(&self) -> ObjectVersion {
@@ -65,16 +63,11 @@ pub(super) enum PendingIdentityReconciliationProgress {
     },
 }
 
-#[derive(serde::Deserialize)]
-struct ReconciliationFields {
-    #[serde(rename = "progress")]
-    _progress: MarkerObject<IgnoredAny>,
-}
-
 impl PendingIdentityReconciliationV2 {
     pub(super) fn decode(raw: &str) -> Result<PendingIdentityReconciliation, NookError> {
-        let stored = serde_json::from_str::<MarkerObject<ReconciliationFields>>(raw)
-            .and_then(|_| serde_json::from_str::<Self>(raw))
+        let stored = PendingMarker::Reconciliation
+            .check_objects(raw)
+            .and_then(|()| serde_json::from_str::<Self>(raw))
             .map_err(|_| {
                 NookError::IndexedDb(
                     "Identity reconciliation marker decode error: invalid record.".to_owned(),
