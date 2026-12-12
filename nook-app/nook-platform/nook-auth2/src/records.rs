@@ -46,7 +46,7 @@ pub enum SecretTypeVersions {
 }
 
 impl VersionFamily for SecretTypeVersions {
-    type Current = SecretTypeV1;
+    type Current = SecretType;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -193,7 +193,7 @@ pub enum RecordTypeDeclarationVersions {
 }
 
 impl VersionFamily for RecordTypeDeclarationVersions {
-    type Current = RecordTypeDeclarationV1;
+    type Current = RecordTypeDeclaration;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -256,6 +256,35 @@ impl StoredSecretRecord {
 mod tests {
     use super::*;
     use crate::AgeArmoredCiphertext;
+    use nook_app_common::Migration;
+
+    #[test]
+    fn record_declaration_rejects_unknown_migrations() -> anyhow::Result<()> {
+        let declaration = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
+        let wrong_source = Migration {
+            from: ObjectVersion::V2_0_0,
+            to: ObjectVersion::V1_0_0,
+        };
+        assert!(matches!(
+            RecordTypeDeclarationVersions::V1(declaration).migrate(wrong_source),
+            Err(MigrationError::SourceMismatch {
+                declared: ObjectVersion::V2_0_0,
+                actual: ObjectVersion::V1_0_0,
+            })
+        ));
+        let unknown_target = Migration {
+            from: ObjectVersion::V1_0_0,
+            to: ObjectVersion::V2_0_0,
+        };
+        assert!(matches!(
+            RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target),
+            Err(MigrationError::Unsupported(request)) if request == unknown_target
+        ));
+        let current = RecordTypeDeclarationVersions::V1(declaration).into_current()?;
+        assert_eq!(current, RecordTypeDeclaration::Secret(SecretType::ApiKey));
+        assert_eq!(serde_json::to_string(&current)?, r#""api-key""#);
+        Ok(())
+    }
 
     #[test]
     fn secret_type_parse_display_and_serde_roundtrip() -> anyhow::Result<()> {
@@ -351,7 +380,9 @@ mod tests {
         assert!(encoded.get("data").is_some());
 
         let decoded: StoredSecretRecord = serde_json::from_value(encoded)?;
-        assert_eq!(decoded, record);
+        let current = decoded.into_current()?;
+        assert_eq!(current, record);
+        assert_eq!(current.classify()?.to_stored()?, record);
 
         let auth_row = StoredSecretRecord {
             key: SecretId::from_vault_record("auth:key"),
@@ -361,7 +392,7 @@ mod tests {
         let encoded_auth_row = serde_json::to_value(&auth_row)?;
         assert!(encoded_auth_row.get("type").is_none());
         assert_eq!(
-            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?,
+            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?.into_current()?,
             auth_row
         );
         let explicit_null = serde_json::json!({"id": "auth:key", "type": null, "data": "{}"});

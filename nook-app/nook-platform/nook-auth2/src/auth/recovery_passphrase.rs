@@ -53,7 +53,7 @@ pub enum RecoveryStrengthVersions {
 }
 
 impl VersionFamily for RecoveryStrengthVersions {
-    type Current = RecoveryStrengthV1;
+    type Current = RecoveryStrength;
 
     fn version(&self) -> ObjectVersion {
         match self {
