@@ -1,7 +1,7 @@
 //! Typed migrations and release-registry identities for persisted structs and enums.
 
 mod nested;
-pub use nested::{Nested, NestedPayload, ReadNested};
+pub use nested::{Nested, NestedReader, ReadNested};
 
 use serde::{Deserialize, Serialize};
 use std::any::{TypeId, type_name};
@@ -615,18 +615,15 @@ mod tests {
     impl ReadNested for ModeVersions {
         const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V4;
 
-        fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-            match payload.version() {
-                ModeV1::VERSION => payload.read().map(Self::V1),
-                ModeV2::VERSION => match payload.read()? {
-                    // A faulty historical reader must not substitute a different version.
-                    ModeV2::Substituted => Ok(Self::V1(ModeV1)),
-                    value @ (ModeV2::Offline | ModeV2::Online | ModeV2::Stalled) => {
-                        Ok(Self::V2(value))
-                    }
-                },
-                _ => Err(payload.unsupported()),
-            }
+        fn read_older<'de, A: SeqAccess<'de>>(
+            reader: &mut NestedReader<A, Self>,
+        ) -> Result<(), A::Error> {
+            reader.variant(Self::V1)?;
+            reader.variant(|value| match value {
+                // A faulty historical reader must not substitute a different version.
+                ModeV2::Substituted => Self::V1(ModeV1),
+                ModeV2::Offline | ModeV2::Online | ModeV2::Stalled => Self::V2(value),
+            })
         }
     }
 
@@ -755,7 +752,7 @@ mod tests {
         assert_eq!(mode.as_family(), &ModeVersions::V1(ModeV1));
         assert_eq!(mode.curr()?.location, Location::Local);
         let mode: Nested<ModeVersions> = serde_json::from_str(r#"[2,"Online"]"#)?;
-        assert_eq!(mode.into_family(), ModeVersions::V2(ModeV2::Online));
+        assert_eq!(mode.as_family(), &ModeVersions::V2(ModeV2::Online));
         Ok(())
     }
 
@@ -778,6 +775,18 @@ mod tests {
                 serde_json::from_str::<Nested<ModeVersions>>(invalid).is_err(),
                 "{invalid}"
             );
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_versions_before_reading_malformed_payloads() {
+        for wire in ["[3,!", "[5,!"] {
+            let result = serde_json::from_str::<Nested<ModeVersions>>(wire);
+            assert!(result.is_err_and(|error| {
+                error
+                    .to_string()
+                    .starts_with("unsupported nested object version")
+            }));
         }
     }
 
