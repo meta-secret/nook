@@ -7,7 +7,7 @@
 use super::super::marker::PendingMarker;
 use super::NookError;
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_core::{AgeArmoredCiphertext, IdentityVaultEventId, StoreId};
 
@@ -41,9 +41,9 @@ impl VersionFamily for PendingIdentityReconciliationVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V2(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -73,10 +73,7 @@ impl PendingIdentityReconciliationV2 {
                     "Identity reconciliation marker decode error: invalid record.".to_owned(),
                 )
             })?;
-        PendingIdentityReconciliationVersions::V2(stored)
-            .curr()
-            .map_err(nook_core::MultiDeviceError::from)
-            .map_err(NookError::from)
+        Ok(PendingIdentityReconciliationVersions::V2(stored).curr())
     }
     pub(super) fn encode(&self) -> Result<String, NookError> {
         serde_json::to_string(self).map_err(|_| {

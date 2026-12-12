@@ -11,7 +11,7 @@ use crate::IdentityDbEnsureLocalIdentityForAppKey;
 use crate::StoredStringRecord;
 use crate::{IndexedDbUpdate, NookDatabase};
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_core::{IsoTimestamp, StoreId};
 mod event;
@@ -57,9 +57,9 @@ impl VersionFamily for PendingSimpleGenesisVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -109,10 +109,7 @@ impl PendingSimpleGenesisV1 {
             .check_objects(raw)
             .and_then(|()| serde_json::from_str::<Self>(raw))
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis decode error.".to_owned()))?;
-        PendingSimpleGenesisVersions::V1(stored)
-            .curr()
-            .map_err(nook_core::MultiDeviceError::from)
-            .map_err(NookError::from)
+        Ok(PendingSimpleGenesisVersions::V1(stored).curr())
     }
     pub(super) fn encode(&self) -> Result<String, NookError> {
         serde_json::to_string(self)
