@@ -42,7 +42,7 @@ import {
 } from '../../../../nook-web-extension/src/content/autofill/focused-credential-target'
 import { PilotVaultConnectionKind } from '../../../../nook-web-extension/src/content/autofill/widget-presentation-state'
 import {
-  scanState,
+  autofillActivity,
   widgetState,
   WidgetCredentialActuation,
   WidgetSelectionAdmission,
@@ -62,7 +62,7 @@ import {
   passwordFormInteraction,
   passwordFormCredentialInteraction,
 } from '../../../../nook-web-shared/src/extension/password-forms'
-import { AuthenticationScanRenderLifecycle } from '../../../../nook-web-extension/src/content/autofill'
+import { AutofillController } from '../../../../nook-web-extension/src/content/autofill'
 import { authenticationWidgetRenderer } from '../../../../nook-web-extension/src/content/autofill/widget-rendering'
 import {
   loginSaveInteraction,
@@ -290,7 +290,7 @@ class FocusedInteractionFixture {
     const request: ConstructorParameters<
       typeof FocusedCredentialInteraction
     >[0] = {
-      scanSequence: () => scanState.sequence,
+      scanSequence: () => autofillActivity.sequence,
       sensor: this.sensor,
       transport: authenticationRuntimeTransport,
       ui: workflowUi,
@@ -625,7 +625,7 @@ beforeEach(() => {
   widgetState.dismissed = false
   widgetState.busy = false
   widgetState.credentialActuation = WidgetCredentialActuation.Idle
-  vi.spyOn(scanState, 'schedule').mockImplementation(() => {})
+  vi.spyOn(autofillActivity, 'selectionReleased').mockImplementation(() => {})
 })
 afterEach(() => {
   workflowUi.removeWidget()
@@ -687,13 +687,11 @@ describe('focused credential explicit chooser flow', () => {
           const { classifications, snapshots, publications } =
             fixture.preparePendingScan()
           const lifecycleRequest: ConstructorParameters<
-            typeof AuthenticationScanRenderLifecycle
-          >[0] = { scanState }
-          const lifecycle = new AuthenticationScanRenderLifecycle(
-            lifecycleRequest,
-          )
+            typeof AutofillController
+          >[0] = { autofillActivity }
+          const lifecycle = new AutofillController(lifecycleRequest)
           const pendingScan = yield* Effect.forkChild(
-            Effect.tryPromise(() => lifecycle.scanAndRender()),
+            Effect.tryPromise(() => lifecycle.documentReady()),
           )
           yield* Effect.raceFirst(
             Deferred.await(fixture.connectionStarted),
@@ -715,7 +713,7 @@ describe('focused credential explicit chooser flow', () => {
           yield* Deferred.await(fixture.revealStarted)
           const activeDuringReveal = widgetState.credentialActuation
           for (let index = 0; index < newScans; index += 1) {
-            yield* Effect.tryPromise(lifecycle.scanAndRender.bind(lifecycle))
+            yield* Effect.tryPromise(lifecycle.documentReady.bind(lifecycle))
           }
           yield* Deferred.succeed(
             fixture.connectionReleased,
@@ -742,7 +740,7 @@ describe('focused credential explicit chooser flow', () => {
           expect(widgetState.selectionAdmission()).toBe(
             WidgetSelectionAdmission.Available,
           )
-          expect(scanState.schedule).toHaveBeenCalledOnce()
+          expect(autofillActivity.selectionReleased).toHaveBeenCalledOnce()
         }),
       ),
   )

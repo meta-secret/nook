@@ -24,14 +24,14 @@ vi.mock(
   '../../../../nook-web-extension/src/content/autofill/companion-wasm-gate',
 )
 
-import { AuthenticationScanRenderLifecycle } from '../../../../nook-web-extension/src/content/autofill'
+import { AutofillController } from '../../../../nook-web-extension/src/content/autofill'
 import {
   focusedCredentialInteraction,
   focusedCredentialTargetSensor,
 } from '../../../../nook-web-extension/src/content/autofill/focused-credential-interaction'
 import { FocusedCredentialTargetKind } from '../../../../nook-web-extension/src/content/autofill/focused-credential-target'
 import {
-  scanState,
+  autofillActivity,
   widgetState,
   WidgetCredentialActuation,
   WidgetHostKind,
@@ -67,17 +67,17 @@ import { recoveryCopyObservation } from '../../../../nook-web-extension/src/lib/
 import { pageQrCapture } from '../../../../nook-web-extension/src/lib/page-qr-capture'
 import { authenticatorEnrollmentInteraction } from '../../../../nook-web-extension/src/content/enrollment-flow'
 
-const lifecycleRequest: ConstructorParameters<
-  typeof AuthenticationScanRenderLifecycle
->[0] = { scanState }
+const lifecycleRequest: ConstructorParameters<typeof AutofillController>[0] = {
+  autofillActivity,
+}
 
 test.each(['button', 'input'])(
   'an idle frame discovers a later %s without starting local WASM or walking the page',
   (tag) => {
     widgetState.clearRenderedWidget()
-    const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
+    const lifecycle = new AutofillController(lifecycleRequest)
     const schedule = vi
-      .spyOn(lifecycle, 'schedule')
+      .spyOn(lifecycle, 'requestSurface')
       .mockImplementation(() => {})
     const checkpoint = vi.spyOn(
       passwordFieldDiscovery,
@@ -108,8 +108,10 @@ test.each(['button', 'input'])(
 )
 
 test('delegated focus ignores a slider and respects widget dismissal', () => {
-  const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
-  const schedule = vi.spyOn(lifecycle, 'schedule').mockImplementation(() => {})
+  const lifecycle = new AutofillController(lifecycleRequest)
+  const schedule = vi
+    .spyOn(lifecycle, 'requestSurface')
+    .mockImplementation(() => {})
   const retain = vi.spyOn(focusedCredentialTargetSensor, 'retain')
   const input = document.createElement('input')
   input.type = 'range'
@@ -129,8 +131,8 @@ test('delegated focus ignores a slider and respects widget dismissal', () => {
 })
 
 test('viewport work survives a modal move and ends when the modal is removed', () => {
-  const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
-  vi.spyOn(lifecycle, 'schedule').mockImplementation(() => {})
+  const lifecycle = new AutofillController(lifecycleRequest)
+  vi.spyOn(lifecycle, 'requestSurface').mockImplementation(() => {})
   const modal = document.createElement('dialog')
   const host = document.createElement('aside')
   modal.append(host)
@@ -149,10 +151,10 @@ test('viewport work survives a modal move and ends when the modal is removed', (
     expect(mounted.signal.aborted).toBe(false)
     expect(rect).toHaveBeenCalledOnce()
 
-    const priorScan = scanState.sequence
+    const priorScan = autofillActivity.sequence
     modal.remove()
     lifecycle.handleMutations(observer.takeRecords())
-    expect(scanState.sequence).toBeGreaterThan(priorScan)
+    expect(autofillActivity.sequence).toBeGreaterThan(priorScan)
     expect(widgetState.host.kind).toBe(WidgetHostKind.Detached)
     expect(mounted.signal.aborted).toBe(true)
     window.dispatchEvent(new Event('resize'))
@@ -164,8 +166,10 @@ test('viewport work survives a modal move and ends when the modal is removed', (
 })
 
 test('removes the live authentication widget as soon as a checkpoint appears', () => {
-  const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
-  const schedule = vi.spyOn(lifecycle, 'schedule').mockImplementation(() => {})
+  const lifecycle = new AutofillController(lifecycleRequest)
+  const schedule = vi
+    .spyOn(lifecycle, 'requestSurface')
+    .mockImplementation(() => {})
   const host = document.createElement('aside')
   document.body.append(host)
   widgetState.attachHost(host)
@@ -201,7 +205,7 @@ class FocusedFormTransitionFixture {
   readonly released = Effect.runSync(Deferred.make<void>())
   readonly recognitions: FocusedCredentialOpportunity[] = []
   delivery = ClassificationDelivery.Immediate
-  readonly lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
+  readonly lifecycle = new AutofillController(lifecycleRequest)
   private readonly generatorContext: TransitionFixtureContext = { self: this }
 
   constructor() {
@@ -239,7 +243,9 @@ class FocusedFormTransitionFixture {
       focusedCredentialTargetSensor.observe.bind(focusedCredentialTargetSensor),
     )
     document.body.append(this.form)
-    vi.spyOn(scanState, 'schedule').mockImplementation(this.scheduled)
+    vi.spyOn(autofillActivity, 'focusedTargetChanged').mockImplementation(
+      this.scheduled,
+    )
     vi.spyOn(
       authenticatorEnrollmentInteraction,
       'enrollmentScanBlocked',
@@ -405,7 +411,7 @@ class FocusedFormTransitionFixture {
     this.form.setAttribute('method', 'get')
     this.submitter.remove()
     this.username.focus()
-    yield* Effect.tryPromise(() => this.lifecycle.scanAndRender())
+    yield* Effect.tryPromise(() => this.lifecycle.documentReady())
     expect(
       document
         .querySelector('#nook-auth-widget')
@@ -418,7 +424,7 @@ class FocusedFormTransitionFixture {
     yield* this.mountUsername()
     this.delivery = ClassificationDelivery.Held
     const oldScan = yield* Effect.forkChild(
-      Effect.tryPromise(() => this.lifecycle.scanAndRender()),
+      Effect.tryPromise(() => this.lifecycle.documentReady()),
     )
     yield* Deferred.await(this.started)
     this.scheduled.mockClear()
@@ -431,7 +437,7 @@ class FocusedFormTransitionFixture {
     yield* Deferred.succeed(this.released, void 0)
     yield* Fiber.join(oldScan)
     // Drive the scan already requested by focus; no new focus/click repairs the target.
-    yield* Effect.tryPromise(() => this.lifecycle.scanAndRender())
+    yield* Effect.tryPromise(() => this.lifecycle.documentReady())
     expect.soft(focusedCredentialTargetSensor.target).toMatchObject({
       kind: FocusedCredentialTargetKind.Retained,
       input: this.password,
@@ -464,7 +470,7 @@ class FocusedFormTransitionFixture {
     ).mockImplementationOnce(() =>
       Effect.runPromise(Effect.succeed(unavailable)),
     )
-    yield* Effect.tryPromise(() => this.lifecycle.scanAndRender())
+    yield* Effect.tryPromise(() => this.lifecycle.documentReady())
     expect(focusedCredentialTargetSensor.target.kind).toBe(
       FocusedCredentialTargetKind.Empty,
     )
@@ -499,8 +505,8 @@ test('a current login form gets another discovery pass when QR instructions chan
     'authenticationAuthenticatorSetupSnapshotIsCurrent',
   ).mockReturnValue(false)
   const schedule = vi
-    .spyOn(fixture.lifecycle, 'schedule')
+    .spyOn(fixture.lifecycle, 'requestSurface')
     .mockImplementation(() => {})
-  await fixture.lifecycle.scanAndRender()
+  await fixture.lifecycle.documentReady()
   expect(schedule).toHaveBeenCalledOnce()
 })

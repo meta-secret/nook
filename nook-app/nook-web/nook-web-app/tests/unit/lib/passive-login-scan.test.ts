@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import {
   focusedCredentialInteraction,
   FocusedSurfaceKind,
@@ -22,14 +23,14 @@ import {
   bind_authentication_page_observation_facts,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { handleCompanionWasmMessage } from '../../../../nook-web-extension/src/offscreen/session-companion-wasm-operations'
-import { AuthenticationScanRenderLifecycle } from '../../../../nook-web-extension/src/content/autofill'
+import { AutofillController } from '../../../../nook-web-extension/src/content/autofill'
 import {
   authenticationRuntimeTransport,
   RuntimeMessageDeliveryKind,
 } from '../../../../nook-web-extension/src/content/autofill/runtime-message-adapter'
 import {
   widgetState,
-  scanState,
+  autofillActivity,
   WidgetWorkflowRootKind,
 } from '../../../../nook-web-extension/src/content/autofill/state'
 import { loginSaveInteraction } from '../../../../nook-web-extension/src/content/autofill/login-save'
@@ -129,10 +130,10 @@ async function loginPage(options?: LoginFixtureOptions) {
   vi.stubGlobal('__NOOK_EXTENSION_DIAGNOSTICS_ENABLED__', false)
   const runtime = new ScanRuntime()
   vi.stubGlobal('chrome', { runtime })
-  const request: ConstructorParameters<
-    typeof AuthenticationScanRenderLifecycle
-  >[0] = { scanState }
-  const lifecycle = new AuthenticationScanRenderLifecycle(request)
+  const request: ConstructorParameters<typeof AutofillController>[0] = {
+    autofillActivity,
+  }
+  const lifecycle = new AutofillController(request)
   document.body.innerHTML =
     '<form id="login" method="post" action="/login"><input autocomplete="username" name="username"><input autocomplete="current-password" name="password" type="password"><button type="submit">Sign in</button></form>'
   if (options?.hiddenField) document.forms[0]?.prepend(options.hiddenField)
@@ -198,11 +199,11 @@ async function loginPage(options?: LoginFixtureOptions) {
         reply(incomplete)
       },
     )
-    await lifecycle.scanAndRender()
+    await lifecycle.documentReady()
     expect(lookup).not.toHaveBeenCalled()
     expect(host.isConnected).toBe(false)
   }
-  await lifecycle.scanAndRender()
+  await lifecycle.documentReady()
   expect(runtime.classifications).toHaveLength(1)
   expect(lookup).toHaveBeenCalledOnce()
   expect(connection).toHaveBeenCalledOnce()
@@ -244,7 +245,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   widgetState.clearRenderedWidget()
-  scanState.clearPendingTimer()
+  autofillActivity.invalidate()
   document.body.replaceChildren()
 })
 
@@ -337,10 +338,10 @@ test.each(['before', 'after'])(
   'an explicit refresh %s a passive mutation always rechecks authorization',
   async (order) => {
     const page = await loginPage()
-    if (order === 'before') page.lifecycle.schedule()
+    if (order === 'before') page.lifecycle.requestSurface()
     page.text.data = 'Feed 1'
     page.mutate()
-    if (order === 'after') page.lifecycle.schedule()
+    if (order === 'after') page.lifecycle.requestSurface()
     await page.flush()
     expect(page.lookup).toHaveBeenCalledTimes(2)
     expect(page.connection).toHaveBeenCalledTimes(2)
@@ -554,7 +555,7 @@ test.each(['passwordDisclosureControls', 'implicitSubmissions'] as const)(
         reply(value)
       }),
     )
-    await page.lifecycle.scanAndRender()
+    await page.lifecycle.documentReady()
     expect(truncated).toBe(true)
     page.runtime.requests.length = 0
     page.text.data = 'Feed 1'
@@ -599,7 +600,7 @@ test('a rejected workflow is retried even with a mounted focused fallback', asyn
       widgetState.setRenderedWorkflowRoot(root)
       return FocusedUiDisposition.Ready
     })
-  await page.lifecycle.scanAndRender()
+  await page.lifecycle.documentReady()
   expect(fallback).toHaveBeenCalledOnce()
   expect(page.host.isConnected).toBe(true)
   expect(widgetState.renderedWorkflowRoot.kind).toBe(
@@ -614,3 +615,116 @@ test('a rejected workflow is retried even with a mounted focused fallback', asyn
     WidgetWorkflowRootKind.Assigned,
   )
 })
+
+test('an empty document checks for a pending save without starting a credential, enrollment or focus workflow', () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      vi.useFakeTimers()
+      document.body.innerHTML = '<article>Read me</article>'
+      const runtime = new ScanRuntime()
+      vi.stubGlobal('chrome', { runtime })
+      loginSaveInteraction.resetPendingSaveLookup()
+      const pending = vi
+        .spyOn(
+          authenticationRuntimeTransport,
+          'sendLoginSavePendingRuntimeMessage',
+        )
+        .mockResolvedValue({
+          kind: RuntimeMessageDeliveryKind.Delivered,
+          response: { ok: true, state: 'unavailable' },
+        })
+      const focus = vi.spyOn(focusedCredentialInteraction, 'tryRender')
+      const request: ConstructorParameters<typeof AutofillController>[0] = {
+        autofillActivity,
+      }
+      const controller = new AutofillController(request)
+      yield* Effect.promise(() => controller.documentReady())
+      expect(pending).toHaveBeenCalledOnce()
+      expect(runtime.requests).toEqual([])
+      expect(focus).not.toHaveBeenCalled()
+      const initial = autofillActivity.sequence
+      // Ordinary cards can include buttons without turning route changes into new logins.
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<article><h2>Video</h2><button>Play</button></article>',
+      )
+      controller.routeChanged()
+      controller.routeChanged()
+      yield* Effect.promise(() =>
+        vi.advanceTimersByTimeAsync(AUTHENTICATION_FACT_SCAN_DEBOUNCE_MS + 5),
+      )
+      expect(autofillActivity.sequence).toBe(initial)
+      expect(runtime.requests).toEqual([])
+      expect(pending).toHaveBeenCalledOnce()
+      loginSaveInteraction.resetPendingSaveLookup()
+      controller.requestSave()
+      controller.requestSave()
+      yield* Effect.promise(() =>
+        vi.advanceTimersByTimeAsync(AUTHENTICATION_FACT_SCAN_DEBOUNCE_MS + 5),
+      )
+      expect(pending).toHaveBeenCalledTimes(2)
+      expect(runtime.requests).toEqual([])
+      expect(focus).not.toHaveBeenCalled()
+    }),
+  ))
+
+test('a real login route change beats a passive update and refreshes once', async () => {
+  const page = await loginPage()
+  page.text.data = 'Feed 1'
+  page.mutate()
+  page.lifecycle.routeChanged()
+  page.lifecycle.routeChanged()
+  await page.flush()
+  expect(page.lookup).toHaveBeenCalledTimes(2)
+  expect(page.runtime.classifications).toHaveLength(2)
+})
+
+test('standalone recovery uses fresh checkpoints and ignores an enrollment reply after withdrawal', () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      document.body.innerHTML =
+        '<h1>Save your recovery codes</h1><div data-nook-manual-checkpoint></div>'
+      const runtime = new ScanRuntime()
+      vi.stubGlobal('chrome', { runtime })
+      const host = document.createElement('aside')
+      const match = vi
+        .spyOn(
+          authenticationRuntimeTransport,
+          'sendCompanionWasmRuntimeMessage',
+        )
+        .mockImplementation((message) =>
+          Effect.runPromise(
+            Effect.sync(() => {
+              expect(message.type).toBe(
+                CompanionWasmSessionMessageType.AuthenticationEnrollmentWorkflowMatch,
+              )
+              expect(message.payload).toMatchObject({
+                manualCheckpointPresent: true,
+              })
+              autofillActivity.invalidate()
+              document.body.append(host)
+              widgetState.attachHost(host)
+              const refused: Awaited<
+                ReturnType<
+                  typeof authenticationRuntimeTransport.sendCompanionWasmRuntimeMessage
+                >
+              > = {
+                kind: RuntimeMessageDeliveryKind.Unavailable,
+              }
+              return refused
+            }),
+          ),
+        )
+      const request: ConstructorParameters<typeof AutofillController>[0] = {
+        autofillActivity,
+      }
+      const controller = new AutofillController(request)
+      yield* Effect.promise(() => controller.documentReady())
+      expect(match).toHaveBeenCalledOnce()
+      expect(runtime.classifications).toHaveLength(1)
+      expect(runtime.requests.map((request) => request.type)).not.toContain(
+        CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies,
+      )
+      expect(host.isConnected).toBe(true)
+    }),
+  ))

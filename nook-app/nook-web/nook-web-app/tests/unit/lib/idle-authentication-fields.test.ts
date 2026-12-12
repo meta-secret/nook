@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import {
   idleDiscoveryChanges,
   IdleAuthenticationFields,
@@ -99,4 +99,33 @@ test('idle discovery ignores only equivalent one-for-one text replacements', () 
   span.textContent = 'Play'
   added.replaceChildren(span)
   expect(idleDiscoveryChanges([changed])).toEqual([changed])
+})
+
+test('field dependencies sleep until an editable input appears and retire after removal', () => {
+  start('<main></main>')
+  const owner = new IdleAuthenticationFields(document)
+  owner.reconcile()
+  const changed = vi.spyOn(owner, 'changed')
+  const article = document.createElement('article')
+  article.innerHTML = '<h2>Media</h2><button>Play</button><input type="range">'
+  document.body.append(article)
+  expect(owner.observe(observer.takeRecords())).toBe(false)
+  expect(changed).not.toHaveBeenCalled()
+  const field = article.querySelector('input')
+  if (!field) throw new Error('Expected media slider')
+  field.type = 'password'
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  owner.reconcile()
+  article.remove()
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  owner.reconcile()
+  changed.mockClear()
+  document.body.append(document.createElement('span'))
+  expect(owner.observe(observer.takeRecords())).toBe(false)
+  expect(changed).not.toHaveBeenCalled()
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<form><input autocomplete="one-time-code"></form>',
+  )
+  expect(owner.observe(observer.takeRecords())).toBe(true)
 })

@@ -46,7 +46,7 @@ import {
   SavePageWatchKind,
   WidgetPlacementKind,
   saveOfferState,
-  scanState,
+  autofillActivity,
   widgetState,
   type PendingSaveWatch,
 } from './state'
@@ -382,7 +382,7 @@ class LoginSaveInteraction {
         this.pendingSaveOfferRequests.size === 0 &&
         this.pendingLookup.kind === PendingSaveLookupKind.Navigation
       ) {
-        scanState.schedule()
+        autofillActivity.pendingSaveChanged()
       }
     })
     this.pendingSaveOfferRequests.add(trackedOperation)
@@ -485,6 +485,18 @@ class LoginSaveInteraction {
     this.beginPendingSaveWatchWithSensor(watchRequest)
   }
 
+  get pendingLookupDue(): boolean {
+    switch (this.pendingLookup.kind) {
+      case PendingSaveLookupKind.Navigation:
+      case PendingSaveLookupKind.Retry:
+      case PendingSaveLookupKind.Checking:
+        return true
+      case PendingSaveLookupKind.LocalSubmission:
+      case PendingSaveLookupKind.Idle:
+        return false
+    }
+  }
+
   resetPendingSaveLookup(): void {
     if (this.pendingLookup.kind !== PendingSaveLookupKind.LocalSubmission) {
       this.pendingLookup = { kind: PendingSaveLookupKind.Navigation }
@@ -501,8 +513,8 @@ class LoginSaveInteraction {
       return
     this.resetPendingSaveLookup()
     if (this.pendingSaveOfferRequests.size > 0) return
-    scanState.invalidatePendingScan()
-    scanState.schedule()
+    autofillActivity.invalidate()
+    autofillActivity.pendingSaveChanged()
   }
 
   // The first scan covers offers staged before the listener was installed.
@@ -619,7 +631,7 @@ class LoginSaveInteraction {
   async renderSaveOfferWidget(
     offer: WebsiteLoginSaveOfferView,
   ): Promise<boolean> {
-    const sequence = scanState.sequence
+    const sequence = autofillActivity.sequence
     const currentDisplay = saveOfferState.display
     if (
       currentDisplay.kind !== SaveOfferDisplayKind.Visible ||
@@ -648,7 +660,7 @@ class LoginSaveInteraction {
     }
     const display = saveOfferState.display
     if (
-      sequence !== scanState.sequence ||
+      sequence !== autofillActivity.sequence ||
       display.kind !== SaveOfferDisplayKind.Visible ||
       display.offer !== offer ||
       display.offer.offerId !== offer.offerId ||
@@ -796,7 +808,7 @@ class LoginSaveInteraction {
               window.setTimeout(() => {
                 widgetState.dismissed = false
                 workflowUi.removeWidget()
-                scanState.schedule()
+                autofillActivity.confirmationEnded()
               }, 1200)
             })
             .finally(() => {

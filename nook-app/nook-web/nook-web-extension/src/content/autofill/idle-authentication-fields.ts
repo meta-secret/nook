@@ -79,6 +79,42 @@ export class IdleAuthenticationFields {
 
   constructor(private readonly document: Document) {}
 
+  // Until an editable input appears, no owner or submitter can affect it.
+  // Only an insertion or a changed input type can introduce that dependency.
+  private armed = true
+
+  get active(): boolean {
+    return this.armed
+  }
+
+  observe(records: AuthenticationMutationBatch): boolean {
+    if (this.armed) return this.changed(records)
+    for (const record of records) {
+      if (
+        record.type === 'attributes' &&
+        record.attributeName === 'type' &&
+        record.target.isConnected &&
+        editableField(record.target)
+      ) {
+        this.armed = true
+        return true
+      }
+      if (record.type !== 'childList') continue
+      for (const node of record.addedNodes) {
+        if (node.isConnected && containsField(node)) {
+          this.armed = true
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  reconcile(): void {
+    this.armed = Boolean(this.document.querySelector(editControl))
+    this.refresh()
+  }
+
   refresh(): void {
     this.scopes = false
   }

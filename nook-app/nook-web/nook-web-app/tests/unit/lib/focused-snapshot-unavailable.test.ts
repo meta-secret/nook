@@ -10,9 +10,9 @@ vi.hoisted(() => {
   vi.stubGlobal('chrome', chromeFixture)
   vi.stubGlobal('__NOOK_EXTENSION_DIAGNOSTICS_ENABLED__', false)
 })
-import { AuthenticationScanRenderLifecycle } from '../../../../nook-web-extension/src/content/autofill'
+import { AutofillController } from '../../../../nook-web-extension/src/content/autofill'
 import {
-  scanState,
+  autofillActivity,
   widgetState,
 } from '../../../../nook-web-extension/src/content/autofill/state'
 import { focusedCredentialInteraction } from '../../../../nook-web-extension/src/content/autofill/focused-credential-interaction'
@@ -129,10 +129,10 @@ test('an unavailable whole-page snapshot never enters focused render', async () 
     )
     .mockImplementation(() => Effect.runPromise(Effect.succeed(unavailable)))
   const focused = vi.spyOn(focusedCredentialInteraction, 'tryRender')
-  const request: ConstructorParameters<
-    typeof AuthenticationScanRenderLifecycle
-  >[0] = { scanState }
-  await new AuthenticationScanRenderLifecycle(request).scanAndRender()
+  const request: ConstructorParameters<typeof AutofillController>[0] = {
+    autofillActivity,
+  }
+  await new AutofillController(request).documentReady()
   expect(transport).toHaveBeenCalledOnce()
   expect(focused).not.toHaveBeenCalled()
   const expectedPreparations: AuthenticationScanPreparationStages = [

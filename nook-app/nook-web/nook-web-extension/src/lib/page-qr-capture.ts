@@ -863,8 +863,20 @@ class PageQrCapture {
     return this.observedMedia
   }
 
+  private static readonly mediaSelector = 'canvas, img, svg'
+
+  hasSetupSource(): boolean {
+    return Boolean(
+      this.browser.document.querySelector(
+        PageQrCapture.mediaSelector + ',' + PageQrCapture.DIALOG_SCOPE_SELECTOR,
+      ),
+    )
+  }
+
   private collectQrMedia(): QrMedia[] {
-    return [...this.browser.document.querySelectorAll('canvas, img, svg')]
+    return [
+      ...this.browser.document.querySelectorAll(PageQrCapture.mediaSelector),
+    ]
       .flatMap((element) => this.qrMedia(element))
       .filter(
         (media) =>
