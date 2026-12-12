@@ -17,8 +17,7 @@ use super::{
 };
 use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
-    VersionedObject,
+    Current, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::Error as DecodeError;
 
@@ -63,9 +62,9 @@ impl VersionFamily for WrappedDeviceIdentityVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -361,9 +360,7 @@ impl WrappedDeviceIdentityV1 {
         }
         let record: WrappedDeviceIdentityV1 =
             serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)?;
-        WrappedDeviceIdentityVersions::V1(record)
-            .curr()
-            .map_err(|error| DeviceKeyProtectionError::Parse(DecodeError::custom(error)))
+        Ok(WrappedDeviceIdentityVersions::V1(record).curr())
     }
 }
 impl PasskeyKeyInput<'_> {

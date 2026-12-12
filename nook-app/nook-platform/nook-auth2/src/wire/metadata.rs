@@ -3,7 +3,7 @@
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
@@ -152,9 +152,9 @@ impl VersionFamily for DeviceSigningPublicKeyVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 

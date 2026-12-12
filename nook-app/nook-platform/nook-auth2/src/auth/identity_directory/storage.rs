@@ -3,7 +3,7 @@
 use std::{fmt, mem};
 
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
@@ -26,15 +26,15 @@ impl VersionFamily for IdentityDirectoryVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(mut directory) = self;
         for record in &mut directory.identities {
             for member in &mut record.members {
                 let key = mem::take(&mut member.signing_public_key);
-                member.signing_public_key = DeviceSigningPublicKeyVersions::V1(key).curr()?;
+                member.signing_public_key = DeviceSigningPublicKeyVersions::V1(key).curr();
             }
         }
-        Ok(directory)
+        directory
     }
 }
 
@@ -72,7 +72,7 @@ impl IdentityDirectoryV1 {
 
 impl IdentityDirectoryVersions {
     pub fn into_validated(self) -> MultiDeviceResult<IdentityDirectory> {
-        let directory = self.curr()?;
+        let directory = self.curr();
         directory.validate()?;
         Ok(directory)
     }

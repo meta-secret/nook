@@ -4,7 +4,6 @@ use super::age_crypto::AgeCryptoError;
 use super::validation::ValidationError;
 use super::vault_crypto::VaultCryptoError;
 use crate::{SentinelParticipantCount, SentinelShareCount, SentinelThreshold};
-use nook_app_common::MigrationError;
 use thiserror::Error;
 
 pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
@@ -17,9 +16,6 @@ pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
     doc = "Why a keyring or device membership operation failed, without its identifiers."
 )]
 pub enum MultiDeviceError {
-    #[error("Unsupported vault record migration")]
-    RecordMigration(#[source] Box<MigrationError>),
-
     #[error("Failed to generate key: {0}")]
     GenerateKey(String),
 
@@ -225,10 +221,4 @@ pub enum MultiDeviceError {
 
     #[error(transparent)]
     Age(#[from] AgeCryptoError),
-}
-
-impl From<MigrationError> for MultiDeviceError {
-    fn from(error: MigrationError) -> Self {
-        Self::RecordMigration(Box::new(error))
-    }
 }

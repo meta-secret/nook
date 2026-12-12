@@ -12,8 +12,8 @@ use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, MigrationError, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested,
-    VersionFamily, Versioned, VersionedObject,
+    Current, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::de::SeqAccess;
 use serde::{Deserialize, Serialize};
@@ -73,9 +73,9 @@ impl VersionFamily for SecretTypeVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -236,10 +236,11 @@ impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationV2 {
 
 impl RecordTypeDeclarationV2 {
     /// Reconstitute the scalar declaration expected by the signed event row.
-    pub fn into_stored(self) -> Result<RecordTypeDeclarationV1, MigrationError> {
+    #[must_use]
+    pub fn into_stored(self) -> RecordTypeDeclarationV1 {
         match self {
-            Self::Secret(kind) => kind.curr().map(RecordTypeDeclarationV1::Secret),
-            Self::Undeclared => Ok(RecordTypeDeclarationV1::Undeclared),
+            Self::Secret(kind) => RecordTypeDeclarationV1::Secret(kind.curr()),
+            Self::Undeclared => RecordTypeDeclarationV1::Undeclared,
         }
     }
 }
@@ -273,15 +274,21 @@ impl ReadNested for RecordTypeDeclarationVersions {
     }
 }
 
+impl RecordTypeDeclarationVersions {
+    fn into_v2(self) -> RecordTypeDeclarationV2 {
+        match self {
+            Self::V1(value) => value.upgrade(),
+            Self::V2(value) => value,
+        }
+    }
+}
+
 impl VersionFamily for RecordTypeDeclarationVersions {
     type Current = RecordTypeDeclarationV2;
     const ID: ObjectId = ObjectId::RecordTypeDeclaration;
 
     fn advance(self) -> Self {
-        match self {
-            Self::V1(declaration) => Self::V2(declaration.upgrade()),
-            current @ Self::V2(_) => current,
-        }
+        Self::V2(self.into_v2())
     }
 
     fn version(&self) -> ObjectVersion {
@@ -291,18 +298,12 @@ impl VersionFamily for RecordTypeDeclarationVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        match self {
-            Self::V1(_) => Err(MigrationError::TargetMismatch {
-                requested: Self::CURRENT,
-                actual: RecordTypeDeclarationV1::VERSION,
-            }),
-            Self::V2(RecordTypeDeclarationV2::Secret(kind)) => Ok(RecordTypeDeclarationV2::Secret(
-                Nested::new(SecretTypeVersions::from(kind.curr()?)),
-            )),
-            Self::V2(RecordTypeDeclarationV2::Undeclared) => {
-                Ok(RecordTypeDeclarationV2::Undeclared)
+    fn curr(self) -> Current<Self> {
+        match self.into_v2() {
+            RecordTypeDeclarationV2::Secret(kind) => {
+                RecordTypeDeclarationV2::Secret(Nested::new(kind.curr().into()))
             }
+            RecordTypeDeclarationV2::Undeclared => RecordTypeDeclarationV2::Undeclared,
         }
     }
 }
@@ -332,11 +333,12 @@ pub struct StoredSecretRecord {
 
 impl StoredSecretRecord {
     /// Migrate the declaration independently while retaining the original opaque payload.
-    pub fn curr(mut self) -> Result<Self, MigrationError> {
+    #[must_use]
+    pub fn curr(mut self) -> Self {
         self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type)
-            .curr()?
-            .into_stored()?;
-        Ok(self)
+            .curr()
+            .into_stored();
+        self
     }
 }
 
@@ -344,7 +346,7 @@ impl StoredSecretRecord {
 mod tests {
     use super::*;
     use crate::AgeArmoredCiphertext;
-    use nook_app_common::Migration;
+    use nook_app_common::{Migration, MigrationError};
 
     #[test]
     fn record_declaration_rejects_unknown_migrations() -> anyhow::Result<()> {
@@ -368,10 +370,18 @@ mod tests {
             RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target),
             Err(MigrationError::Unsupported(request)) if request == unknown_target
         ));
-        let current = RecordTypeDeclarationVersions::V1(declaration).curr()?;
-        assert_eq!(current.into_stored()?, declaration);
         assert_eq!(serde_json::to_string(&declaration)?, r#""api-key""#);
         Ok(())
+    }
+
+    #[test]
+    fn both_declaration_versions_resolve_the_same_nested_secret_type() {
+        let original = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
+        let current: RecordTypeDeclarationV2 = RecordTypeDeclarationVersions::V1(original).curr();
+        let nested = Nested::new(SecretTypeVersions::V1(SecretTypeV1::ApiKey));
+        assert_eq!(current, RecordTypeDeclarationV2::Secret(nested));
+        let resolved = RecordTypeDeclarationVersions::V2(current).curr();
+        assert_eq!(resolved.into_stored(), original);
     }
 
     #[test]
@@ -468,7 +478,7 @@ mod tests {
         assert!(encoded.get("data").is_some());
 
         let decoded: StoredSecretRecord = serde_json::from_value(encoded)?;
-        let current = decoded.curr()?;
+        let current = decoded.curr();
         assert_eq!(current, record);
         assert_eq!(current.classify()?.to_stored()?, record);
 
@@ -480,7 +490,7 @@ mod tests {
         let encoded_auth_row = serde_json::to_value(&auth_row)?;
         assert!(encoded_auth_row.get("type").is_none());
         assert_eq!(
-            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?.curr()?,
+            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?.curr(),
             auth_row
         );
         let explicit_null = serde_json::json!({"id": "auth:key", "type": null, "data": "{}"});

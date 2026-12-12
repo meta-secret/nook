@@ -9,7 +9,7 @@ use crate::{AppId, AuthKeyId, DeviceId};
 use crate::{RecordTypeDeclarationV1, SecretTypeVersions};
 use age::pq::Identity;
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use std::collections::HashMap;
 
@@ -102,18 +102,16 @@ impl VersionFamily for VaultMetaRecordVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(record) = self;
         match record {
-            VaultMetaRecordV1::Secret(id, kind, payload) => Ok(VaultMetaRecord::Secret(
-                id,
-                SecretTypeVersions::V1(kind).curr()?,
-                payload,
-            )),
-            VaultMetaRecordV1::Join(id, join) => Ok(VaultMetaRecord::Join(id, join.curr()?)),
+            VaultMetaRecordV1::Secret(id, kind, payload) => {
+                VaultMetaRecord::Secret(id, SecretTypeVersions::V1(kind).curr(), payload)
+            }
+            VaultMetaRecordV1::Join(id, join) => VaultMetaRecord::Join(id, join.curr()),
             VaultMetaRecordV1::Auth(..)
             | VaultMetaRecordV1::Member(..)
-            | VaultMetaRecordV1::SentinelShare(..) => Ok(record),
+            | VaultMetaRecordV1::SentinelShare(..) => record,
         }
     }
 }
@@ -121,7 +119,7 @@ impl VersionFamily for VaultMetaRecordVersions {
 impl StoredSecretRecord {
     pub fn classify(&self) -> MultiDeviceResult<VaultMetaRecord> {
         let record = self.classify_v1()?;
-        Ok(VaultMetaRecordVersions::V1(record).curr()?)
+        Ok(VaultMetaRecordVersions::V1(record).curr())
     }
 
     fn classify_v1(&self) -> MultiDeviceResult<VaultMetaRecordV1> {

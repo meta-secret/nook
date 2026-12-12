@@ -7,8 +7,7 @@
 #[cfg(test)]
 use crate::DeviceIdentityProtection;
 use nook_app_common::{
-    Current, MigrationError, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 
 use std::collections::HashSet;
@@ -84,9 +83,10 @@ impl LocalIdentityKeyringEntryV2 {
         })
     }
 
-    fn curr(mut self) -> Result<Self, MigrationError> {
-        self.wrapped_app_key = Nested::new(self.wrapped_app_key.curr()?.into());
-        Ok(self)
+    #[must_use]
+    fn curr(mut self) -> Self {
+        self.wrapped_app_key = Nested::new(self.wrapped_app_key.curr().into());
+        self
     }
 
     pub fn protected(
@@ -239,15 +239,21 @@ impl From<LocalIdentityKeyringV2> for LocalIdentityKeyringVersions {
     }
 }
 
+impl LocalIdentityKeyringVersions {
+    fn into_v2(self) -> LocalIdentityKeyringV2 {
+        match self {
+            Self::V1(value) => value.upgrade(),
+            Self::V2(value) => value,
+        }
+    }
+}
+
 impl VersionFamily for LocalIdentityKeyringVersions {
     type Current = LocalIdentityKeyringV2;
     const ID: ObjectId = ObjectId::LocalIdentityKeyring;
 
     fn advance(self) -> Self {
-        match self {
-            Self::V1(keyring) => Self::V2(keyring.upgrade()),
-            current @ Self::V2(_) => current,
-        }
+        Self::V2(self.into_v2())
     }
 
     fn version(&self) -> ObjectVersion {
@@ -257,19 +263,14 @@ impl VersionFamily for LocalIdentityKeyringVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        let Self::V2(mut keyring) = self else {
-            return Err(MigrationError::TargetMismatch {
-                requested: Self::CURRENT,
-                actual: self.version(),
-            });
-        };
+    fn curr(self) -> Current<Self> {
+        let mut keyring = self.into_v2();
         keyring.entries = keyring
             .entries
             .into_iter()
             .map(LocalIdentityKeyringEntryV2::curr)
-            .collect::<Result<_, _>>()?;
-        Ok(keyring)
+            .collect();
+        keyring
     }
 }
 

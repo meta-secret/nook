@@ -115,7 +115,7 @@ impl LocalIdentityKeyringV2 {
             }
             _ => return Err(Error::custom("unsupported local identity keyring version")),
         };
-        let current = keyring.curr().map_err(serde_json::Error::custom)?;
+        let current = keyring.curr();
         current
             .validate()
             .map_err(|_| serde_json::Error::custom("invalid local identity keyring"))?;
