@@ -161,7 +161,7 @@ impl CheckedPasskeyAssertion<'_> {
         })
     }
 }
-impl PasskeySecret {
+impl crate::PasskeySecretV1 {
     fn same_credential_material(&self, right: &Self) -> bool {
         let left = self;
         left.version == right.version

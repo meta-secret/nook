@@ -1,6 +1,6 @@
 //! Recorded credential metadata is owned by the credential that produced it.
 
-use super::{DeviceAccessProfile, PasskeyAccessProfile};
+use super::{DeviceAccessProfileV1, PasskeyAccessProfile};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -20,7 +20,7 @@ impl DeviceCredentialProfile {
 #[error("passkey credential metadata is not recorded")]
 pub struct PasskeyMetadataUnrecorded;
 
-impl DeviceAccessProfile {
+impl DeviceAccessProfileV1 {
     pub fn require_passkey(&self) -> Result<&PasskeyAccessProfile, PasskeyMetadataUnrecorded> {
         match &self.credential {
             DeviceCredentialProfile::Unrecorded => Err(PasskeyMetadataUnrecorded),

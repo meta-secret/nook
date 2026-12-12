@@ -5,14 +5,15 @@
 )]
 
 use super::{
-    DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS, DeviceAccessIdentityState, DeviceAccessProfile,
-    DeviceAccessProfileDecodeResult, DeviceAccessProfileVersionEnvelope,
-    DeviceAccessProtectionKind, DeviceAccessProviderLabelError, DeviceCredentialProfile,
-    PasskeyAccessProfile,
+    DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS, DeviceAccessIdentityState,
+    DeviceAccessProfileDecodeResult, DeviceAccessProfileV1, DeviceAccessProfileVersionEnvelope,
+    DeviceAccessProfileVersions, DeviceAccessProtectionKind, DeviceAccessProviderLabelError,
+    DeviceCredentialProfile, PasskeyAccessProfile,
 };
 use crate::{
     AppId, IdentityDirectory, IdentityRecord, IdentityVaultBinding, StoreId, WrappedDeviceIdentity,
 };
+use nook_app_common::VersionFamily;
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,20 +82,20 @@ impl IdentityVaultAppGrant<'_> {
     }
 }
 
-impl DeviceAccessProfile {
+impl DeviceAccessProfileV1 {
     /// Decode a persisted device-access profile at its schema boundary.
     #[must_use]
     pub fn decode(raw: &str) -> DeviceAccessProfileDecodeResult {
         let Ok(envelope) = serde_json::from_str::<DeviceAccessProfileVersionEnvelope>(raw) else {
             return DeviceAccessProfileDecodeResult::RecoverableDefault;
         };
-        if envelope.version.is_future() {
+        if envelope.version > DeviceAccessProfileVersions::CURRENT {
             return DeviceAccessProfileDecodeResult::FutureVersion;
         }
-        if !envelope.version.is_current() {
+        let Ok(stored) = serde_json::from_str(raw) else {
             return DeviceAccessProfileDecodeResult::RecoverableDefault;
-        }
-        match serde_json::from_str::<DeviceAccessProfile>(raw) {
+        };
+        match DeviceAccessProfileVersions::V1(stored).curr() {
             Ok(profile)
                 if match &profile.credential {
                     DeviceCredentialProfile::Unrecorded => true,

@@ -5,7 +5,7 @@
 //! record and carries only public credential facts.
 
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
-use crate::{PasskeyCredentialKey, PasskeySecret, PasskeySignatureCount};
+use crate::{PasskeyCredentialKey, PasskeySecretV1, PasskeySignatureCount};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 use nook_i18n::keys;
@@ -129,7 +129,7 @@ impl fmt::Debug for PasskeyDetails {
     }
 }
 
-impl PasskeySecret {
+impl PasskeySecretV1 {
     /// Build the secret-free detail projection for this passkey.
     ///
     /// # Errors
@@ -197,7 +197,9 @@ impl PasskeyCredentialKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PASSKEY_SECRET_VERSION, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose};
+    use crate::{
+        PASSKEY_SECRET_VERSION, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose, PasskeySecret,
+    };
 
     /// `head -c 77 /dev/zero | tr '\0' '\n' | openssl dgst -sha256 -binary | base64`, unpadded.
     const FINGERPRINT_OF_77_BYTES_OF_10: &str =
