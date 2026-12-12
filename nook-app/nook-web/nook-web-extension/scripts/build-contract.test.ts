@@ -126,3 +126,26 @@ test('builds the side panel with the Nook tab and no toolbar popup page', () => 
     inputs: ['index.html'],
   })
 })
+
+test('only the tab and side panel share the workers’ exact WASM paths', () => {
+  const plan = new ExtensionPageBuildPlan()
+  const vault = ['nook_wasm_bg.wasm']
+  const companion = ['nook_companion_wasm_bg.wasm']
+  expect(plan.assetFileName(ExtensionPageBuild.Pages, vault)).toBe(
+    'background/nook_wasm_bg.wasm',
+  )
+  expect(plan.assetFileName(ExtensionPageBuild.Pages, companion)).toBe(
+    'content/nook_companion_wasm_bg.wasm',
+  )
+  const hashed = 'assets/[name]-[hash].[ext]'
+  for (const picker of [
+    ExtensionPageBuild.LoginPicker,
+    ExtensionPageBuild.PersonalPicker,
+  ]) {
+    expect(plan.assetFileName(picker, vault)).toBe(hashed)
+    expect(plan.assetFileName(picker, companion)).toBe(hashed)
+  }
+  expect(plan.assetFileName(ExtensionPageBuild.Pages, ['other.wasm'])).toBe(
+    hashed,
+  )
+})

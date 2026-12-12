@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import {
   ExtensionReleaseChannel,
   type ExtensionChannel,
@@ -87,6 +88,28 @@ export type ExtensionPageBuildLayout = {
 /** Where each extension page is built from and emitted to. */
 export class ExtensionPageBuildPlan {
   static readonly NOOK_TAB_PAGE_PATH = 'popup/index.html'
+
+  // The tab and side panel share these binaries with the workers. The
+  // web-accessible pickers keep their own assets under their own paths.
+  readonly sharedWasm = [
+    {
+      source: 'src/vault-app/lib/nook-wasm/nook_wasm_bg.wasm',
+      destination: 'background/nook_wasm_bg.wasm',
+    },
+    {
+      source: 'src/extension/nook-companion-wasm/nook_companion_wasm_bg.wasm',
+      destination: 'content/nook_companion_wasm_bg.wasm',
+    },
+  ] as const
+
+  assetFileName(build: ExtensionPageBuild, names: readonly string[]): string {
+    if (build === ExtensionPageBuild.Pages) {
+      for (const { source, destination } of this.sharedWasm) {
+        if (names.includes(basename(source))) return destination
+      }
+    }
+    return 'assets/[name]-[hash].[ext]'
+  }
 
   layout(build: ExtensionPageBuild): ExtensionPageBuildLayout {
     switch (build) {
