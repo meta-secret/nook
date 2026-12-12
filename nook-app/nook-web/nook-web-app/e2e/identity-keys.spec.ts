@@ -27,7 +27,7 @@ test.describe('identity keys', () => {
     })
     const key = page.getByTestId('identity-key')
     await expect(key).toHaveCount(1)
-    // Opening the vault names this browser after its browser and OS.
+    // The local app label shows this browser and OS without publishing them.
     await expect(key).toContainText(/Chrome on \w+/)
 
     await key.getByTestId('identity-key-rename').click()

@@ -8,6 +8,7 @@ import {
 } from "$app-wasm";
 import { I18N_KEYS } from "../../../../generated/i18n-keys";
 import type { VaultState } from "$lib/vault.svelte";
+import { CurrentDeviceName } from "../settings/current-device-name";
 import { type DashboardView } from "../devices-access-dashboard-state";
 import type { IdentityDirectoryEntry } from "./identity-directory-view";
 import { IdentityAccessPresentation } from "./identity-access-list";
@@ -66,14 +67,21 @@ export class IdentityKeyInventory {
         key: I18N_KEYS.DevicesAccessOtherAppKey,
         replacements: { count: String(index + 1) },
       };
+      // An unnamed installation can describe this browser locally. Never
+      // write that description into the shared member label.
+      const nameRequest: ConstructorParameters<typeof CurrentDeviceName>[0] = {
+        t: vault.t,
+      };
       const appBase = {
         key: `app:${member.appId}`,
         title: member.label.displayText(() =>
           isCompanion
             ? vault.t(I18N_KEYS.DevicesAccessCompanionSession)
-            : isCurrent || isLocal
-              ? vault.t(I18N_KEYS.DevicesAccessThisBrowserAppKey)
-              : vault.t(fallbackTitleArgs),
+            : currentIdentity && isCurrent && identity.vaults.length > 0
+              ? new CurrentDeviceName(nameRequest).text
+              : isCurrent || isLocal
+                ? vault.t(I18N_KEYS.DevicesAccessThisBrowserAppKey)
+                : vault.t(fallbackTitleArgs),
         ),
         appId: member.appId,
       };

@@ -355,7 +355,9 @@ export class IdentityControlModel {
     };
     const loaded = await this.withManager(request);
     if (epoch !== this.evidenceEpoch)
-      return err(new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged));
+      return err(
+        new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+      );
     if (loaded.isErr()) {
       if (expectedIdentityId === false) {
         this.view = {
