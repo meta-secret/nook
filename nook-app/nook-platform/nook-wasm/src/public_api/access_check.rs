@@ -188,6 +188,7 @@ pub(crate) struct CheckedPasskey<'a> {
 /// A passkey's re-derived app key and member signer, the record that
 /// protects the app key with that passkey, and the fingerprint that names it.
 pub(crate) struct DerivedPasskey {
+    pub(crate) ceremony_rp: nook_core::CreationRpId,
     pub(crate) fingerprint: String,
     pub(crate) app_key: DeviceIdentity,
     pub(crate) signer: SigningSeedHex,
@@ -220,6 +221,7 @@ impl CheckedPasskey<'_> {
             ));
         };
         Ok(DerivedPasskey {
+            ceremony_rp: BrowserPasskeyClient::ceremony_rp(self.rp_id),
             fingerprint,
             app_key: DeviceIdentity::from_secret_str(material.identity_secret())?,
             signer: signer.clone(),
