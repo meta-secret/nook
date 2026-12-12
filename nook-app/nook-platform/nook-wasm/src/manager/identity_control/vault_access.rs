@@ -94,8 +94,8 @@ impl NookVaultManager {
             return Err(error.into());
         }
         if event_log_remote {
-            let yaml = self.serialize_current_projection_yaml()?;
-            NookDatabase::save_to_indexed_db(&yaml).await?;
+            let yaml = self.destination_projection_yaml().await?;
+            NookDatabase::save_to_indexed_db(yaml.as_str()).await?;
         }
         self.label_local_vault_with_projected_name().await?;
         self.purge_legacy_plaintext_search_catalog().await?;

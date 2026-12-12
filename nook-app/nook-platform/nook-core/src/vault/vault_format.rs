@@ -157,7 +157,10 @@ impl<'a> VaultFormatDocument<'a> {
     }
 
     /// Rename the original copy shared with the archived baseline reader.
-    pub fn rename_in_place(self, update: VaultLabelUpdate<'_>) -> VaultFormatResult<VaultYamlBlob> {
+    pub fn rename_in_place(
+        self,
+        update: &VaultLabelUpdate<'_>,
+    ) -> VaultFormatResult<VaultYamlBlob> {
         let expected =
             VaultStoreIdentity::Assigned(crate::StoreId::parse(update.store_id)?.to_string());
         let writer = match (update.generation, u32::from(self.schema_version()?)) {
@@ -607,7 +610,7 @@ mod tests {
         assert_eq!(archived.schema_version, 1);
         assert_eq!(archived.secrets, rows);
         let renamed =
-            VaultFormatDocument::new(replacement.as_str()).rename_in_place(VaultLabelUpdate {
+            VaultFormatDocument::new(replacement.as_str()).rename_in_place(&VaultLabelUpdate {
                 store_id: "store_SMypl8K0w9Y",
                 name: "Renamed",
                 generation: crate::VaultGenerationFormat::Baseline,
@@ -652,7 +655,7 @@ mod tests {
             ] {
                 assert!(
                     VaultFormatDocument::new(source)
-                        .rename_in_place(VaultLabelUpdate {
+                        .rename_in_place(&VaultLabelUpdate {
                             store_id: "store_abcdefghijk",
                             name: "Renamed",
                             generation,
@@ -674,7 +677,7 @@ mod tests {
             let doc = VaultFormatDocument::new(invalid);
             assert!(VaultRecordSet::new(&[]).replacing_baseline(&doc).is_err());
             assert!(
-                doc.rename_in_place(VaultLabelUpdate {
+                doc.rename_in_place(&VaultLabelUpdate {
                     store_id: "store_SMypl8K0w9Y",
                     name: "Renamed",
                     generation: crate::VaultGenerationFormat::Baseline,

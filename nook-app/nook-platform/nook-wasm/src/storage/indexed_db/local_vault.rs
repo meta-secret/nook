@@ -503,7 +503,7 @@ impl NookDatabase {
             NookDatabase::load_vault_blob(store_id).await?
         {
             let document = nook_core::VaultFormatDocument::new(&content);
-            let named = document.rename_in_place(nook_core::VaultLabelUpdate {
+            let named = document.rename_in_place(&nook_core::VaultLabelUpdate {
                 store_id,
                 name: trimmed,
                 generation: SimpleGeneration::native_format(),
