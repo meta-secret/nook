@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { Button } from "$lib/components/ui/button";
+  import { Label } from "$lib/components/ui/label";
+  import { Textarea } from "$lib/components/ui/textarea";
   import type {
     SentinelActionResult,
     SentinelGenesisDeliveryCompletionOutcome,
@@ -307,13 +310,16 @@
                   {rosterCount}/{participantCount}
                 </span>
               </div>
-              <textarea
-                class="min-h-28 w-full border border-border bg-card p-3 text-xs text-foreground"
+              <Textarea
+                variant="code"
+                class="min-h-28 rounded-none bg-card py-3 text-foreground"
                 readonly
                 data-testid="sentinel-genesis-request-output"
-                value={request}></textarea>
-              <button
-                class="inline-flex items-center gap-2 border border-dim px-4 py-2 text-xs"
+                value={request}
+              />
+              <Button
+                variant="terminal"
+                class="inline-flex items-center gap-2 border-dim"
                 data-testid="sentinel-genesis-copy-request"
                 onclick={() =>
                   void (() => {
@@ -339,20 +345,23 @@
                 {copied
                   ? vault.t(I18N_KEYS.CommonCopied)
                   : vault.t(I18N_KEYS.CommonCopy)}
-              </button>
+              </Button>
               {#if status === SentinelGenesisPhase.CollectingParticipants}
-                <label class="block text-terminal">
+                <Label variant="plain" class="block text-terminal">
                   ? {vault.t(I18N_KEYS.LoginSentinelGenesisResponseLabel)} ›
-                  <textarea
-                    class="mt-2 min-h-24 w-full border border-border bg-card p-3 text-xs text-foreground outline-none focus:border-terminal"
+                  <Textarea
+                    variant="code"
+                    class="mt-2 min-h-24 rounded-none bg-card py-3 text-foreground outline-none focus:border-terminal"
                     data-testid="sentinel-genesis-response-input"
                     bind:value={response}
                     placeholder={vault.t(
                       I18N_KEYS.LoginSentinelGenesisResponsePlaceholder,
-                    )}></textarea>
-                </label>
-                <button
-                  class="inline-flex items-center gap-2 border border-dim bg-secondary px-5 py-3 text-xs text-foreground disabled:opacity-30"
+                    )}
+                  />
+                </Label>
+                <Button
+                  variant="terminal"
+                  class="inline-flex items-center gap-2 border-dim bg-secondary px-5 py-3 text-foreground disabled:opacity-30"
                   data-testid="sentinel-genesis-add-participant"
                   disabled={!response.trim() || isBusy || actionBusy}
                   onclick={() => void addParticipant()}
@@ -361,7 +370,7 @@
                       class="size-4 animate-spin"
                     />{:else}<KeyRound class="size-4" />{/if}
                   {vault.t(I18N_KEYS.LoginSentinelGenesisAddParticipant)}
-                </button>
+                </Button>
               {/if}
             </div>
           {/if}
@@ -374,17 +383,18 @@
               </p>
               <div class="mt-3 flex flex-wrap gap-2">
                 {#each policyDraft.participantChoices as choice (choice)}
-                  <button
+                  <Button
+                    variant="terminal"
                     {...choice === participantCount
                       ? {
                           "data-testid": "sentinel-genesis-participant-count",
                         }
                       : {}}
-                    class={`border px-4 py-2 text-xs ${choice === participantCount ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}`}
+                    class={choice === participantCount ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}
                     data-participant-count={choice}
                     onclick={() => chooseTotal(choice)}
                     >❯ {choice}
-                    {vault.t(I18N_KEYS.LoginSentinelTerminalDevices)}</button
+                    {vault.t(I18N_KEYS.LoginSentinelTerminalDevices)}</Button
                   >
                 {/each}
               </div>
@@ -395,13 +405,14 @@
               </p>
               <div class="mt-3 flex flex-wrap gap-2">
                 {#each policyDraft.thresholdChoices as choice (choice)}
-                  <button
+                  <Button
+                    variant="terminal"
                     {...choice === threshold
                       ? { "data-testid": "sentinel-genesis-threshold" }
                       : {}}
-                    class={`border px-4 py-2 text-xs ${choice === threshold ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}`}
+                    class={choice === threshold ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}
                     onclick={() => chooseThreshold(choice)}
-                    >❯ {choice} of {participantCount}</button
+                    >❯ {choice} of {participantCount}</Button
                   >
                 {/each}
               </div>
@@ -411,19 +422,21 @@
                   <span class="text-terminal">?</span>
                   {vault.t(I18N_KEYS.LoginSentinelTerminalStartQuestion)}
                 </p>
-                <button
-                  class="flex items-center gap-2 border border-terminal bg-secondary px-5 py-3 text-xs text-foreground disabled:opacity-30"
+                <Button
+                  variant="terminal"
+                  class="flex items-center gap-2 border-terminal bg-secondary px-5 py-3 text-foreground disabled:opacity-30"
                   data-testid="sentinel-genesis-start"
                   disabled={!policyValid || isBusy || actionBusy}
                   onclick={() => void start()}
                 >
                   <KeyRound class="size-4" />
                   {vault.t(I18N_KEYS.LoginSentinelGenesisStart)}
-                </button>
+                </Button>
               </div>
             {:else if canFinalize}
-              <button
-                class="flex items-center gap-2 border border-terminal bg-secondary px-5 py-3 text-xs text-foreground disabled:opacity-30"
+              <Button
+                variant="terminal"
+                class="flex items-center gap-2 border-terminal bg-secondary px-5 py-3 text-foreground disabled:opacity-30"
                 data-testid="sentinel-genesis-finalize"
                 disabled={!canFinalize || isBusy || actionBusy}
                 onclick={() => void finalize()}
@@ -434,7 +447,7 @@
                     ? I18N_KEYS.LoginSentinelGenesisPhaseAwaitingCompletionCheck
                     : I18N_KEYS.LoginSentinelGenesisFinalize,
                 )}
-              </button>
+              </Button>
             {/if}
           </div>
 
@@ -465,11 +478,13 @@
                     <p class="text-xs">
                       {vault.t(participantMessage)}
                     </p>
-                    <textarea
-                      class="mt-2 min-h-20 w-full border border-border bg-card p-3 text-xs"
+                    <Textarea
+                      variant="code"
+                      class="mt-2 min-h-20 rounded-none bg-card py-3"
                       readonly
                       data-testid="sentinel-genesis-delivery-output"
-                      value={delivery.payload}></textarea>
+                      value={delivery.payload}
+                    />
                     <SentinelDeliveryCopy {vault} payload={delivery.payload} />
                   </div>
                 </div>
@@ -482,8 +497,9 @@
                   I18N_KEYS.LoginSentinelOnboardingVaultReadyDescription,
                 )}
               </p>
-              <button
-                class="mt-5 border border-terminal px-5 py-3 text-xs disabled:opacity-30"
+              <Button
+                variant="terminal"
+                class="mt-5 border-terminal px-5 py-3 disabled:opacity-30"
                 data-testid="sentinel-genesis-delivery-complete"
                 disabled={memberDeliveries.length === 0}
                 onclick={async () => {
@@ -493,7 +509,7 @@
                 }}
               >
                 {vault.t(I18N_KEYS.LoginSentinelOnboardingFinishAction)}
-              </button>
+              </Button>
             </div>
           {/if}
         </div>

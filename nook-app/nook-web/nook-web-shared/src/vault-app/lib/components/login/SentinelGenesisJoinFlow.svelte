@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Label } from "$lib/components/ui/label";
+  import { Textarea } from "$lib/components/ui/textarea";
   import type {
     SentinelActionResult,
     SentinelGenesisRequestMemoryOutcome,
@@ -242,12 +244,14 @@
           loadingLabel={vault.t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
         />
         <div class="space-y-2">
-          <textarea
+          <Textarea
+            variant="code"
             id="sentinel-generated-response"
-            class="min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+            class="min-h-20"
             readonly
             data-testid="sentinel-genesis-generated-response"
-            value={generatedParticipantResponseLink}></textarea>
+            value={generatedParticipantResponseLink}
+          />
           {#if generatedParticipantFingerprint}
             <p
               class="text-xs text-muted-foreground"
@@ -322,21 +326,20 @@
       <p class="text-xs text-pretty text-muted-foreground">
         {vault.t(I18N_KEYS.LoginSentinelGenesisInvitationRequiredDescription)}
       </p>
-      <label
-        class="text-xs font-medium text-foreground"
-        for="sentinel-participant-request"
-      >
+      <Label variant="caption" for="sentinel-participant-request">
         {vault.t(I18N_KEYS.LoginSentinelGenesisJoinRequestLabel)}
-      </label>
-      <textarea
+      </Label>
+      <Textarea
+        variant="code"
         id="sentinel-participant-request"
-        class="min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+        class="min-h-20"
         data-testid="sentinel-genesis-join-request-input"
         placeholder={vault.t(
           I18N_KEYS.LoginSentinelGenesisJoinRequestPlaceholder,
         )}
         bind:value={sessionParticipantRequest}
-        disabled={isBusy || actionBusy}></textarea>
+        disabled={isBusy || actionBusy}
+      />
       <Button
         type="button"
         class="w-full sm:w-auto"
@@ -365,36 +368,34 @@
       <p class="text-xs text-pretty text-muted-foreground">
         {vault.t(I18N_KEYS.LoginSentinelGenesisJoinShareDescription)}
       </p>
-      <label
-        class="text-xs font-medium text-foreground"
-        for="sentinel-share-request"
-      >
+      <Label variant="caption" for="sentinel-share-request">
         {vault.t(I18N_KEYS.LoginSentinelGenesisJoinShareRequestLabel)}
-      </label>
-      <textarea
+      </Label>
+      <Textarea
+        variant="code"
         id="sentinel-share-request"
-        class="min-h-16 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+        class="min-h-16"
         data-testid="sentinel-genesis-share-request-input"
         placeholder={vault.t(
           I18N_KEYS.LoginSentinelGenesisJoinShareRequestPlaceholder,
         )}
         bind:value={participantRequest}
-        disabled={isBusy || actionBusy}></textarea>
-      <label
-        class="text-xs font-medium text-foreground"
-        for="sentinel-received-share"
-      >
+        disabled={isBusy || actionBusy}
+      />
+      <Label variant="caption" for="sentinel-received-share">
         {vault.t(I18N_KEYS.LoginSentinelGenesisReceiveShareLabel)}
-      </label>
-      <textarea
+      </Label>
+      <Textarea
+        variant="code"
         id="sentinel-received-share"
-        class="min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+        class="min-h-20"
         data-testid="sentinel-genesis-receive-share-input"
         placeholder={vault.t(
           I18N_KEYS.LoginSentinelGenesisReceiveSharePlaceholder,
         )}
         bind:value={participantShare}
-        disabled={isBusy || actionBusy}></textarea>
+        disabled={isBusy || actionBusy}
+      />
       <Button
         type="button"
         variant="outline"

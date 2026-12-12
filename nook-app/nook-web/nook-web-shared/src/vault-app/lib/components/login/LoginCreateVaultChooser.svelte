@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from "$lib/components/ui/button";
   import { err } from "neverthrow";
   import {
     VaultStorageFailure,
@@ -18,7 +19,7 @@
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { getContext, type ComponentProps } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { Dialog } from "bits-ui";
+  import * as Dialog from "$lib/components/ui/dialog";
   import {
     ArrowRight,
     Check,
@@ -468,45 +469,42 @@
 {#if !quickStart && activeDashboard.kind === SentinelDashboardChoiceKind.Chosen}
   {@const dashboard = activeDashboard.dashboard}
   <Dialog.Root open>
-    <Dialog.Portal>
-      <Dialog.Content
-        class={[
-          "fixed inset-0 z-40 w-full overflow-y-auto bg-background contain-none! animate-in fade-in duration-300",
-          dashboard === SentinelDashboard.Terminal && "font-mono text-terminal",
-          dashboard === SentinelDashboard.CardStack && "text-foreground [background-image:var(--stack-light)]",
-        ]}
-        data-testid="login-create-vault-chooser"
-        data-sentinel-dashboard={dashboard}
-        aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
-        escapeKeydownBehavior="ignore"
-        interactOutsideBehavior="ignore"
-        {@attach hostPasskeyPrompt}
-        {@attach isolateDashboard}
-      >
-        {@render dashboardUtilities()}
-        <SentinelDashboardSurface
-          {vault}
-          {dashboard}
-          bind:name={sentinelName}
-          bind:participantCount={sentinelParticipantCount}
-          bind:threshold={sentinelThreshold}
-          status={sentinelGenesisPhase}
-          request={sentinelGenesisInvitationLink}
-          participantResponse={sentinelParticipantResponse}
-          participants={sentinelGenesisParticipants}
-          deliveries={sentinelGenesisDeliveries}
-          isBusy={isBusy || sentinelActionBusy}
-          {initiatorFingerprint}
-          initiatorKeyLoading={initiatorKeyLoading || isBusy}
-          onPrepareInitiator={prepareInitiatorDeviceKeys}
-          onBack={goBack}
-          onStart={startSentinelGenesis}
-          onAddCardParticipant={addCardParticipant}
-          onAddTerminalParticipant={addTerminalParticipant}
-          {...dashboardOptionalProps}
-        />
-      </Dialog.Content>
-    </Dialog.Portal>
+    <Dialog.Content
+      class={[
+        dashboard === SentinelDashboard.Terminal && "font-mono text-terminal",
+        dashboard === SentinelDashboard.CardStack && "[background-image:var(--stack-light)]",
+      ]}
+      data-testid="login-create-vault-chooser"
+      data-sentinel-dashboard={dashboard}
+      aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
+      escapeKeydownBehavior="ignore"
+      interactOutsideBehavior="ignore"
+      {@attach hostPasskeyPrompt}
+      {@attach isolateDashboard}
+    >
+      {@render dashboardUtilities()}
+      <SentinelDashboardSurface
+        {vault}
+        {dashboard}
+        bind:name={sentinelName}
+        bind:participantCount={sentinelParticipantCount}
+        bind:threshold={sentinelThreshold}
+        status={sentinelGenesisPhase}
+        request={sentinelGenesisInvitationLink}
+        participantResponse={sentinelParticipantResponse}
+        participants={sentinelGenesisParticipants}
+        deliveries={sentinelGenesisDeliveries}
+        isBusy={isBusy || sentinelActionBusy}
+        {initiatorFingerprint}
+        initiatorKeyLoading={initiatorKeyLoading || isBusy}
+        onPrepareInitiator={prepareInitiatorDeviceKeys}
+        onBack={goBack}
+        onStart={startSentinelGenesis}
+        onAddCardParticipant={addCardParticipant}
+        onAddTerminalParticipant={addTerminalParticipant}
+        {...dashboardOptionalProps}
+      />
+    </Dialog.Content>
   </Dialog.Root>
 {:else}
   <div class="w-full animate-in fade-in duration-300" data-testid="login-create-vault-chooser">
@@ -569,9 +567,8 @@
                         data-testid="get-started-path-list"
                       >
                         {#if appKind !== VaultApplication.Simple}
-                          <button
-                            type="button"
-                            class="grid grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
+                          <Button
+                            variant="choice-path"
                             data-testid="get-started-path-sentinel"
                             disabled={isBusy}
                             onclick={chooseSentinelCreatePath}
@@ -599,7 +596,7 @@
                               class="nk-action-arrow size-4"
                               aria-hidden="true"
                             />
-                          </button>
+                          </Button>
                         {/if}
                       </div>
 
@@ -624,9 +621,9 @@
                       })()}
                     </p>
                     <div class="grid gap-3 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        class="group rounded-xl border border-border bg-background p-4 text-left transition hover:border-foreground/40 hover:shadow-md disabled:opacity-60"
+                      <Button
+                        variant="tile"
+                        class="hover:border-foreground/40"
                         id="sentinel-dashboard-card-stack"
                         data-testid="sentinel-dashboard-card-stack"
                         disabled={isBusy}
@@ -654,10 +651,10 @@
                             I18N_KEYS.LoginSentinelDashboardCardStackDescription,
                           )}
                         </span>
-                      </button>
-                      <button
-                        type="button"
-                        class="group rounded-xl border border-border bg-background p-4 text-left text-terminal transition hover:border-terminal/60 hover:shadow-md disabled:opacity-60"
+                      </Button>
+                      <Button
+                        variant="tile"
+                        class="text-terminal hover:border-terminal/60"
                         id="sentinel-dashboard-terminal"
                         data-testid="sentinel-dashboard-terminal"
                         disabled={isBusy}
@@ -683,7 +680,7 @@
                             I18N_KEYS.LoginSentinelDashboardTerminalDescription,
                           )}
                         </span>
-                      </button>
+                      </Button>
                     </div>
                   </section>
                 {/if}

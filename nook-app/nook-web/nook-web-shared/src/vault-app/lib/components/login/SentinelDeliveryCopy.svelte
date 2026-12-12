@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { onDestroy } from 'svelte'
   import { Copy } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -28,12 +29,12 @@
   }
 </script>
 
-<button
-  type="button"
-  class="inline-flex items-center gap-2 border border-current/30 px-4 py-2 text-xs"
+<Button
+  variant="terminal"
+  class="inline-flex items-center gap-2 border-current/30"
   data-testid="sentinel-genesis-copy-delivery"
   onclick={() => void copyDelivery()}
 >
   <Copy class="size-4" />
   {vault.t(copied ? I18N_KEYS.CommonCopied : I18N_KEYS.CommonCopy)}
-</button>
+</Button>

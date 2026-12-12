@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { Checkbox } from "$lib/components/ui/checkbox";
+  import { Input } from "$lib/components/ui/input";
+  import { Label } from "$lib/components/ui/label";
+  import { Textarea } from "$lib/components/ui/textarea";
   import { I18N_KEYS, type I18nKey } from "../../../../generated/i18n-keys";
   import {
     Check,
@@ -343,8 +347,8 @@
           </div>
         {/if}
         <div class="mt-5 space-y-3">
-          <button
-            class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 px-5 py-5 text-left transition ${selected === 0 ? "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]" : "border-foreground/5 border-l-border bg-secondary/85"}`}
+          <Button variant="card-row"
+            class={selected === 0 ? "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]" : "border-foreground/5 border-l-border bg-secondary/85"}
             data-testid="sentinel-onboarding-create-keys"
             onclick={() => {
               selected = 0;
@@ -383,12 +387,11 @@
                 {t(I18N_KEYS.LoginSentinelOnboardingCreateKeysAction)}
               </span>
             {/if}
-          </button>
+          </Button>
 
           {#if initiatorKeyReady && onboardingStage !== SentinelCardOnboardingStage.Identity && onboardingStage !== SentinelCardOnboardingStage.Name}
-            <button
-              type="button"
-              class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 border-foreground/10 border-l-success bg-secondary/85 px-5 py-4 text-left transition hover:border-primary/60 hover:bg-accent disabled:cursor-default disabled:hover:border-foreground/10 disabled:hover:border-l-success disabled:hover:bg-secondary/85"
+            <Button variant="card-row"
+              class="border-foreground/10 border-l-success bg-secondary/85 py-4 hover:border-primary/60 hover:bg-accent disabled:cursor-default disabled:hover:border-foreground/10 disabled:hover:border-l-success disabled:hover:bg-secondary/85"
               data-testid="sentinel-onboarding-name-summary-card"
               aria-label={t(I18N_KEYS.LoginVaultNameLabel)}
               disabled={status !== SentinelGenesisPhase.Inactive ||
@@ -411,13 +414,13 @@
                 <b class="mt-1 block truncate text-sm text-foreground">{name}</b>
               </span>
               <Check class="size-4 text-success" />
-            </button>
+            </Button>
           {/if}
 
           {#each participants.slice(1) as participant, index (participant.deviceId)}
             {@const participantMessage: Parameters<typeof t>[0] = { key: I18N_KEYS.LoginSentinelCardStackNamedParticipant, replacements: { name: participant.label || participant.deviceId, number: String(index + 2).padStart(2, "0") } }}
-            <button
-              class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 px-5 py-5 text-left transition ${selected === index + 1 ? "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]" : "border-foreground/5 border-l-border bg-secondary/85"}`}
+            <Button variant="card-row"
+              class={selected === index + 1 ? "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]" : "border-foreground/5 border-l-border bg-secondary/85"}
               onclick={() => (selected = index + 1)}
             >
               <span
@@ -436,7 +439,7 @@
                 </span>
               </span>
               <Check class="size-4 text-success" />
-            </button>
+            </Button>
           {/each}
 
           {#if status === SentinelGenesisPhase.CollectingParticipants && availableRosterSlots > 0}
@@ -452,7 +455,7 @@
                     )}
                   </p>
                 </div>
-                <button
+                <Button variant="plain"
                   class="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-30"
                   data-testid="sentinel-genesis-add-participant"
                   aria-label={t(I18N_KEYS.LoginSentinelGenesisAddParticipant)}
@@ -465,38 +468,39 @@
                   {#if actionBusy}<RefreshCw
                       class="size-5 animate-spin"
                     />{:else}<Plus class="size-5" />{/if}
-                </button>
+                </Button>
               </div>
               <div
                 class="mt-4 grid gap-4"
                 data-testid="sentinel-genesis-participant-fields"
               >
-                <label
+                <Label variant="plain"
                   class="text-[9px] tracking-wider text-muted-foreground uppercase"
                 >
                   {t(I18N_KEYS.LoginSentinelCardStackDeviceNameLabel)}
-                  <input
+                  <Input variant="plain"
                     class="mt-2 h-11 w-full border border-foreground/20 bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
                     data-testid="sentinel-genesis-participant-name"
-                    maxlength="80"
+                    maxlength={80}
                     placeholder={t(
                       I18N_KEYS.LoginSentinelCardStackDeviceNamePlaceholder,
                     )}
                     bind:value={participantLabel}
                   />
-                </label>
-                <label
+                </Label>
+                <Label variant="plain"
                   class="text-[9px] tracking-wider text-muted-foreground uppercase"
                 >
                   {t(I18N_KEYS.LoginSentinelCardStackPublicKeyLabel)}
-                  <textarea
-                    class="mt-2 min-h-24 w-full resize-y border border-foreground/20 bg-background px-3 py-3 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+                  <Textarea variant="code"
+                    class="mt-2 min-h-24 resize-y rounded-none border-foreground/20 py-3 text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
                     data-testid="sentinel-genesis-response-input"
                     placeholder={t(
                       I18N_KEYS.LoginSentinelCardStackPublicKeyPlaceholder,
                     )}
-                    bind:value={response}></textarea>
-                </label>
+                    bind:value={response}
+                  />
+                </Label>
                 {#if response}
                   <div
                     class="border border-success/40 bg-success/5 px-3 py-3"
@@ -567,7 +571,7 @@
             data-testid="sentinel-genesis-name-step"
           >
             <div class="flex flex-wrap items-end gap-5">
-              <label class="min-w-56 flex-1">
+              <Label variant="plain" class="min-w-56 flex-1">
                 <span
                   class="block font-mono text-[9px] tracking-[0.16em] text-primary"
                 >
@@ -578,22 +582,21 @@
                 >
                   {t(I18N_KEYS.LoginVaultNameLabel)}
                 </span>
-                <input
+                <Input variant="plain"
                   class="mt-1 w-full border-b border-foreground/35 bg-transparent py-2 text-xl font-medium text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
                   data-testid="sentinel-genesis-name-input"
                   placeholder={t(I18N_KEYS.LoginVaultNamePlaceholder)}
                   bind:value={name}
                 />
-              </label>
-              <button
-                type="button"
+              </Label>
+              <Button variant="plain"
                 disabled={!name.trim() || isBusy || actionBusy}
                 class="rounded-full border border-primary/45 bg-primary/10 px-5 py-3 font-mono text-[9px] tracking-wider text-primary uppercase transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
                 data-testid="sentinel-onboarding-continue-policy"
                 onclick={continueToPolicy}
               >
                 {t(I18N_KEYS.LoginCreateWizardContinue)}
-              </button>
+              </Button>
             </div>
           </section>
         {:else if status === SentinelGenesisPhase.Inactive && onboardingStage === SentinelCardOnboardingStage.Policy}
@@ -702,7 +705,7 @@
                 onBack={() =>
                   (onboardingStage = SentinelCardOnboardingStage.Name)}
               />
-              <button
+              <Button variant="plain"
                 disabled={!policyValid || isBusy || actionBusy}
                 class="rounded-full bg-primary px-5 py-3 text-[10px] font-bold tracking-wide text-primary-foreground uppercase shadow-[0_8px_24px_color-mix(in_srgb,var(--primary)_18%,transparent)] transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-25"
                 data-testid="sentinel-onboarding-continue-devices"
@@ -711,12 +714,12 @@
                 {policyLabel(
                   I18N_KEYS.LoginSentinelOnboardingContinueWithDevices,
                 )}
-              </button>
+              </Button>
             </div>
           </section>
         {:else if status === SentinelGenesisPhase.CollectingParticipants || canFinalize}
           <div class="mt-6 flex justify-end">
-            <button
+            <Button variant="plain"
               disabled={!canFinalize || isBusy || actionBusy}
               class="rounded-md bg-primary px-7 py-4 text-xs font-bold tracking-wide text-primary-foreground uppercase shadow-[0_12px_30px_color-mix(in_srgb,var(--primary)_18%,transparent)] disabled:opacity-25"
               data-testid="sentinel-genesis-finalize"
@@ -731,7 +734,7 @@
                   ? I18N_KEYS.LoginSentinelGenesisPhaseAwaitingCompletionCheck
                   : I18N_KEYS.LoginSentinelGenesisFinalize,
               )}
-            </button>
+            </Button>
           </div>
         {/if}
 
@@ -751,11 +754,10 @@
             <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
               {t(I18N_KEYS.LoginSentinelOnboardingVaultReadyDescription)}
             </p>
-            <label
+            <Label variant="plain"
               class="mt-5 flex cursor-pointer items-start gap-3 border border-foreground/10 bg-background/60 p-3 text-xs leading-5 text-foreground"
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 class="mt-0.5 size-4 accent-primary"
                 bind:checked={deliveriesAcknowledged}
                 data-testid="sentinel-genesis-delivery-acknowledgement"
@@ -763,7 +765,7 @@
               <span>
                 {t(I18N_KEYS.LoginSentinelOnboardingDeliveryAcknowledgement)}
               </span>
-            </label>
+            </Label>
             <Button
               type="button"
               class="mt-5"
@@ -902,11 +904,12 @@
                       loadingLabel={t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
                     />
                     <div class="space-y-3">
-                      <textarea
-                        class="min-h-28 w-full border border-foreground/15 bg-background p-3 font-mono text-xs text-foreground"
+                      <Textarea variant="code"
+                        class="min-h-28 rounded-none border-foreground/15 py-3 text-foreground"
                         readonly
                         data-testid="sentinel-genesis-request-output"
-                        value={request}></textarea>
+                        value={request}
+                      />
                       <Button
                         type="button"
                         variant="outline"
@@ -969,11 +972,12 @@
                   <p class="text-sm font-semibold">
                     {t(participantMessage)}
                   </p>
-                  <textarea
-                    class="min-h-20 w-full border border-foreground/15 bg-background p-3 font-mono text-xs text-foreground"
+                  <Textarea variant="code"
+                    class="min-h-20 rounded-none border-foreground/15 py-3 text-foreground"
                     readonly
                     data-testid="sentinel-genesis-delivery-output"
-                    value={delivery.payload}></textarea>
+                    value={delivery.payload}
+                  />
                   <SentinelDeliveryCopy {vault} payload={delivery.payload} />
                 </div>
               </div>
