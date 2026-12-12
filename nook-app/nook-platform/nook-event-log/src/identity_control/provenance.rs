@@ -3,7 +3,8 @@
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::{Deserialize, Serialize};
@@ -317,7 +318,7 @@ mod tests {
         MemberLabel,
     };
     use crate::{IdentityEvent, IdentityEventV1, IdentityEventVersions};
-    use nook_app_common::{Migration, Revisioned};
+    use nook_app_common::Migration;
 
     #[test]
     fn only_canonical_site_origins_and_bare_rp_hosts_are_recordable() -> anyhow::Result<()> {
