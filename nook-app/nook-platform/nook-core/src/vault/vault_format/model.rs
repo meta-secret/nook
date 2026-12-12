@@ -1,5 +1,6 @@
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +20,7 @@ pub enum VaultStoreIdentityV1 {
 
 impl Versioned for VaultStoreIdentityV1 {
     type Family = VaultStoreIdentityVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type VaultStoreIdentity = Current<VaultStoreIdentityVersions>;
@@ -40,14 +41,7 @@ impl VersionFamily for VaultStoreIdentityVersions {
     type History = Initial<VaultStoreIdentityV1>;
     const ID: ObjectId = ObjectId::VaultStoreIdentity;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -75,7 +69,7 @@ pub enum VaultNameV1 {
 
 impl Versioned for VaultNameV1 {
     type Family = VaultNameVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type VaultName = Current<VaultNameVersions>;
@@ -96,14 +90,7 @@ impl VersionFamily for VaultNameVersions {
     type History = Initial<VaultNameV1>;
     const ID: ObjectId = ObjectId::VaultName;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

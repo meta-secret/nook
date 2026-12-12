@@ -12,8 +12,8 @@ use crate::{
     SentinelConfigurationVersions, VaultTypeVersions,
 };
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
+    Versioned, VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationVersions;
 use serde::{Deserialize, Serialize};
@@ -32,10 +32,10 @@ pub(super) struct MembersYamlRecord {
     pub(super) ciphertext: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct StoredVaultYamlV1 {
     /// Explicit projection-cache schema.
-    pub(super) schema_version: u32,
+    pub(super) schema_version: ObjectVersion,
     /// Monotonic revision counter — incremented on every save.
     #[serde(default, skip_serializing_if = "StoredVaultYaml::version_is_zero")]
     pub(super) vault_version: u64,
@@ -62,7 +62,7 @@ pub(crate) struct StoredVaultYamlV1 {
 
 impl Versioned for StoredVaultYamlV1 {
     type Family = StoredVaultYamlVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 /// A projection has an explicit writer schema. Each child then routes by
@@ -70,7 +70,7 @@ impl Versioned for StoredVaultYamlV1 {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StoredVaultYamlV2 {
-    schema_version: u32,
+    schema_version: ObjectVersion,
     pub(super) vault_version: u64,
     pub(super) store_id: Nested<VaultStoreIdentityVersions>,
     pub(super) name: Nested<VaultNameVersions>,
@@ -174,7 +174,7 @@ impl ProjectionRecord {
 
 impl Versioned for StoredVaultYamlV2 {
     type Family = StoredVaultYamlVersions;
-    const VERSION: u32 = 2;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 impl From<StoredVaultYamlV1> for StoredVaultYamlV2 {
@@ -237,7 +237,7 @@ impl VersionFamily for StoredVaultYamlVersions {
     type History = Next<Initial<StoredVaultYamlV1>, StoredVaultYamlV2>;
     const ID: ObjectId = ObjectId::StoredVaultYaml;
 
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
@@ -387,7 +387,15 @@ impl StoredVaultYamlV1 {
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         let mut vault = Self {
             schema_version: Self::VERSION,
-            ..Self::default()
+            vault_version: 0,
+            store_id: VaultStoreIdentityV1::Unassigned,
+            name: VaultNameV1::Unnamed,
+            architecture: VaultArchitecture::default(),
+            secrets: Vec::new(),
+            auth: Vec::new(),
+            joins: Vec::new(),
+            members: Vec::new(),
+            sentinel_shares: Vec::new(),
         };
         for record in records {
             // Device-protection wrappers are browser-local state. Keep this final
@@ -550,8 +558,14 @@ secrets:
         let [old, sibling] = mixed.secrets.as_slice() else {
             anyhow::bail!("expected two test rows");
         };
-        assert_eq!(old.secret_type.as_family().version(), 1);
-        assert_eq!(sibling.secret_type.as_family().version(), 2);
+        assert_eq!(
+            old.secret_type.as_family().version(),
+            RecordTypeDeclarationV1::VERSION
+        );
+        assert_eq!(
+            sibling.secret_type.as_family().version(),
+            RecordTypeDeclarationVersions::CURRENT
+        );
         let normalized = StoredVaultYamlVersions::V2(mixed.clone()).curr()?;
         let doc = VaultFormatDocument::new(VaultYamlTestData::MIXED);
         let records = doc.deserialize_yaml()?;
@@ -561,14 +575,17 @@ secrets:
         let [upgraded, preserved] = current.secrets.as_slice() else {
             anyhow::bail!("migration dropped a row");
         };
-        assert_eq!(current.schema_version, 2);
+        assert_eq!(current.schema_version, StoredVaultYamlV2::VERSION);
         assert_eq!(current.vault_version, mixed.vault_version);
         assert_eq!(current.architecture, mixed.architecture);
         assert_eq!(current.name, mixed.name);
         assert_eq!(current.store_id, mixed.store_id);
         assert_eq!(upgraded.key, old.key);
         assert_eq!(upgraded.value, old.value);
-        assert_eq!(upgraded.secret_type.as_family().version(), 2);
+        assert_eq!(
+            upgraded.secret_type.as_family().version(),
+            RecordTypeDeclarationVersions::CURRENT
+        );
         assert_eq!(preserved, sibling);
         assert_eq!(
             VaultYamlTestData::deserialize_stored_yaml(rewritten.as_str())?,
@@ -586,7 +603,10 @@ secrets:
         let records = doc.deserialize_yaml()?;
         let rewritten = doc.rename("Team")?;
         let current = VaultFormatDocument::new(rewritten.as_str());
-        assert_eq!(u32::from(current.schema_version()?), 2);
+        assert_eq!(
+            current.schema_version()?,
+            crate::VaultSchemaVersion::CURRENT
+        );
         assert_eq!(u64::from(current.version()?), 9);
         assert_eq!(current.deserialize_yaml()?, records);
         let [row] = records.as_slice() else {
@@ -688,7 +708,7 @@ secrets:
 
         let future = Migration {
             from: VaultNameVersions::CURRENT,
-            to: 2,
+            to: ObjectVersion::new(2),
         };
         let name = VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned()));
         assert!(

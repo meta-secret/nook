@@ -1,6 +1,7 @@
 //! Export the wire discriminator and declared semantic version for each current writer.
 //! Browser storage format metadata is reported by the compiled Simple WASM artifact.
 
+use nook_app_common::ObjectVersion;
 use nook_core::format_history::{FormatChange, FormatHistory, FormatHistoryError};
 use nook_core::{
     IdentityEventSchemaVersion, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
@@ -32,10 +33,10 @@ impl<T> WriterSchema<T> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WriterSchemas {
-    vault_projection: WriterSchema<u32>,
+    vault_projection: WriterSchema<VaultSchemaVersion>,
     vault_event: WriterSchema<VaultEventSchemaVersion>,
     identity_event: WriterSchema<IdentityEventSchemaVersion>,
-    local_identity_keyring: WriterSchema<u32>,
+    local_identity_keyring: WriterSchema<ObjectVersion>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -49,7 +50,7 @@ enum ReportError {
 fn main() -> Result<(), ReportError> {
     let schemas = WriterSchemas {
         vault_projection: WriterSchema::read(
-            VaultFormatDocument::current_schema_version().into(),
+            VaultFormatDocument::current_schema_version(),
             VaultSchemaVersion::SCHEMA_SEMVER,
             VaultSchemaVersion::CHANGE_HISTORY,
         )?,
