@@ -24,3 +24,8 @@ export type IdentityCardPanel =
   | { readonly kind: CardPanel.Request; readonly content: Snippet<[IdentityCardView]> }
   | { readonly kind: CardPanel.Protection; readonly health: NookIdentityHealth }
   | { readonly kind: CardPanel.Locked };
+
+export enum ImportChooser {
+  Closed = "closed",
+  Open = "open",
+}

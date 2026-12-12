@@ -4,7 +4,8 @@
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { offersBrowserExtension, protectionProgress } from './protection-step'
+  import { offersBrowserExtension } from './protection-step'
+  import { IdentityCardLabels } from './identity-card-labels'
 
   let { vault, health, id, open, disabled, onclick }: {
     vault: VaultState
@@ -14,6 +15,8 @@
     disabled: boolean
     onclick: () => void
   } = $props()
+
+  const labels = $derived(new IdentityCardLabels(vault))
 
   const nudge = {
     [NookIdentityNudge.Quiet]: 'quiet',
@@ -55,7 +58,7 @@
         }]}
         data-testid="identity-protection-row-detail"
       >
-        {vault.t(protectionProgress(health))} <span aria-hidden="true">·</span>
+        {labels.progress(health)} <span aria-hidden="true">·</span>
         {#if offersBrowserExtension(health)}
           {vault.t(I18N_KEYS.IdentityProtectionRowBenefitExtension)}
         {:else}

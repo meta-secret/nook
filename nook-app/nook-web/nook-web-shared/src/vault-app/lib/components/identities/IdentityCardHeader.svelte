@@ -1,12 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { Asterisk, Fingerprint, Lock } from '@lucide/svelte'
-  import { VaultCountMessage, vault_count_message_key } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { StatusMark, StatusTag, StatusTone } from '$lib/components/ui/status-tag'
   import type { VaultState } from '$lib/vault.svelte'
   import { IdentityCardStatus, IdentityKeyKind, type IdentityCardView } from './identity-card-model'
-  import { keyLabels, statusLabels } from './identity-card-labels'
+  import { IdentityCardLabels } from './identity-card-labels'
   import VaultActivityStatus from './VaultActivityStatus.svelte'
 
   let { vault, card, preview, children }: {
@@ -17,18 +16,9 @@
   } = $props()
 
   const live = $derived(card.status === IdentityCardStatus.Unlocked)
-  const statusLabel = $derived(vault.t(statusLabels[card.status]))
-  const keysLine = $derived.by(() => {
-    const countRequest: Parameters<typeof vault.t>[0] = {
-      key: vault_count_message_key(VaultCountMessage.KeyringKeys, card.keyCount),
-      replacements: { count: String(card.keyCount) },
-    }
-    const summary: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.WorkspaceKeyKindSummary,
-      replacements: { kind: vault.t(keyLabels[card.keyKind]), quantity: vault.t(countRequest) },
-    }
-    return vault.t(summary)
-  })
+  const labels = $derived(new IdentityCardLabels(vault))
+  const statusLabel = $derived(labels.status(card.status))
+  const keysLine = $derived(labels.keys(card))
 </script>
 
 {#snippet unlockedStatus()}

@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
+import type { ComponentProps } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceMode, DeviceProtectionStatus } from '$app-wasm'
 import LoginVaultNameForm from '$lib/components/login/LoginVaultNameForm.svelte'
@@ -47,7 +48,7 @@ test.each([true, false])(
     vault.translations = JSON.stringify(en)
     const onCreate = vi.fn()
     const onNameChange = vi.fn()
-    const view = render(LoginVaultNameForm, {
+    const props: ComponentProps<typeof LoginVaultNameForm> = {
       vault,
       onboarding,
       isVerifying: false,
@@ -55,17 +56,28 @@ test.each([true, false])(
       submitLabel: en.first_run.vault_create,
       onCreate,
       onNameChange,
-    })
-    const name = view.getByRole('textbox', { name: en.login.vault_name_label })
-    const submit = view.getByRole('button', { name: en.first_run.vault_create })
+    }
+    const view = render(LoginVaultNameForm, props)
+    const nameField: Parameters<typeof view.getByRole>[1] = {
+      name: en.login.vault_name_label,
+    }
+    const createAction: Parameters<typeof view.getByRole>[1] = {
+      name: en.first_run.vault_create,
+    }
+    const name = view.getByRole('textbox', nameField)
+    const submit = view.getByRole('button', createAction)
+    const enter: KeyboardEventInit = { key: 'Enter' }
+    const edit: Parameters<typeof fireEvent.input>[1] = {
+      target: { value: ' Work ' },
+    }
     expect(name.getAttribute('maxlength')).toBe('64')
     expect(submit.hasAttribute('disabled')).toBe(true)
-    await fireEvent.keyDown(name, { key: 'Enter' })
+    await fireEvent.keyDown(name, enter)
     expect(onCreate).not.toHaveBeenCalled()
-    await fireEvent.input(name, { target: { value: ' Work ' } })
+    await fireEvent.input(name, edit)
     expect(onNameChange).toHaveBeenCalledExactlyOnceWith(' Work ')
     expect(submit.hasAttribute('disabled')).toBe(false)
-    await fireEvent.keyDown(name, { key: 'Enter' })
+    await fireEvent.keyDown(name, enter)
     expect(onCreate).toHaveBeenCalledExactlyOnceWith('Work')
   },
 )

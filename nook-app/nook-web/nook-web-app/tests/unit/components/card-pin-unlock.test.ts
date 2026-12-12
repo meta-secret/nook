@@ -20,7 +20,7 @@ class CardPinUnlockScenario {
       onUnlock: vi.fn(),
       onCancel: vi.fn(),
     }
-    return { vault, props, view: render(CardPinUnlock, { props }) }
+    return { vault, props, view: render(CardPinUnlock, props) }
   }
 }
 
@@ -32,9 +32,15 @@ describe('PIN unlock on an identity card', () => {
     expect(pin.getAttribute('type')).toBe('password')
     expect(pin.getAttribute('autocomplete')).toBe('current-password')
     expect(submit.hasAttribute('disabled')).toBe(true)
-    await fireEvent.input(pin, { target: { value: '0123' } })
+    const input: Parameters<typeof fireEvent.input>[1] = {
+      target: { value: '0123' },
+    }
+    await fireEvent.input(pin, input)
     expect(submit.hasAttribute('disabled')).toBe(false)
-    await fireEvent.click(view.getByRole('button', { name: I18N_KEYS.CommonCancel }))
+    const cancel: Parameters<typeof view.getByRole>[1] = {
+      name: I18N_KEYS.CommonCancel,
+    }
+    await fireEvent.click(view.getByRole('button', cancel))
     expect(props.onCancel).toHaveBeenCalledOnce()
     expect(props.onUnlock).not.toHaveBeenCalled()
     await fireEvent.click(submit)

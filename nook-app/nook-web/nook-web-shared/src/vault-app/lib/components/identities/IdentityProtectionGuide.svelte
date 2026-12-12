@@ -12,6 +12,7 @@
   } from '$lib/auth/providers'
   import { focusAfterRender } from '../login/focus-after-render'
   import type { IdentityCardView, IdentityVaultRow } from './identity-card-model'
+  import { ImportChooser } from './identity-card-panel'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
 
   let {
@@ -37,7 +38,7 @@
   } = $props()
 
   const chooserId = $props.id()
-  let choosingImport = $state(false)
+  let chooser = $state<ImportChooser>(ImportChooser.Closed)
 
   /** Where the open keyring syncs, named on its done sync step. */
   const syncSummary = $derived(
@@ -61,26 +62,58 @@
 
   function importLabel(row: IdentityVaultRow): string {
     const name = row.label.trim() || vault.t(I18N_KEYS.LoginVaultPickerUnnamed)
-    const duplicate = card.vaults.some(
-      (other) =>
-        other.storeId !== row.storeId &&
-        other.label.trim() === row.label.trim(),
+    const matches = card.vaults.filter(
+      (other) => other.label.trim() === row.label.trim(),
     )
-    return duplicate ? `${name} · ${row.storeId}` : name
+    switch (matches.length) {
+      case 1:
+        return name
+      default:
+        return `${name} · ${row.storeId}`
+    }
   }
 
   function choose(row: IdentityVaultRow): void {
-    choosingImport = false
+    chooser = ImportChooser.Closed
     void onImport(row)
   }
 
-  function beginImport(): void {
-    const first = importTargets[0]
-    if (!first || busy) return
-    if (importTargets.length === 1) return choose(first)
-    choosingImport = !choosingImport
-    if (choosingImport) void focusAfterRender(chooserId)
+  function toggleChooser(): void {
+    switch (chooser) {
+      case ImportChooser.Closed:
+        chooser = ImportChooser.Open
+        void focusAfterRender(chooserId)
+        return
+      case ImportChooser.Open:
+        chooser = ImportChooser.Closed
+        return
+    }
   }
+
+  const importOptions = $derived.by(() => {
+    const [first] = importTargets
+    switch (importTargets.length) {
+      case 0:
+        return {}
+      case 1:
+        return {
+          ...(canImport && first && {
+            onImport: () => choose(first),
+            importVaultName: importLabel(first),
+          }),
+        }
+      default:
+        return {
+          ...(canImport && {
+            onImport: toggleChooser,
+            importChooser: {
+              id: chooserId,
+              expanded: chooser === ImportChooser.Open,
+            },
+          }),
+        }
+    }
+  })
 </script>
 
 <IdentityProtectionPanel
@@ -92,17 +125,9 @@
   {syncSummary}
   {onAction}
   {onClose}
-  {...canImport && importTargets.length
-    ? { onImport: beginImport }
-    : {}}
-  {...importTargets.length === 1 && importTargets[0]
-    ? { importVaultName: importLabel(importTargets[0]) }
-    : {}}
-  {...importTargets.length > 1
-    ? { importChooser: { id: chooserId, expanded: choosingImport } }
-    : {}}
+  {...importOptions}
 />
-{#if choosingImport && importTargets.length > 1}
+{#if canImport && chooser === ImportChooser.Open && importTargets.length > 1}
   <div
     id={chooserId}
     tabindex="-1"

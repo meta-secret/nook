@@ -5,7 +5,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import type { IdentityCardView } from './identity-card-model'
-  import { statusLabels } from './identity-card-labels'
+  import { IdentityCardLabels } from './identity-card-labels'
 
   let {
     vault,
@@ -25,6 +25,7 @@
     onChoose: (card: IdentityCardView) => void
   } = $props()
 
+  const labels = $derived(new IdentityCardLabels(vault))
   const listId = $props.id()
   let trigger: HTMLButtonElement
   let expanded = $state(false)
@@ -138,7 +139,7 @@
                   {/if}
                 </span>
                 <span class="text-xs text-muted-foreground"
-                  >{vault.t(statusLabels[card.status])}</span
+                  >{labels.status(card.status)}</span
                 >
               </span>
             </Button>

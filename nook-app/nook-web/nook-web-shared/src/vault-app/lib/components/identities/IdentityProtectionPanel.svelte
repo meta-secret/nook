@@ -14,7 +14,8 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import ExtensionCapabilitiesGuide from './ExtensionCapabilitiesGuide.svelte'
-  import { JourneyPlace, offersBrowserExtension, protectionProgress } from './protection-step'
+  import { JourneyPlace, offersBrowserExtension } from './protection-step'
+  import { IdentityCardLabels } from './identity-card-labels'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -43,6 +44,8 @@
     onClose: () => void
   } = $props()
 
+  const labels = $derived(new IdentityCardLabels(vault))
+
   const panelId = $props.id()
   const progress = $derived(health.progress)
   const journey = $derived.by(() => {
@@ -63,7 +66,7 @@
   const finished = $derived(health.isComplete)
   const offersExtension = $derived(offersBrowserExtension(health))
 
-  const progressText = $derived(vault.t(protectionProgress(health)))
+  const progressText = $derived(labels.progress(health))
 
   /** The loss the identity is open to now: the first protection not done.
    * The browser extension protects nothing, so it names no risk. */

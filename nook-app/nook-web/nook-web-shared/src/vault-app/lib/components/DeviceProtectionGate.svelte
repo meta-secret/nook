@@ -732,10 +732,10 @@
     overflow: hidden;
     transition: border-color 120ms, background-color 120ms;
   }
-  .create-card {
+  .passkey-choices .create-card {
     border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
   }
-  .create-card:has(:global(.choice-main:hover:enabled)) {
+  .passkey-choices .create-card:has(:global(.choice-main:hover:enabled)) {
     border-color: var(--primary);
   }
   .passkey-choices :global(.choice-main) {

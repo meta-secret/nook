@@ -528,7 +528,14 @@ describe('setup guide on the active keyring', () => {
     await fireEvent.click(importAction)
     await tick()
     expect(importAction.getAttribute('aria-expanded')).toBe('true')
-    expect(importAction.getAttribute('aria-controls')).toBe(document.activeElement?.id)
+    expect(importAction.getAttribute('aria-controls')).toBe(
+      document.activeElement?.id,
+    )
+    await fireEvent.click(importAction)
+    expect(importAction.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryAllByTestId('identity-import-target')).toHaveLength(0)
+    await fireEvent.click(importAction)
+    expect(view.queryAllByTestId('identity-import-target')).toHaveLength(2)
 
     props.vault.vaultPanelStoreId = 'store-qwe'
     await tick()
@@ -551,11 +558,17 @@ describe('setup guide on the active keyring', () => {
     const cardView = view.getByTestId('identity-card')
     const toggle = view.getByTestId('identity-protection-toggle')
     expect(cardView.dataset.spread).toBe('true')
-    await view.rerender({ overviewOpen: true })
+    const opening: Partial<ComponentProps<typeof IdentityCard>> = {
+      overviewOpen: true,
+    }
+    await view.rerender(opening)
     expect(cardView.dataset.spread).toBe('false')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(view.queryAllByTestId('identity-card-protection')).toHaveLength(0)
-    await view.rerender({ overviewOpen: false })
+    const closed: Partial<ComponentProps<typeof IdentityCard>> = {
+      overviewOpen: false,
+    }
+    await view.rerender(closed)
     expect(cardView.dataset.spread).toBe('true')
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(view.getByTestId('identity-card-protection')).toBeTruthy()
