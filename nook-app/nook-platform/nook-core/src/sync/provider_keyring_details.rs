@@ -95,6 +95,11 @@ pub(crate) struct VerifiedKeyring<'a> {
     founder: &'a IdentityMemberKeys,
 }
 
+pub(crate) enum MemberAccess {
+    Granted,
+    Denied,
+}
+
 impl<'a> VerifiedKeyring<'a> {
     pub(crate) fn read(log: &'a IdentityControlLog) -> VaultResult<Self> {
         let state = IdentityControlState::project(log)?;
@@ -156,7 +161,7 @@ impl<'a> VerifiedKeyring<'a> {
                 registrar_device: CreatorDevice::open(CreatorDeviceRequest {
                     provenance: &event.provenance,
                     app_key,
-                })?,
+                }),
             });
         }
         Ok(registrations)
@@ -180,12 +185,21 @@ impl<'a> VerifiedKeyring<'a> {
         })
     }
 
-    pub(crate) fn creation(&self, app_key: &AppKey) -> VaultResult<KeyringCreation> {
+    pub(crate) fn access(&self, app_key: &AppKey) -> MemberAccess {
         match self.state.member(app_key.app_id()) {
             Some(member)
                 if matches!(member.kind, IdentityMemberKind::App { .. })
-                    && member.keys.encryption_public_key == app_key.public_key() => {}
-            Some(_) | None => return Ok(KeyringCreation::Unavailable),
+                    && member.keys.encryption_public_key == app_key.public_key() =>
+            {
+                MemberAccess::Granted
+            }
+            Some(_) | None => MemberAccess::Denied,
+        }
+    }
+
+    pub(crate) fn creation(&self, app_key: &AppKey) -> VaultResult<KeyringCreation> {
+        if let MemberAccess::Denied = self.access(app_key) {
+            return Ok(KeyringCreation::Unavailable);
         }
         let provenance = &self.genesis.provenance;
         Ok(KeyringCreation::Verified {
@@ -195,7 +209,7 @@ impl<'a> VerifiedKeyring<'a> {
             creator_device: CreatorDevice::open(CreatorDeviceRequest {
                 provenance,
                 app_key,
-            })?,
+            }),
             registrations: self.registrations(app_key)?,
         })
     }

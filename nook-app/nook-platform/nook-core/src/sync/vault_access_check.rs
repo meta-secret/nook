@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::errors::VaultResult;
-use crate::provider_keyring_details::VerifiedKeyring;
+use crate::provider_keyring_details::{MemberAccess, VerifiedKeyring};
 use crate::{
     AgeArmoredCiphertext, AppKey, EventGraph, IdentityControlLog, IdentityId, IdentityPublicName,
     IdentityVaultDekLookup, IdentityWords, LocalEventStore, LocalEventWrite, ProjectedVaultName,
@@ -135,12 +135,25 @@ enum CheckedMembership {
     },
 }
 
+#[derive(Clone, Copy)]
+enum CheckPurpose {
+    AccessOnly,
+    KeyringPicker,
+}
+
 impl PasskeyAccessCheck<'_> {
-    /// Check every identity and vault of the source. An identity opens when
-    /// the key is its member; a vault opens only when its key and name
-    /// actually decrypt.
+    /// Report access without opening creator evidence or exposing a roster.
     pub fn report(self) -> VaultResult<CredentialCheckReport> {
-        let grants = self.identity_grants()?;
+        self.report_for(CheckPurpose::AccessOnly)
+    }
+
+    /// The recovery picker can also display the opening member's keyring.
+    pub fn keyring_report(self) -> VaultResult<CredentialCheckReport> {
+        self.report_for(CheckPurpose::KeyringPicker)
+    }
+
+    fn report_for(self, purpose: CheckPurpose) -> VaultResult<CredentialCheckReport> {
+        let grants = self.identity_grants(purpose)?;
         let mut checked = Vec::with_capacity(self.vaults.len());
         for vault in self.vaults {
             let source = CheckedVaultSource::load(&vault.store_id, vault.events)?;
@@ -178,7 +191,7 @@ impl PasskeyAccessCheck<'_> {
         })
     }
 
-    fn identity_grants(&self) -> VaultResult<IdentityGrants> {
+    fn identity_grants(&self, purpose: CheckPurpose) -> VaultResult<IdentityGrants> {
         let app_id = self.app_key.app_id();
         for listed in &self.identity_logs {
             if listed.events.is_empty() {
@@ -189,7 +202,7 @@ impl PasskeyAccessCheck<'_> {
                 .map_err(|rejection| rejection.cause)?;
             let verified = VerifiedKeyring::read(&log)?;
             let state = verified.state();
-            if state.member(app_id).is_none() {
+            if let MemberAccess::Denied = verified.access(self.app_key) {
                 continue;
             }
             let name = match &state.public_name {
@@ -212,7 +225,10 @@ impl PasskeyAccessCheck<'_> {
                 member: CheckedMembership::Member {
                     identity_id: listed.identity_id.clone(),
                     name,
-                    devices: verified.devices(self.app_key)?,
+                    devices: match purpose {
+                        CheckPurpose::AccessOnly => ProviderKeyringDevices::Locked,
+                        CheckPurpose::KeyringPicker => verified.devices(self.app_key)?,
+                    },
                 },
                 keys,
             });
@@ -534,22 +550,33 @@ mod tests {
             }]
         }
 
-        fn check(&self, app_key: &AppKey) -> VaultResult<CredentialCheckReport> {
+        fn check<'a>(&self, app_key: &'a AppKey) -> PasskeyAccessCheck<'a> {
             PasskeyAccessCheck {
                 app_key,
                 fingerprint: "passkey-a1b2".to_owned(),
                 identity_logs: self.identity_logs.clone(),
                 vaults: self.checked_vaults(),
             }
-            .report()
         }
+    }
+
+    #[test]
+    fn standalone_access_check_with_a_member_passkey_withholds_the_roster() -> anyhow::Result<()> {
+        let named = NamedIdentity::new()?;
+        let report = named.check(&named.app_key).report()?;
+        let [identity] = report.identities.as_slice() else {
+            anyhow::bail!("the source lists one identity");
+        };
+        assert_eq!(identity.outcome, IdentityCheckOutcome::Opens);
+        assert_eq!(identity.devices, ProviderKeyringDevices::Locked);
+        Ok(())
     }
 
     #[test]
     fn the_member_passkey_opens_its_identity_and_every_vault_it_keeps() -> anyhow::Result<()> {
         let named = NamedIdentity::new()?;
         let identity_id = named.identity_id();
-        let report = named.check(&named.app_key)?;
+        let report = named.check(&named.app_key).keyring_report()?;
 
         assert_eq!(report.opened_keyring(), Some(&identity_id));
         let founder = crate::ProviderKeyringDevice {
@@ -598,7 +625,7 @@ mod tests {
     #[test]
     fn another_passkey_opens_no_identity_and_no_vault() -> anyhow::Result<()> {
         let named = NamedIdentity::new()?;
-        let report = named.check(&AppKey::generate()?)?;
+        let report = named.check(&AppKey::generate()?).keyring_report()?;
         assert!(report.opened_keyring().is_none());
 
         let [identity] = report.identities.as_slice() else {
