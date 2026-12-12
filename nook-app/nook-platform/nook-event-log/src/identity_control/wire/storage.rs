@@ -8,8 +8,9 @@ use super::{
     IsoTimestamp,
 };
 use nook_app_common::{Revisioned, Version, VersionFamily};
-use serde::{Deserialize, Serialize};
-use std::str;
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::{fmt, str};
 
 /// There is no caller-supplied version to pair with a V2 payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -62,7 +63,7 @@ impl TryFrom<IdentityProvenanceV1> for ProvenanceField {
 /// keys only, so explicit nulls and duplicate keys are rejected.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct StoredIdentityEvent {
+struct TypedFields {
     #[serde(default)]
     version: EnvelopeRevision,
     schema_version: IdentityEventSchemaVersion,
@@ -77,21 +78,48 @@ pub(super) struct StoredIdentityEvent {
     provenance: ProvenanceField,
 }
 
+/// A derived struct also accepts positional sequences. Require a map here so
+/// a positional array can never stand in for a versioned envelope. Serde's
+/// `MapAccessDeserializer` still delegates every field and duplicate check to
+/// the derived reader, including semantic version validation.
+pub(super) struct StoredIdentityEvent(TypedFields);
+
+struct EnvelopeMap;
+
+impl<'de> Visitor<'de> for EnvelopeMap {
+    type Value = StoredIdentityEvent;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("an identity event mapping")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        TypedFields::deserialize(MapAccessDeserializer::new(map)).map(StoredIdentityEvent)
+    }
+}
+
+impl<'de> Deserialize<'de> for StoredIdentityEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(EnvelopeMap)
+    }
+}
+
 impl StoredIdentityEvent {
     fn into_revision(self) -> EventResult<IdentityEventVersions> {
-        self.schema_version.require_supported()?;
+        let Self(fields) = self;
+        fields.schema_version.require_supported()?;
         let body = IdentityEventBody {
-            schema_version: self.schema_version,
-            identity_id: self.identity_id,
-            actor_id: self.actor_id,
-            actor_signing_public_key: self.actor_signing_public_key,
-            parents: self.parents,
-            created_at: self.created_at,
-            operations: self.operations,
+            schema_version: fields.schema_version,
+            identity_id: fields.identity_id,
+            actor_id: fields.actor_id,
+            actor_signing_public_key: fields.actor_signing_public_key,
+            parents: fields.parents,
+            created_at: fields.created_at,
+            operations: fields.operations,
         };
-        let signature = self.signature;
-        let ProvenanceField(provenance) = self.provenance;
-        match self.version {
+        let signature = fields.signature;
+        let ProvenanceField(provenance) = fields.provenance;
+        match fields.version {
             EnvelopeRevision(Some(version)) => Ok(IdentityEventVersions::V2(IdentityEventV2 {
                 version,
                 body,
@@ -223,6 +251,29 @@ mod tests {
             current
         );
         assert!(serde_yaml::from_slice::<IdentityEventV1>(written.as_ref()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn positional_data_cannot_substitute_for_an_envelope() -> anyhow::Result<()> {
+        let legacy = Fixture::new()?.signed_v1()?;
+        let body = legacy.body;
+        let positional = (
+            IdentityEventV2::VERSION,
+            body.schema_version,
+            body.identity_id,
+            body.actor_id,
+            body.actor_signing_public_key,
+            body.parents,
+            body.created_at,
+            body.operations,
+            legacy.signature,
+        );
+        let json = serde_json::to_vec(&positional)?;
+        assert!(serde_json::from_slice::<IdentityEventV1>(&json).is_err());
+        assert!(serde_json::from_slice::<IdentityEventV2>(&json).is_err());
+        let yaml = serde_yaml::to_string(&positional)?.into_bytes().into();
+        assert!(IdentityEvent::parse_storage_bytes(&yaml).is_err());
         Ok(())
     }
 
