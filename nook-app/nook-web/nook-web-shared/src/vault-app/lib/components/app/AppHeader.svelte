@@ -12,10 +12,16 @@
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
-  import { Button } from '$lib/components/ui/button'
+  import { Button, buttonVariants } from '$lib/components/ui/button'
   import { ColorMode } from '$lib/app/theme'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
+
+  const brandClass = 'flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0'
+  const toolbarOptions: Parameters<typeof buttonVariants>[0] = {
+    variant: 'header-tool',
+  }
+  const toolClass = buttonVariants(toolbarOptions)
 
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
@@ -56,6 +62,13 @@
     return true
   }
 
+  const themeLabel = $derived(
+    vault.t(
+      colorMode === ColorMode.Dark
+        ? I18N_KEYS.AppSwitchLight
+        : I18N_KEYS.AppSwitchDark,
+    ),
+  )
   const authenticatedSessionControlsVisible = $derived(
     vault.isAuthenticated &&
       !vault.helpOpen &&
@@ -143,6 +156,14 @@
   }
 </script>
 
+{#snippet themeIcon()}
+  {#if colorMode === ColorMode.Dark}
+    <Sun class="size-4 shrink-0" aria-hidden="true" />
+  {:else}
+    <Moon class="size-4 shrink-0" aria-hidden="true" />
+  {/if}
+{/snippet}
+
 {#snippet githubMark()}
         <svg
           class="size-5"
@@ -163,18 +184,18 @@
         <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
       {/snippet}
       {#if identitiesLinkVisible}
-        <button
-          type="button"
-          class="flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        <Button
+          variant="plain"
+          class="{brandClass} rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           data-testid="header-identities-btn"
           aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           onclick={() => vault.openSection(WorkspaceSection.Identities)}
         >
           {@render brand()}
-        </button>
+        </Button>
       {:else}
-        <div class="flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0">
+        <div class={brandClass}>
           {@render brand()}
         </div>
       {/if}
@@ -210,10 +231,10 @@
           ></div>
         {/if}
         <div bind:this={mobileToolsRoot} class="relative md:hidden">
-          <button
-            bind:this={mobileToolsTrigger}
-            type="button"
-            class="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          <Button
+            bind:ref={mobileToolsTrigger}
+            variant="header-tool"
+            class="inline-flex"
             data-help-return
             data-testid="header-mobile-tools-btn"
             aria-label={vault.t(I18N_KEYS.SettingsTitle)}
@@ -225,7 +246,7 @@
             }}
           >
             <EllipsisVertical class="size-4" />
-          </button>
+          </Button>
 
           {#if mobileToolsOpen}
             <div
@@ -241,26 +262,19 @@
                 <span>{vault.t(I18N_KEYS.SettingsSelectLanguage)}</span>
                 <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
               </div>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              <Button
+                variant="menu-action"
                 data-testid="header-mobile-theme-toggle-btn"
                 onclick={() => {
                   closeMobileTools()
                   onToggleColorMode()
                 }}
               >
-                {#if colorMode === ColorMode.Dark}
-                  <Sun class="size-4 shrink-0" />
-                  <span>{vault.t(I18N_KEYS.AppSwitchLight)}</span>
-                {:else}
-                  <Moon class="size-4 shrink-0" />
-                  <span>{vault.t(I18N_KEYS.AppSwitchDark)}</span>
-                {/if}
-              </button>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                {@render themeIcon()}
+                <span>{themeLabel}</span>
+              </Button>
+              <Button
+                variant="menu-action"
                 data-testid="header-mobile-help-open-btn"
                 onclick={() => {
                   closeMobileTools()
@@ -269,7 +283,7 @@
               >
                 <BookOpen class="size-4 shrink-0" />
                 <span>{vault.t(I18N_KEYS.AppHelp)}</span>
-              </button>
+              </Button>
               <a
                 href="https://github.com/meta-secret/nook"
                 target="_blank"
@@ -281,9 +295,8 @@
                 {vault.t(I18N_KEYS.AppGithubTitle)}
               </a>
               {#if !guidedSetup}
-                <button
-                  type="button"
-                  class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                <Button
+                  variant="menu-action"
                   data-testid="header-mobile-lock-vault-btn"
                   disabled={vault.isVerifying || vault.isInitializing}
                   onclick={() => {
@@ -293,7 +306,7 @@
                 >
                   <Lock class="size-4 shrink-0" />
                   <span>{vault.t(I18N_KEYS.WorkspaceLock)}</span>
-                </button>
+                </Button>
               {/if}
             </div>
           {/if}
@@ -319,33 +332,23 @@
         </a>
       {/if}
 
-      <button
-        type="button"
-        class="size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring {authenticatedSessionControlsVisible
-          ? 'hidden md:inline-flex'
-          : 'inline-flex'}"
-        aria-label={colorMode === ColorMode.Dark
-          ? vault.t(I18N_KEYS.AppSwitchLight)
-          : vault.t(I18N_KEYS.AppSwitchDark)}
-        title={colorMode === ColorMode.Dark
-          ? vault.t(I18N_KEYS.AppSwitchLight)
-          : vault.t(I18N_KEYS.AppSwitchDark)}
+      <Button
+        variant="header-tool"
+        class={authenticatedSessionControlsVisible ? 'hidden md:inline-flex' : 'inline-flex'}
+        aria-label={themeLabel}
+        title={themeLabel}
         data-testid="theme-toggle-btn"
         onclick={onToggleColorMode}
       >
-        {#if colorMode === ColorMode.Dark}
-          <Sun class="size-4" />
-        {:else}
-          <Moon class="size-4" />
-        {/if}
-      </button>
+        {@render themeIcon()}
+      </Button>
 
       <span class="mx-1 hidden h-5 w-px bg-border md:block" aria-hidden="true"></span>
       <a
         href="https://github.com/meta-secret/nook"
         target="_blank"
         rel="noreferrer"
-        class="size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring {vault.isAuthenticated
+        class="{toolClass} {vault.isAuthenticated
           ? 'hidden md:inline-flex'
           : 'inline-flex'}"
         aria-label={vault.t(I18N_KEYS.AppGithubAria)}

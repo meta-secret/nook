@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { Combobox } from 'bits-ui'
   import { Search, Check, ChevronDown } from '@lucide/svelte'
   import { tick, type ComponentProps, type Snippet } from 'svelte'
@@ -235,7 +236,7 @@
           <h2 class="mb-3 text-2xl font-bold tracking-tight">{vault.t(I18N_KEYS.WorkspaceVaultPanelImport)}</h2>
           <div bind:this={chooser} class="@container grid gap-2">
             {#each categories as category (category.id)}
-              <button type="button" data-category={category.id} data-testid={`import-category-${category.id}`}
+              <Button variant="plain" data-category={category.id} data-testid={`import-category-${category.id}`}
                 class="group grid min-h-16 w-full grid-cols-[2.5rem_minmax(0,1fr)_1.5rem] items-center gap-x-3 gap-y-1.5 rounded-sm border border-border bg-background px-3 py-3 text-start hover:border-muted-foreground hover:bg-muted @min-[34rem]:grid-cols-[2.5rem_minmax(0,0.85fr)_minmax(0,1fr)_1.5rem] focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-foreground"
                 onclick={() => chooseCategory(category)}>
                 <svg viewBox="0 0 64 52" class="row-span-2 size-10 rounded-sm bg-muted p-1 text-foreground @min-[34rem]:row-span-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -262,7 +263,7 @@
                 <span class="col-start-[-2] row-span-2 row-start-1 grid size-6 place-items-center rounded-full border border-border text-muted-foreground group-hover:text-foreground @min-[34rem]:row-span-1">
                   <ArrowRight class="size-3.5" aria-hidden="true" />
                 </span>
-              </button>
+              </Button>
             {/each}
           </div>
         {:else}
@@ -277,11 +278,19 @@
               <div class="flex min-w-0 items-center gap-1">
                 <div class="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
                 {#each featured as source (source.id)}
-                  <button type="button" disabled={isSaving} aria-pressed={provider === source.id}
-                    class="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border px-2 text-sm font-medium {provider === source.id ? 'border-foreground/60 bg-muted' : 'border-border bg-background hover:bg-muted'}"
-                    data-testid={`import-source-shortcut-${source.id}`} onclick={() => provider = source.id}>
-                    {#if provider === source.id}<Check class="size-3.5" />{/if}{vault.t(source.title)}
-                  </button>
+                  {@const picked = provider === source.id}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSaving}
+                    aria-pressed={picked}
+                    class="shrink-0 gap-1 rounded-sm border border-border bg-background px-2 hover:bg-muted hover:text-foreground aria-pressed:border-foreground/60 aria-pressed:bg-muted [&_svg]:size-3.5"
+                    data-testid={`import-source-shortcut-${source.id}`}
+                    onclick={() => provider = source.id}
+                  >
+                    {#if picked}<Check aria-hidden="true" />{/if}
+                    {vault.t(source.title)}
+                  </Button>
                 {/each}
                 </div>
               {#if additional.length}

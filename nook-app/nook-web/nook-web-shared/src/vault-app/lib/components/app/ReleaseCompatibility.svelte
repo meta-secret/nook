@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { ArrowUpRight } from '@lucide/svelte'
   import {
     DeviceCheckPhase,
@@ -109,10 +110,10 @@
           )}
         </p>
       {/if}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="min-h-11 text-sm text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-        onclick={onbrowse}>{t(K.CompatibilityBrowse)}</button
+        onclick={onbrowse}>{t(K.CompatibilityBrowse)}</Button
       >
     </div>
     {#if check.phase === DeviceCheckPhase.Complete}
