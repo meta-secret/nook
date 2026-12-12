@@ -68,6 +68,15 @@ const ROOTS: &[(&str, &str)] = &[
 ];
 
 impl Graph {
+    fn current_inventory(&self, root: &Path) -> Result<Vec<DiscoveredType>> {
+        self.check_families()?;
+        let mut roots = Vec::with_capacity(ROOTS.len());
+        for &(format, family) in ROOTS {
+            roots.push((format, self.current_payload(family)?));
+        }
+        inventory(root, self, &roots)
+    }
+
     fn shape(&self, path: &str) -> Result<&document::Shape> {
         self.shapes
             .get(path)
@@ -125,9 +134,10 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
         };
         let mut definitions = BTreeMap::new();
         for dependency in graph.closure(path, true)? {
+            let archived = graph.archive_path(&dependency);
             match graph.versions.get(&dependency) {
                 Some(child) if dependency != *path => {
-                    definitions.insert(dependency, json!({"versioned":child.id.wire_id()}));
+                    definitions.insert(archived.to_owned(), json!({"versioned":child.id.wire_id()}));
                     continue;
                 }
                 Some(_) | None => {}
@@ -136,28 +146,34 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                 value
             } else {
                 let sh = graph.shape(&dependency)?;
-                let custom = crate::custom::wire(root, &dependency)
+                let custom = crate::custom::wire(root, archived)
                     .map_err(|e| err(format!("{dependency}: {e}")))?;
                 if graph.handwritten.contains(&dependency) && custom.is_none() {
                     return Err(err(format!(
                         "handwritten Serde implementation for {dependency} requires an explicit wire adapter"
                     )));
                 }
-                serde_model::check_hooks(&dependency, &sh.definition)?;
+                serde_model::check_hooks(archived, &sh.definition)?;
                 let mut value = serde_model::definition(&sh.definition)?;
+                graph.archive_references(&mut value);
+                if let Some(name) = archived.rsplit("::").next() {
+                    value["name"] = name.into();
+                }
                 if let Some(custom) = custom {
                     value["custom"] = custom;
                 }
                 descriptions.entry(dependency.clone()).or_insert(value)
             };
-            definitions.insert(dependency, value.clone());
+            definitions.insert(archived.to_owned(), value.clone());
         }
-        let wire = json!({"root":path,"definitions":definitions});
+        let archive_path = graph.archive_path(path);
+        let wire = json!({"root":archive_path,"definitions":definitions});
         let formats = families.get(path).into_iter().flatten().cloned().collect();
         types.push(DiscoveredType {
             id: declaration.id,
             version: declaration.version,
             rust_type: path.clone(),
+            archive_path: archive_path.to_owned(),
             type_kind,
             formats,
             wire,
@@ -192,7 +208,7 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
             None,
         )?,
     )?;
-    let web = inventory(root, &web_graph, ROOTS)?;
+    let web = web_graph.current_inventory(root)?;
     drop(web_graph);
     // Include native participants linked by the registry and ordinary library targets of
     // every platform workspace member, even a new crate omitted from the aggregate.
@@ -213,7 +229,7 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
         &mut native_graph,
         compiler::documents(&platform, None, &host, &mut documented, None)?,
     )?;
-    let native = inventory(root, &native_graph, ROOTS)?;
+    let native = native_graph.current_inventory(root)?;
     reconcile_targets(web, native)
 }
 
@@ -254,6 +270,7 @@ mod tests {
             version: ObjectVersion::V1_0_0,
             type_kind: TypeKind::Struct,
             rust_type: rust_type.into(),
+            archive_path: rust_type.into(),
             formats: vec![],
             wire: json!(wire),
         };
@@ -324,6 +341,7 @@ pub mod versioned {
     pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation }
     pub enum ObjectVersion { V1_0_0 }
     pub trait Versioned { const ID: ObjectId; const VERSION: ObjectVersion; }
+    pub trait VersionFamily { type Current: Versioned; }
 }
 "#,
         )?;
@@ -373,8 +391,11 @@ struct OtherwiseUnlinked; impl Versioned for OtherwiseUnlinked {const ID: Object
         )?;
         let app = r#"
 use nook_app_common::versioned::{ObjectId, ObjectVersion, Versioned};
-struct Root(models::Nested);
-impl Versioned for Root {
+pub struct RootV1(models::Nested);
+pub use self::RootV1 as Root;
+enum RootVersions { V1(RootV1) }
+impl nook_app_common::versioned::VersionFamily for RootVersions { type Current = RootV1; }
+impl Versioned for RootV1 {
     const ID: ObjectId = ObjectId::VaultEvent; const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 "#;
@@ -392,7 +413,7 @@ impl Versioned for Root {
         let found: Vec<_> = graph.versions.keys().map(String::as_str).collect();
         assert_eq!(
             found,
-            ["models::Private", "models::Unused", "nook_wasm::Root"]
+            ["models::Private", "models::Unused", "nook_wasm::RootV1"]
         );
         assert!(
             compiler_graph(root, &compiler::host_target()?)?
@@ -430,7 +451,7 @@ impl Versioned for Root {
                 .contains("unregistered durable enum models::OnlyOnWire"),
             "{converted}"
         );
-        let roots = [("fixture", "nook_wasm::Root")];
+        let roots = [("fixture", "nook_wasm::RootV1")];
         let failure = inventory(root, &graph, &roots)
             .err()
             .ok_or_else(|| err("expected coverage error"))?;
@@ -446,6 +467,13 @@ impl Versioned for Root {
         );
         write(root, "models/src/lib.rs", &fixed)?;
         let baseline = inventory(root, &compiler_graph(root, compiler::WEB_TARGET)?, &roots)?;
+        let current = baseline
+            .iter()
+            .find(|item| item.id == ObjectId::VaultEvent)
+            .ok_or_else(|| err("missing versioned root"))?;
+        assert_eq!(current.rust_type, "nook_wasm::RootV1");
+        assert_eq!(current.wire["root"], "nook_wasm::Root");
+        assert_eq!(current.wire["definitions"]["nook_wasm::Root"]["name"], "Root");
         let by_id = |list: Vec<DiscoveredType>| {
             list.into_iter()
                 .map(|item| (item.id, item.wire))

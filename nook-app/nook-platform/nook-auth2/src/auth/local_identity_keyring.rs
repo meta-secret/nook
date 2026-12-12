@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use ed25519_dalek::SigningKey;
 use semver::Version;
+use serde::de::Error as DecodeError;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -175,7 +176,7 @@ pub enum LocalIdentityKeyringVersions {
 }
 
 impl VersionFamily for LocalIdentityKeyringVersions {
-    type Current = LocalIdentityKeyringV1;
+    type Current = LocalIdentityKeyring;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -201,8 +202,8 @@ impl LocalIdentityKeyring {
         match keyring.version {
             LOCAL_IDENTITY_KEYRING_VERSION => LocalIdentityKeyringVersions::V1(keyring)
                 .into_current()
-                .map_err(serde::de::Error::custom),
-            _ => Err(serde::de::Error::custom(
+                .map_err(DecodeError::custom),
+            _ => Err(DecodeError::custom(
                 "unsupported local identity keyring version",
             )),
         }
@@ -454,6 +455,7 @@ impl Default for LocalIdentityKeyring {
 #[cfg(test)]
 mod tests {
     use crate::WrappedAppKeyReplacement;
+    use std::cmp::Ordering;
 
     use super::*;
     use crate::ValidationError;
@@ -574,7 +576,9 @@ mod tests {
         let decoded = LocalIdentityKeyring::decode(&encoded)?;
 
         decoded.validate()?;
-        assert!(serde_json::to_string(&decoded)? == encoded);
+        // Report only the comparison result, never the protected envelope.
+        let wire_comparison = serde_json::to_string(&decoded)?.cmp(&encoded);
+        assert_eq!(wire_comparison, Ordering::Equal);
         assert!(!encoded.contains(app_key.secret_string().as_str()));
         assert_eq!(
             decoded

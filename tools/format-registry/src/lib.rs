@@ -82,6 +82,7 @@ impl CompiledTypes {
             let id = object.id.wire_id();
             let version = match object.version {
                 ObjectVersion::V1_0_0 => Version::new(1, 0, 0),
+                ObjectVersion::V2_0_0 => Version::new(2, 0, 0),
             };
             let Some(AuthoredHistory::Active(changes)) = records.remove(id) else {
                 return Err(RegistryError::Invalid(format!(
@@ -99,7 +100,7 @@ impl CompiledTypes {
             }
             types.push(TypeRecord {
                 id: id.to_owned(),
-                rust_type: object.rust_type,
+                rust_type: object.archive_path,
                 type_kind: object.type_kind,
                 formats: object.formats,
                 version,
@@ -210,6 +211,7 @@ mod tests {
             DiscoveredType {
                 id: d.id(),
                 rust_type: d.rust_type().name().into(),
+                archive_path: d.rust_type().name().into(),
                 type_kind: TypeKind::Struct,
                 formats: vec![],
                 version: d.version(),

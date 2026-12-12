@@ -45,7 +45,14 @@ impl IdentityEventSchemaVersion {
 
     #[must_use]
     pub const fn is_supported(self) -> bool {
-        self.0 == Self::V1.0
+        matches!(self, Self::V1)
+    }
+
+    fn require_supported(self) -> EventResult<()> {
+        match self {
+            version if version.is_supported() => Ok(()),
+            version => Err(EventError::UnsupportedIdentitySchemaVersion { version }),
+        }
     }
 }
 
@@ -163,7 +170,7 @@ pub enum MemberDeviceVersions {
 }
 
 impl VersionFamily for MemberDeviceVersions {
-    type Current = MemberDeviceV1;
+    type Current = MemberDevice;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -243,7 +250,7 @@ pub enum IdentityMountTargetVersions {
 }
 
 impl VersionFamily for IdentityMountTargetVersions {
-    type Current = IdentityMountTargetV1;
+    type Current = IdentityMountTarget;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -434,7 +441,7 @@ pub enum IdentityControlOperationVersions {
 }
 
 impl VersionFamily for IdentityControlOperationVersions {
-    type Current = IdentityControlOperationV1;
+    type Current = IdentityControlOperation;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -606,11 +613,7 @@ impl IdentityEvent {
     /// authorization is checked by [`crate::IdentityControlLog`].
     pub fn validate_envelope(&self, expected: &IdentityId) -> EventResult<EventId> {
         let body = &self.body;
-        if !body.schema_version.is_supported() {
-            return Err(EventError::UnsupportedIdentitySchemaVersion {
-                version: body.schema_version,
-            });
-        }
+        body.schema_version.require_supported()?;
         if &body.identity_id != expected {
             return Err(EventError::IdentityControlInvalid(format!(
                 "event belongs to identity {} instead of {}",
@@ -827,6 +830,33 @@ mod tests {
     use nook_auth2::S3KeyPrefix;
 
     #[test]
+    fn storage_and_remote_union_reject_unknown_identity_schemas() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let mut body = fixture
+            .log
+            .build_append(
+                vec![rename(fixture.founder.app.app_id(), "Renamed")],
+                &fixture.founder.signing(&fixture.at),
+            )?
+            .body;
+        let future = super::IdentityEventSchemaVersion(99);
+        body.schema_version = future;
+        let signed = IdentityEvent::sign(body, &fixture.founder.signer)?;
+        let bytes = signed.serialize_storage_yaml()?;
+        assert!(matches!(
+            IdentityEvent::parse_storage_bytes(&bytes),
+            Err(EventError::UnsupportedIdentitySchemaVersion { version }) if version == future
+        ));
+        assert!(matches!(
+            fixture.log.union_storage_bytes(&[bytes]),
+            Err(IdentityControlRejection {
+                cause: EventError::UnsupportedIdentitySchemaVersion { version }, ..
+            }) if version == future
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn envelopes_bind_to_one_identity_and_one_founder_genesis() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let other = IdentityControlLog::new(IdentityId::generate()?);
@@ -918,7 +948,19 @@ mod tests {
             }],
         )?;
         assert_eq!(fixture.state()?.mounts, vec![mount]);
-        let stored = String::from_utf8(Vec::from(event.serialize_storage_yaml()?))?;
+        let bytes = event.serialize_storage_yaml()?;
+        let current = IdentityEvent::parse_storage_bytes(&bytes)?;
+        assert_eq!(
+            current.validate_envelope(&fixture.identity_id)?,
+            event.id()?
+        );
+        assert_eq!(
+            current.body.to_canonical_bytes()?,
+            event.body.to_canonical_bytes()?
+        );
+        assert_eq!(current.signature, event.signature);
+        assert_eq!(current.serialize_storage_yaml()?, bytes);
+        let stored = String::from_utf8(Vec::from(bytes))?;
         assert!(stored.contains("kind: s3"));
         assert!(stored.contains("state: prefix"));
         assert!(stored.contains("value: team"));

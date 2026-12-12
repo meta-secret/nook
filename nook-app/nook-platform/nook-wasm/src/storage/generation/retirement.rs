@@ -82,10 +82,14 @@ impl GenerationRetirement {
             .map_err(Self::error)?
             .await
             .map_err(Self::error)?;
-        let raw = state.and_then(|s| s.as_string()).ok_or_else(SimpleGeneration::failure)?;
+        let raw = state
+            .and_then(|s| s.as_string())
+            .ok_or_else(SimpleGeneration::failure)?;
         match GenerationState::decode(&raw)? {
             GenerationState::Retired => Ok(()),
-            GenerationState::Active | GenerationState::Staged | GenerationState::Empty
+            GenerationState::Active
+            | GenerationState::Staged
+            | GenerationState::Empty
             | GenerationState::Retained(_) => Err(SimpleGeneration::failure()),
         }
     }

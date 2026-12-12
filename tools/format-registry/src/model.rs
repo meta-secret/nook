@@ -67,6 +67,7 @@ pub struct VariantChange {
 pub struct DiscoveredType {
     pub id: ObjectId,
     pub rust_type: String,
+    pub archive_path: String,
     pub type_kind: TypeKind,
     pub formats: Vec<String>,
     pub version: ObjectVersion,

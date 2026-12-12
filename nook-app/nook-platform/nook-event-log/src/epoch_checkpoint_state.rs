@@ -32,7 +32,7 @@ pub enum EpochMetadataStateVersions {
 }
 
 impl VersionFamily for EpochMetadataStateVersions {
-    type Current = EpochMetadataStateV1;
+    type Current = EpochMetadataState;
 
     fn version(&self) -> ObjectVersion {
         match self {

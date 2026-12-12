@@ -1,5 +1,5 @@
-use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
 use super::{VaultName, VaultStoreIdentity};
+use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
 use crate::RecordTypeDeclaration;
 use crate::errors::{VaultFormatError, VaultFormatResult};
 use crate::{
@@ -63,7 +63,7 @@ pub(crate) enum StoredVaultYamlVersions {
 }
 
 impl VersionFamily for StoredVaultYamlVersions {
-    type Current = StoredVaultYamlV1;
+    type Current = StoredVaultYaml;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -86,7 +86,10 @@ impl StoredVaultYamlVersions {
     fn current_records(
         records: Vec<StoredSecretRecord>,
     ) -> Result<Vec<StoredSecretRecord>, MigrationError> {
-        records.into_iter().map(StoredSecretRecord::into_current).collect()
+        records
+            .into_iter()
+            .map(StoredSecretRecord::into_current)
+            .collect()
     }
 }
 
@@ -134,14 +137,6 @@ impl MembersYamlRecord {
 }
 
 impl StoredVaultYaml {
-    /// Projection schema 1 stores the V1 object directly, without an enum tag.
-    pub(super) fn decode(stored: &str) -> serde_yaml::Result<Self> {
-        let projection = serde_yaml::from_str::<StoredVaultYamlV1>(stored)?;
-        StoredVaultYamlVersions::V1(projection)
-            .into_current()
-            .map_err(serde::de::Error::custom)
-    }
-
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         let mut vault = Self::default();
         for record in records {
@@ -275,6 +270,39 @@ mod tests {
         ) -> VaultFormatResult<StoredVaultYaml> {
             StoredVaultYaml::from_records(records)
         }
+    }
+
+    #[test]
+    fn projection_migration_preserves_nested_values_and_untagged_wire() -> anyhow::Result<()> {
+        use nook_app_common::Migration;
+
+        let record = StoredSecretRecord {
+            key: VaultYamlTestData::sid("example"),
+            secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+            value: StoredRecordPayload::from_trusted("encrypted".to_owned()),
+        };
+        let architecture = VaultArchitecture::simple_personal(DeviceMode::AntiHacker);
+        let stored = VaultYamlTestData::serialize_stored_yaml_with_name_architecture(
+            slice::from_ref(&record),
+            VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
+            VaultNameRef::Named("Team"),
+            VaultVersionWrite::Version(17.into()),
+            &architecture,
+        )?;
+        let doc = VaultFormatDocument::new(stored.as_str());
+        assert_eq!(doc.architecture()?, architecture);
+        assert_eq!(doc.deserialize_yaml()?, vec![record]);
+        assert_eq!(doc.rename("Team")?.as_str(), stored.as_str());
+
+        let future = Migration {
+            from: VaultNameV1::VERSION,
+            to: ObjectVersion::V2_0_0,
+        };
+        let name = VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned()));
+        assert!(
+            matches!(name.migrate(future), Err(MigrationError::Unsupported(request)) if request == future)
+        );
+        Ok(())
     }
 
     #[test]

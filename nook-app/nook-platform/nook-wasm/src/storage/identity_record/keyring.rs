@@ -113,9 +113,8 @@ impl NookDatabase {
 
 impl NookDatabase {
     fn decode_keyring(raw: &str) -> Result<nook_core::LocalIdentityKeyring, NookError> {
-        let keyring = LocalIdentityKeyring::decode(raw).map_err(|_| {
-            NookError::IndexedDb("Local identity keyring decode error".into())
-        })?;
+        let keyring = LocalIdentityKeyring::decode(raw)
+            .map_err(|_| NookError::IndexedDb("Local identity keyring decode error".into()))?;
         keyring
             .validate()
             .map_err(|error| NookError::Database(error.to_string()))?;

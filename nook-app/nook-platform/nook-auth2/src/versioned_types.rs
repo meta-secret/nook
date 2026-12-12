@@ -22,3 +22,20 @@ impl VersionedTypes {
         objects
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SecretType;
+    use tsify::Tsify;
+
+    #[test]
+    fn concrete_rust_revisions_keep_the_public_wire_names() {
+        assert!(
+            DeviceSigningPublicKey::DECL.contains("export type DeviceSigningPublicKey = string;")
+        );
+        assert!(RecoveryStrength::DECL.contains("export type RecoveryStrength ="));
+        assert!(S3KeyPrefix::DECL.contains("export type S3KeyPrefix ="));
+        assert!(SecretType::DECL.contains("export type SecretTypeWire ="));
+    }
+}

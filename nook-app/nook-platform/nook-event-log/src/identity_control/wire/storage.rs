@@ -39,11 +39,7 @@ impl StoredIdentityEvent {
             signature,
             provenance,
         } = self;
-        if !body.schema_version.is_supported() {
-            return Err(EventError::UnsupportedIdentitySchemaVersion {
-                version: body.schema_version,
-            });
-        }
+        body.schema_version.require_supported()?;
         Ok(match provenance {
             ProvenanceField::Missing => {
                 IdentityEventVersions::V1(IdentityEventV1 { body, signature })

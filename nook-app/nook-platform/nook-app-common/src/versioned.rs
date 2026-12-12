@@ -249,6 +249,7 @@ impl VersionedObject {
 mod tests {
     use super::*;
 
+    use serde::{Deserialize, Serialize};
     use std::collections::BTreeSet;
     use strum::IntoEnumIterator;
 
@@ -278,5 +279,228 @@ mod tests {
         assert_eq!(descriptor.version(), ObjectVersion::V1_0_0);
         assert_eq!(descriptor.rust_type().id(), TypeId::of::<ExampleRecord>());
         assert_eq!(descriptor.rust_type().name(), type_name::<ExampleRecord>());
+    }
+
+    // A test-only storage format. The parent keeps its schema and each nested
+    // object retains its own version, even when they differ in the same record.
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    struct ProfileV1 {
+        mode: ModeVersions,
+        label: LabelV1,
+    }
+
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    enum LabelV1 {
+        Personal,
+        Shared,
+    }
+
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    enum ProfileVersions {
+        V1(ProfileV1),
+    }
+
+    impl Versioned for ProfileV1 {
+        const ID: ObjectId = ObjectId::StoredVaultYaml;
+        const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    }
+
+    impl VersionFamily for ProfileVersions {
+        type Current = ProfileV1;
+
+        fn version(&self) -> ObjectVersion {
+            match self {
+                Self::V1(_) => ProfileV1::VERSION,
+            }
+        }
+
+        fn into_payload(self) -> Result<Self::Current, MigrationError> {
+            let Self::V1(ProfileV1 { mode, label }) = self;
+            let from = mode.version();
+            let mode = mode.migrate(Migration {
+                from,
+                to: ModeVersions::CURRENT,
+            })?;
+            Ok(ProfileV1 { mode, label })
+        }
+    }
+
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    enum ModeV1 {
+        Offline,
+        Online,
+    }
+
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    enum Location {
+        Local,
+        Cloud,
+    }
+
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    struct ModeV2 {
+        location: Location,
+    }
+
+    impl Versioned for ModeV2 {
+        const ID: ObjectId = ObjectId::DeviceMode;
+        const VERSION: ObjectVersion = ObjectVersion::V2_0_0;
+    }
+
+    impl From<ModeV1> for ModeV2 {
+        fn from(mode: ModeV1) -> Self {
+            let location = match mode {
+                ModeV1::Offline => Location::Local,
+                ModeV1::Online => Location::Cloud,
+            };
+            Self { location }
+        }
+    }
+
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    enum ModeVersions {
+        V1(ModeV1),
+        V2(ModeV2),
+    }
+
+    impl VersionFamily for ModeVersions {
+        type Current = ModeV2;
+
+        fn version(&self) -> ObjectVersion {
+            match self {
+                Self::V1(_) => ObjectVersion::V1_0_0,
+                Self::V2(_) => ModeV2::VERSION,
+            }
+        }
+
+        fn convert(self, to: ObjectVersion) -> Result<Self, MigrationError> {
+            let from = self.version();
+            match self {
+                Self::V1(value) if to == ModeV2::VERSION => Ok(Self::V2(value.into())),
+                Self::V1(_) | Self::V2(_) => {
+                    Err(MigrationError::Unsupported(Migration { from, to }))
+                }
+            }
+        }
+
+        fn into_payload(self) -> Result<Self::Current, MigrationError> {
+            match self {
+                Self::V2(value) => Ok(value),
+                Self::V1(_) => Err(MigrationError::TargetMismatch {
+                    requested: Self::CURRENT,
+                    actual: self.version(),
+                }),
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_nested_mode_changes_when_reading_a_v1_profile() -> anyhow::Result<()> {
+        let stored = serde_json::to_vec(&ProfileVersions::V1(ProfileV1 {
+            mode: ModeVersions::V1(ModeV1::Offline),
+            label: LabelV1::Shared,
+        }))?;
+        let decoded: ProfileVersions = serde_json::from_slice(&stored)?;
+        let current = decoded.into_current()?;
+        assert_eq!(current.label, LabelV1::Shared);
+        assert_eq!(
+            current.mode,
+            ModeVersions::V2(ModeV2 {
+                location: Location::Local
+            })
+        );
+
+        let rewritten = serde_json::to_vec(&ProfileVersions::V1(current))?;
+        let reloaded: ProfileVersions = serde_json::from_slice(&rewritten)?;
+        assert_eq!(reloaded.version(), ObjectVersion::V1_0_0);
+        let unchanged = ProfileVersions::V1(reloaded.into_current()?);
+        assert_eq!(serde_json::to_vec(&unchanged)?, rewritten);
+        Ok(())
+    }
+
+    #[test]
+    fn selects_the_concrete_current_payload_from_an_older_variant() -> Result<(), MigrationError> {
+        let mode: ModeV2 = ModeVersions::V1(ModeV1::Online).into_current()?;
+        assert_eq!(mode.location, Location::Cloud);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_a_mismatched_source_even_when_the_requested_versions_match() {
+        let request = Migration {
+            from: ObjectVersion::V2_0_0,
+            to: ObjectVersion::V2_0_0,
+        };
+        assert_eq!(
+            ModeVersions::V1(ModeV1::Online).migrate(request),
+            Err(MigrationError::SourceMismatch {
+                declared: request.from,
+                actual: ObjectVersion::V1_0_0,
+            }),
+        );
+    }
+
+    #[derive(Debug, Eq, PartialEq)]
+    struct StalledConversion(ModeVersions);
+
+    impl VersionFamily for StalledConversion {
+        type Current = ModeV2;
+
+        fn version(&self) -> ObjectVersion {
+            let Self(mode) = self;
+            mode.version()
+        }
+
+        fn convert(self, _to: ObjectVersion) -> Result<Self, MigrationError> {
+            // Simulate a converter that reports success without changing the payload.
+            Ok(self)
+        }
+
+        fn into_payload(self) -> Result<Self::Current, MigrationError> {
+            let Self(mode) = self;
+            mode.into_payload()
+        }
+    }
+
+    #[test]
+    fn rejects_a_converter_returning_v1_for_a_v2_request() {
+        let source = StalledConversion(ModeVersions::V1(ModeV1::Offline));
+        assert_eq!(
+            source.migrate(Migration {
+                from: ObjectVersion::V1_0_0,
+                to: ObjectVersion::V2_0_0,
+            }),
+            Err(MigrationError::TargetMismatch {
+                requested: ObjectVersion::V2_0_0,
+                actual: ObjectVersion::V1_0_0,
+            }),
+        );
+    }
+
+    #[test]
+    fn only_the_mode_supports_a_v2_destination_and_it_cannot_downgrade() {
+        let profile = ProfileVersions::V1(ProfileV1 {
+            mode: ModeVersions::V1(ModeV1::Online),
+            label: LabelV1::Personal,
+        });
+        let upgrade = Migration {
+            from: ObjectVersion::V1_0_0,
+            to: ObjectVersion::V2_0_0,
+        };
+        assert_eq!(
+            profile.migrate(upgrade),
+            Err(MigrationError::Unsupported(upgrade))
+        );
+        let mode = ModeVersions::V2(ModeV2 {
+            location: Location::Local,
+        });
+        let downgrade = Migration {
+            from: ObjectVersion::V2_0_0,
+            to: ObjectVersion::V1_0_0,
+        };
+        assert_eq!(
+            mode.migrate(downgrade),
+            Err(MigrationError::Unsupported(downgrade))
+        );
     }
 }
