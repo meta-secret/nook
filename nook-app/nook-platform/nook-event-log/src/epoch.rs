@@ -1,7 +1,7 @@
 //! Cryptographic key epochs for device revocation and access changes.
 
 use crate::canonical::EventId;
-use crate::event::VaultOperation;
+use crate::event::{VaultOperation, VaultOperationV1};
 
 /// Identifies the epoch protecting private event payloads.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -62,7 +62,7 @@ pub struct EpochRecord {
 }
 
 /// Detect whether an operation starts a new key epoch.
-impl VaultOperation {
+impl VaultOperationV1 {
     #[must_use]
     pub fn operation_starts_epoch(operation: &VaultOperation) -> EpochTransition {
         match operation {

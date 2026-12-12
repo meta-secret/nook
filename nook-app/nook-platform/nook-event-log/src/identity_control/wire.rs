@@ -11,7 +11,8 @@ use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
-    Migration, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    Current, Initial, MigrationError, Next, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -19,7 +20,6 @@ use nook_auth2::{
     IsoTimestamp, MemberLabel, PublicKeyringLabel, RecoverySealedSecret, RecoveryStrengthV1,
     S3KeyPrefixV1, S3KeyPrefixVersions, StoreId,
 };
-use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -37,8 +37,8 @@ impl IdentityEventSchemaVersion {
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/identity-event.json");
 
-    /// Independently declared semantic version of the current writer contract.
-    pub const SCHEMA_SEMVER: Version = Version::new(2, 0, 0);
+    /// The envelope revision is independent of the signed body's schema.
+    pub const SCHEMA_SEMVER: Version = IdentityEvent::VERSION;
 
     pub const V1: Self = Self(1);
     pub const CURRENT: Self = Self::V1;
@@ -158,11 +158,11 @@ pub enum MemberDeviceV1 {
     SameAs { app_id: AppId },
 }
 
-pub use self::MemberDeviceV1 as MemberDevice;
+pub type MemberDevice = Current<MemberDeviceVersions>;
 
 impl Versioned for MemberDeviceV1 {
-    const ID: ObjectId = ObjectId::MemberDevice;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = MemberDeviceVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum MemberDeviceVersions {
@@ -170,15 +170,16 @@ pub enum MemberDeviceVersions {
 }
 
 impl VersionFamily for MemberDeviceVersions {
-    type Current = MemberDevice;
+    const ID: ObjectId = ObjectId::MemberDevice;
+    type History = Initial<MemberDeviceV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => MemberDeviceV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -238,11 +239,11 @@ pub enum IdentityMountTargetV1 {
     S3(S3MountTarget),
 }
 
-pub use self::IdentityMountTargetV1 as IdentityMountTarget;
+pub type IdentityMountTarget = Current<IdentityMountTargetVersions>;
 
 impl Versioned for IdentityMountTargetV1 {
-    const ID: ObjectId = ObjectId::IdentityMountTarget;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = IdentityMountTargetVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum IdentityMountTargetVersions {
@@ -250,19 +251,20 @@ pub enum IdentityMountTargetVersions {
 }
 
 impl VersionFamily for IdentityMountTargetVersions {
-    type Current = IdentityMountTarget;
+    const ID: ObjectId = ObjectId::IdentityMountTarget;
+    type History = Initial<IdentityMountTargetV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => IdentityMountTargetV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(target) = self;
         match target {
             IdentityMountTargetV1::S3(mut s3) => {
-                s3.key_prefix = S3KeyPrefixVersions::V1(s3.key_prefix).into_current()?;
+                s3.key_prefix = S3KeyPrefixVersions::V1(s3.key_prefix).curr()?;
                 Ok(IdentityMountTargetV1::S3(s3))
             }
             IdentityMountTargetV1::Github { .. }
@@ -429,11 +431,11 @@ pub enum IdentityControlOperationV1 {
     },
 }
 
-pub use self::IdentityControlOperationV1 as IdentityControlOperation;
+pub type IdentityControlOperation = Current<IdentityControlOperationVersions>;
 
 impl Versioned for IdentityControlOperationV1 {
-    const ID: ObjectId = ObjectId::IdentityControlOperation;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = IdentityControlOperationVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum IdentityControlOperationVersions {
@@ -441,15 +443,16 @@ pub enum IdentityControlOperationVersions {
 }
 
 impl VersionFamily for IdentityControlOperationVersions {
-    type Current = IdentityControlOperation;
+    const ID: ObjectId = ObjectId::IdentityControlOperation;
+    type History = Initial<IdentityControlOperationV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => IdentityControlOperationV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(operation) = self;
         operation.migrate_children()
     }
@@ -491,6 +494,7 @@ impl IdentityEventBody {
 /// The original envelope, before signed creation evidence.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[serde(try_from = "storage::StoredIdentityEvent")]
 pub struct IdentityEventV1 {
     #[serde(flatten)]
     pub body: IdentityEventBody,
@@ -500,7 +504,9 @@ pub struct IdentityEventV1 {
 /// The event body and control signature have the same wire shape in both revisions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[serde(try_from = "storage::StoredIdentityEvent")]
 pub struct IdentityEventV2 {
+    version: storage::IdentityEnvelopeVersion,
     #[serde(flatten)]
     pub body: IdentityEventBody,
     pub signature: Ed25519Signature,
@@ -510,11 +516,16 @@ pub struct IdentityEventV2 {
     pub provenance: IdentityProvenanceV1,
 }
 
-pub use self::IdentityEventV2 as IdentityEvent;
+pub type IdentityEvent = Current<IdentityEventVersions>;
+
+impl Versioned for IdentityEventV1 {
+    type Family = IdentityEventVersions;
+    type Revision = Revision<1, 0, 0>;
+}
 
 impl Versioned for IdentityEventV2 {
-    const ID: ObjectId = ObjectId::IdentityEvent;
-    const VERSION: ObjectVersion = ObjectVersion::V2_0_0;
+    type Family = IdentityEventVersions;
+    type Revision = Revision<2, 0, 0>;
 }
 
 pub enum IdentityEventVersions {
@@ -522,53 +533,72 @@ pub enum IdentityEventVersions {
     V2(IdentityEventV2),
 }
 
+impl From<IdentityEventV1> for IdentityEventV2 {
+    fn from(event: IdentityEventV1) -> Self {
+        Self {
+            version: storage::IdentityEnvelopeVersion,
+            body: event.body,
+            signature: event.signature,
+            provenance: IdentityProvenanceV1::Unrecorded,
+        }
+    }
+}
+
+impl From<IdentityEventV2> for IdentityEventVersions {
+    fn from(event: IdentityEventV2) -> Self {
+        Self::V2(event)
+    }
+}
+
+impl TryFrom<IdentityEventVersions> for IdentityEventV1 {
+    type Error = MigrationError;
+
+    fn try_from(value: IdentityEventVersions) -> Result<Self, Self::Error> {
+        match value {
+            IdentityEventVersions::V1(event) => Ok(event),
+            other => Err(MigrationError::TargetMismatch {
+                requested: Self::VERSION,
+                actual: other.version(),
+            }),
+        }
+    }
+}
+
+const _: () = IdentityEventVersions::CHECK;
+
 impl VersionFamily for IdentityEventVersions {
-    type Current = IdentityEvent;
+    const ID: ObjectId = ObjectId::IdentityEvent;
+    type History = Next<Initial<IdentityEventV1>, IdentityEventV2>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => ObjectVersion::V1_0_0,
-            Self::V2(_) => IdentityEventV2::VERSION,
+            Self::V1(event) => event.revision(),
+            Self::V2(event) => event.revision(),
         }
     }
 
-    fn convert(self, to: ObjectVersion) -> Result<Self, MigrationError> {
-        match (self, to) {
-            (Self::V1(event), ObjectVersion::V2_0_0) => Ok(Self::V2(IdentityEventV2 {
-                body: event.body,
-                signature: event.signature,
-                provenance: IdentityProvenanceV1::Unrecorded,
-            })),
-            (event, to) => Err(MigrationError::Unsupported(Migration {
-                from: event.version(),
-                to,
-            })),
-        }
-    }
-
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V2(mut event) = self else {
             return Err(MigrationError::TargetMismatch {
                 requested: Self::CURRENT,
                 actual: self.version(),
             });
         };
-        event.provenance = IdentityProvenanceVersions::V1(event.provenance).into_current()?;
+        event.provenance = IdentityProvenanceVersions::V1(event.provenance).curr()?;
         event.body.actor_signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key)
-                .into_current()?;
+            DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key).curr()?;
         event.body.operations = event
             .body
             .operations
             .into_iter()
             .map(IdentityControlOperationVersions::V1)
-            .map(VersionFamily::into_current)
+            .map(VersionFamily::curr)
             .collect::<Result<_, _>>()?;
         Ok(event)
     }
 }
 
-impl IdentityEvent {
+impl IdentityEventV2 {
     pub fn id(&self) -> EventResult<EventId> {
         self.body.event_id()
     }
@@ -584,6 +614,7 @@ impl IdentityEvent {
         let bytes = body.to_canonical_bytes()?;
         let signature = Ed25519Signature::sign(&bytes, signing_key);
         Ok(Self {
+            version: storage::IdentityEnvelopeVersion,
             body,
             signature,
             provenance: IdentityProvenance::Unrecorded,
@@ -810,15 +841,6 @@ impl IdentityEvent {
             [IdentityControlOperation::MemberJoinRequested { member }]
                 if member.signing_actor().is_ok_and(|actor| actor == self.body.actor_id)
         )
-    }
-
-    pub fn serialize_storage_yaml(&self) -> EventResult<EventStorageBytes> {
-        let mut yaml =
-            serde_yaml::to_string(self).map_err(|e| EventError::EventSerialize(e.to_string()))?;
-        if !yaml.ends_with('\n') {
-            yaml.push('\n');
-        }
-        Ok(yaml.into_bytes().into())
     }
 }
 
