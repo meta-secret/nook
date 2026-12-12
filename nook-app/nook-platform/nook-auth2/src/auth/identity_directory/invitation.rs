@@ -12,7 +12,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{AppKeyIdentityMembership, IdentityDirectory};
+use super::{AppKeyIdentityMembership, IdentityDirectory, IdentityDirectoryV1};
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppKey, IdentityId, IdentityRecord, IdentityVaultEventId};
 
@@ -96,7 +96,7 @@ impl IdentityRecord {
     }
 }
 
-impl IdentityDirectory {
+impl IdentityDirectoryV1 {
     fn local_identity_for_app_key(&self, app_key: &AppKey) -> MultiDeviceResult<&IdentityRecord> {
         let AppKeyIdentityMembership::Enrolled(identity_id) = self.identity_for_app_key(app_key)?
         else {

@@ -6,7 +6,7 @@ pub enum RecoveryRetirement {
     PreserveRetiredKeys,
 }
 
-impl IdentityDirectory {
+impl IdentityDirectoryV1 {
     /// Drop directory ownership sealed to an inaccessible installation key.
     /// Encrypted vault storage remains outside this portable record and may be
     /// rebound only after a recovery credential proves access.

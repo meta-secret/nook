@@ -10,6 +10,7 @@ use super::indexed_db::MembershipTransaction;
 pub(crate) use crate::IdbPutStringRequest;
 pub(crate) use crate::NookDatabase;
 use crate::NookError;
+use nook_auth2::IdentityDirectoryV1;
 use nook_core::{
     AppId, AppKey, IdentityControlState, IdentityDirectory, IdentityId, IdentitySelection,
     MultiDeviceError, ReplicatedIdentityMembership, ReplicatedIdentityStanding,
@@ -146,7 +147,7 @@ pub(crate) use simple_genesis::{
     SimpleGenesisProgress,
 };
 
-pub(super) const IDENTITY_DIRECTORY_KEY: &str = "identity_directory_v1";
+pub(super) const IDENTITY_DIRECTORY_KEY: &str = IdentityDirectoryV1::STORAGE_KEY;
 const RETIRED_APP_IDS_KEY: &str = "retired_app_ids_v1";
 
 impl NookDatabase {
@@ -166,7 +167,7 @@ impl NookDatabase {
 
 impl NookDatabase {
     fn decode_directory_value(raw: &str) -> Result<IdentityDirectory, NookError> {
-        let directory: IdentityDirectory = serde_json::from_str(raw).map_err(|error| {
+        let directory = IdentityDirectoryV1::decode(raw).map_err(|error| {
             NookError::IndexedDb(format!("Identity directory decode error: {error}"))
         })?;
         directory
@@ -229,7 +230,7 @@ impl NookDatabase {
         let current_id = serde_wasm_bindgen::to_value(IDENTITY_DIRECTORY_KEY).map_err(|error| {
             NookError::IndexedDb(format!("Identity update key error: {error:?}"))
         })?;
-        let encoded = serde_json::to_string(directory).map_err(|error| {
+        let encoded = IdentityDirectoryV1::encode(directory).map_err(|error| {
             NookError::IndexedDb(format!("Identity directory encode error: {error}"))
         })?;
         let encoded = serde_wasm_bindgen::to_value(&encoded).map_err(|error| {

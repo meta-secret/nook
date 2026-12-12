@@ -2,8 +2,8 @@
 
 use crate::multi_device_api::VaultMetaRecord;
 use crate::{
-    DeviceSigningPublicKey, LocalIdentityKeyring, RecordTypeDeclaration, RecoveryStrength,
-    S3KeyPrefix, SecretType, WrappedDeviceIdentity,
+    DeviceSigningPublicKey, IdentityDirectory, LocalIdentityKeyring, RecordTypeDeclaration,
+    RecoveryStrength, S3KeyPrefix, SecretType, WrappedDeviceIdentity,
 };
 use nook_app_common::{Versioned, VersionedObject};
 
@@ -88,6 +88,7 @@ impl VersionedTypes {
             RecordTypeDeclaration::descriptor(),
             SecretType::descriptor(),
             VaultMetaRecord::descriptor(),
+            IdentityDirectory::descriptor(),
             LocalIdentityKeyring::descriptor(),
             WrappedDeviceIdentity::descriptor(),
             DeviceSigningPublicKey::descriptor(),

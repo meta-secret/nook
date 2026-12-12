@@ -1,5 +1,5 @@
 //! Directory ownership while an identity record undergoes a consuming transition.
-use super::{IdentityDirectory, IdentitySelection};
+use super::{IdentityDirectory, IdentityDirectoryV1, IdentitySelection};
 use crate::MemberLabelState;
 use crate::{
     AppKey, IdentityId, IdentityMemberSigningUpdate, IdentityRecord, IdentityRecordRejection,
@@ -41,7 +41,7 @@ pub(super) struct DetachedIdentityRecord {
     record: IdentityRecord,
 }
 
-impl IdentityDirectory {
+impl IdentityDirectoryV1 {
     pub(super) fn take_identity(
         mut self,
         identity_id: &IdentityId,
