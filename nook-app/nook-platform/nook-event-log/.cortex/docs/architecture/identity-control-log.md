@@ -78,7 +78,10 @@ The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-sche
 advances to `2.0.0`. The wire discriminator stays at `1`. Older clients
 can verify the unchanged canonical body but drop the optional field
 when they serialize the event again. Its absence leaves the site unknown.
-No migration is needed. Existing events, IDs and provider paths stay unchanged.
+
+Readers convert V1 in memory. Stored events need no rewrite. The V2
+representation leaves the site unknown for V1 events. Signatures,
+event IDs and provider paths stay unchanged.
 
 ### Record membership and access as typed operations
 
