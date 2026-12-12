@@ -14,7 +14,7 @@ mod model;
 mod vault_yaml;
 
 pub use model::*;
-use nook_app_common::{Current, MigrationError, Nested, VersionFamily, Versioned};
+use nook_app_common::{Current, MigrationError, Nested, ObjectVersion, VersionFamily, Versioned};
 use serde::Deserialize;
 use serde::de::Error as DecodeError;
 use vault_yaml::{
@@ -38,7 +38,7 @@ pub struct VaultLabelUpdate<'a> {
 
 #[derive(Deserialize)]
 struct ProjectionHeader {
-    schema_version: u32,
+    schema_version: ObjectVersion,
 }
 
 impl From<MigrationError> for VaultFormatError {
@@ -163,7 +163,10 @@ impl<'a> VaultFormatDocument<'a> {
     ) -> VaultFormatResult<VaultYamlBlob> {
         let expected =
             VaultStoreIdentity::Assigned(crate::StoreId::parse(update.store_id)?.to_string());
-        let writer = match (update.generation, u32::from(self.schema_version()?)) {
+        let writer = match (
+            update.generation,
+            ObjectVersion::from(self.schema_version()?),
+        ) {
             (crate::VaultGenerationFormat::Baseline, StoredVaultYamlV1::VERSION) => {
                 ProjectionWriter::BaselineV1(expected)
             }
@@ -176,7 +179,7 @@ impl<'a> VaultFormatDocument<'a> {
         if self.stored.trim().is_empty() {
             return Ok(ProjectionWriter::Current);
         }
-        match u32::from(self.schema_version()?) {
+        match ObjectVersion::from(self.schema_version()?) {
             StoredVaultYamlV1::VERSION => Ok(ProjectionWriter::BaselineV1(self.store_id()?)),
             StoredVaultYamlV2::VERSION => Ok(ProjectionWriter::CurrentForStore(self.store_id()?)),
             found => Err(VaultFormatError::UnsupportedSchemaVersion {
@@ -607,7 +610,7 @@ mod tests {
                 VaultVersionWrite::Initial,
             )?;
         let archived: StoredVaultYamlV1 = serde_yaml::from_str(replacement.as_str())?;
-        assert_eq!(archived.schema_version, 1);
+        assert_eq!(archived.schema_version, StoredVaultYamlV1::VERSION);
         assert_eq!(archived.secrets, rows);
         let renamed =
             VaultFormatDocument::new(replacement.as_str()).rename_in_place(&VaultLabelUpdate {
@@ -616,14 +619,14 @@ mod tests {
                 generation: crate::VaultGenerationFormat::Baseline,
             })?;
         let archived: StoredVaultYamlV1 = serde_yaml::from_str(renamed.as_str())?;
-        assert_eq!(archived.schema_version, 1);
+        assert_eq!(archived.schema_version, StoredVaultYamlV1::VERSION);
         assert_eq!(archived.secrets, rows);
         assert_eq!(archived.name, VaultNameV1::Named("Renamed".to_owned()));
         let fresh = VaultRecordSet::new(&rows)
             .replacing_baseline(&VaultFormatDocument::new(""))?
             .write_yaml_with_store(store, VaultVersionWrite::Initial)?;
         let current = VaultFormatDocument::new(fresh.as_str());
-        assert_eq!(u32::from(current.schema_version()?), 2);
+        assert_eq!(current.schema_version()?, VaultSchemaVersion::CURRENT);
         let rewritten = VaultRecordSet::new(&rows)
             .replacing_baseline(&current)?
             .write_yaml_with_store(store, VaultVersionWrite::Initial)?;
@@ -844,10 +847,8 @@ mod tests {
         assert!(yaml.as_str().contains("schema_version: 2"));
         assert!(yaml.as_str().contains("vault_version: 1"));
         assert_eq!(
-            u32::from(VaultFormatTestData::read_vault_schema_version(
-                yaml.as_str()
-            )?),
-            2
+            VaultFormatTestData::read_vault_schema_version(yaml.as_str())?,
+            VaultSchemaVersion::CURRENT
         );
         assert_eq!(
             u64::from(VaultFormatTestData::read_vault_version(yaml.as_str())?),
@@ -974,7 +975,8 @@ mod tests {
     fn unsupported_schema_version_is_rejected() -> TestResult {
         let future = "schema_version: 99\nsecrets: []\n";
         let doc = VaultFormatDocument::new(future);
-        assert_eq!(u32::from(doc.schema_version()?), 99);
+        let unsupported = VaultSchemaVersion::from(ObjectVersion::new(99));
+        assert_eq!(doc.schema_version()?, unsupported);
         assert!(matches!(
             doc.rename("Team"),
             Err(VaultFormatError::UnsupportedSchemaVersion { .. })
@@ -987,8 +989,11 @@ mod tests {
             VaultFormatError::UnsupportedSchemaVersion {
                 found,
                 max_supported
-            } if u32::from(found) == 99 && u32::from(max_supported) == 2
+            } if found == unsupported && max_supported == VaultSchemaVersion::CURRENT
         ));
+        let zero = VaultFormatDocument::new("schema_version: 0\nsecrets: []\n");
+        assert!(zero.schema_version().is_err());
+        assert!(zero.deserialize_yaml().is_err());
         Ok(())
     }
 }

@@ -13,7 +13,8 @@ mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::IdentityDirectoryV1;
 use std::collections::BTreeMap;
@@ -42,7 +43,7 @@ pub enum VaultGenerationFormatV1 {
 
 impl Versioned for VaultGenerationFormatV1 {
     type Family = VaultGenerationFormatVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type VaultGenerationFormat = Current<VaultGenerationFormatVersions>;
@@ -55,14 +56,7 @@ impl VersionFamily for VaultGenerationFormatVersions {
     type History = Initial<VaultGenerationFormatV1>;
     const ID: ObjectId = ObjectId::VaultGenerationFormat;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -194,7 +188,7 @@ pub enum VaultGenerationStoreV1 {
 
 impl Versioned for VaultGenerationStoreV1 {
     type Family = VaultGenerationStoreVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type VaultGenerationStore = Current<VaultGenerationStoreVersions>;
@@ -207,14 +201,7 @@ impl VersionFamily for VaultGenerationStoreVersions {
     type History = Initial<VaultGenerationStoreV1>;
     const ID: ObjectId = ObjectId::VaultGenerationStore;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -267,7 +254,7 @@ pub enum VaultGenerationValueV1 {
 
 impl Versioned for VaultGenerationValueV1 {
     type Family = VaultGenerationValueVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type VaultGenerationValue = Current<VaultGenerationValueVersions>;
@@ -280,14 +267,7 @@ impl VersionFamily for VaultGenerationValueVersions {
     type History = Initial<VaultGenerationValueV1>;
     const ID: ObjectId = ObjectId::VaultGenerationValue;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -666,15 +646,15 @@ mod tests {
 
         let bytes = VaultGenerationValueVersions::V1(VaultGenerationValueV1::Bytes(vec![0, 255]));
         let wrong_source = Migration {
-            from: 2,
+            from: ObjectVersion::new(2),
             to: VaultGenerationValueVersions::CURRENT,
         };
         assert!(matches!(
             bytes.migrate(wrong_source),
             Err(MigrationError::SourceMismatch {
-                declared: 2,
-                actual: 1
-            })
+                declared,
+                actual: VaultGenerationValueV1::VERSION
+            }) if declared == wrong_source.from
         ));
         let current =
             VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).curr()?;

@@ -16,7 +16,8 @@
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -47,7 +48,7 @@ pub enum VaultTypeV1 {
 
 impl Versioned for VaultTypeV1 {
     type Family = VaultTypeVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type VaultType = Current<VaultTypeVersions>;
@@ -68,14 +69,7 @@ impl VersionFamily for VaultTypeVersions {
     type History = Initial<VaultTypeV1>;
     const ID: ObjectId = ObjectId::VaultType;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -128,7 +122,7 @@ pub enum ReplicationTypeV1 {
 
 impl Versioned for ReplicationTypeV1 {
     type Family = ReplicationTypeVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type ReplicationType = Current<ReplicationTypeVersions>;
@@ -149,14 +143,7 @@ impl VersionFamily for ReplicationTypeVersions {
     type History = Initial<ReplicationTypeV1>;
     const ID: ObjectId = ObjectId::ReplicationType;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -239,7 +226,7 @@ pub enum SentinelConfigurationV1 {
 
 impl Versioned for SentinelConfigurationV1 {
     type Family = SentinelConfigurationVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type SentinelConfiguration = Current<SentinelConfigurationVersions>;
@@ -260,14 +247,7 @@ impl VersionFamily for SentinelConfigurationVersions {
     type History = Initial<SentinelConfigurationV1>;
     const ID: ObjectId = ObjectId::SentinelConfiguration;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
