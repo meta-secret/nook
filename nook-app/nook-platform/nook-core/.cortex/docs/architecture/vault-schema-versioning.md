@@ -106,9 +106,11 @@ to the Rust crate that reads and writes each type.
 
 - **Local records.** Register the persisted object. For example,
   `SecretSearchCatalog` groups entries in memory. The encrypted
-  `SecretSearchCatalogBucket` is the persisted unit. Its original
-  narrow version field keeps its existing encoding. Validate the
-  stored number against the concrete type's version.
+  `SecretSearchCatalogBucket` is the persisted unit.
+- **Existing encodings.** Map the original wire tag to the concrete
+  type's integer version. V1 search buckets keep their `u8` field.
+  The sealed GitHub discovery checkpoint keeps its string tag `"V1"`.
+  Registering these families requires no rewrite.
 - **Shared protocols.** The S3 placement record in `S3PlacementClaim`,
   the inventory `Pointer` and `SegmentWire` use their protocol's wire
   versions. Sentinel exchanges also use their own protocol rules.
