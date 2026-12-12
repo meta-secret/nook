@@ -27,7 +27,7 @@ pub enum VaultStoreIdentityVersions {
 }
 
 impl VersionFamily for VaultStoreIdentityVersions {
-    type Current = VaultStoreIdentityV1;
+    type Current = VaultStoreIdentity;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -67,7 +67,7 @@ pub enum VaultNameVersions {
 }
 
 impl VersionFamily for VaultNameVersions {
-    type Current = VaultNameV1;
+    type Current = VaultName;
 
     fn version(&self) -> ObjectVersion {
         match self {

@@ -94,11 +94,12 @@ pub use vault::secret_history::{
     SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
-    SimpleVaultSchema, VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
+    SimpleVaultSchema, VaultGenerationFormat, VaultGenerationFormatV1,
+    VaultGenerationFormatVersions, VaultGenerationImage, VaultGenerationLineage,
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
-    VaultGenerationStore, VaultGenerationValue, VaultMigrationPlan, VaultMigrationStep,
-    VaultGenerationFormatV1, VaultGenerationFormatVersions, VaultGenerationStoreV1,
-    VaultGenerationStoreVersions, VaultGenerationValueV1, VaultGenerationValueVersions,
+    VaultGenerationStore, VaultGenerationStoreV1, VaultGenerationStoreVersions,
+    VaultGenerationValue, VaultGenerationValueV1, VaultGenerationValueVersions, VaultMigrationPlan,
+    VaultMigrationStep,
 };
 pub(crate) use vault::{
     database, device_access, identity_health, vault_access_diagnostics, vault_architecture,
@@ -506,11 +507,12 @@ pub use vault_access_diagnostics::{
     VaultKeyAccessDiagnosticStatus, VaultRecordDecryptabilityStatus, VaultSecretAccessDiagnostic,
 };
 pub use vault_architecture::{
-    DeviceMode, OnboardingType, ProviderJoinerIdentity, ProviderReplicationCapability,
-    ReplicationSupport, ReplicationType, SentinelConfiguration, SentinelPolicy,
-    SharedJoinerIdentityKind, SharedReplication, VaultApplication, VaultArchitecture,
-    VaultConnectIntent, VaultType, DeviceModeV1, DeviceModeVersions, VaultTypeV1, VaultTypeVersions,
-    ReplicationTypeV1, ReplicationTypeVersions, SentinelConfigurationV1, SentinelConfigurationVersions,
+    DeviceMode, DeviceModeV1, DeviceModeVersions, OnboardingType, ProviderJoinerIdentity,
+    ProviderReplicationCapability, ReplicationSupport, ReplicationType, ReplicationTypeV1,
+    ReplicationTypeVersions, SentinelConfiguration, SentinelConfigurationV1,
+    SentinelConfigurationVersions, SentinelPolicy, SharedJoinerIdentityKind, SharedReplication,
+    VaultApplication, VaultArchitecture, VaultConnectIntent, VaultType, VaultTypeV1,
+    VaultTypeVersions,
 };
 pub use vault_client_policy::{
     ActiveVaultStore, DeviceIdentityInitializationMode, DeviceProtectionStatus,
@@ -537,9 +539,9 @@ pub use vault_event_session::{
     VaultSecurityEpochRotationInput, VaultSessionProjection,
 };
 pub use vault_format::{
-    VaultFormat, VaultFormatDocument, VaultName, VaultNameRef, VaultRecordSet, VaultStoreIdentity,
-    VaultStoreIdentityRef, VaultVersionWrite, VaultStoreIdentityV1, VaultStoreIdentityVersions,
-    VaultNameV1, VaultNameVersions,
+    VaultFormat, VaultFormatDocument, VaultName, VaultNameRef, VaultNameV1, VaultNameVersions,
+    VaultRecordSet, VaultStoreIdentity, VaultStoreIdentityRef, VaultStoreIdentityV1,
+    VaultStoreIdentityVersions, VaultVersionWrite,
 };
 pub use vault_ids::{
     AUTH_KEY_ID_PREFIX, AuthKeyId, CompactToken, DeviceId, SECRET_ID_PREFIX, STORE_ID_PREFIX,

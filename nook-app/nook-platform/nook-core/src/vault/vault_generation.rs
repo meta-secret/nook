@@ -49,7 +49,7 @@ pub enum VaultGenerationFormatVersions {
 }
 
 impl VersionFamily for VaultGenerationFormatVersions {
-    type Current = VaultGenerationFormatV1;
+    type Current = VaultGenerationFormat;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -151,7 +151,8 @@ impl TryFrom<Vec<VaultGenerationFormatV1>> for VaultGenerationLineage {
     type Error = MigrationError;
 
     fn try_from(formats: Vec<VaultGenerationFormatV1>) -> Result<Self, Self::Error> {
-        formats.into_iter()
+        formats
+            .into_iter()
             .map(|format| VaultGenerationFormatVersions::V1(format).into_current())
             .collect::<Result<_, _>>()
             .map(Self)
@@ -192,7 +193,7 @@ pub enum VaultGenerationStoreVersions {
 }
 
 impl VersionFamily for VaultGenerationStoreVersions {
-    type Current = VaultGenerationStoreV1;
+    type Current = VaultGenerationStore;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -257,7 +258,7 @@ pub enum VaultGenerationValueVersions {
 }
 
 impl VersionFamily for VaultGenerationValueVersions {
-    type Current = VaultGenerationValueV1;
+    type Current = VaultGenerationValue;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -619,6 +620,42 @@ mod tests {
             Isolated.open_with(Baseline),
             VaultGenerationOpen::UpdateRequired
         );
+    }
+
+    #[test]
+    fn layout_transition_keeps_independent_object_versions() -> anyhow::Result<()> {
+        use nook_app_common::Migration;
+        assert!(VaultGenerationFormat::DECL.contains("type VaultGenerationFormat ="));
+        assert!(!VaultGenerationLineage::DECL.contains("VaultGenerationFormatV1"));
+        let encoded = serde_json::to_string(&VaultGenerationFormat::Isolated.lineage())?;
+        let lineage: VaultGenerationLineage = serde_json::from_str(&encoded)?;
+        assert_eq!(
+            lineage.formats(),
+            &[
+                VaultGenerationFormat::Baseline,
+                VaultGenerationFormat::Isolated
+            ]
+        );
+        assert!(
+            serde_json::from_str::<VaultGenerationLineage>(r#"["baseline","unknown"]"#).is_err()
+        );
+
+        let bytes = VaultGenerationValueVersions::V1(VaultGenerationValueV1::Bytes(vec![0, 255]));
+        let wrong_source = Migration {
+            from: ObjectVersion::V2_0_0,
+            to: VaultGenerationValueVersions::CURRENT,
+        };
+        assert!(matches!(
+            bytes.migrate(wrong_source),
+            Err(MigrationError::SourceMismatch {
+                actual: ObjectVersion::V1_0_0,
+                declared: ObjectVersion::V2_0_0,
+            })
+        ));
+        let current =
+            VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).into_current()?;
+        assert_eq!(current.as_str(), "projections");
+        Ok(())
     }
 
     #[test]

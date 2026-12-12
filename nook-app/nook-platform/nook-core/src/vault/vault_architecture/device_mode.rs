@@ -28,7 +28,7 @@ pub enum DeviceModeVersions {
 }
 
 impl VersionFamily for DeviceModeVersions {
-    type Current = DeviceModeV1;
+    type Current = DeviceMode;
 
     fn version(&self) -> ObjectVersion {
         match self {
