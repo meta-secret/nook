@@ -614,9 +614,6 @@
   const accessBesideCard = $derived(
     identityCardsShown && showAccessSheet && (showSetup || showProviderSetup),
   )
-  const isUnlocking = $derived(
-    isVerifying && (showLocalUnlock || showSetup) && !showSetup,
-  )
   const setupProviderName = $derived.by(() => {
     const request: ProviderSetupNameRequest = {
       vault,
@@ -737,7 +734,7 @@
   >
     {#if !guidedBackup}
       <LoginAccessHeading {vault} {framed} {showProviderSetup} {showSetup} {addProviderOpen}
-        {showSentinelCeremony} {driveRecovery} {isUnlocking} {setupProviderName}
+        {showSentinelCeremony} {driveRecovery} {setupProviderName}
         setupType={loginSetup.kind === LoginSetupKind.Active && loginSetup.providerKind.type}
         onBack={leaveRecovery}
       />

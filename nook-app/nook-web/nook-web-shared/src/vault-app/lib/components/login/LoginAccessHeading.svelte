@@ -12,7 +12,6 @@
     addProviderOpen,
     showSentinelCeremony,
     driveRecovery,
-    isUnlocking,
     setupType,
     setupProviderName,
     onBack,
@@ -24,7 +23,6 @@
     addProviderOpen: boolean
     showSentinelCeremony: boolean
     driveRecovery: boolean
-    isUnlocking: boolean
     setupType: ProviderKind['type'] | false
     setupProviderName: string
     onBack: () => void
@@ -70,11 +68,7 @@
         {vault.t(I18N_KEYS.OnboardingSetupStorage)}
       {/if}
     </h2>
-    {#if isUnlocking}
-      <p class="text-sm text-pretty text-muted-foreground">
-        {vault.t(I18N_KEYS.LoginUnlocking)}
-      </p>
-    {:else if showSetup && setupType === 'github'}
+    {#if showSetup && setupType === 'github'}
       <p class="text-sm text-pretty text-muted-foreground">
         {vault.t(I18N_KEYS.OnboardingGithubDescription)}
       </p>
