@@ -47,38 +47,6 @@ export enum WorkspaceSection {
   Import = "import",
 }
 
-export enum ManageSectionScope {
-  Identity = "identity",
-  Vault = "vault",
-  None = "none",
-}
-
-/** Which management group a workspace section belongs to. */
-export class WorkspaceSectionScope {
-  constructor(private readonly section: WorkspaceSection) {}
-
-  get scope(): ManageSectionScope {
-    switch (this.section) {
-      case WorkspaceSection.Keys:
-      case WorkspaceSection.Vaults:
-      case WorkspaceSection.Devices:
-      case WorkspaceSection.Sync:
-      case WorkspaceSection.Settings:
-        return ManageSectionScope.Identity;
-      case WorkspaceSection.Import:
-        return ManageSectionScope.Vault;
-      // The overview opens on the hub beside the identity's card; adding a
-      // device is a focused flow of its own. Neither is a management page.
-      case WorkspaceSection.Vault:
-      case WorkspaceSection.Setup:
-      case WorkspaceSection.Identities:
-      case WorkspaceSection.Overview:
-      case WorkspaceSection.AddDevice:
-        return ManageSectionScope.None;
-    }
-  }
-}
-
 /** Where first-run setup stands. The identity is settled before any vault:
  * the passkey makes this browser's key, the sync provider shows the
  * identities that key belongs to or may join, and only a new identity gets

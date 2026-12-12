@@ -5,6 +5,8 @@ with a passkey ceremony. The prompt takes the vault panel's place, so a wrong
 PIN and this browser's PIN recovery show here too.
 -->
 <script lang="ts">
+  import { Input } from "$lib/components/ui/input";
+  import { Label } from "$lib/components/ui/label";
   import { RefreshCw } from "@lucide/svelte";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { Button } from "$lib/components/ui/button";
@@ -45,19 +47,27 @@ PIN and this browser's PIN recovery show here too.
   function submit(event: SubmitEvent): void {
     event.preventDefault();
     if (!pin) return;
-    void onUnlock(pin);
+    const entered = pin;
+    pin = "";
+    void onUnlock(entered);
+  }
+
+  function cancel(): void {
+    pin = "";
+    onCancel();
   }
 </script>
 
 <form class:guided class="grid min-w-0 gap-2" data-testid="card-pin-unlock" onsubmit={submit}>
-  <label class="text-xs font-medium text-foreground" for="card-pin-input">
+  <Label variant="caption" for="card-pin-input">
     {vault.t(I18N_KEYS.DeviceProtectionPinLabel)}
-  </label>
+  </Label>
   <div class="controls flex gap-2">
-    <input
+    <Input
       id="card-pin-input"
       type="password"
-      class="h-9 min-w-0 flex-1 border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+      variant="compact"
+      class="flex-1"
       autocomplete="current-password"
       bind:value={pin}
       disabled={isVerifying}
@@ -77,14 +87,14 @@ PIN and this browser's PIN recovery show here too.
       {vault.t(guided && isVerifying ? I18N_KEYS.LoginUnlocking : I18N_KEYS.DeviceProtectionPinUnlockAction)}
     </Button>
   </div>
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class="justify-self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
     disabled={isVerifying}
-    onclick={onCancel}
+    onclick={cancel}
   >
     {vault.t(I18N_KEYS.CommonCancel)}
-  </button>
+  </Button>
   {#if unlockError}
     <p
       class="text-sm text-pretty text-destructive"
@@ -107,9 +117,9 @@ PIN and this browser's PIN recovery show here too.
   form:not(.guided) { container-type: inline-size; }
   @container (width < 30rem) {
     form:not(.guided) .controls { display: grid; grid-template-columns: minmax(0, 1fr); }
-    form:not(.guided) input { height: 44px; }
+    form:not(.guided) :global(input) { height: 44px; }
   }
-  .guided input { min-height: 44px; }
-  .guided > button { min-height: 44px; }
+  .guided :global(input) { min-height: 44px; }
+  .guided > :global(button) { min-height: 44px; }
   .guided :global(.device-setup-primary) { width: auto; }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { onMount, untrack } from 'svelte'
   import {
     PersonalPickerActivity,
@@ -58,15 +59,15 @@
   {:else}
     <div class="authenticator-results" data-testid="personal-results">
       {#each picker.records as record (record.vaultStoreId + record.secretId)}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="authenticator-result secondary-button"
           disabled={picker.activity === PersonalPickerActivity.Selecting}
           onclick={() => picker.choose(record)}
         >
           <strong>{picker.primaryLabel(record)}</strong>
           <span>{record.summary}</span>
-        </button>
+        </Button>
       {/each}
     </div>
   {/if}

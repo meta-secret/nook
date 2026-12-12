@@ -7,6 +7,7 @@ decrypts in memory only and nothing is saved, imported, or written. The page
 keeps one live action button: preparing a source comes first, then Check.
 -->
 <script lang="ts">
+  import { Label } from '$lib/components/ui/label'
   import { RefreshCw, ShieldCheck } from '@lucide/svelte'
   import {
     choose_local_folder_backup_directory,
@@ -205,7 +206,8 @@ keeps one live action button: preparing a source comes first, then Check.
         </legend>
         {#each sources as kind (kind)}
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <label
+            <Label
+              variant="plain"
               class="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-foreground"
             >
               <input
@@ -218,7 +220,7 @@ keeps one live action button: preparing a source comes first, then Check.
                 onchange={() => chooseSource(kind)}
               />
               {sourceLabel(kind)}
-            </label>
+            </Label>
             {#if kind === AccessCheckSourceKind.GoogleDrive && sourceKind === kind}
               {#if driveToken}
                 <span
@@ -278,15 +280,14 @@ keeps one live action button: preparing a source comes first, then Check.
 
       <div class="flex flex-wrap items-center justify-end gap-3">
         {#if reports.length > 0}
-          <button
-            type="button"
-            class="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          <Button
+            variant="muted-link"
             data-testid="access-check-clear"
             disabled={busy}
             onclick={() => (reports = [])}
           >
             {vault.t(I18N_KEYS.AccessCheckClear)}
-          </button>
+          </Button>
         {/if}
         <Button
           type="button"

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { RefreshCw } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
@@ -65,13 +66,12 @@
       <p role="alert" class="failure" data-testid="guided-cloud-error">
         {error}
       </p>
-      <button
-        type="button"
-        class="device-setup-primary"
+      <Button
+        variant="setup"
         {@attach focusHeadingOnEntry}
         onclick={onRetry}
         data-testid="guided-cloud-retry"
-        >{retryLabel || vault.t(I18N_KEYS.FirstRunConnectRetry)}</button
+        >{retryLabel || vault.t(I18N_KEYS.FirstRunConnectRetry)}</Button
       >
     {/if}
     <!-- The S3 form keeps its editable fields while the attempted connection runs. -->

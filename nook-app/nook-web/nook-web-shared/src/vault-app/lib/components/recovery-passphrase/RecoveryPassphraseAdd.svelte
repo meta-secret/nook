@@ -5,6 +5,8 @@ type them back. Only when Rust accepts the typed words is the passphrase
 saved in the keyring. Cancel, or leaving the page, drops the pending one.
 -->
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { onDestroy } from 'svelte'
   import { KeyRound, RefreshCw, ShieldCheck } from '@lucide/svelte'
   import type { RecoveryStrength } from '$app-wasm'
@@ -128,13 +130,14 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
   {#if step.kind === RecoveryAddKind.Choosing}
     <form class="grid gap-4" onsubmit={(event) => void generate(event)}>
       <div class="grid gap-2">
-        <label class="nk-label" for="recovery-passphrase-label">
+        <Label variant="plain" class="nk-label" for="recovery-passphrase-label">
           {vault.t(I18N_KEYS.RecoveryPassphraseLabelLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="plain"
           id="recovery-passphrase-label"
           class="h-10 w-full border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          maxlength="80"
+          maxlength={80}
           autocomplete="off"
           placeholder={vault.t(I18N_KEYS.RecoveryPassphraseLabelPlaceholder)}
           data-testid="recovery-passphrase-label-input"
@@ -154,11 +157,11 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
         >
           {#each RECOVERY_STRENGTHS as choice (choice)}
             {@const picked = choice === strength}
-            <button
+            <Button
+              variant="choice"
               type="button"
               role="radio"
               aria-checked={picked}
-              class="nk-frame-nick nk-frame-interactive nk-choice-tile flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               data-testid="recovery-passphrase-strength-choice-{choice}"
               disabled={working}
               onclick={() => (strength = choice)}
@@ -181,7 +184,7 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
                   >{text.strengthDetail(choice)}</span
                 >
               </span>
-            </button>
+            </Button>
           {/each}
         </div>
       </div>

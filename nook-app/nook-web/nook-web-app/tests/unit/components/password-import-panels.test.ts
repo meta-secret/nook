@@ -333,6 +333,9 @@ describe('password-capable imports', () => {
       const field = requireInputElement(
         view.getByTestId(id + '-export-password'),
       )
+      expect(view.getByLabelText(I18N_KEYS.PasswordImportFilePassword)).toBe(
+        field,
+      )
       expect(field.type).toBe('password')
       expect(field.autocomplete).toBe('off')
       expect(attempts).toEqual([])
@@ -440,7 +443,14 @@ describe('password-capable imports', () => {
     const field = requireInputElement(
       view.getByTestId('bitwarden-export-password'),
     )
+    expect(view.getByLabelText(I18N_KEYS.BitwardenImportPasswordLabel)).toBe(
+      field,
+    )
+    const hint = view.getByText(I18N_KEYS.BitwardenImportPasswordHint)
+    expect(field.getAttribute('aria-describedby')).toBe(hint.id)
     field.value = 'discard'
+    await fireEvent.input(field)
+    expect(field.hasAttribute('value')).toBe(false)
     await fireEvent.change(view.getByTestId('bitwarden-json-file'), {
       target: { files: [new File(['{}'], 'synthetic.json')] },
     })

@@ -15,6 +15,7 @@
   import { Button } from '$lib/components/ui/button'
   import ExtensionCapabilitiesGuide from './ExtensionCapabilitiesGuide.svelte'
   import { JourneyPlace, offersBrowserExtension } from './protection-step'
+  import { IdentityCardLabels } from './identity-card-labels'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -43,6 +44,8 @@
     onClose: () => void
   } = $props()
 
+  const labels = $derived(new IdentityCardLabels(vault))
+
   const panelId = $props.id()
   const progress = $derived(health.progress)
   const journey = $derived.by(() => {
@@ -63,13 +66,7 @@
   const finished = $derived(health.isComplete)
   const offersExtension = $derived(offersBrowserExtension(health))
 
-  const progressText = $derived.by(() => {
-    const progressRequest: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.IdentityProtectionRowProgress,
-      replacements: { done: String(progress.done), total: String(progress.total) },
-    }
-    return vault.t(progressRequest)
-  })
+  const progressText = $derived(labels.progress(health))
 
   /** The loss the identity is open to now: the first protection not done.
    * The browser extension protects nothing, so it names no risk. */
@@ -202,15 +199,15 @@
           <bdi>{identityName}</bdi>
         </p>
       </div>
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="hide-guide"
         data-testid="identity-protection-close"
         onclick={onClose}
       >
         {vault.t(I18N_KEYS.IdentityProtectionHideSetup)}
         <X class="size-4" aria-hidden="true" />
-      </button>
+      </Button>
     </div>
     <div class="progress">
       <div
@@ -257,15 +254,15 @@
                 <ChevronDown class="done-chevron size-3.5" aria-hidden="true" />
               </summary>
               <div class="done-extra">
-                <button
-                  type="button"
+                <Button
+                  variant="plain"
                   class="quiet-link"
                   data-testid="identity-protection-add-another"
                   disabled={busy}
                   onclick={() => onAction(step.action)}
                 >
                   {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
-                </button>
+                </Button>
               </div>
             </details>
           {:else}
@@ -337,8 +334,8 @@
 
   {#if onImport}
     <div class="extra">
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="row-action"
         data-testid="identity-protection-import"
         aria-label={vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
@@ -362,7 +359,7 @@
           </span>
         </span>
         <ChevronRight class="row-chevron size-4 self-center" aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   {/if}
 </div>
@@ -372,7 +369,7 @@
     container-type: inline-size;
   }
   /* Closing hides the guide; the keyring row reopens it. */
-  .hide-guide {
+  .guide :global(.hide-guide) {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -383,13 +380,13 @@
     font-size: 0.8125rem;
     transition: color 120ms;
   }
-  .hide-guide:hover {
+  .guide :global(.hide-guide:hover) {
     color: var(--foreground);
   }
-  .hide-guide:focus-visible,
-  .quiet-link:focus-visible,
+  .guide :global(.hide-guide:focus-visible),
+  .guide :global(.quiet-link:focus-visible),
   .done-line:focus-visible,
-  .row-action:focus-visible {
+  .guide :global(.row-action:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
@@ -527,7 +524,7 @@
     display: grid;
     padding: 0.25rem 0 0 3.25rem;
   }
-  .quiet-link {
+  .guide :global(.quiet-link) {
     justify-self: start;
     min-height: 2rem;
     color: var(--muted-foreground);
@@ -535,10 +532,10 @@
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
-  .quiet-link:enabled:hover {
+  .guide :global(.quiet-link:enabled:hover) {
     color: var(--foreground);
   }
-  .quiet-link:disabled {
+  .guide :global(.quiet-link:disabled) {
     opacity: 0.5;
   }
   .step-main {
@@ -598,7 +595,7 @@
   .note::first-letter {
     text-transform: uppercase;
   }
-  .row-action {
+  .guide :global(.row-action) {
     --marker: 2rem;
     --marker-top: 0.25rem;
     display: grid;
@@ -611,26 +608,26 @@
     padding-right: 0.5rem;
     text-align: start;
   }
-  .row-action:enabled {
+  .guide :global(.row-action:enabled) {
     cursor: pointer;
   }
-  .row-action:enabled:is(:hover, :focus-visible) {
+  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) {
     background:
       radial-gradient(circle 1rem at calc(100% - 1rem) 50%, var(--accent), transparent),
       radial-gradient(ellipse 46% 50% at 46% center, var(--accent) 30%, transparent);
   }
-  .row-action :global(.row-chevron) {
+  .guide :global(.row-action) :global(.row-chevron) {
     color: var(--muted-foreground);
   }
-  .row-action:enabled:is(:hover, :focus-visible) .marker {
+  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) :global(.marker) {
     background: var(--accent);
   }
-  .row-action:enabled:is(:hover, :focus-visible) .marker,
-  .row-action:enabled:is(:hover, :focus-visible) :global(.row-chevron) {
+  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) :global(.marker),
+  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) :global(.row-chevron) {
     color: var(--foreground);
     border-color: currentColor;
   }
-  .row-action:disabled {
+  .guide :global(.row-action:disabled) {
     opacity: 0.5;
   }
   @container (width < 33rem) {

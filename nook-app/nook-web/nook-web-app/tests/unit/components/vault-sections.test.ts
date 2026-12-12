@@ -133,6 +133,28 @@ describe('vault section definitions', () => {
 })
 
 describe('vault section switch', () => {
+  test('Escape returns focus to the type filter without changing selection', async () => {
+    const fixture = new VaultSectionsFixture()
+    const props: ComponentProps<typeof SecretVault> = fixture.props()
+    const view = render(SecretVault, props)
+    const trigger = view.getByTestId('secret-type-filter')
+    const down: KeyboardEventInit = { key: 'ArrowDown' }
+    const escape: KeyboardEventInit = { key: 'Escape' }
+    trigger.focus()
+    await fireEvent.keyDown(trigger, down)
+    const selected = view.getByTestId('secret-type-filter-all')
+    expect(document.activeElement).toBe(selected)
+    await fireEvent.keyDown(selected, down)
+    const next = view.getByTestId(
+      `secret-type-filter-${secret_type_name(SecretType.Login)}`,
+    )
+    expect(document.activeElement).toBe(next)
+    await fireEvent.keyDown(next, escape)
+    expect(document.activeElement).toBe(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(fixture.vault.secretTypeFilter).toBe(NookSecretTypeFilter.Secrets)
+  })
+
   test('opens on Secrets with only the secret type filters', async () => {
     const fixture = new VaultSectionsFixture()
     const view = render(SecretVault, fixture.props())

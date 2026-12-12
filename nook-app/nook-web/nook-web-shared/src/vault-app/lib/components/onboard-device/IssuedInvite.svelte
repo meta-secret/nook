@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import { Label } from '$lib/components/ui/label'
   import { onMount, tick, type Snippet } from 'svelte'
+  import type { MouseEventHandler } from 'svelte/elements'
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
   import InviteRow from './InviteRow.svelte'
   import {
@@ -19,6 +23,8 @@
     IssuedEnrollment,
     IssuedEnrollmentAccount,
   } from '$lib/vault/state/session.svelte'
+
+  type InviteLinkClick = Parameters<MouseEventHandler<HTMLInputElement>>[0]
 
   let {
     vault,
@@ -55,7 +61,7 @@
   let revealLink = $state(false)
   let copied = $state(CopiedInviteField.None)
   let copyRevision = 0
-  let field: HTMLInputElement
+  const field = new FormControlFocus<HTMLInputElement>()
   let phrase = $state<HTMLSpanElement>()
 
   let handoff: HTMLDivElement
@@ -108,7 +114,7 @@
   async function copyLink() {
     const revision = ++copyRevision
     copied = CopiedInviteField.None
-    const current = () => field?.isConnected && revision === copyRevision
+    const current = () => field.ref?.isConnected && revision === copyRevision
     try {
       await navigator.clipboard.writeText(enrollmentLink)
       if (current()) copied = CopiedInviteField.Link
@@ -118,7 +124,7 @@
       await tick()
       if (!current()) return
       field.focus()
-      field.select()
+      field.ref?.select()
     }
   }
 
@@ -151,8 +157,8 @@
         data-testid="onboard-passphrase-display">{issued.passphrase}</span
       >
     </div>
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="phrase-copy"
       data-testid="onboard-copy-passphrase-btn"
       aria-label={vault.t(
@@ -171,7 +177,7 @@
           ? I18N_KEYS.AddDeviceCopied
           : I18N_KEYS.AddDeviceCopy,
       )}
-    </button>
+    </Button>
   </div>
 {/snippet}
 
@@ -258,34 +264,36 @@
               : I18N_KEYS.OnboardDeviceCopyLink,
           )}
         </Button>
-        <button
-          type="button"
-          class="device-setup-secondary min-h-11 text-sm underline underline-offset-4"
+        <Button
+          variant="setup-secondary"
+          class="min-h-11 text-sm underline underline-offset-4"
           aria-expanded={revealLink}
           aria-controls="issued-manual-link"
           data-testid="onboard-show-link"
           onclick={() => (revealLink = !revealLink)}
         >
           {vault.t(I18N_KEYS.AddDeviceShowLink)}
-        </button>
+        </Button>
       </div>
       <div
         class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1"
         id="issued-manual-link"
         hidden={!revealLink}
       >
-        <label for="issued-join-url" class="text-sm"
-          >{vault.t(I18N_KEYS.AddDeviceManualCopy)}</label
+        <Label variant="plain" for="issued-join-url" class="text-sm"
+          >{vault.t(I18N_KEYS.AddDeviceManualCopy)}</Label
         >
-        <input
+        <Input
+          variant="setup"
           id="issued-join-url"
-          bind:this={field}
+          {@attach field.attach}
           type="text"
           readonly
+          ownership={InputOwnership.Controlled}
           value={enrollmentLink}
           data-testid="onboarding-link-url"
-          class="device-setup-input w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
-          onclick={(event) => event.currentTarget.select()}
+          class="w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
+          onclick={(event: InviteLinkClick) => event.currentTarget.select()}
         />
         <p class="text-xs text-muted-foreground">{manualJoin}</p>
       </div>
@@ -337,7 +345,7 @@
     font-size: 1rem;
     letter-spacing: 0.01em;
   }
-  .phrase-copy {
+  .phrase-field :global(.phrase-copy) {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -349,11 +357,11 @@
     font-weight: 500;
     transition: border-color 120ms, color 120ms;
   }
-  .phrase-copy:hover {
+  .phrase-field :global(.phrase-copy:hover) {
     border-color: var(--muted-foreground);
     color: var(--foreground);
   }
-  .phrase-copy:focus-visible {
+  .phrase-field :global(.phrase-copy:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }

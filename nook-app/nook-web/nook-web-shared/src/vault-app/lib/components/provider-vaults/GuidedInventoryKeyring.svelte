@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { InventoryTagStatus } from './inventory-tag-status'
   import {
     ArrowRight,
@@ -152,8 +153,8 @@
 {/snippet}
 
 {#snippet useKeyring()}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class="tag-action lead"
     disabled={disabled || opening}
     aria-busy={opening}
@@ -171,7 +172,7 @@
       <span>{vault.t(I18N_KEYS.CloudInventoryAddKeyring)}</span>
       <ArrowRight size={16} aria-hidden="true" />
     {/if}
-  </button>
+  </Button>
   <span class="sr-only" role="status"
     >{opening ? vault.t(I18N_KEYS.CloudInventoryOpeningKeyring) : ''}</span
   >
@@ -180,23 +181,23 @@
 {#snippet otherActions()}
   <div class="keyring-actions">
     {#if recovery}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="tag-link"
         {disabled}
         data-testid="setup-identity-recover"
         onclick={() => decide('recoverWithPassphrase')}
-        >{vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}</button
+        >{vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}</Button
       >
     {/if}
     {#if checkPasskey}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="tag-link"
         {disabled}
         data-testid="inventory-check-access"
         onclick={() => void onCheck(choice)}
-        >{vault.t(I18N_KEYS.AccessCheckEntryLink)}</button
+        >{vault.t(I18N_KEYS.AccessCheckEntryLink)}</Button
       >
     {/if}
   </div>
@@ -223,8 +224,8 @@
       {/if}
       {#if !idFirst}{@render identifier()}{/if}
     </span>
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="vault-toggle"
       data-testid="inventory-keyring-toggle"
       aria-expanded={vaultsOpen}
@@ -238,7 +239,7 @@
         {count}
       </span>
       {#if count}<ChevronDown size={14} class="chevron" aria-hidden="true" />{/if}
-    </button>
+    </Button>
   </div>
   <!-- The vaults read before the shared action; the grid still places
        the action at the side. -->
@@ -290,8 +291,8 @@
         {@render useKeyring()}
       {:else if continuation && !discovering}
         {@const pick = continuation}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="tag-action lead"
           {disabled}
           data-testid="setup-identity-continue"
@@ -299,11 +300,11 @@
         >
           <span>{text.decision(pick)}</span>
           <ArrowRight size={16} aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
       {#if waiting}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="tag-action"
           {disabled}
           aria-describedby={headingId}
@@ -312,10 +313,10 @@
         >
           <span>{vault.t(I18N_KEYS.CloudInventoryCheckJoin)}</span>
           <RefreshCw size={15} aria-hidden="true" />
-        </button>
+        </Button>
       {:else if canRequest}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="tag-action"
           {disabled}
           {...discovering ? { 'aria-describedby': headingId } : {}}
@@ -324,7 +325,7 @@
         >
           <span>{vault.t(I18N_KEYS.CloudInventoryRequestJoin)}</span>
           <Send size={15} aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
     </div>
   </div>
@@ -456,7 +457,7 @@
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
-  .key-tag button.vault-toggle {
+  .key-tag :global(button.vault-toggle) {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
@@ -464,10 +465,10 @@
     color: var(--muted-foreground);
     font: 0.75rem var(--font-mono);
   }
-  .vault-toggle:enabled:hover {
+  .key-tag :global(.vault-toggle:enabled:hover) {
     color: var(--foreground);
   }
-  .vault-toggle:focus-visible {
+  .key-tag :global(.vault-toggle:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
@@ -476,10 +477,10 @@
     align-items: center;
     gap: 0.35rem;
   }
-  .vault-toggle :global(.chevron) {
+  .key-tag :global(.vault-toggle .chevron) {
     transition: transform 150ms;
   }
-  .vault-toggle[aria-expanded='true'] :global(.chevron) {
+  .key-tag :global(.vault-toggle[aria-expanded='true'] .chevron) {
     transform: rotate(180deg);
   }
   .membership-actions {
@@ -491,7 +492,7 @@
   .membership-actions:empty {
     display: none;
   }
-  .key-tag button.tag-action {
+  .key-tag :global(button.tag-action) {
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
@@ -505,31 +506,31 @@
     white-space: nowrap;
     transition: background-color 120ms;
   }
-  .tag-action:enabled:hover {
+  .key-tag :global(.tag-action:enabled:hover) {
     background: var(--accent);
   }
-  .key-tag button.tag-action.lead {
+  .key-tag :global(button.tag-action.lead) {
     border-color: transparent;
     background: var(--primary);
     color: var(--primary-foreground);
     font-weight: 600;
   }
-  .tag-action.lead:enabled:hover {
+  .key-tag :global(.tag-action.lead:enabled:hover) {
     background: color-mix(in oklab, var(--primary), var(--foreground) 12%);
   }
   @container keyrings (max-width: 34rem) {
     .membership-actions {
       flex: 1;
     }
-    .key-tag button.tag-action {
+    .key-tag :global(button.tag-action) {
       flex: 1;
     }
   }
-  .tag-action:focus-visible {
+  .key-tag :global(.tag-action:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  .tag-action:disabled {
+  .key-tag :global(.tag-action:disabled) {
     opacity: 0.55;
   }
   .keyring-options summary {
@@ -545,14 +546,14 @@
     align-items: center;
     gap: 0 1rem;
   }
-  .tag-link {
+  .key-tag :global(.tag-link) {
     min-height: 2rem;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
-  .tag-link:enabled:hover {
+  .key-tag :global(.tag-link:enabled:hover) {
     color: var(--foreground);
   }
 </style>

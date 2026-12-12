@@ -263,6 +263,7 @@ describe('recovery passphrases on the keyring', () => {
     await fireEvent.click(first)
 
     expect(field).toHaveProperty('value', `amber ${word} `)
+    expect(document.activeElement).toBe(field)
   })
 })
 

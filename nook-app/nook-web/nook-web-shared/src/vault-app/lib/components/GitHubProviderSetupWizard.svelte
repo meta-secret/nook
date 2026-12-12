@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import GuidedCloudInventory from './provider-vaults/GuidedCloudInventory.svelte'
   import { untrack } from 'svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
@@ -64,6 +66,8 @@
   const githubPatUrl =
     'https://github.com/settings/tokens/new?scopes=repo&description=nook'
 
+  const fieldClass =
+    'flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring'
   const githubTokenButtonVariant: Parameters<typeof buttonVariants>[0] = {
     variant: 'default',
     size: 'sm',
@@ -94,14 +98,14 @@
       <span class="font-medium text-foreground"
         >{vault.t(I18N_KEYS.ProviderPickerGithub)}</span
       >
-      <button
-        type="button"
-        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      <Button
+        variant="muted-link"
+        class="ml-auto"
         data-testid="cancel-provider-setup"
         onclick={onCancelSetup}
       >
         {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-      </button>
+      </Button>
     </div>
   {/if}
 
@@ -131,17 +135,19 @@
 
       <div class="space-y-4">
         <div class="space-y-1.5">
-          <label
-            class="text-xs font-medium text-foreground"
+          <Label
+            variant="caption"
             for="{uid}-github-repo"
           >
             {vault.t(I18N_KEYS.ProviderSetupRepoName)}
-          </label>
-          <input
+          </Label>
+          <Input
+            variant="setup"
             id="{uid}-github-repo"
             type="text"
+            ownership={InputOwnership.Controlled}
             value={repositoryText}
-            oninput={(event) => {
+            oninput={(event: InputEditEvent) => {
               repositoryText = event.currentTarget.value
               stageForm()
             }}
@@ -149,7 +155,7 @@
             autocomplete="off"
             spellcheck="false"
             data-testid="github-repo-input"
-            class="device-setup-input flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
+            class={fieldClass}
           />
           {#if !cloudSetup}<p
               class="text-[11px] text-muted-foreground text-pretty"
@@ -159,24 +165,26 @@
         </div>
 
         <div class="space-y-1.5">
-          <label
-            class="text-xs font-medium text-foreground"
+          <Label
+            variant="caption"
             for="{uid}-github-pat"
           >
             {vault.t(I18N_KEYS.ProviderSetupPatLabel)}
-          </label>
-          <input
+          </Label>
+          <Input
+            variant="setup"
             id="{uid}-github-pat"
             type="password"
+            ownership={InputOwnership.Controlled}
             value={tokenText}
-            oninput={(event) => {
+            oninput={(event: InputEditEvent) => {
               tokenText = event.currentTarget.value
               stageForm()
             }}
             placeholder="ghp_xxxxxxxxxxxx"
             autocomplete="off"
             data-testid="github-pat-input"
-            class="device-setup-input flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
+            class={fieldClass}
           />
           <p class="text-[11px] text-muted-foreground text-pretty">
             {(() => {

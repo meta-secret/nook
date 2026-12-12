@@ -6,6 +6,7 @@ one offers Use this identity, which locks this one and opens that one with
 its own unlock. Back returns to This site.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { ArrowLeft, Check, FolderKey } from '@lucide/svelte'
   import {
     I18N_KEYS,
@@ -64,15 +65,15 @@ its own unlock. Back returns to This site.
   data-testid="side-panel-all-connections"
 >
   <div class="side-panel-all-connections-heading">
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="side-panel-text-button side-panel-back"
       data-testid="side-panel-connections-back"
       onclick={onback}
     >
       <ArrowLeft size={14} aria-hidden="true" />
       {translatePlain(I18N_KEYS.ExtensionActionSiteLabel)}
-    </button>
+    </Button>
     <h1 id="side-panel-all-connections-title" class="side-panel-label">
       {translatePlain(I18N_KEYS.ExtensionCompanionVaultsTitle)}
     </h1>
@@ -162,8 +163,8 @@ its own unlock. Back returns to This site.
                   {translatePlain(I18N_KEYS.ExtensionCompanionDefaultVault)}
                 </span>
               {:else}
-                <button
-                  type="button"
+                <Button
+                  variant="plain"
                   class="side-panel-vault-make-default"
                   title={translatePlain(
                     I18N_KEYS.ExtensionCompanionDefaultVaultHint,
@@ -173,7 +174,7 @@ its own unlock. Back returns to This site.
                   onclick={() => onmakedefault(vault.vaultStoreId)}
                 >
                   {translatePlain(I18N_KEYS.ExtensionCompanionMakeDefault)}
-                </button>
+                </Button>
               {/if}
             </li>
           {:else}
@@ -188,15 +189,15 @@ its own unlock. Back returns to This site.
         </ul>
       </div>
       {#if !current}
-        <div class="side-panel-action-bar">
-          <button
-            type="button"
+        <div class="companion-actions">
+          <Button
+            variant="plain"
             aria-disabled={busy}
             data-testid="side-panel-use-identity"
             onclick={() => onuseidentity(group.deviceId)}
           >
             {translatePlain(I18N_KEYS.ExtensionCompanionUseIdentity)}
-          </button>
+          </Button>
         </div>
       {/if}
     </article>

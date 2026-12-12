@@ -85,6 +85,32 @@ describe('S3 connection form', () => {
     )
   })
 
+  test('editing the labelled secret clears its error but keeps its note and other field errors', async () => {
+    const fixture = new PanelFixture()
+    const view = fixture.render('')
+    const secret = requireInputElement(
+      view.getByLabelText(I18N_KEYS.ProviderSetupS3SecretAccessKeyLabel),
+    )
+    const note = secret.getAttribute('aria-describedby')
+    expect(note).toBeTruthy()
+
+    await fireEvent.click(view.getByTestId('s3-connect'))
+    expect(secret.getAttribute('aria-invalid')).toBe('true')
+    expect(secret.getAttribute('aria-describedby')).toContain(
+      view.getByTestId('s3-secret-access-key-error').id,
+    )
+
+    secret.value = S3ConnectionFixture.SECRET
+    await fireEvent.input(secret)
+    expect(secret.getAttribute('aria-invalid')).toBe('false')
+    expect(secret.getAttribute('aria-describedby')).toBe(note)
+    expect(view.queryAllByTestId('s3-secret-access-key-error')).toHaveLength(0)
+    expect(
+      view.getByTestId('s3-endpoint-input').getAttribute('aria-invalid'),
+    ).toBe('true')
+    expect(fixture.onConnect).not.toHaveBeenCalled()
+  })
+
   test('a valid form hands Rust’s configuration to the host once', async () => {
     const fixture = new PanelFixture()
     const view = fixture.render('')

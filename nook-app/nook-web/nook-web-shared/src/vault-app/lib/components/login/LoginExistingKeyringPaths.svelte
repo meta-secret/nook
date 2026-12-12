@@ -4,6 +4,7 @@ another app is the usual path for a second device; recovering it from the
 sync provider that keeps it is the path when no other app is at hand.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { ArrowRight, Cloud, QrCode } from '@lucide/svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -49,9 +50,8 @@ sync provider that keeps it is the path when no other app is at hand.
         {onUseEnrollmentCode}
       />
     {:else if onUseEnrollmentCode}
-      <button
-        type="button"
-        class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
+      <Button
+        variant="choice-path"
         data-testid="login-join-identity-btn"
         disabled={isBusy}
         onclick={() => (joinOpen = true)}
@@ -71,11 +71,10 @@ sync provider that keeps it is the path when no other app is at hand.
           class="nk-action-arrow size-4"
           aria-hidden="true"
         />
-      </button>
+      </Button>
     {/if}
-    <button
-      type="button"
-      class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
+    <Button
+      variant="choice-path"
       data-testid="login-connect-storage-btn"
       disabled={isBusy}
       onclick={onConnectStorage}
@@ -95,6 +94,6 @@ sync provider that keeps it is the path when no other app is at hand.
         class="nk-action-arrow size-4"
         aria-hidden="true"
       />
-    </button>
+    </Button>
   </div>
 </div>

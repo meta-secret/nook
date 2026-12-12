@@ -6,6 +6,10 @@ sheet. With `selectable`, the list picks one account with write access for a
 device invite; the guided invite can also add the account it is about to invite.
 -->
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import DeviceChoiceRow from '$lib/components/add-device/DeviceChoiceRow.svelte'
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { tick, untrack } from 'svelte'
   import { err, ok } from 'neverthrow'
   import {
@@ -65,12 +69,12 @@ device invite; the guided invite can also add the account it is about to invite.
   let busy = $state(false)
   let actionError = $state('')
   let addingAccount = $state(false)
-  let emailInput = $state<HTMLInputElement>()
+  const emailInput = new FormControlFocus<HTMLInputElement>()
 
   async function openAdd(): Promise<void> {
     addingAccount = true
     await tick()
-    emailInput?.focus()
+    emailInput.focus()
   }
 
   function closeAdd(): void {
@@ -321,13 +325,13 @@ device invite; the guided invite can also add the account it is about to invite.
         <p role="alert" data-testid="authorized-accounts-error">
           {panel.message}
         </p>
-        <button
-          type="button"
-          class="device-setup-secondary account-retry"
+        <Button
+          variant="setup-secondary"
+          class="account-retry"
           data-testid="authorized-accounts-retry"
           {disabled}
           onclick={() => void load()}
-          >{vault.t(I18N_KEYS.DevicesAccessTryAgain)}</button
+          >{vault.t(I18N_KEYS.DevicesAccessTryAgain)}</Button
         >
       {:else}
         {#if !accounts.length}
@@ -350,20 +354,18 @@ device invite; the guided invite can also add the account it is about to invite.
           <div class="account-list" data-testid="authorized-accounts-list">
             {#each accounts as account (account.accessId)}
               {@const allowed = invitable(account)}
-              <label class="account-row" class:blocked={!allowed}>
-                <input
-                  type="radio"
-                  class="row-input"
-                  name="{fieldId}-account"
-                  checked={allowed &&
-                    selection.kind === SharedJoinerSelectionKind.Selected &&
-                    selection.email === account.email}
-                  disabled={!allowed || disabled}
-                  aria-labelledby="{fieldId}-{account.accessId}-email"
-                  aria-describedby="{fieldId}-{account.accessId}-role"
-                  data-testid="authorized-account-pick-{account.email}"
-                  onchange={() => pick(account)}
-                />
+              <DeviceChoiceRow
+                class={['account-row', { blocked: !allowed }]}
+                name="{fieldId}-account"
+                checked={allowed &&
+                  selection.kind === SharedJoinerSelectionKind.Selected &&
+                  selection.email === account.email}
+                disabled={!allowed || disabled}
+                aria-labelledby="{fieldId}-{account.accessId}-email"
+                aria-describedby="{fieldId}-{account.accessId}-role"
+                data-testid="authorized-account-pick-{account.email}"
+                onchange={() => pick(account)}
+              >
                 <span class="account-initial" aria-hidden="true"
                   >{account.email.charAt(0).toUpperCase()}</span
                 >
@@ -378,14 +380,13 @@ device invite; the guided invite can also add the account it is about to invite.
                       · {vault.t(I18N_KEYS.AddDeviceAccountYou)}{/if}</small
                   >
                 </span>
-                <span class="account-radio" aria-hidden="true"></span>
-              </label>
+              </DeviceChoiceRow>
             {/each}
           </div>
         {/if}
         {#if isICloud}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             class="add-person"
             disabled={busy || disabled}
             data-testid="authorized-accounts-manage-icloud"
@@ -393,10 +394,10 @@ device invite; the guided invite can also add the account it is about to invite.
           >
             <UserPlus size={16} aria-hidden="true" />
             {vault.t(I18N_KEYS.AuthorizedAccountsManageIcloud)}
-          </button>
+          </Button>
         {:else if !addingAccount}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             class="add-person"
             disabled={busy || disabled}
             data-testid="authorized-accounts-add-open"
@@ -404,7 +405,7 @@ device invite; the guided invite can also add the account it is about to invite.
           >
             <UserPlus size={16} aria-hidden="true" />
             {vault.t(I18N_KEYS.AddDeviceAddAccount)}
-          </button>
+          </Button>
         {/if}
         {#if addingAccount && !isICloud}
           <div
@@ -412,14 +413,15 @@ device invite; the guided invite can also add the account it is about to invite.
             role="group"
             aria-labelledby="{fieldId}-add-label"
           >
-            <label id="{fieldId}-add-label" for="{fieldId}-email"
-              >{vault.t(I18N_KEYS.AuthorizedAccountsAddLabel)}</label
+            <Label variant="plain" id="{fieldId}-add-label" for="{fieldId}-email"
+              >{vault.t(I18N_KEYS.AuthorizedAccountsAddLabel)}</Label
             >
             <div class="add-row">
-              <input
+              <Input
+                variant="plain"
                 id="{fieldId}-email"
                 type="email"
-                bind:this={emailInput}
+                {@attach emailInput.attach}
                 bind:value={newEmail}
                 autocomplete="email"
                 disabled={busy || disabled}
@@ -427,9 +429,9 @@ device invite; the guided invite can also add the account it is about to invite.
                 data-testid="authorized-account-email-input"
                 onkeydown={addKeys}
               />
-              <button
-                type="button"
-                class="device-setup-primary add-submit"
+              <Button
+                variant="setup"
+                class="add-submit"
                 disabled={busy || disabled || !newEmail.trim()}
                 data-testid="authorized-account-add-btn"
                 onclick={() => void addAccount()}
@@ -444,14 +446,14 @@ device invite; the guided invite can also add the account it is about to invite.
                 {:else}
                   {vault.t(I18N_KEYS.AuthorizedAccountsAdd)}
                 {/if}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="plain"
                 class="add-cancel"
                 aria-label={vault.t(I18N_KEYS.CommonCancel)}
                 title={vault.t(I18N_KEYS.CommonCancel)}
                 disabled={busy}
-                onclick={closeAdd}><X size={18} aria-hidden="true" /></button
+                onclick={closeAdd}><X size={18} aria-hidden="true" /></Button
               >
             </div>
             <small data-testid="authorized-accounts-read-access-hint"
@@ -468,8 +470,8 @@ device invite; the guided invite can also add the account it is about to invite.
           <Users class="size-3.5 shrink-0" aria-hidden="true" />
           {vault.t(I18N_KEYS.AuthorizedAccountsTitle)}
         </h4>
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="grid size-7 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
           disabled={busy || disabled || panel.kind === PanelStateKind.Loading}
           aria-label={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
@@ -482,7 +484,7 @@ device invite; the guided invite can also add the account it is about to invite.
               ? 'animate-spin'
               : ''}"
           />
-        </button>
+        </Button>
       </div>
       <p class="text-xs text-pretty text-muted-foreground">
         {vault.t(
@@ -532,8 +534,8 @@ device invite; the guided invite can also add the account it is about to invite.
               selection.email === account.email}
             <li class="flex min-h-11 items-center gap-3 py-1.5 text-sm">
               {#if selectable}
-                <button
-                  type="button"
+                <Button
+                  variant="plain"
                   role="radio"
                   aria-checked={selected}
                   class="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
@@ -554,7 +556,7 @@ device invite; the guided invite can also add the account it is about to invite.
                   <span class="min-w-0 flex-1 truncate text-foreground"
                     >{account.email}</span
                   >
-                </button>
+                </Button>
               {:else}
                 <span
                   class="min-w-0 flex-1 truncate text-foreground"
@@ -568,8 +570,8 @@ device invite; the guided invite can also add the account it is about to invite.
                 {accessLabel(account)}
               </span>
               {#if !selectable && !isICloud && account.role !== 'owner'}
-                <button
-                  type="button"
+                <Button
+                  variant="plain"
                   class="grid size-7 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-destructive disabled:opacity-50"
                   disabled={busy || disabled}
                   aria-label={removeLabel(account)}
@@ -578,7 +580,7 @@ device invite; the guided invite can also add the account it is about to invite.
                   onclick={() => void removeAccount(account)}
                 >
                   <UserMinus class="size-4" />
-                </button>
+                </Button>
               {/if}
             </li>
           {/each}
@@ -608,14 +610,16 @@ device invite; the guided invite can also add the account it is about to invite.
             void addAccount()
           }}
         >
-          <label
+          <Label
+            variant="plain"
             class="text-xs text-muted-foreground"
             for="authorized-account-email"
           >
             {vault.t(I18N_KEYS.AuthorizedAccountsAddLabel)}
-          </label>
+          </Label>
           <div class="flex items-stretch gap-2">
-            <input
+            <Input
+              variant="plain"
               id="authorized-account-email"
               type="email"
               bind:value={newEmail}
@@ -676,45 +680,24 @@ device invite; the guided invite can also add the account it is about to invite.
     border: 1px solid var(--setup-dim);
     background: var(--setup-canvas);
   }
-  /* The radio covers its whole row, invisible: a click or tap anywhere on
-     the row lands on the input itself. */
-  .row-input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: inherit;
-  }
-  .account-row {
-    display: grid;
-    position: relative;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.875rem;
+  .account-list :global(.account-row) {
     min-height: 3.5rem;
-    padding: 0.5rem 1rem 0.5rem 0.75rem;
     border-inline-start: 2px solid transparent;
     color: var(--setup-ink);
     cursor: pointer;
     transition: background-color 120ms;
   }
-  .account-row + .account-row {
+  .account-list :global(.account-row + .account-row) {
     border-top: 1px solid var(--setup-rule);
   }
-  .account-row:hover:not(.blocked) {
+  .account-list :global(.account-row:hover:not(.blocked)) {
     background: var(--setup-action);
   }
-  .account-row:has(input:checked) {
+  .account-list :global(.account-row:has(input:checked)) {
     border-inline-start-color: var(--primary);
     background: var(--setup-action);
   }
-  .account-row:has(input:focus-visible) {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: -2px;
-  }
-  .account-row.blocked {
+  .account-list :global(.account-row.blocked) {
     cursor: not-allowed;
     color: var(--setup-quiet);
   }
@@ -728,11 +711,11 @@ device invite; the guided invite can also add the account it is about to invite.
     font-weight: 600;
     clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
   }
-  .account-row:has(input:checked) .account-initial {
+  :global(.account-row:has(input:checked)) .account-initial {
     background: var(--setup-ink);
     color: var(--setup-canvas);
   }
-  .account-row.blocked .account-initial {
+  :global(.account-row.blocked) .account-initial {
     opacity: 0.5;
   }
   .account-text {
@@ -750,32 +733,8 @@ device invite; the guided invite can also add the account it is about to invite.
     max-width: 62ch;
     line-height: 1.45;
   }
-  /* A single-choice mark: a square with a filled core, not a checkbox tick. */
-  .account-radio {
-    display: grid;
-    place-items: center;
-    width: 1.125rem;
-    height: 1.125rem;
-    border: 1px solid var(--setup-quiet);
-  }
-  .account-radio::after {
-    content: '';
-    width: 0.5rem;
-    height: 0.5rem;
-    background: transparent;
-  }
-  .account-row:has(input:checked) .account-radio {
-    border-color: var(--setup-ink);
-  }
-  .account-row:has(input:checked) .account-radio::after {
-    background: var(--setup-ink);
-  }
-  .account-row.blocked .account-radio {
-    border-style: dashed;
-    opacity: 0.5;
-  }
   /* Adding a person is the secondary action: quieter and smaller than a row. */
-  .add-person {
+  .guided-accounts :global(.add-person) {
     display: inline-flex;
     align-items: center;
     gap: 0.625rem;
@@ -789,16 +748,16 @@ device invite; the guided invite can also add the account it is about to invite.
       border-color 120ms,
       color 120ms;
   }
-  .add-person:enabled:hover {
+  .guided-accounts :global(.add-person:enabled:hover) {
     border-style: solid;
     border-color: var(--setup-quiet);
     color: var(--setup-ink);
   }
-  .add-person:focus-visible {
+  .guided-accounts :global(.add-person:focus-visible) {
     outline: 2px solid var(--setup-signal);
     outline-offset: 2px;
   }
-  .add-person:disabled {
+  .guided-accounts :global(.add-person:disabled) {
     cursor: not-allowed;
     opacity: 0.55;
   }
@@ -807,7 +766,7 @@ device invite; the guided invite can also add the account it is about to invite.
     gap: 0.375rem;
     min-width: 0;
   }
-  .add-account label {
+  .add-account :global(label) {
     color: var(--setup-quiet);
     font-size: 0.8125rem;
   }
@@ -817,7 +776,7 @@ device invite; the guided invite can also add the account it is about to invite.
     gap: 0.5rem;
     min-width: 0;
   }
-  .add-row input {
+  .add-row :global(input) {
     flex: 1;
     min-width: 0;
     min-height: 2.75rem;
@@ -826,11 +785,11 @@ device invite; the guided invite can also add the account it is about to invite.
     background: var(--setup-canvas);
     color: var(--setup-ink);
   }
-  .add-row input:focus-visible {
+  .add-row :global(input:focus-visible) {
     outline: 2px solid var(--setup-signal);
     outline-offset: -1px;
   }
-  .add-submit {
+  .add-row :global(.add-submit) {
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -838,7 +797,7 @@ device invite; the guided invite can also add the account it is about to invite.
     min-height: 2.75rem;
     padding-inline: 1.25rem;
   }
-  .add-cancel {
+  .add-row :global(.add-cancel) {
     display: grid;
     place-items: center;
     flex: none;
@@ -850,15 +809,15 @@ device invite; the guided invite can also add the account it is about to invite.
       border-color 120ms ease,
       color 120ms ease;
   }
-  .add-cancel:hover:enabled {
+  .add-row :global(.add-cancel:hover:enabled) {
     border-color: var(--setup-ink);
     color: var(--setup-ink);
   }
-  .add-cancel:focus-visible {
+  .add-row :global(.add-cancel:focus-visible) {
     outline: 2px solid var(--setup-signal);
     outline-offset: -2px;
   }
-  .account-retry {
+  .guided-accounts :global(.account-retry) {
     justify-self: start;
   }
   .guided-accounts small,

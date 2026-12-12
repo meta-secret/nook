@@ -6,6 +6,7 @@ when its window's tabs change or it is shown again. Opening a page never
 closes it.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { onDestroy, onMount } from 'svelte'
   import { Effect } from 'effect'
   import { LoaderCircle, Settings2 } from '@lucide/svelte'
@@ -875,13 +876,13 @@ closes it.
             {translatePlain(I18N_KEYS.ExtensionActionIdentitiesFailed)}
           </h1>
           <div class="side-panel-gate-actions">
-            <button
-              type="button"
+            <Button
+              variant="plain"
               data-testid="side-panel-retry-identities"
               onclick={() => void loadVaults()}
             >
               {translatePlain(I18N_KEYS.ExtensionActionTryAgain)}
-            </button>
+            </Button>
             <SidePanelIdentitySync {i18n} identitySync={view.identitySync} />
           </div>
         </SidePanelGate>
@@ -908,15 +909,15 @@ closes it.
   </main>
   {#if footer === SidePanelSessionControls.Shown}
     <footer class="side-panel-footer">
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="side-panel-text-button side-panel-footer-action"
         data-testid="side-panel-manage"
         onclick={openConnections}
       >
         <Settings2 size={14} aria-hidden="true" />
         {translatePlain(I18N_KEYS.ExtensionActionManage)}
-      </button>
+      </Button>
     </footer>
   {/if}
 </div>

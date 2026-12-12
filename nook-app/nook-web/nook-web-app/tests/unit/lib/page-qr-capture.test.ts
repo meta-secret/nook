@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { AuthenticationObservationPurpose } from '../../../../nook-web-extension/src/lib/authentication-observation-purpose'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
@@ -614,6 +615,124 @@ describe('authenticator setup dialogs', () => {
       ]),
     ).toBe(true)
     observer.disconnect()
+  })
+
+  test('stops measuring after the first eight visible candidates and refreshes weak references', async () => {
+    const fixture = new DialogQrObservationFixture(
+      '<img hidden />' + '<canvas></canvas>'.repeat(8) + '<img id="extra" />',
+    )
+    const extra = document.getElementById('extra')
+    assert(extra instanceof HTMLImageElement)
+    const measure = vi.spyOn(extra, 'getBoundingClientRect')
+    try {
+      await fixture.observation()
+      expect(measure).not.toHaveBeenCalled()
+      expect(fixture.instructionCopies).toHaveLength(8)
+      expect(pageQrCapture.lastObservedMedia.map((ref) => ref.deref())).toEqual(
+        Array.from(document.querySelectorAll('canvas')),
+      )
+
+      document.body.replaceChildren(extra)
+      await fixture.observation()
+      expect(measure).toHaveBeenCalled()
+      expect(pageQrCapture.lastObservedMedia).toHaveLength(1)
+      expect(pageQrCapture.lastObservedMedia[0]?.deref()).toBe(extra)
+    } finally {
+      measure.mockRestore()
+    }
+  })
+
+  test('reads manual instructions only through the eighth nonempty dialog', async () => {
+    const fixture = new DialogQrObservationFixture(
+      '<div role="dialog"><h2 hidden>Hidden</h2></div>' +
+        '<div role="dialog"><h2>Enter your setup key in your authenticator app</h2></div>'.repeat(
+          8,
+        ) +
+        '<div role="dialog"><h2 id="extra">Other instructions</h2></div>',
+    )
+    const extra = document.getElementById('extra')
+    assert(extra instanceof HTMLElement)
+    const read = vi.spyOn(extra, 'innerText', 'get')
+    try {
+      expect(await fixture.observation()).toBe('present')
+      expect(fixture.instructionCopies).toHaveLength(8)
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      read.mockRestore()
+    }
+  })
+
+  test('idle probes and mutation filtering never capture keys or pixels', async () => {
+    const fixture = new DialogQrObservationFixture(
+      DialogQrObservationFixture.authenticatorDialog(
+        '<canvas></canvas><input readonly />',
+      ),
+    )
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    const media = document.querySelector('canvas')
+    const key = document.querySelector('input')
+    assert(dialog && media && key)
+    const readKey = vi.spyOn(key, 'value', 'get')
+    const raster = new QrRasterDecodeFixture()
+    const observer = new MutationObserver(() => {})
+    const options: MutationObserverInit = { attributes: true }
+    observer.observe(dialog, options)
+    raster.install()
+    try {
+      await fixture.observation()
+      pageQrCapture.idleDialogInstructionCopy(dialog)
+      pageQrCapture.idleMediaInstructionCopy(media)
+      dialog.setAttribute('data-state', 'open')
+      const records = observer.takeRecords()
+      expect(records).toHaveLength(1)
+      expect(
+        pageQrCapture.authenticationAuthenticatorSetupMutationsRequireScan(
+          records,
+        ),
+      ).toBe(false)
+      expect(readKey).not.toHaveBeenCalled()
+      expect(raster.operations).toHaveLength(0)
+      expect(fixture.resolveRequests).toHaveLength(0)
+      expect(fixture.payloads).toHaveLength(1)
+    } finally {
+      readKey.mockRestore()
+      observer.disconnect()
+      raster.restore()
+    }
+  })
+
+  test('trusted capture uses the current setup scope and releases both buffers on delivery failure', async () => {
+    const fixture = new DialogQrObservationFixture(
+      DialogQrObservationFixture.authenticatorDialog(
+        '<canvas></canvas><code>Previous example</code>',
+      ),
+    )
+    await fixture.observation()
+    const replacement = new DialogQrObservationFixture(
+      DialogQrObservationFixture.authenticatorDialog(
+        '<canvas></canvas><code>Current example</code>',
+      ),
+    )
+    replacement.resolution = { ok: false }
+    const raster = new QrRasterDecodeFixture()
+    raster.install()
+    try {
+      const result = await pageQrCapture.resolveVisibleOtpauthCandidates()
+      expect(result.status).toBe(
+        DecodeVisibleOtpauthCandidatesResultStatus.Failed,
+      )
+      expect(replacement.resolvedSetupKeyTexts).toContain('Current example')
+      expect(replacement.resolvedSetupKeyTexts).not.toContain(
+        'Previous example',
+      )
+      const [request] = replacement.resolveMessages
+      expect(request?.payload.pictureDataUrls).toEqual([''])
+      expect(request?.payload.setupKeyTexts).toEqual(
+        replacement.resolvedSetupKeyTexts.map(() => ''),
+      )
+    } finally {
+      raster.restore()
+    }
   })
 
   test('the trusted decode sends an inline SVG QR as opaque bounded pixels and keeps only Rust candidates', async () => {

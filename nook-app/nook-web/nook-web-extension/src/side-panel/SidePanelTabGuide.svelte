@@ -7,6 +7,7 @@ Clicking it brings the Nook tab forward. The connect card's step line says
 what to do there; the strip only shows the way.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { ChevronLeft, ChevronRight } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../nook-web-shared/src/generated/i18n-keys'
   import { type ExtensionI18n, extensionLocaleCatalog } from '../lib/i18n'
@@ -25,8 +26,8 @@ what to do there; the strip only shows the way.
   const chevrons = [3, 2, 1, 0]
 </script>
 
-<button
-  type="button"
+<Button
+  variant="plain"
   class="side-panel-tab-pointer"
   data-testid="side-panel-tab-pointer"
   data-direction={pointer}
@@ -50,4 +51,4 @@ what to do there; the strip only shows the way.
       {/if}
     </span>
   {/each}
-</button>
+</Button>

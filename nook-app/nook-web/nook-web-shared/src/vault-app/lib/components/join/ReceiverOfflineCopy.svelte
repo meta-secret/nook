@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import DeviceChoiceRow from '$lib/components/add-device/DeviceChoiceRow.svelte'
+  import { Button } from '$lib/components/ui/button'
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { VaultCountMessage, vault_count_message_key } from "$app-wasm"
   import { onMount, tick, untrack } from 'svelte'
   import { Vault } from '@lucide/svelte'
@@ -28,8 +33,8 @@
     received,
   }: { vault: VaultState; received: ReceivedVaultAccess } = $props()
   let heading: HTMLElement
-  let openButton = $state<HTMLButtonElement>()
-  let syncButton = $state<HTMLButtonElement>()
+  const openButton = new FormControlFocus<HTMLButtonElement>()
+  const syncButton = new FormControlFocus<HTMLButtonElement>()
   onMount(() => heading.focus())
   let picked = $state('')
   let editedName = $state<string | false>(false)
@@ -176,7 +181,7 @@
       const options: FocusOptions = { preventScroll: true }
       const target =
         button === ReceiverTransferPhase.Open ? openButton : syncButton
-      target?.focus(options)
+      target.focus(options)
     }
   }
 
@@ -355,24 +360,21 @@
       >
         <legend>{vault.t(I18N_KEYS.ReceiverChooseVault)}</legend>
         {#each grants as grant (grant.storeId)}
-          <label class="vault-option">
-            <input
-              type="radio"
-              class="row-input"
-              name="received-vault"
-              value={grant.storeId}
-              checked={grant.storeId === target?.storeId}
-              onchange={() => {
-                picked = grant.storeId
-                error = ''
-              }}
-            />
+          <DeviceChoiceRow
+            class="vault-option"
+            name="received-vault"
+            value={grant.storeId}
+            checked={grant.storeId === target?.storeId}
+            onchange={() => {
+              picked = grant.storeId
+              error = ''
+            }}
+          >
             <span class="vault-mark" aria-hidden="true"
               ><Vault size={16} strokeWidth={1.75} /></span
             >
             <span class="vault-name">{label(grant.storeId)}</span>
-            <span class="vault-radio" aria-hidden="true"></span>
-          </label>
+          </DeviceChoiceRow>
         {/each}
       </fieldset>
     {/if}
@@ -410,14 +412,13 @@
         </div>
         <div class="setup-dock-controls">
           {#if saved}
-            <button
-              type="button"
-              class="device-setup-primary"
+            <Button
+              variant="setup"
               onclick={open}
-              bind:this={openButton}
+              {@attach openButton.attach}
               disabled={working}
               data-testid="receiver-open-vault"
-              >{vault.t(I18N_KEYS.ExtensionActionOpenVault)}</button
+              >{vault.t(I18N_KEYS.ExtensionActionOpenVault)}</Button
             >
           {:else}
             <form
@@ -427,26 +428,28 @@
                 void save()
               }}
             >
-              <label class="grid gap-1 text-sm"
+              <Label variant="plain" class="grid gap-1 text-sm"
                 >{vault.t(I18N_KEYS.ReceiverDeviceName)}
-                <input
-                  class="device-setup-input"
+                <Input
+                  variant="setup"
+                  ownership={InputOwnership.Controlled}
                   value={deviceName}
                   placeholder={vault.t(I18N_KEYS.JoinThisDevice)}
-                  oninput={(event) => (editedName = event.currentTarget.value)}
+                  oninput={(event: InputEditEvent) =>
+                    (editedName = event.currentTarget.value)}
                   disabled={working}
                   data-testid="receiver-device-name"
                 />
-              </label>
-              <button
+              </Label>
+              <Button
+                variant="setup"
                 type="submit"
-                bind:this={syncButton}
-                class="device-setup-primary"
+                {@attach syncButton.attach}
                 disabled={working ||
                   vault.identityControl.busy ||
                   !vault.deviceProtectionReady}
                 data-testid="receiver-save-offline"
-                >{vault.t(I18N_KEYS.ReceiverSyncHere)}</button
+                >{vault.t(I18N_KEYS.ReceiverSyncHere)}</Button
               >
             </form>
           {/if}
@@ -466,11 +469,10 @@
               : I18N_KEYS.ExistingBackupUnconfirmed,
         )}
       </p>
-      <button
-        class="device-setup-primary"
-        type="button"
+      <Button
+        variant="setup"
         onclick={retry}
-        data-testid="receiver-retry">{vault.t(I18N_KEYS.ReceiverRetry)}</button
+        data-testid="receiver-retry">{vault.t(I18N_KEYS.ReceiverRetry)}</Button
       >
     {/if}
     {#if error || vault.errorMsg}<p role="alert" data-testid="vault-error">
@@ -504,45 +506,24 @@
     font-size: 0.9375rem;
     font-weight: 600;
   }
-  /* The radio covers its whole row, invisible: a click or tap anywhere on
-     the row lands on the input itself. */
-  .row-input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .vault-option {
-    display: grid;
-    position: relative;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.875rem;
+  .vault-choice :global(.vault-option) {
     min-height: 3.25rem;
     margin-top: -1px;
-    padding: 0.5rem 1rem 0.5rem 0.75rem;
     border: 1px solid var(--setup-dim);
     border-inline-start: 2px solid var(--setup-dim);
     background: var(--setup-canvas);
     color: var(--setup-ink);
     cursor: pointer;
   }
-  .vault-choice legend + .vault-option {
+  .vault-choice legend + :global(.vault-option) {
     margin-top: 0;
   }
-  .vault-option:hover {
+  .vault-choice :global(.vault-option:hover) {
     background: var(--setup-action);
   }
-  .vault-option:has(input:checked) {
+  .vault-choice :global(.vault-option:has(input:checked)) {
     border-inline-start-color: var(--primary);
     background: var(--setup-action);
-  }
-  .vault-option:has(input:focus-visible) {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: -2px;
   }
   .vault-mark {
     display: grid;
@@ -554,23 +535,5 @@
   .vault-name {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-  .vault-radio {
-    display: grid;
-    place-items: center;
-    width: 1.125rem;
-    height: 1.125rem;
-    border: 1px solid var(--setup-quiet);
-  }
-  .vault-radio::after {
-    content: '';
-    width: 0.5rem;
-    height: 0.5rem;
-  }
-  .vault-option:has(input:checked) .vault-radio {
-    border-color: var(--setup-ink);
-  }
-  .vault-option:has(input:checked) .vault-radio::after {
-    background: var(--setup-ink);
   }
 </style>

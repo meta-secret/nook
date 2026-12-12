@@ -60,14 +60,14 @@
       <span class="font-medium text-foreground"
         >{vault.t(I18N_KEYS.ProviderPickerLocalFolder)}</span
       >
-      <button
-        type="button"
-        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      <Button
+        variant="muted-link"
+        class="ml-auto"
         data-testid="{idPrefix}-local-folder-change-provider"
         onclick={onCancelSetup}
       >
         {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-      </button>
+      </Button>
     </div>
   {/if}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { untrack, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
@@ -160,15 +161,14 @@
             submitLabel={vault.t(I18N_KEYS.FirstRunIdentityContinue)}
           />
         {:else}
-          <button
-            type="button"
-            class="device-setup-primary"
+          <Button
+            variant="setup"
             data-testid="setup-local-continue"
             disabled={busy}
             onclick={next}
           >
             {vault.t(I18N_KEYS.FirstRunIdentityContinue)}
-          </button>
+          </Button>
         {/if}
       </div>
     </section>

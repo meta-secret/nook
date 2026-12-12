@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Label } from '$lib/components/ui/label'
+  import { Textarea } from '$lib/components/ui/textarea'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { untrack } from 'svelte'
   import { Copy, KeyRound, RefreshCw, Users } from '@lucide/svelte'
@@ -171,8 +173,8 @@
 
 {#if visible}
   <div class="space-y-3" data-testid="sentinel-unlock-participant-helper">
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="flex w-full items-center justify-between gap-3 rounded-md px-1 py-1 text-left text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-testid="sentinel-unlock-participant-toggle"
       aria-expanded={open}
@@ -187,7 +189,7 @@
         {vault.t(I18N_KEYS.ArchitectureModesSentinelUnlockHelpTitle)}
       </span>
       <span class="text-xs text-muted-foreground">{open ? '−' : '+'}</span>
-    </button>
+    </Button>
 
     {#if open}
       <div
@@ -214,12 +216,9 @@
           </p>
         {:else}
           <div class="space-y-2">
-            <label
-              class="text-xs font-medium text-foreground"
-              for="sentinel-delivery-select"
-            >
+            <Label variant="caption" for="sentinel-delivery-select">
               {vault.t(I18N_KEYS.ArchitectureModesSentinelUnlockDeliveryLabel)}
-            </label>
+            </Label>
             <Select.Root
               type="single"
               value={selectedDelivery.kind ===
@@ -255,21 +254,24 @@
           </div>
 
           <div class="space-y-2">
-            <label
-              class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+            <Label
+              variant="caption"
+              class="tracking-wide text-muted-foreground uppercase"
               for="sentinel-participant-request"
             >
               {vault.t(I18N_KEYS.ArchitectureModesSentinelUnlockPasteRequest)}
-            </label>
-            <textarea
+            </Label>
+            <Textarea
+              variant="code"
               id="sentinel-participant-request"
-              class="min-h-24 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="min-h-24 rounded-lg leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="sentinel-unlock-participant-request-input"
               placeholder={vault.t(
                 I18N_KEYS.ArchitectureModesSentinelUnlockPasteRequestPlaceholder,
               )}
               disabled={disabled || actionBusy}
-              bind:value={request}></textarea>
+              bind:value={request}
+            />
             <Button
               type="button"
               variant="outline"
@@ -303,20 +305,23 @@
                 )}
               />
               <div class="min-w-0 space-y-2">
-                <label
-                  class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+                <Label
+                  variant="caption"
+                  class="tracking-wide text-muted-foreground uppercase"
                   for="sentinel-participant-response"
                 >
                   {vault.t(
                     I18N_KEYS.ArchitectureModesSentinelUnlockGeneratedResponse,
                   )}
-                </label>
-                <textarea
+                </Label>
+                <Textarea
+                  variant="code"
                   id="sentinel-participant-response"
-                  class="min-h-28 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground"
+                  class="min-h-28 rounded-lg leading-snug text-foreground"
                   readonly
                   data-testid="sentinel-unlock-generated-response-output"
-                  value={response}></textarea>
+                  value={response}
+                />
                 <Button
                   type="button"
                   variant="outline"

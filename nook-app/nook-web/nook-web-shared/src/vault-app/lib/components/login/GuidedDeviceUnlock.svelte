@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
   import { onMount, tick } from 'svelte'
@@ -119,11 +120,10 @@
       <p role="alert">
         {vault.t(I18N_KEYS.FirstRunUnlockDeviceReadFailed)}
       </p>
-      <button
-        type="button"
-        class="device-setup-primary"
+      <Button
+        variant="setup"
         {@attach focusUnlock}
-        onclick={retry}>{vault.t(I18N_KEYS.FirstRunConnectRetry)}</button
+        onclick={retry}>{vault.t(I18N_KEYS.FirstRunConnectRetry)}</Button
       >
     {:else if pinOpen}
       <CardPinUnlock
@@ -134,9 +134,8 @@
         onCancel={cancelPin}
       />
     {:else}
-      <button
-        type="button"
-        class="device-setup-primary"
+      <Button
+        variant="setup"
         id="setup-unlock-device"
         data-testid="setup-unlock-device"
         disabled={busy || isInitializing}
@@ -152,7 +151,7 @@
             aria-hidden="true"
           />{/if}
         {vault.t(busy ? I18N_KEYS.LoginUnlocking : I18N_KEYS.LoginUnlockBtn)}
-      </button>
+      </Button>
       {#if attempted && !busy && vault.errorMsg}
         <p role="alert" class="failure" data-testid="setup-unlock-error">
           {vault.errorMsg}
@@ -198,7 +197,7 @@
     display: grid;
     gap: 0.75rem;
   }
-  .controls > button {
+  .controls > :global(button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -206,7 +205,7 @@
     justify-self: start;
     min-width: 8rem;
   }
-  .controls > button:disabled {
+  .controls > :global(button:disabled) {
     opacity: 0.6;
   }
   .failure {
@@ -214,7 +213,7 @@
     overflow-wrap: anywhere;
   }
   @media (max-width: 540px) {
-    .controls > button {
+    .controls > :global(button) {
       width: 100%;
     }
   }

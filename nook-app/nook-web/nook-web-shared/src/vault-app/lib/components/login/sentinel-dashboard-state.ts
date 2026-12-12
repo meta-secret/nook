@@ -1,3 +1,20 @@
+export enum SentinelDashboard {
+  CardStack = "card-stack",
+  Terminal = "terminal",
+}
+
+export enum SentinelDashboardChoiceKind {
+  NotChosen = "not-chosen",
+  Chosen = "chosen",
+}
+
+export type SentinelDashboardChoice =
+  | { kind: SentinelDashboardChoiceKind.NotChosen }
+  | {
+      kind: SentinelDashboardChoiceKind.Chosen;
+      dashboard: SentinelDashboard;
+    };
+
 export enum SentinelCardOnboardingStage {
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Identity = "identity",
