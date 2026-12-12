@@ -135,10 +135,11 @@ describe('vault section definitions', () => {
 describe('vault section switch', () => {
   test('Escape returns focus to the type filter without changing selection', async () => {
     const fixture = new VaultSectionsFixture()
-    const view = render(SecretVault, fixture.props())
+    const props: ComponentProps<typeof SecretVault> = fixture.props()
+    const view = render(SecretVault, props)
     const trigger = view.getByTestId('secret-type-filter')
-    const down = { key: 'ArrowDown' }
-    const escape = { key: 'Escape' }
+    const down: KeyboardEventInit = { key: 'ArrowDown' }
+    const escape: KeyboardEventInit = { key: 'Escape' }
     trigger.focus()
     await fireEvent.keyDown(trigger, down)
     const selected = view.getByTestId('secret-type-filter-all')

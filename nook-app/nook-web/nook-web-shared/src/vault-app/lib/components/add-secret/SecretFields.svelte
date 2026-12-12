@@ -4,7 +4,7 @@
   import { ChevronDown, KeyRound, RefreshCw } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
-  import { Input } from '$lib/components/ui/input'
+  import { Input, InputOwnership } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { Textarea } from '$lib/components/ui/textarea'
   import ConcealedInput from './ConcealedInput.svelte'
@@ -432,7 +432,9 @@
     <Label for="file-attachment-input">
       {vault.t(I18N_KEYS.VaultFieldsFile)}
     </Label>
-    <input
+    <Input
+      variant="plain"
+      ownership={InputOwnership.DOM}
       id="file-attachment-input"
       type="file"
       data-testid="file-attachment-input"
