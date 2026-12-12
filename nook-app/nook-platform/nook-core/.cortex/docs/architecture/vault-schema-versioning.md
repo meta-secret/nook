@@ -113,9 +113,14 @@ whether that number occurs in its history. For a family with versions
 1, 2 and 4, `ObjectVersion::try_from(3_u32)` succeeds but a migration to
 version 3 fails with `Unsupported`.
 
-- Use `ObjectVersion::new(1)` for a declared constant. Zero fails
-  during constant evaluation. At a boundary that supplies a raw
-  `u32`, use `ObjectVersion::try_from(raw)` and handle invalid input.
+- Declare `VERSION` with a direct call such as `ObjectVersion::new(1)`.
+  Use a positive decimal literal without a suffix. Zero fails during
+  constant evaluation. The registry rejects expressions such as `1 + 1`.
+- Rustdoc omits the constructor argument. The registry checks the
+  compiler-resolved type and reads the literal from the declaration's
+  source span. It checks the payload name against the declared version.
+- At a boundary that supplies a raw `u32`, use
+  `ObjectVersion::try_from(raw)` and handle invalid input.
 - Use `ObjectVersion` for `VERSION`, `CURRENT`, family lookups,
   descriptors, both `Migration` endpoints and all version fields in
   `MigrationError`. Use `.get()` only where the underlying number
