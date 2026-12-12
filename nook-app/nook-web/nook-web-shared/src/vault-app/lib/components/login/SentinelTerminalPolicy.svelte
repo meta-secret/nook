@@ -5,6 +5,8 @@
   import { SentinelTerminalPolicyStep } from "./sentinel-dashboard-state";
   import type { SentinelDashboardView } from "./sentinel-dashboard-surface-contract";
 
+  type ChoiceAttributes = { "data-testid"?: string };
+
   let {
     vault,
     policyStep,
@@ -32,14 +34,16 @@
   </p>
   <div class="mt-3 flex flex-wrap gap-2">
     {#each policyDraft.participantChoices as choice (choice)}
+      {@const selected = choice === participantCount}
+      {@const attributes: ChoiceAttributes = {
+        ...(selected && { "data-testid": "sentinel-genesis-participant-count" }),
+      }}
       <Button
         variant="terminal"
-        {...choice === participantCount && {
-          "data-testid": "sentinel-genesis-participant-count",
-        }}
+        {...attributes}
         class={[
-          choice === participantCount && "border-terminal bg-secondary text-foreground",
-          choice !== participantCount && "border-border text-muted-foreground",
+          selected && "border-terminal bg-secondary text-foreground",
+          !selected && "border-border text-muted-foreground",
         ]}
         data-participant-count={choice}
         onclick={() => chooseTotal(choice)}
@@ -55,16 +59,20 @@
   </p>
   <div class="mt-3 flex flex-wrap gap-2">
     {#each policyDraft.thresholdChoices as choice (choice)}
+      {@const selected = choice === threshold}
+      {@const attributes: ChoiceAttributes = {
+        ...(selected && { "data-testid": "sentinel-genesis-threshold" }),
+      }}
       {@const thresholdLabel: Parameters<typeof vault.t>[0] = {
         key: I18N_KEYS.DevicesAccessVerifiedOfTotal,
         replacements: { verified: String(choice), total: String(participantCount) },
       }}
       <Button
         variant="terminal"
-        {...choice === threshold && { "data-testid": "sentinel-genesis-threshold" }}
+        {...attributes}
         class={[
-          choice === threshold && "border-terminal bg-secondary text-foreground",
-          choice !== threshold && "border-border text-muted-foreground",
+          selected && "border-terminal bg-secondary text-foreground",
+          !selected && "border-border text-muted-foreground",
         ]}
         onclick={() => chooseThreshold(choice)}
       >
