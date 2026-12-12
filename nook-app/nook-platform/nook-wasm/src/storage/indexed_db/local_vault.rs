@@ -3,6 +3,7 @@ use super::{
     ACTIVE_VAULT_KEY, Date, IsoTimestamp, NookError, PENDING_NEW_LOCAL_VAULT_KEY, TransactionMode,
     VAULT_REGISTRY_KEY, VaultName, VaultRegistry, VaultRegistryEntry, VaultStoreIdentity,
 };
+use crate::storage::generation::SimpleGeneration;
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{IdbPutStringRequest, NookDatabase, SecretSearchBucketKeyRequest};
 use nook_core::ActiveVaultScope;
@@ -502,7 +503,11 @@ impl NookDatabase {
         if let VaultSnapshotLookup::Stored(content) =
             NookDatabase::load_vault_blob(store_id).await?
         {
-            let named = nook_core::VaultFormatDocument::new(&content).rename(trimmed)?;
+            let document = nook_core::VaultFormatDocument::new(&content);
+            let named = match SimpleGeneration::native_format() {
+                nook_core::VaultGenerationFormat::Baseline => document.rename_in_place(trimmed)?,
+                nook_core::VaultGenerationFormat::Isolated => document.rename(trimmed)?,
+            };
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &NookDatabase::vault_blob_key(store_id),
                 value: named.as_str(),

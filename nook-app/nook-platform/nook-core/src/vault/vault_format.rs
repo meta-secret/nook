@@ -23,6 +23,11 @@ use vault_yaml::{
 
 pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
 
+enum ProjectionWriter {
+    Current,
+    BaselineV1(VaultStoreIdentityV1),
+}
+
 #[derive(Deserialize)]
 struct ProjectionHeader {
     schema_version: u32,
@@ -140,6 +145,31 @@ impl<'a> VaultFormatDocument<'a> {
 
     /// Replace the human-readable vault label without decrypting records.
     pub fn rename(self, name: &str) -> VaultFormatResult<VaultYamlBlob> {
+        self.rename_with_writer(name, ProjectionWriter::Current)
+    }
+
+    /// Rename the original copy shared with the archived baseline reader.
+    pub fn rename_in_place(self, name: &str) -> VaultFormatResult<VaultYamlBlob> {
+        let writer = self.baseline_writer()?;
+        self.rename_with_writer(name, writer)
+    }
+
+    fn baseline_writer(&self) -> VaultFormatResult<ProjectionWriter> {
+        match u32::from(self.schema_version()?) {
+            StoredVaultYamlV1::VERSION => Ok(ProjectionWriter::BaselineV1(self.store_id()?)),
+            StoredVaultYamlV2::VERSION => Ok(ProjectionWriter::Current),
+            found => Err(VaultFormatError::UnsupportedSchemaVersion {
+                found: found.into(),
+                max_supported: VaultSchemaVersion::CURRENT,
+            }),
+        }
+    }
+
+    fn rename_with_writer(
+        self,
+        name: &str,
+        writer: ProjectionWriter,
+    ) -> VaultFormatResult<VaultYamlBlob> {
         let trimmed = self.stored.trim();
         if trimmed.is_empty() {
             return Err(VaultFormatError::YamlMissingSections);
@@ -152,6 +182,7 @@ impl<'a> VaultFormatDocument<'a> {
         };
         VaultRecordSet {
             records: vault.records,
+            writer,
         }
         .write_yaml_with_name_architecture(
             store_id,
@@ -216,6 +247,7 @@ impl<'a> VaultFormatDocument<'a> {
 /// Record collection that owns serialization options at the format boundary.
 pub struct VaultRecordSet {
     records: Vec<StoredSecretRecord>,
+    writer: ProjectionWriter,
 }
 
 impl VaultRecordSet {
@@ -223,7 +255,18 @@ impl VaultRecordSet {
     pub fn new(records: &[StoredSecretRecord]) -> Self {
         Self {
             records: records.to_vec(),
+            writer: ProjectionWriter::Current,
         }
+    }
+
+    /// Keep the original layout readable by the archived application. Only
+    /// a validated V1 document for this same store admits the legacy writer.
+    pub fn replacing_baseline(
+        mut self,
+        prior: &VaultFormatDocument<'_>,
+    ) -> VaultFormatResult<Self> {
+        self.writer = prior.baseline_writer()?;
+        Ok(self)
     }
 
     /// Serialize records using the selected persisted format.
@@ -270,17 +313,35 @@ impl VaultRecordSet {
         architecture: &VaultArchitecture,
     ) -> VaultFormatResult<VaultYamlBlob> {
         architecture.validate_records(&self.records)?;
-        let mut vault = StoredVaultYaml::from_records(&self.records)?;
-        vault.vault_version = match vault_version {
+        let version = match vault_version {
             VaultVersionWrite::Initial => 0,
             VaultVersionWrite::Version(version) => version.into(),
         };
-        vault.store_id = Nested::new(Self::resolve_store_id(store_id)?.into());
-        vault.name = Nested::new(VaultName::from_ref(vault_name).into());
-        vault.architecture = architecture.clone().into();
-        serde_yaml::to_string(&vault)
-            .map(VaultYamlBlob::from_trusted)
-            .map_err(VaultFormatError::YamlSerialize)
+        let identity = Self::resolve_store_id(store_id)?;
+        let name = VaultName::from_ref(vault_name);
+        match &self.writer {
+            ProjectionWriter::Current => {
+                let mut vault = StoredVaultYaml::from_records(&self.records)?;
+                vault.vault_version = version;
+                vault.store_id = Nested::new(identity.into());
+                vault.name = Nested::new(name.into());
+                vault.architecture = architecture.clone().into();
+                serde_yaml::to_string(&vault)
+            }
+            ProjectionWriter::BaselineV1(expected) => {
+                if expected != &identity {
+                    return Err(crate::ValidationError::StoreIdInvalid.into());
+                }
+                let mut vault = StoredVaultYamlV1::from_records(&self.records)?;
+                vault.vault_version = version;
+                vault.store_id = identity;
+                vault.name = name;
+                vault.architecture = architecture.clone();
+                serde_yaml::to_string(&vault)
+            }
+        }
+        .map(VaultYamlBlob::from_trusted)
+        .map_err(VaultFormatError::YamlSerialize)
     }
 
     fn resolve_store_id(

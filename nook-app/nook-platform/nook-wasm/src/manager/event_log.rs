@@ -3,9 +3,10 @@
 use crate::EventDbSaveHeads;
 use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
+use crate::storage::generation::SimpleGeneration;
 use crate::storage::identity_record::LocalIdentitySigner;
 use crate::storage::identity_record::StoredIdentityProtection;
-use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest};
+use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, VaultSnapshotLookup};
 use crate::{NookDatabase, NookError};
 use nook_core::StoredSigningSeed;
 use nook_core::{
@@ -538,10 +539,18 @@ impl NookVaultManager {
         self.ensure_sentinel_architecture_from_shares()
     }
 
-    fn session_projection_yaml(&self) -> Result<nook_core::StoredVaultYaml, NookError> {
-        let records = self.vault.meta.to_stored_records();
-        let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
-            &records,
+    fn session_projection_yaml(
+        &self,
+        prior: &str,
+    ) -> Result<nook_core::StoredVaultYaml, NookError> {
+        let records = nook_core::VaultRecordSet::new(&self.vault.meta.to_stored_records());
+        let records = match SimpleGeneration::native_format() {
+            nook_core::VaultGenerationFormat::Baseline => {
+                records.replacing_baseline(&nook_core::VaultFormatDocument::new(prior))?
+            }
+            nook_core::VaultGenerationFormat::Isolated => records,
+        };
+        let yaml = records.write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
             match &self.vault.vault_name {
                 VaultNameState::Unnamed => VaultNameRef::Unnamed,
@@ -554,7 +563,18 @@ impl NookVaultManager {
     }
 
     pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
-        let yaml = self.session_projection_yaml()?;
+        // A session may have been reconstructed from events without loading
+        // the original cache. Select its writer from the actual destination.
+        let prior = match SimpleGeneration::native_format() {
+            nook_core::VaultGenerationFormat::Baseline => {
+                NookDatabase::load_vault_blob(&self.vault.store_id).await?
+            }
+            nook_core::VaultGenerationFormat::Isolated => VaultSnapshotLookup::NotStored,
+        };
+        let yaml = self.session_projection_yaml(match &prior {
+            VaultSnapshotLookup::Stored(content) => content,
+            VaultSnapshotLookup::NotStored => "",
+        })?;
         // The projection already contains its name. Update the registry during
         // this save rather than parsing and rewriting the same blob to label it.
         let label = match (&self.vault.projected_name, &self.vault.vault_name) {
