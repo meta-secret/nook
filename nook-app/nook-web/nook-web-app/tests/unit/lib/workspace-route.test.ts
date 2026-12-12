@@ -12,6 +12,14 @@ import {
   type UnlockPage,
 } from '$lib/components/identities/card-unlock'
 import { VaultWorkspaceActions } from '$lib/vault/ui'
+import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
+import {
+  WorkspacePageScope,
+  ManagementEntry,
+  type ManagementOrigin,
+  WorkspaceNavigation,
+} from '$lib/components/workspace/manage-nav'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
   VaultStorageFailure,
   VaultStorageFailureKind,
@@ -261,7 +269,85 @@ describe('workspace routes', () => {
   )
 })
 
+describe('workspace navigation', () => {
+  const direct: ManagementOrigin = { kind: ManagementEntry.Direct }
+
+  test('a direct import returns to the vault unless opened from a keyring', () => {
+    const imports = new WorkspaceNavigation(WorkspaceSection.Import)
+    const back = imports.back(direct)
+    expect(back.section).toBe(WorkspaceSection.Vault)
+    expect(back.labelKey).toBe(I18N_KEYS.WorkspaceBackToVault)
+
+    const vault = new WorkspaceNavigation(WorkspaceSection.Vault)
+    const origin = vault.enteringManagement(direct)
+    expect(WorkspaceLocation.keyringImport.navigate().isOk()).toBe(true)
+    const keyring = imports.back(origin)
+    expect(keyring.section).toBe(WorkspaceSection.Identities)
+    expect(keyring.labelKey).toBe(I18N_KEYS.WorkspaceBackToIdentities)
+  })
+
+  test('a device detour keeps the management origin separate from the invitation URL', () => {
+    const sync = new WorkspaceNavigation(WorkspaceSection.Sync)
+    const invite = new WorkspaceNavigation(WorkspaceSection.AddDevice)
+    const overview = new WorkspaceNavigation(WorkspaceSection.Overview)
+    const origin = overview.enteringManagement(direct)
+    expect(sync.back(direct).section).toBe(WorkspaceSection.Identities)
+    expect(invite.back(origin).section).toBe(WorkspaceSection.Identities)
+    const resumed = sync.back(invite.enteringManagement(origin))
+    expect(resumed.section).toBe(WorkspaceSection.Overview)
+    expect(resumed.labelKey).toBe(I18N_KEYS.CommonBack)
+
+    expect(WorkspaceLocation.overviewAddDevice.navigate().isOk()).toBe(true)
+    expect(invite.back(direct).section).toBe(WorkspaceSection.Overview)
+  })
+
+  test('switching management pages preserves a return to setup and the current page title', () => {
+    const setup = new WorkspaceNavigation(WorkspaceSection.Setup)
+    const devices = new WorkspaceNavigation(WorkspaceSection.Devices)
+    const settings = new WorkspaceNavigation(WorkspaceSection.Settings)
+    const origin = setup.enteringManagement(direct)
+    const back = settings.back(devices.enteringManagement(origin))
+    expect(back.section).toBe(WorkspaceSection.Setup)
+    expect(back.labelKey).toBe(I18N_KEYS.CommonBack)
+    expect(settings.page.scope).toBe(WorkspacePageScope.Identity)
+    expect(settings.page).toHaveProperty(
+      'titleKey',
+      I18N_KEYS.IdentityMenuBrowser,
+    )
+  })
+})
+
 describe('workspace route application', () => {
+  test('opening a section clears the standalone page even on an unchanged URL', () => {
+    const vault = VaultStateTestFixture.create()
+    const actions = new VaultWorkspaceActions(vault)
+    actions.openHelp()
+    expect(vault.helpOpen).toBe(true)
+    actions.openAccessCheck()
+    expect(vault.helpOpen).toBe(false)
+    expect(vault.accessCheckOpen).toBe(true)
+
+    const keys = new WorkspaceLocation(WorkspaceRoute.Keys)
+    expect(keys.navigate().isOk()).toBe(true)
+    actions.openSection(WorkspaceSection.Keys)
+    expect(vault.workspaceSection).toBe(WorkspaceSection.Keys)
+    expect(vault.accessCheckOpen).toBe(false)
+  })
+
+  test('failed history updates leave the current page active and surface an error', () => {
+    const vault = VaultStateTestFixture.create()
+    const actions = new VaultWorkspaceActions(vault)
+    actions.openSection(WorkspaceSection.Devices)
+    vi.spyOn(window.history, 'pushState').mockImplementation(() => {
+      throw new Error('history failed')
+    })
+
+    actions.openHelp()
+    expect(vault.workspaceSection).toBe(WorkspaceSection.Devices)
+    expect(vault.helpOpen).toBe(false)
+    expect(vault.errorMsg).toBe(vault.t(I18N_KEYS.ErrorsVaultGeneric))
+  })
+
   test('a page opened by URL before the engine opens reads nothing yet', async () => {
     const vault = VaultStateTestFixture.create()
     const refreshDevice = vi.spyOn(vault, 'refreshDeviceState')
