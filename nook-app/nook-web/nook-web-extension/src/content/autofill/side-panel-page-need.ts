@@ -5,6 +5,7 @@ import {
   type CompanionWasmRuntimeMessage,
 } from '../../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import { passwordFieldDiscovery } from '../../../../nook-web-shared/src/extension/password-forms'
+import { PasswordFormWorkflowObservation } from '../../../../nook-web-shared/src/extension/password-form-workflow-observation'
 import { recoveryCopyObservation } from '../../lib/backup-code-candidates'
 import { pageQrCapture } from '../../lib/page-qr-capture'
 import {
@@ -256,7 +257,11 @@ class SidePanelPageNeedAnswer {
 
 /** The content script's single page-need receiver. */
 const sidePanelPageNeedCollaborators: SidePanelPageNeedCollaborators = {
-  pages: new SidePanelPageWorkflowDiscovery(),
+  // Closing the picker remounts This site while the approved fill can still
+  // be revalidating. A listing must never clear that action's Rust decisions.
+  pages: new SidePanelPageWorkflowDiscovery(
+    () => new PasswordFormWorkflowObservation(globalThis),
+  ),
   needs: new CompanionSidePanelPageNeed(),
   setups: new CompanionSidePanelPageSetup(),
 }

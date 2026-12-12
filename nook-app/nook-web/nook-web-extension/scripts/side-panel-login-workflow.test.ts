@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
 import {
+  CompanionWasmSessionMessageType,
   type CompanionWasmRuntimeMessage,
   type CompanionWasmSessionResponse,
 } from '../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
@@ -42,13 +43,22 @@ import {
 } from '../src/lib/side-panel-page-need'
 import {
   CompanionSidePanelPageNeed,
-  CompanionSidePanelPageSetup,
   SidePanelPageNeedReception,
   SidePanelPageNeedReceiver,
+  sidePanelPageNeed,
   type SidePanelPageNeedCollaborators,
   type SidePanelPageSetupSource,
 } from '../src/content/autofill/side-panel-page-need'
-import { SidePanelPageWorkflowDiscovery } from '../src/content/autofill/side-panel-page-workflow'
+import {
+  SidePanelPageWorkflowDiscovery,
+  SidePanelPageWorkflowKind,
+} from '../src/content/autofill/side-panel-page-workflow'
+import {
+  AuthenticationObservationBindingKind,
+  RevalidatedAuthenticationAction,
+  RevalidatedAuthenticationActionOutcomeKind,
+  RevalidatedAuthenticationActResultKind,
+} from '../src/content/autofill/workflow-revalidation'
 import { handleCompanionWasmMessage } from '../src/offscreen/session-companion-wasm-operations'
 
 await companionWasmReady
@@ -137,22 +147,35 @@ class ContentPageHarness {
     return new SidePanelLoginWorkflowDiscovery().loginWorkflow()
   }
 
-  /** Without a selected form, the page asks this source for a setup match. */
-  setups: SidePanelPageSetupSource = new CompanionSidePanelPageSetup()
+  private receiver = sidePanelPageNeed
+  private deliverPolicy = (send: () => void) => send()
+
+  holdNextPolicy() {
+    const pending = Promise.withResolvers<() => void>()
+    this.deliverPolicy = (send) => {
+      this.deliverPolicy = (next) => next()
+      pending.resolve(send)
+    }
+    return pending.promise
+  }
+
+  /** Only the setup scenarios replace the production page-need receiver. */
+  set setups(setups: SidePanelPageSetupSource) {
+    const collaborators: SidePanelPageNeedCollaborators = {
+      pages: new SidePanelPageWorkflowDiscovery(),
+      needs: new CompanionSidePanelPageNeed(),
+      setups,
+    }
+    this.receiver = new SidePanelPageNeedReceiver(collaborators)
+  }
 
   /** Sends the worker's page-need query to this top document. */
   async need(
     origin = 'https://login.example.test',
     sender: chrome.runtime.MessageSender = { id: 'nook-extension' },
   ) {
-    const collaborators: SidePanelPageNeedCollaborators = {
-      pages: new SidePanelPageWorkflowDiscovery(),
-      needs: new CompanionSidePanelPageNeed(),
-      setups: this.setups,
-    }
-    const receiver = new SidePanelPageNeedReceiver(collaborators)
     const replies = Promise.withResolvers<SidePanelPageNeedReply>()
-    const reception = receiver.receive({
+    const reception = this.receiver.receive({
       message: {
         type: SidePanelPageNeedMessageType.Query,
         payload: { origin },
@@ -181,7 +204,15 @@ class ContentPageHarness {
         AuthenticationWorkflowSnapshotMessageType.NookAuthenticationWorkflowSnapshot:
         void handleCompanionWasmMessage(message).then((result) =>
           result.match(
-            (value) => callback({ ok: true, result: value }),
+            (value) => {
+              const send = () => callback({ ok: true, result: value })
+              if (
+                message.type ===
+                CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies
+              )
+                this.deliverPolicy(send)
+              else send()
+            },
             () => callback({ ok: false }),
           ),
         )
@@ -423,6 +454,51 @@ const totpForm =
   '<form method="post" action="/twofa/totp/"><label for="otp">Authentication code</label><input id="otp" name="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6"><button type="submit">Verify</button></form>'
 
 describe('side-panel page need (real Rust classification)', () => {
+  test('a pending site listing preserves the approved OTP action', async () => {
+    const page = new ContentPageHarness(totpForm)
+    const selected = await new SidePanelPageWorkflowDiscovery().pageWorkflow()
+    const facts = page.snapshotRequests[0]?.payload.observations[0]
+    if (selected.kind !== SidePanelPageWorkflowKind.Selected || !facts)
+      throw new Error('Expected an approved OTP workflow')
+    const observationBinding =
+      await RevalidatedAuthenticationAction.requiredAuthenticationObservationBinding(
+        facts,
+      )
+    expect(observationBinding.kind).toBe(
+      AuthenticationObservationBindingKind.Required,
+    )
+
+    // Picker acknowledgment remounts This site before the code write finishes.
+    const pending = page.holdNextPolicy()
+    const listing = page.need()
+    const resume = await pending
+    const request: ConstructorParameters<
+      typeof RevalidatedAuthenticationAction
+    >[0] = {
+      workflow: selected.workflow,
+      expectedAction: AuthenticationWorkflowAction.FillTotp,
+      observationBinding,
+      approvalIsActive: () => true,
+      act: () => ({ kind: RevalidatedAuthenticationActResultKind.Acted }),
+    }
+    const result = await new RevalidatedAuthenticationAction(request)
+      .execute()
+      .finally(resume)
+    expect((await listing).reply).toEqual({
+      kind: SidePanelPageNeedReplyKind.Needed,
+      need: SitePageNeed.OneTimeCode,
+    })
+    expect(result.kind).toBe(RevalidatedAuthenticationActionOutcomeKind.Acted)
+    expect(page.snapshotRequests).toHaveLength(4)
+
+    // The listing's success does not authorize a changed submission target.
+    const form = page.browser.document.querySelector('form')
+    if (!form) throw new Error('Expected the OTP form')
+    form.setAttribute('action', '/other')
+    const stale = await new RevalidatedAuthenticationAction(request).execute()
+    expect(stale.kind).toBe(RevalidatedAuthenticationActionOutcomeKind.Rejected)
+  })
+
   test("answers Rust's page need for the workflow it classifies in the top document", async () => {
     const cases: Array<[string, SitePageNeed]> = [
       [loginForm, SitePageNeed.Credentials],

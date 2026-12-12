@@ -13,6 +13,7 @@ import {
   passwordFormInteraction,
   type PasswordFormObservation,
 } from '../../../../nook-web-shared/src/extension/password-forms'
+import type { PasswordFormWorkflowObservation } from '../../../../nook-web-shared/src/extension/password-form-workflow-observation'
 import {
   AuthenticationWorkflowSnapshotMessageType,
   MAX_AUTHENTICATION_WORKFLOW_TRANSPORT_OBSERVATIONS,
@@ -90,6 +91,11 @@ type SidePanelWorkflowAttempt<Value> = {
  * side panel does not need.
  */
 export class SidePanelPageWorkflowDiscovery implements SidePanelPageWorkflowSource {
+  constructor(
+    private readonly observations: () => PasswordFormWorkflowObservation = () =>
+      passwordFormInteraction,
+  ) {}
+
   private readonly none: SidePanelPageWorkflow = {
     kind: SidePanelPageWorkflowKind.None,
   }
@@ -129,16 +135,16 @@ export class SidePanelPageWorkflowDiscovery implements SidePanelPageWorkflowSour
     )
     const backupCodesHint =
       recoveryCopyObservation.pageHasDocumentBackupCodeHint()
+    const owner = this.observations()
     const policies: Parameters<
-      typeof passwordFormInteraction.prepareCompanionWorkflowPolicies
+      typeof owner.prepareCompanionWorkflowPolicies
     >[0] = { authenticatorSetupHint: setup.observation, backupCodesHint }
-    yield* this.attempt(() =>
-      passwordFormInteraction.prepareCompanionWorkflowPolicies(policies),
-    )
+    yield* this.attempt(() => owner.prepareCompanionWorkflowPolicies(policies))
     const classification: ConstructorParameters<
       typeof AuthenticationWorkflowClassification
     >[0] = {
-      workflowForms: passwordFormInteraction
+      owner,
+      workflowForms: owner
         .summarizeAuthenticationWorkflowForms()
         .slice(0, MAX_AUTHENTICATION_WORKFLOW_TRANSPORT_OBSERVATIONS),
       authenticatorSetupHint: setup.observation,
