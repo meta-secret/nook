@@ -27,7 +27,7 @@ pub(in crate::manager) use records::{
 };
 pub(in crate::manager) use security_epoch::SecurityEpochRotationFailure;
 
-use super::{NookVaultManager, VaultCryptoState, VaultNameState};
+use super::{NookVaultManager, VaultCryptoState, VaultNameState, VaultSessionState};
 
 use crate::storage::event_db::{EventAppend, VaultEventPersistence};
 
@@ -45,6 +45,15 @@ pub(super) struct BuiltVaultEvent {
 pub(super) enum LocalEventSnapshot {
     Empty,
     Recorded(nook_core::LocalEventStore),
+}
+
+impl VaultSessionState {
+    pub(super) fn store_identity(&self) -> VaultStoreIdentityRef<'_> {
+        match self.store_id.is_empty() {
+            true => VaultStoreIdentityRef::Unassigned,
+            false => VaultStoreIdentityRef::Assigned(&self.store_id),
+        }
+    }
 }
 
 impl NookVaultManager {
@@ -258,10 +267,10 @@ impl NookVaultManager {
     }
 
     pub(super) async fn local_event_snapshot(&self) -> Result<LocalEventSnapshot, NookError> {
-        if let "" = self.vault.store_id.as_str() {
+        let VaultStoreIdentityRef::Assigned(store_id) = self.vault.store_identity() else {
             return Ok(LocalEventSnapshot::Empty);
-        }
-        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
+        };
+        let store = NookDatabase::load_local_event_store(store_id).await?;
         Ok(match store.event_ids().as_slice() {
             [] => LocalEventSnapshot::Empty,
             [_, ..] => LocalEventSnapshot::Recorded(store),

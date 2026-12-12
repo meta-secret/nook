@@ -5,7 +5,7 @@ use super::{
     SimpleGenesisCompletion, SimpleGenesisProgress, StoreId, VaultNameState, VerifiedPreviousEpoch,
     identity_record,
 };
-use nook_core::{AuthKeyId, EventGraph, EventLookup, VaultMetaState};
+use nook_core::{AuthKeyId, EventGraph, EventLookup, VaultMetaState, VaultStoreIdentityRef};
 
 /// Keep the checkpoint evidence and its source together until we know whether
 /// this device has an envelope to reconcile.
@@ -63,11 +63,11 @@ impl NookVaultManager {
             app_key: identity,
             label: &label,
         };
-        if let "" = self.vault.store_id.as_str() {
+        let VaultStoreIdentityRef::Assigned(assigned) = self.vault.store_identity() else {
             NookDatabase::ensure_local_identity_for_app_key(local_identity).await?;
             return Ok(());
-        }
-        let store_id = StoreId::parse(&self.vault.store_id)?;
+        };
+        let store_id = StoreId::parse(assigned)?;
         let evidence = if self.event_log.enabled {
             let key_epoch = self.ensure_key_epoch().await?;
             let checkpoint = self.ensure_causal_event_checkpoint().await?;
