@@ -8,10 +8,12 @@
 use std::{fmt, str};
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use nook_auth2::{
-    AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, DeviceSigningPublicKey,
-    IdentityId, IdentityInviteId, IsoTimestamp, MemberLabel, PublicKeyringLabel,
-    RecoverySealedSecret, RecoveryStrength, S3KeyPrefix, StoreId,
+    AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
+    DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IdentityId, IdentityInviteId,
+    IsoTimestamp, MemberLabel, PublicKeyringLabel, RecoverySealedSecret, RecoveryStrengthV1,
+    S3KeyPrefixV1, S3KeyPrefixVersions, StoreId,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -106,7 +108,7 @@ impl fmt::Display for ProviderMountId {
 pub struct IdentityMemberKeys {
     pub app_id: AppId,
     pub encryption_public_key: DevicePublicKey,
-    pub signing_public_key: DeviceSigningPublicKey,
+    pub signing_public_key: DeviceSigningPublicKeyV1,
     pub label: MemberLabel,
 }
 
@@ -136,12 +138,38 @@ impl IdentityMemberKeys {
 /// with it, so they protect the identity as one device.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum MemberDevice {
+pub enum MemberDeviceV1 {
     /// A device of its own, as far as the identity knows.
     Own,
     /// The device of another member: the web app adds the browser extension
     /// that connects to it in the same browser.
     SameAs { app_id: AppId },
+}
+
+pub use self::MemberDeviceV1 as MemberDevice;
+
+impl Versioned for MemberDeviceV1 {
+    const ID: ObjectId = ObjectId::MemberDevice;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum MemberDeviceVersions {
+    V1(MemberDeviceV1),
+}
+
+impl VersionFamily for MemberDeviceVersions {
+    type Current = MemberDeviceV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => MemberDeviceV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 /// One vault DEK pair wrapped to one member's encryption public key.
@@ -178,7 +206,7 @@ pub struct IdentityVaultDekGrant {
 /// in with its own authorized account, and no OAuth token enters the log.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum IdentityMountTarget {
+pub enum IdentityMountTargetV1 {
     Github {
         repository: String,
     },
@@ -198,6 +226,41 @@ pub enum IdentityMountTarget {
     S3(S3MountTarget),
 }
 
+pub use self::IdentityMountTargetV1 as IdentityMountTarget;
+
+impl Versioned for IdentityMountTargetV1 {
+    const ID: ObjectId = ObjectId::IdentityMountTarget;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum IdentityMountTargetVersions {
+    V1(IdentityMountTargetV1),
+}
+
+impl VersionFamily for IdentityMountTargetVersions {
+    type Current = IdentityMountTargetV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => IdentityMountTargetV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(target) = self;
+        match target {
+            IdentityMountTargetV1::S3(mut s3) => {
+                s3.key_prefix = S3KeyPrefixVersions::V1(s3.key_prefix).into_current()?;
+                Ok(IdentityMountTargetV1::S3(s3))
+            }
+            IdentityMountTargetV1::Github { .. }
+            | IdentityMountTargetV1::GoogleDrive { .. }
+            | IdentityMountTargetV1::ICloud { .. }
+            | IdentityMountTargetV1::LocalFolder { .. } => Ok(target),
+        }
+    }
+}
+
 /// An S3-compatible bucket location: endpoint, bucket, and key prefix. Each
 /// installation signs with its own access key and region; neither the key id
 /// nor its secret enters the log.
@@ -206,7 +269,7 @@ pub enum IdentityMountTarget {
 pub struct S3MountTarget {
     pub endpoint: String,
     pub bucket: String,
-    pub key_prefix: S3KeyPrefix,
+    pub key_prefix: S3KeyPrefixV1,
 }
 
 impl S3MountTarget {
@@ -225,7 +288,7 @@ impl S3MountTarget {
 pub struct IdentityProviderMount {
     pub mount_id: ProviderMountId,
     pub label: String,
-    pub target: IdentityMountTarget,
+    pub target: IdentityMountTargetV1,
 }
 
 /// A one-time invitation a member issues with an enrollment code. The code's
@@ -236,7 +299,7 @@ pub struct IdentityProviderMount {
 #[serde(rename_all = "snake_case")]
 pub struct IdentityInvite {
     pub invite_id: IdentityInviteId,
-    pub signing_public_key: DeviceSigningPublicKey,
+    pub signing_public_key: DeviceSigningPublicKeyV1,
     pub expires_at: IsoTimestamp,
 }
 
@@ -277,7 +340,7 @@ impl IdentityInviteProof<'_> {
 /// Atomic operations recorded in the identity control log.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "kebab-case")]
-pub enum IdentityControlOperation {
+pub enum IdentityControlOperationV1 {
     IdentityCreated {
         founder: IdentityMemberKeys,
     },
@@ -288,7 +351,7 @@ pub enum IdentityControlOperation {
         member: IdentityMemberKeys,
         vault_deks: Vec<IdentityVaultDekGrant>,
         /// The device it runs on, as the approving member knows it.
-        device: MemberDevice,
+        device: MemberDeviceV1,
     },
     MemberJoinDenied {
         app_id: AppId,
@@ -313,7 +376,7 @@ pub enum IdentityControlOperation {
     RecoveryKeyAdded {
         member: IdentityMemberKeys,
         sealed_secret: RecoverySealedSecret,
-        strength: RecoveryStrength,
+        strength: RecoveryStrengthV1,
     },
     MemberRevoked {
         app_id: AppId,
@@ -354,6 +417,32 @@ pub enum IdentityControlOperation {
     },
 }
 
+pub use self::IdentityControlOperationV1 as IdentityControlOperation;
+
+impl Versioned for IdentityControlOperationV1 {
+    const ID: ObjectId = ObjectId::IdentityControlOperation;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum IdentityControlOperationVersions {
+    V1(IdentityControlOperationV1),
+}
+
+impl VersionFamily for IdentityControlOperationVersions {
+    type Current = IdentityControlOperationV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => IdentityControlOperationV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(operation) = self;
+        operation.migrate_children()
+    }
+}
+
 /// Signed identity control body (everything except the signature).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -361,10 +450,10 @@ pub struct IdentityEventBody {
     pub schema_version: IdentityEventSchemaVersion,
     pub identity_id: IdentityId,
     pub actor_id: AuthKeyId,
-    pub actor_signing_public_key: DeviceSigningPublicKey,
+    pub actor_signing_public_key: DeviceSigningPublicKeyV1,
     pub parents: Vec<EventId>,
     pub created_at: IsoTimestamp,
-    pub operations: Vec<IdentityControlOperation>,
+    pub operations: Vec<IdentityControlOperationV1>,
 }
 
 impl IdentityEventBody {
@@ -390,10 +479,46 @@ impl IdentityEventBody {
 /// Full signed identity control event.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub struct IdentityEvent {
+pub struct IdentityEventV1 {
     #[serde(flatten)]
     pub body: IdentityEventBody,
     pub signature: Ed25519Signature,
+}
+
+pub use self::IdentityEventV1 as IdentityEvent;
+
+impl Versioned for IdentityEventV1 {
+    const ID: ObjectId = ObjectId::IdentityEvent;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum IdentityEventVersions {
+    V1(IdentityEventV1),
+}
+
+impl VersionFamily for IdentityEventVersions {
+    type Current = IdentityEventV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => IdentityEventV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(mut event) = self;
+        event.body.actor_signing_public_key =
+            DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key)
+                .into_current()?;
+        event.body.operations = event
+            .body
+            .operations
+            .into_iter()
+            .map(IdentityControlOperationVersions::V1)
+            .map(VersionFamily::into_current)
+            .collect::<Result<_, _>>()?;
+        Ok(event)
+    }
 }
 
 impl IdentityEvent {
@@ -652,8 +777,11 @@ impl IdentityEvent {
         let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("identity event bytes are not UTF-8: {e}"))
         })?;
-        serde_yaml::from_str(text)
-            .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))
+        let stored = serde_yaml::from_str::<IdentityEventV1>(text)
+            .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
+        IdentityEventVersions::V1(stored)
+            .into_current()
+            .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
     }
 }
 

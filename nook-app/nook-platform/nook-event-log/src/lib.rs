@@ -45,14 +45,16 @@ pub use canonical::{Ed25519Signature, EventId};
 pub use epoch::{
     ConcurrentEpochRotations, EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch,
 };
-pub use epoch_checkpoint_state::EpochMetadataState;
-pub use epoch_vault_name::EpochVaultName;
+pub use epoch_checkpoint_state::{
+    EpochMetadataState, EpochMetadataStateV1, EpochMetadataStateVersions,
+};
+pub use epoch_vault_name::{EpochVaultName, EpochVaultNameV1, EpochVaultNameVersions};
 pub use errors::{EventError, EventErrorKind, EventResult};
 pub use event::{
     EncryptedSecretPayload, EpochCheckpointRequirement, GenesisImportContents,
     GenesisImportPayload, GenesisImportRequest, SecurityRotationTrigger,
-    SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
-    VaultOperation,
+    SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV1,
+    VaultEventVersions, VaultOperation, VaultOperationV1, VaultOperationVersions,
 };
 pub use event_bytes::{CanonicalEventBodyBytes, EventStorageBytes};
 pub use fingerprint::SecretFingerprint;
@@ -63,15 +65,17 @@ pub use graph::{
 };
 pub use identity_control::{
     IdentityApprovalRequest, IdentityControlInsertion, IdentityControlLog, IdentityControlMember,
-    IdentityControlOperation, IdentityControlRejection, IdentityControlState, IdentityControlVault,
-    IdentityEvent, IdentityEventBody, IdentityEventInsertStatus, IdentityEventSchemaVersion,
-    IdentityEventSigning, IdentityGenesisRequest, IdentityInvite, IdentityInviteIssue,
-    IdentityInviteJoin, IdentityInviteProof, IdentityJoinRequest, IdentityMemberAddition,
-    IdentityMemberApprover, IdentityMemberKeys, IdentityMemberKind, IdentityMountTarget,
-    IdentityNaming, IdentityProviderMount, IdentityRecoveryAddition, IdentityRecoveryApproval,
+    IdentityControlOperation, IdentityControlOperationV1, IdentityControlOperationVersions,
+    IdentityControlRejection, IdentityControlState, IdentityControlVault, IdentityEvent,
+    IdentityEventBody, IdentityEventInsertStatus, IdentityEventSchemaVersion, IdentityEventSigning,
+    IdentityEventV1, IdentityEventVersions, IdentityGenesisRequest, IdentityInvite,
+    IdentityInviteIssue, IdentityInviteJoin, IdentityInviteProof, IdentityJoinRequest,
+    IdentityMemberAddition, IdentityMemberApprover, IdentityMemberKeys, IdentityMemberKind,
+    IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions, IdentityNaming,
+    IdentityProviderMount, IdentityRecoveryAddition, IdentityRecoveryApproval,
     IdentityRecoveryMember, IdentityVaultDekGrant, IdentityVaultDekLookup, IdentityVaultEpochDeks,
-    IdentityVaultRegistration, MemberDevice, MemberSealedName, MemberVaultDek, OpenedVaultDek,
-    ProviderMountId, S3MountTarget,
+    IdentityVaultRegistration, MemberDevice, MemberDeviceV1, MemberDeviceVersions,
+    MemberSealedName, MemberVaultDek, OpenedVaultDek, ProviderMountId, S3MountTarget,
 };
 pub use location::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
