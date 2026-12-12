@@ -66,7 +66,7 @@ impl NookVaultManager {
         contents: SourceContents,
         passkey: DerivedPasskey,
     ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
-        let report = contents.report_for(&passkey)?;
+        let report = contents.access_check(&passkey).keyring_report()?;
         let encoded = report.encode()?;
         if let Some(identity_id) = report.opened_keyring() {
             self.checked_keyring = CeremonyState::Active(CheckedKeyring {
@@ -98,8 +98,8 @@ impl NookVaultManager {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-    /// Check a passkey on a provider recovery list. The report is public
-    /// presentation data; the key stays on this manager only for a match.
+    /// The recovery picker may show member details for the keyring opened
+    /// by this check. The key stays on this manager only for a match.
     pub async fn check_keyring_passkey(
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
