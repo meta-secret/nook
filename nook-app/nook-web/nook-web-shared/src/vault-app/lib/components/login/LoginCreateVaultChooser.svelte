@@ -1,24 +1,13 @@
 <script lang="ts">
-  import { err } from "neverthrow";
-  import {
-    VaultStorageFailure,
-    VaultStorageFailureKind,
-  } from "$lib/runtime/storage-failure";
-  import type {
-    LoginCreateVaultChooserProps,
-    SentinelGenesisParticipation,
-  } from "./login-create-vault-chooser-contract";
-  import type { SentinelParticipation } from "./sentinel-card-stack-contract";
+  import { Button } from "$lib/components/ui/button";
+  import { VaultStorageFailureKind } from "$lib/runtime/storage-failure";
+  import type { LoginCreateVaultChooserProps } from "./login-create-vault-chooser-contract";
   import type { SentinelDashboardSurfaceProps } from "./sentinel-dashboard-surface-contract";
-  import type {
-    SentinelActionResult,
-    SentinelGenesisParticipantResponseOutcome,
-  } from "$lib/vault/sentinel-genesis";
 
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { getContext, type ComponentProps } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { Dialog } from "bits-ui";
+  import * as Dialog from "$lib/components/ui/dialog";
   import {
     ArrowRight,
     Check,
@@ -47,7 +36,6 @@
   import { sentinelGenesisBrowser } from "$lib/enrollment/sentinel-genesis-link";
   import {
     SentinelGenesisPhase,
-    evaluate_sentinel_policy_draft,
     VaultApplication,
     sentinel_genesis_participant_fingerprint,
   } from "$app-wasm";
@@ -105,20 +93,15 @@
     return props;
   });
 
-  type DashboardOptionalProps = Partial<
-    Pick<
-      SentinelDashboardSurfaceProps,
-      "onFinalizeSentinelGenesis" | "onCompleteSentinelGenesisDelivery"
-    >
-  >;
-  const dashboardOptionalProps = $derived.by(() => {
-    const props: DashboardOptionalProps = {};
-    if (onFinalizeSentinelGenesis)
-      props.onFinalizeSentinelGenesis = onFinalizeSentinelGenesis;
-    if (onCompleteSentinelGenesisDelivery)
-      props.onCompleteSentinelGenesisDelivery =
-        onCompleteSentinelGenesisDelivery;
-    return props;
+  const dashboardOptionalProps = $derived<Pick<
+    SentinelDashboardSurfaceProps,
+    "onAddParticipant" | "onFinalizeSentinelGenesis" | "onCompleteSentinelGenesisDelivery"
+  >>({
+    ...(onAddSentinelGenesisParticipantResponse && {
+      onAddParticipant: onAddSentinelGenesisParticipantResponse,
+    }),
+    ...(onFinalizeSentinelGenesis && { onFinalizeSentinelGenesis }),
+    ...(onCompleteSentinelGenesisDelivery && { onCompleteSentinelGenesisDelivery }),
   });
 
   type JoinIdentityProps = Partial<
@@ -162,31 +145,6 @@
   let initiatorKeyLoading = $state(false);
   let initiatorPasskeyRequested = $state(false);
   let importedParticipantResponse = $state("");
-
-  function participantActionFailure(): SentinelActionResult<SentinelGenesisParticipantResponseOutcome> {
-    return err(
-      new VaultStorageFailure(VaultStorageFailureKind.SentinelActionUnavailable),
-    );
-  }
-
-  function addCardParticipant(
-    request: SentinelParticipation,
-  ): Promise<SentinelActionResult<SentinelGenesisParticipantResponseOutcome>> {
-    return onAddSentinelGenesisParticipantResponse
-      ? onAddSentinelGenesisParticipantResponse(request)
-      : Promise.resolve(participantActionFailure());
-  }
-
-  function addTerminalParticipant(
-    payload: string,
-  ): Promise<SentinelActionResult<SentinelGenesisParticipantResponseOutcome>> {
-    const terminalParticipantRequest: SentinelGenesisParticipation = {
-      payload,
-    };
-    return onAddSentinelGenesisParticipantResponse
-      ? onAddSentinelGenesisParticipantResponse(terminalParticipantRequest)
-      : Promise.resolve(participantActionFailure());
-  }
 
   $effect(() => {
     if (
@@ -243,19 +201,6 @@
     }
   });
 
-  const sentinelNameReady = $derived(sentinelName.trim().length > 0);
-  const sentinelPolicyRequest = $derived<
-    Parameters<typeof evaluate_sentinel_policy_draft>[0]
-  >({
-    participants: sentinelParticipantCount,
-    threshold: sentinelThreshold,
-  });
-  const sentinelPolicy = $derived(
-    evaluate_sentinel_policy_draft(sentinelPolicyRequest),
-  );
-  const sentinelPolicyValid = $derived(
-    sentinelPolicy.admission.kind === "accepted",
-  );
   const activeDashboard = $derived.by((): SentinelDashboardChoice => {
     switch (wizardStep) {
       case VaultCreationWizardStep.SentinelPolicy:
@@ -426,35 +371,6 @@
       }
     }
   }
-
-  async function startSentinelGenesis(): Promise<boolean> {
-    if (
-      !sentinelNameReady ||
-      !sentinelPolicyValid ||
-      isBusy ||
-      sentinelActionBusy
-    ) {
-      return false;
-    }
-    sentinelActionBusy = true;
-    try {
-      const onStartSentinelGenesisArgs: Parameters<
-        typeof onStartSentinelGenesis
-      >[0] = {
-        label: sentinelName.trim(),
-        participantCount: sentinelParticipantCount,
-        threshold: sentinelThreshold,
-      };
-      const started = await onStartSentinelGenesis(onStartSentinelGenesisArgs);
-      if (started !== false) {
-        wizardStep = VaultCreationWizardStep.SentinelCeremony;
-        return true;
-      }
-      return false;
-    } finally {
-      sentinelActionBusy = false;
-    }
-  }
 </script>
 
 {#snippet dashboardUtilities()}
@@ -468,45 +384,41 @@
 {#if !quickStart && activeDashboard.kind === SentinelDashboardChoiceKind.Chosen}
   {@const dashboard = activeDashboard.dashboard}
   <Dialog.Root open>
-    <Dialog.Portal>
-      <Dialog.Content
-        class={[
-          "fixed inset-0 z-40 w-full overflow-y-auto bg-background contain-none! animate-in fade-in duration-300",
-          dashboard === SentinelDashboard.Terminal && "font-mono text-terminal",
-          dashboard === SentinelDashboard.CardStack && "text-foreground [background-image:var(--stack-light)]",
-        ]}
-        data-testid="login-create-vault-chooser"
-        data-sentinel-dashboard={dashboard}
-        aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
-        escapeKeydownBehavior="ignore"
-        interactOutsideBehavior="ignore"
-        {@attach hostPasskeyPrompt}
-        {@attach isolateDashboard}
-      >
-        {@render dashboardUtilities()}
-        <SentinelDashboardSurface
-          {vault}
-          {dashboard}
-          bind:name={sentinelName}
-          bind:participantCount={sentinelParticipantCount}
-          bind:threshold={sentinelThreshold}
-          status={sentinelGenesisPhase}
-          request={sentinelGenesisInvitationLink}
-          participantResponse={sentinelParticipantResponse}
-          participants={sentinelGenesisParticipants}
-          deliveries={sentinelGenesisDeliveries}
-          isBusy={isBusy || sentinelActionBusy}
-          {initiatorFingerprint}
-          initiatorKeyLoading={initiatorKeyLoading || isBusy}
-          onPrepareInitiator={prepareInitiatorDeviceKeys}
-          onBack={goBack}
-          onStart={startSentinelGenesis}
-          onAddCardParticipant={addCardParticipant}
-          onAddTerminalParticipant={addTerminalParticipant}
-          {...dashboardOptionalProps}
-        />
-      </Dialog.Content>
-    </Dialog.Portal>
+    <Dialog.Content
+      class={[
+        dashboard === SentinelDashboard.Terminal && "font-mono text-terminal",
+        dashboard === SentinelDashboard.CardStack && "[background-image:var(--stack-light)]",
+      ]}
+      data-testid="login-create-vault-chooser"
+      data-sentinel-dashboard={dashboard}
+      aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
+      escapeKeydownBehavior="ignore"
+      interactOutsideBehavior="ignore"
+      {@attach hostPasskeyPrompt}
+      {@attach isolateDashboard}
+    >
+      {@render dashboardUtilities()}
+      <SentinelDashboardSurface
+        {vault}
+        {dashboard}
+        bind:name={sentinelName}
+        bind:participantCount={sentinelParticipantCount}
+        bind:threshold={sentinelThreshold}
+        status={sentinelGenesisPhase}
+        request={sentinelGenesisInvitationLink}
+        participantResponse={sentinelParticipantResponse}
+        participants={sentinelGenesisParticipants}
+        deliveries={sentinelGenesisDeliveries}
+        {isBusy}
+        bind:actionBusy={sentinelActionBusy}
+        {initiatorFingerprint}
+        initiatorKeyLoading={initiatorKeyLoading || isBusy}
+        onPrepareInitiator={prepareInitiatorDeviceKeys}
+        onBack={goBack}
+        onStart={onStartSentinelGenesis}
+        {...dashboardOptionalProps}
+      />
+    </Dialog.Content>
   </Dialog.Root>
 {:else}
   <div class="w-full animate-in fade-in duration-300" data-testid="login-create-vault-chooser">
@@ -569,9 +481,8 @@
                         data-testid="get-started-path-list"
                       >
                         {#if appKind !== VaultApplication.Simple}
-                          <button
-                            type="button"
-                            class="grid grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
+                          <Button
+                            variant="choice-path"
                             data-testid="get-started-path-sentinel"
                             disabled={isBusy}
                             onclick={chooseSentinelCreatePath}
@@ -599,7 +510,7 @@
                               class="nk-action-arrow size-4"
                               aria-hidden="true"
                             />
-                          </button>
+                          </Button>
                         {/if}
                       </div>
 
@@ -624,9 +535,9 @@
                       })()}
                     </p>
                     <div class="grid gap-3 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        class="group rounded-xl border border-border bg-background p-4 text-left transition hover:border-foreground/40 hover:shadow-md disabled:opacity-60"
+                      <Button
+                        variant="tile"
+                        class="hover:border-foreground/40"
                         id="sentinel-dashboard-card-stack"
                         data-testid="sentinel-dashboard-card-stack"
                         disabled={isBusy}
@@ -654,10 +565,10 @@
                             I18N_KEYS.LoginSentinelDashboardCardStackDescription,
                           )}
                         </span>
-                      </button>
-                      <button
-                        type="button"
-                        class="group rounded-xl border border-border bg-background p-4 text-left text-terminal transition hover:border-terminal/60 hover:shadow-md disabled:opacity-60"
+                      </Button>
+                      <Button
+                        variant="tile"
+                        class="text-terminal hover:border-terminal/60"
                         id="sentinel-dashboard-terminal"
                         data-testid="sentinel-dashboard-terminal"
                         disabled={isBusy}
@@ -683,7 +594,7 @@
                             I18N_KEYS.LoginSentinelDashboardTerminalDescription,
                           )}
                         </span>
-                      </button>
+                      </Button>
                     </div>
                   </section>
                 {/if}

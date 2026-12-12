@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Label } from '$lib/components/ui/label'
+  import { Textarea } from '$lib/components/ui/textarea'
   import { VaultOperationStale } from '$lib/runtime/vault-operation-stale'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { SentinelVaultUnlockState } from '$app-wasm'
@@ -170,18 +172,21 @@
           />
         {/if}
         <div class="min-w-0 space-y-2">
-          <label
-            class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+          <Label
+            variant="caption"
+            class="tracking-wide text-muted-foreground uppercase"
             for="sentinel-unlock-request"
           >
             {vault.t(I18N_KEYS.ArchitectureModesSentinelUnlockRequestLabel)}
-          </label>
-          <textarea
+          </Label>
+          <Textarea
+            variant="code"
             id="sentinel-unlock-request"
-            class="min-h-28 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="min-h-28 rounded-lg leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
             readonly
             data-testid="sentinel-unlock-request-output"
-            value={vault.sentinelUnlockRequest}></textarea>
+            value={vault.sentinelUnlockRequest}
+          />
           <Button
             type="button"
             variant="outline"
@@ -199,21 +204,24 @@
       </div>
 
       <div class="space-y-2">
-        <label
-          class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+        <Label
+          variant="caption"
+          class="tracking-wide text-muted-foreground uppercase"
           for="sentinel-unlock-response-input"
         >
           {vault.t(I18N_KEYS.ArchitectureModesSentinelUnlockResponseLabel)}
-        </label>
-        <textarea
+        </Label>
+        <Textarea
+          variant="code"
           id="sentinel-unlock-response-input"
-          class="min-h-24 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="min-h-24 rounded-lg leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-testid="sentinel-unlock-response-input"
           placeholder={vault.t(
             I18N_KEYS.ArchitectureModesSentinelUnlockResponsePlaceholder,
           )}
           disabled={isBusy || session.ready}
-          bind:value={responseInput}></textarea>
+          bind:value={responseInput}
+        />
         <Button
           type="button"
           variant="outline"
