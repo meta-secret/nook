@@ -151,7 +151,7 @@
     {policyDraft}
     {policyValid}
     {onBack}
-    {name}
+    bind:name
     bind:participantCount
     bind:threshold
   />

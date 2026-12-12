@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { Textarea } from "$lib/components/ui/textarea";
   import type { SentinelDashboardView } from "./sentinel-dashboard-surface-contract";
@@ -29,7 +30,7 @@
 
   let {
     vault,
-    name,
+    name = $bindable(""),
     participantCount = $bindable(3),
     threshold = $bindable(2),
     status,
@@ -210,6 +211,19 @@
               {line.text}
             </p>
           {/each}
+
+          {#if status === SentinelGenesisPhase.Inactive}
+            <Label variant="caption" class="mt-5 block text-terminal">
+              {vault.t(I18N_KEYS.LoginVaultNameLabel)}
+              <Input
+                class="mt-2 max-w-sm font-mono text-foreground focus:border-terminal"
+                data-testid="sentinel-genesis-name-input"
+                placeholder={vault.t(I18N_KEYS.LoginVaultNamePlaceholder)}
+                disabled={isBusy || actionBusy}
+                bind:value={name}
+              />
+            </Label>
+          {/if}
 
           {#if status === SentinelGenesisPhase.Inactive && policyStep === SentinelTerminalPolicyStep.Confirm}
             <div class="mt-7 border border-dim bg-background p-5">
