@@ -384,6 +384,21 @@ fn merge(
                 "the declarations rewrite, omit or downgrade an archived revision",
             ));
         }
+        for (index, payload) in record.historical.iter().enumerate() {
+            match archive.get(index) {
+                Some(stored)
+                    if stored.change.version == payload.version
+                        && stored.rust_type == payload.archive_path
+                        && stored.type_kind == payload.type_kind
+                        && stored.wire == payload.wire => {}
+                _ => {
+                    return Err(invalid(
+                        &id,
+                        "historical payload differs from its archived writer",
+                    ));
+                }
+            }
+        }
         for (index, (revision, successor)) in archive
             .iter()
             .zip(record.changes.iter().skip(1))
@@ -391,7 +406,7 @@ fn merge(
         {
             // Independently committed prefix entries have already been checked. An
             // intermediate introduced together with its successor must carry the
-            // owner's explicit binding: only the current shape can be recompiled.
+            // owner's explicit binding to the exact previous descriptor.
             match &successor.previous_descriptor_sha256 {
                 Some(digest) if digest != &revision.descriptor_sha256 => {
                     return Err(invalid(
@@ -590,6 +605,26 @@ mod tests {
         let mut changed_same_version = beta;
         changed_same_version.wire = json!({"variants":["RemovedOrRenamed"]});
         assert!(compare(vec![alpha, changed_same_version], &base, Some(&base)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn historical_reader_payload_cannot_drift_from_its_archived_writer() -> Test {
+        let original = record("event", &["1.0.0"], &["Original"]);
+        let base = initial(vec![original.clone()]);
+        let mut current = record("event", &["1.0.0", "2.0.0"], &["New"]);
+        current
+            .historical
+            .push(nook_format_registry::HistoricalPayload {
+                archive_path: original.rust_type,
+                type_kind: original.type_kind,
+                version: original.version,
+                wire: original.wire,
+            });
+        let updated = compare(vec![current.clone()], &base, Some(&base))?;
+        current.historical[0].wire = json!({"variants":["Wrong"]});
+        let error = compare(vec![current], &base, Some(&updated)).unwrap_err();
+        assert!(error.to_string().contains("historical payload"));
         Ok(())
     }
 

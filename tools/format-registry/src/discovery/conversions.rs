@@ -47,6 +47,11 @@ impl Conversions {
             spelling(input, false),
             spelling(canonical, false),
             spelling(canonical, true),
+            owner.rsplit_once("::").and_then(|(module, _)| {
+                spelling(canonical, false)?
+                    .strip_prefix(&format!("{module}::"))
+                    .map(str::to_owned)
+            }),
         ];
         for name in candidates.into_iter().flatten() {
             self.0

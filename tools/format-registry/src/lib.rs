@@ -5,10 +5,10 @@ mod discovery;
 mod model;
 
 pub use model::{
-    ChangeOperation, DiscoveredType, Registry, TypeChange, TypeKind, TypeRecord, VariantChange,
+    ChangeOperation, DiscoveredType, HistoricalPayload, Registry, TypeChange, TypeKind, TypeRecord,
+    VariantChange,
 };
-use nook_app_common::{ObjectVersion, VersionedObject};
-use semver::Version;
+use nook_app_common::VersionedObject;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -80,21 +80,24 @@ impl CompiledTypes {
         let mut types = Vec::new();
         for object in declared {
             let id = object.id.wire_id();
-            let version = match object.version {
-                ObjectVersion::V1_0_0 => Version::new(1, 0, 0),
-                ObjectVersion::V2_0_0 => Version::new(2, 0, 0),
-            };
+            let version = object.version;
             let Some(AuthoredHistory::Active(changes)) = records.remove(id) else {
                 return Err(RegistryError::Invalid(format!(
                     "{id}: linked type needs an active history"
                 )));
             };
+            let revisions = object
+                .historical
+                .iter()
+                .map(|payload| &payload.version)
+                .chain(std::iter::once(&version));
             match changes.last() {
                 Some(head)
-                    if head.version == version && head.operation != ChangeOperation::Retired => {}
-                Some(_) | None => {
+                    if head.operation != ChangeOperation::Retired
+                        && changes.iter().map(|entry| &entry.version).eq(revisions) => {}
+                _ => {
                     return Err(RegistryError::Invalid(format!(
-                        "{id}: history head must match the compiled live version {version}"
+                        "{id}: history must match all compiled revisions through {version}"
                     )));
                 }
             }
@@ -105,6 +108,7 @@ impl CompiledTypes {
                 formats: object.formats,
                 version,
                 wire: object.wire,
+                historical: object.historical,
                 changes,
             });
         }
@@ -130,6 +134,7 @@ impl CompiledTypes {
                 formats: Vec::new(),
                 version,
                 wire: Value::Null,
+                historical: Vec::new(),
                 changes: retired.changes,
             });
         }
@@ -145,7 +150,7 @@ impl CompiledTypes {
         let mut listed = BTreeMap::new();
         let mut ids = BTreeSet::new();
         let mut types = BTreeSet::new();
-        for descriptor in linked {
+        for descriptor in &linked {
             let path = descriptor.rust_type().name();
             match listed.insert(path, descriptor) {
                 None if ids.insert(descriptor.id())
@@ -196,16 +201,39 @@ fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::{ObjectId, Versioned};
+    use nook_app_common::{
+        Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+        Versioned,
+    };
     use serde_json::json;
 
-    struct Unused;
-    impl Versioned for Unused {
-        const ID: ObjectId = ObjectId::VaultName;
-        const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    struct UnusedV1;
+    enum UnusedVersions {
+        V1(UnusedV1),
     }
 
-    impl Unused {
+    impl Versioned for UnusedV1 {
+        type Revision = Revision<1, 0, 0>;
+        type Family = UnusedVersions;
+    }
+
+    impl VersionFamily for UnusedVersions {
+        const ID: ObjectId = ObjectId::VaultName;
+        type History = Initial<UnusedV1>;
+
+        fn version(&self) -> Version {
+            let Self::V1(value) = self;
+            value.revision()
+        }
+
+        fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+            let Self::V1(value) = self;
+            Ok(value)
+        }
+    }
+
+    type Unused = Current<UnusedVersions>;
+    impl UnusedV1 {
         fn discovered() -> DiscoveredType {
             let d = Self::descriptor();
             DiscoveredType {
@@ -215,6 +243,7 @@ mod tests {
                 type_kind: TypeKind::Struct,
                 formats: vec![],
                 version: d.version(),
+                historical: Vec::new(),
                 wire: json!({}),
             }
         }
@@ -224,16 +253,17 @@ mod tests {
     fn linked_unused_type_is_included_and_registry_drift_fails_both_directions() {
         let descriptor = Unused::descriptor();
         let compiled = CompiledTypes(vec![Unused::discovered()]);
-        assert!(compiled.check_membership(vec![descriptor]).is_ok());
+        assert_eq!(UnusedVersions::V1(UnusedV1).version(), descriptor.version());
+        assert!(compiled.check_membership(vec![descriptor.clone()]).is_ok());
         assert!(compiled.check_membership(vec![]).is_err());
         assert!(
             CompiledTypes(vec![])
-                .check_membership(vec![descriptor])
+                .check_membership(vec![descriptor.clone()])
                 .is_err()
         );
         assert!(
             compiled
-                .check_membership(vec![descriptor, descriptor])
+                .check_membership(vec![descriptor.clone(), descriptor.clone()])
                 .is_err()
         );
         let mut wrong = Unused::discovered();
@@ -247,13 +277,8 @@ mod tests {
 
     #[test]
     fn distinct_rust_types_cannot_share_a_persistent_identity() {
-        struct Renamed;
-        impl Versioned for Renamed {
-            const ID: ObjectId = ObjectId::VaultName;
-            const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
-        }
         let compiled = CompiledTypes(vec![Unused::discovered()]);
-        let linked = vec![Unused::descriptor(), Renamed::descriptor()];
+        let linked = vec![Unused::descriptor(), nook_core::VaultName::descriptor()];
         assert!(matches!(
             compiled.check_membership(linked),
             Err(RegistryError::Invalid(message)) if message.contains("duplicate registration vault-name")

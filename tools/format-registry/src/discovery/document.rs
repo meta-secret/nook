@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::ObjectId;
+use semver::Version;
 use serde_json::{Value, json};
 
 use super::{Result, err};
@@ -12,36 +13,28 @@ pub(super) struct Shape {
 }
 
 pub(super) struct Declaration {
-    pub id: ObjectId,
-    pub version: ObjectVersion,
+    pub family: String,
+    pub version: Version,
 }
 
-impl Declaration {
-    // Rustdoc preserves named paths but may redact expressions such as constructor calls.
-    // Require the exact enum paths in the owning impl, independent of the linked list.
-    fn from_members(members: &[&Value]) -> Result<Self> {
-        let value = |name: &str| {
-            members
-                .iter()
-                .find(|member| member["name"] == name)
-                .and_then(|member| member["inner"]["assoc_const"]["value"].as_str())
-                .ok_or_else(|| err(format!("missing Versioned::{name} declaration")))
-        };
-        let id = value("ID")?;
-        let version = value("VERSION")?;
-        let id = id
+pub(super) struct Family {
+    pub id: ObjectId,
+    pub history: Vec<String>,
+}
+
+impl Family {
+    pub(super) fn latest(&self) -> Result<&str> {
+        self.history
+            .last()
+            .map(String::as_str)
+            .ok_or_else(|| err("empty typed history"))
+    }
+
+    fn identity(value: &str) -> Result<ObjectId> {
+        value
             .strip_prefix("ObjectId::")
             .and_then(|variant| variant.parse().ok())
-            .ok_or_else(|| err(format!("expected a known ObjectId variant, got {id}")))?;
-        let version = version
-            .strip_prefix("ObjectVersion::")
-            .and_then(|variant| variant.parse().ok())
-            .ok_or_else(|| {
-                err(format!(
-                    "expected a known ObjectVersion variant, got {version}"
-                ))
-            })?;
-        Ok(Self { id, version })
+            .ok_or_else(|| err(format!("expected a known ObjectId variant, got {value}")))
     }
 }
 
@@ -49,46 +42,100 @@ impl Declaration {
 pub(super) struct Graph {
     pub shapes: BTreeMap<String, Result<Shape>>,
     pub versions: BTreeMap<String, Declaration>,
-    current: BTreeMap<String, String>,
+    pub families: BTreeMap<String, Family>,
     pub handwritten: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
 }
 
 impl Graph {
-    pub(super) fn current_payload(&self, family: &str) -> Result<&str> {
-        self.current
-            .get(family)
-            .map(String::as_str)
-            .ok_or_else(|| err(format!("missing current payload for {family}")))
+    pub(super) fn family(&self, path: &str) -> Result<&Family> {
+        self.families
+            .get(path)
+            .ok_or_else(|| err(format!("missing family {path}")))
     }
 
-    pub(super) fn check_families(&self) -> Result<()> {
-        for (family, payload) in &self.current {
-            let declaration = self.versions.get(payload).ok_or_else(|| {
-                err(format!("unregistered current payload {payload} in {family}"))
-            })?;
-            let suffix = match declaration.version {
-                ObjectVersion::V1_0_0 => "V1",
-                ObjectVersion::V2_0_0 => "V2",
-            };
-            match payload.strip_suffix(suffix) {
-                Some(name) if name == family => {}
-                _ => return Err(err(format!("wrong current payload {payload} for {family}"))),
+    // Each enum must own exactly the revisions in its typed history, including
+    // historical readers. Only the final payload is callable as a live descriptor.
+    pub(super) fn check_families(&self) -> Result<BTreeMap<String, &str>> {
+        let mut current = BTreeMap::new();
+        let mut owned = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        for (name, family) in &self.families {
+            if !ids.insert(family.id) {
+                return Err(err(format!("duplicate family ID {}", family.id.wire_id())));
+            }
+            let stem = name
+                .rsplit("::")
+                .next()
+                .and_then(|s| s.strip_suffix("Versions"))
+                .ok_or_else(|| err(format!("expected a named version family at {name}")))?;
+            let shape = self.shape(name)?;
+            let mut variants = BTreeMap::new();
+            for variant in array(&shape.definition["variants"])? {
+                let body = &variant["body"];
+                let [field] = array(&body["fields"])?.as_slice() else {
+                    return Err(err(format!("expected one payload per variant of {name}")));
+                };
+                let payload = string(&field["ty"]["path"])?;
+                if body["style"] != "tuple"
+                    || !field["ty"]["args"].is_null()
+                    || variants
+                        .insert(payload, string(&variant["name"])?)
+                        .is_some()
+                {
+                    return Err(err(format!("invalid or duplicate {payload} in {name}")));
+                }
+            }
+            let mut previous = None;
+            for payload in &family.history {
+                let declaration = self
+                    .versions
+                    .get(payload)
+                    .ok_or_else(|| err(format!("unregistered payload {payload} in {name}")))?;
+                let version = &declaration.version;
+                let suffix = match (version.minor, version.patch) {
+                    (0, 0) => format!("V{}", version.major),
+                    _ => format!("V{}_{}_{}", version.major, version.minor, version.patch),
+                };
+                let leaf = payload.rsplit("::").next();
+                if declaration.family != *name
+                    || !owned.insert(payload)
+                    || previous.is_some_and(|prior| prior >= version)
+                    || variants.remove(payload.as_str()) != Some(suffix.as_str())
+                    || leaf != Some(format!("{stem}{suffix}").as_str())
+                {
+                    return Err(err(format!(
+                        "invalid revision {version} for {payload} in {name}"
+                    )));
+                }
+                previous = Some(version);
+            }
+            if let Some((extra, _)) = variants.first_key_value() {
+                return Err(err(format!(
+                    "{extra} missing from the typed history of {name}"
+                )));
+            }
+            let latest = family.latest()?;
+            let (module, _) = latest
+                .rsplit_once("::")
+                .ok_or_else(|| err(format!("missing module for {latest}")))?;
+            if let Some(other) = current.insert(format!("{module}::{stem}"), latest) {
+                return Err(err(format!("duplicate family {name} for {other}")));
             }
         }
-        let active: BTreeSet<_> = self.current.values().collect();
-        if let Some(path) = self.versions.keys().find(|path| !active.contains(path)) {
-            return Err(err(format!("no version family selects {path} as current")));
+        if let Some(path) = self.versions.keys().find(|path| !owned.contains(path)) {
+            return Err(err(format!("no family owns {path}")));
         }
-        Ok(())
+        Ok(current)
     }
 
-    // The original V1 archive predates the explicit payload suffix. Keep its
-    // qualified family name only when the compiler links FooVersions::Current
-    // to this exact FooV1 and its independent version is still 1.0.0.
+    // The original 1.0.0 archive predates the explicit suffix. Restore only
+    // the qualified name of a checked family member at that exact revision.
     pub(super) fn archive_path<'a>(&self, path: &'a str) -> &'a str {
-        match path.strip_suffix("V1") {
-            Some(name) if self.current.get(name).is_some_and(|owner| owner == path) => name,
+        match self.versions.get(path) {
+            Some(payload) if payload.version == Version::new(1, 0, 0) => {
+                path.strip_suffix("V1").unwrap_or(path)
+            }
             _ => path,
         }
     }
@@ -281,53 +328,93 @@ impl Doc<'_> {
             }
             return Ok(());
         }
-        if let "nook_app_common::versioned::VersionFamily" = path.as_str() {
-            let family = self.path(&imp["for"]["resolved_path"]["id"])?;
-            let payload = self.current_payload(imp)?;
-            let name = family
-                .rsplit("::")
-                .next()
-                .and_then(|s| s.strip_suffix("Versions"))
-                .ok_or_else(|| err(format!("expected a named version family at {family}")))?;
-            let (module, _) = payload
-                .rsplit_once("::")
-                .ok_or_else(|| err(format!("missing payload module for {family}")))?;
-            if let Some(other) = graph.current.insert(format!("{module}::{name}"), payload) {
-                return Err(err(format!("duplicate family {family} for {other}")));
-            }
-            return Ok(());
-        }
-        if path != "nook_app_common::versioned::Versioned" {
+        if !matches!(
+            path.as_str(),
+            "nook_app_common::versioned::VersionFamily" | "nook_app_common::versioned::Versioned"
+        ) {
             return Ok(());
         }
         let owner = self.path(&imp["for"]["resolved_path"]["id"])?;
         if !array(&imp["generics"]["params"])?.is_empty() {
             return Err(err(format!(
-                "generic Versioned implementation needs a concrete descriptor: {owner}"
+                "generic implementation needs a concrete descriptor: {owner}"
             )));
         }
         let members = array(&imp["items"])?
             .iter()
             .map(|id| self.index(id))
             .collect::<Result<Vec<_>>>()?;
-        let declaration = Declaration::from_members(&members)
-            .map_err(|error| err(format!("{owner}: {error}")))?;
-        match graph.versions.insert(owner.clone(), declaration) {
-            None => Ok(()),
-            Some(_) => Err(err(format!(
-                "duplicate Versioned implementation for {owner}"
-            ))),
-        }
-    }
-
-    fn current_payload(&self, implementation: &Value) -> Result<String> {
-        for member in array(&implementation["items"])? {
-            let item = self.index(member)?;
-            if let Some("Current") = item["name"].as_str() {
-                return self.path(&item["inner"]["assoc_type"]["type"]["resolved_path"]["id"]);
+        let member = |name: &str| {
+            members
+                .iter()
+                .find(|item| item["name"] == name)
+                .map(|item| &item["inner"])
+                .ok_or_else(|| err(format!("missing {name} on {owner}")))
+        };
+        match path.as_str() {
+            "nook_app_common::versioned::VersionFamily" => {
+                let id = Family::identity(string(&member("ID")?["assoc_const"]["value"])?)?;
+                let history = self.history(&member("History")?["assoc_type"]["type"])?;
+                if graph
+                    .families
+                    .insert(owner.clone(), Family { id, history })
+                    .is_some()
+                {
+                    return Err(err(format!("duplicate family {owner}")));
+                }
+            }
+            _ => {
+                let family =
+                    self.path(&member("Family")?["assoc_type"]["type"]["resolved_path"]["id"])?;
+                let version = self.revision(&member("Revision")?["assoc_type"]["type"])?;
+                let declaration = Declaration { family, version };
+                if graph.versions.insert(owner.clone(), declaration).is_some() {
+                    return Err(err(format!(
+                        "duplicate Versioned implementation for {owner}"
+                    )));
+                }
             }
         }
-        Err(err("missing VersionFamily::Current"))
+        Ok(())
+    }
+
+    fn history(&self, ty: &Value) -> Result<Vec<String>> {
+        let reference = &ty["resolved_path"];
+        let path = self.path(&reference["id"])?;
+        let args = array(&reference["args"]["angle_bracketed"]["args"])?;
+        let (mut history, payload) = match (path.as_str(), args.as_slice()) {
+            ("nook_app_common::versioned::Initial", [first]) => (Vec::new(), first),
+            ("nook_app_common::versioned::Next", [prior, next]) => {
+                (self.history(&prior["type"])?, next)
+            }
+            _ => {
+                return Err(err(format!(
+                    "expected Initial or Next in typed history, got {path}"
+                )));
+            }
+        };
+        history.push(self.path(&payload["type"]["resolved_path"]["id"])?);
+        Ok(history)
+    }
+
+    fn revision(&self, ty: &Value) -> Result<Version> {
+        let reference = &ty["resolved_path"];
+        let path = self.path(&reference["id"])?;
+        let args = array(&reference["args"]["angle_bracketed"]["args"])?;
+        let ("nook_app_common::versioned::Revision", [major, minor, patch]) =
+            (path.as_str(), args.as_slice())
+        else {
+            return Err(err(format!(
+                "expected Revision<major, minor, patch>, got {path}"
+            )));
+        };
+        let number = |arg: &Value| {
+            let literal = string(&arg["const"]["expr"])?;
+            literal
+                .parse::<u64>()
+                .map_err(|_| err(format!("expected revision number, got {literal}")))
+        };
+        Ok(Version::new(number(major)?, number(minor)?, number(patch)?))
     }
 }
 
@@ -391,88 +478,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_selected_v1_payload_uses_the_original_archive_path() -> Result<()> {
-        let family = "models::Event";
-        let v1 = "models::EventV1";
-        let v2 = "models::EventV2";
-        let mut graph = Graph::default();
-        graph.versions.insert(
-            v1.into(),
-            Declaration {
-                id: ObjectId::VaultEvent,
-                version: ObjectVersion::V1_0_0,
-            },
-        );
-        assert!(graph.check_families().is_err());
-        graph.current.insert(family.into(), v1.into());
-        graph.check_families()?;
-        assert_eq!(graph.archive_path(v1), family);
-        assert_eq!(graph.archive_path("models::RenamedV1"), "models::RenamedV1");
-        assert_eq!(graph.archive_path("other::EventV1"), "other::EventV1");
-
-        graph.current.insert(family.into(), v2.into());
-        assert!(graph.check_families().is_err());
-        graph.versions.insert(
-            v2.into(),
-            Declaration {
-                id: ObjectId::VaultEvent,
-                version: ObjectVersion::V2_0_0,
-            },
-        );
-        assert!(graph.check_families().is_err());
-        assert!(graph.versions.remove(v1).is_some());
-        graph.check_families()?;
-        assert_eq!(graph.current_payload(family)?, v2);
-        assert_eq!(graph.archive_path(v2), v2);
-        assert_eq!(graph.archive_path(v1), v1);
-    }
-
-    #[test]
-    fn a_family_cannot_silently_rename_or_relabel_its_current_payload() -> Result<()> {
-        let mut graph = Graph::default();
-        graph
-            .current
-            .insert("models::Event".into(), "models::RenamedV1".into());
-        graph.versions.insert(
-            "models::RenamedV1".into(),
-            Declaration {
-                id: ObjectId::IdentityEvent,
-                version: ObjectVersion::V1_0_0,
-            },
-        );
-        assert!(graph.check_families().is_err());
-        graph.current.clear();
-        graph
-            .current
-            .insert("models::Renamed".into(), "models::RenamedV1".into());
-        graph.check_families()?;
-        let declaration = graph
-            .versions
-            .get_mut("models::RenamedV1")
-            .ok_or_else(|| err("missing payload declaration"))?;
-        declaration.version = ObjectVersion::V2_0_0;
-        assert!(graph.check_families().is_err());
+    fn compiler_paths_and_complete_semantic_revision_literals_are_required() -> Result<()> {
+        let raw = json!({"paths":{"1":{"path":["nook_app_common","versioned","Revision"]},
+            "2":{"path":["other","Revision"]}}});
+        let doc = Doc(&raw);
+        let mut ty = json!({"resolved_path":{"id":1,"args":{"angle_bracketed":{"args":[
+            {"const":{"expr":"12"}},{"const":{"expr":"6"}},{"const":{"expr":"19"}}
+        ]}}}});
+        assert_eq!(doc.revision(&ty)?, Version::new(12, 6, 19));
+        ty["resolved_path"]["id"] = 2.into();
+        assert!(doc.revision(&ty).is_err());
+        ty["resolved_path"]["id"] = 1.into();
+        for value in ["_", "VERSION", "18446744073709551616", "-1"] {
+            ty["resolved_path"]["args"]["angle_bracketed"]["args"][0]["const"]["expr"] =
+                value.into();
+            assert!(doc.revision(&ty).is_err());
+        }
+        for value in ["ObjectId::Unknown", "Other::VaultEvent", "vault-event"] {
+            assert!(Family::identity(value).is_err());
+        }
         Ok(())
-    }
-
-    #[test]
-    fn undeclared_objects_and_versions_cannot_enter_the_inventory() {
-        let mut id = json!({"name":"ID","inner":{"assoc_const":{"value":"ObjectId::VaultEvent"}}});
-        let mut version =
-            json!({"name":"VERSION","inner":{"assoc_const":{"value":"ObjectVersion::V1_0_0"}}});
-        for value in [
-            "ObjectId::FutureObject",
-            "Other::VaultEvent",
-            r#""vault-event""#,
-        ] {
-            id["inner"]["assoc_const"]["value"] = value.into();
-            assert!(Declaration::from_members(&[&id, &version]).is_err());
-        }
-        id["inner"]["assoc_const"]["value"] = "ObjectId::VaultEvent".into();
-        for value in ["ObjectVersion::V9_9_9", r#""1.0.0""#, "_"] {
-            version["inner"]["assoc_const"]["value"] = value.into();
-            assert!(Declaration::from_members(&[&id, &version]).is_err());
-        }
     }
 
     #[test]
