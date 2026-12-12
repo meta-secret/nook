@@ -79,17 +79,20 @@ to the Rust crate that reads and writes each type.
    `const VERSION: ObjectVersion = ObjectVersion::new(1);` and
    `type Family = FooVersions;`. The family owns one stable ID
    and one variant for each supported payload.
-2. **Let the history select current.** Start with `Initial<FooV1>`.
-   Append each higher version with `Next` and a typed conversion from
-   its immediate predecessor. Keep those conversions beside the types.
-   Use `Current<FooVersions>` for application code. Never maintain a
-   separate latest-version number or a manual alias to `FooV2`.
+2. **Use the family enum as the version list.** Declare variants in
+   increasing order. Match them exhaustively in `version()`. Set
+   `VersionFamily::Current` to the last payload. Use `Current<FooVersions>`
+   in application code. Keep each `From` conversion beside its types.
+   In `advance()`, call `.upgrade()` to reach the next variant and
+   return the current variant unchanged. A family with one variant
+   uses the default `advance()`. Never duplicate the list in marker types.
 3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
    parent fields, including inside collections. The serializer writes
    `[version, payload]`. The reader validates the tag as an
-   `ObjectVersion`. The family selects exactly one concrete decoder.
-   Reject unknown versions and malformed pairs.
-   Never try successive payload shapes to guess a version.
+   `ObjectVersion`. The family's `ReadNested` implementation reads
+   exactly one concrete payload from the input stream. Reject unknown
+   versions and malformed pairs. Never guess a version from the shape
+   or buffer the payload in a generic JSON value.
 4. **Resolve every stored value on read.** Call `.curr()` on the decoded
    union. The shared code runs the necessary steps in order. The owner
    resolves nested children in `into_payload()` even when the parent
@@ -108,8 +111,8 @@ to the Rust crate that reads and writes each type.
 ### Validating an object version
 
 [`ObjectVersion`](../../../../nook-app-common/src/versioned.rs) wraps
-`NonZeroU32`. It guarantees a positive number. The family checks
-whether that number occurs in its history. For a family with versions
+`NonZeroU32`. It guarantees a positive number. The family enum defines
+which numbers it supports. For a family with versions
 1, 2 and 4, `ObjectVersion::try_from(3_u32)` succeeds but a migration to
 version 3 fails with `Unsupported`.
 
@@ -160,8 +163,8 @@ version 3 fails with `Unsupported`.
 
 In the [migration tests](../../../../nook-app-common/src/versioned.rs),
 a V1 profile keeps its V1 label while its mode moves from V2 to V4.
-The mode history contains V1, V2 and V4. Adjacent means consecutive
-entries. V1 reaches V4 through V2. A request for V3 fails.
+The mode enum declares V1, V2 and V4. Adjacent means consecutive
+variants. V1 reaches V4 through V2. A request for V3 fails.
 
 Adding a version tag to a previously untagged field changes the parent
 format. Once a parent accepts a tagged child, the child can advance
@@ -211,9 +214,11 @@ let upgraded = evidence.migrate(Migration {
 })?;
 ```
 
-A source that disagrees with the variant fails with `SourceMismatch`.
-Equal versions preserve the variant. A downgrade or unknown destination
-fails with `Unsupported`. A wrong result fails with `TargetMismatch`.
+The shared loop checks the source against the decoded variant and
+returns `SourceMismatch` if they differ. Equal versions preserve the
+variant. For a higher target, the loop calls `advance()` one step at a
+time. A downgrade or unknown destination fails with `Unsupported`.
+A step that fails to increase the version returns `TargetMismatch`.
 
 ### Adding a version to a nested enum
 
@@ -226,7 +231,7 @@ changes one enum inside `IdentityEventV2`. Its field stays
    `Nested<CreationRpIdVersions>`. Extend the family union.
 
    ```rust
-   use nook_app_common::{ObjectVersion, Versioned};
+   use nook_app_common::{ObjectVersion, Versioned, VersionedObject};
    use serde::Serialize;
 
    impl Versioned for IdentityProvenanceV2 {
@@ -245,25 +250,78 @@ changes one enum inside `IdentityEventV2`. Its field stays
 2. Implement `Deserialize` for each concrete payload. Keep the
    [V1 and V2 readers](../../../../nook-event-log/src/identity_control/provenance/input.rs)
    that require a map with named fields and reject positional arrays.
-   The union serializes only its payload because `Nested` supplies the
-   version. Implement `From` for each payload into the union.
-3. In `impl VersionFamily`, set `type History` to
-   `Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>`.
-   In `version()`, return `VersionedObject::version_of(value)` for each
-   variant's payload. Resolve the nested `rp_id` in `into_payload()`.
-   `Current<IdentityProvenanceVersions>` follows the last entry automatically.
-4. Extract V1 with `TryFrom<IdentityProvenanceVersions>`. Implement
-   `From<IdentityProvenanceV1> for IdentityProvenanceV2` beside the
-   types. Wrap the existing relying party ID. Preserve the origin,
-   recipients and signature. Keep `Unrecorded` unchanged. A future V3
-   needs only a V2-to-V3 step. V1 inputs will pass through V2.
-5. Keep `const _: () = IdentityProvenanceVersions::CHECK;` at module
-   scope. Rust rejects repeated or decreasing versions, a payload from
-   another family, a missing adjacent conversion or registration of a
-   stale type.
-6. Register `IdentityProvenance::descriptor()` once for the family.
-   Update its history. Round-trip both inputs and verify both signatures,
+   The union serializes only its payload. `Nested` supplies the version.
+   Match that tag in `ReadNested` and decode the selected payload directly.
+
+   ```rust
+   use nook_app_common::{NestedPayload, ReadNested};
+   use serde::de::SeqAccess;
+
+   impl ReadNested for IdentityProvenanceVersions {
+       fn read_nested<'de, A: SeqAccess<'de>>(
+           payload: NestedPayload<A>,
+       ) -> Result<Self, A::Error> {
+           match payload.version {
+               IdentityProvenanceV1::VERSION => payload.read().map(Self::V1),
+               IdentityProvenanceV2::VERSION => payload.read().map(Self::V2),
+               _ => Err(payload.unsupported()),
+           }
+       }
+   }
+   ```
+
+   For a V1-only family, `payload.read().map(Self::V1)` suffices.
+   [`NestedPayload::read`](../../../../nook-app-common/src/versioned/nested.rs)
+   checks the tag against the payload type before decoding.
+
+3. Implement `From<IdentityProvenanceV1> for IdentityProvenanceV2`.
+   Wrap the existing relying party ID. Preserve the origin, recipients
+   and signature. Keep `Unrecorded` unchanged. Implement `From` for each
+   payload into the union.
+4. Update these members of `impl VersionFamily for IdentityProvenanceVersions`.
+   Keep the stable ID and resolve `rp_id.curr()?` for recorded
+   evidence in `into_payload()`.
+
+   ```rust
+   type Current = IdentityProvenanceV2;
+
+   fn version(&self) -> ObjectVersion {
+       match self {
+           Self::V1(value) => VersionedObject::version_of(value),
+           Self::V2(value) => VersionedObject::version_of(value),
+       }
+   }
+
+   fn advance(self) -> Self {
+       match self {
+           Self::V1(value) => Self::V2(value.upgrade()),
+           current @ Self::V2(_) => current,
+       }
+   }
+   ```
+
+5. A future V3 adds a V2-to-V3 conversion. Keep the V1-to-V2 step.
+   Register `IdentityProvenance::descriptor()` once for the family.
+   Update the archive. Round-trip both inputs and verify both signatures,
    the event ID and the unchanged parent version.
+
+### What checks the migration?
+
+- **Compile time.** Exhaustive matches expose missing variants.
+  Rust requires `Current` to belong to the family and restricts
+  `descriptor()` to that type. `Versioned::upgrade` requires a same-family
+  `From` conversion. Its constant check requires a higher target.
+  The constant check in `VersionedObject::version_of` rejects a
+  payload newer than `Current`.
+- **Registry.** The [declaration audit](#auditing-versioned-structs-and-enums)
+  checks increasing variant order and requires `Current` to name the
+  final payload. Between registered payloads it requires a `From`
+  conversion for every adjacent pair and rejects all other pairs.
+  It checks for an `advance()` override for multiple variants and
+  `ReadNested` for nested families. Rust alone cannot prove adjacency.
+- **Storage tests.** Exercise each supported tag and conversion. The
+  registry checks declarations. Tests must verify that the methods
+  choose the right decoder, preserve the data and reject bad inputs.
 
 ## Choosing a schema version
 
@@ -415,7 +473,7 @@ declaration fails Rust compilation.
 
 The registry compares the compiled descriptor with the declarations
 Rustdoc finds, including private types the application never constructs.
-Each history entry needs one matching variant, such as
+Each variant must carry one matching payload, such as
 `V2(IdentityEventV2)` for version `2`. An omitted family,
 an extra registration or a duplicate ID fails the check.
 
