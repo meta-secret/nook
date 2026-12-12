@@ -486,15 +486,7 @@ pub mod versioned {
     }
     pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation }
     pub mod nested {
-        pub struct Nested<F>(super::ObjectVersion, F);
-        pub struct Reader;
-        impl Reader {
-            pub fn variant<F, V>(&self, _: fn(V) -> F) -> Result<(), ()> { Ok(()) }
-        }
-        pub trait ReadNested: super::VersionFamily {
-            const CURRENT_VARIANT: fn(Self::Current) -> Self;
-            fn read_older(_: &mut Reader) -> Result<(), ()> { Ok(()) }
-        }
+        pub struct Nested<F>(F);
     }
     pub type Current<T> = <T as VersionFamily>::Current;
     pub trait Versioned: Sized {
@@ -535,11 +527,11 @@ pub mod versioned {
         )?;
         let source = r#"
 use nook_app_common::versioned::{*,nested::Nested};
-#[derive(serde::Serialize)] struct ChildV1(String);
+#[derive(serde::Serialize, serde::Deserialize)] struct ChildV1(String);
 impl Versioned for ChildV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family=ChildVersions; }
-#[derive(serde::Serialize)] #[serde(untagged)]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 enum ChildVersions { V1(ChildV1) }
-impl nested::ReadNested for ChildVersions { const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1; }
 impl VersionFamily for ChildVersions {
     const ID: ObjectId = ObjectId::VaultName;
     type Current = ChildV1;
@@ -575,21 +567,19 @@ struct Foreign;
                 .collect())
         };
         let before = discover(source)?;
-        let reader = "fn read_older(reader: &mut nested::Reader) -> Result<(), ()> { reader.variant(Self::V1) }";
         let curr = "match self { Self::V1(child) => child.upgrade(), Self::V2(child) => child }";
         let advance = r#"fn advance(self) -> Self {
         match self { Self::V1(child) => Self::V2(child.upgrade()), current @ Self::V2(_) => current }
     }"#;
         let upgraded = source
             .replace("V1(ChildV1)", "V1(ChildV1), V2(ChildV2)")
-            .replace("= Self::V1;", &format!("= Self::V2; {reader}"))
             .replace("let Self::V1(child) = self; child", curr)
             .replace(
                 "type Current = ChildV1;",
                 &format!("type Current = ChildV2; {advance}"),
             )
             + r#"
-#[derive(serde::Serialize)] enum ChildV2 { Named(String), Unnamed }
+#[derive(serde::Serialize, serde::Deserialize)] enum ChildV2 { Named(String), Unnamed }
 impl From<ChildV1> for ChildV2 { fn from(value: ChildV1) -> Self { Self::Named(value.0) } }
 impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2); type Family=ChildVersions; }
 "#;
@@ -601,14 +591,17 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
             ["args"][0]["type"];
         assert_eq!(
             element,
-            &json!({"nested":"vault-name","encoding":"[version,payload]"})
+            &json!({"nested":"vault-name","encoding":"{version:Vn,data}"})
         );
         let child = &after[&ObjectId::VaultName];
         assert_eq!(child.formats, ["project"]);
         assert_eq!(child.version, ObjectVersion::new(2));
         assert_eq!(child.historical[0].wire, before[&ObjectId::VaultName].wire);
+        // Declaration order changes neither the child's history nor its parent's descriptor.
+        let reversed = upgraded.replace("V1(ChildV1), V2(ChildV2)", "V2(ChildV2), V1(ChildV1)");
+        assert_eq!(discover(&reversed)?, after);
         // Adjacent declared revisions need not be consecutive integers.
-        let sparse = upgraded.replace("V2", "V4").replace("new(2)", "new(4)");
+        let sparse = reversed.replace("V2", "V4").replace("new(2)", "new(4)");
         assert_eq!(
             discover(&sparse)?[&ObjectId::VaultName].version,
             ObjectVersion::new(4)
@@ -623,30 +616,27 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
                 "no family owns",
             ),
             (
-                source.replace(
-                    "impl nested::ReadNested for ChildVersions { const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1; }",
-                    "",
-                ),
-                "requires ReadNested",
+                reversed.replace("type Current = ChildV2;", "type Current = ChildV1;")
+                    .replace(curr, "match self { Self::V1(child) => child, Self::V2(ChildV2::Named(s)) => ChildV1(s), Self::V2(ChildV2::Unnamed) => ChildV1(String::new()) }"),
+                "highest revision",
+            ),
+            (upgraded.replace("new(2)", "new(1)"), "duplicate revision"),
+            (upgraded.replace("new(2)", "new(3)"), "invalid revision"),
+            (
+                source.replace("serde::Serialize, serde::Deserialize", "serde::Serialize"),
+                "requires derived Serialize and Deserialize",
             ),
             (
-                upgraded.replace("type Current = ChildV2;", "type Current = ChildV1;")
-                    .replace(curr, "match self { Self::V1(child) => child, Self::V2(ChildV2::Named(s)) => ChildV1(s), Self::V2(ChildV2::Unnamed) => ChildV1(String::new()) }")
-                    .replace("= Self::V2;", "= Self::V1;"),
-                "final variant",
-            ),
-            (upgraded.replace(reader, ""), "requires read_older"),
-            (
-                upgraded.replace("reader.variant(Self::V1)", "reader.variant(Self::V2)"),
-                "requires read_older",
+                source.replace("serde::Serialize, serde::Deserialize", "serde::Deserialize"),
+                "requires derived Serialize and Deserialize",
             ),
             (
-                upgraded.replace("reader.variant(Self::V1)", "reader.variant(Self::V1)?; reader.variant(Self::V1)"),
-                "duplicate historical",
+                source.replace(", deny_unknown_fields", ""),
+                "requires derived Serialize and Deserialize",
             ),
             (
-                upgraded.replace("reader.variant(Self::V1)", "reader.variant(Self::V1)?; reader.variant(Self::V2)"),
-                "requires read_older",
+                source.replace("V1(ChildV1)", r#"#[serde(rename = "other")] V1(ChildV1)"#),
+                "unexpected nested codec",
             ),
             (
                 upgraded.replace(
@@ -654,10 +644,6 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
                     "type Current = ChildV2; const CURRENT: ObjectVersion = ObjectVersion::new(1);",
                 ),
                 "derive CURRENT",
-            ),
-            (
-                upgraded.replace("V1(ChildV1), V2(ChildV2)", "V2(ChildV2), V1(ChildV1)"),
-                "invalid revision",
             ),
             (upgraded.replace(advance, ""), "missing advance"),
             (missing_conversion, "missing adjacent From"),
@@ -683,7 +669,13 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
             source.replace("Nested<ChildVersions>", "Wrapper")
                 + "\nstruct Wrapper { child: ChildV1 }",
             source.replace("Nested<ChildVersions>", "ChildVersions"),
-            source.replace("#[serde(untagged)]", ""),
+            source.replace(r#"tag = "version""#, r#"tag = "revision""#),
+            source.replace(r#"content = "data""#, r#"content = "payload""#),
+            source.replace(
+                r#"tag = "version", content = "data", deny_unknown_fields"#,
+                "untagged",
+            ),
+            source.replace("V1(ChildV1)", "V1(#[serde(skip_serializing)] ChildV1)"),
             source.replace("V1(ChildV1)", "V1(Foreign)"),
             source.replace("V1(ChildV1)", "V1(ChildV1, ChildV1)"),
             source.replace("V1(ChildV1)", "V1{child:ChildV1}"),

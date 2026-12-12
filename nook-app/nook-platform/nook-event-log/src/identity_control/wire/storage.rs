@@ -27,7 +27,7 @@ impl From<IdentityEnvelopeVersion> for u32 {
 }
 
 // A prerelease writer used a semantic version string and plain evidence.
-// Numeric writers always pair the evidence revision with its concrete payload.
+// Numeric envelopes carry tagged evidence, including the earlier numeric pairs.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum VersionInput {
@@ -250,11 +250,28 @@ impl IdentityEventV2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::IdentityEvent;
     use crate::identity_control::test_fixtures::Fixture;
+    use crate::{
+        CreationOrigin, CreationRpIdV1, IdentityEvent, IdentityEventSigning,
+        IdentityGenesisRequest, IdentityProvenanceV2, MemberSealedPlatform, ObservedRpId,
+        ProvenanceSigning, SigningIdentity,
+    };
     use nook_app_common::{Migration, MigrationError};
 
     impl Fixture {
+        fn genesis_for(&self, signer: &SigningIdentity) -> EventResult<IdentityEvent> {
+            let mut founder = self.founder.keys("Laptop");
+            founder.signing_public_key = signer.public_key();
+            IdentityEvent::genesis(IdentityGenesisRequest {
+                identity_id: &self.identity_id,
+                founder,
+                signing: IdentityEventSigning {
+                    signing_key: signer.signing_key(),
+                    created_at: &self.at,
+                },
+            })
+        }
+
         fn signed_v1(&self) -> anyhow::Result<IdentityEventV1> {
             let genesis = self
                 .log
@@ -266,6 +283,136 @@ mod tests {
                 signature: genesis.signature.clone(),
             })
         }
+    }
+
+    #[derive(Serialize)]
+    struct EvidenceEnvelope<'a, P> {
+        #[serde(flatten)]
+        bare: &'a IdentityEvent,
+        provenance: P,
+    }
+
+    #[derive(Serialize)]
+    enum Tag {
+        V1,
+        V2,
+    }
+
+    #[derive(Serialize)]
+    struct DataFirst<T> {
+        data: T,
+        version: Tag,
+    }
+
+    #[derive(Serialize)]
+    #[serde(tag = "state")]
+    enum Evidence<'a, Rp> {
+        Recorded {
+            origin: &'a CreationOrigin,
+            rp_id: Rp,
+            recipients: &'a [MemberSealedPlatform],
+            signature: &'a Ed25519Signature,
+        },
+    }
+
+    #[test]
+    fn data_first_and_legacy_pairs_restore_both_signatures() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let (signer, _) = SigningIdentity::generate()?;
+        let bare = fixture.genesis_for(&signer)?;
+        let signed = bare.clone().with_provenance(ProvenanceSigning {
+            origin: CreationOrigin::try_from("https://app.nokey.sh".to_owned())?,
+            rp_id: CreationRpIdV1::Observed(ObservedRpId::try_from("nokey.sh".to_owned())?),
+            recipients: vec![],
+            signer: &signer,
+        })?;
+        let IdentityProvenanceV2::Recorded {
+            origin,
+            rp_id,
+            recipients,
+            signature,
+        } = signed.provenance()?
+        else {
+            anyhow::bail!("missing signed evidence");
+        };
+        let observation = rp_id.as_ref().signed();
+        let data_first = EvidenceEnvelope {
+            bare: &bare,
+            provenance: DataFirst {
+                data: Evidence::Recorded {
+                    origin,
+                    rp_id: DataFirst {
+                        data: observation,
+                        version: Tag::V1,
+                    },
+                    recipients,
+                    signature,
+                },
+                version: Tag::V2,
+            },
+        };
+        let legacy_v1 = EvidenceEnvelope {
+            bare: &bare,
+            provenance: (
+                IdentityProvenanceV1::VERSION,
+                Evidence::Recorded {
+                    origin,
+                    rp_id: observation,
+                    recipients,
+                    signature,
+                },
+            ),
+        };
+        let legacy_v2 = EvidenceEnvelope {
+            bare: &bare,
+            provenance: (
+                IdentityProvenanceV2::VERSION,
+                Evidence::Recorded {
+                    origin,
+                    rp_id: (CreationRpIdV1::VERSION, observation),
+                    recipients,
+                    signature,
+                },
+            ),
+        };
+        let written = serde_json::to_string(&signed)?;
+        assert!(written.contains(r#""provenance":{"version":"V2","data":"#));
+        assert!(written.contains(r#""rp_id":{"version":"V1","data":"#));
+        for record in [
+            serde_json::to_string(&data_first)?,
+            serde_json::to_string(&legacy_v1)?,
+            serde_json::to_string(&legacy_v2)?,
+        ] {
+            assert_ne!(record, written);
+            assert_eq!(serde_json::from_str::<IdentityEvent>(&record)?, signed);
+            let restored = IdentityEvent::parse_storage_bytes(&record.into_bytes().into())?;
+            assert_eq!(
+                restored.validate_envelope(&fixture.identity_id)?,
+                bare.id()?
+            );
+            assert_eq!(serde_json::to_string(&restored)?, written);
+        }
+        let json = serde_json::to_string(&legacy_v2)?;
+        for (source, invalid) in [
+            (r#""provenance":[2,"#, r#""provenance":[0,"#),
+            (r#""provenance":[2,"#, r#""provenance":[1,"#),
+            (r#""provenance":[2,"#, r#""provenance":[3,"#),
+            (r#""provenance":[2,"#, r#""provenance":[null,"#),
+            (r#""rp_id":[1,"#, r#""rp_id":[0,"#),
+            (r#""rp_id":[1,"#, r#""rp_id":[2,"#),
+            (r#""rp_id":[1,"#, r#""rp_id":["1","#),
+            (
+                r#""rp_id":[1,{"state":"Observed","id":"nokey.sh"}]"#,
+                r#""rp_id":[1]"#,
+            ),
+            (r#""id":"nokey.sh"}]"#, r#""id":"nokey.sh"},0]"#),
+        ] {
+            let altered = json.replacen(source, invalid, 1);
+            assert_ne!(altered, json);
+            assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
+            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
+        }
+        Ok(())
     }
 
     #[test]
@@ -362,6 +509,10 @@ mod tests {
             "version: 2\nprovenance: [1, {state: Unrecorded}]",
             "version: 2\nprovenance: [2, {state: Unrecorded}]",
             "version: 2\nprovenance: [3, {state: Unrecorded}]",
+            "version: 2\nprovenance: {version: V1, data: {state: Unrecorded}}",
+            "version: 2\nprovenance: {data: {state: Unrecorded}, version: V2}",
+            "version: 2\nprovenance: {version: V2}",
+            "version: 2\nprovenance: {version: V2, data: null}",
             "version: 2\nprovenance: {state: Unrecorded}",
             "version: 2\nprovenance: null",
             "schema_version: 1",

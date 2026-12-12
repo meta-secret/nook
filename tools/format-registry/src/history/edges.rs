@@ -17,7 +17,7 @@ impl References {
                 Value::Object(fields) => {
                     if let Some(Value::String(id)) = fields.get("nested") {
                         assert_eq!(fields.len(), 2);
-                        assert_eq!(fields["encoding"], "[version,payload]");
+                        assert_eq!(fields["encoding"], "{version:Vn,data}");
                         self.nested.insert((owner.into(), id.clone()));
                     }
                     if let Some(Value::String(id)) = fields.get("versioned") {

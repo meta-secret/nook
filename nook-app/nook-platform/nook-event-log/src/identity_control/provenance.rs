@@ -5,11 +5,10 @@ mod input;
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
-use serde::de::{MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer};
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 use url::{Host, Url};
@@ -208,8 +207,8 @@ impl Versioned for CreationRpIdV1 {
     const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum CreationRpIdVersions {
     V1(CreationRpIdV1),
 }
@@ -227,10 +226,6 @@ impl CreationRpIdVersions {
         let Self::V1(value) = self;
         value
     }
-}
-
-impl ReadNested for CreationRpIdVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for CreationRpIdVersions {
@@ -259,8 +254,8 @@ impl Versioned for IdentityProvenanceV2 {
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum IdentityProvenanceVersions {
     V1(IdentityProvenanceV1),
     V2(IdentityProvenanceV2),
@@ -275,16 +270,6 @@ impl From<IdentityProvenanceV1> for IdentityProvenanceVersions {
 impl From<IdentityProvenanceV2> for IdentityProvenanceVersions {
     fn from(value: IdentityProvenanceV2) -> Self {
         Self::V2(value)
-    }
-}
-
-impl ReadNested for IdentityProvenanceVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
-
-    fn read_older<'de, A: SeqAccess<'de>>(
-        reader: &mut NestedReader<A, Self>,
-    ) -> Result<(), A::Error> {
-        reader.variant(Self::V1)
     }
 }
 
@@ -872,18 +857,22 @@ mod tests {
         let json = serde_json::to_string(&annotated)?;
         for (source, invalid) in [
             (r#""version":2"#, r#""version":"2.0.0""#),
-            (r#""provenance":[2,"#, r#""provenance":[0,"#),
-            (r#""provenance":[2,"#, r#""provenance":[1,"#),
-            (r#""provenance":[2,"#, r#""provenance":[3,"#),
-            (r#""provenance":[2,"#, r#""provenance":[null,"#),
-            (r#""rp_id":[1,"#, r#""rp_id":[0,"#),
-            (r#""rp_id":[1,"#, r#""rp_id":[2,"#),
-            (r#""rp_id":[1,"#, r#""rp_id":["1","#),
+            (r#""version":"V2""#, r#""version":"V1""#),
+            (r#""version":"V2""#, r#""version":"V3""#),
+            (r#""version":"V2""#, r#""version":1"#),
+            (r#""version":"V2""#, r#""version":null"#),
+            (r#""version":"V2","#, ""),
+            (r#""version":"V2""#, r#""version":"V2","version":"V2""#),
+            (r#""version":"V1""#, r#""version":"V2""#),
+            (r#""version":"V1""#, r#""version":"1""#),
+            (r#""version":"V1""#, r#""version":0"#),
+            (r#""version":"V1""#, r#""version":"V1","version":"V1""#),
+            (r#""version":"V1""#, r#""version":"V1","extra":0"#),
             (
-                r#""rp_id":[1,{"state":"Observed","id":"nokey.sh"}]"#,
-                r#""rp_id":[1]"#,
+                r#""data":{"state":"Observed""#,
+                r#""data":{"state":"Unrecorded"},"data":{"state":"Observed""#,
             ),
-            (r#""id":"nokey.sh"}]"#, r#""id":"nokey.sh"},0]"#),
+            (r#""data":"#, r#""payload":"#),
         ] {
             let altered = json.replacen(source, invalid, 1);
             assert_ne!(altered, json);
