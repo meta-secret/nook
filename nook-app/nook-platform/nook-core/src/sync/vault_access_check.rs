@@ -308,10 +308,10 @@ impl CheckedMembership {
                 devices: ProviderKeyringDevices::Locked,
                 outcome: match vaults
                     .iter()
-                    .any(|vault| matches!(vault.outcome, VaultCheckOutcome::Opens { .. }))
+                    .find(|vault| matches!(vault.outcome, VaultCheckOutcome::Opens { .. }))
                 {
-                    true => IdentityCheckOutcome::VaultsOnly,
-                    false => IdentityCheckOutcome::DoesNotOpen,
+                    Some(_) => IdentityCheckOutcome::VaultsOnly,
+                    None => IdentityCheckOutcome::DoesNotOpen,
                 },
                 vaults,
             },

@@ -276,6 +276,11 @@ mod tests {
         BrowserNames, KnownIdentityName, ProviderVaultKeyholding, ProviderVaultListingRequest,
         ProviderVaultName, ProviderVaultObservation, PublicKeyringLabel,
     };
+    use crate::{
+        CreationOrigin, CreationRpId, CreatorDevice, IdentityCreationEvidence, ObservedRpId,
+        PasskeyObservedPlatform, ProviderSiteHint, ProviderVaultRegistrar,
+        VaultRegistrationEvidence,
+    };
     use nook_auth2::{
         IsoTimestamp, MemberLabel, RecoveryPhrase, RecoverySecret, RecoveryStrength, VaultKeys,
     };
@@ -688,7 +693,7 @@ mod tests {
         let serialized = serde_json::to_string(&listed.details)?;
         assert!(!serialized.contains(laptop.app.app_id().as_str()));
         assert!(!serialized.contains("Laptop"));
-        let view = crate::provider_keyring_details::VerifiedKeyring::read(&fixture.log)?;
+        let view = VerifiedKeyring::read(&fixture.log)?;
         assert_eq!(view.devices(&revoked.app)?, ProviderKeyringDevices::Locked);
         assert_eq!(
             view.devices(&fixture.asking.app)?,
@@ -792,34 +797,35 @@ mod tests {
         Ok(())
     }
 
+    impl Device {
+        fn keyring_on_localhost(&self) -> anyhow::Result<IdentityControlLog> {
+            let identity_id = IdentityId::generate()?;
+            let created = IsoTimestamp::parse("2026-10-12T00:00:00Z")?;
+            let genesis = IdentityEvent::genesis(IdentityGenesisRequest {
+                identity_id: &identity_id,
+                founder: self.keys(),
+                signing: IdentityEventSigning {
+                    signing_key: self.signer.signing_key(),
+                    created_at: &created,
+                },
+            })?;
+            let origin = CreationOrigin::try_from("http://localhost:4173".to_owned())?;
+            let rp_id = ObservedRpId::try_from("localhost".to_owned())?;
+            let recorded = IdentityCreationEvidence {
+                origin,
+                rp_id: CreationRpId::Observed(rp_id),
+                platform: PasskeyObservedPlatform::Linux,
+                signer: &self.signer,
+            }
+            .record(genesis)?;
+            Ok(IdentityControlLog::new(identity_id).insert(recorded)?.log)
+        }
+    }
+
     #[test]
     fn verified_sites_are_public_but_platforms_require_the_opening_member() -> anyhow::Result<()> {
-        use crate::{
-            CreationOrigin, CreationRpId, CreatorDevice, IdentityCreationEvidence, ObservedRpId,
-            PasskeyObservedPlatform, ProviderSiteHint, ProviderVaultRegistrar,
-            VaultRegistrationEvidence,
-        };
         let founder = Device::new()?;
-        let identity_id = IdentityId::generate()?;
-        let created = IsoTimestamp::parse("2026-10-12T00:00:00Z")?;
-        let genesis = IdentityEvent::genesis(IdentityGenesisRequest {
-            identity_id: &identity_id,
-            founder: founder.keys(),
-            signing: IdentityEventSigning {
-                signing_key: founder.signer.signing_key(),
-                created_at: &created,
-            },
-        })?;
-        let origin = CreationOrigin::try_from("http://localhost:4173".to_owned())?;
-        let rp_id = ObservedRpId::try_from("localhost".to_owned())?;
-        let recorded = IdentityCreationEvidence {
-            origin: origin.clone(),
-            rp_id: CreationRpId::Observed(rp_id.clone()),
-            platform: PasskeyObservedPlatform::Linux,
-            signer: &founder.signer,
-        }
-        .record(genesis)?;
-        let log = IdentityControlLog::new(identity_id).insert(recorded)?.log;
+        let log = founder.keyring_on_localhost()?;
         let state = IdentityControlState::project(&log)?;
         let store_id = StoreId::generate()?;
         let operation = state.vault_registration_operation(IdentityVaultRegistration {
@@ -852,7 +858,10 @@ mod tests {
         let listed = provider_events(&log)?.read(&ListingIdentity::NoIdentityInUse)?;
         assert_eq!(
             listed.details.site,
-            ProviderSiteHint::RecordedWithPasskey { origin, rp_id }
+            ProviderSiteHint::RecordedWithPasskey {
+                origin: CreationOrigin::try_from("http://localhost:4173".to_owned())?,
+                rp_id: ObservedRpId::try_from("localhost".to_owned())?,
+            }
         );
         let [vault] = listed.details.vaults.as_slice() else {
             anyhow::bail!("the signed vault link must survive discovery");

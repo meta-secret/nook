@@ -9,8 +9,8 @@ use std::iter;
 
 use nook_auth2::{IdentityId, RecoveryStrength};
 use nook_event_log::{
-    IdentityControlMember, IdentityControlState, IdentityMemberApprover, IdentityMountTarget,
-    IdentityProviderMount, IdentityVaultDekLookup, MemberDevice,
+    IdentityControlMember, IdentityControlState, IdentityJoinRequest, IdentityMemberApprover,
+    IdentityMountTarget, IdentityProviderMount, IdentityVaultDekLookup, MemberDevice,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -34,6 +34,17 @@ pub enum IdentityControlStanding {
     Revoked,
     /// The log exists but does not list this installation.
     NotListed,
+}
+
+impl From<ReplicatedIdentityStanding> for IdentityControlStanding {
+    fn from(standing: ReplicatedIdentityStanding) -> Self {
+        match standing {
+            ReplicatedIdentityStanding::ActiveMember => Self::Member,
+            ReplicatedIdentityStanding::Revoked => Self::Revoked,
+            ReplicatedIdentityStanding::PendingJoin => Self::PendingJoin,
+            ReplicatedIdentityStanding::NotListed => Self::NotListed,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -129,6 +140,16 @@ pub struct IdentityJoinRequestView {
     pub label: String,
     /// When the asking device wrote its request; audit time only.
     pub requested_at: String,
+}
+
+impl From<&IdentityJoinRequest> for IdentityJoinRequestView {
+    fn from(request: &IdentityJoinRequest) -> Self {
+        Self {
+            app_id: request.member.app_id.as_str().to_owned(),
+            label: request.member.label.as_str().to_owned(),
+            requested_at: request.requested_at.as_str().to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -265,21 +286,15 @@ impl IdentityControlSnapshot {
         } = request;
         let verified = VerifiedKeyring::read(log)?;
         let state = verified.state();
+        let identity_label = state.public_name.display_or(identity_label);
         let current_app_id = app_key.app_id();
-        let standing = match ReplicatedIdentityStanding::of(state, current_app_id) {
-            ReplicatedIdentityStanding::ActiveMember => IdentityControlStanding::Member,
-            ReplicatedIdentityStanding::Revoked => IdentityControlStanding::Revoked,
-            ReplicatedIdentityStanding::PendingJoin => IdentityControlStanding::PendingJoin,
-            ReplicatedIdentityStanding::NotListed => IdentityControlStanding::NotListed,
-        };
+        let standing =
+            IdentityControlStanding::from(ReplicatedIdentityStanding::of(state, current_app_id));
         let creation = verified.creation(app_key)?;
         if let KeyringCreation::Unavailable = creation {
             return Ok(Self {
                 standing,
-                ..Self::not_replicated(
-                    &state.identity_id,
-                    state.public_name.display_or(identity_label),
-                )
+                ..Self::not_replicated(&state.identity_id, identity_label)
             });
         }
         let view = |member: &IdentityControlMember| IdentityMemberView {
@@ -322,7 +337,7 @@ impl IdentityControlSnapshot {
         };
         Ok(Self {
             identity_id: state.identity_id.as_str().to_owned(),
-            identity_label: state.public_name.display_or(identity_label).to_owned(),
+            identity_label: identity_label.to_owned(),
             standing,
             creation,
             members: state
@@ -332,22 +347,11 @@ impl IdentityControlSnapshot {
             device_count: devices.len(),
             devices,
             extension_on_this_device,
-            // Only a member answers join requests.
-            join_requests: match standing {
-                IdentityControlStanding::Member => state
-                    .pending_joins
-                    .iter()
-                    .map(|request| IdentityJoinRequestView {
-                        app_id: request.member.app_id.as_str().to_owned(),
-                        label: request.member.label.as_str().to_owned(),
-                        requested_at: request.requested_at.as_str().to_owned(),
-                    })
-                    .collect(),
-                IdentityControlStanding::NotReplicated
-                | IdentityControlStanding::PendingJoin
-                | IdentityControlStanding::Revoked
-                | IdentityControlStanding::NotListed => Vec::new(),
-            },
+            join_requests: state
+                .pending_joins
+                .iter()
+                .map(IdentityJoinRequestView::from)
+                .collect(),
             vaults: state
                 .vaults
                 .iter()
