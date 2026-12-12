@@ -1,13 +1,83 @@
 //! Independent evidence for the local vault snapshot layout and protected keyring envelope.
-use super::{SimpleKeyringHeader, SimpleLocalContents};
 use crate::{LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring, VaultGenerationFormat};
+use nook_app_common::Versioned;
+use nook_auth2::{LocalIdentityKeyringV1, LocalIdentityKeyringV2};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleLocalState {
+    Missing,
+    Empty,
+    Active,
+    Retained,
+    Staged,
+    Retired,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleLocalContents {
+    Vault,
+    Keyring,
+    VaultAndKeyring,
+    Other,
+    None,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleKeyringHeader {
+    Absent,
+    V1,
+    V2,
+    Other(KeyringEnvelopeVersion),
+    Unknown,
+}
+
+/// Only checks for explicit, metadata-visible blockers; normal admission always runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleLocalMigration {
+    NoKnownBlocker,
+    Blocked,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(deny_unknown_fields)]
+pub struct SimpleLocalGeneration {
+    #[serde(default, rename = "identityEvidence")]
+    pub identity_evidence: SimpleIdentityEvidence,
+    pub migration: SimpleLocalMigration,
+    pub format: VaultGenerationFormat,
+    pub state: SimpleLocalState,
+    pub contents: SimpleLocalContents,
+    pub keyring: SimpleKeyringHeader,
+}
 
 /// Persisted integer discriminator on the protected local keyring envelope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
 pub struct KeyringEnvelopeVersion(u32);
+
+impl KeyringEnvelopeVersion {
+    pub(super) const V1: Self = Self(LocalIdentityKeyringV1::VERSION);
+    pub(super) const V2: Self = Self(LocalIdentityKeyringV2::VERSION);
+}
+
+impl From<KeyringEnvelopeVersion> for SimpleKeyringHeader {
+    fn from(version: KeyringEnvelopeVersion) -> Self {
+        match version {
+            KeyringEnvelopeVersion::V1 => Self::V1,
+            KeyringEnvelopeVersion::V2 => Self::V2,
+            other => Self::Other(other),
+        }
+    }
+}
 
 impl From<u32> for KeyringEnvelopeVersion {
     fn from(version: u32) -> Self {
@@ -91,7 +161,11 @@ impl SimpleKeyringHeader {
         match self {
             SimpleKeyringHeader::V1 => SimpleKeyringStorage::Observed {
                 version: LocalIdentityKeyring::V1_SCHEMA_SEMVER.to_string(),
-                envelope_version: 1.into(),
+                envelope_version: KeyringEnvelopeVersion::V1,
+            },
+            SimpleKeyringHeader::V2 => SimpleKeyringStorage::Observed {
+                version: LocalIdentityKeyringV2::SCHEMA_SEMVER.to_string(),
+                envelope_version: KeyringEnvelopeVersion::V2,
             },
             SimpleKeyringHeader::Other(envelope_version) => {
                 SimpleKeyringStorage::Unsupported { envelope_version }
@@ -105,5 +179,30 @@ impl SimpleKeyringHeader {
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_observations_distinguish_both_envelopes_and_unknown_versions() {
+        let current = SimpleKeyringSchema::compiled();
+        assert_eq!(current.envelope_version, KeyringEnvelopeVersion::V2);
+        assert_eq!(current.version, "2.0.0");
+        assert_eq!(
+            SimpleKeyringHeader::from(current.envelope_version),
+            SimpleKeyringHeader::V2
+        );
+        assert_eq!(
+            SimpleKeyringHeader::from(KeyringEnvelopeVersion::V1),
+            SimpleKeyringHeader::V1
+        );
+        let future = KeyringEnvelopeVersion::from(3);
+        assert_eq!(
+            SimpleKeyringHeader::from(future),
+            SimpleKeyringHeader::Other(future)
+        );
     }
 }

@@ -2,68 +2,18 @@
 //! The observer never authenticates a vault or opens a wrapped key.
 mod storage;
 pub use storage::{
-    KeyringEnvelopeVersion, SimpleIdentityEvidence, SimpleKeyringSchema, SimpleKeyringStorage,
-    SimpleVaultStorage,
+    KeyringEnvelopeVersion, SimpleIdentityEvidence, SimpleKeyringHeader, SimpleKeyringSchema,
+    SimpleKeyringStorage, SimpleLocalContents, SimpleLocalGeneration, SimpleLocalMigration,
+    SimpleLocalState, SimpleVaultStorage,
 };
 
 use super::{Catalog, Release, SimpleReleaseBuild, SimpleReleaseCatalog, SimpleReleaseRow};
 use crate::{LOCAL_IDENTITY_KEYRING_VERSION, VaultGenerationFormat, VaultGenerationLineage};
+use nook_app_common::Versioned;
+use nook_auth2::LocalIdentityKeyringV2;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tsify::Tsify;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub enum SimpleLocalState {
-    Missing,
-    Empty,
-    Active,
-    Retained,
-    Staged,
-    Retired,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub enum SimpleLocalContents {
-    Vault,
-    Keyring,
-    VaultAndKeyring,
-    Other,
-    None,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub enum SimpleKeyringHeader {
-    Absent,
-    V1,
-    Other(KeyringEnvelopeVersion),
-    Unknown,
-}
-
-/// Only checks for explicit, metadata-visible blockers; normal admission always runs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub enum SimpleLocalMigration {
-    NoKnownBlocker,
-    Blocked,
-    Unknown,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
-#[serde(deny_unknown_fields)]
-pub struct SimpleLocalGeneration {
-    #[serde(default, rename = "identityEvidence")]
-    pub identity_evidence: SimpleIdentityEvidence,
-    pub migration: SimpleLocalMigration,
-    pub format: VaultGenerationFormat,
-    pub state: SimpleLocalState,
-    pub contents: SimpleLocalContents,
-    pub keyring: SimpleKeyringHeader,
-}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -83,12 +33,14 @@ pub enum SimpleCompatibilityStatus {
     Unknown,
 }
 
-/// This profile recognizes the browser layout and the v1 local keyring envelope header.
+/// Each archived profile names the keyring envelopes that build can read.
 /// Inner payloads, cryptographic credentials and sealer fingerprints are outside its scope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 enum HeaderProfile {
     #[serde(rename = "simple-browser-keyring-v1")]
     BrowserKeyringV1,
+    #[serde(rename = "simple-browser-keyring-v2")]
+    BrowserKeyringV2,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -163,11 +115,8 @@ impl HistoricalReaders {
     }
 }
 
-impl SimpleReleaseCapabilities {
-    #[must_use]
-    pub fn compiled(direct: VaultGenerationFormat) -> Self {
-        // The supported profile corresponds to the exact version check in LocalIdentityKeyring::validate.
-        const { assert!(LOCAL_IDENTITY_KEYRING_VERSION == 1) };
+impl HeaderProfile {
+    fn capabilities(self, direct: VaultGenerationFormat) -> SimpleReleaseCapabilities {
         // These are the entry points of the actual browser storage adapter. Adding a new
         // writer requires an explicit decision about its direct reader and migration sources.
         let declared_sources: &[VaultGenerationFormat] = match direct {
@@ -179,12 +128,20 @@ impl SimpleReleaseCapabilities {
             .copied()
             .filter(|source| source.migration_to(direct).is_ok())
             .collect();
-        Self {
+        SimpleReleaseCapabilities {
             schema_version: 1,
             direct,
             migration_sources,
-            reader_profile: HeaderProfile::BrowserKeyringV1,
+            reader_profile: self,
         }
+    }
+}
+
+impl SimpleReleaseCapabilities {
+    #[must_use]
+    pub fn compiled(direct: VaultGenerationFormat) -> Self {
+        const { assert!(LOCAL_IDENTITY_KEYRING_VERSION == LocalIdentityKeyringV2::VERSION) };
+        HeaderProfile::BrowserKeyringV2.capabilities(direct)
     }
 
     fn read(
@@ -207,7 +164,7 @@ impl SimpleReleaseCapabilities {
                 .verified_target()?
         };
         // This model only interprets fully understood reader profiles with known reachable edges.
-        (profile == Self::compiled(target)).then_some(profile)
+        (profile == profile.reader_profile.capabilities(target)).then_some(profile)
     }
 }
 
@@ -338,17 +295,28 @@ impl SimpleLocalGeneration {
         ) {
             return Status::Unknown;
         }
-        match (self.contents, self.keyring) {
-            (SimpleLocalContents::Vault, SimpleKeyringHeader::Absent)
-            | (
-                SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring,
-                SimpleKeyringHeader::V1,
-            ) => {}
-            (
-                SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring,
-                SimpleKeyringHeader::Other(_),
-            ) => return Status::Incompatible,
-            _ => return Status::Unknown,
+        match self.contents {
+            SimpleLocalContents::Vault => {
+                let SimpleKeyringHeader::Absent = self.keyring else {
+                    return Status::Unknown;
+                };
+            }
+            SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring => {
+                match self.keyring {
+                    SimpleKeyringHeader::V1 => {}
+                    SimpleKeyringHeader::V2
+                        if reader.reader_profile == HeaderProfile::BrowserKeyringV2 => {}
+                    SimpleKeyringHeader::V2 | SimpleKeyringHeader::Other(_) => {
+                        return Status::Incompatible;
+                    }
+                    SimpleKeyringHeader::Absent | SimpleKeyringHeader::Unknown => {
+                        return Status::Unknown;
+                    }
+                }
+            }
+            SimpleLocalContents::Other
+            | SimpleLocalContents::None
+            | SimpleLocalContents::Unknown => return Status::Unknown,
         }
         if self.format == reader.direct {
             return Status::Direct;
@@ -585,8 +553,12 @@ mod tests {
             "aa".repeat(32)
         };
         let proof = json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest});
+        let capabilities = match tag {
+            "v3.0.1" | "v3.1.0" => HeaderProfile::BrowserKeyringV1.capabilities(format),
+            _ => SimpleReleaseCapabilities::compiled(format),
+        };
         json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest, "vaultCapabilityEvidence":if original{Value::Null}else{proof},
-        "vaultFormatLineage":format.lineage(),"vaultCapabilities":SimpleReleaseCapabilities::compiled(format)})
+        "vaultFormatLineage":format.lineage(),"vaultCapabilities":capabilities})
     }
     fn report(
         entries: &[Value],
@@ -677,6 +649,33 @@ mod tests {
             vec![absent(Isolated), absent(Baseline)],
         );
         assert!(empty.inventory_complete && empty.groups.is_empty());
+    }
+
+    #[test]
+    fn only_v2_readers_can_open_or_migrate_a_v2_keyring() {
+        let mut source = vault(Baseline);
+        source.keyring = SimpleKeyringHeader::V2;
+        let archives = [
+            entry("v3.0.1", Baseline),
+            entry("v4.0.0", Baseline),
+            entry("v5.0.0", Isolated),
+        ];
+        let checked = report(&archives, vec![source, absent(Isolated)]);
+        assert_eq!(
+            statuses(&checked, Baseline),
+            [Migration, Direct, Incompatible]
+        );
+        let [group] = checked.groups.as_slice() else {
+            panic!("expected the active copy");
+        };
+        assert_eq!(
+            group.keyring_storage,
+            SimpleKeyringStorage::Observed {
+                version: "2.0.0".into(),
+                envelope_version: KeyringEnvelopeVersion::V2,
+            }
+        );
+        assert!(group.releases.iter().all(|row| !row.baseline_reader));
     }
 
     #[test]
@@ -946,8 +945,14 @@ mod tests {
         assert!(!denied.inventory_complete && !denied.catalog_available);
     }
     #[test]
-    fn archive_revision_and_artifact_evidence_must_agree_before_recommending_a_reader() {
+    fn archive_revision_and_artifact_evidence_must_agree_before_recommending_a_reader()
+    -> serde_json::Result<()> {
         let cases = [
+            (
+                "v3.0.1",
+                "vaultCapabilities",
+                serde_json::to_value(SimpleReleaseCapabilities::compiled(Baseline))?,
+            ),
             ("v3.0.1", "commit", json!("bb".repeat(20))),
             ("v3.0.1", "sourceSha256", json!("bb".repeat(32))),
             ("v3.0.1", "sourceSha256", Value::Null),
@@ -973,6 +978,7 @@ mod tests {
                 [Unknown]
             );
         }
+        Ok(())
     }
     #[test]
     fn known_blockers_and_unexamined_migration_state_preserve_direct_access_only() {
