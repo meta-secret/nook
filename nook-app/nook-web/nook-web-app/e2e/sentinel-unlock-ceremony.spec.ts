@@ -16,6 +16,55 @@ import {
   SENTINEL_APP,
 } from './helpers'
 
+test(
+  'keeps keyboard focus in the chosen dashboard and permits a pending passkey prompt after Back',
+  SENTINEL_APP,
+  async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('nook_e2e_manual_passkey', 'true')
+    })
+    await page.goto('/')
+    await waitForVaultAppMount(page)
+    await page.getByTestId('get-started-path-sentinel').click()
+    const terminal = page.getByTestId('sentinel-dashboard-terminal')
+    const back = page.getByTestId('sentinel-dashboard-back')
+    const app = page.locator('#app')
+    await terminal.press('Enter')
+    const workspace = page.getByTestId('sentinel-terminal-dashboard')
+    await expect(workspace).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(workspace).toBeFocused()
+    await expect(app).toHaveJSProperty('inert', true)
+    const last = workspace.locator('[data-participant-count]').last()
+    await last.press('Tab')
+    const first = page.getByRole('dialog').locator('summary, button').first()
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(last).toBeFocused()
+    await back.press('Enter')
+    await expect(app).toHaveJSProperty('inert', false)
+    await expect(terminal).toBeFocused()
+
+    const cards = page.getByTestId('sentinel-dashboard-card-stack')
+    await cards.press('Enter')
+    await expect(
+      page.getByTestId('sentinel-card-stack-dashboard'),
+    ).toBeFocused()
+    await page.getByTestId('sentinel-onboarding-create-keys').click()
+    const dismiss = page.getByTestId('passkey-auth-overlay-dismiss')
+    await expect(dismiss).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await dismiss.focus()
+    await expect(dismiss).toBeFocused()
+    await back.press('Enter')
+    await expect(cards).toBeFocused()
+    await dismiss.focus()
+    await expect(dismiss).toBeFocused()
+    await dismiss.press('Enter')
+    await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
+    await expect(cards).toBeEnabled()
+  },
+)
+
 test.describe(
   'Sentinel member onboarding and unlock ceremony',
   SENTINEL_APP,

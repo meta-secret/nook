@@ -16,7 +16,9 @@
   } from "$lib/vault/sentinel-genesis";
 
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
-  import { tick, type ComponentProps } from "svelte";
+  import { getContext, type ComponentProps } from "svelte";
+  import type { Attachment } from "svelte/attachments";
+  import { Dialog } from "bits-ui";
   import {
     ArrowRight,
     Check,
@@ -24,7 +26,8 @@
     Terminal,
     Users,
   } from "@lucide/svelte";
-  import { Button } from "$lib/components/ui/button";
+  import PasskeyAuthOverlay from "$lib/components/PasskeyAuthOverlay.svelte";
+  import { focusAfterRender } from "./focus-after-render";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
   import LoginExistingKeyringPaths from "$lib/components/login/LoginExistingKeyringPaths.svelte";
   import FirstVaultStart from "$lib/components/login/FirstVaultStart.svelte";
@@ -34,9 +37,8 @@
   import {
     SentinelDashboard,
     SentinelDashboardChoiceKind,
-    sentinelDashboardPortal,
     type SentinelDashboardChoice,
-  } from "$lib/components/login/sentinel-dashboard-portal";
+  } from "$lib/components/login/sentinel-dashboard-state";
   import {
     ChosenVaultPath,
     VaultCreationWizardStep,
@@ -146,12 +148,7 @@
   let sentinelDashboardState = $state<SentinelDashboardChoice>({
     kind: SentinelDashboardChoiceKind.NotChosen,
   });
-  function dashboardIs(dashboard: SentinelDashboard): boolean {
-    return (
-      sentinelDashboardState.kind === SentinelDashboardChoiceKind.Chosen &&
-      sentinelDashboardState.dashboard === dashboard
-    );
-  }
+  const hostPasskeyPrompt = getContext<Attachment<HTMLElement>>(PasskeyAuthOverlay);
 
   function finishSentinelInvitation(): void {
     chosenPath = ChosenVaultPath.Undecided;
@@ -214,7 +211,8 @@
       !response ||
       response === importedParticipantResponse ||
       sentinelGenesisPhase !== SentinelGenesisPhase.CollectingParticipants ||
-      !dashboardIs(SentinelDashboard.Terminal) ||
+      sentinelDashboardState.kind !== SentinelDashboardChoiceKind.Chosen ||
+      sentinelDashboardState.dashboard !== SentinelDashboard.Terminal ||
       !onAddSentinelGenesisParticipantResponse
     ) {
       return;
@@ -258,11 +256,17 @@
   const sentinelPolicyValid = $derived(
     sentinelPolicy.admission.kind === "accepted",
   );
-  const sentinelDashboardActive = $derived(
-    sentinelDashboardState.kind === SentinelDashboardChoiceKind.Chosen &&
-      (wizardStep === VaultCreationWizardStep.SentinelPolicy ||
-        wizardStep === VaultCreationWizardStep.SentinelCeremony),
-  );
+  const activeDashboard = $derived.by((): SentinelDashboardChoice => {
+    switch (wizardStep) {
+      case VaultCreationWizardStep.SentinelPolicy:
+      case VaultCreationWizardStep.SentinelCeremony:
+        return sentinelDashboardState;
+      case VaultCreationWizardStep.Choose:
+      case VaultCreationWizardStep.SentinelDashboard:
+      case VaultCreationWizardStep.Join:
+        return { kind: SentinelDashboardChoiceKind.NotChosen };
+    }
+  });
   const sentinelGenesisInvitationLink = $derived(
     (() => {
       const linkArgs: Parameters<
@@ -286,7 +290,7 @@
     if (
       initiatorPasskeyRequested &&
       deviceProtectionReady &&
-      sentinelDashboardActive &&
+      activeDashboard.kind === SentinelDashboardChoiceKind.Chosen &&
       sentinelGenesisPhase === SentinelGenesisPhase.Inactive &&
       !initiatorFingerprint &&
       !initiatorKeyLoading &&
@@ -374,16 +378,19 @@
     }
   }
 
-  function restoreDashboardChoiceFocus(dashboard: SentinelDashboard) {
-    void tick().then(() => {
-      requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLElement>(
-            `[data-testid="sentinel-dashboard-${dashboard}"]`,
-          )
-          ?.focus();
-      });
-    });
+  // Bits UI owns the focus loop. Keep the background inaccessible to
+  // assistive technology without clearing another surface's inert state.
+  function isolateDashboard(node: HTMLElement) {
+    const background = Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        ":scope > :not([inert], [data-passkey-overlay])",
+      ),
+    ).filter((sibling) => !sibling.contains(node));
+    for (const sibling of background) sibling.inert = true;
+    node.querySelector<HTMLElement>("[data-sentinel-dashboard-focus]")?.focus();
+    return () => {
+      for (const sibling of background) sibling.inert = false;
+    };
   }
 
   function goBack() {
@@ -410,12 +417,15 @@
       const dashboardChoice = sentinelDashboardState;
       sentinelDashboardState = { kind: SentinelDashboardChoiceKind.NotChosen };
       wizardStep = VaultCreationWizardStep.SentinelDashboard;
-      if (dashboardChoice.kind === SentinelDashboardChoiceKind.Chosen) {
-        restoreDashboardChoiceFocus(dashboardChoice.dashboard);
+      // The chooser is remounted, so the original trigger no longer exists.
+      switch (dashboardChoice.kind) {
+        case SentinelDashboardChoiceKind.NotChosen:
+          return;
+        case SentinelDashboardChoiceKind.Chosen:
+          void focusAfterRender(`sentinel-dashboard-${dashboardChoice.dashboard}`);
       }
     }
   }
-
 
   async function startSentinelGenesis(): Promise<boolean> {
     if (
@@ -447,374 +457,280 @@
   }
 </script>
 
-<div
-  class={[
-    "animate-in fade-in duration-300",
-    sentinelDashboardActive
-      ? "fixed inset-0 z-40 w-full overflow-y-auto bg-background text-foreground"
-      : "w-full",
-    dashboardIs(SentinelDashboard.Terminal) && sentinelDashboardActive
-      ? "sentinel-terminal bg-background font-mono text-terminal"
-      : "",
-    dashboardIs(SentinelDashboard.CardStack) && sentinelDashboardActive
-      ? "sentinel-card-stack"
-      : "",
-  ]}
-  {...sentinelDashboardActive &&
-  sentinelDashboardState.kind === SentinelDashboardChoiceKind.Chosen
-    ? { "data-sentinel-dashboard": sentinelDashboardState.dashboard }
-    : {}}
-  data-testid="login-create-vault-chooser"
-  use:sentinelDashboardPortal={{
-    active: sentinelDashboardActive,
-    choice: sentinelDashboardState,
-  }}
->
-  {#if utilities && !quickStart}<div class="mx-auto mb-2 w-full max-w-[var(--setup-max-width)]">{@render utilities()}</div>{/if}
-  {#if quickStart}
-    <FirstVaultStart
-      {...utilities ? { utilities } : {}}
-      bind:returning
-      {vault}
-      {isBusy}
-      {isVerifying}
-      onCreate={onCreateDeviceVault}
-      {onConnectStorage}
-      {...joinIdentityProps}
-    />
-  {:else if sentinelDashboardActive && dashboardIs(SentinelDashboard.CardStack)}
-    <SentinelDashboardSurface
-      {vault}
-      dashboard={SentinelDashboard.CardStack}
-      bind:name={sentinelName}
-      bind:participantCount={sentinelParticipantCount}
-      bind:threshold={sentinelThreshold}
-      status={sentinelGenesisPhase}
-      request={sentinelGenesisInvitationLink}
-      participantResponse={sentinelParticipantResponse}
-      participants={sentinelGenesisParticipants}
-      deliveries={sentinelGenesisDeliveries}
-      isBusy={isBusy || sentinelActionBusy}
-      {initiatorFingerprint}
-      initiatorKeyLoading={initiatorKeyLoading || isBusy}
-      onPrepareInitiator={() => prepareInitiatorDeviceKeys()}
-      onBack={goBack}
-      onStart={() => startSentinelGenesis()}
-      onAddCardParticipant={addCardParticipant}
-      onAddTerminalParticipant={addTerminalParticipant}
-      {...dashboardOptionalProps}
-    />
-  {:else if sentinelDashboardActive && dashboardIs(SentinelDashboard.Terminal)}
-    <SentinelDashboardSurface
-      {vault}
-      dashboard={SentinelDashboard.Terminal}
-      bind:name={sentinelName}
-      bind:participantCount={sentinelParticipantCount}
-      bind:threshold={sentinelThreshold}
-      status={sentinelGenesisPhase}
-      request={sentinelGenesisInvitationLink}
-      participantResponse=""
-      participants={sentinelGenesisParticipants}
-      deliveries={sentinelGenesisDeliveries}
-      isBusy={isBusy || sentinelActionBusy}
-      initiatorFingerprint=""
-      initiatorKeyLoading={false}
-      onPrepareInitiator={() => prepareInitiatorDeviceKeys()}
-      onBack={goBack}
-      onStart={() => startSentinelGenesis()}
-      onAddCardParticipant={addCardParticipant}
-      onAddTerminalParticipant={addTerminalParticipant}
-      {...dashboardOptionalProps}
-    />
-  {:else}
-    <section
-      class={[
-        "mx-auto w-full",
-        sentinelDashboardActive
-          ? "relative min-h-screen max-w-7xl px-5 py-20 sm:px-10"
-          : "",
-      ]}
-    >
-      <div class={sentinelDashboardActive ? "relative w-full" : ""}>
+{#snippet dashboardUtilities()}
+  {#if utilities}
+    <div class="mx-auto mb-2 w-full max-w-[var(--setup-max-width)]">
+      {@render utilities()}
+    </div>
+  {/if}
+{/snippet}
 
-        <div
-          class={[
-            "relative",
-            sentinelDashboardActive && dashboardIs(SentinelDashboard.CardStack)
-              ? "sentinel-card-stack-panel rounded-none border border-border border-l-4 border-l-primary bg-card p-6 sm:p-10"
-              : sentinelDashboardActive
-                ? "rounded-none border border-border bg-card p-5 shadow-[0_0_80px_color-mix(in_srgb,var(--terminal)_5%,transparent)] sm:p-8"
-                : "",
-          ]}
-        >
-          {#if sentinelDashboardActive}
-            <header
-              class="mb-8 flex flex-col gap-6 border-b border-current/15 pb-7 sm:flex-row sm:items-end sm:justify-between"
-              data-testid="sentinel-dashboard-header"
-            >
-              <div>
+{#if !quickStart && activeDashboard.kind === SentinelDashboardChoiceKind.Chosen}
+  {@const dashboard = activeDashboard.dashboard}
+  <Dialog.Root open>
+    <Dialog.Portal>
+      <Dialog.Content
+        class={[
+          "fixed inset-0 z-40 w-full overflow-y-auto bg-background contain-none! animate-in fade-in duration-300",
+          dashboard === SentinelDashboard.Terminal && "font-mono text-terminal",
+          dashboard === SentinelDashboard.CardStack && "text-foreground [background-image:var(--stack-light)]",
+        ]}
+        data-testid="login-create-vault-chooser"
+        data-sentinel-dashboard={dashboard}
+        aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
+        escapeKeydownBehavior="ignore"
+        interactOutsideBehavior="ignore"
+        {@attach hostPasskeyPrompt}
+        {@attach isolateDashboard}
+      >
+        {@render dashboardUtilities()}
+        <SentinelDashboardSurface
+          {vault}
+          {dashboard}
+          bind:name={sentinelName}
+          bind:participantCount={sentinelParticipantCount}
+          bind:threshold={sentinelThreshold}
+          status={sentinelGenesisPhase}
+          request={sentinelGenesisInvitationLink}
+          participantResponse={sentinelParticipantResponse}
+          participants={sentinelGenesisParticipants}
+          deliveries={sentinelGenesisDeliveries}
+          isBusy={isBusy || sentinelActionBusy}
+          {initiatorFingerprint}
+          initiatorKeyLoading={initiatorKeyLoading || isBusy}
+          onPrepareInitiator={prepareInitiatorDeviceKeys}
+          onBack={goBack}
+          onStart={startSentinelGenesis}
+          onAddCardParticipant={addCardParticipant}
+          onAddTerminalParticipant={addTerminalParticipant}
+          {...dashboardOptionalProps}
+        />
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+{:else}
+  <div class="w-full animate-in fade-in duration-300" data-testid="login-create-vault-chooser">
+    {#if quickStart}
+      <FirstVaultStart
+        {...utilities ? { utilities } : {}}
+        bind:returning
+        {vault}
+        {isBusy}
+        {isVerifying}
+        onCreate={onCreateDeviceVault}
+        {onConnectStorage}
+        {...joinIdentityProps}
+      />
+    {:else}
+      {@render dashboardUtilities()}
+      <section class="relative mx-auto w-full">
+        <ol class="space-y-4">
+          {#each progressSteps as label, index (`${chosenPath}-${label}`)}
+            <li class="flex items-start gap-4">
+              <span
+                class={[
+                  "mt-0.5 grid size-7 shrink-0 place-items-center font-mono text-xs font-bold",
+                  index < stepIndex
+                    ? "bg-success text-background"
+                    : index === stepIndex
+                      ? "bg-foreground text-background"
+                      : "bg-muted text-muted-foreground",
+                ]}
+              >
+                {#if index < stepIndex}
+                  <Check class="size-3.5" />
+                {:else}
+                  {index + 1}
+                {/if}
+              </span>
+              <div class="min-w-0 flex-1">
                 <p
-                  class="text-[10px] tracking-[0.22em] text-current/60 uppercase"
+                  class={[
+                    "text-base",
+                    index === stepIndex
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground",
+                  ]}
                 >
-                  {vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
+                  {label}
                 </p>
-                <h2
-                  class="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
-                >
-                  {dashboardIs(SentinelDashboard.Terminal)
-                    ? vault.t(I18N_KEYS.LoginSentinelDashboardTerminalTitle)
-                    : vault.t(I18N_KEYS.LoginSentinelDashboardCardStackTitle)}
-                </h2>
-                <p class="mt-2 max-w-2xl text-sm leading-6 text-current/65">
-                  {(() => {
-                    const tArgs: Parameters<typeof vault.t>[0] = {
-                      key: I18N_KEYS.LoginSentinelDashboardWorkspaceDescription,
-                      replacements: {
-                        name: sentinelName,
-                      },
-                    };
-                    return vault.t(tArgs);
-                  })()}
-                </p>
-              </div>
-              {#if wizardStep === VaultCreationWizardStep.SentinelPolicy}
-                <Button
-                  type="button"
-                  variant="outline"
-                  class="shrink-0 border-current/25 bg-transparent text-current hover:bg-current/10 hover:text-current"
-                  data-testid="sentinel-dashboard-back"
-                  disabled={isBusy || sentinelActionBusy}
-                  onclick={goBack}
-                >
-                  {vault.t(I18N_KEYS.LoginSentinelDashboardChange)}
-                </Button>
-              {/if}
-            </header>
-          {:else}
-            <ol class="space-y-4">
-              {#each progressSteps as label, index (`${chosenPath}-${label}`)}
-                <li class="flex items-start gap-4">
-                  <span
-                    class={[
-                      "mt-0.5 grid size-7 shrink-0 place-items-center font-mono text-xs font-bold",
-                      index < stepIndex
-                        ? "bg-success text-background"
-                        : index === stepIndex
-                          ? "bg-foreground text-background"
-                          : "bg-muted text-muted-foreground",
-                    ]}
+
+                {#if index === stepIndex && wizardStep === VaultCreationWizardStep.Choose}
+                  <section
+                    class="mt-3 space-y-3"
+                    data-testid="landing-auth-step-choose"
                   >
-                    {#if index < stepIndex}
-                      <Check class="size-3.5" />
-                    {:else}
-                      {index + 1}
-                    {/if}
-                  </span>
-                  <div class="min-w-0 flex-1">
-                    <p
-                      class={[
-                        "text-base",
-                        index === stepIndex
-                          ? "font-semibold text-foreground"
-                          : "text-muted-foreground",
-                      ]}
+                    <div
+                      class="space-y-3"
+                      data-testid="get-started-path-chooser"
                     >
-                      {label}
-                    </p>
-
-                    {#if index === stepIndex && wizardStep === VaultCreationWizardStep.Choose}
-                      <section
-                        class="mt-3 space-y-3"
-                        data-testid="landing-auth-step-choose"
+                      <div
+                        class="grid gap-2"
+                        data-testid="get-started-path-list"
                       >
-                        <div
-                          class="space-y-3"
-                          data-testid="get-started-path-chooser"
-                        >
-                          <div
-                            class="grid gap-2"
-                            data-testid="get-started-path-list"
+                        {#if appKind !== VaultApplication.Simple}
+                          <button
+                            type="button"
+                            class="grid grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
+                            data-testid="get-started-path-sentinel"
+                            disabled={isBusy}
+                            onclick={chooseSentinelCreatePath}
                           >
-                            {#if appKind !== VaultApplication.Simple}
-                              <button
-                                type="button"
-                                class="grid grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
-                                data-testid="get-started-path-sentinel"
-                                disabled={isBusy}
-                                onclick={chooseSentinelCreatePath}
+                            <span
+                              class="nk-tile border-foreground bg-foreground text-background"
+                            >
+                              <Users class="size-4" />
+                            </span>
+                            <span class="min-w-0">
+                              <span class="block text-sm font-semibold">
+                                {vault.t(
+                                  I18N_KEYS.LoginGetStartedPathSentinelTitle,
+                                )}
+                              </span>
+                              <span
+                                class="mt-1 block text-xs leading-snug text-muted-foreground"
                               >
-                                <span
-                                  class="nk-tile border-foreground bg-foreground text-background"
-                                >
-                                  <Users class="size-4" />
-                                </span>
-                                <span class="min-w-0">
-                                  <span class="block text-sm font-semibold">
-                                    {vault.t(
-                                      I18N_KEYS.LoginGetStartedPathSentinelTitle,
-                                    )}
-                                  </span>
-                                  <span
-                                    class="mt-1 block text-xs leading-snug text-muted-foreground"
-                                  >
-                                    {vault.t(
-                                      I18N_KEYS.LoginGetStartedPathSentinelDescription,
-                                    )}
-                                  </span>
-                                </span>
-                                <ArrowRight
-                                  class="nk-action-arrow size-4"
-                                  aria-hidden="true"
-                                />
-                              </button>
-                            {/if}
-                          </div>
+                                {vault.t(
+                                  I18N_KEYS.LoginGetStartedPathSentinelDescription,
+                                )}
+                              </span>
+                            </span>
+                            <ArrowRight
+                              class="nk-action-arrow size-4"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        {/if}
+                      </div>
 
-                        </div>
-                      </section>
-                    {:else if index === stepIndex && wizardStep === VaultCreationWizardStep.SentinelDashboard}
-                      <section
-                        class="mt-4 space-y-4"
-                        data-testid="sentinel-dashboard-choice"
+                    </div>
+                  </section>
+                {:else if index === stepIndex && wizardStep === VaultCreationWizardStep.SentinelDashboard}
+                  <section
+                    class="mt-4 space-y-4"
+                    data-testid="sentinel-dashboard-choice"
+                  >
+                    <p
+                      class="text-sm leading-6 text-pretty text-muted-foreground"
+                    >
+                      {(() => {
+                        const tArgs3: Parameters<typeof vault.t>[0] = {
+                          key: I18N_KEYS.LoginSentinelDashboardChoiceDescription,
+                          replacements: {
+                            name: sentinelName.trim(),
+                          },
+                        };
+                        return vault.t(tArgs3);
+                      })()}
+                    </p>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        class="group rounded-xl border border-border bg-background p-4 text-left transition hover:border-foreground/40 hover:shadow-md disabled:opacity-60"
+                        id="sentinel-dashboard-card-stack"
+                        data-testid="sentinel-dashboard-card-stack"
+                        disabled={isBusy}
+                        onclick={() =>
+                          chooseSentinelDashboard(
+                            SentinelDashboard.CardStack,
+                          )}
                       >
-                        <p
-                          class="text-sm leading-6 text-pretty text-muted-foreground"
+                        <span
+                          class="mb-4 grid size-10 place-items-center rounded-lg bg-foreground text-background"
                         >
-                          {(() => {
-                            const tArgs3: Parameters<typeof vault.t>[0] = {
-                              key: I18N_KEYS.LoginSentinelDashboardChoiceDescription,
-                              replacements: {
-                                name: sentinelName.trim(),
-                              },
-                            };
-                            return vault.t(tArgs3);
-                          })()}
-                        </p>
-                        <div class="grid gap-3 sm:grid-cols-2">
-                          <button
-                            type="button"
-                            class="group rounded-xl border border-border bg-background p-4 text-left transition hover:border-foreground/40 hover:shadow-md disabled:opacity-60"
-                            data-testid="sentinel-dashboard-card-stack"
-                            disabled={isBusy}
-                            onclick={() =>
-                              chooseSentinelDashboard(
-                                SentinelDashboard.CardStack,
-                              )}
-                          >
-                            <span
-                              class="mb-4 grid size-10 place-items-center rounded-lg bg-foreground text-background"
-                            >
-                              <Layers3 class="size-5" />
-                            </span>
-                            <span
-                              class="block text-sm font-semibold text-foreground"
-                            >
-                              {vault.t(
-                                I18N_KEYS.LoginSentinelDashboardCardStackTitle,
-                              )}
-                            </span>
-                            <span
-                              class="mt-1 block text-xs leading-5 text-muted-foreground"
-                            >
-                              {vault.t(
-                                I18N_KEYS.LoginSentinelDashboardCardStackDescription,
-                              )}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            class="group rounded-xl border border-border bg-background p-4 text-left text-terminal transition hover:border-terminal/60 hover:shadow-md disabled:opacity-60"
-                            data-testid="sentinel-dashboard-terminal"
-                            disabled={isBusy}
-                            onclick={() =>
-                              chooseSentinelDashboard(
-                                SentinelDashboard.Terminal,
-                              )}
-                          >
-                            <span
-                              class="mb-4 grid size-10 place-items-center rounded-lg border border-terminal/30 bg-terminal/10"
-                            >
-                              <Terminal class="size-5" />
-                            </span>
-                            <span class="block font-mono text-sm font-semibold">
-                              {vault.t(
-                                I18N_KEYS.LoginSentinelDashboardTerminalTitle,
-                              )}
-                            </span>
-                            <span
-                              class="mt-1 block font-mono text-xs leading-5 text-muted-foreground"
-                            >
-                              {vault.t(
-                                I18N_KEYS.LoginSentinelDashboardTerminalDescription,
-                              )}
-                            </span>
-                          </button>
-                        </div>
-                      </section>
-                    {/if}
-                  </div>
-                </li>
-              {/each}
-            </ol>
-            {#if wizardStep === VaultCreationWizardStep.Choose}
-              <LoginExistingKeyringPaths
-                {vault}
-                {isBusy}
-                {isVerifying}
-                restoreDescription={keyringRecoveryDescription}
-                {onConnectStorage}
-                {...joinIdentityProps}
-              />
-            {/if}
-          {/if}
+                          <Layers3 class="size-5" />
+                        </span>
+                        <span
+                          class="block text-sm font-semibold text-foreground"
+                        >
+                          {vault.t(
+                            I18N_KEYS.LoginSentinelDashboardCardStackTitle,
+                          )}
+                        </span>
+                        <span
+                          class="mt-1 block text-xs leading-5 text-muted-foreground"
+                        >
+                          {vault.t(
+                            I18N_KEYS.LoginSentinelDashboardCardStackDescription,
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="group rounded-xl border border-border bg-background p-4 text-left text-terminal transition hover:border-terminal/60 hover:shadow-md disabled:opacity-60"
+                        id="sentinel-dashboard-terminal"
+                        data-testid="sentinel-dashboard-terminal"
+                        disabled={isBusy}
+                        onclick={() =>
+                          chooseSentinelDashboard(
+                            SentinelDashboard.Terminal,
+                          )}
+                      >
+                        <span
+                          class="mb-4 grid size-10 place-items-center rounded-lg border border-terminal/30 bg-terminal/10"
+                        >
+                          <Terminal class="size-5" />
+                        </span>
+                        <span class="block font-mono text-sm font-semibold">
+                          {vault.t(
+                            I18N_KEYS.LoginSentinelDashboardTerminalTitle,
+                          )}
+                        </span>
+                        <span
+                          class="mt-1 block font-mono text-xs leading-5 text-muted-foreground"
+                        >
+                          {vault.t(
+                            I18N_KEYS.LoginSentinelDashboardTerminalDescription,
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                  </section>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ol>
+        {#if wizardStep === VaultCreationWizardStep.Choose}
+          <LoginExistingKeyringPaths
+            {vault}
+            {isBusy}
+            {isVerifying}
+            restoreDescription={keyringRecoveryDescription}
+            {onConnectStorage}
+            {...joinIdentityProps}
+          />
+        {/if}
 
-          {#if wizardStep === VaultCreationWizardStep.Join}
-            {#key sentinelInvitationRequest}
-              <SentinelGenesisJoinFlow
-                {vault}
-                {isBusy}
-                {sentinelInvitationRequest}
-                {sentinelParticipantResponsePending}
-                {sentinelOnboardingPackage}
-                {...joinFlowOptionalProps}
-                onFinishSentinelInvitation={finishSentinelInvitation}
-              />
-            {/key}
-          {/if}
+        {#if wizardStep === VaultCreationWizardStep.Join}
+          {#key sentinelInvitationRequest}
+            <SentinelGenesisJoinFlow
+              {vault}
+              {isBusy}
+              {sentinelInvitationRequest}
+              {sentinelParticipantResponsePending}
+              {sentinelOnboardingPackage}
+              {...joinFlowOptionalProps}
+              onFinishSentinelInvitation={finishSentinelInvitation}
+            />
+          {/key}
+        {/if}
 
-          {#if canGoBack && !sentinelDashboardActive}
-            <div class="mt-8">
-              <BackButton
-                label={vault.t(I18N_KEYS.CommonBack)}
-                testId="create-vault-wizard-back"
-                disabled={isBusy || sentinelActionBusy}
-                onBack={goBack}
-              />
-            </div>
-          {/if}
-        </div>
-      </div>
-    </section>
+        {#if canGoBack}
+          <div class="mt-8">
+            <BackButton
+              label={vault.t(I18N_KEYS.CommonBack)}
+              testId="create-vault-wizard-back"
+              disabled={isBusy || sentinelActionBusy}
+              onBack={goBack}
+            />
+          </div>
+        {/if}
+      </section>
 
-    {#if !sentinelDashboardActive}
       <div class="mx-auto mt-6 w-full max-w-6xl">
         <SentinelUnlockParticipantHelper {vault} disabled={isBusy} expanded />
       </div>
     {/if}
-  {/if}
-</div>
-
-<style>
-  .sentinel-card-stack {
-    background-image: var(--stack-light);
-  }
-
-  .sentinel-card-stack-panel {
-    box-shadow:
-      12px 12px 0 -1px var(--background),
-      12px 12px 0 0 var(--border),
-      24px 24px 0 -1px var(--secondary),
-      24px 24px 0 0 color-mix(in srgb, var(--border) 60%, transparent),
-      0 35px 80px var(--pocket-shade);
-  }
-</style>
+  </div>
+{/if}

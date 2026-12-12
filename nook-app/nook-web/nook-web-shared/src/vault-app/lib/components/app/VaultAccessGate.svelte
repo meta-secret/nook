@@ -9,7 +9,8 @@
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
   import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, setContext, untrack } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import { InviteDestination } from '$lib/components/join/receiver-stage'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -42,6 +43,15 @@
   import type { ExtensionConsentCloseOutcome } from '$lib/components/extension-connect-consent-outcome'
 
   const APP_KIND = configured_vault_application()
+
+  // A pending prompt must follow the active focus scope, including on Back.
+  let passkeyTarget = $state.raw<HTMLElement>()
+  setContext<Attachment<HTMLElement>>(PasskeyAuthOverlay, (target) => {
+    passkeyTarget = target
+    return () => {
+      passkeyTarget = document.body
+    }
+  })
 
   function beginProviderSetup(kind: ProviderKind): void {
     vault.beginProviderSetup(kind)
@@ -296,7 +306,11 @@
       onDismissError={() => vault.dismissError()}
     />
     {#if showPasskeyOverlay && !firstRunProtectionRequested}
-      <PasskeyAuthOverlay {vault} onDismiss={onDismissPasskey} />
+      <PasskeyAuthOverlay
+        {vault}
+        getTarget={() => passkeyTarget ?? document.body}
+        onDismiss={onDismissPasskey}
+      />
     {/if}
   {/if}
 </div>

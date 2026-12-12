@@ -11,7 +11,7 @@ import type {
   SentinelGenesisFinalizationOutcome,
   SentinelGenesisParticipantResponseOutcome,
 } from "$lib/vault/sentinel-genesis";
-import type { SentinelDashboard } from "$lib/components/login/sentinel-dashboard-portal";
+import type { SentinelDashboard } from "$lib/components/login/sentinel-dashboard-state";
 import type { SentinelParticipation } from "$lib/components/login/sentinel-card-stack-contract";
 
 export type SentinelDashboardSurfaceProps = {

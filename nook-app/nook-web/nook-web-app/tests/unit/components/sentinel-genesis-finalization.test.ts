@@ -11,7 +11,7 @@ import {
   type NookSentinelGenesisStatus,
 } from '$app-wasm'
 import SentinelTerminalDashboard from '$lib/components/login/SentinelTerminalDashboard.svelte'
-import { SentinelDashboard } from '$lib/components/login/sentinel-dashboard-portal'
+import { SentinelDashboard } from '$lib/components/login/sentinel-dashboard-state'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import SentinelCardStackDashboard from '$lib/components/login/SentinelCardStackDashboard.svelte'
 import type { VaultState } from '$lib/vault.svelte'

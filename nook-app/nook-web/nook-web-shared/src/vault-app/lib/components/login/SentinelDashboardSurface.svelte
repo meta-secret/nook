@@ -6,9 +6,7 @@
   } from "$lib/runtime/storage-failure";
   import SentinelCardStackDashboard from "$lib/components/login/SentinelCardStackDashboard.svelte";
   import SentinelTerminalDashboard from "$lib/components/login/SentinelTerminalDashboard.svelte";
-  import {
-    SentinelDashboard,
-  } from "$lib/components/login/sentinel-dashboard-portal";
+  import { SentinelDashboard } from "$lib/components/login/sentinel-dashboard-state";
   import type { SentinelDashboardSurfaceProps } from "$lib/components/login/sentinel-dashboard-surface-contract";
 
   let {
