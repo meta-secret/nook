@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { onDestroy, type ComponentProps } from 'svelte'
+  import type { ButtonVariant } from '$lib/components/ui/button/button-variants'
+  import { onDestroy } from 'svelte'
   import { Copy } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -10,7 +11,7 @@
     vault: VaultState
     payload: string
     testId: string
-    variant: NonNullable<ComponentProps<typeof Button>['variant']>
+    variant: NonNullable<ButtonVariant>
     class: string
   } = $props()
   let copied = $state(false)

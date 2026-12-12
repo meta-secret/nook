@@ -438,7 +438,7 @@
       id="file-attachment-input"
       type="file"
       data-testid="file-attachment-input"
-      onchange={(event) => void handleFileSelected(event)}
+      onchange={(event: Event) => void handleFileSelected(event)}
       class="flex w-full rounded-none border border-input bg-background px-3 py-2 text-sm file:mr-3 file:rounded-none file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
     <p class="text-xs text-muted-foreground text-pretty">

@@ -4,7 +4,7 @@
   import { Input, InputOwnership } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { Textarea } from '$lib/components/ui/textarea'
-  import { FormControlFocus } from './form-control-focus.svelte'
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
 
   let title = $state('start')
   let notes = $state('')

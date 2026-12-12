@@ -36,7 +36,10 @@ export class IdentityCardLabels {
 
   keys(card: IdentityCardView): string {
     const count: Parameters<VaultState["t"]>[0] = {
-      key: vault_count_message_key(VaultCountMessage.KeyringKeys, card.keyCount),
+      key: vault_count_message_key(
+        VaultCountMessage.KeyringKeys,
+        card.keyCount,
+      ),
       replacements: { count: String(card.keyCount) },
     };
     const summary: CatalogTranslationRequest = {

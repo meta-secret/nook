@@ -3,7 +3,7 @@ A short list of choices shown at once as square chips, one of them picked:
 the visible replacement for a native dropdown. Arrow keys move the pick, as
 in any radio group.
 -->
-<script lang="ts" generics="Value extends string">
+<script lang="ts" generics="ChoiceValue extends string">
   import type { KeyboardEventHandler } from 'svelte/elements'
   import { Button } from '$lib/components/ui/button'
   import { ChoiceLayout, type ChoiceChip } from './choice-chip'
@@ -31,12 +31,12 @@ in any radio group.
     layout?: ChoiceLayout
     /** What the group chooses, for screen readers. */
     label: string
-    choices: readonly ChoiceChip<Value>[]
-    value: Value
+    choices: readonly ChoiceChip<ChoiceValue>[]
+    value: ChoiceValue
     disabled: boolean
     /** The group's test id; each chip adds `-<value>`. */
     testid: string
-    onpick: (value: Value) => void
+    onpick: (value: ChoiceValue) => void
   } = $props()
 
   const step: KeyboardEventHandler<HTMLDivElement> = (event) => {

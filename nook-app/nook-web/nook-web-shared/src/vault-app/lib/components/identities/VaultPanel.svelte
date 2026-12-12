@@ -168,7 +168,7 @@ extension), usable once it is open.
               {@attach (input: HTMLInputElement) => input.focus()}
               disabled={saving}
               bind:value={draft}
-              onkeydown={(event) => {
+              onkeydown={(event: KeyboardEvent) => {
                 if (event.key === 'Escape') renaming = false
               }}
             />

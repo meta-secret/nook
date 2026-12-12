@@ -4,7 +4,7 @@ create, rename, remove from this browser, or delete everywhere. Vaults that
 belong to another identity stored here stay on that identity's card.
 -->
 <script lang="ts">
-  import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
   import { untrack } from 'svelte'
   type VaultNameDraftChange = {
     readonly entry: NookLocalVaultEntry
@@ -282,14 +282,14 @@ belong to another identity stored here stay on that identity's card.
                   data-store-id={entry.storeId}
                   value={draftFor(entry)}
                   disabled={isBusy}
-                  oninput={(event) => {
+                  oninput={(event: InputEditEvent) => {
                     const change: VaultNameDraftChange = {
                       entry,
                       value: event.currentTarget.value,
                     }
                     setDraft(change)
                   }}
-                  onkeydown={(event) => {
+                  onkeydown={(event: KeyboardEvent) => {
                     if (event.key === 'Enter') {
                       event.preventDefault()
                       void renameVault(entry)

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { tick } from 'svelte'
   import { supported_app_locales, type NookAppLocale } from '$app-wasm'
@@ -20,7 +21,7 @@
   const selected = $derived(LOCALES.find((option) => option.value === locale))
   let open = $state(false)
   let root: HTMLDivElement
-  let trigger: HTMLButtonElement
+  const trigger = new FormControlFocus<HTMLButtonElement>()
 
   async function showOptions() {
     open = true
@@ -98,7 +99,7 @@
   <Button
     variant="header-tool"
     aria-label={label}
-    bind:ref={trigger}
+    bind:ref={trigger.ref}
     aria-haspopup="listbox"
     aria-expanded={open}
     data-testid="header-language-select"
@@ -110,7 +111,7 @@
       if (open) dismiss()
       else void showOptions()
     }}
-    onkeydown={(event) => {
+    onkeydown={(event: KeyboardEvent) => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
         void showOptions()

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
   import { onMount, tick } from 'svelte'
@@ -43,7 +44,7 @@
       results[0],
   )
   let title: HTMLHeadingElement
-  let input: HTMLInputElement
+  const input = new FormControlFocus<HTMLInputElement>()
   let reader: HTMLDivElement
 
   onMount(() => title.focus())
@@ -112,7 +113,7 @@
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
-        bind:ref={input}
+        bind:ref={input.ref}
         bind:value={query}
         onkeydown={searchKey}
       />

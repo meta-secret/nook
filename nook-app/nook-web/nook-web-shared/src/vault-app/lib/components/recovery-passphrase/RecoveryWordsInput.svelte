@@ -4,6 +4,8 @@ words for the word being typed; a suggestion completes it. What Rust refused
 shows under the field, naming the words it refused.
 -->
 <script lang="ts">
+  import type { MouseEventHandler } from 'svelte/elements'
+  type SuggestionClick = Parameters<MouseEventHandler<HTMLButtonElement>>[0]
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
@@ -91,7 +93,7 @@ shows under the field, naming the words it refused.
           data-testid="{testId}-suggestion"
           data-word={word}
           {disabled}
-          onclick={(event) => {
+          onclick={(event: SuggestionClick) => {
             complete(word)
             event.currentTarget
               .closest('[data-recovery-words]')

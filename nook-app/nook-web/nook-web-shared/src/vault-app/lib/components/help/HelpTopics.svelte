@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import {
     ArrowLeftRight,
@@ -62,7 +63,7 @@
     [HelpArticleId.Technical]: FileLock2,
   } satisfies Record<HelpArticleId, typeof BookOpen>
 
-  let toggle: HTMLButtonElement
+  const toggle = new FormControlFocus<HTMLButtonElement>()
   const topicsId = $props.id()
 
   function closeTopics(event: KeyboardEvent): void {
@@ -83,7 +84,7 @@
   class="min-w-0"
 >
   <Button
-    bind:ref={toggle}
+    bind:ref={toggle.ref}
     variant="plain"
     class="flex min-h-11 w-full items-center justify-between gap-3 border border-input bg-card px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring md:hidden"
     data-testid="help-topic-toggle"

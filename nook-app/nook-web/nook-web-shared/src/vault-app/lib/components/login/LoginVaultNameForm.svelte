@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Input } from '$lib/components/ui/input'
+  import { Input, type InputEditEvent } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { RefreshCw, ShieldCheck } from '@lucide/svelte'
@@ -76,9 +76,9 @@
       autocomplete="off"
       data-testid="login-vault-name-input"
       bind:value={vaultName}
-      oninput={(event) => onNameChange?.(event.currentTarget.value)}
+      oninput={(event: InputEditEvent) => onNameChange?.(event.currentTarget.value)}
       disabled={isBusy}
-      onkeydown={(event) => {
+      onkeydown={(event: KeyboardEvent) => {
         if (event.key === 'Enter') {
           event.preventDefault()
           void handleSubmit()

@@ -217,7 +217,7 @@ export class PageQrInstructions {
       switch (true) {
         case dialog instanceof HTMLElement:
           break
-        default:
+        case true:
           continue
       }
       switch (
@@ -340,7 +340,7 @@ export class PageQrInstructions {
         const request: DialogInstructionRequest = { dialog, media }
         return this.dialogInstructionCandidates(request)
       }
-      default:
+      case true:
         break
     }
     const scope = media.closest(PageQrInstructions.INSTRUCTION_SCOPE_SELECTOR)
@@ -705,7 +705,7 @@ export class PageQrInstructions {
         return [{ kind: QrMediaKind.Image, element }]
       case element instanceof SVGSVGElement:
         return [{ kind: QrMediaKind.Vector, element }]
-      default:
+      case true:
         return []
     }
   }
