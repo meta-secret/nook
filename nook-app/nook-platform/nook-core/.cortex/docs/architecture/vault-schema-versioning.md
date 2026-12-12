@@ -83,9 +83,10 @@ to the Rust crate that reads and writes each type.
    increasing order. Match them exhaustively in `version()`. Set
    `VersionFamily::Current` to the last payload. Use `Current<FooVersions>`
    in application code. Keep each `From` conversion beside its types.
-   In `advance()`, call `.upgrade()` to reach the next variant and
-   return the current variant unchanged. A family with one variant
-   uses the default `advance()`. Never duplicate the list in marker types.
+   For explicit migrations, `advance()` uses `.upgrade()` to reach
+   the next variant and leaves the current variant unchanged. A family
+   with one variant uses the default `advance()`. Never duplicate the
+   list in marker types.
 3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
    parent fields, including inside collections. In memory, `Nested<F>`
    holds only the family enum. Its `Serialize` implementation delegates
@@ -102,10 +103,12 @@ to the Rust crate that reads and writes each type.
    gaps and future versions, before consuming the payload. It decodes
    the matching type directly from the stream. Never guess a version
    from the shape or buffer the payload in a generic JSON value.
-4. **Resolve every stored value on read.** Call `.curr()` on the decoded
-   union. The shared code runs the necessary steps in order. The owner
-   resolves nested children in `into_payload()` even when the parent
-   already has its target version. A child failure fails the read.
+4. **Resolve every decoded variant.** Each family implements
+   `fn curr(self) -> Current<Self>`. Match the variants exhaustively
+   and apply typed upgrades directly. Resolve each nested child with
+   `.curr()` even when the parent is current. Calling `.curr()` on
+   `Nested<F>` returns `Current<F>`. Reject malformed storage during decoding.
+   Never use a migration loop, error, panic or fallback in `curr()`.
 5. **Keep frozen encodings explicit.** Never pin a new independent field
    to `FooV1` or the moving `Current<FooVersions>` alias. Use a concrete
    type directly only where a frozen wire contract fixes its shape.
@@ -173,7 +176,9 @@ version 3 fails with `Unsupported`.
 In the [migration tests](../../../../nook-app-common/src/versioned.rs),
 a V1 profile keeps its V1 label while its mode moves from V2 to V4.
 The mode enum declares V1, V2 and V4. Adjacent means consecutive
-variants. V1 reaches V4 through V2. A request for V3 fails.
+variants. From V1, `curr()` reaches V4 with
+`value.upgrade::<ModeV2>().upgrade()`. An explicit migration can stop
+at V2. A request for V3 fails.
 
 Adding a version tag to a previously untagged field changes the parent
 format. Once a parent accepts a tagged child, the child can advance
@@ -204,7 +209,7 @@ Its relying party ID remains at V1. Neither signature needs replacing.
 
 In the [mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs),
 `mixed.provenance.as_family()` borrows the stored family. Call
-`mixed.provenance.curr()?` to consume the nested value and return
+`mixed.provenance.curr()` to consume the nested value and return
 the current payload.
 
 To target a specific version, call `.migrate()` on the owned family.
@@ -226,10 +231,11 @@ let upgraded = evidence.migrate(Migration {
 })?;
 ```
 
-The shared loop checks the source against the decoded variant and
+`.migrate()` checks the source against the decoded variant and
 returns `SourceMismatch` if they differ. Equal versions preserve the
-variant. For a higher target, the loop calls `advance()` one step at a
-time. A downgrade or unknown destination fails with `Unsupported`.
+variant. For a higher target, it calls `advance()` one step at a time.
+It returns the requested variant, which can be an intermediate version.
+A downgrade or unknown destination fails with `Unsupported`.
 A step that fails to increase the version returns `TargetMismatch`.
 
 ### Adding a version to a nested enum
@@ -298,9 +304,22 @@ changes one enum inside `IdentityEventV2`. Its field stays
    Wrap the existing relying party ID. Preserve the origin, recipients
    and signature. Keep `Unrecorded` unchanged. Implement `From` for each
    payload into the union.
-4. Update these members of `impl VersionFamily for IdentityProvenanceVersions`.
-   Keep the stable ID and resolve `rp_id.curr()?` for recorded
-   evidence in `into_payload()`.
+4. With two versions, share one private conversion between `advance()`
+   and `curr()`.
+
+   ```rust
+   impl IdentityProvenanceVersions {
+       fn into_v2(self) -> IdentityProvenanceV2 {
+           match self {
+               Self::V1(value) => value.upgrade(),
+               Self::V2(value) => value,
+           }
+       }
+   }
+   ```
+
+   Keep the stable ID in `impl VersionFamily for IdentityProvenanceVersions`.
+   Update these members.
 
    ```rust
    type Current = IdentityProvenanceV2;
@@ -313,12 +332,13 @@ changes one enum inside `IdentityEventV2`. Its field stays
    }
 
    fn advance(self) -> Self {
-       match self {
-           Self::V1(value) => Self::V2(value.upgrade()),
-           current @ Self::V2(_) => current,
-       }
+       Self::V2(self.into_v2())
    }
    ```
+
+   In `fn curr(self) -> Current<Self>`, match `self.into_v2()`.
+   Preserve `Unrecorded`. For `Recorded`, return the evidence with
+   `rp_id: Nested::new(rp_id.curr().into())` and all other fields intact.
 
 5. A future V3 adds a V2-to-V3 conversion. Keep the V1-to-V2 step.
    Register `IdentityProvenance::descriptor()` once for the family.

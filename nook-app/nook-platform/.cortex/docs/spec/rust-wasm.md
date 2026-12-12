@@ -122,9 +122,10 @@ current selection rules and cost tiers.
 Apply the [persisted type rules](../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
 before exposing a durable type through WASM. The owning Rust family
 supplies constructors through `ReadNested`. The shared reader rejects
-unknown tags before decoding a child. Use `.as_family()` to borrow the
-decoded family or `.curr()` to consume the child and apply its conversions.
-Keep `ObjectVersion` in migration requests and errors.
+unknown tags before decoding a child. Report malformed storage at
+the read boundary. Use `.as_family()` to borrow the decoded family or
+`.curr()` to consume it and return the current payload directly.
+Keep `ObjectVersion` in explicit migration requests and errors.
 Its serialized form stays a positive integer. Never select a storage
 version in JavaScript.
 
