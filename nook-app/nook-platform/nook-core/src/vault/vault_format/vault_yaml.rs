@@ -140,18 +140,35 @@ impl From<StoredSecretRecord> for ProjectionRecord {
     }
 }
 
+enum ProjectionSection {
+    Secret,
+    Join,
+    SentinelShare,
+}
+
 impl ProjectionRecord {
     fn curr(mut self) -> Result<Self, MigrationError> {
         self.secret_type = Nested::new(self.secret_type.curr()?.into());
         Ok(self)
     }
 
-    fn into_stored(self) -> VaultFormatResult<StoredSecretRecord> {
-        Ok(StoredSecretRecord {
+    fn into_stored(self, section: ProjectionSection) -> VaultFormatResult<StoredSecretRecord> {
+        let row = StoredSecretRecord {
             key: self.key,
             secret_type: self.secret_type.curr()?.into_stored()?,
             value: self.value,
-        })
+        };
+        let kind = row
+            .classify()
+            .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
+        match (section, kind) {
+            (ProjectionSection::Secret, VaultMetaRecord::Secret(..))
+            | (ProjectionSection::Join, VaultMetaRecord::Join(..))
+            | (ProjectionSection::SentinelShare, VaultMetaRecord::SentinelShare(..)) => Ok(row),
+            _ => Err(VaultFormatError::InvalidAuthRecord(
+                "vault record does not match its section".to_owned(),
+            )),
+        }
     }
 }
 
@@ -270,10 +287,16 @@ impl StoredVaultYamlV2 {
 
     /// Validate every section before exposing even a label or authorizing a rewrite.
     pub(super) fn admit(self) -> VaultFormatResult<ValidatedProjection> {
+        let store_id = match self.store_id.curr()? {
+            super::VaultStoreIdentity::Assigned(id) => {
+                super::VaultStoreIdentity::Assigned(crate::StoreId::parse(&id)?.to_string())
+            }
+            super::VaultStoreIdentity::Unassigned => super::VaultStoreIdentity::Unassigned,
+        };
         let mut records = self
             .secrets
             .into_iter()
-            .map(ProjectionRecord::into_stored)
+            .map(|row| row.into_stored(ProjectionSection::Secret))
             .collect::<VaultFormatResult<Vec<_>>>()?;
         records.extend(
             self.auth
@@ -284,7 +307,7 @@ impl StoredVaultYamlV2 {
         records.extend(
             self.joins
                 .into_iter()
-                .map(ProjectionRecord::into_stored)
+                .map(|row| row.into_stored(ProjectionSection::Join))
                 .collect::<VaultFormatResult<Vec<_>>>()?,
         );
         records.extend(
@@ -296,7 +319,7 @@ impl StoredVaultYamlV2 {
         records.extend(
             self.sentinel_shares
                 .into_iter()
-                .map(ProjectionRecord::into_stored)
+                .map(|row| row.into_stored(ProjectionSection::SentinelShare))
                 .collect::<VaultFormatResult<Vec<_>>>()?,
         );
         if records
@@ -313,7 +336,7 @@ impl StoredVaultYamlV2 {
             records,
             architecture,
             name: self.name.curr()?,
-            store_id: self.store_id.curr()?,
+            store_id,
             vault_version: self.vault_version,
         })
     }
@@ -417,6 +440,12 @@ impl StoredVaultYamlV1 {
             Some([_, wrapper]) => wrapper,
             _ => &payload,
         };
+        if let Some([_, protection, ..]) = candidate.as_array().map(Vec::as_slice) {
+            return matches!(
+                protection.as_str(),
+                Some("passkey-derived" | "passkey-wrapped-local" | "pin")
+            );
+        }
         let Some(fields) = candidate.as_object() else {
             return false;
         };
@@ -449,6 +478,31 @@ mod tests {
     struct VaultYamlTestData;
 
     impl VaultYamlTestData {
+        const MIXED: &'static str = r"schema_version: 2
+vault_version: 17
+store_id: [1, store_SMypl8K0w9Y]
+name: [1, Team]
+architecture:
+  device_mode: [1, anti-hacker]
+  vault_type: [1, simple]
+  replication_type: [1, personal]
+  sentinel: [1, {state: disabled}]
+secrets:
+- id: first
+  type: [1, login]
+  data: first-ciphertext
+- id: second
+  type: [2, {kind: secret, secret: [1, api-key]}]
+  data: second-ciphertext
+";
+
+        fn assert_rejected(stored: &str) {
+            let doc = VaultFormatDocument::new(stored);
+            assert!(doc.deserialize_yaml().is_err());
+            assert!(doc.name().is_err());
+            assert!(doc.rename("Changed").is_err());
+        }
+
         fn sid(label: &str) -> SecretId {
             SecretId::from_vault_record(label)
         }
@@ -488,6 +542,126 @@ mod tests {
         ) -> VaultFormatResult<CurrentVaultYaml> {
             CurrentVaultYaml::from_records(records)
         }
+    }
+
+    #[test]
+    fn current_vault_upgrades_only_the_old_declaration_in_a_mixed_list() -> anyhow::Result<()> {
+        let mixed: StoredVaultYamlV2 = serde_yaml::from_str(VaultYamlTestData::MIXED)?;
+        let [old, sibling] = mixed.secrets.as_slice() else {
+            anyhow::bail!("expected two test rows");
+        };
+        assert_eq!(old.secret_type.as_family().version(), 1);
+        assert_eq!(sibling.secret_type.as_family().version(), 2);
+        let normalized = StoredVaultYamlVersions::V2(mixed.clone()).curr()?;
+        let doc = VaultFormatDocument::new(VaultYamlTestData::MIXED);
+        let records = doc.deserialize_yaml()?;
+        let rewritten = doc.rename("Team")?;
+        let current: StoredVaultYamlV2 = serde_yaml::from_str(rewritten.as_str())?;
+        assert_eq!(normalized, current);
+        let [upgraded, preserved] = current.secrets.as_slice() else {
+            anyhow::bail!("migration dropped a row");
+        };
+        assert_eq!(current.schema_version, 2);
+        assert_eq!(current.vault_version, mixed.vault_version);
+        assert_eq!(current.architecture, mixed.architecture);
+        assert_eq!(current.name, mixed.name);
+        assert_eq!(current.store_id, mixed.store_id);
+        assert_eq!(upgraded.key, old.key);
+        assert_eq!(upgraded.value, old.value);
+        assert_eq!(upgraded.secret_type.as_family().version(), 2);
+        assert_eq!(preserved, sibling);
+        assert_eq!(
+            VaultYamlTestData::deserialize_stored_yaml(rewritten.as_str())?,
+            records
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_projection_and_signed_scalar_row_survive_the_current_writer() -> anyhow::Result<()> {
+        let old = "schema_version: 1\nvault_version: 9\nsecrets:\n- id: first\n  type: login\n  data: first-ciphertext\n";
+        let legacy: StoredVaultYamlV1 = serde_yaml::from_str(old)?;
+        assert_eq!(serde_yaml::to_string(&legacy)?, old);
+        let doc = VaultFormatDocument::new(old);
+        let records = doc.deserialize_yaml()?;
+        let rewritten = doc.rename("Team")?;
+        let current = VaultFormatDocument::new(rewritten.as_str());
+        assert_eq!(u32::from(current.schema_version()?), 2);
+        assert_eq!(u64::from(current.version()?), 9);
+        assert_eq!(current.deserialize_yaml()?, records);
+        let [row] = records.as_slice() else {
+            anyhow::bail!("expected one migrated row");
+        };
+        assert_eq!(
+            serde_json::to_string(row)?,
+            r#"{"id":"first","type":"login","data":"first-ciphertext"}"#
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_children_and_inconsistent_sections_never_reach_a_rewrite() {
+        for (field, malformed) in [
+            ("schema_version: 2", "schema_version: 1"),
+            ("[1, Team]", "Team"),
+            ("[1, store_SMypl8K0w9Y]", "[1, invalid]"),
+            ("[1, anti-hacker]", "[7, anti-hacker]"),
+            ("[1, login]", "[3, login]"),
+            ("[1, login]", "[2, login]"),
+            ("[1, api-key]", "[9, api-key]"),
+            ("[1, api-key]", "[1, api-key, extra]"),
+            ("secrets:", "secrets: []\njoins:"),
+            ("secrets:", "secrets: []\nsentinel_shares:"),
+            (
+                "second-ciphertext",
+                r#"'[1,{"credentialId":"id","userHandle":"user","prfInput":"input","kdf":"local"}]'"#,
+            ),
+        ] {
+            VaultYamlTestData::assert_rejected(&VaultYamlTestData::MIXED.replace(field, malformed));
+        }
+        VaultYamlTestData::assert_rejected(
+            r#"schema_version: 1
+secrets:
+- id: legacy
+  data: '{"credentialId":"id","userHandle":"user","prfInput":"input","kdf":"local"}'
+"#,
+        );
+    }
+
+    #[test]
+    fn sentinel_policy_and_full_key_envelopes_are_checked_before_rename() -> anyhow::Result<()> {
+        let mut projection = StoredVaultYamlV2::from_records(&[])?;
+        let mut policy = crate::SentinelPolicy {
+            threshold: 3.into(),
+            required_participants: 2.into(),
+            ready_participants: 0.into(),
+        };
+        projection.architecture =
+            VaultArchitecture::sentinel_personal(DeviceMode::Standard, policy).into();
+        VaultYamlTestData::assert_rejected(&serde_yaml::to_string(&projection)?);
+        policy.threshold = 2.into();
+        projection.architecture =
+            VaultArchitecture::sentinel_personal(DeviceMode::Standard, policy).into();
+        assert!(
+            VaultYamlTestData::deserialize_stored_yaml(&serde_yaml::to_string(&projection)?)?
+                .is_empty()
+        );
+        let armor = "-----BEGIN AGE ENCRYPTED FILE-----\nkey\n-----END AGE ENCRYPTED FILE-----";
+        projection.auth.push(AuthYamlRecord {
+            pk_id: format!("key_{}", "b".repeat(64)),
+            secrets_key: armor.to_owned(),
+            members_key: armor.to_owned(),
+        });
+        let invalid = serde_yaml::to_string(&projection)?;
+        assert!(matches!(
+            VaultYamlTestData::deserialize_stored_yaml(&invalid),
+            Err(VaultFormatError::Validation(
+                crate::ValidationError::SentinelVaultHasFullKeyEnvelopes
+            ))
+        ));
+        VaultYamlTestData::assert_rejected(&invalid);
+        VaultYamlTestData::assert_rejected(&invalid.replace("BEGIN AGE ENCRYPTED FILE", "invalid"));
+        Ok(())
     }
 
     #[test]
@@ -657,15 +831,27 @@ mod tests {
             VaultYamlTestData::partition_yaml_records(&[invalid_typed]),
             Err(VaultFormatError::InvalidAuthRecord(_))
         ));
-        let records = [local_record, unsupported, unknown, missing, numeric]
-            .into_iter()
-            .enumerate()
-            .map(|(index, value)| StoredSecretRecord {
-                key: VaultYamlTestData::sid(&format!("device_identity_wrapped_{index}")),
-                secret_type: RecordTypeDeclarationV1::Undeclared,
-                value: StoredRecordPayload::from_trusted(value),
-            })
-            .collect::<Vec<_>>();
+        let nested = format!("[1,{local_record}]");
+        let unknown_nested = format!("[99,{local_record}]");
+        let positional = r#"[1,[2,"passkey-derived","id","user","prf","hkdf-sha256"]]"#.to_owned();
+        let records = [
+            local_record,
+            unsupported,
+            unknown,
+            missing,
+            numeric,
+            nested,
+            unknown_nested,
+            positional,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| StoredSecretRecord {
+            key: VaultYamlTestData::sid(&format!("device_identity_wrapped_{index}")),
+            secret_type: RecordTypeDeclarationV1::Undeclared,
+            value: StoredRecordPayload::from_trusted(value),
+        })
+        .collect::<Vec<_>>();
         let architecture = VaultArchitecture {
             device_mode: DeviceMode::AntiHacker,
             ..VaultArchitecture::default()

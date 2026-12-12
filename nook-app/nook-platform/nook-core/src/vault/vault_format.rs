@@ -115,7 +115,8 @@ impl<'a> VaultFormatDocument<'a> {
     pub fn schema_version(&self) -> VaultFormatResult<VaultSchemaVersion> {
         let trimmed = self.stored.trim();
         if trimmed.is_empty() {
-            return Ok(1.into());
+            // With no stored discriminator, report the schema of the first write.
+            return Ok(Self::current_schema_version());
         }
         self.detect()?;
         let projection = serde_yaml::from_str::<ProjectionHeader>(trimmed)
@@ -179,12 +180,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseStoreId)?;
-        match vault.store_id {
-            VaultStoreIdentity::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
-                crate::StoreId::parse(&id)?.to_string(),
-            )),
-            VaultStoreIdentity::Unassigned => Ok(VaultStoreIdentity::Unassigned),
-        }
+        Ok(vault.store_id)
     }
 
     /// Read grouped architecture metadata from on-disk YAML.
@@ -528,6 +524,10 @@ mod tests {
 
     #[test]
     fn detect_empty_defaults_to_yaml() -> TestResult {
+        assert_eq!(
+            VaultFormatDocument::new("  ").schema_version()?,
+            VaultFormatDocument::current_schema_version()
+        );
         assert_eq!(
             VaultFormatTestData::detect_stored_format("")?,
             VaultFormat::Yaml

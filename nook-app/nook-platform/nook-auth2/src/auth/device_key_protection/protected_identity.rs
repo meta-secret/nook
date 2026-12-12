@@ -356,6 +356,11 @@ impl WrappedDeviceIdentityV1 {
         serde_json::to_string(record).map_err(DeviceKeyProtectionError::Serialize)
     }
     pub fn parse(raw: &str) -> DeviceKeyProtectionResult<Self> {
+        if !raw.trim_start().starts_with('{') {
+            return Err(DeviceKeyProtectionError::Parse(DecodeError::custom(
+                "expected a protected device identity object",
+            )));
+        }
         let record: WrappedDeviceIdentityV1 =
             serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)?;
         WrappedDeviceIdentityVersions::V1(record)
@@ -405,6 +410,12 @@ mod tests {
     }
     #[test]
     fn wrapped_identity_rejects_an_incomplete_envelope_as_a_parse_error() {
+        assert!(matches!(
+            WrappedDeviceIdentity::parse(
+                r#"[2,"passkey-derived","id","user","prf","hkdf-sha256"]"#
+            ),
+            Err(DeviceKeyProtectionError::Parse(_))
+        ));
         assert!(matches!(
             WrappedDeviceIdentity::parse(r#"{"version":1}"#),
             Err(DeviceKeyProtectionError::Parse(_))

@@ -531,7 +531,8 @@ mod tests {
         );
 
         let stored = db.to_stored_yaml(TEST_PASSPHRASE)?;
-        assert!(stored.as_str().contains("type: login"));
+        assert!(stored.as_str().contains("kind: secret"));
+        assert!(stored.as_str().contains("- login"));
         assert!(!stored.as_str().contains("private-password"));
         assert_eq!(
             Database::from_stored_yaml(&stored, TEST_PASSPHRASE)?.list(),
