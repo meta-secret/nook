@@ -445,7 +445,7 @@ impl DeviceInventory {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_core::CompactToken;
+    use nook_core::{CompactToken, LocalIdentityKeyring};
     use rexie::{ObjectStore, Rexie};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -754,11 +754,17 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn keyring_header_rejects_malformed_or_oversize_records_and_ignores_entries() {
+    fn keyring_header_rejects_malformed_or_oversize_records_and_ignores_entries()
+    -> anyhow::Result<()> {
+        let current = serde_json::to_string(&LocalIdentityKeyring::empty())?;
+        assert_eq!(
+            KeyringReader::inspect(&JsString::from(current.as_str())),
+            SimpleKeyringHeader::V2
+        );
         for (data, expected) in [
             (
-                r#"{"version":2,"entries":[]}"#,
-                SimpleKeyringHeader::Other(2.into()),
+                r#"{"version":3,"entries":[]}"#,
+                SimpleKeyringHeader::Other(3.into()),
             ),
             (
                 r#"{"entries":[{"version":3}],"version":1}"#,
@@ -781,5 +787,6 @@ mod tests {
             KeyringReader::inspect(&JsString::from(text.as_str())),
             SimpleKeyringHeader::Unknown
         );
+        Ok(())
     }
 }

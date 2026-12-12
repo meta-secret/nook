@@ -1,8 +1,7 @@
 //! IDB must clone the whole encrypted JSON string. Copy only bounded chunks
 //! into WASM and discard each after Serde skips it. No keyring entry is decoded.
 use js_sys::JsString;
-use nook_auth2::LOCAL_IDENTITY_KEYRING_VERSION;
-use nook_core::simple_release::compatibility::SimpleKeyringHeader;
+use nook_core::simple_release::compatibility::{KeyringEnvelopeVersion, SimpleKeyringHeader};
 use serde::Deserialize;
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use std::{
@@ -13,7 +12,7 @@ use zeroize::Zeroizing;
 
 #[derive(Deserialize)]
 struct KeyringHeader {
-    version: u32,
+    version: KeyringEnvelopeVersion,
     #[serde(rename = "entries")]
     _entries: SkippedEntries,
 }
@@ -57,10 +56,7 @@ impl KeyringReader<'_> {
             offset: 0,
         };
         match serde_json::from_reader::<_, KeyringHeader>(input) {
-            Ok(header) if header.version == LOCAL_IDENTITY_KEYRING_VERSION => {
-                SimpleKeyringHeader::V1
-            }
-            Ok(header) => SimpleKeyringHeader::Other(header.version.into()),
+            Ok(header) => header.version.into(),
             Err(_) => SimpleKeyringHeader::Unknown,
         }
     }
