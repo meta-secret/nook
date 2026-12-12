@@ -1,3 +1,5 @@
+import { OwnedDeadline } from "$lib/runtime/owned-deadline";
+
 /** Browser activity lifetime for one unlocked vault interaction. */
 const ACTIVITY_EVENTS = [
   "pointerdown",
@@ -26,28 +28,11 @@ export type VaultIdleSessionTrackerConfiguration = {
   readonly onExpire: () => void;
 };
 
-enum WarningTimerKind {
-  NotScheduled = "not-scheduled",
-  Scheduled = "scheduled",
-}
-
-type WarningTimer =
-  | { kind: WarningTimerKind.NotScheduled }
-  | { kind: WarningTimerKind.Scheduled; handle: ReturnType<typeof setTimeout> };
-
-type ScheduledTimers = {
-  expire: ReturnType<typeof setTimeout>;
-  warning: WarningTimer;
-};
-
 enum SessionStateKind {
   Stopped = "stopped",
   Tracking = "tracking",
+  Warned = "warned",
 }
-
-type SessionState =
-  | { kind: SessionStateKind.Stopped }
-  | { kind: SessionStateKind.Tracking; timers: ScheduledTimers };
 
 type ActiveVaultIdleSessionRequest = {
   readonly configuration: VaultIdleSessionTrackerConfiguration;
@@ -59,14 +44,18 @@ const PASSIVE_ACTIVITY_LISTENER_OPTIONS: AddEventListenerOptions = {
 };
 
 export class ActiveVaultIdleSession {
-  private state: SessionState = { kind: SessionStateKind.Stopped };
-
+  private state = SessionStateKind.Tracking;
+  private readonly deadline = new OwnedDeadline(() => this.wake());
+  private lastActivity = performance.now();
+  private lastWallTime = Date.now();
   private readonly configuration: VaultIdleSessionTrackerConfiguration;
   private readonly activityDocument: Document;
+  private readonly warning: VaultIdleWarning;
 
   constructor(request: ActiveVaultIdleSessionRequest) {
     this.configuration = request.configuration;
     this.activityDocument = request.activityDocument;
+    this.warning = this.activeWarning();
     for (const event of ACTIVITY_EVENTS) {
       this.activityDocument.addEventListener(
         event,
@@ -74,82 +63,129 @@ export class ActiveVaultIdleSession {
         PASSIVE_ACTIVITY_LISTENER_OPTIONS,
       );
     }
-    this.scheduleTimers();
-  }
-
-  private clearTimers(timers: ScheduledTimers): void {
-    clearTimeout(timers.expire);
-    if (timers.warning.kind === WarningTimerKind.Scheduled) {
-      clearTimeout(timers.warning.handle);
-    }
-  }
-
-  private detachActivityListeners(): void {
-    for (const event of ACTIVITY_EVENTS) {
-      this.activityDocument.removeEventListener(event, this.onActivity);
-    }
-  }
-
-  private scheduleTimers(): void {
-    if (this.state.kind === SessionStateKind.Tracking)
-      this.clearTimers(this.state.timers);
-    const expire = setTimeout(
-      () => this.expire(),
-      this.configuration.timeoutMs,
+    this.activityDocument.addEventListener(
+      "visibilitychange",
+      this.onVisibility,
     );
-    let warning: WarningTimer = { kind: WarningTimerKind.NotScheduled };
-    const policy = this.configuration.warning;
-    if (
-      policy.kind === VaultIdleWarningKind.Enabled &&
-      policy.leadMs > 0 &&
-      policy.leadMs < this.configuration.timeoutMs
-    ) {
-      warning = {
-        kind: WarningTimerKind.Scheduled,
-        handle: setTimeout(
-          () => this.warn(policy.notify),
-          this.configuration.timeoutMs - policy.leadMs,
-        ),
-      };
+    this.schedule(this.configuration.timeoutMs);
+  }
+
+  private activeWarning(): VaultIdleWarning {
+    const { warning, timeoutMs } = this.configuration;
+    switch (warning.kind) {
+      case VaultIdleWarningKind.Disabled:
+        return warning;
+      case VaultIdleWarningKind.Enabled:
+        switch (warning.leadMs > 0 && warning.leadMs < timeoutMs) {
+          case true:
+            return warning;
+          case false:
+            return { kind: VaultIdleWarningKind.Disabled };
+        }
     }
-    this.state = {
-      kind: SessionStateKind.Tracking,
-      timers: { expire, warning },
-    };
+  }
+
+  // Some monotonic clocks pause during sleep. A wall-clock rollback must
+  // never buy more unlocked time either.
+  private remainingMs(): number {
+    const elapsed = Math.max(
+      performance.now() - this.lastActivity,
+      Date.now() - this.lastWallTime,
+    );
+    return Math.max(0, this.configuration.timeoutMs - elapsed);
+  }
+
+  private schedule(remainingMs: number): void {
+    switch (this.warning.kind) {
+      case VaultIdleWarningKind.Disabled:
+        return this.deadline.arm(remainingMs);
+      case VaultIdleWarningKind.Enabled: {
+        const untilWarning = Math.max(0, remainingMs - this.warning.leadMs);
+        switch (untilWarning) {
+          case 0:
+            // Arm first: a callback may stop or renew the session, or throw.
+            this.state = SessionStateKind.Warned;
+            this.deadline.arm(remainingMs);
+            this.warning.notify();
+            return;
+          default:
+            return this.deadline.arm(untilWarning);
+        }
+      }
+    }
+  }
+
+  private wake(): void {
+    const remaining = this.remainingMs();
+    switch (remaining) {
+      case 0:
+        return this.expire();
+    }
+    switch (this.state) {
+      case SessionStateKind.Stopped:
+        return;
+      case SessionStateKind.Tracking:
+        return this.schedule(remaining);
+      case SessionStateKind.Warned:
+        return this.deadline.arm(remaining);
+    }
   }
 
   private expire(): void {
-    if (this.state.kind !== SessionStateKind.Tracking) return;
-    this.clearTimers(this.state.timers);
-    this.state = { kind: SessionStateKind.Stopped };
-    this.detachActivityListeners();
-    this.configuration.onExpire();
+    switch (this.state) {
+      case SessionStateKind.Stopped:
+        return;
+      case SessionStateKind.Tracking:
+      case SessionStateKind.Warned:
+        this.stop();
+        this.configuration.onExpire();
+    }
   }
 
-  private warn(notify: () => void): void {
-    if (this.state.kind !== SessionStateKind.Tracking) return;
-    this.state = {
-      kind: SessionStateKind.Tracking,
-      timers: {
-        ...this.state.timers,
-        warning: { kind: WarningTimerKind.NotScheduled },
-      },
-    };
-    notify();
-  }
-
-  // The DOM requires a stable callback identity for listener removal.
   private readonly onActivity = (): void => this.recordActivity();
 
+  private readonly onVisibility = (): void => {
+    switch (this.activityDocument.visibilityState) {
+      case "hidden":
+        return;
+      case "visible":
+        this.deadline.cancel();
+        this.wake();
+    }
+  };
+
   recordActivity(): void {
-    if (this.state.kind === SessionStateKind.Tracking) this.scheduleTimers();
+    switch (this.state) {
+      case SessionStateKind.Stopped:
+        return;
+      case SessionStateKind.Tracking:
+        break;
+      case SessionStateKind.Warned:
+        this.deadline.cancel();
+        break;
+    }
+    // A delayed browser timer must not let the first input after expiry
+    // silently renew an already overdue session.
+    switch (this.remainingMs()) {
+      case 0:
+        return this.expire();
+    }
+    this.lastActivity = performance.now();
+    this.lastWallTime = Date.now();
+    this.state = SessionStateKind.Tracking;
+    this.schedule(this.configuration.timeoutMs);
   }
 
   stop(): void {
-    if (this.state.kind === SessionStateKind.Tracking)
-      this.clearTimers(this.state.timers);
-    this.state = { kind: SessionStateKind.Stopped };
-    this.detachActivityListeners();
+    this.deadline.cancel();
+    this.state = SessionStateKind.Stopped;
+    for (const event of ACTIVITY_EVENTS) {
+      this.activityDocument.removeEventListener(event, this.onActivity);
+    }
+    this.activityDocument.removeEventListener(
+      "visibilitychange",
+      this.onVisibility,
+    );
   }
 }
 

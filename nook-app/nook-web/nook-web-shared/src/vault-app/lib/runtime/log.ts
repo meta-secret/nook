@@ -13,7 +13,7 @@
  * - forwards `createLogger(scope).info(…)` calls: echo once via the originals,
  *   then persist,
  * - resolves the initial level from `localStorage.nook_log_level` /
- *   `VITE_LOG_LEVEL`, drives the periodic flush, and exposes `window.__nookLog`.
+ *   `VITE_LOG_LEVEL`, batches pending writes, and exposes `window.__nookLog`.
  *
  * Persistence is level-gated: only entries at or above the active level are
  * stored. For a deeper post-mortem, lower the level (`debug`/`trace`) and
@@ -37,6 +37,8 @@ import {
   log_set_level,
   log_record_with_data,
 } from "$app-wasm";
+import { Effect, Semaphore } from "effect";
+import { OwnedDeadline } from "./owned-deadline";
 import { LogLevel } from "./log-level";
 
 export { LogLevel } from "./log-level";
@@ -70,9 +72,6 @@ const LOG_LEVELS: readonly LogLevel[] = [
   LogLevel.Trace,
 ];
 
-/** How long to run the write-behind flush loop between IndexedDB writes. */
-const FLUSH_INTERVAL_MS = 250;
-
 /** Cap the pre-init replay queue so early crash loops can't grow unbounded. */
 const PRE_INIT_QUEUE_MAX = 1000;
 
@@ -101,17 +100,11 @@ export type SerializedLogContext = {
   readonly serializedContext: string;
 };
 
-enum LogFlushScheduleKind {
-  Stopped = "stopped",
-  Scheduled = "scheduled",
+enum LogBatch {
+  Empty = "empty",
+  Pending = "pending",
+  WaitingForWriter = "waiting-for-writer",
 }
-
-type LogFlushSchedule =
-  | { kind: LogFlushScheduleKind.Stopped }
-  | {
-      kind: LogFlushScheduleKind.Scheduled;
-      timer: ReturnType<typeof setInterval>;
-    };
 
 enum LogRuntimeReadinessKind {
   Pending = "pending",
@@ -244,10 +237,32 @@ declare global {
 class BrowserLogRuntime {
   private wasmReady = false;
   private logRuntimeReadiness = BrowserLogRuntime.pendingReadiness();
-  private logFlushSchedule: LogFlushSchedule = {
-    kind: LogFlushScheduleKind.Stopped,
-  };
-  private flushing = false;
+  private static readonly FLUSH_DELAY_MS = 250;
+  private batch = LogBatch.Empty;
+  private readonly flushDeadline = new OwnedDeadline(() => {
+    this.batch = LogBatch.WaitingForWriter;
+    Effect.runFork(this.writePendingBatch);
+  });
+  // Explicit flush, suspension and automatic writes share a single writer.
+  // Clear the batch only on acquiring the permit. Records received during
+  // IndexedDB work then belong to the next batch.
+  private readonly writer = Semaphore.makeUnsafe(1);
+  private readonly writeBatch = Effect.tryPromise(() => {
+    this.flushDeadline.cancel();
+    this.batch = LogBatch.Empty;
+    return log_flush();
+  });
+  private readonly writePendingBatch = this.writer.withPermit(
+    Effect.suspend(() => {
+      switch (this.batch) {
+        case LogBatch.Empty:
+          return Effect.void;
+        case LogBatch.Pending:
+        case LogBatch.WaitingForWriter:
+          return Effect.ignore(this.writeBatch);
+      }
+    }),
+  );
   private consolePatched = false;
   private diagnosticsInstalled = false;
   private preInitQueue: PendingRecord[] = [];
@@ -407,7 +422,26 @@ class BrowserLogRuntime {
     }
   }
 
+  private queueFlush(): void {
+    switch (this.batch) {
+      case LogBatch.WaitingForWriter:
+        return;
+      case LogBatch.Pending:
+      case LogBatch.Empty:
+        this.batch = LogBatch.Pending;
+    }
+    switch (this.logRuntimeReadiness.kind) {
+      case LogRuntimeReadinessKind.Pending:
+        return;
+      case LogRuntimeReadinessKind.Ready:
+        this.flushDeadline.arm(BrowserLogRuntime.FLUSH_DELAY_MS);
+    }
+  }
+
   private hostEcho(...event: HostLogEchoArguments): void {
+    // Rust sends the echo immediately before queuing the entry. Never
+    // re-enter WASM synchronously from its tracing callback.
+    this.queueFlush();
     const [level, text] = event;
     const echoArgs: Parameters<typeof this.echo>[0] = { level, text };
     this.echo(echoArgs);
@@ -428,6 +462,7 @@ class BrowserLogRuntime {
     }
     try {
       log_record(level, scope, message);
+      this.queueFlush();
     } catch {
       // Logging must never break the app.
     }
@@ -454,6 +489,7 @@ class BrowserLogRuntime {
     }
     try {
       log_record_with_data(level, scope, message, serializedContext);
+      this.queueFlush();
     } catch {
       // Logging must never break the app.
     }
@@ -723,22 +759,22 @@ class BrowserLogRuntime {
 
   async flushLogs(): Promise<void> {
     if (!this.wasmReady) return;
-    await log_flush();
+    await Effect.runPromise(this.writer.withPermit(this.writeBatch));
   }
 
   async suspendWasmLogging(): Promise<void> {
-    if (this.logFlushSchedule.kind === LogFlushScheduleKind.Scheduled) {
-      clearInterval(this.logFlushSchedule.timer);
-      this.logFlushSchedule = { kind: LogFlushScheduleKind.Stopped };
-    }
-    while (this.flushing) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
     this.wasmReady = false;
-    if (this.logRuntimeReadiness.kind === LogRuntimeReadinessKind.Ready) {
-      this.logRuntimeReadiness = BrowserLogRuntime.pendingReadiness();
+    this.flushDeadline.cancel();
+    switch (this.logRuntimeReadiness.kind) {
+      case LogRuntimeReadinessKind.Pending:
+        break;
+      case LogRuntimeReadinessKind.Ready:
+        this.logRuntimeReadiness = BrowserLogRuntime.pendingReadiness();
     }
     this.preInitQueue.length = 0;
+    // Wait for active I/O and persist its trailing batch before database
+    // cleanup. A storage failure must not prevent local recovery.
+    await Effect.runPromise(this.writePendingBatch);
   }
 
   private patchConsole() {
@@ -821,27 +857,19 @@ class BrowserLogRuntime {
           } else {
             log_record(entry.level, entry.scope, entry.message);
           }
+          this.batch = LogBatch.Pending;
         } catch {
           // Ignore — a broken early log must not block startup.
         }
       }
     }
 
-    if (this.logFlushSchedule.kind === LogFlushScheduleKind.Stopped) {
-      this.logFlushSchedule = {
-        kind: LogFlushScheduleKind.Scheduled,
-        timer: setInterval(() => {
-          if (this.flushing) return;
-          this.flushing = true;
-          void log_flush()
-            .catch(() => {
-              // Drop the batch on storage errors; logging must never break the app.
-            })
-            .finally(() => {
-              this.flushing = false;
-            });
-        }, FLUSH_INTERVAL_MS),
-      };
+    switch (this.batch) {
+      case LogBatch.Empty:
+      case LogBatch.WaitingForWriter:
+        return;
+      case LogBatch.Pending:
+        this.queueFlush();
     }
   }
 
