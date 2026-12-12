@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "IdentityProvenance adds signed site hints and encrypted device platform details to keyring creation and vault registration. Earlier writers drop the hints when copying events.",
+    "summary": "The envelope always carries its semantic version outside the signed body, including when hints are absent. IdentityProvenance adds signed site hints and encrypted device platform details to keyring creation and vault registration. Earlier writers drop the hints when copying events.",
     "enumChanges": [
       {
         "operation": "added",

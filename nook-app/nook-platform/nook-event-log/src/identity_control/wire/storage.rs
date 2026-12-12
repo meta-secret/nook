@@ -24,18 +24,14 @@ impl From<IdentityEnvelopeVersion> for Version {
 
 #[derive(Default, Deserialize)]
 #[serde(try_from = "Version")]
-enum EnvelopeRevision {
-    #[default]
-    Legacy,
-    V2,
-}
+struct EnvelopeRevision(Option<IdentityEnvelopeVersion>);
 
 impl TryFrom<Version> for EnvelopeRevision {
     type Error = EventError;
 
     fn try_from(version: Version) -> EventResult<Self> {
         if version == IdentityEventV2::VERSION {
-            Ok(Self::V2)
+            Ok(Self(Some(IdentityEnvelopeVersion)))
         } else {
             Err(EventError::ParseStoredEvent(format!(
                 "unsupported identity envelope version {version}"
@@ -45,21 +41,24 @@ impl TryFrom<Version> for EnvelopeRevision {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(from = "IdentityProvenanceV1")]
-enum ProvenanceField {
-    #[default]
-    Missing,
-    Present(IdentityProvenanceV1),
-}
+#[serde(try_from = "IdentityProvenanceV1")]
+struct ProvenanceField(IdentityProvenanceV1);
 
-impl From<IdentityProvenanceV1> for ProvenanceField {
-    fn from(provenance: IdentityProvenanceV1) -> Self {
-        Self::Present(provenance)
+impl TryFrom<IdentityProvenanceV1> for ProvenanceField {
+    type Error = EventError;
+
+    fn try_from(value: IdentityProvenanceV1) -> EventResult<Self> {
+        match value {
+            IdentityProvenanceV1::Recorded { .. } => Ok(Self(value)),
+            IdentityProvenanceV1::Unrecorded => Err(EventError::ParseStoredEvent(
+                "present provenance requires recorded evidence".to_owned(),
+            )),
+        }
     }
 }
 
 /// Spell out the flattened body for strict reads. Serde's flatten option
-/// cannot be combined with deny_unknown_fields. Defaults apply to absent
+/// cannot be combined with `deny_unknown_fields`. Defaults apply to absent
 /// keys only, so explicit nulls and duplicate keys are rejected.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,28 +79,38 @@ pub(super) struct StoredIdentityEvent {
 
 impl StoredIdentityEvent {
     fn into_revision(self) -> EventResult<IdentityEventVersions> {
-        match self.version {
-            EnvelopeRevision::Legacy => {
-                IdentityEventV1::try_from(self).map(IdentityEventVersions::V1)
-            }
-            EnvelopeRevision::V2 => IdentityEventV2::try_from(self).map(IdentityEventVersions::V2),
-        }
-    }
-
-    fn body_and_signature(self) -> EventResult<(IdentityEventBody, Ed25519Signature)> {
         self.schema_version.require_supported()?;
-        Ok((
-            IdentityEventBody {
-                schema_version: self.schema_version,
-                identity_id: self.identity_id,
-                actor_id: self.actor_id,
-                actor_signing_public_key: self.actor_signing_public_key,
-                parents: self.parents,
-                created_at: self.created_at,
-                operations: self.operations,
-            },
-            self.signature,
-        ))
+        let body = IdentityEventBody {
+            schema_version: self.schema_version,
+            identity_id: self.identity_id,
+            actor_id: self.actor_id,
+            actor_signing_public_key: self.actor_signing_public_key,
+            parents: self.parents,
+            created_at: self.created_at,
+            operations: self.operations,
+        };
+        let signature = self.signature;
+        let ProvenanceField(provenance) = self.provenance;
+        match self.version {
+            EnvelopeRevision(Some(version)) => Ok(IdentityEventVersions::V2(IdentityEventV2 {
+                version,
+                body,
+                signature,
+                provenance,
+            })),
+            // Only the original wire format had no discriminator.
+            EnvelopeRevision(None) => {
+                if !matches!(provenance, IdentityProvenanceV1::Unrecorded) {
+                    return Err(EventError::ParseStoredEvent(
+                        "legacy identity events cannot contain provenance".to_owned(),
+                    ));
+                }
+                Ok(IdentityEventVersions::V1(IdentityEventV1 {
+                    body,
+                    signature,
+                }))
+            }
+        }
     }
 }
 
@@ -109,43 +118,25 @@ impl TryFrom<StoredIdentityEvent> for IdentityEventV1 {
     type Error = EventError;
 
     fn try_from(stored: StoredIdentityEvent) -> EventResult<Self> {
-        if !matches!(stored.version, EnvelopeRevision::Legacy)
-            || !matches!(stored.provenance, ProvenanceField::Missing)
-        {
+        let IdentityEventVersions::V1(legacy) = stored.into_revision()? else {
             return Err(EventError::ParseStoredEvent(
-                "legacy identity events cannot contain a version or provenance".to_owned(),
+                "expected a legacy identity event".to_owned(),
             ));
-        }
-        let (body, signature) = stored.body_and_signature()?;
-        Ok(Self { body, signature })
+        };
+        Ok(legacy)
     }
 }
 
 impl TryFrom<StoredIdentityEvent> for IdentityEventV2 {
     type Error = EventError;
 
-    fn try_from(mut stored: StoredIdentityEvent) -> EventResult<Self> {
-        if !matches!(stored.version, EnvelopeRevision::V2) {
+    fn try_from(stored: StoredIdentityEvent) -> EventResult<Self> {
+        let IdentityEventVersions::V2(current) = stored.into_revision()? else {
             return Err(EventError::ParseStoredEvent(
                 "missing identity envelope version".to_owned(),
             ));
-        }
-        let provenance = match std::mem::take(&mut stored.provenance) {
-            ProvenanceField::Missing => IdentityProvenanceV1::Unrecorded,
-            ProvenanceField::Present(value @ IdentityProvenanceV1::Recorded { .. }) => value,
-            ProvenanceField::Present(IdentityProvenanceV1::Unrecorded) => {
-                return Err(EventError::ParseStoredEvent(
-                    "present provenance requires recorded evidence".to_owned(),
-                ));
-            }
         };
-        let (body, signature) = stored.body_and_signature()?;
-        Ok(Self {
-            version: IdentityEnvelopeVersion,
-            body,
-            signature,
-            provenance,
-        })
+        Ok(current)
     }
 }
 
