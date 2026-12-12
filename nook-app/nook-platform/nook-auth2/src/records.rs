@@ -12,7 +12,7 @@ use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, MigrationError, Nested, NestedPayload, ObjectId, ObjectVersion, ReadNested,
+    Current, MigrationError, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested,
     VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::SeqAccess;
@@ -266,8 +266,10 @@ impl From<RecordTypeDeclarationV2> for RecordTypeDeclarationVersions {
 impl ReadNested for RecordTypeDeclarationVersions {
     const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
 
-    fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        payload.read().map(Self::V1)
+    fn read_older<'de, A: SeqAccess<'de>>(
+        reader: &mut NestedReader<A, Self>,
+    ) -> Result<(), A::Error> {
+        reader.variant(Self::V1)
     }
 }
 
