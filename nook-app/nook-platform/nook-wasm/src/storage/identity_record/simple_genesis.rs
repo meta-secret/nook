@@ -19,7 +19,7 @@ pub(crate) use event::SimpleGenesisEventInput;
 
 use std::{cell::RefCell, rc::Rc};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use crate::NookError;
 use crate::storage::indexed_db::StringUpdateGuard;
@@ -108,7 +108,7 @@ impl SimpleGenesisProgress {
 #[derive(Deserialize)]
 struct GenesisFields {
     #[serde(rename = "eventState")]
-    _event_state: MarkerObject<serde::de::IgnoredAny>,
+    _event_state: MarkerObject<IgnoredAny>,
 }
 
 impl PendingSimpleGenesisV1 {

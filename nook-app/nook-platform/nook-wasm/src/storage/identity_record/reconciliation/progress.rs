@@ -10,6 +10,7 @@ use nook_app_common::{
     Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
 };
 use nook_core::{AgeArmoredCiphertext, IdentityVaultEventId, StoreId};
+use serde::de::IgnoredAny;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -66,7 +67,7 @@ pub(super) enum PendingIdentityReconciliationProgress {
 #[derive(serde::Deserialize)]
 struct ReconciliationFields {
     #[serde(rename = "progress")]
-    _progress: MarkerObject<serde::de::IgnoredAny>,
+    _progress: MarkerObject<IgnoredAny>,
 }
 
 impl PendingIdentityReconciliationV2 {
