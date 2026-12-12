@@ -7,7 +7,7 @@ when the wizard keeps the other fields mounted for editing. Inputs have no
 name, so a native submission could never carry them into a URL.
 -->
 <script lang="ts">
-  import { Input } from '$lib/components/ui/input'
+  import { Input, type InputEditEvent } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { ChoiceChips, type ChoiceChip } from '$lib/components/ui/choice-chips'
   import { onMount, tick, type Component } from 'svelte'
@@ -166,9 +166,9 @@ name, so a native submission could never carry them into a URL.
   }
 
   /** A recognised endpoint selects its service; any other leaves the pick. */
-  function endpointEdited(input: HTMLInputElement): void {
+  function endpointEdited(event: InputEditEvent): void {
     edited('endpoint')
-    const recognised = s3_endpoint_service(input.value)
+    const recognised = s3_endpoint_service(event.currentTarget.value)
     switch (recognised.kind) {
       case 'known':
         service = recognised
@@ -297,7 +297,7 @@ name, so a native submission could never carry them into a URL.
           data-testid="s3-endpoint-input"
           class="device-setup-input"
           bind:value={draft.endpoint}
-          oninput={(event) => endpointEdited(event.currentTarget)}
+          oninput={endpointEdited}
         />
         {@render fieldError('endpoint', 's3-endpoint-error')}
       </div>
