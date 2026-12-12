@@ -43,12 +43,77 @@ stored identifiers and signed bytes.
 - **Identity event and local identity keyring**
   - Each has its own writer version and its own Rust owner. The current
     writers both report version `1`. Changing one does not change the other.
+- **Persisted object revision**
+  - Each registered struct or enum has its own `ObjectId` and `ObjectVersion`.
+    For example, `VaultOperationV1` represents revision `1.0.0` of
+    `vault-operation` in both supported vault event schemas.
 
 Current builds write event schema `3` and read schemas `2` and `3`. Schema `3`
 adds checkpoint replacement fields, so schema-2 readers reject those events
 before persistence. Other unsupported versions fail with an actionable error.
 These readers verify each signature over the canonical event body under its
 recorded schema.
+
+## Migrating one persisted object
+
+Convert only values whose decoded revision differs from their target.
+A parent at its current revision can still contain a child that needs
+conversion.
+
+- Each registered object has its own Rust enum of supported revisions.
+  For example, `VaultOperationVersions` has one variant,
+  `V1(VaultOperationV1)`.
+  The variant binds the revision to its concrete payload type.
+- The reader selects the concrete type from the wire discriminator
+  or the field's declared format. It wraps each vault operation in
+  `VaultOperationVersions::V1` in memory. It preserves the original signed
+  bytes and wire discriminator.
+- The family's `into_current()` method returns the payload type declared
+  by `VersionFamily::Current`. It calls `migrate` with the decoded revision
+  and the family's `CURRENT` revision. Then `into_payload` resolves nested
+  objects even if `migrate` returned the original parent.
+
+The [migration tests](../../../../nook-app-common/src/versioned.rs) use
+a `ProfileV1` fixture whose `mode` field accepts either revision of
+`ModeVersions`. Only the mode changes. The profile and its `LabelV1`
+field stay at V1. The first fragment tests a rejected parent migration.
+The second comes from `ProfileVersions::into_payload`.
+
+```rust
+// Prohibited. The profile has no V2 representation.
+let upgrade = Migration {
+    from: ObjectVersion::V1_0_0,
+    to: ObjectVersion::V2_0_0,
+};
+assert_eq!(
+    profile.migrate(upgrade),
+    Err(MigrationError::Unsupported(upgrade))
+);
+
+// Required. Convert the mode using its own revision.
+let from = mode.version();
+let mode = mode.migrate(Migration {
+    from,
+    to: ModeVersions::CURRENT,
+})?;
+```
+
+The fixture converts `ModeV1::Offline` to `ModeV2` with `Location::Local`.
+A source that disagrees with the decoded variant fails with `SourceMismatch`.
+An unsupported conversion fails with `Unsupported`. Returning a variant
+other than the requested target fails with `TargetMismatch`.
+
+### Adding a revision
+
+1. Keep the old concrete type and its decoder. Add a concrete type
+   for the new shape and a variant carrying it in the object's enum.
+2. Implement the supported conversions in the family's `convert` method.
+   Keep historical fields bound to the revisions their wire format admits.
+   If a field accepts only V1, writing V2 there also changes the parent's
+   contract.
+3. Set `Current` to the new payload type. Register that type once under
+   the existing object ID. Verify each supported source with a stored
+   fixture and check that unrelated fields retain their values.
 
 ## Choosing a schema version
 
@@ -172,17 +237,15 @@ alone cannot establish an earlier semantic version or its change summary.
 
 ### Auditing versioned structs and enums
 
-Implement `nook_app_common::Versioned` on the owning struct or enum and
-declare its stable ID and version. Each participating crate explicitly
-lists its versioned types in `src/versioned_types.rs`. Its
-`VersionedTypes::all()` method calls
-`<T as Versioned>::descriptor()` for each. Listing a nonconforming type
-fails Rust compilation. A workspace aggregation collects those results. An independent check
-compares the crate lists against the implementations found in compiler
-Rustdoc JSON, including private items, in both directions. This includes
-versioned types that ordinary application code never constructs.
+Implement `nook_app_common::Versioned` on the current concrete struct
+or enum. Declare its stable ID and version. Each crate lists its types
+through `VersionedTypes::all()` using `<T as Versioned>::descriptor()`.
+Listing a nonconforming type fails Rust compilation.
+
+The registry compares these lists with the implementations that Rustdoc
+finds, including private types the application never constructs.
 An omitted implementation, an extra registration or a duplicate ID
-fails the registry check.
+fails the check.
 The separate coverage check follows
 durable types reachable from the four writer schemas and the browser
 layout. It requires registration for persisted enums in that scope.
@@ -197,6 +260,11 @@ reflect Serde structure or an explicit adapter for a custom encoding.
   They record the kind, Rust type, affected formats, semantic version,
   wire descriptor, predecessor and reason for the change. The release
   manifest embeds the complete snapshot under `formatRegistry`.
+- Discovery checks concrete Rust paths such as
+  `nook_event_log::event::VaultOperationV1`. When Rustdoc identifies that
+  type as the current payload of `VaultOperationVersions` at `1.0.0`,
+  the archive uses the original path `nook_event_log::event::VaultOperation`.
+  This preserves the existing descriptor and nested references.
 - For a new ID, append an addition. For a retired ID, retain its history
   and append a retirement tombstone with a null `wire` descriptor. For an
   ID rename, link the retirement’s `renamedTo` to the addition’s ID and
