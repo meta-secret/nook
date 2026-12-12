@@ -20,7 +20,7 @@ use crate::errors::{ValidationError, ValidationResult};
 use crate::provider_vault_access::{ProviderVaultAccess, ProviderVaultKeyholding};
 use crate::{
     IdentityId, IdentityPublicName, IdentityWords, ListedIdentityLog, ProviderIdentityLog,
-    ProviderKeyringDetails, ProviderListedIdentity, StoreId,
+    ProviderListedIdentity, StoreId,
 };
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
@@ -362,7 +362,7 @@ impl ProviderVaultListingRequest<'_> {
                         logs: identity_logs,
                     },
                 ),
-                details: ProviderKeyringDetails::from_log(listed, names.vaults),
+                details: listed.details.named(names.vaults),
             })
             .collect();
         ProviderVaultListing { vaults, identities }
@@ -403,7 +403,10 @@ impl ProviderVaultListing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ProviderIdentityJoin, ProviderKeyringDevices, ProviderLogCount};
+    use crate::{
+        ProviderIdentityJoin, ProviderKeyringDetails, ProviderKeyringDevices, ProviderKeyringVault,
+        ProviderLogCount, ProviderSiteHint,
+    };
     use std::slice;
 
     fn at(raw: &str) -> anyhow::Result<ProviderVaultTime> {
@@ -675,10 +678,15 @@ mod tests {
             public_name: IdentityPublicName::Unpublished,
             identity_id: theirs.clone(),
             log: theirs_facts,
-            devices: ProviderKeyringDevices::Listed {
-                devices: Vec::new(),
+            details: ProviderKeyringDetails {
+                devices: ProviderKeyringDevices::Locked,
+                vaults: vec![ProviderKeyringVault {
+                    store_id: store("store_othervault1")?,
+                    name: ProviderVaultName::Unknown,
+                    site: ProviderSiteHint::Unrecorded,
+                }],
+                ..ProviderKeyringDetails::default()
             },
-            registered_vaults: vec![store("store_othervault1")?],
         }];
         let observation = |identity: &IdentityId, token: &str| -> anyhow::Result<_> {
             Ok(ProviderVaultObservation {
@@ -820,10 +828,18 @@ mod tests {
             request_events: Vec::new(),
             public_name: IdentityPublicName::Unpublished,
             identity_id: identity_id.clone(),
-            devices: ProviderKeyringDevices::Listed {
-                devices: Vec::new(),
+            details: ProviderKeyringDetails {
+                devices: ProviderKeyringDevices::Locked,
+                vaults: vaults
+                    .iter()
+                    .map(|store_id| ProviderKeyringVault {
+                        store_id: store_id.clone(),
+                        name: ProviderVaultName::Unknown,
+                        site: ProviderSiteHint::Unrecorded,
+                    })
+                    .collect(),
+                ..ProviderKeyringDetails::default()
             },
-            registered_vaults: vaults.to_vec(),
             log: ProviderIdentityLog::Read {
                 devices: ProviderLogCount::from(1),
                 newest_device: ProviderVaultTime::Unreported,

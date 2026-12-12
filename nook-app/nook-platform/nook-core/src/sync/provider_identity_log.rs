@@ -1,11 +1,9 @@
 //! What an identity's control log tells anyone who can read the provider
 //! folder.
 //!
-//! The control log under `meta-secret-nook/<identity>/log` is signed, not
-//! encrypted: its members' public keys, when each joined, and which vaults
-//! the identity registered are already readable by the provider. A listing
-//! can show those facts on a browser that holds no key without exposing
-//! anything new. Names stay encrypted elsewhere.
+//! A provider can already read the public keys and labels in the signed
+//! control log. Discovery returns counts, registered vaults, and signed
+//! site hints. A public app ID never authorizes disclosure of the roster.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -16,10 +14,11 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::errors::VaultResult;
+use crate::provider_keyring_details::VerifiedKeyring;
 use crate::{
     AppId, EventStorageBytes, IdentityControlLog, IdentityControlState, IdentityId,
     IdentityJoinProgress, IdentityPublicName, IdentitySession, ProviderInstant,
-    ProviderKeyringDevice, ProviderKeyringDevices, ProviderVaultTime, StoreId,
+    ProviderKeyringDetails, ProviderVaultTime,
 };
 
 /// How many devices or vaults a control log lists.
@@ -168,8 +167,7 @@ pub struct ListedIdentityLog {
     pub identity_id: IdentityId,
     pub log: ProviderIdentityLog,
     pub(crate) public_name: IdentityPublicName,
-    pub(crate) devices: ProviderKeyringDevices,
-    pub(crate) registered_vaults: Vec<StoreId>,
+    pub(crate) details: ProviderKeyringDetails,
 }
 
 impl ListedIdentityLog {
@@ -206,23 +204,14 @@ impl ProviderIdentityLogEvents {
                 identity_id,
                 log: ProviderIdentityLog::Absent,
                 public_name: IdentityPublicName::Unpublished,
-                devices: ProviderKeyringDevices::Unavailable,
-                registered_vaults: Vec::new(),
+                details: ProviderKeyringDetails::default(),
             });
         }
         let log = IdentityControlLog::new(identity_id.clone())
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
-        let state = IdentityControlState::project(&log)?;
-        let devices = state
-            .device_members()
-            .map(ProviderKeyringDevice::from)
-            .collect::<Vec<_>>();
-        let registered_vaults = state
-            .vaults
-            .iter()
-            .map(|vault| vault.store_id.clone())
-            .collect::<Vec<_>>();
+        let verified = VerifiedKeyring::read(&log)?;
+        let state = verified.state();
         let mut joining_time = Vec::with_capacity(state.members.len());
         for (member, _) in state.app_members() {
             if let Some(event) = log.event(&member.approved_in) {
@@ -233,7 +222,7 @@ impl ProviderIdentityLogEvents {
         }
         let (held_here, join) = match this_browser {
             ListingIdentity::NoIdentityInUse => (false, ProviderIdentityJoin::NotAsked),
-            ListingIdentity::InUse(key) => key.standing_in(&state),
+            ListingIdentity::InUse(key) => key.standing_in(state),
         };
         let request_events = match this_browser {
             ListingIdentity::InUse(key)
@@ -256,21 +245,20 @@ impl ProviderIdentityLogEvents {
             request_events,
             identity_id,
             log: ProviderIdentityLog::Read {
-                devices: ProviderLogCount::of(devices.len()),
+                devices: ProviderLogCount::of(state.device_members().count()),
                 newest_device: joining_time
                     .into_iter()
                     .max()
                     .map_or(ProviderVaultTime::Unreported, |at| {
                         ProviderVaultTime::Reported { at }
                     }),
-                vaults: ProviderLogCount::of(registered_vaults.len()),
+                vaults: ProviderLogCount::of(state.vaults.len()),
                 recovery_passphrases: ProviderLogCount::of(state.recovery_members().count()),
                 this_browser: held_here,
                 join,
             },
-            devices: ProviderKeyringDevices::Listed { devices },
-            registered_vaults,
-            public_name: state.public_name,
+            details: verified.locked_details()?,
+            public_name: state.public_name.clone(),
         })
     }
 }
@@ -282,7 +270,7 @@ mod tests {
         AppKey, IdentityApprovalRequest, IdentityControlOperation, IdentityEvent,
         IdentityEventSigning, IdentityGenesisRequest, IdentityMemberAddition, IdentityMemberKeys,
         IdentityRecoveryAddition, IdentityVaultRegistration, MemberDevice, OpenedVaultDek,
-        SigningIdentity,
+        ProviderKeyringDevice, ProviderKeyringDevices, SigningIdentity, StoreId,
     };
     use crate::{
         BrowserNames, KnownIdentityName, ProviderVaultKeyholding, ProviderVaultListingRequest,
@@ -292,7 +280,6 @@ mod tests {
         IsoTimestamp, MemberLabel, RecoveryPhrase, RecoverySecret, RecoveryStrength, VaultKeys,
     };
     use nook_event_log::{EventId, IdentityNaming};
-    use std::slice;
 
     struct Device {
         app: AppKey,
@@ -411,7 +398,18 @@ mod tests {
             }
         );
         assert_eq!(&listed.identity_id, log.identity_id());
-        assert_eq!(listed.registered_vaults, [store_id]);
+        assert_eq!(
+            listed.details.created_at,
+            ProviderVaultTime::Reported {
+                at: ProviderInstant::parse_rfc3339("2026-10-12T00:00:00Z")?,
+            }
+        );
+        assert_eq!(listed.details.site, crate::ProviderSiteHint::Unrecorded);
+        let [vault] = listed.details.vaults.as_slice() else {
+            anyhow::bail!("one vault was registered");
+        };
+        assert_eq!(vault.store_id, store_id);
+        assert_eq!(vault.site, crate::ProviderSiteHint::Unrecorded);
         // A browser whose app key is one of the devices opens it.
         let key = ListingAppKey {
             app_id: founder,
@@ -419,6 +417,7 @@ mod tests {
             local: ListingLocalIdentity::InUse,
         };
         let here = provider_events(&log)?.read(&ListingIdentity::InUse(key))?;
+        assert_eq!(here.details.devices, ProviderKeyringDevices::Locked);
         assert!(matches!(
             here.log,
             ProviderIdentityLog::Read {
@@ -685,9 +684,27 @@ mod tests {
         }
 
         let listed = provider_events(&fixture.log)?.read(&ListingIdentity::NoIdentityInUse)?;
-        let ProviderKeyringDevices::Listed { devices } = listed.devices else {
-            anyhow::bail!("a verified log lists its active devices");
+        assert_eq!(listed.details.devices, ProviderKeyringDevices::Locked);
+        let serialized = serde_json::to_string(&listed.details)?;
+        assert!(!serialized.contains(laptop.app.app_id().as_str()));
+        assert!(!serialized.contains("Laptop"));
+        let view = crate::provider_keyring_details::VerifiedKeyring::read(&fixture.log)?;
+        assert_eq!(view.devices(&revoked.app)?, ProviderKeyringDevices::Locked);
+        assert_eq!(
+            view.devices(&fixture.asking.app)?,
+            ProviderKeyringDevices::Locked
+        );
+        let ProviderKeyringDevices::Listed {
+            devices,
+            creator,
+            creator_device,
+            ..
+        } = view.devices(&laptop.app)?
+        else {
+            anyhow::bail!("an active app key opens its roster");
         };
+        assert_eq!(creator.app_id, *fixture.founder.app.app_id());
+        assert_eq!(creator_device, crate::CreatorDevice::Unavailable);
         assert_eq!(devices.len(), 2);
         assert!(devices.contains(&ProviderKeyringDevice {
             app_id: fixture.founder.app.app_id().clone(),
@@ -724,10 +741,10 @@ mod tests {
         fixture.append(Signer::Founder, sealed)?;
         let legacy = provider_events(&fixture.log)?.read(&ListingIdentity::NoIdentityInUse)?;
         assert_eq!(legacy.public_name, IdentityPublicName::Unpublished);
-        assert_eq!(
-            legacy.registered_vaults.as_slice(),
-            slice::from_ref(&store_id)
-        );
+        let [vault] = legacy.details.vaults.as_slice() else {
+            anyhow::bail!("the verified registry retains the vault while locked");
+        };
+        assert_eq!(vault.store_id, store_id);
         let initial = PublicKeyringLabel::parse("Shared")?;
         fixture.append(
             Signer::Founder,
@@ -776,6 +793,127 @@ mod tests {
     }
 
     #[test]
+    fn verified_sites_are_public_but_platforms_require_the_opening_member() -> anyhow::Result<()> {
+        use crate::{
+            CreationOrigin, CreationRpId, CreatorDevice, IdentityCreationEvidence, ObservedRpId,
+            PasskeyObservedPlatform, ProviderSiteHint, ProviderVaultRegistrar,
+            VaultRegistrationEvidence,
+        };
+        let founder = Device::new()?;
+        let identity_id = IdentityId::generate()?;
+        let created = IsoTimestamp::parse("2026-10-12T00:00:00Z")?;
+        let genesis = IdentityEvent::genesis(IdentityGenesisRequest {
+            identity_id: &identity_id,
+            founder: founder.keys(),
+            signing: IdentityEventSigning {
+                signing_key: founder.signer.signing_key(),
+                created_at: &created,
+            },
+        })?;
+        let origin = CreationOrigin::try_from("http://localhost:4173".to_owned())?;
+        let rp_id = ObservedRpId::try_from("localhost".to_owned())?;
+        let recorded = IdentityCreationEvidence {
+            origin: origin.clone(),
+            rp_id: CreationRpId::Observed(rp_id.clone()),
+            platform: PasskeyObservedPlatform::Linux,
+            signer: &founder.signer,
+        }
+        .record(genesis)?;
+        let log = IdentityControlLog::new(identity_id).insert(recorded)?.log;
+        let state = IdentityControlState::project(&log)?;
+        let store_id = StoreId::generate()?;
+        let operation = state.vault_registration_operation(IdentityVaultRegistration {
+            dek: OpenedVaultDek {
+                store_id: &store_id,
+                key_epoch: &EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
+                keys: &VaultKeys::generate()?,
+            },
+        })?;
+        let registered = IsoTimestamp::parse("2026-10-27T17:28:00Z")?;
+        let event = log.build_append(
+            vec![operation],
+            &IdentityEventSigning {
+                signing_key: founder.signer.signing_key(),
+                created_at: &registered,
+            },
+        )?;
+        let vault_origin = CreationOrigin::try_from("https://app.nokey.sh".to_owned())?;
+        let registration = IdentityCreationEvidence {
+            origin: vault_origin.clone(),
+            rp_id: CreationRpId::Unrecorded,
+            platform: PasskeyObservedPlatform::Android,
+            signer: &founder.signer,
+        }
+        .register(VaultRegistrationEvidence {
+            event,
+            state: &state,
+        })?;
+        let log = log.insert(registration)?.log;
+        let listed = provider_events(&log)?.read(&ListingIdentity::NoIdentityInUse)?;
+        assert_eq!(
+            listed.details.site,
+            ProviderSiteHint::RecordedWithPasskey { origin, rp_id }
+        );
+        let [vault] = listed.details.vaults.as_slice() else {
+            anyhow::bail!("the signed vault link must survive discovery");
+        };
+        assert_eq!(
+            vault.site,
+            ProviderSiteHint::Recorded {
+                origin: vault_origin
+            }
+        );
+        assert_eq!(listed.details.devices, ProviderKeyringDevices::Locked);
+        let serialized = serde_json::to_string(&listed.details)?;
+        assert!(!serialized.contains("platform"));
+        assert!(!serialized.contains("recipients"));
+        assert!(!serialized.contains(founder.app.app_id().as_str()));
+
+        let verified = VerifiedKeyring::read(&log)?;
+        assert_eq!(
+            verified.devices(&AppKey::generate()?)?,
+            ProviderKeyringDevices::Locked
+        );
+        let ProviderKeyringDevices::Listed {
+            creator_device,
+            registrations,
+            creator,
+            ..
+        } = verified.devices(&founder.app)?
+        else {
+            anyhow::bail!("the founder can inspect its keyring");
+        };
+        assert_eq!(
+            creator_device,
+            CreatorDevice::Observed {
+                platform: PasskeyObservedPlatform::Linux
+            }
+        );
+        let [registration] = registrations.as_slice() else {
+            anyhow::bail!("this keyring has one registration");
+        };
+        assert_eq!(registration.store_id, store_id);
+        assert_eq!(registration.site, vault.site);
+        assert_eq!(
+            registration.registered_at,
+            ProviderVaultTime::Reported {
+                at: ProviderInstant::parse_rfc3339(registered.as_str())?,
+            }
+        );
+        assert_eq!(
+            registration.registrar,
+            ProviderVaultRegistrar::Member { member: creator }
+        );
+        assert_eq!(
+            registration.registrar_device,
+            CreatorDevice::Observed {
+                platform: PasskeyObservedPlatform::Android,
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_folder_without_log_events_has_no_facts_and_a_damaged_log_fails() -> anyhow::Result<()> {
         let identity_id = IdentityId::generate()?;
         let empty = ProviderIdentityLogEvents {
@@ -784,7 +922,7 @@ mod tests {
         }
         .read(&ListingIdentity::NoIdentityInUse)?;
         assert_eq!(empty.log, ProviderIdentityLog::Absent);
-        assert_eq!(empty.devices, ProviderKeyringDevices::Unavailable);
+        assert_eq!(empty.details.devices, ProviderKeyringDevices::Unavailable);
 
         // A log event that does not parse is reported, not skipped.
         let mut damaged = provider_events(&two_device_log()?.0)?;

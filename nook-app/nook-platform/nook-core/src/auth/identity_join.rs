@@ -629,17 +629,16 @@ mod tests {
         let mut identity = Identity::with_two_vaults()?;
         let asking = Device::new()?;
         identity.receive_request(&asking)?;
-        let state = identity.state()?;
-        let view = |app_id: &AppId| {
+        let view = |app_key: &AppKey| {
             IdentityControlSnapshot::project(&IdentityControlSnapshotRequest {
-                state: &state,
+                log: &identity.log,
                 identity_label: "Family",
-                current_app_id: app_id,
+                app_key,
                 providers: &[],
             })
         };
 
-        let member = view(identity.founder.app.app_id());
+        let member = view(&identity.founder.app)?;
         let [request] = member.join_requests.as_slice() else {
             anyhow::bail!("the member must see exactly one request");
         };
@@ -647,8 +646,10 @@ mod tests {
         assert_eq!(request.label, "Phone");
         assert_eq!(request.requested_at, identity.at.as_str());
 
-        let asking_view = view(asking.app.app_id());
+        let asking_view = view(&asking.app)?;
         assert_eq!(asking_view.standing, IdentityControlStanding::PendingJoin);
+        assert!(asking_view.members.is_empty());
+        assert_eq!(asking_view.creation, crate::KeyringCreation::Unavailable);
         assert!(asking_view.join_requests.is_empty());
         Ok(())
     }
