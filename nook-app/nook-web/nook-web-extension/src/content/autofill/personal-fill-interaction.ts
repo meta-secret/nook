@@ -52,7 +52,7 @@ import {
   RuntimeMessageDeliveryKind,
 } from './runtime-message-adapter'
 import {
-  scanState,
+  autofillActivity,
   widgetState,
   WidgetCredentialActuation,
   WidgetSelectionAdmission,
@@ -772,7 +772,7 @@ export class PersonalFillInteraction {
     return Effect.sync(() => {
       widgetState.credentialActuation =
         WidgetCredentialActuation.FocusedSelection
-      scanState.invalidatePendingScan()
+      autofillActivity.invalidate()
       return selection
     })
   }
@@ -781,7 +781,7 @@ export class PersonalFillInteraction {
     return Effect.sync(() => {
       widgetState.credentialActuation = WidgetCredentialActuation.Idle
       this.cancelPicker()
-      scanState.schedule()
+      autofillActivity.selectionReleased()
     })
   }
 
@@ -830,8 +830,8 @@ const personalSensorRequest: ConstructorParameters<
 >[0] = {
   document,
   schedule: () => {
-    scanState.invalidatePendingScan()
-    scanState.schedule()
+    autofillActivity.invalidate()
+    autofillActivity.focusedTargetChanged()
   },
 }
 export const personalFillTargetSensor = new FocusedCredentialTargetSensor(

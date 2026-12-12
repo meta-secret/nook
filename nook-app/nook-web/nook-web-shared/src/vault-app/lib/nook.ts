@@ -1,5 +1,6 @@
 import {
   NativeVaultStorageFailure,
+  OperationFailure,
   type VaultStorageFailure,
 } from "$lib/runtime/storage-failure";
 import {
@@ -7,14 +8,18 @@ import {
   VaultEngineFailure,
 } from "$lib/runtime/wasm-bootstrap";
 import { err, ok, type Result } from "neverthrow";
+import { Effect } from "effect";
 import type { NookStorageConnection } from "$app-wasm";
 import type {
+  NookFailure,
   NookImportResult,
   NookJoinRequest,
   PasswordGenerationOptions,
   NookSecretListItem,
   NookSecretRecord,
   NookVaultManager,
+  NookVaultStatusBatch,
+  NookVaultStatusReceiver,
   NookVaultMember,
   NookVaultSyncResult,
 } from "$app-wasm";
@@ -30,7 +35,7 @@ import {
   generate_secret_id,
   VaultAccessStatus,
 } from "$app-wasm";
-import { browserLogRuntime } from "$lib/runtime/log";
+import { browserLogRuntime, type SerializedLogContext } from "$lib/runtime/log";
 
 export type {
   NookImportResult,
@@ -140,7 +145,7 @@ export class VaultManagerRuntime {
     if (manager.isOk()) {
       try {
         browserLogRuntime.initWasmLogging();
-        this.drainStatusIntoLog(manager.value);
+        this.drainStatusIntoLog(manager.value.status_receiver());
       } catch {
         manager.value.free();
         return err(VaultEngineFailure.ManagerCreation);
@@ -149,16 +154,40 @@ export class VaultManagerRuntime {
     return manager;
   }
 
-  private drainStatusIntoLog(manager: NookVaultManager) {
-    setInterval(() => {
-      try {
-        for (const status of manager.drain_status_log()) {
-          wasmLog.debug(status);
-        }
-      } catch {
-        // Manager may be mid-borrow by an async &mut call; retry next tick.
-      }
-    }, 500);
+  /** The detached receiver holds no manager borrow while waiting for statuses. */
+  private drainStatusIntoLog(receiver: NookVaultStatusReceiver): void {
+    const log = browserLogRuntime.createLogger("wasm");
+    const receive = Effect.tryPromise(() => receiver.next_status_batch());
+    const untilClosed: Effect.Repeat.Options<NookVaultStatusBatch> = {
+      until: (batch) => batch.kind === "Closed",
+    };
+    Effect.runFork(
+      receive.pipe(
+        Effect.tap((batch) => {
+          switch (batch.kind) {
+            case "Closed":
+              return Effect.void;
+            case "Messages":
+              return Effect.sync(() => batch.messages.forEach(log.debug));
+          }
+        }),
+        Effect.repeat(untilClosed),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            const category: Pick<NookFailure, "kind"> = {
+              kind: OperationFailure.caught(error.cause).failure.kind,
+            };
+            const warning: SerializedLogContext = {
+              message: "status channel failed",
+              serializedContext: JSON.stringify(category),
+            };
+            log.warnWithContext(warning);
+          }),
+        ),
+        Effect.ensuring(Effect.sync(() => receiver.free())),
+        Effect.uninterruptible,
+      ),
+    );
   }
 }
 
@@ -176,16 +205,6 @@ export class VaultStorageSynchronization {
   }
 }
 
-const wasmLog = browserLogRuntime.createLogger("wasm");
-
-/**
- * Pipe the wasm manager's status channel (e.g. `GITHUB_FETCH_START`,
- * `DECRYPT_SUCCESS`) into the persistent IndexedDB log at debug level.
- *
- * Uses the non-blocking `drain_status_log` on an interval — the awaiting
- * `next_status` variant would hold the wasm-bindgen borrow and deadlock
- * every `&mut self` manager call.
- */
 /** Build a validated YAML payload from a core-owned secret form variant. */
 export function buildSecretYaml(fields: NookSecretFormFields): string {
   try {

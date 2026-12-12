@@ -14,20 +14,6 @@ vi.hoisted(() => {
 })
 vi.mock(
   '../../../../nook-web-extension/src/content/autofill/companion-wasm-gate',
-  () => ({
-    queueSubmitCaptureUntilCompanionWasmReady: () => ({
-      capture: () => {},
-      discard: () => {},
-      enable: () => {},
-    }),
-    runAfterCompanionWasmReady: async () => {},
-  }),
-)
-vi.mock(
-  '../../../../nook-web-extension/src/content/autofill/companion-wasm-readiness',
-  () => ({
-    companionWasmReadiness: { waitForExtensionClassification: async () => {} },
-  }),
 )
 import {
   CompanionWasmSessionMessageType,
@@ -52,7 +38,7 @@ import type { FocusedFieldWidget } from '../../../../nook-web-extension/src/cont
 import type { PersonalPickerFrameMount } from '../../../../nook-web-extension/src/content/autofill/personal-picker-frame'
 import { PilotVaultConnectionKind } from '../../../../nook-web-extension/src/content/autofill/widget-presentation-state'
 import {
-  scanState,
+  autofillActivity,
   widgetState,
   WidgetCredentialActuation,
 } from '../../../../nook-web-extension/src/content/autofill/state'
@@ -62,7 +48,7 @@ import {
   type ExtensionRuntimeRequest,
 } from '../../../../nook-web-extension/src/content/autofill/runtime-message-adapter'
 import { workflowUi } from '../../../../nook-web-extension/src/content/autofill/workflow-ui'
-import { AuthenticationScanRenderLifecycle } from '../../../../nook-web-extension/src/content/autofill'
+import { AutofillController } from '../../../../nook-web-extension/src/content/autofill'
 import {
   FocusedUiDisposition,
   focusedCredentialInteraction,
@@ -333,7 +319,7 @@ beforeEach(() => {
   widgetState.dismissed = false
   widgetState.busy = false
   widgetState.credentialActuation = WidgetCredentialActuation.Idle
-  vi.spyOn(scanState, 'schedule').mockImplementation(() => {})
+  vi.spyOn(autofillActivity, 'selectionReleased').mockImplementation(() => {})
 })
 afterEach(() => {
   workflowUi.removeWidget()
@@ -583,9 +569,12 @@ class InconclusiveScanFixture {
     .mockImplementation(() =>
       Effect.runPromise(Effect.succeed(PersonalFillDisposition.Unavailable)),
     )
-  readonly lifecycle: AuthenticationScanRenderLifecycle
+  readonly lifecycle: AutofillController
 
   constructor() {
+    const field = document.createElement('input')
+    document.body.append(field)
+    field.focus()
     vi.spyOn(
       authenticatorEnrollmentInteraction,
       'enrollmentScanBlocked',
@@ -633,9 +622,9 @@ class InconclusiveScanFixture {
       'authenticationAuthenticatorSetupSnapshotIsCurrent',
     ).mockReturnValue(true)
     const lifecycleRequest: ConstructorParameters<
-      typeof AuthenticationScanRenderLifecycle
-    >[0] = { scanState }
-    this.lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
+      typeof AutofillController
+    >[0] = { autofillActivity }
+    this.lifecycle = new AutofillController(lifecycleRequest)
   }
 
   focusedDisposition(disposition: FocusedUiDisposition): void {
@@ -650,7 +639,7 @@ describe('personal fill only when the credential path has nothing to offer', () 
     const fixture = new InconclusiveScanFixture()
     fixture.focusedDisposition(FocusedUiDisposition.Ready)
 
-    await fixture.lifecycle.scanAndRender()
+    await fixture.lifecycle.documentReady()
 
     expect(fixture.focused).toHaveBeenCalledOnce()
     expect(fixture.personal).not.toHaveBeenCalled()
@@ -660,7 +649,7 @@ describe('personal fill only when the credential path has nothing to offer', () 
     const fixture = new InconclusiveScanFixture()
     fixture.focusedDisposition(FocusedUiDisposition.Unavailable)
 
-    await fixture.lifecycle.scanAndRender()
+    await fixture.lifecycle.documentReady()
 
     expect(fixture.focused).toHaveBeenCalledOnce()
     expect(fixture.personal).toHaveBeenCalledOnce()

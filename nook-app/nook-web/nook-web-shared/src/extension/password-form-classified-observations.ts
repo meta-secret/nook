@@ -1,3 +1,5 @@
+import { WorkflowObservationPass } from "./password-form-observation-pass";
+import type { PasswordFormWorkflowObservation } from "./password-form-workflow-observation";
 import type { AuthenticationAuthenticatorSetupObservation } from "./nook-companion-wasm/nook_companion_wasm.js";
 import {
   revalidate_approved_authentication_workflow,
@@ -26,6 +28,7 @@ export type ClassifiedAuthenticationWorkflowObservation = {
 };
 
 type ClassifiedAuthenticationWorkflowRequest = {
+  readonly owner?: PasswordFormWorkflowObservation;
   workflowForms: PasswordFormObservation[];
   authenticatorSetupHint: AuthenticationAuthenticatorSetupObservation;
   backupCodesHint: boolean;
@@ -52,26 +55,27 @@ export class AuthenticationWorkflowClassification {
     private readonly request: ClassifiedAuthenticationWorkflowRequest,
   ) {}
   get observations(): ClassifiedAuthenticationWorkflowObservation[] {
-    const { workflowForms, authenticatorSetupHint, backupCodesHint } =
-      this.request;
+    const {
+      workflowForms,
+      authenticatorSetupHint,
+      backupCodesHint,
+      owner = passwordFormInteraction,
+    } = this.request;
+    const pass = new WorkflowObservationPass();
     return workflowForms.flatMap((observation) => {
       const factsRequest: Parameters<
-        typeof passwordFormInteraction.authenticationPageObservationFacts
+        typeof owner.authenticationPageObservationFacts
       >[0] = {
         observation,
+        pass,
         authenticatorSetupHint,
         backupCodesCopy: backupCodesHint ? "Save backup codes" : "",
       };
-      const facts =
-        passwordFormInteraction.authenticationPageObservationFacts(
-          factsRequest,
-        );
+      const facts = owner.authenticationPageObservationFacts(factsRequest);
       const authenticationContext = facts.ceremony.authenticationContext;
       const fields = facts.fields;
       return authenticationContext &&
-        passwordFormInteraction.authenticationPageObservationFactsIsAdmissible(
-          facts,
-        ) &&
+        owner.authenticationPageObservationFactsIsAdmissible(facts) &&
         authenticationFactBounds.controlTextsFit([
           authenticationContext.sourceOrigin,
           authenticationContext.formIdentity,

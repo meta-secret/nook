@@ -187,6 +187,9 @@
   let editingItem = $state<SecretEditor>({ kind: SecretEditorKind.Creating })
   let editLoadSequence = 0
   let authenticatorCodes = $state<Record<string, AuthenticatorCodeView>>({})
+  const authenticatorCodeCount = $derived(
+    Object.keys(authenticatorCodes).length,
+  )
   const passkeySelection = new PasskeyDetailSelection(() => vault)
 
   class SecretVaultOrdering {
@@ -614,6 +617,10 @@
   }
 
   $effect(() => {
+    switch (authenticatorCodeCount) {
+      case 0:
+        return
+    }
     const timer = setInterval(() => {
       const now = Math.floor(Date.now() / 1000)
       const nextCodes = { ...authenticatorCodes }

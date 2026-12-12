@@ -748,7 +748,9 @@ class AuthenticationWidgetShell {
     }
     host.attachShadow(nookTypedArgs0_1).append(style, panel)
     inPageSurfaceMount.parent().append(host)
-    this.ui.widgetState.attachHost(host)
+    authenticationWidgetPosition.watchViewport(
+      this.ui.widgetState.attachHost(host),
+    )
     this.ui.widgetState.assignWorkflowKey(workflowKey)
     this.ui.widgetState.setRenderedWorkflowRoot(workflowRoot)
 

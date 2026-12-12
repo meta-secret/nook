@@ -24,6 +24,26 @@ export class WorkflowPolicyDecisions {
   readonly pageFactsAdmissibility = new Map<string, boolean>();
   readonly implicitSubmissions = new Map<string, boolean>();
 
+  static implicitObservation(
+    facts: AuthenticationPolicyInputs["pageFacts"][number],
+  ): AuthenticationPolicyInputs["implicitSubmissions"][number] {
+    return {
+      fields: facts.fields,
+      ceremony: facts.ceremony,
+      controlLabel: "",
+      controlMachineIdentity: "",
+    };
+  }
+
+  applyImplicit({ inputs, decisions }: PolicyProjection): void {
+    for (const [index, request] of inputs.implicitSubmissions.entries()) {
+      this.implicitSubmissions.set(
+        JSON.stringify(request),
+        decisions.implicitSubmissions[index] === true,
+      );
+    }
+  }
+
   clear(): void {
     this.transportability.clear();
     this.advanceControls.clear();
@@ -53,6 +73,8 @@ export class WorkflowPolicyDecisions {
   }
 
   applyPageFacts({ facts, decisions }: FactProjection): void {
+    this.pageFactsAdmissibility.clear();
+    this.pageFactsPriorities.clear();
     for (const [index, request] of facts.entries()) {
       const key = JSON.stringify(request);
       const priority = decisions.pageFactsPriorities[index];

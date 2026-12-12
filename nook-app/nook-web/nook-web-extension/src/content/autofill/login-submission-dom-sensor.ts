@@ -1,3 +1,4 @@
+import { outermostElements } from './mutation-roots'
 import { semanticSubmitControlSelector } from '../../../../nook-web-shared/src/extension/authentication-control-selectors'
 import type { AuthenticationMutationBatch } from '../../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import {
@@ -490,6 +491,7 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
   }
 
   rememberPasswordMutations(mutations: AuthenticationMutationBatch): void {
+    const additions = new Set<Element>()
     for (const mutation of mutations) {
       switch (mutation.type) {
         case 'attributes':
@@ -497,30 +499,27 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
           break
         case 'childList':
           for (const node of mutation.addedNodes) {
-            this.rememberAddedPasswordFields(node)
+            if (node instanceof Element) additions.add(node)
           }
           break
         case 'characterData':
           break
       }
     }
+    // A type change can carry password history even after the field is revealed.
+    // Only coalesce the live subtree reads, including detached additions.
+    for (const root of outermostElements(additions))
+      this.rememberAddedPasswordFields(root)
   }
 
-  private rememberAddedPasswordFields(node: Node): void {
-    switch (true) {
-      case node instanceof HTMLInputElement:
-        this.rememberCurrentPasswordField(node)
-        return
-      case node instanceof Element:
-        for (const field of node.querySelectorAll<HTMLInputElement>(
-          'input[type="password"]',
-        )) {
-          this.passwordIdentities.set(field, this.fieldIdentity(field))
-        }
-        break
-      case true:
-      default:
-        break
+  private rememberAddedPasswordFields(node: Element): void {
+    if (node instanceof HTMLInputElement)
+      this.rememberCurrentPasswordField(node)
+    if (!node.childElementCount) return
+    for (const field of node.querySelectorAll<HTMLInputElement>(
+      'input[type="password"]',
+    )) {
+      this.passwordIdentities.set(field, this.fieldIdentity(field))
     }
   }
 
@@ -579,7 +578,7 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
               event,
               root: event.target,
             }
-            return this.snapshot(request)
+            return this.snapshotForm(request)
           }
           case true:
           default:
@@ -667,7 +666,7 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
               event,
               root: control.form,
             }
-            return this.snapshot(request)
+            return this.snapshotForm(request)
           }
           case true:
           default:
@@ -682,62 +681,59 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
     switch (true) {
       case owned instanceof HTMLFormElement: {
         const request: LoginSubmissionRootObservation = { event, root: owned }
-        return this.snapshot(request)
+        return this.snapshotForm(request)
       }
       case true:
       default:
         break
     }
-    let root = control.parentElement
-    while (
-      root &&
-      root !== document.body &&
-      root !== document.documentElement
+    const ancestors: HTMLElement[] = []
+    for (
+      let root = control.parentElement;
+      root && root !== document.body && root !== document.documentElement;
+      root = root.parentElement
     ) {
-      const inputs = this.unownedInputs(root)
-      switch (inputs.length >= 2) {
-        case true: {
-          const request: LoginSubmissionRootObservation = { event, root }
+      ancestors.push(root)
+      if (root.matches('section, article, aside, nav, main, [role="form"]'))
+        break
+    }
+    const boundary = ancestors.at(-1)
+    if (boundary) {
+      // Collect once inside the same outer boundary, then select the nearest
+      // ancestor with two unowned inputs in their original document order.
+      const candidates = Array.from(
+        boundary.getElementsByTagName('input'),
+      ).filter((field) => !field.form)
+      if (candidates.length >= 2 && candidates.some(canContainPassword)) {
+        for (const root of ancestors) {
+          const fields = candidates.filter((field) => root.contains(field))
+          if (fields.length < 2) continue
+          const request: LoginSubmissionFieldSnapshot = { event, root, fields }
           return this.snapshot(request)
         }
-        case false:
-          break
       }
-      switch (
-        root.matches('section, article, aside, nav, main, [role="form"]')
-      ) {
-        case true:
-          return { kind: LoginSubmissionDomObservationKind.Ignored }
-        case false:
-          break
-      }
-      root = root.parentElement
     }
     return { kind: LoginSubmissionDomObservationKind.Ignored }
   }
 
-  private unownedInputs(root: HTMLElement): HTMLInputElement[] {
-    return Array.from(root.querySelectorAll<HTMLInputElement>('input')).filter(
-      (field) => !field.form,
+  private snapshotForm({
+    event,
+    root,
+  }: LoginSubmissionRootObservation): LoginSubmissionDomObservation {
+    const fields = Array.from(root.elements).filter(
+      (field) => field instanceof HTMLInputElement,
     )
+    const request: LoginSubmissionFieldSnapshot = { event, root, fields }
+    return this.snapshot(request)
   }
 
   private snapshot({
     event,
     root,
-  }: LoginSubmissionRootObservation): LoginSubmissionDomObservation {
-    let fields: HTMLInputElement[]
-    switch (true) {
-      case root instanceof HTMLFormElement:
-        fields = Array.from(root.elements).filter(
-          (field) => field instanceof HTMLInputElement,
-        )
-        break
-      case true:
-      default:
-        fields = this.unownedInputs(root)
-        break
-    }
+    fields,
+  }: LoginSubmissionFieldSnapshot): LoginSubmissionDomObservation {
+    if (fields.length < 2 || !fields.some(canContainPassword))
+      return { kind: LoginSubmissionDomObservationKind.Ignored }
     const inputs: LoginSubmissionInputs = fields
       .filter((field) => this.isRenderedInput(field))
       .map((field) => ({
@@ -756,10 +752,22 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
 
 type LoginSubmissionRootObservation = {
   readonly event: Event
-  readonly root: LoginSubmissionDomRoot
+  readonly root: HTMLFormElement
 }
 
 type LoginSubmissionControlObservation = {
   readonly event: Event
   readonly control: HTMLElement
+}
+
+// Native password inputs and text inputs (including shown passwords) can carry
+// a submitted password. Rust still classifies the actual fields and intent.
+function canContainPassword(field: HTMLInputElement): boolean {
+  return field.type === 'password' || field.type === 'text'
+}
+
+type LoginSubmissionFieldSnapshot = {
+  readonly event: Event
+  readonly root: LoginSubmissionDomRoot
+  readonly fields: HTMLInputElement[]
 }

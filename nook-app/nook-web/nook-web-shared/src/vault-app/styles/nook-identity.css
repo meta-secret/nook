@@ -305,7 +305,7 @@
     margin-left: 0.125rem;
     vertical-align: -2px;
     background: var(--terminal);
-    animation: nk-caret 1.1s steps(1) infinite;
+    animation: nk-caret 1.1s steps(1) 2;
   }
 
   /* Identities hub: hero, key-tag cards, vault rows. */

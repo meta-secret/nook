@@ -61,7 +61,7 @@ import {
 import {
   PendingPickerTakeKind,
   pickerState,
-  scanState,
+  autofillActivity,
   widgetState,
 } from './state'
 import { workflowUi } from './workflow-ui'
@@ -187,7 +187,8 @@ export const routeAutofillMessage: AutofillMessageListener = (
     message.type === ExtensionRuntimeRequestType.RefreshAuthenticationSurfaces
   ) {
     loginSaveInteraction.resetPendingSaveLookup()
-    scanState.sequence += 1
+    autofillActivity.invalidate()
+    autofillActivity.withdraw()
     widgetState.busy = false
     sidePanelLoginFill.withdraw()
     sidePanelCodeFill.withdraw()
@@ -198,7 +199,7 @@ export const routeAutofillMessage: AutofillMessageListener = (
           focusedCredentialTargetSensor,
           personalFillTargetSensor,
         ])
-        scanState.schedule()
+        autofillActivity.vaultRefreshed()
         const response: Parameters<typeof sendResponse>[0] = { ok: true }
         sendResponse(response)
       })

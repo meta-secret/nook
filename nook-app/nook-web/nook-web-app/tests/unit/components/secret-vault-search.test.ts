@@ -5,7 +5,11 @@ import { tick, type ComponentProps } from 'svelte'
 import { ok } from 'neverthrow'
 import SecretVault from '$lib/components/SecretVault.svelte'
 import type { VaultState } from '$lib/vault.svelte'
-import { SecretType, type NookSecretRecord } from '$lib/nook'
+import {
+  SecretType,
+  type AuthenticatorCodeView,
+  type NookSecretRecord,
+} from '$lib/nook'
 import { secret_type_name } from '$app-wasm'
 import { SecretMutationOutcome } from '$lib/vault/secret-operation-failure'
 import type { SecretPageRefreshSnapshot } from '$lib/vault/action-contexts'
@@ -317,4 +321,46 @@ test('keeps the section listed while clearing a search that matched nothing', as
   await tick()
   expect(view.getByTestId('secret-type-filter')).toBeTruthy()
   expect(fixture.listEmpty).not.toHaveBeenCalledWith(true)
+})
+
+test('runs the code countdown only while an authenticator is revealed', async () => {
+  vi.useFakeTimers()
+  const fixture = new SecretVaultSearchFixture()
+  const fields: Parameters<typeof SecretComponentTestFixture.listItem>[0] = {
+    type: SecretType.Authenticator,
+  }
+  fixture.vault.secrets = [SecretComponentTestFixture.listItem(fields)]
+  const code = vi.spyOn(fixture.vault, 'currentAuthenticatorCode')
+  const first: AuthenticatorCodeView = {
+    code: '123456',
+    period: 30,
+    secondsRemaining: 2,
+    expiresAtUnixSeconds: Math.floor(Date.now() / 1000) + 2,
+  }
+  const next: AuthenticatorCodeView = {
+    ...first,
+    code: '654321',
+    secondsRemaining: 30,
+    expiresAtUnixSeconds: first.expiresAtUnixSeconds + 30,
+  }
+  code.mockResolvedValueOnce(ok(first)).mockResolvedValue(ok(next))
+  const view = fixture.render()
+  await tick()
+  expect(vi.getTimerCount()).toBe(0)
+  await fireEvent.click(view.getByTestId('secret-row-toggle'))
+  const reveal = view.getByTestId('reveal-secret-btn')
+  await fireEvent.click(reveal)
+  fixture.finishDecryption()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(view.getByTestId('authenticator-current-code').textContent).toBe(
+    first.code,
+  )
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(view.getByTestId('authenticator-current-code').textContent).toBe(
+    next.code,
+  )
+  expect(code).toHaveBeenCalledTimes(2)
+  await fireEvent.click(reveal)
+  await tick()
+  expect(vi.getTimerCount()).toBe(0)
 })

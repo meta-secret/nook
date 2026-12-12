@@ -219,7 +219,7 @@ vi.mock(
         confirmationActive: false,
       },
       widgetState: state.widgetState,
-      scanState: { schedule: actionMocks.scheduleScan },
+      autofillActivity: { workflowContinued: actionMocks.scheduleScan },
     }
   },
 )

@@ -10,6 +10,7 @@ import { Schema } from 'effect'
 import {
   CompanionWasmContentResponseKind,
   CompanionWasmLabelKind,
+  IdleAuthenticationTextDecoder,
   CompanionWasmSessionMessageType,
   type CompanionWasmSessionMessage,
   type CompanionWasmSessionResponse,
@@ -60,6 +61,8 @@ import {
   SessionOperationFailure,
   SessionOperationFailureKind,
 } from '../lib/session-operation-queue'
+
+const isIdleAuthenticationText = Schema.is(IdleAuthenticationTextDecoder)
 
 function invalidRequest(): Result<never, SessionOperationFailure> {
   return err(
@@ -147,6 +150,23 @@ export async function handleCompanionWasmMessage(
         return ok(
           NookPageInputClassifier.classify_field(message.payload.observation),
         )
+      case CompanionWasmSessionMessageType.ProbeIdleAuthenticationText: {
+        if (!isIdleAuthenticationText(message.payload)) return invalidRequest()
+        const { passkeyLabels, recoveryInstructions } = message.payload
+        const requiresScan =
+          passkeyLabels.some((value) =>
+            NookPageInputClassifier.classify_label({
+              kind: CompanionWasmLabelKind.PasskeyControl,
+              value,
+            }),
+          ) ||
+          (recoveryInstructions.length > 0 &&
+            authentication_recovery_copy_evidence({
+              texts: [...recoveryInstructions],
+            }).hint === 'present')
+        // The worker's offscreen transport admits object responses.
+        return ok({ requiresScan })
+      }
       case CompanionWasmSessionMessageType.ClassifyPageInputs:
         return ok(NookPageInputClassifier.classify_page_inputs(message.payload))
       case CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies:

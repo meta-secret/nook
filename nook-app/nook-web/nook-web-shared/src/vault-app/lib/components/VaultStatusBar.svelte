@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
+  import { VaultCountMessage, vault_count_message_key } from '$app-wasm'
   import { configured_vault_application_is_simple } from '$app-wasm'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
@@ -64,12 +64,44 @@
   }
 
   let now = $state(Date.now())
+  let visibilityState = $state<DocumentVisibilityState>('hidden')
+
+  // Align the next wake-up with the label boundary, even after a late timer.
+  function nextSyncLabelDelay(elapsedMs: number): number {
+    switch (Math.floor(elapsedMs / 60_000)) {
+      case 0:
+        // "Just now" remains until five seconds have elapsed.
+        return Math.max(5_000 - elapsedMs, 1_000 - (elapsedMs % 1_000))
+    }
+    switch (Math.floor(elapsedMs / 3_600_000)) {
+      case 0:
+        return 60_000 - (elapsedMs % 60_000)
+      default:
+        return 3_600_000 - (elapsedMs % 3_600_000)
+    }
+  }
 
   $effect(() => {
-    const timer = setInterval(() => {
-      now = Date.now()
-    }, 1000)
-    return () => clearInterval(timer)
+    switch (
+      showSyncStatus &&
+      visibilityState === 'visible' &&
+      lastSync.state === NookVaultLastSyncState.Synced
+    ) {
+      case false:
+        return
+      case true:
+        break
+    }
+    const syncedAt = lastSync.syncedAtUnixMilliseconds
+    let timer: number
+    function refresh() {
+      const current = Date.now()
+      now = current
+      const elapsedMs = Math.max(0, current - syncedAt)
+      timer = window.setTimeout(refresh, nextSyncLabelDelay(elapsedMs))
+    }
+    refresh()
+    return () => window.clearTimeout(timer)
   })
 
   function formatLastSync(sync: NookVaultLastSync): string {
@@ -120,7 +152,9 @@
   const versionLabel = $derived.by(() => {
     if (!appVersion) return ''
     if (simpleReleaseArchive.unifiedDevelopment) {
-      const version = simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
+      const version = simpleReleaseArchive.displayVersion(
+        simpleReleaseArchive.model().build,
+      )
       return version ? 'v' + version : ''
     }
     if (!configured_vault_application_is_simple()) return 'v' + appVersion
@@ -159,7 +193,10 @@
     }
     if (vault.syncProviderCount > 0) {
       const message: Parameters<typeof vault.t>[0] = {
-        key: vault_count_message_key(VaultCountMessage.SyncProviders, vault.syncProviderCount),
+        key: vault_count_message_key(
+          VaultCountMessage.SyncProviders,
+          vault.syncProviderCount,
+        ),
         replacements: { count: String(vault.syncProviderCount) },
       }
       return vault.t(message)
@@ -167,12 +204,10 @@
     return vault.t(I18N_KEYS.StatusBarSavedLocalOnly)
   })
 
-  const showRefresh = $derived(
-    Boolean(
-      onRefresh && isAuthenticatedVault,
-    ),
-  )
+  const showRefresh = $derived(Boolean(onRefresh && isAuthenticatedVault))
 </script>
+
+<svelte:document bind:visibilityState />
 
 <div
   class="border-t border-border px-1 py-2.5 font-mono"

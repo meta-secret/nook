@@ -111,6 +111,10 @@ class SidePanelPageChangeNotice {
     type: SidePanelAuthenticatorSetupMessageType.PageChanged,
   }
 
+  get hasSetup(): boolean {
+    return this.last === 'present'
+  }
+
   observe(setup: AuthenticationAuthenticatorSetupObservation): void {
     if (setup === this.last || window !== window.top) return
     this.last = setup

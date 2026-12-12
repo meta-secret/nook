@@ -38,7 +38,13 @@ enum RecoveryCopyCollectionScope {
   ApprovedExcerpt = 'approved-excerpt',
 }
 
-type RecoveryCopyCollectionRequest = { scope: RecoveryCopyCollectionScope }
+type RecoveryCopyCollectionRequest = {
+  scope: RecoveryCopyCollectionScope
+  elements?: Iterable<HTMLElement>
+}
+
+export const recoveryInstructionSelector =
+  'h1,h2,h3,h4,h5,h6,[role="heading"],label,legend'
 
 const recoverySecretElementSelector =
   'p, code, pre, kbd, samp, li, [role="listitem"], input, textarea, select, button, [role="textbox"], [contenteditable], [hidden], [aria-hidden="true"], [data-nook-backup-codes], [data-nook-backup-code], [data-secret], [data-setup-key]'
@@ -49,6 +55,20 @@ export type DocumentBackupCodeCandidates = string[]
 class RecoveryCopyObservation {
   private evidence: RecoveryCopyEvidence = { copy: '', hint: 'absent' }
   private preparedEmptyInstructions = false
+  private readonly hiddenInstructions = new Set<WeakRef<HTMLElement>>()
+  private hiddenReference = new WeakMap<HTMLElement, WeakRef<HTMLElement>>()
+  private previousInstructions: WeakRef<HTMLElement>[] = []
+
+  /** Visibility-only changes cannot turn already classified visible copy into a hint. */
+  hiddenIn(root: Element): HTMLElement[] {
+    const revealed: HTMLElement[] = []
+    for (const reference of this.hiddenInstructions) {
+      const element = reference.deref()
+      if (!element?.isConnected) this.hiddenInstructions.delete(reference)
+      else if (root.contains(element)) revealed.push(element)
+    }
+    return revealed
+  }
 
   constructor(private readonly browser: typeof globalThis) {}
 
@@ -67,27 +87,80 @@ class RecoveryCopyObservation {
 
   private recoveryTexts({
     scope,
+    elements: changed,
   }: RecoveryCopyCollectionRequest): RecoveryCopyTexts {
     const texts: RecoveryCopyTexts = []
+    const instructions = scope === RecoveryCopyCollectionScope.Instructions
+    if (instructions && !changed) {
+      this.previousInstructions = []
+      this.hiddenInstructions.clear()
+      this.hiddenReference = new WeakMap()
+    }
+
     const selector =
       scope === RecoveryCopyCollectionScope.Instructions
-        ? 'h1, h2, h3, h4, h5, h6, [role="heading"], label, legend'
+        ? recoveryInstructionSelector
         : 'h1, h2, h3, h4, h5, h6, [role="heading"], p, label, legend, button, li, code, pre'
     const elements =
-      this.browser.document.querySelectorAll<HTMLElement>(selector)
+      changed || this.browser.document.querySelectorAll<HTMLElement>(selector)
     for (const element of elements) {
       if (texts.length >= MAX_RECOVERY_COPY_ELEMENTS) break
-      if (!this.isVisibleRecoveryCopy(element)) continue
+      if (!element.isConnected || (changed && !element.matches(selector)))
+        continue
+      if (!this.isVisibleRecoveryCopy(element)) {
+        if (
+          instructions &&
+          !this.hiddenReference.has(element) &&
+          this.hiddenInstructions.size < MAX_RECOVERY_COPY_ELEMENTS
+        ) {
+          const reference = new WeakRef(element)
+          this.hiddenReference.set(element, reference)
+          this.hiddenInstructions.add(reference)
+        }
+        continue
+      }
+
       if (
         scope === RecoveryCopyCollectionScope.Instructions &&
         (element.closest(recoverySecretElementSelector) ||
           element.querySelector(recoverySecretElementSelector))
       )
         continue
+      if (instructions) {
+        const hidden = this.hiddenReference.get(element)
+        if (hidden) this.hiddenInstructions.delete(hidden)
+        this.hiddenReference.delete(element)
+      }
       const text = ((v) => (v ? v : ''))(element.textContent)
       if (text.length > MAX_RECOVERY_SOURCE_TEXT_UNITS) continue
       texts.push(text)
+      if (instructions && !changed)
+        this.previousInstructions.push(new WeakRef(element))
     }
+    return texts
+  }
+
+  /** A wake only. The scan publishes independently collected page evidence. */
+  idleInstructionTexts(elements: Iterable<HTMLElement>): RecoveryCopyTexts {
+    const collection: RecoveryCopyCollectionRequest = {
+      elements,
+      scope: RecoveryCopyCollectionScope.Instructions,
+    }
+    // Keep contextual headings and candidate-bearing headings together, even
+    // if they arrived in different mutation batches. Retain DOM references
+    // only and apply the pre-consent filter again before each read.
+    const changed = new Set(elements)
+    for (const reference of this.previousInstructions) {
+      const earlier = reference.deref()
+      if (earlier?.isConnected && changed.size < MAX_RECOVERY_COPY_ELEMENTS)
+        changed.add(earlier)
+    }
+    collection.elements = changed
+    const texts = this.recoveryTexts(collection)
+    this.previousInstructions = [...changed]
+      .filter((element) => element.isConnected)
+      .slice(0, MAX_RECOVERY_COPY_ELEMENTS)
+      .map((element) => new WeakRef(element))
     return texts
   }
 

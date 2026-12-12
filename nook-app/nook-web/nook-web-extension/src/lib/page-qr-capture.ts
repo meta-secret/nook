@@ -176,6 +176,7 @@ class PageQrCapture {
   private setupObservation: SetupObservationPreparation = {
     kind: SetupObservationPreparationKind.Unprepared,
   }
+  private observedMedia: WeakRef<Element>[] = []
   private readonly raster: QrMediaRaster
   private readonly setupKeyTexts: SetupKeyTextCandidates
   private readonly visibility: RenderedElementVisibility
@@ -247,6 +248,7 @@ class PageQrCapture {
    */
   private authenticatorSetupMetadata(): AuthenticationAuthenticatorSetupBatch {
     const media = this.collectQrMedia()
+    this.observedMedia = media.map((item) => new WeakRef(item.element))
     switch (media.length === 0) {
       case false:
         return {
@@ -845,8 +847,36 @@ class PageQrCapture {
     return []
   }
 
+  /** Only read pre-consent instructions for media that can be a QR candidate. */
+  idleMediaInstructionCopy(element: Element): string | false {
+    if (!this.isVisibleElement(element) || !this.looksLikeQrMedia(element))
+      return false
+    return this.instructionCopy(this.nearbyInstructionCandidates(element))
+  }
+
+  idleDialogInstructionCopy(dialog: HTMLElement): string {
+    const request: DialogHeadingRequest = { dialog }
+    return this.instructionCopy(this.dialogHeadingCandidates(request))
+  }
+
+  get lastObservedMedia(): readonly WeakRef<Element>[] {
+    return this.observedMedia
+  }
+
+  private static readonly mediaSelector = 'canvas, img, svg'
+
+  hasSetupSource(): boolean {
+    return Boolean(
+      this.browser.document.querySelector(
+        PageQrCapture.mediaSelector + ',' + PageQrCapture.DIALOG_SCOPE_SELECTOR,
+      ),
+    )
+  }
+
   private collectQrMedia(): QrMedia[] {
-    return [...this.browser.document.querySelectorAll('canvas, img, svg')]
+    return [
+      ...this.browser.document.querySelectorAll(PageQrCapture.mediaSelector),
+    ]
       .flatMap((element) => this.qrMedia(element))
       .filter(
         (media) =>

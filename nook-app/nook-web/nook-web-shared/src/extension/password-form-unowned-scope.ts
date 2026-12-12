@@ -82,7 +82,7 @@ export abstract class PasswordFormUnownedScopeDiscovery extends AuthenticationIn
   protected abstract findFields(
     request: ScopedInputFieldQuery,
   ): HTMLInputElement[];
-  protected localActivationControlLabel(control: Element): string {
+  localActivationControlLabel(control: Element): string {
     const labelledBy = ((v) => (v ? v : ""))(
       control.getAttribute("aria-labelledby"),
     )
@@ -465,24 +465,14 @@ export abstract class PasswordFormUnownedScopeDiscovery extends AuthenticationIn
   }
 
   documentHasExplicitManualCheckpoint(doc: ParentNode): boolean {
-    switch (
-      Array.from(
-        doc.querySelectorAll<HTMLElement>("[data-nook-manual-checkpoint]"),
-      ).some((checkpoint) => this.isRenderedElement(checkpoint))
-    ) {
-      case true:
-        return true;
-      case false:
-        break;
-    }
     const checkpointSelector =
-      'iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="turnstile" i], iframe[title*="captcha" i]';
-    return Array.from(doc.querySelectorAll(checkpointSelector)).some(
+      '[data-nook-manual-checkpoint], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="turnstile" i], iframe[title*="captcha" i]';
+    return Array.from(doc.querySelectorAll<HTMLElement>(checkpointSelector)).some(
       (checkpoint) => {
         const htmlElement = checkpoint.ownerDocument.defaultView?.HTMLElement;
         return (
-          htmlElement &&
-          checkpoint instanceof htmlElement &&
+          (checkpoint.hasAttribute("data-nook-manual-checkpoint") ||
+            (htmlElement && checkpoint instanceof htmlElement)) &&
           this.isRenderedElement(checkpoint)
         );
       },

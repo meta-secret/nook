@@ -1,5 +1,4 @@
-//! Secret CRUD + small utility methods (search, password / id generation,
-//! status-channel poll).
+//! Secret CRUD + small utility methods (search, password / id generation).
 
 use super::NookVaultManager;
 use crate::NookError;
@@ -251,28 +250,6 @@ impl NookVaultManager {
     /// Compact random token (11 chars, base64url) without a type prefix.
     pub fn generate_id(&self) -> Result<String, crate::NookRejection> {
         Ok(nook_core::CompactToken::generate()?.to_string())
-    }
-
-    // Expose status channel stream to Svelte client
-    pub async fn next_status(&self) -> Result<String, crate::NookRejection> {
-        let msg = self.status.rx.recv_async().await.map_err(|_| {
-            NookError::Precondition(nook_core::EnginePrecondition::StatusChannelClosed)
-        })?;
-        Ok(msg)
-    }
-
-    /// Drain all queued status messages without blocking.
-    ///
-    /// Unlike `next_status`, this never awaits, so it does not hold the
-    /// wasm-bindgen borrow across a pending future (which would block every
-    /// `&mut self` call like `connect` / `sync_vault_from_storage`).
-    #[wasm_bindgen]
-    pub fn drain_status_log(&self) -> Vec<String> {
-        let mut messages = Vec::new();
-        while let Ok(message) = self.status.rx.try_recv() {
-            messages.push(message);
-        }
-        messages
     }
 
     /// Check whether this device can decrypt the vault before attempting connect.

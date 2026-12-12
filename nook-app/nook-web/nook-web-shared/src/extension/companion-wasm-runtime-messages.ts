@@ -86,6 +86,7 @@ export enum CompanionWasmSessionMessageType {
   AuthenticationEnrollmentWorkflowMatch = "nook:extension-session-authentication-enrollment-workflow-match",
   HasLoginContext = "nook:extension-session-has-login-context",
   ClassifyPageInputField = "nook:extension-session-classify-page-input-field",
+  ProbeIdleAuthenticationText = "nook:extension-session-probe-idle-authentication-text",
   ClassifyPageInputs = "nook:extension-session-classify-page-inputs",
   LooksLikeLoginAdvanceControlLabel = "nook:extension-session-looks-like-login-advance-control-label",
   LooksLikeManualCheckpointLabel = "nook:extension-session-looks-like-manual-checkpoint-label",
@@ -102,6 +103,18 @@ export enum CompanionWasmSessionMessageType {
   ResolveAuthenticatorEnrollmentCandidates = "nook:extension-session-resolve-authenticator-enrollment-candidates",
   ValidateReviewedAuthenticatorLabels = "nook:extension-session-validate-reviewed-authenticator-labels",
 }
+
+const idleTextList = Schema.Array(Schema.String);
+const idleTextFields: {
+  readonly passkeyLabels: typeof idleTextList;
+  readonly recoveryInstructions: typeof idleTextList;
+} = {
+  passkeyLabels: idleTextList,
+  recoveryInstructions: idleTextList,
+};
+export const IdleAuthenticationTextDecoder = Schema.Struct(idleTextFields);
+
+export type IdleAuthenticationTextResponse = { readonly requiresScan: boolean };
 
 export enum CompanionWasmLabelKind {
   AuthenticationContainerIdentity = "authentication-container-identity",
@@ -305,6 +318,10 @@ export type CompanionWasmSessionMessage =
       };
     }
   | {
+      readonly type: CompanionWasmSessionMessageType.ProbeIdleAuthenticationText;
+      readonly payload: typeof IdleAuthenticationTextDecoder.Type;
+    }
+  | {
       readonly type: CompanionWasmSessionMessageType.ClassifyPageInputs;
       readonly payload: PageInputsObservation;
     }
@@ -454,6 +471,7 @@ export type CompanionWasmPersonalFillPlanResponse = {
 };
 
 export type CompanionWasmSessionResponse =
+  | IdleAuthenticationTextResponse
   | GoogleLoginSessionResponse
   | CompanionWasmPersonalFieldResponse
   | CompanionWasmPersonalFillPlanResponse

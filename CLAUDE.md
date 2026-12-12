@@ -1,8 +1,9 @@
 # Nook Claude Code Entry Point
 
-Claude Code loads this file at session start and expands the imports below.
-[`AGENTS.md`](AGENTS.md) remains the single entry authority; this file only
-makes its required reading load in the order it prescribes.
+Before any task work, follow the [latest-main requirement](AGENTS.md#start-every-task-from-the-latest-main)
+in the root entry point. Claude Code expands the imports below at session start.
+After the check succeeds, read the following Nook instructions from the verified
+task worktree in the order shown.
 
 @AGENTS.md
 @.cortex/CIRCUIT-BREAKER.md
@@ -11,8 +12,8 @@ makes its required reading load in the order it prescribes.
 @.cortex/index.md
 
 The shared Meta-Cortex library lives in the ignored `.meta-cortex/` directory
-of the checkout that installed it, so a fresh worktree has none. Before
-repository work in a worktree, verify the pinned CLI with
+of the checkout that installed it, so a fresh worktree has none. In the
+verified task worktree, check the pinned CLI with
 `./meta-cortexw --version`, run `Framework / Info` against the installing
 checkout's absolute path, then read that library's `CIRCUIT-BREAKER.md` and
 `AGENTS.md`. When the library is present here, these imports load it:

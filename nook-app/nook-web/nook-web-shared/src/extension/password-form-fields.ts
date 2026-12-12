@@ -41,6 +41,7 @@ import {
   CompanionWasmRuntimeDeliveryKind,
   sendCompanionWasmRuntimeMessage,
 } from "./companion-wasm-runtime-transport";
+import { LoginAdvanceControlIndex } from "./password-form-advance-controls";
 import { AuthenticationContainerIdentity } from "./password-form-container-identity";
 import { authenticationFieldIndexCatalog } from "./password-form-owned-field-index";
 import {
@@ -65,6 +66,7 @@ import {
 export type PasswordFieldQuery = {
   root?: ParentNode;
   formScope?: PasswordFormScope;
+  inputs?: readonly HTMLInputElement[];
 };
 
 type OwnedObservationBoundsRequest = {
@@ -72,10 +74,9 @@ type OwnedObservationBoundsRequest = {
   formScope: PasswordFormScope;
 };
 
-type ScopedInputFieldQuery = {
+type ScopedInputFieldQuery = PasswordFieldQuery & {
   root: ParentNode;
   selector: string;
-  formScope?: PasswordFormScope;
 };
 
 type CachedFieldClassification = Omit<IndexedPageInputClassification, "index">;
@@ -132,9 +133,20 @@ const oneTimeCodeCandidateSelector = [
   'input[type="password"]',
 ].join(",");
 
-// Google renders the identifier-step Next activation as a roleless wrapper.
-const loginAdvanceControlSelector =
-  'button[type="submit"], input[type="submit"], button:not([type]), button[type="button"], input[type="button"], [role="button"], #identifierNext';
+interface LoginFieldContext {
+  readonly field: HTMLInputElement;
+  readonly controls: LoginAdvanceControlIndex;
+}
+
+interface IndexedLoginField extends LoginFieldContext {
+  readonly index: number;
+}
+
+interface PageLabelContext {
+  readonly root: ParentNode;
+  readonly fields: readonly HTMLInputElement[];
+  readonly controls: LoginAdvanceControlIndex;
+}
 
 type OneTimeCodeFieldList = HTMLInputElement[];
 
@@ -152,7 +164,7 @@ export type PasskeyControlCandidate = {
   explicitlyMarked: boolean;
 };
 
-const passkeyControlSelector =
+export const passkeyControlSelector =
   '[data-nook-passkey-control], button, a[href], [role="button"], input[type="button"], input[type="submit"]';
 
 /** Owns this browser host’s resources and interaction lifecycle. */
@@ -168,6 +180,10 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
   private requestedClassification = 0;
   private appliedClassification = 0;
   private completeClassification = 0;
+
+  get hasClassifiedPasskeyLabels(): boolean {
+    return this.companionLabels.has(CompanionWasmLabelKind.PasskeyControl);
+  }
 
   get nextClassification(): number {
     return this.requestedClassification + 1;
@@ -208,22 +224,24 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     };
   }
 
-  private pageInputRequest(
-    field: HTMLInputElement,
-    index: number,
-  ): PageInputFieldRequest {
+  private pageInputRequest(request: IndexedLoginField): PageInputFieldRequest {
     return {
-      index,
-      observation: this.focusedFieldObservation(field),
-      loginContextObservation: this.loginContextObservation(field),
+      index: request.index,
+      observation: this.focusedFieldObservation(request.field),
+      loginContextObservation: this.loginContextObservation(request),
     };
   }
 
   async prepareCompanionClassification(root: ParentNode): Promise<void> {
     const fields = Array.from(root.querySelectorAll<HTMLInputElement>("input"));
     // The offscreen runtime derives both page contexts from the login-context observation.
-    const fieldRequests = fields.map(this.pageInputRequest.bind(this));
-    const labels = this.companionLabelRequests(root);
+    const controls = new LoginAdvanceControlIndex();
+    const fieldRequests = fields.map((field, index) => {
+      const request: IndexedLoginField = { field, index, controls };
+      return this.pageInputRequest(request);
+    });
+    const context: PageLabelContext = { root, fields, controls };
+    const labels = this.companionLabelRequests(context);
     const sequence = ++this.requestedClassification;
     const delivery = await sendCompanionWasmRuntimeMessage(this.browser, {
       type: CompanionWasmSessionMessageType.ClassifyPageInputs,
@@ -276,7 +294,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     if (completePageInputReply(witness)) this.completeClassification = sequence;
   }
 
-  private loginContextObservation(field: HTMLInputElement) {
+  private loginContextObservation({ field, controls }: LoginFieldContext) {
     const form = field.form;
     const ancestorIdentities: string[] = [];
     let container = field.parentElement;
@@ -291,23 +309,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       container = container.parentElement;
       depth += 1;
     }
-    const advanceControls = form
-      ? Array.from(
-          form.ownerDocument.querySelectorAll<HTMLElement>(
-            loginAdvanceControlSelector,
-          ),
-        ).filter(
-          (control) =>
-            ((control.ownerDocument.defaultView?.HTMLButtonElement &&
-              control instanceof
-                control.ownerDocument.defaultView.HTMLButtonElement) ||
-              (control.ownerDocument.defaultView?.HTMLInputElement &&
-                control instanceof
-                  control.ownerDocument.defaultView.HTMLInputElement)) &&
-            control.form === form,
-        )
-      : this.formlessAuthenticationAdvanceControlCandidates(field);
-    const advanceControlLabels = advanceControls.map((control) =>
+    const advanceControlLabels = controls.forField(field).map((control) =>
       this.localActivationControlLabel(control),
     );
     const [preferredAdvanceControlLabel = advanceControlLabels.join(" ")] = [
@@ -329,23 +331,11 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     };
   }
 
-  private formlessAuthenticationAdvanceControlCandidates(
-    field: HTMLInputElement,
-  ): HTMLElement[] {
-    let container = field.parentElement;
-    while (container) {
-      const controls = Array.from(
-        container.querySelectorAll<HTMLElement>(loginAdvanceControlSelector),
-      );
-      if (controls.length > 0) return controls;
-      container = container.parentElement;
-    }
-    return [];
-  }
-
-  private companionLabelRequests(
-    root: ParentNode,
-  ): CompanionWasmLabelRequest[] {
+  private companionLabelRequests({
+    root,
+    fields,
+    controls,
+  }: PageLabelContext): CompanionWasmLabelRequest[] {
     const labels: CompanionWasmLabelRequest[] = [];
     const add = (kind: CompanionWasmLabelRequest["kind"], value: string) => {
       if (
@@ -354,21 +344,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
         labels.push({ kind, value });
       }
     };
-    for (const control of root.querySelectorAll<HTMLElement>(
-      loginAdvanceControlSelector,
-    )) {
-      add(
-        CompanionWasmLabelKind.LoginAdvance,
-        this.localActivationControlLabel(control),
-      );
-      add(
-        CompanionWasmLabelKind.PasskeyControl,
-        this.localActivationControlLabel(control),
-      );
+    for (const control of controls.forLabels(root)) {
+      const label = this.localActivationControlLabel(control);
+      add(CompanionWasmLabelKind.LoginAdvance, label);
+      add(CompanionWasmLabelKind.PasskeyControl, label);
     }
-    for (const checkbox of root.querySelectorAll<HTMLInputElement>(
-      'input[type="checkbox"]',
-    )) {
+    for (const checkbox of fields) {
+      if (!checkbox.matches('input[type="checkbox"]')) continue;
       const label = checkbox.labels?.[0];
       const ariaLabel = checkbox.attributes.getNamedItem("aria-label");
       add(
@@ -380,7 +362,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
             : checkbox.name.toLowerCase(),
       );
     }
-    for (const field of root.querySelectorAll<HTMLInputElement>("input")) {
+    for (const field of fields) {
       let container = field.parentElement;
       while (container) {
         add(
@@ -592,7 +574,14 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     root,
     selector,
     formScope,
+    inputs,
   }: ScopedInputFieldQuery): HTMLInputElement[] {
+    switch (true) {
+      case !formScope && typeof inputs === "object":
+        return inputs.filter((input) => input.matches(selector));
+      case true:
+        break;
+    }
     if (formScope?.kind === PasswordFormScopeKind.Owned) {
       const owner = formScope.owner;
       const seen = new Set<HTMLInputElement>();
@@ -646,15 +635,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     );
   }
 
-  findPasswordFields({
-    root = this.browser.document,
-    formScope,
-  }: PasswordFieldQuery): HTMLInputElement[] {
+  findPasswordFields(request: PasswordFieldQuery): HTMLInputElement[] {
+    const { root = this.browser.document } = request;
     const query: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: 'input[type="password"]',
     };
-    if (formScope) query.formScope = formScope;
     return this.findFields(query).flatMap((field) => {
       // A masked input that Rust classifies as a one-time code is a second factor.
       const accepted =
@@ -681,11 +668,19 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
   protected hasLoginPathContext(field: HTMLInputElement): boolean {
     const cached = this.companionFieldClassifications.get(field)?.loginContext;
     if (typeof cached === "boolean") return cached;
-    return !this.directClassificationAvailable()
-      ? false
-      : NookPageInputClassifier.classify_context(
-          this.loginContextObservation(field),
+    switch (this.directClassificationAvailable()) {
+      case false:
+        return false;
+      case true: {
+        const context: LoginFieldContext = {
+          field,
+          controls: new LoginAdvanceControlIndex(),
+        };
+        return NookPageInputClassifier.classify_context(
+          this.loginContextObservation(context),
         ).loginContext;
+      }
+    }
   }
 
   private pageInputObservation(
@@ -697,8 +692,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       return typeof cached.loginContext === "boolean" ? cached : false;
     }
     if (!this.directClassificationAvailable()) return false;
+    const request: IndexedLoginField = {
+      field,
+      index: 0,
+      controls: new LoginAdvanceControlIndex(),
+    };
     return NookPageInputClassifier.classify_page_input(
-      this.pageInputRequest(field, 0),
+      this.pageInputRequest(request),
     );
   }
 
@@ -734,9 +734,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     if (observation.root) query.root = observation.root;
     if (observation.formScope) query.formScope = observation.formScope;
     // Only this scope's rendered username fields count, never a hidden form's.
-    const scoped = this.findUsernameFields(query).map(
-      this.authenticationUsernameEvidence.bind(this),
-    );
+    return this.evidenceForUsernames(this.findUsernameFields(query));
+  }
+
+  evidenceForUsernames(
+    fields: readonly HTMLInputElement[],
+  ): AuthenticationUsernameEvidence {
+    const scoped = fields.map(this.authenticationUsernameEvidence.bind(this));
     if (this.companionUsernameEvidenceOrder.length > 0) {
       const [strongest = "absent"] = this.companionUsernameEvidenceOrder.filter(
         (evidence) => scoped.includes(evidence),
@@ -769,10 +773,8 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     return Boolean(observation && observation.looksLikeOneTimeCodeField);
   }
 
-  findUsernameFields({
-    root = this.browser.document,
-    formScope,
-  }: PasswordFieldQuery): HTMLInputElement[] {
+  findUsernameFields(request: PasswordFieldQuery): HTMLInputElement[] {
+    const { root = this.browser.document } = request;
     const seen = new Set<HTMLInputElement>();
     const fields: HTMLInputElement[] = [];
     const selectorEntry =
@@ -784,17 +786,15 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
             identifierIdPresent: Boolean(root.querySelector("#identifierId")),
           };
     const semanticQuery: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: usernameFieldSelectors.join(","),
     };
     const candidateQuery: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: usernameCandidateSelector,
     };
-    if (formScope) {
-      semanticQuery.formScope = formScope;
-      candidateQuery.formScope = formScope;
-    }
 
     for (const candidate of [
       ...this.findFields(semanticQuery).map((field) => ({
@@ -845,17 +845,15 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     return fields;
   }
 
-  findOneTimeCodeFields({
-    root = this.browser.document,
-    formScope,
-  }: PasswordFieldQuery): HTMLInputElement[] {
+  findOneTimeCodeFields(request: PasswordFieldQuery): HTMLInputElement[] {
+    const { root = this.browser.document } = request;
     const seen = new Set<HTMLInputElement>();
     const fields: HTMLInputElement[] = [];
     const query: ScopedInputFieldQuery = {
+      ...request,
       root,
       selector: oneTimeCodeCandidateSelector,
     };
-    if (formScope) query.formScope = formScope;
 
     for (const field of this.findFields(query)) {
       const accepted = this.looksLikeOneTimeCodeField(field);
