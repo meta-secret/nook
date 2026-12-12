@@ -157,7 +157,9 @@ is saved sealed like every provider row.
     event.preventDefault()
     error = ''
     fieldErrors = []
-    const key = $state.snapshot(draft)
+    const key: S3KeyDraft = $state.snapshot(draft)
+    // Only the pending save needs the secret. A retry keeps the key ID.
+    draft.secretAccessKey = ''
     const saved = await saveRow((row) => {
       const request: S3SpareKeyRequest = { provider: row, key }
       const addition = add_s3_spare_key(request)

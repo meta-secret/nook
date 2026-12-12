@@ -89,8 +89,14 @@
     })
   })
 
+  function releaseCredentials(): void {
+    passphrase = ''
+    keyEntries = []
+  }
+
   onDestroy(() => {
     mounted = false
+    releaseCredentials()
     if (!vault.receivedVaultAccess) {
       vault.enrollmentJoinRevision += 1
       vault.inviteKeyRequest = InviteKeyRequests.NONE
@@ -142,15 +148,21 @@
     opening = true
     try {
       await PaintOpportunity.next()
-      if (!current()) return
+      if (!current()) {
+        passphrase = ''
+        return
+      }
       const request: Parameters<typeof EnrollmentPresentation.open>[0] = {
         code: envelope,
         password: passphrase,
         providers: vault.providers,
       }
       const details = EnrollmentPresentation.open(request)
-      if (details.isErr()) localError = vault.t(details.error.translationKey)
-      else {
+      if (details.isErr()) {
+        passphrase = ''
+        localError = vault.t(details.error.translationKey)
+      } else {
+        // Cloud authorization can be retried against this unlocked invite.
         vault.errorMsg = ''
         clouds = details.value
       }
@@ -187,6 +199,7 @@
 
   function leave(): void {
     if (busy) return
+    releaseCredentials()
     vault.enrollmentJoinRevision += 1
     vault.inviteKeyRequest = InviteKeyRequests.NONE
     vault.errorMsg = ''
@@ -194,8 +207,6 @@
       // The credential entry belongs to this envelope. A new attempt must
       // unlock it again before another grant can be used.
       clouds = []
-      keyEntries = []
-      passphrase = ''
       localError = ''
       void focusAfterRender('join-passphrase-input')
       return

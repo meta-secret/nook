@@ -2,9 +2,9 @@
 The S3 setup form: endpoint, region, bucket, an optional key prefix, the
 access key ID and the secret access key, then the host's one action. Rust
 validates the whole form at once and names each wrong field; the form only
-shows what it says. The secret is a password input with no reveal, and the
-typed values live in this component until it unmounts. Inputs have no name,
-so a native submission could never carry them into a URL.
+shows what it says. The form releases the secret when Rust accepts it, even
+when the wizard keeps the other fields mounted for editing. Inputs have no
+name, so a native submission could never carry them into a URL.
 -->
 <script lang="ts">
   import { Input } from '$lib/components/ui/input'
@@ -222,6 +222,7 @@ so a native submission could never carry them into a URL.
       }
       case 'valid':
         fieldErrors = []
+        draft.secretAccessKey = ''
         await onConnect(validation.configuration)
         return
     }
