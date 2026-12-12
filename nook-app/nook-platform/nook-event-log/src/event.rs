@@ -42,7 +42,14 @@ impl VaultEventSchemaVersion {
 
     #[must_use]
     pub const fn is_supported(self) -> bool {
-        self.0 >= Self::V2.0 && self.0 <= Self::CURRENT.0
+        matches!(self, Self::V2 | Self::V3)
+    }
+
+    fn require_supported(self) -> EventResult<()> {
+        match self {
+            version if version.is_supported() => Ok(()),
+            version => Err(EventError::UnsupportedSchemaVersion { version }),
+        }
     }
 }
 
@@ -436,11 +443,7 @@ impl VaultEvent {
     }
 
     pub fn validate_envelope(&self, expected_store_id: &StoreId) -> EventResult<EventId> {
-        if !self.body.schema_version.is_supported() {
-            return Err(EventError::UnsupportedSchemaVersion {
-                version: self.body.schema_version,
-            });
-        }
+        self.body.schema_version.require_supported()?;
         if &self.body.store_id != expected_store_id {
             return Err(EventError::EventStoreIdMismatch {
                 expected: expected_store_id.as_str().to_owned(),
@@ -501,6 +504,7 @@ impl VaultEvent {
         })?;
         let stored = serde_yaml::from_str::<VaultEventV1>(text)
             .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
+        stored.body.schema_version.require_supported()?;
         VaultEventVersions::V1(stored)
             .into_current()
             .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
@@ -790,6 +794,29 @@ mod tests {
             Err(EventError::InvalidEpochCheckpointStructure {
                 reason: "checkpoint must be the event's sole operation"
             })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn storage_and_remote_admission_reject_unknown_vault_schemas() -> anyhow::Result<()> {
+        let key = test_signing_key();
+        let mut body = empty_genesis_event(&key)?.body;
+        let future = VaultEventSchemaVersion(99);
+        body.schema_version = future;
+        let signed = VaultEventV1::sign(body, &key)?;
+        let bytes = VaultEventV1::serialize_event_storage_yaml(&signed)?;
+        assert!(matches!(
+            VaultEvent::parse_event_storage_bytes(&bytes),
+            Err(EventError::UnsupportedSchemaVersion { version }) if version == future
+        ));
+        assert!(matches!(
+            VaultEvent::parse_remote_event_storage_bytes(&bytes),
+            Err(EventError::UnsupportedSchemaVersion { version }) if version == future
+        ));
+        assert!(matches!(
+            crate::CheckedRemoteEvent::parse(&signed.id()?, &bytes),
+            Err(EventError::UnsupportedSchemaVersion { version }) if version == future
         ));
         Ok(())
     }

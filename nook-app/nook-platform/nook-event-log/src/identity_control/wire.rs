@@ -40,7 +40,14 @@ impl IdentityEventSchemaVersion {
 
     #[must_use]
     pub const fn is_supported(self) -> bool {
-        self.0 == Self::V1.0
+        matches!(self, Self::V1)
+    }
+
+    fn require_supported(self) -> EventResult<()> {
+        match self {
+            version if version.is_supported() => Ok(()),
+            version => Err(EventError::UnsupportedIdentitySchemaVersion { version }),
+        }
     }
 }
 
@@ -561,11 +568,7 @@ impl IdentityEvent {
     /// authorization is checked by [`crate::IdentityControlLog`].
     pub fn validate_envelope(&self, expected: &IdentityId) -> EventResult<EventId> {
         let body = &self.body;
-        if !body.schema_version.is_supported() {
-            return Err(EventError::UnsupportedIdentitySchemaVersion {
-                version: body.schema_version,
-            });
-        }
+        body.schema_version.require_supported()?;
         if &body.identity_id != expected {
             return Err(EventError::IdentityControlInvalid(format!(
                 "event belongs to identity {} instead of {}",
@@ -779,6 +782,7 @@ impl IdentityEvent {
         })?;
         let stored = serde_yaml::from_str::<IdentityEventV1>(text)
             .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
+        stored.body.schema_version.require_supported()?;
         IdentityEventVersions::V1(stored)
             .into_current()
             .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
@@ -791,6 +795,33 @@ mod tests {
 
     use crate::identity_control::test_fixtures::*;
     use nook_auth2::S3KeyPrefix;
+
+    #[test]
+    fn storage_and_remote_union_reject_unknown_identity_schemas() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let mut body = fixture
+            .log
+            .build_append(
+                vec![rename(fixture.founder.app.app_id(), "Renamed")],
+                &fixture.founder.signing(&fixture.at),
+            )?
+            .body;
+        let future = super::IdentityEventSchemaVersion(99);
+        body.schema_version = future;
+        let signed = IdentityEventV1::sign(body, &fixture.founder.signer)?;
+        let bytes = signed.serialize_storage_yaml()?;
+        assert!(matches!(
+            IdentityEvent::parse_storage_bytes(&bytes),
+            Err(EventError::UnsupportedIdentitySchemaVersion { version }) if version == future
+        ));
+        assert!(matches!(
+            fixture.log.union_storage_bytes(&[bytes]),
+            Err(IdentityControlRejection {
+                cause: EventError::UnsupportedIdentitySchemaVersion { version }, ..
+            }) if version == future
+        ));
+        Ok(())
+    }
 
     #[test]
     fn envelopes_bind_to_one_identity_and_one_founder_genesis() -> anyhow::Result<()> {
