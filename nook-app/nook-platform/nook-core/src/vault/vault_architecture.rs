@@ -16,10 +16,9 @@
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
 use nook_app_common::{
-    Current, MigrationError, NestedPayload, ObjectId, ObjectVersion, ReadNested, VersionFamily,
-    Versioned, VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
+    VersionedObject,
 };
-use serde::de::SeqAccess;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -67,9 +66,7 @@ impl From<VaultTypeV1> for VaultTypeVersions {
 }
 
 impl ReadNested for VaultTypeVersions {
-    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        payload.read().map(Self::V1)
-    }
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for VaultTypeVersions {
@@ -147,9 +144,7 @@ impl From<ReplicationTypeV1> for ReplicationTypeVersions {
 }
 
 impl ReadNested for ReplicationTypeVersions {
-    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        payload.read().map(Self::V1)
-    }
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for ReplicationTypeVersions {
@@ -257,9 +252,7 @@ impl From<SentinelConfigurationV1> for SentinelConfigurationVersions {
 }
 
 impl ReadNested for SentinelConfigurationVersions {
-    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        payload.read().map(Self::V1)
-    }
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for SentinelConfigurationVersions {
