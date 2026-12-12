@@ -454,11 +454,7 @@ mod tests {
     }
 
     impl ReadNested for LabelVersions {
-        fn read_nested<'de, A: SeqAccess<'de>>(
-            payload: NestedPayload<A>,
-        ) -> Result<Self, A::Error> {
-            payload.read().map(Self::V1)
-        }
+        const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
     }
 
     impl VersionFamily for LabelVersions {
@@ -489,11 +485,7 @@ mod tests {
     }
 
     impl ReadNested for ProfileVersions {
-        fn read_nested<'de, A: SeqAccess<'de>>(
-            payload: NestedPayload<A>,
-        ) -> Result<Self, A::Error> {
-            payload.read().map(Self::V1)
-        }
+        const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
     }
 
     impl VersionFamily for ProfileVersions {
@@ -527,6 +519,7 @@ mod tests {
         Offline,
         Online,
         Stalled,
+        Substituted,
     }
 
     impl Versioned for ModeV2 {
@@ -562,7 +555,7 @@ mod tests {
             let location = match mode {
                 ModeV2::Offline => Location::Local,
                 ModeV2::Online => Location::Cloud,
-                ModeV2::Stalled => Location::Stalled,
+                ModeV2::Stalled | ModeV2::Substituted => Location::Stalled,
             };
             Self { location }
         }
@@ -577,13 +570,16 @@ mod tests {
     }
 
     impl ReadNested for ModeVersions {
-        fn read_nested<'de, A: SeqAccess<'de>>(
-            payload: NestedPayload<A>,
-        ) -> Result<Self, A::Error> {
+        const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V4;
+
+        fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
             match payload.version {
                 ModeV1::VERSION => payload.read().map(Self::V1),
-                ModeV2::VERSION => payload.read().map(Self::V2),
-                ModeV4::VERSION => payload.read::<ModeV4>().map(Self::from),
+                ModeV2::VERSION => match payload.read()? {
+                    // A faulty historical reader must not substitute a different version.
+                    ModeV2::Substituted => Ok(Self::V1(ModeV1)),
+                    value => Ok(Self::V2(value)),
+                },
                 _ => Err(payload.unsupported()),
             }
         }
@@ -708,7 +704,6 @@ mod tests {
             r#"[5,{"location":"Cloud"}]"#,
             r#"[4,"Online"]"#,
             r#"[2,{"location":"Cloud"}]"#,
-            r#"[4,{"location":"Stalled"}]"#,
             r#"[2,"Online",1]"#,
             "[2]",
             "[]",
@@ -718,6 +713,11 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn rejects_a_reader_that_substitutes_another_version() {
+        assert!(serde_json::from_str::<Nested<ModeVersions>>(r#"[2,"Substituted"]"#).is_err());
     }
 
     #[test]

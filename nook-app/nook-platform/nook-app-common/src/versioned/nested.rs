@@ -52,11 +52,16 @@ impl<F: VersionFamily + Serialize> Serialize for Nested<F> {
 
 /// Implemented by each enum stored as a nested value.
 pub trait ReadNested: VersionFamily {
-    /// Select the concrete payload using its explicit wire version.
+    /// The enum variant that wraps the current concrete payload.
+    const CURRENT_VARIANT: fn(Self::Current) -> Self;
+
+    /// Select a historical payload using its explicit wire version.
     ///
     /// # Errors
     /// Reject an unknown version or malformed payload.
-    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error>;
+    fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        Err(payload.unsupported())
+    }
 }
 
 /// The version has been read. The next sequence element is its payload.
@@ -97,22 +102,28 @@ impl<A> NestedPayload<A> {
     }
 }
 
-impl<'de, F: ReadNested> Deserialize<'de> for Nested<F> {
+impl<'de, F: ReadNested> Deserialize<'de> for Nested<F>
+where
+    F::Current: Deserialize<'de>,
+{
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_tuple(
             2,
             NestedVisitor {
-                version: F::version,
+                current: F::CURRENT_VARIANT,
             },
         )
     }
 }
 
-struct NestedVisitor<F> {
-    version: fn(&F) -> ObjectVersion,
+struct NestedVisitor<F: VersionFamily> {
+    current: fn(F::Current) -> F,
 }
 
-impl<'de, F: ReadNested> Visitor<'de> for NestedVisitor<F> {
+impl<'de, F: ReadNested> Visitor<'de> for NestedVisitor<F>
+where
+    F::Current: Deserialize<'de>,
+{
     type Value = Nested<F>;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -123,11 +134,16 @@ impl<'de, F: ReadNested> Visitor<'de> for NestedVisitor<F> {
         let version = pair
             .next_element::<ObjectVersion>()?
             .ok_or_else(|| A::Error::invalid_length(0, &self))?;
-        let family = F::read_nested(NestedPayload {
+        let payload = NestedPayload {
             version,
             pair: &mut pair,
-        })?;
-        match (self.version)(&family).cmp(&version) {
+        };
+        let family = match version.cmp(&F::Current::VERSION) {
+            Ordering::Equal => (self.current)(payload.read()?),
+            Ordering::Less => F::read_older(payload)?,
+            Ordering::Greater => return Err(payload.unsupported()),
+        };
+        match family.version().cmp(&version) {
             Ordering::Equal => {}
             Ordering::Less | Ordering::Greater => {
                 return Err(A::Error::custom(
