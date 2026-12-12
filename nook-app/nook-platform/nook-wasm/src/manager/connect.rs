@@ -13,6 +13,7 @@
 
 mod identity_completion;
 
+use super::event_log::LocalEventSnapshot;
 use super::verified_access::VerifiedVaultAccessFlow;
 use super::{NookVaultManager, SyncOutbox, VaultNameState};
 use crate::IdentityDbEnsureLocalIdentityForAppKey;
@@ -262,15 +263,98 @@ mod tests {
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.prepare_storage(&StorageConnection::Local).await?;
 
-        if manager
-            .connect_existing_content(&identity, "legacy vault content")
-            .await
-            .is_ok()
-        {
-            return Err(
-                NookError::invariant("legacy local content must require the event log").into(),
-            );
-        }
+        assert!(matches!(
+            manager
+                .connect_existing_content(&identity, "legacy vault content")
+                .await,
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired
+            ))
+        ));
+        manager.delete_local_browser_data().await?;
+        Ok(())
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn locked_assessment_uses_event_membership_despite_a_thin_cache()
+    -> Result<(), crate::NookRejection> {
+        let mut owner = NookVaultManager::new();
+        owner.delete_local_browser_data().await?;
+        let identity = nook_core::DeviceIdentity::generate()?;
+        owner.set_test_device_identity(&identity);
+        owner.initialize_genesis_vault(&identity)?;
+        owner.initialize_empty().await?;
+
+        let mut manager = NookVaultManager::new();
+        manager.vault.store_id.clone_from(&owner.vault.store_id);
+        manager.persist_projection_cache().await?;
+        manager.set_test_device_identity(&nook_core::DeviceIdentity::generate()?);
+        let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
+        assert_eq!(
+            manager.assess_vault_connect(&local).await?,
+            VaultAccessStatus::NeedsEnrollment
+        );
+        assert!(manager.vault.meta.auth.contains_key(&identity.auth_id()));
+        assert!(matches!(
+            manager.vault.crypto,
+            crate::manager::VaultCryptoState::Locked
+        ));
+        manager.delete_local_browser_data().await?;
+        Ok(())
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn locked_assessment_accepts_cached_membership_only_without_events()
+    -> Result<(), crate::NookRejection> {
+        let mut owner = NookVaultManager::new();
+        owner.delete_local_browser_data().await?;
+        let identity = nook_core::DeviceIdentity::generate()?;
+        owner.initialize_genesis_vault(&identity)?;
+        let store = StoreId::generate()?;
+        owner.vault.store_id = store.to_string();
+        owner.persist_projection_cache().await?;
+
+        let mut manager = NookVaultManager::new();
+        manager.set_test_device_identity(&identity);
+        assert_eq!(
+            manager
+                .assess_vault_connect_inner(&StorageConnection::Local)
+                .await?,
+            VaultAccessStatus::Ready
+        );
+        let event = EventId::from_sha256_hex(&"ab".repeat(32))?;
+        NookDatabase::save_event_bytes(crate::EventDbSaveEventBytes {
+            store_id: store.as_str(),
+            event_id: event.as_str(),
+            bytes: b"invalid event",
+        })
+        .await?;
+        assert!(matches!(
+            manager
+                .assess_vault_connect_inner(&StorageConnection::Local)
+                .await,
+            Err(NookError::Event(nook_core::EventError::ParseStoredEvent(_)))
+        ));
+        assert!(matches!(
+            manager.vault.crypto,
+            crate::manager::VaultCryptoState::Locked
+        ));
         manager.delete_local_browser_data().await?;
         Ok(())
     }
@@ -354,16 +438,20 @@ impl NookVaultManager {
         // Prefer event-log membership when the local vault has events. A locked
         // import can leave a thin projection cache that would otherwise look like
         // a brand-new vault and skip NeedsEnrollment.
-        let status = if self.event_log_has_events().await? {
-            self.hydrate_locked_projection_from_events().await?;
-            VaultAccessStatus::from(VaultMetaState::assess_connect_access(
-                AssessConnectAccessRequest {
-                    records: &self.stored_records_snapshot(),
-                    identity: &identity,
-                },
-            )?)
-        } else {
-            nook_core::VaultContent::new(&content).access_status(&identity)?
+        let status = match self.local_event_snapshot().await? {
+            LocalEventSnapshot::Empty => {
+                nook_core::VaultContent::new(&content).access_status(&identity)?
+            }
+            LocalEventSnapshot::Recorded(store) => {
+                let graph = store.load_graph(&self.vault.store_id)?;
+                self.apply_event_membership(&graph)?;
+                VaultAccessStatus::from(VaultMetaState::assess_connect_access(
+                    AssessConnectAccessRequest {
+                        records: &self.stored_records_snapshot(),
+                        identity: &identity,
+                    },
+                )?)
+            }
         };
         drop(
             self.status
