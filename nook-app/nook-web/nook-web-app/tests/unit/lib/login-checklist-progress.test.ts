@@ -188,6 +188,7 @@ class ChecklistBrowserFixture {
       case CompanionWasmSessionMessageType.AuthenticationEnrollmentWorkflowMatch:
       case CompanionWasmSessionMessageType.HasLoginContext:
       case CompanionWasmSessionMessageType.ClassifyPageInputField:
+      case CompanionWasmSessionMessageType.ProbeIdleAuthenticationText:
       case CompanionWasmSessionMessageType.ClassifyPageInputs:
       case CompanionWasmSessionMessageType.LooksLikeLoginAdvanceControlLabel:
       case CompanionWasmSessionMessageType.LooksLikeManualCheckpointLabel:
@@ -622,6 +623,93 @@ class ChecklistLifecycleTests {
     )
     expect(vi.getTimerCount()).toBe(0)
   }
+  async unchangedWaiting(): Promise<void> {
+    this.watchClock()
+    await this.mounted.progress.activity('Submitted')
+    await this.settle()
+    // A page mutation is itself evidence. Stabilize that input before counting.
+    document.body.append(document.createElement('span'))
+    await this.settle()
+    const before = this.browser.delivered.length
+    for (let tick = 0; tick < 20; tick++) {
+      await vi.advanceTimersByTimeAsync(OUTCOME_EVIDENCE_POLL_MS)
+      await this.settle()
+    }
+    const calls = this.browser.delivered.slice(before)
+    expect(calls).toEqual([])
+    expect(this.mounted.list?.dataset.status).toBe('Waiting')
+    this.mounted.addSuccess()
+    await this.settle()
+    this.mounted.assertComplete()
+  }
+
+  async waitingLayoutChange(): Promise<void> {
+    this.watchClock()
+    const error = document.createElement('span')
+    error.className = 'error-message'
+    error.textContent = 'Sign in failed'
+    this.mounted.form.append(error)
+    const rects = vi.spyOn(error, 'getClientRects')
+    const hidden: DOMRectList = {
+      length: 0,
+      item: () => new DOMRect(),
+      [Symbol.iterator]: () => [][Symbol.iterator](),
+    }
+    rects.mockReturnValue(hidden)
+    await this.mounted.progress.activity('Submitted')
+    await this.settle()
+    expect(this.mounted.list?.dataset.status).toBe('Waiting')
+    const rect = new DOMRect(0, 0, 100, 16)
+    const visible: DOMRectList = {
+      length: 1,
+      0: rect,
+      item: () => rect,
+      [Symbol.iterator]: () => [rect][Symbol.iterator](),
+    }
+    // CSS animations and media queries can reveal an existing site error without a mutation.
+    rects.mockReturnValue(visible)
+    await vi.advanceTimersByTimeAsync(OUTCOME_EVIDENCE_POLL_MS)
+    await this.settle()
+    this.mounted.assertAttention()
+    expect(this.mounted.body.textContent).toContain(error.textContent)
+  }
+
+  async waitingRouteChange(): Promise<void> {
+    this.watchClock()
+    await this.mounted.progress.activity('Submitted')
+    await this.settle()
+    const initial = this.browser.observedAt.length
+    this.mounted.transition(SpaTransition.PathChanged)
+    await vi.advanceTimersByTimeAsync(OUTCOME_EVIDENCE_POLL_MS)
+    await this.settle()
+    expect(this.browser.observedAt).toHaveLength(initial + 1)
+    const state: Parameters<typeof history.replaceState>[0] = {}
+    history.replaceState(state, '', '/another-stage')
+    await vi.advanceTimersByTimeAsync(OUTCOME_EVIDENCE_POLL_MS)
+    await this.settle()
+    expect(this.browser.observedAt).toHaveLength(initial + 2)
+    this.browser.unavailable(
+      AuthenticationOutcomeClassifyMessageType.NookAuthenticationOutcomeClassify,
+    )
+    this.mounted.addSuccess()
+    await this.settle()
+    this.mounted.assertUnavailable()
+  }
+
+  async waitingEvidenceWhileInFlight(): Promise<void> {
+    this.watchClock()
+    this.browser.hold(
+      AuthenticationOutcomeClassifyMessageType.NookAuthenticationOutcomeClassify,
+    )
+    await this.mounted.progress.activity('Submitted')
+    await vi.waitFor(this.browser.assertPending.bind(this.browser))
+    this.mounted.addSuccess()
+    await this.settle()
+    this.browser.release()
+    await this.settle()
+    this.mounted.assertComplete()
+  }
+
   async exactDeadline(): Promise<void> {
     this.watchClock()
     await this.mounted.progress.activity('Submitted')
@@ -797,6 +885,22 @@ class ChecklistLifecycleTests {
     test(
       'a throttled tick still reaches Rust within the transport grace window',
       this.throttledWatch.bind(this),
+    )
+    test(
+      'quiet waiting ticks avoid duplicate runtime requests and a new success is classified',
+      this.unchangedWaiting.bind(this),
+    )
+    test(
+      'observes a CSS-only change while Rust is waiting',
+      this.waitingLayoutChange.bind(this),
+    )
+    test(
+      'reprojects each changed pathname and fails closed if the next runtime read fails',
+      this.waitingRouteChange.bind(this),
+    )
+    test(
+      'rechecks a page change delivered while the previous waiting evidence is in flight',
+      this.waitingEvidenceWhileInFlight.bind(this),
     )
     test(
       'a quiet watch reaches Rust at the exact deadline once',

@@ -1,5 +1,20 @@
 # Nook Agent Entry Point
 
+## Start every task from the latest main
+
+Before any task work, including read-only analysis or planning, refresh
+`origin/main` with `git fetch --prune origin +refs/heads/main:refs/remotes/origin/main`.
+
+- For a new task worktree, create the task branch and worktree from the fetched `origin/main`.
+- For an existing task worktree, integrate the fetched commit if its branch doesn't
+  already contain it. Preserve local changes and existing task commits.
+
+In the task worktree, verify that `git merge-base --is-ancestor origin/main HEAD`
+exits successfully. If the fetch, worktree setup, safe integration, or verification
+fails, stop and report the blocker before starting the task.
+
+## Bootstrap the verified worktree
+
 Read [`.cortex/CIRCUIT-BREAKER.md`](.cortex/CIRCUIT-BREAKER.md) before every
 other Cortex document. Meta-Cortex is a required tool. Before normal repository
 work, follow the canonical [bootstrap contract](.cortex/meta-cortex-integration.md#required-bootstrap)
@@ -13,12 +28,16 @@ changes in this repository. Nook context composes with
 [integration contract](.cortex/meta-cortex-integration.md). Meta-Cortex owns
 generic agents and skills; Nook owns product context and delivery constraints.
 
+## Reactive design
+
+Nook is reactive by default. Every recurring operation must have an explicit owner, activation condition, bounded scope and termination condition. Ordinary browsing must incur no recurring authentication work without relevant evidence or user intent.
+
 ## Mandatory subagent delegation
 
 This is the user's explicit, standing request to use subagents. It overrides
 any harness default that reserves subagents for explicit user requests.
 
-- Before any repository work, complete the Meta-Cortex bootstrap above.
+- Complete the worktree check and Meta-Cortex bootstrap above before delegation.
 - Every repository change, however small, runs through
   [Gizmo Prime](.meta-cortex/teams/gizmo-team/agents/gizmo-prime/AGENTS.md)
   launched with the harness's native agent tool at high reasoning effort.

@@ -444,7 +444,7 @@ test('delivers cleanup cancellation through the content-script router', async ()
 
 for (const invalidateSequence of [true, false]) {
   test(`rejects delayed save projection after ${invalidateSequence ? 'scan invalidation' : 'offer replacement'}`, async () => {
-    const { saveOfferState, scanState, widgetState } =
+    const { saveOfferState, autofillActivity, widgetState } =
       await import('../src/content/autofill/state')
     const { loginSaveInteraction } =
       await import('../src/content/autofill/login-save')
@@ -457,7 +457,7 @@ for (const invalidateSequence of [true, false]) {
       callbacks.push(callback)
     })
     const rendering = loginSaveInteraction.renderSaveOfferWidget(offer)
-    if (invalidateSequence) scanState.invalidatePendingScan()
+    if (invalidateSequence) autofillActivity.invalidate()
     else saveOfferState.showOffer({ ...offer })
     const callback = callbacks.shift()
     if (!callback) throw new Error('Expected delayed progress request')
@@ -487,7 +487,7 @@ test('refresh preserves dismissal while clearing stale surface state', async () 
     SavePageWatchKind,
     WidgetHostKind,
     saveOfferState,
-    scanState,
+    autofillActivity,
     widgetState,
   } = await import('../src/content/autofill/state')
   const { routeAutofillMessage } =
@@ -504,7 +504,7 @@ test('refresh preserves dismissal while clearing stale surface state', async () 
   )
   saveOfferState.watchPage(pendingWatch)
   const schedule = mock(() => {})
-  scanState.schedule = schedule
+  autofillActivity.vaultRefreshed = schedule
   const responseCapture = captureRefreshResponse()
   const sendResponse = mock(responseCapture.sendResponse)
 
@@ -538,7 +538,7 @@ test('refresh preserves dismissal while clearing stale surface state', async () 
 })
 
 test('refresh does not rescan when staged offer dismissal is rejected', async () => {
-  const { saveOfferState, scanState, widgetState } =
+  const { saveOfferState, autofillActivity, widgetState } =
     await import('../src/content/autofill/state')
   const { routeAutofillMessage } =
     await import('../src/content/autofill/message-router')
@@ -555,7 +555,7 @@ test('refresh does not rescan when staged offer dismissal is rejected', async ()
     reason: 'login-save-dismiss-failed',
   } satisfies WebsiteLoginSaveActionResponse)
   const schedule = mock(() => {})
-  scanState.schedule = schedule
+  autofillActivity.vaultRefreshed = schedule
   const responseCapture = captureRefreshResponse()
   const sendResponse = mock(responseCapture.sendResponse)
 
@@ -628,7 +628,7 @@ test('AlreadySaved clears the prior local save watch and prompt while rejected c
 })
 
 test('keeps a submitted login offer when the success page advances the scan', async () => {
-  const { SavePageWatchKind, saveOfferState, scanState } =
+  const { SavePageWatchKind, saveOfferState, autofillActivity } =
     await import('../src/content/autofill/state')
   const { loginSaveInteraction } =
     await import('../src/content/autofill/login-save')
@@ -661,12 +661,12 @@ test('keeps a submitted login offer when the success page advances the scan', as
   })
   deferRuntimeResponse()
   sendMessage.mockClear()
-  const initialSequence = scanState.sequence
+  const initialSequence = autofillActivity.sequence
   const staging = native.capture(loginSaveInteraction)
-  scanState.sequence = initialSequence + 1
+  autofillActivity.sequence = initialSequence + 1
   loginSaveInteraction.pendingSaveStaged()
   await loginSaveInteraction.loadPendingSaveOffer()
-  expect(scanState.sequence).toBe(initialSequence + 1)
+  expect(autofillActivity.sequence).toBe(initialSequence + 1)
 
   resolveDeferredRuntimeResponse({
     response: {
@@ -704,7 +704,7 @@ test('keeps a submitted login offer when the success page advances the scan', as
 })
 
 test('refresh dismisses an in-flight save offer before rescanning', async () => {
-  const { SavePageWatchKind, scanState, saveOfferState } =
+  const { SavePageWatchKind, autofillActivity, saveOfferState } =
     await import('../src/content/autofill/state')
   const { loginSaveInteraction } =
     await import('../src/content/autofill/login-save')
@@ -734,7 +734,7 @@ test('refresh dismisses an in-flight save offer before rescanning', async () => 
   sendMessage.mockClear()
   const staging = native.capture(loginSaveInteraction)
   const schedule = mock(() => {})
-  scanState.schedule = schedule
+  autofillActivity.vaultRefreshed = schedule
   const responseCapture = captureRefreshResponse()
   const sendResponse = mock(responseCapture.sendResponse)
 

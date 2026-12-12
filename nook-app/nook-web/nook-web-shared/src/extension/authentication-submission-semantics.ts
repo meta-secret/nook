@@ -29,6 +29,11 @@ type SelectedSubmitterDisclosureRequest = {
 
 type SemanticSubmitControlList = HTMLElement[];
 
+export enum SubmitterPresence {
+  Present = "present",
+  Absent = "absent",
+}
+
 /** Owns native form method and credential-disclosure semantics. */
 export class AuthenticationSubmissionSemantics extends AuthenticationControlSurface {
   static readonly MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT = 100;
@@ -166,38 +171,53 @@ export class AuthenticationSubmissionSemantics extends AuthenticationControlSurf
     }
   }
 
-  formHasGetMethodSubmitter(form: HTMLFormElement): boolean {
+  private ownedSubmitters(form: HTMLFormElement): HTMLElement[] {
     return Array.from(
       form.ownerDocument.querySelectorAll<HTMLElement>(
         semanticSubmitControlSelector,
       ),
-    ).some((control) => {
-      if (this.controlIsNativelyDisabledOrInert(control)) return false;
+    ).filter((control) => {
       const owner = this.associatedAuthenticationForm(control);
-      return (
-        owner.kind === PasswordFormScopeKind.Owned &&
-        owner.owner === form &&
-        this.controlSubmissionMethod(control) ===
-          PageControlSubmissionMethod.Get
-      );
+      return owner.kind === PasswordFormScopeKind.Owned && owner.owner === form;
     });
   }
 
+  getSubmitter(ownedSubmitters: readonly HTMLElement[]): SubmitterPresence {
+    for (const control of ownedSubmitters) {
+      switch (
+        !this.controlIsNativelyDisabledOrInert(control) &&
+        this.controlSubmissionMethod(control) === PageControlSubmissionMethod.Get
+      ) {
+        case true:
+          return SubmitterPresence.Present;
+        case false:
+          break;
+      }
+    }
+    return SubmitterPresence.Absent;
+  }
+
+  postSubmitter(ownedSubmitters: readonly HTMLElement[]): SubmitterPresence {
+    for (const control of ownedSubmitters) {
+      switch (
+        !this.controlIsInert(control) &&
+        this.controlSubmissionMethod(control) === PageControlSubmissionMethod.Post
+      ) {
+        case true:
+          return SubmitterPresence.Present;
+        case false:
+          break;
+      }
+    }
+    return SubmitterPresence.Absent;
+  }
+
+  formHasGetMethodSubmitter(form: HTMLFormElement): boolean {
+    return this.getSubmitter(this.ownedSubmitters(form)) === SubmitterPresence.Present;
+  }
+
   formHasPostMethodSubmitter(form: HTMLFormElement): boolean {
-    return Array.from(
-      form.ownerDocument.querySelectorAll<HTMLElement>(
-        semanticSubmitControlSelector,
-      ),
-    ).some((control) => {
-      if (this.controlIsInert(control)) return false;
-      const owner = this.associatedAuthenticationForm(control);
-      return (
-        owner.kind === PasswordFormScopeKind.Owned &&
-        owner.owner === form &&
-        this.controlSubmissionMethod(control) ===
-          PageControlSubmissionMethod.Post
-      );
-    });
+    return this.postSubmitter(this.ownedSubmitters(form)) === SubmitterPresence.Present;
   }
 
   formHasDialogSubmitter(form: HTMLFormElement): boolean {

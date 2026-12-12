@@ -5,7 +5,7 @@ import {
   authenticationWidgetOwnsControl,
 } from '../src/content/autofill/authentication-action-lifecycle'
 import {
-  scanState,
+  autofillActivity,
   WidgetCredentialActuation,
 } from '../src/content/autofill/state'
 
@@ -55,11 +55,11 @@ describe('authentication control activation lifecycle', () => {
   })
 
   test('prevents a pending scan from publishing after a page mutation', () => {
-    const pendingGeneration = ++scanState.sequence
+    const pendingGeneration = ++autofillActivity.sequence
 
-    scanState.invalidatePendingScan()
+    autofillActivity.invalidate()
 
-    expect(scanState.sequence).not.toBe(pendingGeneration)
-    scanState.sequence = pendingGeneration - 1
+    expect(autofillActivity.sequence).not.toBe(pendingGeneration)
+    autofillActivity.sequence = pendingGeneration - 1
   })
 })

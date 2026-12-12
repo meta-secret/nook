@@ -1,5 +1,4 @@
 import type { LoginSaveOutcomeSensor } from './login-save-outcome-sensor'
-import type { AuthenticationMutationBatch } from '../../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import type { AuthenticationPageObservationFacts } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import type { InlineLoginPickerSurface } from './inline-login-picker'
 import { GoogleLoginDocumentContinuation } from './google-login-continuation'
@@ -42,14 +41,6 @@ type PendingAuthenticatorPicker = {
 type PendingLoginPicker = PendingAuthenticatorPicker & {
   readonly surface: InlineLoginPickerSurface
 }
-export enum ScanScheduleKind {
-  Idle = 'idle',
-  Scheduled = 'scheduled',
-}
-
-export type ScanSchedule =
-  | { kind: ScanScheduleKind.Idle }
-  | { kind: ScanScheduleKind.Scheduled; timer: number }
 export enum WidgetHostKind {
   Detached = 'detached',
   Attached = 'attached',
@@ -61,6 +52,10 @@ export type WidgetHost =
 /** Attached-only DOM capability; detached projections have no element or removal API. */
 export class AttachedAuthenticationWidget {
   readonly kind = WidgetHostKind.Attached
+  private readonly lifetime = new AbortController()
+  get signal(): AbortSignal {
+    return this.lifetime.signal
+  }
   private state = WidgetHostKind.Attached
   private constructor(private readonly element: HTMLElement) {}
   static attach(element: HTMLElement): AttachedAuthenticationWidget {
@@ -74,6 +69,7 @@ export class AttachedAuthenticationWidget {
   detach(): void {
     if (this.state === WidgetHostKind.Detached) return
     this.state = WidgetHostKind.Detached
+    this.lifetime.abort()
     this.element.remove()
   }
 }
@@ -147,44 +143,19 @@ export type PendingSaveWatch = {
   observer?: MutationObserver
 }
 
-export enum AuthenticationScanValidity {
-  Current = 'current',
-  Stale = 'stale',
-}
-
-class ScanState {
-  validity(sequence: number): AuthenticationScanValidity {
-    switch (sequence === this.sequence) {
-      case true:
-        return AuthenticationScanValidity.Current
-      case false:
-        return AuthenticationScanValidity.Stale
-    }
-  }
-  private currentSchedule: ScanSchedule = { kind: ScanScheduleKind.Idle }
-  private scheduleStartedAt = 0
+/** The current presentation lease. Feature signals stay disconnected until URL admission. */
+class AutofillActivity {
   sequence = 0
-  invalidatePendingScan(): void {
+  invalidate(): void {
     this.sequence += 1
   }
-  schedule: (mutations?: AuthenticationMutationBatch) => void = () => {}
-  get scheduleState(): ScanSchedule {
-    return this.currentSchedule
-  }
-  remainingScanDelay(debounceMs: number): number {
-    if (this.currentSchedule.kind !== ScanScheduleKind.Scheduled) {
-      this.scheduleStartedAt = Date.now()
-      return debounceMs
-    }
-    return Math.max(0, debounceMs - (Date.now() - this.scheduleStartedAt))
-  }
-  scheduleTimer(timer: number): void {
-    this.currentSchedule = { kind: ScanScheduleKind.Scheduled, timer }
-  }
-  clearPendingTimer(): void {
-    this.currentSchedule = { kind: ScanScheduleKind.Idle }
-    this.scheduleStartedAt = 0
-  }
+  pendingSaveChanged = (): void => {}
+  confirmationEnded = (): void => {}
+  focusedTargetChanged = (): void => {}
+  selectionReleased = (): void => {}
+  workflowContinued = (): void => {}
+  withdraw = (): void => {}
+  vaultRefreshed = (): void => {}
 }
 
 export enum WidgetRenderDisposition {
@@ -317,9 +288,10 @@ class WidgetState {
   get host(): WidgetHost {
     return this.hostState
   }
-  attachHost(element: HTMLElement): void {
+  attachHost(element: HTMLElement): AttachedAuthenticationWidget {
     if (this.hostState.kind === WidgetHostKind.Attached) this.hostState.detach()
     this.hostState = AttachedAuthenticationWidget.attach(element)
+    return this.hostState
   }
   get workflowKey(): WidgetWorkflowKey {
     return this.workflowKeyState
@@ -491,7 +463,7 @@ class PickerState {
   }
 }
 
-export const scanState = new ScanState()
+export const autofillActivity = new AutofillActivity()
 export const widgetState = new WidgetState()
 export const saveOfferState = new SaveOfferState()
 export const pickerState = new PickerState()

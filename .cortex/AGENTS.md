@@ -2,7 +2,9 @@
 
 ## Required entry
 
-Read [the circuit breaker](CIRCUIT-BREAKER.md) before every other Cortex document.
+First apply the [latest-main requirement](../AGENTS.md#start-every-task-from-the-latest-main)
+for every task. In the verified worktree, read [the circuit breaker](CIRCUIT-BREAKER.md)
+before every other Cortex document.
 Then enforce the Meta-Cortex integration
 [required bootstrap](meta-cortex-integration.md#required-bootstrap). Do not
 plan, edit, validate, or launch agents until the bootstrap succeeds. After it

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { cn } from '$lib/utils'
   import {
     CipherBlock,
-    cipherMotionAllowed,
+    CipherIntro,
     type CipherDimensions,
     type CipherLine,
   } from './cipher-text'
@@ -28,23 +28,26 @@
   const block = new CipherBlock(dimensions)
   let lines = $state<readonly CipherLine[]>(block.segments)
 
-  $effect(() => {
-    const timer = window.setInterval(
-      () => {
-        if (!cipherMotionAllowed()) return
-        if (crawl) block.crawl(1)
-        else block.tick(10)
-        lines = block.segments
-      },
-      untrack(() => intervalMs),
-    )
-    return () => window.clearInterval(timer)
+  onMount(() => {
+    const intro = new CipherIntro(intervalMs)
+    return intro.play(() => {
+      switch (crawl) {
+        case true:
+          block.crawl(1)
+          break
+        case false:
+          block.tick(10)
+          break
+      }
+      lines = block.segments
+    })
   })
 </script>
 
-<pre class={cn('nk-cipher', className)} aria-hidden="true">{#each lines as line, row (row)}<span
-    class="block"
-    >{#each line as segment, index (index)}{#if segment.hot}<span
-          class="nk-cipher-hot">{segment.text}</span
-        >{:else}{segment.text}{/if}{/each}</span
-  >{/each}</pre>
+<pre
+  class={cn('nk-cipher', className)}
+  aria-hidden="true">{#each lines as line, row (row)}<span class="block"
+      >{#each line as segment, index (index)}{#if segment.hot}<span
+            class="nk-cipher-hot">{segment.text}</span
+          >{:else}{segment.text}{/if}{/each}</span
+    >{/each}</pre>

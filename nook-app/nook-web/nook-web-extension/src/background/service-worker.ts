@@ -107,6 +107,7 @@ import {
   websiteLoginSavePending,
 } from './service-worker/login-operations'
 import { extensionPairingIdentity } from './service-worker/pairing-identity'
+import { WorkerVaultPolicy } from './service-worker/worker-vault-policy'
 import {
   dismissAuthSidePanelFromSender,
   type AuthSidePanelDismissalRequest,
@@ -166,6 +167,7 @@ import {
 } from './service-worker/side-panel-behavior'
 import { Effect, Result } from 'effect'
 import {
+  CompanionWasmSessionMessageType,
   isCompanionWasmSessionMessageType,
   type CompanionWasmRuntimeMessage,
   type CompanionWasmSessionMessage,
@@ -595,6 +597,15 @@ class BackgroundRuntimeMessageRouter {
       ) {
         sendResponse({ ok: false, reason: 'companion-wasm-forbidden-origin' })
         return false
+      }
+      switch (
+        message.type === CompanionWasmSessionMessageType.IsNookVaultAppUrl
+      ) {
+        case true:
+          void WorkerVaultPolicy.replyToSender(sender).then(sendResponse)
+          return true
+        case false:
+          break
       }
       const sessionMessage = message as CompanionWasmRuntimeMessage
       void extensionPairingIdentity

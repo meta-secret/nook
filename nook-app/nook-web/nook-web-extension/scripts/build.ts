@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import packageJson from '../package.json'
 import { copyChromeLocales } from './chrome-locales'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
+import { NookPageInputClassifier } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { extensionVaultTargetFromEnvironment } from './vault-target'
 import {
   createManifest,
@@ -169,6 +170,11 @@ async function buildEntrypoint(entrypoint: string, outdir: string) {
       // Bun otherwise enables OpenPGP.js debug logging in packaged workers.
       'process.env.NODE_ENV': JSON.stringify('production'),
       ...simpleVaultDefine,
+      // The content script can exclude unrelated mutations without loading
+      // WASM. Only the matching offscreen classifier can confirm a candidate.
+      __NOOK_IDLE_TEXT_DEPENDENCIES__: JSON.stringify(
+        NookPageInputClassifier.idle_text_dependencies(),
+      ),
       __NOOK_EXTENSION_DIAGNOSTICS_ENABLED__: JSON.stringify(
         extensionDiagnosticsEnabled,
       ),

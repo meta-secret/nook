@@ -15,7 +15,7 @@ import {
   FocusedUiDisposition,
 } from '../../../../nook-web-extension/src/content/autofill/focused-credential-interaction'
 import {
-  scanState,
+  autofillActivity,
   widgetState,
   WidgetCredentialActuation,
 } from '../../../../nook-web-extension/src/content/autofill/state'
@@ -237,7 +237,9 @@ describe('passive focused credential scans', () => {
       await scan.mount()
       switch (change) {
         case 'click':
-          vi.spyOn(scanState, 'schedule').mockImplementation(() => {})
+          vi.spyOn(autofillActivity, 'selectionReleased').mockImplementation(
+            () => {},
+          )
           scan.field.addEventListener('click', sensor.observe.bind(sensor))
           scan.field.click()
           break
@@ -267,7 +269,7 @@ describe('passive focused credential scans', () => {
     scan.send
       .mockImplementationOnce(recognize)
       .mockImplementationOnce((message) => {
-        scanState.invalidatePendingScan()
+        autofillActivity.invalidate()
         return recognize(message)
       })
     expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Unavailable)
@@ -374,7 +376,7 @@ describe('passive focused credential scans', () => {
           sensor.retain(scan.field)
           break
         case 'new scan':
-          scanState.invalidatePendingScan()
+          autofillActivity.invalidate()
           break
         case 'replacement':
           scan.field.type = 'password'

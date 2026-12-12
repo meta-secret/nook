@@ -1,3 +1,4 @@
+import type { WorkflowObservationPass } from "./password-form-observation-pass";
 import type {
   AuthenticationAuthenticatorSetupObservation,
   AuthenticationUsernameEvidence,
@@ -25,6 +26,7 @@ export type PasswordFormObservation = {
 };
 
 export type AuthenticationObservationFactsRequest = {
+  readonly pass?: WorkflowObservationPass;
   observation: PasswordFormObservation;
   /** Omission preserves the observation's existing scoped field query. */
   fieldQuery?: PasswordFormScopeQuery;

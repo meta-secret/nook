@@ -52,9 +52,9 @@ async function newDocument() {
   const send = vi
     .spyOn(authenticationRuntimeTransport, 'sendLoginSavePendingRuntimeMessage')
     .mockResolvedValue(absent)
-  const { scanState, saveOfferState } =
+  const { autofillActivity, saveOfferState } =
     await import('../../../../nook-web-extension/src/content/autofill/state')
-  const schedule = vi.spyOn(scanState, 'schedule')
+  const schedule = vi.spyOn(autofillActivity, 'pendingSaveChanged')
   const chromeFixture = {
     runtime: { id: 'nook-extension', onMessage: { addListener: () => {} } },
   }
@@ -76,7 +76,7 @@ async function newDocument() {
     authenticationRuntimeTransport,
     schedule,
     staged,
-    scanState,
+    autofillActivity,
     saveOfferState,
     loginSaveInteraction,
     lookup:
@@ -194,16 +194,17 @@ function deferredDelivery() {
 }
 
 test('an old empty reply cannot retire a newer read triggered during navigation', async () => {
-  const { lookup, send, staged, schedule, scanState } = await newDocument()
+  const { lookup, send, staged, schedule, autofillActivity } =
+    await newDocument()
   const first = deferredDelivery()
   const second = deferredDelivery()
   send.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
   const interrupted = lookup()
   const joined = lookup()
-  const previous = scanState.sequence
+  const previous = autofillActivity.sequence
   staged()
   staged()
-  expect(scanState.sequence).toBeGreaterThan(previous)
+  expect(autofillActivity.sequence).toBeGreaterThan(previous)
   expect(schedule).toHaveBeenCalledTimes(1)
   const latest = lookup()
   first.resolve(absent)

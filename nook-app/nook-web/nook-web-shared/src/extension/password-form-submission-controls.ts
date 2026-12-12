@@ -1,3 +1,4 @@
+import type { OwnedAuthenticationFields } from "./password-form-owned-field-index";
 import {
   AirbnbLoginModalRouteKind,
   isAirbnbLoginModalContinueControl,
@@ -31,7 +32,6 @@ export { FormSubmissionResult, type FormSubmissionApproval };
 import {
   PasswordFormScopeKind,
   type AutocompleteTokenMatchRequest,
-  type PasswordFieldQuery,
   type PasswordFormScope,
   type UnownedAuthContainerRequest,
   passwordFieldDiscovery,
@@ -64,6 +64,12 @@ export type LoginAdvanceControlRequest = PasswordFormScopeQuery & {
   advanceControlIsSafe?: (
     observation: AuthenticationAdvanceControlObservation,
   ) => boolean;
+};
+
+export type OwnedAdvanceObservation = {
+  readonly form: HTMLFormElement;
+  readonly controls: readonly HTMLElement[];
+  readonly fields: OwnedAuthenticationFields;
 };
 
 type AuthenticationRouteControlRequest = {
@@ -594,17 +600,16 @@ class AuthenticationSubmissionControls extends AuthenticationSubmissionSemantics
     return false;
   }
 
-  formHasRustClassifiableAdvanceControl(form: HTMLFormElement): boolean {
+  formHasRustClassifiableAdvanceControl({
+    form,
+    fields,
+    controls: candidates,
+  }: OwnedAdvanceObservation): boolean {
     const formScope: PasswordFormScope = {
       kind: PasswordFormScopeKind.Owned,
       owner: form,
     };
-    const fieldQuery: PasswordFieldQuery = {
-      root: form.ownerDocument,
-      formScope,
-    };
-    const passwordFields =
-      passwordFieldDiscovery.findPasswordFields(fieldQuery);
+    const { passwordFields, usernameFields, oneTimeCodeFields } = fields;
     const newPasswordFieldCount = passwordFields.filter((field) => {
       const newPasswordTokenRequest: AutocompleteTokenMatchRequest = {
         field,
@@ -614,17 +619,8 @@ class AuthenticationSubmissionControls extends AuthenticationSubmissionSemantics
         newPasswordTokenRequest,
       );
     }).length;
-    const oneTimeCodeFieldCount =
-      passwordFieldDiscovery.findOneTimeCodeFields(fieldQuery).length;
-    const controls = Array.from(
-      form.ownerDocument.querySelectorAll<HTMLElement>(
-        authenticationAdvanceControlSelector,
-      ),
-    ).filter((control) => {
-      if (this.controlIsInert(control)) return false;
-      const owner = this.associatedAuthenticationForm(control);
-      return owner.kind === PasswordFormScopeKind.Owned && owner.owner === form;
-    });
+    const oneTimeCodeFieldCount = oneTimeCodeFields.length;
+    const controls = candidates.filter((control) => !this.controlIsInert(control));
     const semanticSubmitControlCount =
       this.countedSemanticSubmitControls(controls);
     return controls.some((control) => {
@@ -639,7 +635,7 @@ class AuthenticationSubmissionControls extends AuthenticationSubmissionSemantics
           ? "semantic-submit"
           : "activation",
         authenticationUsername:
-          passwordFieldDiscovery.usernameEvidence(fieldQuery),
+          passwordFieldDiscovery.evidenceForUsernames(usernameFields),
         passwordFieldCount: passwordFields.length,
         newPasswordFieldCount,
         oneTimeCodeFieldCount,

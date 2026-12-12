@@ -1,8 +1,13 @@
 import { Schema } from 'effect'
+import {
+  SiteSidePanelOpenMessageType,
+  type SiteSidePanelOpenKind,
+} from './site-side-panel-message-types'
 
-export enum SiteSidePanelOpenMessageType {
-  NookSiteSidePanelOpen = 'nook:site-side-panel-open',
-}
+export {
+  SiteSidePanelOpenKind,
+  SiteSidePanelOpenMessageType,
+} from './site-side-panel-message-types'
 
 /**
  * A site page asks to show the Nook side panel beside it, for example to
@@ -14,11 +19,6 @@ export class SiteSidePanelOpenMessage {
   static decode<WireMessage>(message: WireMessage) {
     return Schema.decodeUnknownEffect(siteSidePanelOpenMessageSchema)(message)
   }
-}
-
-export enum SiteSidePanelOpenKind {
-  Opened = 'opened',
-  Failed = 'failed',
 }
 
 export type SiteSidePanelOpenResponse = {

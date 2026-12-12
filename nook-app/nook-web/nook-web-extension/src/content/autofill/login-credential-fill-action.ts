@@ -18,7 +18,7 @@ import { authentication_workflow_activity_progress } from './authentication-acti
 import {
   WidgetControlDisposition,
   widgetState,
-  scanState,
+  autofillActivity,
   WidgetCredentialActuation,
 } from './state'
 import { authenticationWorkflowUi } from './authentication-workflow-ui-state'
@@ -137,7 +137,7 @@ export class LoginCredentialFillAction {
           BROWSER_MESSAGE_KEYS.WidgetFilledManual,
         )
         continueButton.hidden = true
-        scanState.schedule()
+        autofillActivity.workflowContinued()
         return true
       case GoogleLoginStartDisposition.Rejected:
         return showFillFailure()
@@ -420,7 +420,7 @@ export class LoginCredentialFillAction {
       throw error
     } finally {
       widgetState.credentialActuation = WidgetCredentialActuation.Idle
-      scanState.schedule()
+      autofillActivity.workflowContinued()
     }
   }
 }

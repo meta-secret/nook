@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { PasswordFormWorkflowObservation } from '../../../../nook-web-shared/src/extension/password-form-workflow-observation'
 import {
@@ -119,6 +120,72 @@ function holdClassification(runtime: PageInputRuntime) {
   }
 }
 
+describe('advance controls in a classification batch', () => {
+  test('queries once per batch and refreshes external form ownership', async () => {
+    const runtime = new PageInputRuntime()
+    const browser = { runtime }
+    vi.stubGlobal('chrome', browser)
+    renderForms()
+    const queries = vi.spyOn(document, 'querySelectorAll')
+    const first = holdClassification(runtime)
+    expect(
+      first.payload.fields.map(
+        (field) => field.loginContextObservation.advanceControlLabel,
+      ),
+    ).toEqual(['Continue', 'Continue', '', ''])
+    await first.apply()
+    expect(
+      queries.mock.calls.filter(([selector]) =>
+        selector.includes('#identifierNext'),
+      ),
+    ).toHaveLength(1)
+    expect(
+      queries.mock.calls.filter(([selector]) => selector === 'input'),
+    ).toHaveLength(1)
+
+    expect(queries.mock.calls.map(([selector]) => selector)).not.toContain(
+      'input[type="checkbox"]',
+    )
+    document.querySelector('button')?.setAttribute('form', 'second')
+    const next = holdClassification(runtime)
+    expect(
+      next.payload.fields.map(
+        (field) => field.loginContextObservation.advanceControlLabel,
+      ),
+    ).toEqual(['', '', 'Continue', 'Continue'])
+    await next.apply()
+    expect(
+      queries.mock.calls.filter(([selector]) =>
+        selector.includes('#identifierNext'),
+      ),
+    ).toHaveLength(2)
+  })
+
+  test('subtree fields see external controls in document order while labels stay inside the root', async () => {
+    const runtime = new PageInputRuntime()
+    const browser = { runtime }
+    vi.stubGlobal('chrome', browser)
+    const form = renderForms()
+    document.querySelector('button')?.replaceChildren('Cobalt')
+    form.insertAdjacentHTML('beforeend', '<button>Quartz</button>')
+    await passwordFieldDiscovery.prepareCompanionClassification(form)
+    const message = runtime.requests.find(
+      (request) =>
+        request.type === CompanionWasmSessionMessageType.ClassifyPageInputs,
+    )
+    expect(
+      message?.payload.fields.map(
+        (field) => field.loginContextObservation.advanceControlLabel,
+      ),
+    ).toEqual(['Quartz Cobalt', 'Quartz Cobalt'])
+    expect(
+      message?.payload.labels
+        .filter((label) => label.kind === CompanionWasmLabelKind.LoginAdvance)
+        .map((label) => label.value),
+    ).toEqual(['Quartz'])
+  })
+})
+
 describe('document label classification', () => {
   test('negative page text does not accumulate across repeated updates', async () => {
     const runtime = new PageInputRuntime()
@@ -152,6 +219,14 @@ describe('document label classification', () => {
       )
     }
     expect(classify).toHaveBeenCalledTimes(30)
+  })
+
+  test('a visible challenge still blocks when another explicit marker is hidden', () => {
+    document.body.innerHTML =
+      '<div hidden data-nook-manual-checkpoint></div><iframe title="CAPTCHA"></iframe>'
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+    document.querySelector('iframe')?.remove()
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(false)
   })
 
   test('a restored checkpoint or passkey control is recognized before the next scan', async () => {
@@ -239,6 +314,74 @@ describe('workflow policy requests', () => {
     authenticatorSetupHint: 'absent',
     backupCodesHint: false,
   } as const
+
+  test.each([1, 4])(
+    'one pass bounds document work for %i owned forms',
+    async (count) => {
+      const forms = new PasswordFormWorkflowObservation(globalThis)
+      document.body.innerHTML = Array.from(
+        { length: count },
+        (_, index) => `
+        <form id="login-${index}" method="post" action="/login">
+          <input autocomplete="username">
+          <input type="password" autocomplete="current-password">
+          <button>Sign in</button>
+        </form>
+        <input form="login-${index}" type="text" autocomplete="one-time-code">
+      `,
+      ).join('')
+      const runtime = new PageInputRuntime()
+      const browser = { runtime }
+      vi.stubGlobal('chrome', browser)
+      await passwordFieldDiscovery.prepareCompanionClassification(document)
+      vi.unstubAllGlobals()
+      const queries = vi.spyOn(document, 'querySelectorAll')
+      const checkpoint = vi.spyOn(
+        passwordFieldDiscovery,
+        'pageHasManualCheckpoint',
+      )
+      const controls = vi.spyOn(passwordFieldDiscovery, 'findPasskeyControls')
+      const observations = forms.summarizeAuthenticationWorkflowForms()
+      expect(observations).toHaveLength(count)
+      for (const observation of observations)
+        expect(observation.summary.oneTimeCodeFieldCount).toBe(1)
+      const selectors = queries.mock.calls.map(([selector]) => selector)
+      // The DOM emulator searches stylesheets for each live input style read.
+      // Bound those reads too, separately from Nook's fixed document budget.
+      const styles = selectors.filter(
+        (selector) => selector === 'style,link[rel="stylesheet"]',
+      )
+      expect(styles.length).toBeLessThanOrEqual(3 * count)
+      expect(selectors.length).toBeLessThanOrEqual(6 + 3 * count)
+      expect(selectors.length - styles.length).toBeLessThanOrEqual(6)
+      expect(selectors).not.toContain('input[form]')
+      expect(checkpoint).toHaveBeenCalledOnce()
+      expect(
+        controls.mock.calls.filter(([root]) => root === document),
+      ).toHaveLength(1)
+    },
+  )
+
+  test('a failed synchronous pass cannot retain an old form, passkey or checkpoint', () => {
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    document.body.innerHTML =
+      '<form id="old"><input type="password"><button data-nook-passkey-control>Use passkey</button></form>'
+    const failure = vi
+      .spyOn(forms, 'authenticationPageObservationFacts')
+      .mockImplementationOnce(() => {
+        throw new Error('Interrupted observation')
+      })
+    expect(() => forms.summarizeAuthenticationWorkflowForms()).toThrow(
+      'Interrupted observation',
+    )
+    failure.mockRestore()
+    document.body.innerHTML =
+      '<form id="fresh"><input type="password"></form><div data-nook-manual-checkpoint></div>'
+    const [fresh] = forms.summarizeAuthenticationWorkflowForms()
+    expect(fresh?.summary.manualCheckpointPresent).toBe(true)
+    expect(fresh?.summary.passkeyControlPresent).toBe(false)
+    expect(fresh?.summary.passwordFieldCount).toBe(1)
+  })
 
   test('only the first empty scan requests progress and each warm scan still checks the live DOM', async () => {
     const runtime = new PageInputRuntime()
@@ -346,58 +489,221 @@ describe('workflow policy requests', () => {
     expect(runtime.policies[1]?.pageFacts.length).toBeGreaterThan(0)
   })
 
-  test.each(['missing priority', 'denied', 'changed action'])(
-    'settled facts get a fresh Rust decision for %s',
-    async (reason) => {
-      const runtime = new PageInputRuntime()
-      vi.stubGlobal('chrome', { runtime })
-      const forms = new PasswordFormWorkflowObservation(globalThis)
-      document.body.innerHTML =
-        '<form method="post" action="/login"><input autocomplete="username"><input type="password"><button>Sign in</button></form>'
-      await passwordFieldDiscovery.prepareCompanionClassification(document)
-      const send = runtime.sendMessage.bind(runtime)
-      vi.spyOn(runtime, 'sendMessage').mockImplementationOnce(
-        (message, reply) => {
-          send(message, (response) => {
-            if (
-              !response.ok ||
-              !response.result ||
-              typeof response.result !== 'object' ||
-              !('pageFactsPriorities' in response.result)
-            )
-              throw new Error('Expected policy response')
-            const result = response.result
-            switch (reason) {
-              case 'missing priority':
-                reply({
-                  ok: true,
-                  result: { ...result, pageFactsPriorities: [] },
-                })
-                break
-              case 'denied':
-                reply({
-                  ok: true,
-                  result: { ...result, pageFactsAdmissibility: [false] },
-                })
-                break
-              case 'changed action':
+  test.each([1, 4])(
+    'one policy batch covers %i settled logins, with a fresh live projection before admission',
+    (count) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const runtime = new PageInputRuntime()
+          vi.stubGlobal('chrome', { runtime })
+          const forms = new PasswordFormWorkflowObservation(globalThis)
+          document.body.innerHTML = Array.from(
+            { length: count },
+            (_, index) =>
+              `<form id="form-${index}" action="/login/${index}" method="post"><input autocomplete="username"><input autocomplete="current-password" type="password"></form><button form="form-${index}">Log in</button>`,
+          ).join('')
+          yield* Effect.promise(() =>
+            passwordFieldDiscovery.prepareCompanionClassification(document),
+          )
+          const summarize = vi.spyOn(
+            forms,
+            'summarizeAuthenticationWorkflowForms',
+          )
+          yield* Effect.promise(() =>
+            forms.prepareCompanionWorkflowPolicies(hints),
+          )
+          expect(summarize).toHaveBeenCalledTimes(2)
+          expect(runtime.policies).toHaveLength(1)
+          const [policy] = runtime.policies
+          expect(policy?.pageFacts).toHaveLength(count)
+          if (!policy) throw new Error('Expected policy batch')
+          expect(policy.implicitSubmissions).toEqual(
+            policy.pageFacts.map(({ fields, ceremony }) => ({
+              fields,
+              ceremony,
+              controlLabel: '',
+              controlMachineIdentity: '',
+            })),
+          )
+          for (const facts of policy.pageFacts) {
+            expect(
+              forms.authenticationPageObservationFactsIsAdmissible(facts),
+            ).toBe(true)
+          }
+          expect(forms.summarizeAuthenticationWorkflowForms()).toHaveLength(
+            count,
+          )
+        }),
+      ),
+  )
+
+  test.each(['superseded', 'withdrawn'])(
+    'a %s login preparation cannot authorize even identical current facts',
+    (reason) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const runtime = new PageInputRuntime()
+          vi.stubGlobal('chrome', { runtime })
+          const forms = new PasswordFormWorkflowObservation(globalThis)
+          document.body.innerHTML =
+            '<form action="/login" method="post"><input autocomplete="username"><input type="password" autocomplete="current-password"></form>'
+          yield* Effect.promise(() =>
+            passwordFieldDiscovery.prepareCompanionClassification(document),
+          )
+          const deliver = runtime.sendMessage.bind(runtime)
+          const blocked = vi
+            .spyOn(runtime, 'sendMessage')
+            .mockImplementationOnce(() => {})
+          let active = true
+          const request = { ...hints, isCurrent: () => active }
+          const pending = forms.prepareCompanionWorkflowPolicies(request)
+          const held = blocked.mock.calls[0]
+          if (
+            !held ||
+            held[0].type !==
+              CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies
+          )
+            throw new Error('Expected held policy')
+          const facts = held[0].payload.pageFacts[0]
+          if (!facts) throw new Error('Expected held facts')
+          switch (reason) {
+            case 'superseded':
+              blocked.mockImplementationOnce((_message, reply) =>
+                reply({ ok: false }),
+              )
+              yield* Effect.promise(() =>
+                forms.prepareCompanionWorkflowPolicies(hints),
+              )
+              break
+            case 'withdrawn':
+              active = false
+              break
+          }
+          deliver(...held)
+          yield* Effect.promise(() => pending)
+          expect(forms.completedWorkflowPreparation).toBe(0)
+          expect(
+            forms.authenticationPageObservationFactsIsAdmissible(facts),
+          ).toBe(false)
+          expect(forms.authenticationImplicitSubmitActuationIsSafe(facts)).toBe(
+            false,
+          )
+          yield* Effect.promise(() =>
+            forms.prepareCompanionWorkflowPolicies(hints),
+          )
+          expect(
+            forms.authenticationPageObservationFactsIsAdmissible(facts),
+          ).toBe(true)
+          expect(forms.authenticationImplicitSubmitActuationIsSafe(facts)).toBe(
+            true,
+          )
+        }),
+      ),
+  )
+
+  test.each([
+    'missing priority',
+    'missing implicit',
+    'denied',
+    'changed action',
+  ])('settled facts get a fresh Rust decision for %s', async (reason) => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    document.body.innerHTML =
+      '<form method="post" action="/login"><input autocomplete="username"><input type="password"><button>Sign in</button></form>'
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    const send = runtime.sendMessage.bind(runtime)
+    vi.spyOn(runtime, 'sendMessage').mockImplementationOnce(
+      (message, reply) => {
+        send(message, (response) => {
+          if (
+            !response.ok ||
+            !response.result ||
+            typeof response.result !== 'object' ||
+            !('pageFactsPriorities' in response.result)
+          )
+            throw new Error('Expected policy response')
+          const result = response.result
+          switch (reason) {
+            case 'missing implicit':
+              reply({
+                ok: true,
+                result: { ...result, implicitSubmissions: [] },
+              })
+              break
+            case 'missing priority':
+              reply({
+                ok: true,
+                result: { ...result, pageFactsPriorities: [] },
+              })
+              break
+            case 'denied':
+              reply({
+                ok: true,
+                result: { ...result, pageFactsAdmissibility: [false] },
+              })
+              break
+            case 'changed action':
+              document
+                .querySelector('form')
+                ?.setAttribute('action', '/auth/new')
+              reply(response)
+              break
+          }
+        })
+      },
+    )
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    const [initial, settled] = runtime.policies
+    expect(initial?.pageFacts).toHaveLength(1)
+    expect(settled?.pageFacts).toHaveLength(1)
+    if (reason === 'changed action')
+      expect(settled?.pageFacts).not.toEqual(initial?.pageFacts)
+    else expect(settled?.pageFacts).toEqual(initial?.pageFacts)
+  })
+
+  test.each([2, 3])(
+    'a withdrawal during fallback delivery %i keeps the draft unpublished',
+    (at) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const runtime = new PageInputRuntime()
+          vi.stubGlobal('chrome', { runtime })
+          const forms = new PasswordFormWorkflowObservation(globalThis)
+          document.body.innerHTML =
+            '<form action="/login" method="post"><input autocomplete="username"><input type="password" autocomplete="current-password"></form>'
+          yield* Effect.promise(() =>
+            passwordFieldDiscovery.prepareCompanionClassification(document),
+          )
+          let active = true
+          const request = { ...hints, isCurrent: () => active }
+          const send = runtime.sendMessage.bind(runtime)
+          vi.spyOn(runtime, 'sendMessage').mockImplementation(
+            (message, reply) => {
+              send(message, reply)
+              if (runtime.policies.length === 1)
                 document
                   .querySelector('form')
-                  ?.setAttribute('action', '/auth/new')
-                reply(response)
-                break
-            }
-          })
-        },
-      )
-      await forms.prepareCompanionWorkflowPolicies(hints)
-      const [initial, settled] = runtime.policies
-      expect(initial?.pageFacts).toHaveLength(1)
-      expect(settled?.pageFacts).toHaveLength(1)
-      if (reason === 'changed action')
-        expect(settled?.pageFacts).not.toEqual(initial?.pageFacts)
-      else expect(settled?.pageFacts).toEqual(initial?.pageFacts)
-    },
+                  ?.setAttribute('action', '/login/updated')
+              if (runtime.policies.length === at) active = false
+            },
+          )
+          yield* Effect.promise(() =>
+            forms.prepareCompanionWorkflowPolicies(request),
+          )
+          expect(runtime.policies).toHaveLength(at)
+          const facts = runtime.policies[1]?.pageFacts[0]
+          if (!facts) throw new Error('Expected changed login facts')
+          expect(
+            forms.authenticationPageObservationFactsIsAdmissible(facts),
+          ).toBe(false)
+          expect(forms.authenticationImplicitSubmitActuationIsSafe(facts)).toBe(
+            false,
+          )
+          expect(forms.completedWorkflowPreparation).toBe(0)
+        }),
+      ),
   )
 
   test('a form removed during settled evaluation sends no empty implicit request', async () => {
@@ -444,9 +750,9 @@ describe('workflow policy requests', () => {
 
     runtime.requests.length = 0
     await forms.prepareCompanionWorkflowPolicies(hints)
-    expect(runtime.policies).toHaveLength(2)
+    expect(runtime.policies).toHaveLength(1)
     expect(runtime.policies[0]?.pageFacts).toHaveLength(1)
-    expect(runtime.policies[1]?.implicitSubmissions).toHaveLength(1)
+    expect(runtime.policies[0]?.implicitSubmissions).toHaveLength(1)
     const activeFacts = runtime.policies[0]?.pageFacts[0]
     if (!activeFacts) throw new Error('Expected active login facts')
     expect(
@@ -462,7 +768,7 @@ describe('workflow policy requests', () => {
     ).toBe(false)
     document.body.append(login)
     await forms.prepareCompanionWorkflowPolicies(hints)
-    expect(runtime.policies).toHaveLength(2)
+    expect(runtime.policies).toHaveLength(1)
     expect(
       forms.authenticationPageObservationFactsIsAdmissible(activeFacts),
     ).toBe(true)

@@ -1,10 +1,11 @@
+import { Effect } from "effect";
 import { WorkflowPolicyDecisions } from "./workflow-policy-decisions";
 import type {
   PasswordFormObservation,
   AuthenticationObservationFactsRequest,
   PageControlObservationRequest,
 } from "./password-form-observation-types";
-import { Option } from "effect";
+import { WorkflowObservationPass } from "./password-form-observation-pass";
 export type {
   PasswordFormSummary,
   PasswordFormObservation,
@@ -38,7 +39,6 @@ import type {
   AuthenticationPasskeyControlObservation,
   AuthenticationControlTransportability,
   AuthenticationDisplayProgress,
-  AuthenticationImplicitSubmitActuationObservation,
 } from "./nook-companion-wasm/nook_companion_wasm.js";
 import { CompanionWasmRuntimeDeliveryKind } from "./companion-wasm-runtime-transport";
 import {
@@ -59,7 +59,6 @@ import type {
   PasskeyControlLookup,
 } from "./password-form-fields";
 import {
-  authenticationAdvanceControlSelector,
   semanticSubmitControlSelector,
 } from "./authentication-control-selectors";
 import {
@@ -101,8 +100,14 @@ type CompleteAuthenticationAdvanceControlObservation =
   };
 
 type PasskeyCandidateSafetyRequest = {
+  readonly pass?: WorkflowObservationPass;
   candidate: { control: HTMLElement; explicitlyMarked: boolean };
   observation: PasswordFormObservation;
+};
+
+type WorkflowPageFactsRequest = {
+  readonly observation: PasswordFormObservation;
+  readonly pass: WorkflowObservationPass;
 };
 
 type PrepareCompanionWorkflowPoliciesRequest = {
@@ -114,6 +119,14 @@ function companionExtensionRuntimePresent(): boolean {
   return typeof chrome === "object" && Boolean(chrome.runtime?.id);
 }
 
+type WorkflowPolicyRequest =
+  | PrepareCompanionWorkflowPoliciesRequest
+  | (PrepareCompanionWorkflowPoliciesRequest & { readonly isCurrent: () => boolean });
+
+type WorkflowPolicyContext = {
+  readonly self: PasswordFormWorkflowObservation;
+};
+
 /** Owns this browser host’s resources and interaction lifecycle. */
 export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservation {
   private collectingPolicies:
@@ -121,11 +134,9 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     | false = false;
   private collectingSettledPageFacts:
     AuthenticationPageObservationFacts[] | false = false;
-  private readonly decisions = new WorkflowPolicyDecisions();
+  private decisions = new WorkflowPolicyDecisions();
   private preparation = 0;
-  private projectedPreparation = 0;
   private completedPreparation = 0;
-  private emptyScanGeneration = 0;
   private readonly activityProgress = new Map<
     AuthenticationWorkflowActivity,
     AuthenticationDisplayProgress
@@ -205,12 +216,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   authenticationImplicitSubmitActuationIsSafe(
     facts: AuthenticationPageObservationFacts,
   ): boolean {
-    const request: AuthenticationImplicitSubmitActuationObservation = {
-      fields: facts.fields,
-      ceremony: facts.ceremony,
-      controlLabel: "",
-      controlMachineIdentity: "",
-    };
+    const request = WorkflowPolicyDecisions.implicitObservation(facts);
     const cached = this.decisions.implicitSubmissions.get(
       this.policyKey(request),
     );
@@ -254,151 +260,138 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     );
   }
 
-  async prepareCompanionWorkflowPolicies(
-    request: PrepareCompanionWorkflowPoliciesRequest,
-  ): Promise<void> {
-    const preparation = ++this.preparation;
-    this.completedPreparation = 0;
-    this.preparedWorkflowHints = request;
-    const collection = this.collectWorkflowInputs(request);
-    // An empty request only supplies invariant Rust display progress. Clear
-    // all DOM decisions and invalidate pending replies before reusing it.
-    if (
-      authenticationPolicyInputsAreEmpty(collection) &&
-      workflowActivities.every((activity) =>
-        this.activityProgress.has(activity),
-      )
-    ) {
-      this.emptyScanGeneration++;
-      this.decisions.clear();
-      return;
-    }
-    const generation = this.emptyScanGeneration;
-    const delivery = await evaluateCompanionAuthenticationPolicies(
-      this.browser,
-      collection,
-    );
-    if (generation !== this.emptyScanGeneration) return;
-    this.completedPreparation = 0;
-    this.projectedPreparation = preparation;
-    this.decisions.clear();
-    this.activityProgress.clear();
-    if (
-      delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
-      !delivery.response ||
-      typeof delivery.response !== "object" ||
-      !("transportability" in delivery.response) ||
-      !("advanceControls" in delivery.response) ||
-      !("passwordDisclosureControls" in delivery.response) ||
-      !("passkeyCandidates" in delivery.response) ||
-      !("pageFactsPriorities" in delivery.response) ||
-      !("pageFactsAdmissibility" in delivery.response) ||
-      !("activityProgress" in delivery.response) ||
-      !("implicitSubmissions" in delivery.response)
-    ) {
-      return;
-    }
-    const response = delivery.response;
-    let complete = delivery.complete;
-    const projection = { inputs: collection, decisions: response };
-    this.decisions.apply(projection);
-    workflowActivities.forEach((activity, index) => {
-      const progress = response.activityProgress[index];
-      if (progress) this.activityProgress.set(activity, progress);
-    });
-    const settledInputs = createAuthenticationPolicyInputs();
-    const settledPageFacts = settledInputs.pageFacts;
-    this.collectingSettledPageFacts = settledPageFacts;
+  // Rust control decisions influence the settled page facts. Expose a draft
+  // only during synchronous observation, never while another reply is pending.
+  private settledFacts(
+    draft: WorkflowPolicyDecisions,
+  ): AuthenticationPolicyInputs {
+    const inputs = createAuthenticationPolicyInputs();
+    const previous = this.decisions;
+    this.decisions = draft;
+    this.collectingSettledPageFacts = inputs.pageFacts;
     try {
       this.summarizeAuthenticationWorkflowForms();
+      return inputs;
     } finally {
       this.collectingSettledPageFacts = false;
+      this.decisions = previous;
     }
-    // Recheck the live DOM after the first request, even if it was empty.
-    // Every field-bearing or passkey-only workflow contributes facts here.
-    if (settledPageFacts.length === 0) return;
-    const comparison = {
-      initial: collection.pageFacts,
-      settled: settledPageFacts,
-      response,
-    };
-    if (!settledFactsAlreadyAdmitted(comparison)) {
-      const settledDelivery = await evaluateCompanionAuthenticationPolicies(
-        this.browser,
-        settledInputs,
-      );
-      if (
-        generation !== this.emptyScanGeneration ||
-        settledDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
-        !settledDelivery.response ||
-        typeof settledDelivery.response !== "object" ||
-        !("pageFactsPriorities" in settledDelivery.response) ||
-        !("pageFactsAdmissibility" in settledDelivery.response)
-      ) {
-        return;
-      }
-      const settledProjection = {
-        facts: settledPageFacts,
-        decisions: settledDelivery.response,
-      };
-      this.completedPreparation = 0;
-      if (this.projectedPreparation !== preparation)
-        this.projectedPreparation = 0;
-      complete = complete && settledDelivery.complete;
-      this.decisions.applyPageFacts(settledProjection);
-    }
-    const settledWorkflowForms = this.summarizeAuthenticationWorkflowForms();
-    if (settledWorkflowForms.length === 0) return;
-    const implicitSubmissions = settledWorkflowForms.map(
-      (observation): AuthenticationImplicitSubmitActuationObservation => {
-        const facts = this.authenticationPageObservationFacts({
-          observation,
-          authenticatorSetupHint: "absent",
-        });
-        return {
-          fields: facts.fields,
-          ceremony: facts.ceremony,
-          controlLabel: "",
-          controlMachineIdentity: "",
-        };
-      },
-    );
-    const implicitDelivery = await evaluateCompanionAuthenticationPolicies(
-      this.browser,
-      { ...createAuthenticationPolicyInputs(), implicitSubmissions },
-    );
-    if (
-      generation !== this.emptyScanGeneration ||
-      implicitDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
-      !implicitDelivery.response ||
-      typeof implicitDelivery.response !== "object" ||
-      !("implicitSubmissions" in implicitDelivery.response)
-    ) {
-      return;
-    }
-    const implicitResponse = implicitDelivery.response;
-    const implicitResponses: readonly boolean[] =
-      implicitResponse.implicitSubmissions;
-    if (this.projectedPreparation !== preparation)
-      this.projectedPreparation = 0;
-    implicitSubmissions.forEach((request, index) =>
-      this.decisions.implicitSubmissions.set(
-        this.policyKey(request),
-        implicitResponses[index] === true,
-      ),
-    );
-    this.completedPreparation =
-      complete &&
-      implicitDelivery.complete &&
-      preparation === this.preparation &&
-      preparation === this.projectedPreparation &&
-      this.activityProgress.size === workflowActivities.length
-        ? preparation
-        : 0;
   }
 
-  private passwordFormPriority(observation: PasswordFormObservation): number {
-    const facts = this.passwordFormPageFacts(observation);
+  private settledImplicit(
+    draft: WorkflowPolicyDecisions,
+  ): AuthenticationPolicyInputs {
+    const inputs = createAuthenticationPolicyInputs();
+    const previous = this.decisions;
+    this.decisions = draft;
+    try {
+      const pass = new WorkflowObservationPass();
+      for (const observation of this.summarizeAuthenticationWorkflowForms()) {
+        const request: WorkflowPageFactsRequest = { observation, pass };
+        inputs.implicitSubmissions.push(
+          WorkflowPolicyDecisions.implicitObservation(this.passwordFormPageFacts(request)),
+        );
+      }
+      return inputs;
+    } finally {
+      this.decisions = previous;
+    }
+  }
+
+  prepareCompanionWorkflowPolicies(request: WorkflowPolicyRequest): Promise<void> {
+    const preparation = ++this.preparation;
+    const current = () =>
+      preparation === this.preparation &&
+      (!("isCurrent" in request) || request.isCurrent());
+    this.completedPreparation = 0;
+    this.decisions.clear();
+    this.preparedWorkflowHints = {
+      authenticatorSetupHint: request.authenticatorSetupHint,
+      backupCodesHint: request.backupCodesHint,
+    };
+    const inputs = this.collectWorkflowInputs(request);
+    // An empty request only supplies invariant Rust display progress.
+    if (
+      authenticationPolicyInputsAreEmpty(inputs) &&
+      workflowActivities.every((activity) => this.activityProgress.has(activity))
+    ) return Promise.resolve();
+
+    inputs.implicitSubmissions = inputs.pageFacts.map(WorkflowPolicyDecisions.implicitObservation);
+    const evaluate = (batch: AuthenticationPolicyInputs) =>
+      Effect.promise(() => {
+        const evaluation = { ...batch, isCurrent: current };
+        return evaluateCompanionAuthenticationPolicies(this.browser, evaluation);
+      });
+    const context: WorkflowPolicyContext = { self: this };
+    return Effect.runPromise(
+      Effect.gen(context, function* () {
+        const delivery = yield* evaluate(inputs);
+        if (!current()) return;
+        this.activityProgress.clear();
+        switch (delivery.kind) {
+          case CompanionWasmRuntimeDeliveryKind.Unavailable:
+            return;
+          case CompanionWasmRuntimeDeliveryKind.Delivered:
+            break;
+        }
+        const response = delivery.response;
+        const projection = { inputs, decisions: response };
+        const draft = new WorkflowPolicyDecisions();
+        draft.apply(projection);
+        workflowActivities.forEach((activity, index) => {
+          const progress = response.activityProgress[index];
+          if (progress) this.activityProgress.set(activity, progress);
+        });
+
+        // Live facts are rebuilt after delivery even on an initially empty page.
+        const settled = this.settledFacts(draft);
+        if (!settled.pageFacts.length) return;
+        const comparison = {
+          initial: inputs.pageFacts,
+          settled: settled.pageFacts,
+          response,
+        };
+        if (delivery.complete && settledFactsAlreadyAdmitted(comparison)) {
+          draft.applyImplicit(projection);
+          this.decisions = draft;
+          if (this.activityProgress.size === workflowActivities.length)
+            this.completedPreparation = preparation;
+          return;
+        }
+
+        // Changed, denied and incomplete projections require fresh Rust
+        // decisions. Never publish the speculative implicit results here.
+        const admission = yield* evaluate(settled);
+        if (!current()) return;
+        switch (admission.kind) {
+          case CompanionWasmRuntimeDeliveryKind.Unavailable:
+            return;
+          case CompanionWasmRuntimeDeliveryKind.Delivered:
+            break;
+        }
+        const facts = { facts: settled.pageFacts, decisions: admission.response };
+        draft.applyPageFacts(facts);
+        const live = this.settledImplicit(draft);
+        if (!live.implicitSubmissions.length) return;
+        const implicit = yield* evaluate(live);
+        if (!current()) return;
+        switch (implicit.kind) {
+          case CompanionWasmRuntimeDeliveryKind.Unavailable:
+            return;
+          case CompanionWasmRuntimeDeliveryKind.Delivered:
+            break;
+        }
+        const checked = this.settledImplicit(draft);
+        if (this.policyKey(checked.implicitSubmissions) !== this.policyKey(live.implicitSubmissions))
+          return;
+        const approved = { inputs: live, decisions: implicit.response };
+        draft.applyImplicit(approved);
+        this.decisions = draft;
+      }),
+    );
+  }
+
+  private passwordFormPriority(facts: AuthenticationPageObservationFacts): number {
     if (this.collectingPolicies || this.collectingSettledPageFacts) {
       this.collectPageFactsPolicy(facts);
       return 0;
@@ -412,12 +405,14 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       : authentication_page_observation_facts_priority(facts);
   }
 
-  private passwordFormPageFacts(
-    observation: PasswordFormObservation,
-  ): AuthenticationPageObservationFacts {
+  private passwordFormPageFacts({
+    observation,
+    pass,
+  }: WorkflowPageFactsRequest): AuthenticationPageObservationFacts {
     const preparedHints = this.collectingPolicies || this.preparedWorkflowHints;
     const factsRequest: AuthenticationObservationFactsRequest = {
       observation,
+      pass,
       authenticatorSetupHint: preparedHints
         ? preparedHints.authenticatorSetupHint
         : "absent",
@@ -443,9 +438,8 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   }
 
   private passwordFormIsAdmissible(
-    observation: PasswordFormObservation,
+    facts: AuthenticationPageObservationFacts,
   ): boolean {
-    const facts = this.passwordFormPageFacts(observation);
     if (this.collectingPolicies || this.collectingSettledPageFacts) {
       this.collectPageFactsPolicy(facts);
       return true;
@@ -466,33 +460,11 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       : authentication_page_observation_facts_is_admissible(facts);
   }
 
-  private scopedControlRoot({
-    root,
-    formScope,
-  }: PasswordFormObservation): ParentNode {
-    return formScope.kind === PasswordFormScopeKind.Owned &&
-      (root === formScope.owner.ownerDocument || root === formScope.owner)
-      ? formScope.owner.ownerDocument
-      : root;
-  }
-
   protected scopedAdvanceControls(
     observation: PasswordFormObservation,
   ): LoginAdvanceControl[] {
-    return Array.from(
-      this.scopedControlRoot(observation).querySelectorAll<HTMLElement>(
-        authenticationAdvanceControlSelector,
-      ),
-    ).flatMap((control) => {
-      const controlScope =
-        authenticationSubmissionControls.associatedAuthenticationForm(control);
-      const isInScope =
-        observation.formScope.kind === PasswordFormScopeKind.Owned
-          ? controlScope.kind === PasswordFormScopeKind.Owned &&
-            controlScope.owner === observation.formScope.owner
-          : controlScope.kind === PasswordFormScopeKind.Unowned;
-      return isInScope ? [control] : [];
-    });
+    const pass = new WorkflowObservationPass();
+    return pass.controlsFor(observation);
   }
 
   protected semanticSubmitControlsFirst(
@@ -600,6 +572,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   }
 
   private passkeyCandidateIsRustSafe({
+    pass = new WorkflowObservationPass(),
     candidate,
     observation,
   }: PasskeyCandidateSafetyRequest): boolean {
@@ -613,11 +586,12 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     const observationRequest: PageControlObservationRequest = {
       observation,
       control,
-      authenticationUsername:
-        passwordFieldDiscovery.usernameEvidence(observation),
+      authenticationUsername: passwordFieldDiscovery.evidenceForUsernames(
+        pass.fields.forScope(observation).usernameFields,
+      ),
       semanticSubmitControlCount:
         authenticationSubmissionControls.countedSemanticSubmitControls(
-          this.scopedAdvanceControls(observation),
+          pass.controlsFor(observation),
         ),
       explicitlyLocallyScoped:
         (observation.root === this.browser.document &&
@@ -658,7 +632,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       summary: this.summarizeRoot(liveSummaryRequest),
     };
     const candidate = passwordFieldDiscovery
-      .findPasskeyControls(this.scopedControlRoot(liveObservation))
+      .findPasskeyControls(WorkflowObservationPass.controlRoot(liveObservation))
       .find((passkeyCandidate) => {
         const associationRequest: ControlObservationAssociationRequest = {
           control: passkeyCandidate.control,
@@ -682,16 +656,23 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   }
 
   authenticationPageObservationFacts({
+    pass = new WorkflowObservationPass(),
     observation,
-    fieldQuery,
+    fieldQuery = {
+      kind: PasswordFormQueryKind.Scoped,
+      root: observation.root,
+      formScope: observation.formScope,
+    },
     authenticatorSetupHint,
     backupCodesHint = false,
     backupCodesCopy,
   }: AuthenticationObservationFactsRequest): AuthenticationPageObservationFacts {
-    const controlRoot = this.scopedControlRoot(observation);
-    const authenticationUsername =
-      passwordFieldDiscovery.usernameEvidence(observation);
-    const advanceControls = this.scopedAdvanceControls(observation).sort(
+    const controlRoot = WorkflowObservationPass.controlRoot(observation);
+    const observedFields = pass.fields.forScope(observation);
+    const authenticationUsername = passwordFieldDiscovery.evidenceForUsernames(
+      observedFields.usernameFields,
+    );
+    const advanceControls = pass.controlsFor(observation).sort(
       this.semanticSubmitControlsFirst.bind(this),
     );
     const semanticSubmitControlCount = Math.min(
@@ -700,8 +681,8 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       ).length,
       MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
     );
-    const passkeyControls = passwordFieldDiscovery
-      .findPasskeyControls(controlRoot)
+    const passkeyControls = pass
+      .passkeyCandidates(controlRoot)
       .filter(({ control }) => {
         const associationRequest: ControlObservationAssociationRequest = {
           control,
@@ -713,27 +694,11 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
         );
       });
 
-    const scopedFieldQuery: PasswordFormScopeQuery = {
-      kind: PasswordFormQueryKind.Scoped,
-      root: observation.root,
-      formScope: observation.formScope,
-    };
-    let observationScopeQuery: PasswordFormScopeQuery;
-    const explicitFieldQuery = Option.fromNullishOr(fieldQuery);
-    switch (explicitFieldQuery._tag) {
-      case "Some":
-        observationScopeQuery = explicitFieldQuery.value;
-        break;
-      case "None":
-        observationScopeQuery = scopedFieldQuery;
-        break;
-    }
+    const { oneTimeCodeFields, passwordFields } = pass.fields.forScope(fieldQuery);
     const oneTimeCodeBoundRequest: Parameters<
       typeof authenticationSubmissionControls.boundAuthenticationControlObservations<string>
     >[0] = {
-      candidates: passwordFieldDiscovery
-        .findOneTimeCodeFields(observationScopeQuery)
-        .flatMap((field) =>
+      candidates: oneTimeCodeFields.flatMap((field) =>
           ["oninput", "onchange"].flatMap((attribute) => {
             const handler = field.getAttribute(attribute);
             if (typeof handler !== "string") return [];
@@ -750,9 +715,6 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       authenticationSubmissionControls.boundAuthenticationControlObservations(
         oneTimeCodeBoundRequest,
       );
-    const passwordFields = passwordFieldDiscovery.findPasswordFields(
-      observationScopeQuery,
-    );
     const readonlyPasswordFieldCount = passwordFields.filter(
       (field) => field.readOnly,
     ).length;
@@ -980,13 +942,29 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   }
 
   summarizeAuthenticationWorkflowForms(): PasswordFormObservation[] {
+    const pass = new WorkflowObservationPass();
+    const facts = new Map<PasswordFormObservation, AuthenticationPageObservationFacts>();
+    const observe = (observation: PasswordFormObservation) => {
+      const previous = facts.get(observation);
+      switch (true) {
+        case typeof previous === "object":
+          return previous;
+        case true:
+          break;
+      }
+      const request: WorkflowPageFactsRequest = { observation, pass };
+      const current = this.passwordFormPageFacts(request);
+      facts.set(observation, current);
+      return current;
+    };
     const summaryRequest: PasswordAuthenticationWorkflowFormSummaryDependencies =
       {
         browser: this.browser,
-        summarizeRoot: this.summarizeRoot.bind(this),
-        observationPriority: this.passwordFormPriority.bind(this),
-        observationIsAdmissible: this.passwordFormIsAdmissible.bind(this),
-        passkeyControlIsSafe: this.passkeyCandidateIsRustSafe.bind(this),
+        pass,
+        summarizeRoot: (scope) => this.summarizeRoot({ ...scope, pass }),
+        observationPriority: (form) => this.passwordFormPriority(observe(form)),
+        observationIsAdmissible: (form) => this.passwordFormIsAdmissible(observe(form)),
+        passkeyControlIsSafe: (request) => this.passkeyCandidateIsRustSafe({ ...request, pass }),
       };
     return new PasswordAuthenticationWorkflowFormSummary(
       summaryRequest,

@@ -10,6 +10,12 @@ import {
 } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-transport'
 import { companionWasmReadiness } from '../content/autofill/companion-wasm-readiness'
 
+export enum RuntimePageKind {
+  Website = 'website',
+  Vault = 'vault',
+  Unavailable = 'unavailable',
+}
+
 /** Browser requests await canonical policy without delaying listener registration. */
 class SimpleVaultRuntime {
   private baseUrl(): string {
@@ -28,16 +34,27 @@ class SimpleVaultRuntime {
       return false
     }
   }
-  async isRuntimeNookVaultAppUrl(candidateUrl: string): Promise<boolean> {
+  async isRuntimeNookVaultAppUrl(
+    candidateUrl: string,
+  ): Promise<RuntimePageKind> {
     const delivery = await sendCompanionWasmRuntimeMessage(globalThis, {
       type: CompanionWasmSessionMessageType.IsNookVaultAppUrl,
       payload: { candidateUrl, baseUrl: this.baseUrl() },
       origin: globalThis.location.origin,
     })
-    return (
-      delivery.kind === CompanionWasmRuntimeDeliveryKind.Delivered &&
-      delivery.response === true
-    )
+    switch (delivery.kind) {
+      case CompanionWasmRuntimeDeliveryKind.Unavailable:
+        return RuntimePageKind.Unavailable
+      case CompanionWasmRuntimeDeliveryKind.Delivered:
+        switch (delivery.response) {
+          case false:
+            return RuntimePageKind.Website
+          case true:
+            return RuntimePageKind.Vault
+          default:
+            return RuntimePageKind.Unavailable
+        }
+    }
   }
 }
 export const simpleVaultRuntime = new SimpleVaultRuntime()

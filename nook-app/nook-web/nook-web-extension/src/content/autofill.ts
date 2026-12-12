@@ -1,6 +1,11 @@
 import { Effect } from 'effect'
+import {
+  editableField,
+  idleDiscoveryChanges,
+  IdleAuthenticationFields,
+} from './autofill/idle-authentication-fields'
+import { IdleAuthenticationEvidence } from './autofill/idle-authentication-evidence'
 import { PassiveLoginScan } from './autofill/passive-login-scan'
-/* eslint-disable nook-typed-api/no-raw-object-arguments -- DOM observations are converted into typed Rust requests at this content boundary. */
 import {
   authenticationRouteBrowser,
   type AuthenticationSourceMessage,
@@ -12,42 +17,14 @@ import {
   type AuthenticationMutationBatch,
 } from '../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import {
-  FocusedSurfaceKind,
-  FocusedUiDisposition,
-  focusedCredentialInteraction,
-  focusedCredentialTargetSensor,
-} from './autofill/focused-credential-interaction'
-import {
-  PersonalFillDisposition,
-  PersonalFillSurfaceKind,
-  personalFillInteraction,
-  personalFillTargetSensor,
-} from './autofill/personal-fill-interaction'
-import { companionWasmReadiness } from './autofill/companion-wasm-readiness'
-import { AuthenticationWorkflowSnapshotResponseKind } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
-import { CompanionWasmSessionMessageType } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
-import { AuthenticationWorkflowClassification } from '../../../nook-web-shared/src/extension/password-form-classified-observations'
-import {
+  passkeyControlSelector,
   passwordFieldDiscovery,
-  passwordFormInteraction,
-} from '../../../nook-web-shared/src/extension/password-forms'
+} from '../../../nook-web-shared/src/extension/password-form-fields'
 import { simpleVaultRuntime } from '../lib/simple-vault-runtime'
-import {
-  AuthenticationGesture,
-  NamecheapWidgetDisplayEligibility,
-  NamecheapWidgetDisplayGate,
-} from '../lib/auth-widget-policy'
-import { AuthenticationObservationPurpose } from '../lib/authentication-observation-purpose'
-import { recoveryCopyObservation } from '../lib/backup-code-candidates'
-import { pageQrCapture } from '../lib/page-qr-capture'
-import {
-  AuthenticationWorkflowSnapshotMessageType,
-  MAX_AUTHENTICATION_WORKFLOW_TRANSPORT_OBSERVATIONS,
-} from '../lib/auth-workflow-messages'
 import { authenticatorInteraction } from './autofill/authenticator-actions'
 import {
   AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER,
-  AUTHENTICATION_VIEWPORT_EVENTS,
+  AuthenticationCheckpointObservation,
   authenticationSurfaceObservation,
 } from './autofill/authentication-surface-observation'
 import {
@@ -55,15 +32,8 @@ import {
   authenticationControlActivationDisposition,
   authenticationWidgetOwnsControl,
 } from './autofill/authentication-action-lifecycle'
-import {
-  RuntimeMessageDeliveryKind,
-  loginPasskeyInteraction,
-  authenticationRuntimeTransport,
-} from './autofill/login-passkey-actions'
-import {
-  PendingSaveOfferLoadKind,
-  loginSaveInteraction,
-} from './autofill/login-save'
+import { loginPasskeyInteraction } from './autofill/login-passkey-actions'
+import { loginSaveInteraction } from './autofill/login-save'
 import { removeScannedWidget } from './autofill/message-router'
 import { sidePanelPageChangeNotice } from './autofill/side-panel-page-authenticator-setup'
 import {
@@ -77,585 +47,381 @@ import {
 import {
   SaveOfferDisplayKind,
   SavePageWatchKind,
-  ScanScheduleKind,
-  AuthenticationScanValidity,
   AuthenticatorPickerKind,
   LoginPickerKind,
   WidgetHostKind,
   WidgetCredentialActuation,
-  WidgetWorkflowKeyKind,
   WidgetWorkflowRootKind,
   saveOfferState,
   pickerState,
-  scanState,
+  autofillActivity,
   widgetState,
 } from './autofill/state'
-import { runAfterCompanionWasmReady } from './autofill/companion-wasm-gate'
 import {
-  WidgetVaultPresentationProjection,
-  WidgetVaultPresentationKind,
-} from './autofill/widget-presentation-state'
-import { authenticationWidgetRenderer } from './autofill/widget-rendering'
-import { authenticationWidgetPosition } from './autofill/widget-position'
-import { workflowUi } from './autofill/workflow-ui'
+  AutofillStartup,
+  type AutofillStartupRequest,
+} from './autofill/companion-wasm-gate'
 import { authenticatorEnrollmentInteraction } from './enrollment-flow'
+import { CredentialPresentationController } from './autofill/credential-presentation'
+import { SavePresentationController } from './autofill/save-presentation'
+import { EnrollmentPresentationController } from './autofill/enrollment-presentation'
+import { FocusedFillController } from './autofill/focused-fill'
+import { FocusedUiDisposition } from './autofill/focused-credential-interaction'
+import {
+  PresentationOutcome,
+  type PresentationScope,
+} from './autofill/presentation'
 
-enum AuthenticationScanOutcome {
-  Inconclusive = 'inconclusive',
-  Removed = 'removed',
-  Rendered = 'rendered',
-  Stale = 'stale',
-  Suppressed = 'suppressed',
-  Watching = 'watching',
+interface AutofillControllerRequest {
+  readonly autofillActivity: typeof autofillActivity
 }
 
-type AuthenticationScanRenderLifecycleRequest = {
-  readonly scanState: typeof scanState
+enum PresentationTrigger {
+  Surface = 'surface',
+  PendingSave = 'pending-save',
 }
 
-/** Owns trusted recognition of Namecheap's same-document Sign in drawer control. */
-class NamecheapLoginDrawerActivation {
-  constructor(private readonly gate: NamecheapWidgetDisplayGate) {}
-
-  observe(event: MouseEvent): boolean {
-    if (!new AuthenticationGesture(event).trusted) return false
-    const target = event.target
-    if (!(target instanceof Element)) return false
-    const control = target.closest(
-      'a, button, input[type="button"], input[type="submit"], [role="button"]',
-    )
-    if (!(control instanceof HTMLElement)) return false
-    const label =
-      control instanceof HTMLInputElement ? control.value : control.textContent
-    if (label?.trim().toLowerCase() !== 'sign in') return false
-    this.gate.observeSignInGesture(new AuthenticationGesture(event))
-    return true
+/** Browser event ownership begins only after vault admission. One bounded
+ * mutation window serves a surface, and a save notification can run on its own. */
+export class AutofillController {
+  private readonly save = new SavePresentationController()
+  private readonly focused = new FocusedFillController()
+  private readonly enrollment = new EnrollmentPresentationController()
+  private readonly owners: ConstructorParameters<
+    typeof CredentialPresentationController
+  >[0] = {
+    save: this.save,
+    focused: this.focused,
+    enrollment: this.enrollment,
   }
-}
-
-export class AuthenticationScanRenderLifecycle {
-  constructor(
-    private readonly request: AuthenticationScanRenderLifecycleRequest,
-  ) {}
-
-  private recordDiagnostic(
-    observation: AuthenticationDiagnosticObservation,
-  ): void {
-    authenticationDiagnosticChannel.record(observation)
-  }
-
-  private removeInconclusiveWidget(): void {
-    switch (focusedCredentialInteraction.hasSurface) {
-      case FocusedSurfaceKind.Visible:
-        return
-      case FocusedSurfaceKind.Empty:
-        break
-    }
-    switch (personalFillInteraction.hasSurface) {
-      case PersonalFillSurfaceKind.Visible:
-        return
-      case PersonalFillSurfaceKind.Empty:
-        removeScannedWidget()
-    }
-  }
-
-  /** The focused field has no credential opportunity; Rust may still plan a personal fill. */
-  private async renderPersonalFill(sequence: number): Promise<void> {
-    const rendered = await personalFillInteraction.tryRender()
-    switch (sequence === scanState.sequence) {
-      case false:
-        return
-      case true:
-        break
-    }
-    switch (rendered) {
-      case PersonalFillDisposition.Unavailable:
-        removeScannedWidget()
-        return
-      case PersonalFillDisposition.Ready:
-        return
-    }
-  }
-
+  private readonly credentials = new CredentialPresentationController(
+    this.owners,
+  )
   private lastScan: PassiveLoginScan | false = false
-
-  private async performScanAndRender(
-    passive: PassiveLoginScan,
-  ): Promise<AuthenticationScanOutcome> {
-    switch (widgetState.credentialActuation) {
-      case WidgetCredentialActuation.WorkflowFill:
-      case WidgetCredentialActuation.FocusedSelection:
-        return AuthenticationScanOutcome.Suppressed
-      case WidgetCredentialActuation.Idle:
-        break
-    }
-    if (widgetState.dismissed) {
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.Scan,
-        outcome: AuthenticationDiagnosticGateOutcome.Skipped,
-        candidateCount: 0,
-      }
-      this.recordDiagnostic(diagnostic)
-      return AuthenticationScanOutcome.Suppressed
-    }
-    if (saveOfferState.confirmationActive) {
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.Scan,
-        outcome: AuthenticationDiagnosticGateOutcome.Skipped,
-        candidateCount: 0,
-      }
-      this.recordDiagnostic(diagnostic)
-      return AuthenticationScanOutcome.Suppressed
-    }
-    if (authenticatorEnrollmentInteraction.enrollmentScanBlocked()) {
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.Scan,
-        outcome: AuthenticationDiagnosticGateOutcome.Skipped,
-        candidateCount: 0,
-      }
-      this.recordDiagnostic(diagnostic)
-      return AuthenticationScanOutcome.Suppressed
-    }
-    const sequence = ++this.request.scanState.sequence
-    const startedDiagnostic: AuthenticationDiagnosticObservation = {
-      gate: AuthenticationDiagnosticGate.Scan,
-      outcome: AuthenticationDiagnosticGateOutcome.Started,
-      candidateCount: 0,
-    }
-    this.recordDiagnostic(startedDiagnostic)
-    if (saveOfferState.display.kind === SaveOfferDisplayKind.Visible) {
-      const { offer } = saveOfferState.display
-      if (
-        widgetState.workflowKey.kind !== WidgetWorkflowKeyKind.Assigned ||
-        widgetState.workflowKey.key !== `save:${offer.offerId}`
-      ) {
-        const rendered = await loginSaveInteraction.renderSaveOfferWidget(offer)
-        if (!rendered || sequence !== this.request.scanState.sequence)
-          return AuthenticationScanOutcome.Stale
-      }
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.WidgetRendering,
-        outcome: AuthenticationDiagnosticGateOutcome.Rendered,
-        candidateCount: 0,
-      }
-      this.recordDiagnostic(diagnostic)
-      return AuthenticationScanOutcome.Rendered
-    }
-    if (saveOfferState.watch.kind === SavePageWatchKind.Watching) {
-      void loginSaveInteraction.evaluatePendingSaveEvidence()
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.Scan,
-        outcome: AuthenticationDiagnosticGateOutcome.Skipped,
-        candidateCount: 0,
-      }
-      this.recordDiagnostic(diagnostic)
-      return AuthenticationScanOutcome.Watching
-    }
-    const fieldClassification =
-      passwordFieldDiscovery.prepareCompanionClassification(document)
-    await fieldClassification
-    await recoveryCopyObservation.prepareAuthenticationRecoveryEvidence(
-      AuthenticationObservationPurpose.PassiveScan,
-    )
-    const setupSnapshot =
-      await pageQrCapture.prepareAuthenticationAuthenticatorSetupObservation(
-        AuthenticationObservationPurpose.PassiveScan,
-      )
-    if (
-      sequence !== this.request.scanState.sequence ||
-      !pageQrCapture.authenticationAuthenticatorSetupSnapshotIsCurrent(
-        setupSnapshot,
-      )
-    )
-      return AuthenticationScanOutcome.Stale
-    sidePanelPageChangeNotice.observe(setupSnapshot.observation)
-    const { copy: recoveryCopy, hint: backupCodesHint } =
-      recoveryCopyObservation.authenticationRecoveryEvidence()
-    const enrollmentHintsRequest: Parameters<
-      typeof authenticatorEnrollmentInteraction.detectEnrollmentHintsFromRecoveryCopy
-    >[0] = {
-      recoveryCopy,
-      authenticatorSetupObservation: setupSnapshot.observation,
-    }
-    const enrollmentHints =
-      authenticatorEnrollmentInteraction.detectEnrollmentHintsFromRecoveryCopy(
-        enrollmentHintsRequest,
-      )
-    enrollmentHints.backupCodes = backupCodesHint === 'present'
-    const companionPoliciesRequest: Parameters<
-      typeof passwordFormInteraction.prepareCompanionWorkflowPolicies
-    >[0] = {
-      authenticatorSetupHint: enrollmentHints.qr,
-      backupCodesHint: enrollmentHints.backupCodes,
-    }
-    passive.observe(companionPoliciesRequest)
-    const canObserveWorkflow = passwordFieldDiscovery.usernameEvidenceAvailable
-    if (canObserveWorkflow && !passive.candidate) {
-      await passwordFormInteraction.prepareCompanionWorkflowPolicies(
-        companionPoliciesRequest,
-      )
-    }
-    const pendingOffer = await loginSaveInteraction.loadPendingSaveOffer()
-    if (sequence !== this.request.scanState.sequence)
-      return AuthenticationScanOutcome.Stale
-    if (pendingOffer.kind === PendingSaveOfferLoadKind.Loaded) {
-      loginSaveInteraction.beginPendingSaveWatch(pendingOffer.offer)
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.Scan,
-        outcome: AuthenticationDiagnosticGateOutcome.Skipped,
-        candidateCount: 0,
-      }
-      this.recordDiagnostic(diagnostic)
-      return AuthenticationScanOutcome.Watching
-    }
-    if (!canObserveWorkflow) {
-      removeScannedWidget()
-      return AuthenticationScanOutcome.Removed
-    }
-    if (passive.candidate) {
-      if (
-        this.lastScan === passive &&
-        pageQrCapture.authenticationAuthenticatorSetupSnapshotIsCurrent(
-          setupSnapshot,
-        ) &&
-        passive.retain()
-      )
-        return AuthenticationScanOutcome.Suppressed
-      await passwordFormInteraction.prepareCompanionWorkflowPolicies(
-        companionPoliciesRequest,
-      )
-      if (sequence !== this.request.scanState.sequence)
-        return AuthenticationScanOutcome.Stale
-    }
-    const workflowForms = passwordFormInteraction
-      .summarizeAuthenticationWorkflowForms()
-      .slice(0, MAX_AUTHENTICATION_WORKFLOW_TRANSPORT_OBSERVATIONS)
-    await widgetState.googleLoginContinuation.observe(workflowForms)
-    switch (this.request.scanState.validity(sequence)) {
-      case AuthenticationScanValidity.Stale:
-        return AuthenticationScanOutcome.Stale
-      case AuthenticationScanValidity.Current:
-        break
-    }
-    const workflowFormsDiagnostic: AuthenticationDiagnosticObservation = {
-      gate: AuthenticationDiagnosticGate.WorkflowFormDiscovery,
-      outcome:
-        workflowForms.length === 0
-          ? AuthenticationDiagnosticGateOutcome.Empty
-          : AuthenticationDiagnosticGateOutcome.CandidatesFound,
-      candidateCount: workflowForms.length,
-    }
-    this.recordDiagnostic(workflowFormsDiagnostic)
-    // Setup material starts an enrollment ceremony. Recovery hints remain part
-    // of an active OTP challenge so Rust can keep code fill as the primary action,
-    // while a direct backup-code-only page still exposes the save ceremony.
-    if (
-      (enrollmentHints.qr === 'present' || enrollmentHints.backupCodes) &&
-      workflowForms.length === 0
-    ) {
-      const enrollmentMatchDelivery =
-        await authenticationRuntimeTransport.sendCompanionWasmRuntimeMessage({
-          type: CompanionWasmSessionMessageType.AuthenticationEnrollmentWorkflowMatch,
-          payload: {
-            // This existing generated enrollment ABI requires a boolean scalar.
-            authenticatorSetupHint: enrollmentHints.qr === 'present',
-            backupCodesCopy: recoveryCopy,
-            manualCheckpointPresent:
-              passwordFieldDiscovery.pageHasManualCheckpoint(document),
-          },
-        })
-      if (
-        enrollmentMatchDelivery.kind ===
-          RuntimeMessageDeliveryKind.Unavailable ||
-        typeof enrollmentMatchDelivery.response !== 'object' ||
-        !('kind' in enrollmentMatchDelivery.response)
-      ) {
-        removeScannedWidget()
-        return AuthenticationScanOutcome.Removed
-      }
-      const enrollmentMatch = enrollmentMatchDelivery.response
-      if (enrollmentMatch.kind !== 'matched') {
-        const diagnostic: AuthenticationDiagnosticObservation = {
-          gate: AuthenticationDiagnosticGate.RustAdmission,
-          outcome: AuthenticationDiagnosticGateOutcome.Rejected,
-          candidateCount: 0,
-        }
-        this.recordDiagnostic(diagnostic)
-        removeScannedWidget()
-        return AuthenticationScanOutcome.Removed
-      }
-      if (
-        !('pilotCapability' in enrollmentMatch) ||
-        enrollmentMatch.pilotCapability !== 'propose-action'
-      ) {
-        removeScannedWidget()
-        return AuthenticationScanOutcome.Removed
-      }
-      authenticatorInteraction.cancelPendingAuthenticatorPickerRequest()
-      loginPasskeyInteraction.cancelPendingLoginPickerRequest()
-      const vaultConnection = await workflowUi.loadPilotVaultConnection()
-      if (sequence !== this.request.scanState.sequence)
-        return AuthenticationScanOutcome.Stale
-      const nookTypedArgs0_0: Parameters<
-        typeof authenticationWidgetRenderer.renderEnrollmentWidget
-      >[0] = {
-        authenticatorSetupSnapshot: setupSnapshot,
-        hints: enrollmentHints,
-        snapshot: enrollmentMatch.snapshot,
-        vaultConnection,
-      }
-      authenticationWidgetRenderer.renderEnrollmentWidget(nookTypedArgs0_0)
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.WidgetRendering,
-        outcome: AuthenticationDiagnosticGateOutcome.Rendered,
-        candidateCount: 0,
-      }
-      this.recordDiagnostic(diagnostic)
-      return AuthenticationScanOutcome.Rendered
-    }
-    if (workflowForms.length === 0) {
-      this.removeInconclusiveWidget()
-      return AuthenticationScanOutcome.Inconclusive
-    }
-    const namecheapDisplayRequest: Parameters<
-      typeof namecheapWidgetDisplayGate.eligibility
-    >[0] = {
-      hostname: location.hostname,
-      pathname: location.pathname,
-    }
-    if (
-      namecheapWidgetDisplayGate.eligibility(namecheapDisplayRequest) ===
-      NamecheapWidgetDisplayEligibility.AwaitingTrustedActivation
-    ) {
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.Scan,
-        outcome: AuthenticationDiagnosticGateOutcome.Skipped,
-        candidateCount: workflowForms.length,
-      }
-      this.recordDiagnostic(diagnostic)
-      removeScannedWidget()
-      return AuthenticationScanOutcome.Suppressed
-    }
-
-    const classifiedRequest: ConstructorParameters<
-      typeof AuthenticationWorkflowClassification
-    >[0] = {
-      workflowForms,
-      authenticatorSetupHint: enrollmentHints.qr,
-      backupCodesHint: enrollmentHints.backupCodes,
-    }
-    const classifiedWorkflows = new AuthenticationWorkflowClassification(
-      classifiedRequest,
-    ).observations
-    const classifiedDiagnostic: AuthenticationDiagnosticObservation = {
-      gate: AuthenticationDiagnosticGate.WorkflowClassification,
-      outcome:
-        classifiedWorkflows.length === 0
-          ? AuthenticationDiagnosticGateOutcome.Empty
-          : AuthenticationDiagnosticGateOutcome.CandidatesFound,
-      candidateCount: classifiedWorkflows.length,
-    }
-    this.recordDiagnostic(classifiedDiagnostic)
-    if (classifiedWorkflows.length === 0) {
-      this.removeInconclusiveWidget()
-      return AuthenticationScanOutcome.Inconclusive
-    }
-    const message: Parameters<
-      typeof authenticationRuntimeTransport.sendAuthenticationWorkflowSnapshotRuntimeMessage
-    >[0] = {
-      type: AuthenticationWorkflowSnapshotMessageType.NookAuthenticationWorkflowSnapshot,
-      payload: {
-        origin: location.origin,
-        observations: classifiedWorkflows.map(({ facts }) => facts),
-      },
-    }
-    const delivery =
-      await authenticationRuntimeTransport.sendAuthenticationWorkflowSnapshotRuntimeMessage(
-        message,
-      )
-    if (sequence !== this.request.scanState.sequence)
-      return AuthenticationScanOutcome.Stale
-    if (delivery.kind === RuntimeMessageDeliveryKind.Unavailable) {
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.RuntimeTransport,
-        outcome: AuthenticationDiagnosticGateOutcome.Unavailable,
-        candidateCount: classifiedWorkflows.length,
-      }
-      this.recordDiagnostic(diagnostic)
-      removeScannedWidget()
-      return AuthenticationScanOutcome.Removed
-    }
-    const { response } = delivery
-    const { verdict, loginMatches } = response
-    if (
-      verdict.kind !== AuthenticationWorkflowSnapshotResponseKind.Matched ||
-      !('snapshot' in verdict) ||
-      response.selectedFacts.state !== 'selected'
-    ) {
-      if (
-        verdict.kind === AuthenticationWorkflowSnapshotResponseKind.NoMatch &&
-        response.selectedFacts.state === 'notApplicable'
-      )
-        passive.snapshotDelivered()
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.RustAdmission,
-        outcome: AuthenticationDiagnosticGateOutcome.Rejected,
-        candidateCount: classifiedWorkflows.length,
-      }
-      this.recordDiagnostic(diagnostic)
-      this.removeInconclusiveWidget()
-      return AuthenticationScanOutcome.Inconclusive
-    }
-    const { snapshot } = verdict
-    const selected = classifiedWorkflows[snapshot.observationIndex]
-    if (response.pilotCapability === 'hidden') {
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.RustAdmission,
-        outcome: AuthenticationDiagnosticGateOutcome.Hidden,
-        candidateCount: classifiedWorkflows.length,
-      }
-      this.recordDiagnostic(diagnostic)
-      removeScannedWidget()
-      return AuthenticationScanOutcome.Removed
-    }
-    if (!selected) {
-      const diagnostic: AuthenticationDiagnosticObservation = {
-        gate: AuthenticationDiagnosticGate.RustAdmission,
-        outcome: AuthenticationDiagnosticGateOutcome.Missing,
-        candidateCount: classifiedWorkflows.length,
-      }
-      this.recordDiagnostic(diagnostic)
-      removeScannedWidget()
-      return AuthenticationScanOutcome.Removed
-    }
-    const vaultConnection = await workflowUi.loadPilotVaultConnection()
-    if (sequence !== this.request.scanState.sequence)
-      return AuthenticationScanOutcome.Stale
-    const nookTypedArgs0_1: Parameters<
-      typeof authenticationWidgetRenderer.renderWidget
-    >[0] = {
-      authenticatorSetupSnapshot: setupSnapshot,
-      snapshot,
-      workflow: selected.observation,
-      facts: response.selectedFacts.facts,
-      loginMatches,
-      vaultConnection,
-      factsBindingToken: response.factsBindingToken,
-      savedLoginActionAvailable: response.savedLoginActionAvailable,
-    }
-    if (
-      new WidgetVaultPresentationProjection(nookTypedArgs0_1).state().kind !==
-      WidgetVaultPresentationKind.Unavailable
-    )
-      passive.snapshotDelivered()
-    await authenticationWidgetRenderer.renderWidget(nookTypedArgs0_1)
-    const diagnostic: AuthenticationDiagnosticObservation = {
-      gate: AuthenticationDiagnosticGate.WidgetRendering,
-      outcome: AuthenticationDiagnosticGateOutcome.Rendered,
-      candidateCount: classifiedWorkflows.length,
-    }
-    this.recordDiagnostic(diagnostic)
-    return AuthenticationScanOutcome.Rendered
-  }
-
-  scanAndRender(): Promise<void> {
-    return this.runScan(false)
-  }
-
-  private runScan(previous: PassiveLoginScan | false): Promise<void> {
-    const passive = new PassiveLoginScan(previous)
-    this.lastScan = passive
-    const generatorContext: AuthenticationScanRenderLifecycleGeneratorContext =
-      { self: this }
-    return Effect.runPromise(
-      Effect.gen(generatorContext, function* () {
-        const outcome = yield* Effect.promise(() =>
-          this.performScanAndRender(passive),
-        )
-        switch (outcome) {
-          case AuthenticationScanOutcome.Inconclusive: {
-            const sequence = scanState.sequence
-            const rendered = yield* Effect.promise(() =>
-              focusedCredentialInteraction.tryRender(),
-            )
-            switch (sequence === scanState.sequence) {
-              case false:
-                return
-              case true:
-                break
-            }
-            switch (rendered) {
-              case FocusedUiDisposition.Unavailable:
-                yield* Effect.promise(() => this.renderPersonalFill(sequence))
-                break
-              case FocusedUiDisposition.Ready:
-                passive.rememberMount()
-                break
-            }
-            break
-          }
-          case AuthenticationScanOutcome.Rendered:
-            passive.rememberMount()
-            break
-          case AuthenticationScanOutcome.Removed:
-          case AuthenticationScanOutcome.Stale:
-          case AuthenticationScanOutcome.Suppressed:
-          case AuthenticationScanOutcome.Watching:
-            break
-        }
-      }),
-    )
-  }
-
-  schedule(mutations?: AuthenticationMutationBatch): void {
-    if (
-      Array.isArray(mutations) &&
-      mutations.length > 0 &&
-      !mutations.some(
-        authenticationFactObserver.authenticationFactMutationRequiresScan.bind(
-          authenticationFactObserver,
+  private readonly checkpoint = new AuthenticationCheckpointObservation(() =>
+    this.requestSurface(),
+  )
+  private readonly fields = new IdleAuthenticationFields(document)
+  private readonly idleEvidence = new IdleAuthenticationEvidence(() =>
+    this.requestSurface(),
+  )
+  private timer: number | false = false
+  private surfacePending = false
+  private presenting: number | false = false
+  constructor(private readonly request: AutofillControllerRequest) {}
+  begin(): void {
+    const request: AutofillStartupRequest = {
+      target: document,
+      check: () => simpleVaultRuntime.isRuntimeNookVaultAppUrl(location.href),
+      capture: loginSaveInteraction.captureSubmissionIntent,
+      discard:
+        loginSaveInteraction.discardSubmissionCapture.bind(
+          loginSaveInteraction,
         ),
+      start: this.startDiscovery.bind(this),
+    }
+    void new AutofillStartup(request).run()
+  }
+
+  private startDiscovery(): void {
+    // Bind owners only after the Rust vault URL decision admits this page.
+    const { autofillActivity } = this.request
+    autofillActivity.pendingSaveChanged = this.requestSave.bind(this)
+    autofillActivity.confirmationEnded = this.requestSurface.bind(this)
+    autofillActivity.focusedTargetChanged = this.requestFocus.bind(this)
+    autofillActivity.selectionReleased = this.requestSurface.bind(this)
+    autofillActivity.workflowContinued = this.requestSurface.bind(this)
+    autofillActivity.withdraw = this.withdraw.bind(this)
+    autofillActivity.vaultRefreshed = this.requestSurface.bind(this)
+    const focused = editableField(document.activeElement)
+    switch (focused) {
+      case false:
+        break
+      default:
+        this.focused.retain(focused)
+    }
+    void this.documentReady()
+    loginSaveInteraction.rememberSubmissionPasswordFields()
+    loginSaveInteraction.enableSubmissionCapture()
+    document.addEventListener(
+      'click',
+      (event) => {
+        this.observeField(event)
+        this.handleAuthenticationControlActivation(event)
+        switch (this.credentials.displayGate.observeDrawerActivation(event)) {
+          case true:
+            this.requestSurface()
+            return
+          case false:
+            return
+        }
+      },
+      true,
+    )
+
+    document.addEventListener('focusin', this.observeField.bind(this), true)
+    const observer = new MutationObserver((mutations) => {
+      loginSaveInteraction.rememberSubmissionPasswordMutations(mutations)
+      this.handleMutations(mutations)
+    })
+    const observerOptions: MutationObserverInit = {
+      ...authenticationFactObserverOptions,
+      attributeFilter: [...AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER],
+    }
+    observer.observe(document.documentElement, observerOptions)
+    authenticationFactObserver.observeAuthenticationSubmitValueAssignments(
+      this.submitterChanged.bind(this),
+    )
+    const handleWindowMessage = (
+      event: MessageEvent<AuthenticationSourceMessage>,
+    ) => {
+      if (authenticationRouteBrowser.isAuthenticationRouteHistoryMessage(event))
+        this.routeChanged()
+      else if (
+        authenticationFactObserver.isAuthenticationSubmitValueMessage(event)
       )
+        this.submitterChanged()
+    }
+    window.addEventListener('message', handleWindowMessage)
+    window.addEventListener('pageshow', (event) => {
+      switch (event.persisted) {
+        case true:
+          loginSaveInteraction.pendingSaveStaged()
+          return
+        case false:
+          return
+      }
+    })
+  }
+
+  observeField(event: Event): void {
+    const field = editableField(event.target)
+    if (
+      !field ||
+      widgetState.dismissed ||
+      authenticatorEnrollmentInteraction.enrollmentScanBlocked()
+    )
+      return
+    this.focused.retain(field)
+    this.requestFocus()
+  }
+
+  private requestFocus(): void {
+    if (
+      this.focused.ready &&
+      this.timer === false &&
+      !this.requiresWorkflowObservation()
     ) {
+      const { autofillActivity } = this.request
+      autofillActivity.invalidate()
+      void Effect.runPromise(this.focused.present(autofillActivity.sequence))
       return
     }
-    // Any explicit wake wins, even if a DOM update shares this timer.
+    this.requestSurface()
+  }
+
+  private requiresWorkflowObservation(): boolean {
+    return (
+      widgetState.host.kind === WidgetHostKind.Attached ||
+      this.checkpoint.present ||
+      sidePanelPageChangeNotice.hasSetup ||
+      widgetState.busy ||
+      !widgetState.googleLoginContinuation.idle ||
+      widgetState.credentialActuation !== WidgetCredentialActuation.Idle ||
+      pickerState.authenticator.kind === AuthenticatorPickerKind.Open ||
+      pickerState.login.kind === LoginPickerKind.Open ||
+      saveOfferState.display.kind === SaveOfferDisplayKind.Visible ||
+      saveOfferState.watch.kind === SavePageWatchKind.Watching ||
+      saveOfferState.confirmationActive
+    )
+  }
+
+  private withdraw(): void {
+    if (this.timer !== false) window.clearTimeout(this.timer)
+    this.timer = false
+    this.surfacePending = false
+    this.presenting = false
     this.lastScan = false
-    this.enqueue()
+    this.idleEvidence.reset()
   }
 
-  private enqueue(): void {
-    const { scanState } = this.request
-    if (scanState.scheduleState.kind === ScanScheduleKind.Scheduled) {
-      window.clearTimeout(scanState.scheduleState.timer)
+  routeChanged(): void {
+    // An inert history entry cannot change a field or interrupt a workflow.
+    // Keep any pending label/media evidence alive for the original owner.
+    if (
+      this.fields.active ||
+      this.requiresWorkflowObservation() ||
+      this.presenting
+    )
+      this.requestSurface()
+    else if (loginSaveInteraction.pendingLookupDue) this.requestSave()
+  }
+
+  private submitterChanged(): void {
+    if (this.fields.active || this.requiresWorkflowObservation())
+      this.requestSurface()
+  }
+
+  requestSave(): void {
+    if (this.presenting) {
+      this.requestSurface()
+      return
     }
-    const delay = scanState.remainingScanDelay(
-      AUTHENTICATION_FACT_SCAN_DEBOUNCE_MS,
-    )
-    scanState.scheduleTimer(
-      window.setTimeout(() => {
-        scanState.clearPendingTimer()
-        void this.runScan(this.lastScan)
-      }, delay),
-    )
+    this.startWindow()
   }
 
-  handleMutations(records: AuthenticationMutationBatch): void {
-    if (widgetState.host.kind === WidgetHostKind.Attached) {
-      const mountedHost = widgetState.host.mountedElement
-      const mountedHostWasRemoved = records.some(
-        (record) =>
-          record.type === 'childList' &&
-          !mountedHost.isConnected &&
-          [...record.removedNodes].some((node) => node === mountedHost),
-      )
-      if (mountedHostWasRemoved) {
-        this.invalidateRenderedAuthenticationAction()
-        widgetState.clearRenderedWidget()
-        this.schedule()
+  requestSurface(): void {
+    this.request.autofillActivity.invalidate()
+    this.idleEvidence.reset()
+    this.lastScan = false
+    this.queueSurface()
+  }
+
+  private queueSurface(): void {
+    this.surfacePending = true
+    this.startWindow()
+  }
+
+  private startWindow(): void {
+    if (this.timer !== false) return
+    this.timer = window.setTimeout(() => {
+      this.timer = false
+      const trigger = this.surfacePending
+        ? PresentationTrigger.Surface
+        : PresentationTrigger.PendingSave
+      this.surfacePending = false
+      void Effect.runPromise(this.dispatch(trigger))
+    }, AUTHENTICATION_FACT_SCAN_DEBOUNCE_MS)
+  }
+
+  documentReady(): Promise<void> {
+    this.lastScan = false
+    return Effect.runPromise(this.dispatch(PresentationTrigger.Surface))
+  }
+
+  private readonly context: AutofillControllerContext = { self: this }
+  private dispatch = Effect.fn(
+    this.context,
+    function* (trigger: PresentationTrigger) {
+      if (
+        widgetState.credentialActuation !== WidgetCredentialActuation.Idle ||
+        widgetState.dismissed ||
+        saveOfferState.confirmationActive ||
+        authenticatorEnrollmentInteraction.enrollmentScanBlocked()
+      ) {
+        const diagnostic: AuthenticationDiagnosticObservation = {
+          gate: AuthenticationDiagnosticGate.Scan,
+          outcome: AuthenticationDiagnosticGateOutcome.Skipped,
+          candidateCount: 0,
+        }
+        authenticationDiagnosticChannel.record(diagnostic)
         return
       }
+      const { autofillActivity } = this.request
+      const sequence = ++autofillActivity.sequence
+      const scope: PresentationScope = {
+        current: () => sequence === autofillActivity.sequence,
+        checkpoint: this.checkpoint,
+        revision: this.checkpoint.revision,
+        record: (observation) =>
+          authenticationDiagnosticChannel.record(observation),
+        refresh: () => this.requestSurface(),
+      }
+      if (this.save.active) {
+        yield* this.save.present(scope)
+        return
+      }
+      if (trigger === PresentationTrigger.PendingSave) {
+        yield* this.save.pendingOffer(scope)
+        return
+      }
+      this.fields.reconcile()
+      this.idleEvidence.reset()
+      this.presenting = sequence
+      try {
+        if (
+          this.fields.active ||
+          !widgetState.googleLoginContinuation.idle ||
+          document.querySelector(passkeyControlSelector)
+        ) {
+          const diagnostic: AuthenticationDiagnosticObservation = {
+            gate: AuthenticationDiagnosticGate.Scan,
+            outcome: AuthenticationDiagnosticGateOutcome.Started,
+            candidateCount: 0,
+          }
+          scope.record(diagnostic)
+          const passive = new PassiveLoginScan(this.lastScan)
+          this.lastScan = passive
+          const request: Parameters<typeof this.credentials.present>[0] = {
+            scope,
+            passive,
+          }
+          const outcome = yield* this.credentials.present(request)
+          if (!scope.current()) return
+          switch (outcome) {
+            case PresentationOutcome.Inconclusive: {
+              const result = yield* this.focused.present(sequence)
+              if (scope.current() && result === FocusedUiDisposition.Ready)
+                passive.rememberMount()
+              return
+            }
+            case PresentationOutcome.Rendered:
+              passive.rememberMount()
+              return
+            case PresentationOutcome.Removed:
+            case PresentationOutcome.Suppressed:
+            case PresentationOutcome.Stale:
+            case PresentationOutcome.Watching:
+              return
+          }
+        }
+        this.lastScan = false
+        // A previous document can have submitted a login to this empty page.
+        if (loginSaveInteraction.pendingLookupDue) {
+          const save = yield* this.save.pendingOffer(scope)
+          if (save !== PresentationOutcome.Inconclusive) return
+        }
+        if (this.enrollment.hasSource) {
+          const offer = yield* this.enrollment.standalone(scope)
+          if (offer !== PresentationOutcome.Inconclusive) return
+        }
+        if (scope.current()) {
+          this.checkpoint.present = false
+          if (widgetState.host.kind === WidgetHostKind.Attached)
+            removeScannedWidget()
+        }
+      } finally {
+        if (this.presenting === sequence) this.presenting = false
+      }
+    },
+  )
+
+  handleMutations(records: AuthenticationMutationBatch): void {
+    this.checkpoint.revision++
+    if (!this.requiresWorkflowObservation()) {
+      const changes = idleDiscoveryChanges(records)
+      if (!changes.length) return
+      if (this.fields.observe(changes)) this.requestSurface()
+      else this.idleEvidence.observe(changes)
+      return
     }
+    // Active workflows now own observation, including while a reply is in flight.
+    this.idleEvidence.reset()
+    // A modal ancestor can disappear or be moved in a single mutation batch.
+    switch (
+      widgetState.host.kind === WidgetHostKind.Attached &&
+      !widgetState.host.mountedElement.isConnected
+    ) {
+      case true:
+        this.request.autofillActivity.invalidate()
+        this.invalidateRenderedAuthenticationAction()
+        widgetState.clearRenderedWidget()
+        this.requestSurface()
+        return
+      case false:
+        break
+    }
+    if (this.checkpoint.present && this.checkpoint.changed()) return
     const mountedHost =
       widgetState.host.kind === WidgetHostKind.Attached
         ? widgetState.host.mountedElement
@@ -676,7 +442,7 @@ export class AuthenticationScanRenderLifecycle {
         impactRequest,
       )
     if (!impact.shouldScheduleScan) return
-    this.request.scanState.invalidatePendingScan()
+    this.request.autofillActivity.invalidate()
     // Immediate checkpoint detection protects a live action. Idle pages can
     // read checkpoint evidence with the next scheduled discovery pass.
     switch (
@@ -689,7 +455,7 @@ export class AuthenticationScanRenderLifecycle {
       case true:
         this.invalidateRenderedAuthenticationAction()
         removeScannedWidget()
-        this.schedule()
+        this.requestSurface()
         return
       case false:
         break
@@ -700,7 +466,7 @@ export class AuthenticationScanRenderLifecycle {
     switch (widgetState.credentialActuation) {
       case WidgetCredentialActuation.WorkflowFill:
       case WidgetCredentialActuation.FocusedSelection:
-        this.schedule()
+        this.requestSurface()
         return
       case WidgetCredentialActuation.Idle:
         break
@@ -713,8 +479,9 @@ export class AuthenticationScanRenderLifecycle {
       this.invalidateRenderedAuthenticationAction()
       removeScannedWidget()
     }
-    if (this.lastScan && this.lastScan.allowsMutation(records)) this.enqueue()
-    else this.schedule()
+    if (this.lastScan && this.lastScan.allowsMutation(records))
+      this.queueSurface()
+    else this.requestSurface()
   }
 
   handleAuthenticationControlActivation(event: Event): void {
@@ -736,19 +503,20 @@ export class AuthenticationScanRenderLifecycle {
       authenticationSurfaceObservation.authenticationWorkflowBoundary(
         renderedWorkflow,
       )
+    const ownership: Parameters<typeof authenticationWidgetOwnsControl>[0] = {
+      lightTreeContainsControl: Boolean(
+        mountedHost && mountedHost.contains(control),
+      ),
+      shadowTreeContainsControl: Boolean(
+        mountedHost && event.composedPath().includes(mountedHost),
+      ),
+    }
     const dispositionRequest: Parameters<
       typeof authenticationControlActivationDisposition
     >[0] = {
       controlTouchesRenderedWorkflow:
         boundary instanceof Node && boundary.contains(control),
-      controlBelongsToMountedWidget: authenticationWidgetOwnsControl({
-        lightTreeContainsControl: Boolean(
-          mountedHost && mountedHost.contains(control),
-        ),
-        shadowTreeContainsControl: Boolean(
-          mountedHost && event.composedPath().includes(mountedHost),
-        ),
-      }),
+      controlBelongsToMountedWidget: authenticationWidgetOwnsControl(ownership),
       credentialActuation: widgetState.credentialActuation,
     }
     if (
@@ -758,9 +526,9 @@ export class AuthenticationScanRenderLifecycle {
       return
     }
     this.invalidateRenderedAuthenticationAction()
-    this.request.scanState.invalidatePendingScan()
+    this.request.autofillActivity.invalidate()
     removeScannedWidget()
-    this.schedule()
+    this.requestSurface()
   }
 
   private invalidateRenderedAuthenticationAction(): void {
@@ -770,7 +538,9 @@ export class AuthenticationScanRenderLifecycle {
   }
 }
 
-const authenticationDiagnosticChannelRequest = {
+const authenticationDiagnosticChannelRequest: ConstructorParameters<
+  typeof AuthenticationDiagnosticChannel
+>[0] = {
   availability: __NOOK_EXTENSION_DIAGNOSTICS_ENABLED__
     ? AuthenticationDiagnosticAvailability.Enabled
     : AuthenticationDiagnosticAvailability.Disabled,
@@ -790,150 +560,10 @@ if (__NOOK_EXTENSION_DIAGNOSTICS_ENABLED__) {
     authenticationDiagnosticChannel,
   )
 }
-const authenticationScanRenderLifecycleRequest: AuthenticationScanRenderLifecycleRequest =
-  { scanState }
-const authenticationScanRenderLifecycle = new AuthenticationScanRenderLifecycle(
-  authenticationScanRenderLifecycleRequest,
-)
-const namecheapWidgetDisplayGate = new NamecheapWidgetDisplayGate()
-const namecheapLoginDrawerActivation = new NamecheapLoginDrawerActivation(
-  namecheapWidgetDisplayGate,
-)
 
-function handleViewportChange(): void {
-  if (widgetState.host.kind !== WidgetHostKind.Attached) return
-  const host = widgetState.host.mountedElement
-  const rect = host.getBoundingClientRect()
-  const clampRequest: Parameters<
-    typeof authenticationWidgetPosition.clampWidgetPosition
-  >[0] = {
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-    height: rect.height,
-  }
-  const position =
-    authenticationWidgetPosition.clampWidgetPosition(clampRequest)
-  widgetState.setPosition(position)
-  const applyRequest: Parameters<
-    typeof authenticationWidgetPosition.applyWidgetPosition
-  >[0] = {
-    host,
-    position,
-  }
-  authenticationWidgetPosition.applyWidgetPosition(applyRequest)
-}
+const controllerRequest: AutofillControllerRequest = { autofillActivity }
+new AutofillController(controllerRequest).begin()
 
-scanState.schedule = authenticationScanRenderLifecycle.schedule.bind(
-  authenticationScanRenderLifecycle,
-)
-
-document.addEventListener(
-  'submit',
-  loginSaveInteraction.captureSubmissionIntent,
-  true,
-)
-document.addEventListener(
-  'click',
-  loginSaveInteraction.captureSubmissionIntent,
-  true,
-)
-document.addEventListener(
-  'keydown',
-  loginSaveInteraction.captureSubmissionIntent,
-  true,
-)
-
-void runAfterCompanionWasmReady({
-  companionWasmReady: companionWasmReadiness.waitForExtensionClassification(),
-  start: async () => {
-    if (await simpleVaultRuntime.isRuntimeNookVaultAppUrl(location.href)) {
-      document.removeEventListener(
-        'submit',
-        loginSaveInteraction.captureSubmissionIntent,
-        true,
-      )
-      document.removeEventListener(
-        'click',
-        loginSaveInteraction.captureSubmissionIntent,
-        true,
-      )
-      document.removeEventListener(
-        'keydown',
-        loginSaveInteraction.captureSubmissionIntent,
-        true,
-      )
-      loginSaveInteraction.discardSubmissionCapture()
-      return
-    }
-    void authenticationScanRenderLifecycle.scanAndRender()
-    loginSaveInteraction.rememberSubmissionPasswordFields()
-    loginSaveInteraction.enableSubmissionCapture()
-    document.addEventListener(
-      'click',
-      (event) => {
-        focusedCredentialTargetSensor.observe(event)
-        personalFillTargetSensor.observe(event)
-        authenticationScanRenderLifecycle.handleAuthenticationControlActivation(
-          event,
-        )
-        if (!namecheapLoginDrawerActivation.observe(event)) return
-        authenticationScanRenderLifecycle.schedule()
-      },
-      true,
-    )
-
-    document.addEventListener(
-      'focusin',
-      focusedCredentialTargetSensor.observe.bind(focusedCredentialTargetSensor),
-      true,
-    )
-    document.addEventListener(
-      'focusin',
-      personalFillTargetSensor.observe.bind(personalFillTargetSensor),
-      true,
-    )
-    const observer = new MutationObserver((mutations) => {
-      loginSaveInteraction.rememberSubmissionPasswordMutations(mutations)
-      authenticationScanRenderLifecycle.handleMutations(mutations)
-    })
-    const observerOptions: MutationObserverInit = {
-      ...authenticationFactObserverOptions,
-      attributeFilter: [...AUTHENTICATION_MUTATION_ATTRIBUTE_FILTER],
-    }
-    observer.observe(document.documentElement, observerOptions)
-    authenticationFactObserver.observeAuthenticationSubmitValueAssignments(
-      authenticationScanRenderLifecycle.schedule.bind(
-        authenticationScanRenderLifecycle,
-      ),
-    )
-    const handleWindowMessage = (
-      event: MessageEvent<AuthenticationSourceMessage>,
-    ) => {
-      if (
-        !authenticationRouteBrowser.isAuthenticationRouteHistoryMessage(
-          event,
-        ) &&
-        !authenticationFactObserver.isAuthenticationSubmitValueMessage(event)
-      ) {
-        return
-      }
-      authenticationScanRenderLifecycle.schedule()
-    }
-    window.addEventListener('message', handleWindowMessage)
-    window.addEventListener('pageshow', (event) => {
-      if (event.persisted) loginSaveInteraction.pendingSaveStaged()
-    })
-    for (const eventName of AUTHENTICATION_VIEWPORT_EVENTS) {
-      const options: AddEventListenerOptions = {
-        capture: eventName === 'scroll',
-        passive: true,
-      }
-      window.addEventListener(eventName, handleViewportChange, options)
-    }
-  },
-})
-
-type AuthenticationScanRenderLifecycleGeneratorContext = {
-  readonly self: AuthenticationScanRenderLifecycle
+interface AutofillControllerContext {
+  readonly self: AutofillController
 }

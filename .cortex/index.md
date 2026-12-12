@@ -2,10 +2,9 @@
 
 ## Required entry
 
-Follow the root routing contract for the entry sequence. It
-requires the circuit breaker first and a verified per-worktree bootstrap
-through the integration contract before using this graph to select Nook
-context.
+Start with the [latest-main requirement](../AGENTS.md#start-every-task-from-the-latest-main).
+Follow the root routing contract for the circuit breaker and
+per-worktree bootstrap before using this graph.
 
 - [Circuit breaker](CIRCUIT-BREAKER.md)
 - [Root routing contract](AGENTS.md)

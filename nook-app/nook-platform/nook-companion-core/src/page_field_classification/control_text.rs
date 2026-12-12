@@ -1,4 +1,6 @@
 //! Borrowed authentication text and its lexical matching vocabulary.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
 pub struct AuthenticationControlText<'a> {
     value: &'a str,
 }

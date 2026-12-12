@@ -43,7 +43,7 @@ import {
   RuntimeMessageDeliveryKind,
 } from './runtime-message-adapter'
 import {
-  scanState,
+  autofillActivity,
   widgetState,
   WidgetCredentialActuation,
   WidgetHostKind,
@@ -240,14 +240,14 @@ export class FocusedCredentialInteraction {
     return Effect.sync(() => {
       widgetState.credentialActuation =
         WidgetCredentialActuation.FocusedSelection
-      scanState.invalidatePendingScan()
+      autofillActivity.invalidate()
       return selected
     })
   }
   private releaseSelected() {
     return Effect.sync(() => {
       widgetState.credentialActuation = WidgetCredentialActuation.Idle
-      scanState.schedule()
+      autofillActivity.selectionReleased()
     })
   }
 
@@ -893,8 +893,8 @@ const sensorRequest: ConstructorParameters<
 >[0] = {
   document,
   schedule: () => {
-    scanState.invalidatePendingScan()
-    scanState.schedule()
+    autofillActivity.invalidate()
+    autofillActivity.focusedTargetChanged()
   },
 }
 export const focusedCredentialTargetSensor = new FocusedCredentialTargetSensor(
@@ -903,7 +903,7 @@ export const focusedCredentialTargetSensor = new FocusedCredentialTargetSensor(
 const interactionRequest: ConstructorParameters<
   typeof FocusedCredentialInteraction
 >[0] = {
-  scanSequence: () => scanState.sequence,
+  scanSequence: () => autofillActivity.sequence,
   sensor: focusedCredentialTargetSensor,
   transport: authenticationRuntimeTransport,
   ui: workflowUi,

@@ -1,3 +1,4 @@
+import { WorkflowObservationPass } from '../../nook-web-shared/src/extension/password-form-observation-pass'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { Window } from 'happy-dom'
@@ -135,6 +136,7 @@ describe('authentication workflow shortlist admission', () => {
     const dependencies: PasswordAuthenticationWorkflowFormSummaryDependencies =
       {
         browser: { document: testBrowser.document },
+        pass: new WorkflowObservationPass(),
         summarizeRoot:
           summaryObservation.summarizeRoot.bind(summaryObservation),
         observationPriority: () => 0,

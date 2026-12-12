@@ -152,6 +152,7 @@ function installFilledProjectionHold(install: FilledProjectionInstall): void {
         case install.companion.AuthenticationEnrollmentWorkflowMatch:
         case install.companion.HasLoginContext:
         case install.companion.ClassifyPageInputField:
+        case install.companion.ProbeIdleAuthenticationText:
         case install.companion.ClassifyPageInputs:
         case install.companion.LooksLikeLoginAdvanceControlLabel:
         case install.companion.LooksLikeManualCheckpointLabel:

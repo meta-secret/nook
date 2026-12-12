@@ -1,9 +1,9 @@
 //! Plain-object policy projections for the direct and offscreen browser hosts.
 
 use nook_companion_core::{
-    BrowserPageInput, IndexedPageInputClassification, LoginContextObservation,
-    PageInputClassification, PageInputContext, PageInputFieldRequest, PageInputLabel,
-    PageInputsClassification, PageInputsObservation,
+    BrowserPageInput, IdleAuthenticationTextDependencies, IndexedPageInputClassification,
+    LoginContextObservation, PageInputClassification, PageInputContext, PageInputFieldRequest,
+    PageInputLabel, PageInputsClassification, PageInputsObservation,
 };
 use tsify::{Ts, Tsify};
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
@@ -19,6 +19,13 @@ impl NookPageInputClassifier {
 
 #[wasm_bindgen]
 impl NookPageInputClassifier {
+    /// Export the classifiers' necessary text once during extension packaging.
+    pub fn idle_text_dependencies() -> Result<Ts<IdleAuthenticationTextDependencies>, JsError> {
+        IdleAuthenticationTextDependencies::from_classifiers()
+            .into_ts()
+            .map_err(Self::conversion_error)
+    }
+
     pub fn classify_page_inputs(
         input: &Ts<PageInputsObservation>,
     ) -> Result<Ts<PageInputsClassification>, JsError> {

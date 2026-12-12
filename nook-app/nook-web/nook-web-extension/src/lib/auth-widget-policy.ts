@@ -32,6 +32,21 @@ export class NamecheapWidgetDisplayGate {
       NamecheapWidgetDisplayEligibility.EligibleAfterTrustedActivation
   }
 
+  observeDrawerActivation(event: MouseEvent): boolean {
+    if (!new AuthenticationGesture(event).trusted) return false
+    const target = event.target
+    if (!(target instanceof Element)) return false
+    const control = target.closest(
+      'a, button, input[type="button"], input[type="submit"], [role="button"]',
+    )
+    if (!(control instanceof HTMLElement)) return false
+    const label =
+      control instanceof HTMLInputElement ? control.value : control.textContent
+    if (label?.trim().toLowerCase() !== 'sign in') return false
+    this.observeSignInGesture(new AuthenticationGesture(event))
+    return true
+  }
+
   eligibility({
     hostname,
     pathname,
