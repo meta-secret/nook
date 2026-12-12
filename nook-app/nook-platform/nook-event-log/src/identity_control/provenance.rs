@@ -710,6 +710,41 @@ mod tests {
     }
 
     #[test]
+    fn an_rp_observation_always_requires_named_fields() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let mut event = author.genesis()?;
+        let old = author.legacy_evidence(&event)?;
+        let draft = DraftEnvelope {
+            version: semver::Version::new(2, 0, 0),
+            body: &event.body,
+            signature: &event.signature,
+            provenance: Some(&old),
+        };
+        let legacy_json = serde_json::to_string(&draft)?;
+        event.provenance = Nested::new(IdentityProvenanceVersions::V1(old));
+        let mixed_json = serde_json::to_string(&event)?;
+        let current = IdentityEventVersions::V2(event).curr()?;
+        let current_json = serde_json::to_string(&current)?;
+        for json in [legacy_json, mixed_json, current_json] {
+            for malformed in [
+                r#"[1,"nokey.sh"]"#,
+                "[0,null]",
+                r#"["Observed","nokey.sh"]"#,
+            ] {
+                let altered =
+                    json.replacen(r#"{"state":"Observed","id":"nokey.sh"}"#, malformed, 1);
+                assert_ne!(altered, json);
+                assert!(
+                    serde_json::from_str::<IdentityEvent>(&altered).is_err(),
+                    "{malformed}"
+                );
+                assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn nested_tags_must_match_the_signed_evidence_and_the_parent_format() -> anyhow::Result<()> {
         let author = Author::new()?;
         let annotated = author

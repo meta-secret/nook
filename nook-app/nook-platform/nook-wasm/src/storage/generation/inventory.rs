@@ -762,6 +762,15 @@ mod tests {
             SimpleKeyringHeader::V2
         );
         for (data, expected) in [
+            (r#"[2,[]]"#, SimpleKeyringHeader::Unknown),
+            (
+                r#"{"version":2,"entries":[],"extra":true}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":2,"entries":[]}[]"#,
+                SimpleKeyringHeader::Unknown,
+            ),
             (
                 r#"{"version":3,"entries":[]}"#,
                 SimpleKeyringHeader::Other(3.into()),
