@@ -11,8 +11,8 @@ use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
-    Versioned, VersionedObject,
+    Current, MigrationError, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -171,7 +171,7 @@ pub enum MemberDeviceVersions {
 
 impl VersionFamily for MemberDeviceVersions {
     const ID: ObjectId = ObjectId::MemberDevice;
-    type History = Initial<MemberDeviceV1>;
+    type Current = MemberDeviceV1;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -252,7 +252,7 @@ pub enum IdentityMountTargetVersions {
 
 impl VersionFamily for IdentityMountTargetVersions {
     const ID: ObjectId = ObjectId::IdentityMountTarget;
-    type History = Initial<IdentityMountTargetV1>;
+    type Current = IdentityMountTargetV1;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -444,7 +444,7 @@ pub enum IdentityControlOperationVersions {
 
 impl VersionFamily for IdentityControlOperationVersions {
     const ID: ObjectId = ObjectId::IdentityControlOperation;
-    type History = Initial<IdentityControlOperationV1>;
+    type Current = IdentityControlOperationV1;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -531,30 +531,21 @@ impl From<IdentityEventV2> for IdentityEventVersions {
     }
 }
 
-impl TryFrom<IdentityEventVersions> for IdentityEventV1 {
-    type Error = MigrationError;
-
-    fn try_from(value: IdentityEventVersions) -> Result<Self, Self::Error> {
-        match value {
-            IdentityEventVersions::V1(event) => Ok(event),
-            other @ IdentityEventVersions::V2(_) => Err(MigrationError::TargetMismatch {
-                requested: Self::VERSION,
-                actual: other.version(),
-            }),
-        }
-    }
-}
-
-const _: () = IdentityEventVersions::CHECK;
-
 impl VersionFamily for IdentityEventVersions {
     const ID: ObjectId = ObjectId::IdentityEvent;
-    type History = Next<Initial<IdentityEventV1>, IdentityEventV2>;
+    type Current = IdentityEventV2;
 
     fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn advance(self) -> Self {
+        match self {
+            Self::V1(value) => Self::V2(value.upgrade()),
+            current @ Self::V2(_) => current,
         }
     }
 
