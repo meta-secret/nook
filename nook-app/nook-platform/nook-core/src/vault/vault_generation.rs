@@ -450,8 +450,7 @@ impl VaultGenerationImage {
             Some(value) => {
                 let directory: IdentityDirectory =
                     serde_json::from_str(value.text()?).map_err(|_| invalid)?;
-                directory.validate().map_err(|_| invalid)?;
-                directory
+                directory.into_validated().map_err(|_| invalid)?
             }
             None => IdentityDirectory::empty(),
         };
