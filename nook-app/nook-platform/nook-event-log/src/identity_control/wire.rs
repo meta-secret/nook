@@ -23,7 +23,7 @@ use nook_auth2::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceVersions};
+use super::{IdentityProvenanceV1, IdentityProvenanceVersions};
 use crate::canonical::{Ed25519Signature, EventId};
 use crate::signing::SigningIdentity;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes};
@@ -512,7 +512,7 @@ pub struct IdentityEventV2 {
     pub signature: Ed25519Signature,
     /// Separate from the canonical body so older readers can still verify its
     /// signature. Those readers omit the hint when they reserialize the event.
-    #[serde(default, skip_serializing_if = "IdentityProvenance::unrecorded")]
+    #[serde(default, skip_serializing_if = "IdentityProvenanceV1::unrecorded")]
     pub provenance: IdentityProvenanceV1,
 }
 
@@ -617,7 +617,7 @@ impl IdentityEventV2 {
             version: storage::IdentityEnvelopeVersion,
             body,
             signature,
-            provenance: IdentityProvenance::Unrecorded,
+            provenance: IdentityProvenanceV1::Unrecorded,
         })
     }
 
