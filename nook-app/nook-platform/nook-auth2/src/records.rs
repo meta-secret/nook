@@ -12,9 +12,10 @@ use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
-    Versioned, VersionedObject,
+    Current, MigrationError, Nested, NestedPayload, ObjectId, ObjectVersion, ReadNested,
+    VersionFamily, Versioned, VersionedObject,
 };
+use serde::de::SeqAccess;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -58,8 +59,12 @@ impl From<SecretTypeV1> for SecretTypeVersions {
     }
 }
 
+impl ReadNested for SecretTypeVersions {
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
+}
+
 impl VersionFamily for SecretTypeVersions {
-    type History = Initial<SecretTypeV1>;
+    type Current = SecretTypeV1;
     const ID: ObjectId = ObjectId::SecretType;
 
     fn version(&self) -> ObjectVersion {
@@ -258,25 +263,24 @@ impl From<RecordTypeDeclarationV2> for RecordTypeDeclarationVersions {
     }
 }
 
-impl TryFrom<RecordTypeDeclarationVersions> for RecordTypeDeclarationV1 {
-    type Error = MigrationError;
+impl ReadNested for RecordTypeDeclarationVersions {
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
 
-    fn try_from(value: RecordTypeDeclarationVersions) -> Result<Self, Self::Error> {
-        match value {
-            RecordTypeDeclarationVersions::V1(payload) => Ok(payload),
-            RecordTypeDeclarationVersions::V2(_) => Err(MigrationError::TargetMismatch {
-                requested: Self::VERSION,
-                actual: RecordTypeDeclarationV2::VERSION,
-            }),
-        }
+    fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
     }
 }
 
-const _: () = RecordTypeDeclarationVersions::CHECK;
-
 impl VersionFamily for RecordTypeDeclarationVersions {
-    type History = Next<Initial<RecordTypeDeclarationV1>, RecordTypeDeclarationV2>;
+    type Current = RecordTypeDeclarationV2;
     const ID: ObjectId = ObjectId::RecordTypeDeclaration;
+
+    fn advance(self) -> Self {
+        match self {
+            Self::V1(declaration) => Self::V2(declaration.upgrade()),
+            current @ Self::V2(_) => current,
+        }
+    }
 
     fn version(&self) -> ObjectVersion {
         match self {

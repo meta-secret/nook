@@ -7,8 +7,8 @@
 #[cfg(test)]
 use crate::DeviceIdentityProtection;
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
-    Versioned, VersionedObject,
+    Current, MigrationError, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 
 use std::collections::HashSet;
@@ -239,25 +239,16 @@ impl From<LocalIdentityKeyringV2> for LocalIdentityKeyringVersions {
     }
 }
 
-impl TryFrom<LocalIdentityKeyringVersions> for LocalIdentityKeyringV1 {
-    type Error = MigrationError;
+impl VersionFamily for LocalIdentityKeyringVersions {
+    type Current = LocalIdentityKeyringV2;
+    const ID: ObjectId = ObjectId::LocalIdentityKeyring;
 
-    fn try_from(value: LocalIdentityKeyringVersions) -> Result<Self, Self::Error> {
-        match value {
-            LocalIdentityKeyringVersions::V1(keyring) => Ok(keyring),
-            other @ LocalIdentityKeyringVersions::V2(_) => Err(MigrationError::TargetMismatch {
-                requested: Self::VERSION,
-                actual: other.version(),
-            }),
+    fn advance(self) -> Self {
+        match self {
+            Self::V1(keyring) => Self::V2(keyring.upgrade()),
+            current @ Self::V2(_) => current,
         }
     }
-}
-
-const _: () = LocalIdentityKeyringVersions::CHECK;
-
-impl VersionFamily for LocalIdentityKeyringVersions {
-    type History = Next<Initial<LocalIdentityKeyringV1>, LocalIdentityKeyringV2>;
-    const ID: ObjectId = ObjectId::LocalIdentityKeyring;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -887,6 +878,11 @@ mod tests {
         assert!(LocalIdentityKeyring::decode(r#"{"version":4294967296,"entries":[]}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"{"version":"2","entries":[]}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"{"version":1,"version":2,"entries":[]}"#).is_err());
+        assert!(
+            LocalIdentityKeyring::decode(r#"{"version":2,"entries":[],"entries":[]}"#).is_err()
+        );
+        assert!(LocalIdentityKeyring::decode(r#"{"version":1,"entries":[],"extra":0}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":2,"entries":[]} {}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"{"entries":[]}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"[2,[]]"#).is_err());
     }

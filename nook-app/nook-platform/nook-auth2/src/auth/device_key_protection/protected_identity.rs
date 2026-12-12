@@ -17,7 +17,7 @@ use super::{
 };
 use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    Current, MigrationError, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
     VersionedObject,
 };
 use serde::de::Error as DecodeError;
@@ -49,8 +49,12 @@ impl From<WrappedDeviceIdentityV1> for WrappedDeviceIdentityVersions {
     }
 }
 
+impl ReadNested for WrappedDeviceIdentityVersions {
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
+}
+
 impl VersionFamily for WrappedDeviceIdentityVersions {
-    type History = Initial<WrappedDeviceIdentityV1>;
+    type Current = WrappedDeviceIdentityV1;
     const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
 
     fn version(&self) -> ObjectVersion {
