@@ -240,9 +240,9 @@
               : vault.t(I18N_KEYS.VaultDetailReveal)}</span
           >
         </Button>
-        <button
+        <Button
+          variant="icon-action"
           type="button"
-          class="nk-icon-btn"
           aria-label={vault.t(I18N_KEYS.CommonEdit)}
           title={editRestriction.decision !== VaultEditDecision.Allowed
             ? editRestriction.reason
@@ -252,18 +252,19 @@
           onclick={() => void onEditItem(item)}
         >
           <Pencil class="size-4" />
-        </button>
+        </Button>
       {/if}
-      <button
+      <Button
+        variant="icon-action"
         type="button"
-        class="nk-icon-btn hover:!text-destructive"
+        class="hover:!text-destructive"
         aria-label={vault.t(I18N_KEYS.CommonDelete)}
         title={vault.t(I18N_KEYS.CommonDelete)}
         data-testid="delete-secret-btn"
         onclick={() => void deleteItem()}
       >
         <Trash2 class="size-4" />
-      </button>
+      </Button>
     </div>
   </header>
 
@@ -455,9 +456,10 @@
                   >
                     <code class="break-all">{backupCode}</code>
                     {#if backupCopy.kind === SlotCopyKind.Available}
-                      <button
+                      <Button
+                        variant="icon-action"
                         type="button"
-                        class="nk-icon-btn size-7"
+                        class="size-7"
                         aria-label={backupCopy.label}
                         title={backupCopy.label}
                         onclick={backupCopy.onCopy}
@@ -465,7 +467,7 @@
                         {#if backupCopy.copied}<Check
                             class="size-3.5 text-success"
                           />{:else}<Copy class="size-3.5" />{/if}
-                      </button>
+                      </Button>
                     {/if}
                   </li>
                 {/each}

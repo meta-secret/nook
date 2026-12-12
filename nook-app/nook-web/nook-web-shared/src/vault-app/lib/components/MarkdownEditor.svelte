@@ -1,11 +1,9 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import { Textarea } from '$lib/components/ui/textarea'
   import { markdownRenderer } from '$lib/content/markdown'
   import MarkdownBody from './MarkdownBody.svelte'
-  import {
-    MarkdownEditorTab,
-    TextareaMountKind,
-    type TextareaMount,
-  } from './markdown-editor-state'
+  import { MarkdownEditorTab } from './markdown-editor-state'
 
   let {
     value = $bindable(''),
@@ -26,29 +24,11 @@
 
   const previewHtml = $derived(markdownRenderer.renderMarkdown(value))
 
-  let textareaState: TextareaMount = { kind: TextareaMountKind.Unmounted }
-
-  function registerTextarea(node: HTMLTextAreaElement) {
-    textareaState = { kind: TextareaMountKind.Mounted, element: node }
-    return {
-      destroy() {
-        textareaState = { kind: TextareaMountKind.Unmounted }
-      },
-    }
+  function adjustHeight(node: HTMLTextAreaElement): void {
+    if (fill) return
+    node.style.height = 'auto'
+    node.style.height = `${node.scrollHeight}px`
   }
-
-  function adjustHeight() {
-    if (fill || textareaState.kind === TextareaMountKind.Unmounted) return
-    const textareaEl = textareaState.element
-    textareaEl.style.height = 'auto'
-    textareaEl.style.height = `${textareaEl.scrollHeight}px`
-  }
-
-  $effect(() => {
-    if (!fill && tab === MarkdownEditorTab.Write) {
-      setTimeout(adjustHeight, 0)
-    }
-  })
 </script>
 
 <div
@@ -62,7 +42,8 @@
     role="tablist"
     aria-label="Markdown editor"
   >
-    <button
+    <Button
+      variant="plain"
       type="button"
       role="tab"
       aria-selected={tab === MarkdownEditorTab.Write}
@@ -74,8 +55,9 @@
       onclick={() => (tab = MarkdownEditorTab.Write)}
     >
       Edit
-    </button>
-    <button
+    </Button>
+    <Button
+      variant="plain"
       type="button"
       role="tab"
       aria-selected={tab === MarkdownEditorTab.Preview}
@@ -87,23 +69,25 @@
       onclick={() => (tab = MarkdownEditorTab.Preview)}
     >
       Preview
-    </button>
+    </Button>
   </div>
 
   <div
     class={fill ? 'flex min-h-0 flex-1 flex-col' : `${minHeight} flex flex-col`}
   >
     {#if tab === MarkdownEditorTab.Write}
-      <textarea
-        use:registerTextarea
+      <Textarea
+        variant="plain"
+        {@attach adjustHeight}
         id="secure-note-body"
         data-testid={testId}
         bind:value
         {placeholder}
-        oninput={adjustHeight}
+        oninput={(event) => adjustHeight(event.currentTarget)}
         class="block w-full border-0 bg-transparent px-3 py-2 font-sans text-sm leading-normal focus:outline-hidden focus:ring-0 {fill
           ? 'min-h-0 flex-1 resize-none'
-          : `${minHeight} resize-none`}"></textarea>
+          : `${minHeight} resize-none`}"
+      />
     {:else}
       <div
         role="tabpanel"

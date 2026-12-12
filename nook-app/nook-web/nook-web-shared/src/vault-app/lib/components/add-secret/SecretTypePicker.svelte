@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { ChevronRight } from '@lucide/svelte'
   import type { SecretCategory } from '$app-wasm'
@@ -67,7 +68,8 @@
   >
     {#each entries as entry (entry.type)}
       {@const Icon = SecretTypePresentation.icon(entry.type)}
-      <button
+      <Button
+        variant="plain"
         type="button"
         class="nk-frame-nick nk-frame-interactive flex min-h-20 items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:px-4"
         data-testid={`item-type-${entry.testId}`}
@@ -90,7 +92,7 @@
           class="nk-action-arrow size-4"
           aria-hidden="true"
         />
-      </button>
+      </Button>
     {/each}
   </div>
 </div>

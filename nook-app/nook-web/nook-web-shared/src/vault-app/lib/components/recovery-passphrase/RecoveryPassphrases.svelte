@@ -172,7 +172,8 @@ the next. A removed passphrase's words stop adding devices at once.
         onClose={() => (panel = RecoveryPanelKind.Listing)}
       />
     {:else}
-      <button
+      <Button
+        variant="plain"
         type="button"
         class="flex w-full items-center gap-3 border border-dashed border-border px-3 py-3 text-left transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60"
         data-testid="recovery-passphrase-add"
@@ -190,7 +191,7 @@ the next. A removed passphrase's words stop adding devices at once.
             {vault.t(I18N_KEYS.RecoveryPassphraseAddHint)}
           </span>
         </span>
-      </button>
+      </Button>
     {/if}
   </section>
 {/if}

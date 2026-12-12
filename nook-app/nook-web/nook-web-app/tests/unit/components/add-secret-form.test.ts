@@ -67,15 +67,23 @@ function renderLegacyAuthenticatorEditor() {
   return { onReplaceSecret, view }
 }
 
+function renderNewSecret() {
+  const onGeneratePassword = vi
+    .fn<(options: PasswordGenerationOptions) => string>()
+    .mockReturnValue('rust-generated-password')
+  const props = {
+    vault,
+    isSaving: false,
+    onAddSecret: vi.fn(async () => addedSecret()),
+    onGeneratePassword,
+    onCancel: vi.fn(),
+  }
+  return { view: render(AddSecretForm, props), onGeneratePassword }
+}
+
 describe('AddSecretForm file attachment picker', () => {
   test('shows the file attachment type in the item picker', async () => {
-    const view = render(AddSecretForm, {
-      vault,
-      isSaving: false,
-      onAddSecret: vi.fn(async () => addedSecret()),
-      onGeneratePassword: vi.fn(() => ''),
-      onCancel: vi.fn(),
-    })
+    const { view } = renderNewSecret()
 
     expect(view.getByTestId('item-type-file-attachment')).toBeTruthy()
     await fireEvent.click(view.getByTestId('item-type-file-attachment'))
@@ -86,16 +94,7 @@ describe('AddSecretForm file attachment picker', () => {
 
 describe('AddSecretForm password generation', () => {
   test('passes the Rust-owned default option contract to password generation', async () => {
-    const onGeneratePassword = vi
-      .fn<(options: PasswordGenerationOptions) => string>()
-      .mockReturnValue('rust-generated-password')
-    const view = render(AddSecretForm, {
-      vault,
-      isSaving: false,
-      onAddSecret: vi.fn(async () => addedSecret()),
-      onGeneratePassword,
-      onCancel: vi.fn(),
-    })
+    const { view, onGeneratePassword } = renderNewSecret()
 
     await fireEvent.click(view.getByTestId('item-type-login'))
     await fireEvent.click(view.getByTestId('password-generator-toggle'))
@@ -108,6 +107,81 @@ describe('AddSecretForm password generation', () => {
     if (!(secretValue instanceof HTMLInputElement))
       expect.fail('secret value must be an input')
     expect(secretValue.value).toBe('rust-generated-password')
+  })
+
+  test('passes edited length and character classes through to generation', async () => {
+    const { view, onGeneratePassword } = renderNewSecret()
+    await fireEvent.click(view.getByTestId('item-type-login'))
+    await fireEvent.click(view.getByTestId('password-generator-toggle'))
+    const lengthInput = { target: { value: '39' } }
+    await fireEvent.input(view.getByRole('slider'), lengthInput)
+    await fireEvent.click(view.getByLabelText('A-Z'))
+    await fireEvent.click(view.getByLabelText('0-9'))
+    await fireEvent.click(view.getByTestId('generate-password-btn'))
+
+    const defaults = default_password_generation_options()
+    const options: PasswordGenerationOptions = {
+      length: 39,
+      lowercase: defaults.lowercase,
+      uppercase: !defaults.uppercase,
+      numbers: !defaults.numbers,
+      symbols: defaults.symbols,
+    }
+    expect(onGeneratePassword).toHaveBeenCalledWith(options)
+  })
+
+  test('keeps the entered value and autocomplete when revealing and concealing', async () => {
+    const { view } = renderNewSecret()
+    await fireEvent.click(view.getByTestId('item-type-login'))
+    const input = view.getByTestId('secret-value')
+    const toggle = view.getByTestId('toggle-password-visibility')
+    const edit = { target: { value: 'typed-value' } }
+    await fireEvent.input(input, edit)
+    expect(input.getAttribute('type')).toBe('password')
+    await fireEvent.click(toggle)
+    expect(input.getAttribute('type')).toBe('text')
+    expect(view.getByDisplayValue(edit.target.value)).toBe(input)
+    await fireEvent.click(toggle)
+    expect(input.getAttribute('type')).toBe('password')
+    expect(input.getAttribute('autocomplete')).toBe('new-password')
+    expect(view.getByDisplayValue(edit.target.value)).toBe(input)
+  })
+})
+
+describe('AddSecretForm note editing', () => {
+  test('preserves Markdown source when returning to the editor from preview', async () => {
+    const { view } = renderNewSecret()
+    await fireEvent.click(view.getByTestId('item-type-secure-note'))
+    const edit = { target: { value: '**First** line\nSecond line' } }
+    await fireEvent.input(view.getByTestId('secret-value'), edit)
+    await fireEvent.click(view.getByTestId('markdown-tab-preview'))
+    expect(view.getByTestId('markdown-preview').textContent).toContain('First')
+    await fireEvent.click(view.getByTestId('markdown-tab-write'))
+    expect(view.getByTestId('secret-value')).toHaveProperty(
+      'value',
+      edit.target.value,
+    )
+  })
+})
+
+describe('AddSecretForm seed phrase editing', () => {
+  test('distributes words and returns focus to the first field on clear', async () => {
+    const { view } = renderNewSecret()
+    await fireEvent.click(view.getByTestId('item-type-seed-phrase'))
+    const first = view.getByTestId('seed-word-1')
+    const second = view.getByTestId('seed-word-2')
+    const words = { target: { value: 'abandon about' } }
+    await fireEvent.input(first, words)
+    expect(first).toHaveProperty('value', 'abandon')
+    expect(second).toHaveProperty('value', 'about')
+    expect(document.activeElement).toBe(view.getByTestId('seed-word-3'))
+
+    const clear = view.getByTestId('seed-phrase-clear-btn')
+    await fireEvent.click(clear)
+    expect(first).toHaveProperty('value', '')
+    expect(second).toHaveProperty('value', '')
+    expect(document.activeElement).toBe(first)
+    expect(clear).toHaveProperty('disabled', true)
   })
 })
 

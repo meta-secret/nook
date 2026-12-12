@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from "$lib/components/ui/button";
   import type { Snippet } from "svelte";
   import { Check, Copy } from "@lucide/svelte";
   import { cn } from "$lib/utils";
@@ -52,9 +53,9 @@
   </div>
   {#if copy.kind === SlotCopyKind.Available}
     <div class="nk-slot-actions">
-      <button
+      <Button
+        variant="icon-action"
         type="button"
-        class="nk-icon-btn"
         aria-label={copy.label}
         title={copy.label}
         onclick={copy.onCopy}
@@ -64,7 +65,7 @@
         {:else}
           <Copy class="size-3.5" />
         {/if}
-      </button>
+      </Button>
     </div>
   {/if}
   {#if extra}
