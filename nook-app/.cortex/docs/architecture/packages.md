@@ -16,9 +16,8 @@ Team owner: development core.
 
 - **Cross-cutting primitives:** Owns dependency-light facilities needed by sibling portable crates without depending on their auth, event, or vault domains.
 - **Versioned types.** Owns `ObjectVersion`, `Versioned`, `VersionFamily`,
-  `Nested`, `ReadNested`, `NestedReader` and registry descriptors.
-  Shared code validates positive versions, matches tags to the owning
-  family's constructors and runs the loop for explicit `.migrate()` requests.
+  `Nested` and registry descriptors. Shared code validates nested maps,
+  reads earlier draft arrays and checks explicit `.migrate()` requests.
 - **Strict scope:** Authentication policy stays in `nook-auth2`, vault semantics stay in `nook-core`, and browser behavior stays in `nook-wasm` or the web packages.
 
 ### Persisted type ownership
@@ -34,12 +33,14 @@ Route a change by the type that owns the data.
   encrypted search buckets and browser generation rules. `nook-wasm`
   owns IndexedDB I/O, GitHub discovery checkpoints and pending records
   for genesis, identity reconciliation and recovery cleanup.
-- The owning crate lists supported payloads in its family enum, in
-  increasing order. Set `VersionFamily::Current` to the final payload.
+- The owning crate lists supported payloads in its family enum.
+  Set `VersionFamily::Current` to the payload with the highest numeric
+  `VERSION`, regardless of declaration order. Each nested family derives
+  Serde's `Serialize` and `Deserialize` with `version` and `data` fields.
   Handle every variant in `curr()`. Return the current payload
   directly and resolve its children even when the parent is current.
-  Keep adjacent conversions, nested readers and tests beside the enum.
-  Never maintain a second list for migration.
+  Keep adjacent conversions and tests beside the enum. Never maintain
+  a second list of tags or migration steps.
 - Change `nook-app-common` for shared behavior. Change
   `tools/format-registry` for discovery and archive rules. The registry
   audits the Rust declarations. It never chooses runtime migrations.
