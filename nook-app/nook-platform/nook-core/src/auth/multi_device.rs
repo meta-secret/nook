@@ -108,7 +108,7 @@ mod tests {
         CreateSentinelShareRecordsRequest, DeviceAuthorization, EventGraph,
         EventGraphAuthorizationProjection, EventGraphDeviceAccess, EventGraphDeviceAccessRequest,
         EventGraphInsert, EventGraphInsertion, EventGraphVaultArchitecture, EventId,
-        EventInsertStatus, IsoTimestamp, MemberLabel, RecordTypeDeclaration,
+        EventInsertStatus, IsoTimestamp, MemberLabel, RecordTypeDeclarationV1,
         ResolveMemberRosterRequest, SentinelMemberRecordProjection,
         SentinelMemberRecordProjectionRequest, SigningIdentity, StoreId, VaultEvent,
         VaultEventBody, VaultEventSchemaVersion, VaultMetaGraphProjection,
@@ -747,7 +747,7 @@ mod tests {
         let before = meta.clone();
         let invalid = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:0123456789abcdef"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(r#"{"version":3}"#.to_owned()),
         };
         let operation = VaultOperation::EpochCheckpoint {

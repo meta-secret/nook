@@ -3,7 +3,7 @@
 use super::{DeviceIdentity, JoinRequest, MemberEntry, VaultMember, VaultMetaRecord};
 use crate::DeviceId;
 use crate::MemberLabelState;
-use crate::RecordTypeDeclaration;
+use crate::RecordTypeDeclarationV1;
 use crate::{
     AgeArmoredCiphertext, AuthKeyId, MultiDeviceError, MultiDeviceResult, SecretId,
     StoredRecordPayload, StoredSecretRecord, SymmetricKey, VaultCrypto,
@@ -165,7 +165,7 @@ impl VaultMember {
             let entry = MemberEntry::from(member);
             records.push(StoredSecretRecord {
                 key: SecretId::from_vault_record(&entry.pk_id.member_record_key()),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from_age_armored(MemberEntry::encrypt_member_entry(
                     EncryptMemberEntryRequest {
                         entry: &entry,

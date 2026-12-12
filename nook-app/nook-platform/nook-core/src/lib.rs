@@ -64,8 +64,8 @@ pub use device_access::{
     PersistedDeviceIdentityState, VerifiedVaultAccess,
 };
 pub use nook_auth2::MemberLabelState;
-pub use nook_auth2::RecordTypeDeclaration;
 pub use nook_auth2::SecretCategory;
+pub use nook_auth2::{RecordTypeDeclaration, RecordTypeDeclarationV1};
 pub(crate) use secrets::{
     apple_passwords_import, authenticator, authenticator_issuer_hosts, bip39, bitwarden_import,
     chrome_passwords_import, credit_card, dashlane_import, google_authenticator_import,
@@ -606,7 +606,7 @@ mod test_support {
     use crate::{VaultStoreIdentityRef, VaultVersionWrite};
 
     use crate::{
-        DeviceIdentity, GenesisMembersRecordsRequest, RecordTypeDeclaration, SecretId, StoreId,
+        DeviceIdentity, GenesisMembersRecordsRequest, RecordTypeDeclarationV1, SecretId, StoreId,
         StoredRecordPayload, StoredVaultYaml, VaultKeys, VaultMember, VaultRecordSet, VaultResult,
     };
 
@@ -617,7 +617,7 @@ mod test_support {
     ) -> VaultResult<String> {
         Ok(VaultRecordSet::serialize_yaml_with_store(&[crate::StoredSecretRecord {
                 key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from_trusted(format!(
                     "-----BEGIN AGE ENCRYPTED FILE-----\n{armor_line}\n-----END AGE ENCRYPTED FILE-----"
                 )),

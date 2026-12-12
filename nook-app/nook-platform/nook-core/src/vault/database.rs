@@ -5,7 +5,7 @@
 //! YAML storage enters and leaves through this struct, so encryption boundaries
 //! stay localised.
 
-use crate::RecordTypeDeclaration;
+use crate::RecordTypeDeclarationV1;
 use crate::{AgeArmoredCiphertext, VaultFormat};
 use crate::{SecretId, multi_device, vault_format};
 
@@ -136,7 +136,7 @@ impl Database {
             .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
         let mut records = HashMap::new();
         for stored in user_records {
-            let RecordTypeDeclaration::Secret(secret_type) = stored.secret_type else {
+            let RecordTypeDeclarationV1::Secret(secret_type) = stored.secret_type else {
                 return Err(DatabaseError::MissingSecretType {
                     key: stored.key.clone(),
                 });
@@ -172,7 +172,7 @@ impl Database {
             let yaml = record.data.to_yaml()?;
             stored_records.push(StoredSecretRecord {
                 key: record.id.clone(),
-                secret_type: RecordTypeDeclaration::Secret(record.secret_type),
+                secret_type: RecordTypeDeclarationV1::Secret(record.secret_type),
                 value: StoredRecordPayload::from_age_armored(crypto.encrypt_value(&yaml)?),
             });
         }
@@ -191,8 +191,8 @@ impl Database {
             .map(|key| StoredSecretRecord {
                 key: key.clone(),
                 secret_type: secret_types.get(key).copied().map_or(
-                    RecordTypeDeclaration::Undeclared,
-                    RecordTypeDeclaration::Secret,
+                    RecordTypeDeclarationV1::Undeclared,
+                    RecordTypeDeclarationV1::Secret,
                 ),
                 value: StoredRecordPayload::from_trusted(
                     armored.get(key).cloned().unwrap_or_default(),
@@ -213,7 +213,8 @@ mod tests {
     use crate::secret_types::StoredRecordPayload;
     use crate::vault_wire::StoredVaultYaml;
     use crate::{
-        ApiKeySecret, RecordTypeDeclaration, SecretId, SecretType, SecretValue, StoredSecretRecord,
+        ApiKeySecret, RecordTypeDeclarationV1, SecretId, SecretType, SecretValue,
+        StoredSecretRecord,
     };
 
     fn sid(label: &str) -> SecretId {
@@ -569,14 +570,14 @@ mod tests {
 
         let missing = StoredSecretRecord {
             key: sid("missing"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
         };
         assert!(Database::from_stored_records_with_crypto(&[missing], &crypto).is_err());
 
         let mismatched = StoredSecretRecord {
             key: sid("mismatched"),
-            secret_type: RecordTypeDeclaration::Secret(SecretType::SeedPhrase),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::SeedPhrase),
             value: StoredRecordPayload::from_age_armored(ciphertext),
         };
         assert!(Database::from_stored_records_with_crypto(&[mismatched], &crypto).is_err());

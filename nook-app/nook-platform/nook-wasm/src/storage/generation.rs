@@ -3,7 +3,7 @@
 use super::NookDatabase;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
-use nook_app_common::{Current, Revision, Versioned};
+use nook_app_common::{Current, Versioned};
 use nook_core::{
     VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore, VaultGenerationValue,
 };
@@ -78,7 +78,7 @@ pub(crate) type GenerationState = Current<GenerationStateVersions>;
 
 impl Versioned for GenerationStateV1 {
     type Family = GenerationStateVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 impl GenerationStateV1 {
