@@ -16,7 +16,7 @@
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -52,8 +52,8 @@ impl Versioned for VaultTypeV1 {
 
 pub type VaultType = Current<VaultTypeVersions>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum VaultTypeVersions {
     V1(VaultTypeV1),
 }
@@ -62,10 +62,6 @@ impl From<VaultTypeV1> for VaultTypeVersions {
     fn from(value: VaultTypeV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for VaultTypeVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for VaultTypeVersions {
@@ -130,8 +126,8 @@ impl Versioned for ReplicationTypeV1 {
 
 pub type ReplicationType = Current<ReplicationTypeVersions>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum ReplicationTypeVersions {
     V1(ReplicationTypeV1),
 }
@@ -140,10 +136,6 @@ impl From<ReplicationTypeV1> for ReplicationTypeVersions {
     fn from(value: ReplicationTypeV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for ReplicationTypeVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for ReplicationTypeVersions {
@@ -238,8 +230,8 @@ impl Versioned for SentinelConfigurationV1 {
 
 pub type SentinelConfiguration = Current<SentinelConfigurationVersions>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum SentinelConfigurationVersions {
     V1(SentinelConfigurationV1),
 }
@@ -248,10 +240,6 @@ impl From<SentinelConfigurationV1> for SentinelConfigurationVersions {
     fn from(value: SentinelConfigurationV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for SentinelConfigurationVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for SentinelConfigurationVersions {

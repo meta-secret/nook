@@ -44,8 +44,8 @@ vault save counter distinct from this value.
   - The signed body keeps `schema_version: 1`. The enclosing event
     has `version: 2` for the [signed site hints](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
 - **Local identity keyring**
-  - Version `2` stores each `wrappedAppKey` with its own integer
-    version. The reader also accepts version `1` with untagged keys.
+  - Version `2` stores each `wrappedAppKey` in a tagged map.
+    The reader also accepts version `1` with untagged keys.
     Version-1 readers reject version 2. Browsing releases leaves
     the stored envelope untouched.
 - **Persisted object version**
@@ -79,30 +79,20 @@ to the Rust crate that reads and writes each type.
    `const VERSION: ObjectVersion = ObjectVersion::new(1);` and
    `type Family = FooVersions;`. The family owns one stable ID
    and one variant for each supported payload.
-2. **Use the family enum as the version list.** Declare variants in
-   increasing order. Match them exhaustively in `version()`. Set
-   `VersionFamily::Current` to the last payload. Use `Current<FooVersions>`
-   in application code. Keep each `From` conversion beside its types.
-   For explicit migrations, `advance()` uses `.upgrade()` to reach
-   the next variant and leaves the current variant unchanged. A family
-   with one variant uses the default `advance()`. Never duplicate the
-   list in marker types.
+2. **Use the family enum as the version list.** Match its variants
+   exhaustively in `version()`. Set `VersionFamily::Current` to the
+   payload with the highest numeric `VERSION`. Declaration order has
+   no effect. Use `Current<FooVersions>` in application code. Keep
+   each `From` conversion beside its types. For explicit migrations,
+   `advance()` uses `.upgrade()` to reach the next higher supported
+   version and leaves the current variant unchanged. A family with
+   one variant uses the default `advance()`.
 3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
-   parent fields, including inside collections. `Nested<F>` stores
-   `ObjectVersion` and the family enum in two private tuple fields.
-   `From<F>` computes the tag with `family.version()` so callers cannot
-   supply a mismatched tag. `Nested::new` delegates to `From<F>` to
-   help Rust infer the type. The derived `Serialize` preserves the
-   `[version, payload]` wire format.
-
-   A derived `Deserialize` cannot use the first element to choose the
-   second element's type. The [custom reader](../../../../nook-app-common/src/versioned/nested.rs)
-   requires exactly two elements. It uses `ReadNested::CURRENT_VARIANT`
-   for the current version and the constructors in `read_older()` for
-   older versions. The shared reader rejects unknown tags, including
-   gaps and future versions, before consuming the payload. It decodes
-   the matching type directly from the stream. Never guess a version
-   from the shape or buffer the payload in a generic JSON value.
+   parent fields, including inside collections. `Nested<F>` wraps the
+   family enum transparently. Each nested family derives `Serialize`
+   and `Deserialize` with the [named map encoding](#nested-wire-format).
+   The variant name supplies the tag. Never maintain a second tag list
+   or guess the version from the payload shape.
 4. **Resolve every decoded variant.** Each family implements
    `fn curr(self) -> Current<Self>`. Match the variants exhaustively
    and apply typed upgrades directly. Resolve each nested child with
@@ -119,6 +109,23 @@ to the Rust crate that reads and writes each type.
    Exercise real storage reads and writes. Test mixed versions when
    children can advance independently. Verify unaffected values, invalid
    tags, source mismatches and unsupported destinations.
+
+### Nested wire format
+
+Store exactly two fields. The string `version` names a family variant.
+The `data` field contains its payload. Both `{"version":"V2","data":"Offline"}`
+and `{"data":"Offline","version":"V2"}` represent the same V2 mode.
+
+Use the [`Nested<F>` reader](../../../../nook-app-common/src/versioned/nested.rs)
+at the storage boundary. It accepts `data` first. It rejects missing,
+duplicate or extra fields, numeric map tags, unknown variants and
+malformed payloads.
+
+An isolated adapter reads earlier draft arrays such as `[2,"Offline"]`.
+It maps the positive integer tag to `"V2"` and uses the same family
+decoder. Reading leaves storage untouched. The next write of that
+child uses a map. Array-only draft readers cannot read the new map.
+Top-level numeric discriminators and signed bytes stay unchanged.
 
 ### Validating an object version
 
@@ -140,8 +147,8 @@ version 3 fails with `Unsupported`.
   descriptors, both `Migration` endpoints and all version fields in
   `MigrationError`. Use `.get()` only where the underlying number
   is required, such as a fixed integer codec or a constant comparison.
-- Serde encodes the value transparently as the same positive integer.
-  Existing tags, signed bytes and archive entries need no rewrite.
+- Serde encodes `ObjectVersion` itself as a positive integer. Nested
+  maps carry the matching variant name, such as `"V2"` for version 2.
 
 ### Distinguishing storage from protocol fields
 
@@ -175,8 +182,9 @@ version 3 fails with `Unsupported`.
 
 In the [migration tests](../../../../nook-app-common/src/versioned.rs),
 a V1 profile keeps its V1 label while its mode moves from V2 to V4.
-The mode enum declares V1, V2 and V4. Adjacent means consecutive
-variants. From V1, `curr()` reaches V4 with
+The mode family supports V1, V2 and V4. Even if V4 appears first in
+the enum, V4 is current and V2 is its immediate predecessor. From V1,
+`curr()` reaches V4 with
 `value.upgrade::<ModeV2>().upgrade()`. An explicit migration can stop
 at V2. A request for V3 fails.
 
@@ -250,15 +258,15 @@ changes one enum inside `IdentityEventV2`. Its field stays
 
    ```rust
    use nook_app_common::{ObjectVersion, Versioned, VersionedObject};
-   use serde::Serialize;
+   use serde::{Deserialize, Serialize};
 
    impl Versioned for IdentityProvenanceV2 {
        type Family = IdentityProvenanceVersions;
        const VERSION: ObjectVersion = ObjectVersion::new(2);
    }
 
-   #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-   #[serde(untagged)]
+   #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+   #[serde(tag = "version", content = "data", deny_unknown_fields)]
    pub enum IdentityProvenanceVersions {
        V1(IdentityProvenanceV1),
        V2(IdentityProvenanceV2),
@@ -268,37 +276,8 @@ changes one enum inside `IdentityEventV2`. Its field stays
 2. Implement `Deserialize` for each concrete payload. Keep the
    [V1 and V2 readers](../../../../nook-event-log/src/identity_control/provenance/input.rs)
    that require a map with named fields and reject positional arrays.
-   The union serializes only its payload. `Nested` supplies the version.
-   Give `ReadNested` the V2 constructor and supply V1 in `read_older()`.
-
-   ```rust
-   use nook_app_common::{NestedReader, ReadNested};
-   use serde::de::SeqAccess;
-
-   impl ReadNested for IdentityProvenanceVersions {
-       const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
-
-       fn read_older<'de, A: SeqAccess<'de>>(
-           reader: &mut NestedReader<A, Self>,
-       ) -> Result<(), A::Error> {
-           reader.variant(Self::V1)
-       }
-   }
-   ```
-
-   A family with one variant supplies only `CURRENT_VARIANT`.
-   In `read_older()`, pass each historical constructor directly to
-   `reader.variant()` exactly once. Use `?` on all but the final call
-   and return its result. With V3 current, the body would be
-
-   ```rust
-   reader.variant(Self::V1)?;
-   reader.variant(Self::V2)
-   ```
-
-   `NestedReader` consumes the payload only when a constructor matches
-   the tag. The private `NestedVisitor` rejects unmatched tags before
-   consuming the payload.
+   Keep the Serde attributes on the family enum. Leave the variants
+   and their tuple fields free of overrides.
 
 3. Implement `From<IdentityProvenanceV1> for IdentityProvenanceV2`.
    Wrap the existing relying party ID. Preserve the origin, recipients
@@ -349,20 +328,19 @@ changes one enum inside `IdentityEventV2`. Its field stays
 
 - **Compile time.** Exhaustive matches expose missing variants.
   Rust requires `Current` to belong to the family and restricts
-  `descriptor()` to that type. The `CURRENT_VARIANT` constructor must
-  accept that payload and return the family enum.
+  `descriptor()` to that type.
   `Versioned::upgrade` requires a `From` conversion within the family.
   Its constant check requires a higher target.
   The constant check in `VersionedObject::version_of` rejects a
   payload newer than `Current`.
 - **Registry.** The [declaration audit](#auditing-versioned-structs-and-enums)
-  checks increasing variant order and requires `Current` to name the
-  final payload. It rejects a separate override of `CURRENT`.
-  Between registered payloads it requires a `From`
-  conversion for every adjacent pair and rejects all other pairs.
-  Multiple variants require an `advance()` override. Nested families
-  must implement `ReadNested` and supply each historical constructor
-  exactly once in `read_older()`. Rust alone cannot prove adjacency.
+  verifies each `Vn` name against its payload's `ObjectVersion` and
+  checks the nested family's Serde derives and attributes. It rejects
+  duplicate numbers and sorts by numeric `VERSION` to check adjacency.
+  `Current` must name the highest version. A separate `CURRENT` override
+  fails the audit. Between registered payloads it requires `From`
+  for every adjacent upgrade and rejects every other conversion.
+  Multiple variants require an `advance()` override.
 - **Storage tests.** Exercise each supported tag and conversion. The
   registry checks declarations. Tests must verify that the methods
   choose the right decoder, preserve the data and reject bad inputs.
@@ -531,7 +509,7 @@ another format cannot reach it. Wire descriptors reflect Serde structure
 or an explicit adapter for a custom encoding.
 
 - A nested field refers to the child's stable ID and its
-  `[version, payload]` encoding, including inside a container.
+  `{version:Vn,data}` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
 - The registry checks the exact parent and child versions allowed in
   `tools/format-registry/src/discovery/frozen.rs`.

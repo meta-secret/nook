@@ -65,13 +65,16 @@ by later events. The envelope therefore carries the hints separately.
   to `Unrecorded` without rewriting the stored event.
 - **Integer V2.** The serializer writes `version: 2` from
   `IdentityEventV2::VERSION` even when the site is unknown.
-  A present `provenance` field stores `[version, payload]` and requires
-  `Recorded` evidence. Evidence V1 has a plain relying party ID state.
-  Evidence V2 wraps that state in `[1, payload]`. The event stays at V2
-  when a reader upgrades its evidence.
-- **Earlier draft.** The exact version string `2.0.0` selects the
-  draft decoder. It accepts the old untagged evidence or its absence.
-  A later write uses integer tags and preserves the signed evidence.
+  A present `provenance` field uses a [nested map](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#nested-wire-format)
+  with `version` and `data` in either order. Its data must be `Recorded`
+  evidence. Evidence `"V1"` has a plain relying party ID state.
+  Evidence `"V2"` wraps that state in a second map tagged `"V1"`.
+  The event stays at integer version 2 when its evidence upgrades.
+- **Earlier drafts.** The reader accepts numeric pairs for nested
+  fields in an integer V2 envelope. The exact envelope version string
+  `2.0.0` selects a separate decoder for untagged evidence or its
+  absence. A later write uses the integer envelope and named maps.
+  Both signatures keep their original signed bytes.
 - **Invalid envelopes.** The [reader](../../../src/identity_control/wire/storage.rs)
   requires a map. It rejects unsupported versions, unknown or duplicate
   envelope fields and evidence in the wrong format. Omit `provenance`
@@ -81,8 +84,9 @@ by later events. The envelope therefore carries the hints separately.
 The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-an-identity-event)
 advances to `2.0.0`. Original V1 readers can verify the body while
 ignoring extra envelope fields. A later write by one of those readers
-can drop the hints. The draft reader expects the string `2.0.0` on
-tagged events and rejects the new integer tag.
+can drop the hints. A draft reader expecting the string `2.0.0`
+rejects the integer tag. An array-only draft reader cannot open
+evidence stored in named maps.
 
 ### Site hints on identity events
 

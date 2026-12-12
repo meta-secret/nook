@@ -129,8 +129,11 @@ The inspector distinguishes the records that establish each observation.
 - The protected local keyring occupies the fixed `local_identity_keyring_v1`
   record in the same object store. Its top-level `version` is the envelope’s
   integer discriminator. The reader recognizes `1` as format `1.0.0`
-  and `2` as format `2.0.0`. Version 2 tags each wrapped app key with
-  its own version. The inspector skips each entry without decoding it.
+  and `2` as format `2.0.0`. Version 2 stores each wrapped app key in
+  a map with `version` and `data`. The inspector skips entry contents,
+  so it cannot distinguish earlier draft arrays from current maps.
+  The current reader accepts both. Draft readers that expect arrays
+  cannot read a keyring after a current writer saves it with maps.
   A readable future discriminator can be reported even when its semantic
   version is unknown. An unreadable envelope leaves its version undetermined.
 - Keyring control records use `identity_event:` keys in the `events` store.

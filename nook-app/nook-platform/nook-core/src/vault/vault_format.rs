@@ -662,7 +662,7 @@ mod tests {
         }
         let future_child = current
             .as_str()
-            .replace("store_id:\n- 1", "store_id:\n- 99");
+            .replace("store_id:\n  version: V1", "store_id:\n  version: V99");
         assert_ne!(future_child, current.as_str());
         for invalid in [
             "schema_version: 99\nsecrets: []\n",

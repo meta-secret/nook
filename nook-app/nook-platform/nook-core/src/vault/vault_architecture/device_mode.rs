@@ -2,7 +2,7 @@
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -25,8 +25,8 @@ impl Versioned for DeviceModeV1 {
 
 pub type DeviceMode = Current<DeviceModeVersions>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum DeviceModeVersions {
     V1(DeviceModeV1),
 }
@@ -35,10 +35,6 @@ impl From<DeviceModeV1> for DeviceModeVersions {
     fn from(value: DeviceModeV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for DeviceModeVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for DeviceModeVersions {
