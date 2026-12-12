@@ -49,6 +49,7 @@ pub(super) struct Graph {
     pub versions: BTreeMap<String, Declaration>,
     pub families: BTreeMap<String, Family>,
     pub handwritten: BTreeSet<String>,
+    pub derived_writers: BTreeSet<String>,
     pub serializers: BTreeSet<String>,
     pub deserializers: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
@@ -350,6 +351,8 @@ impl Doc<'_> {
                     .any(|v| v == "automatically_derived")
                 {
                     graph.handwritten.insert(owner);
+                } else if path == "serde_core::ser::Serialize" {
+                    graph.derived_writers.insert(owner);
                 }
             }
             return Ok(());

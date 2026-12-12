@@ -219,7 +219,18 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                 let sh = graph.shape(&dependency)?;
                 let custom = crate::custom::wire(root, archived)
                     .map_err(|e| err(format!("{dependency}: {e}")))?;
-                if graph.handwritten.contains(&dependency) && custom.is_none() {
+                let reader = crate::custom_events::EvidenceReader::validate(&dependency)
+                    .map_err(|e| err(format!("{dependency}: {e}")))?;
+                if reader {
+                    if !graph.derived_writers.contains(&dependency)
+                        || !graph.deserializers.contains(&dependency)
+                        || !graph.handwritten.contains(&dependency)
+                    {
+                        return Err(err(format!(
+                            "{dependency} requires a derived writer and a strict map reader"
+                        )));
+                    }
+                } else if graph.handwritten.contains(&dependency) && custom.is_none() {
                     return Err(err(format!(
                         "handwritten Serde implementation for {dependency} requires an explicit wire adapter"
                     )));

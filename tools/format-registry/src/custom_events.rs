@@ -72,6 +72,61 @@ pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Box<d
     Ok(Some(value))
 }
 
+/// These stricter readers accept only the existing named writer fields. Keep
+/// the derived writer descriptor intact, including archived V1 signatures.
+pub(crate) struct EvidenceReader;
+
+impl EvidenceReader {
+    pub(crate) fn validate(path: &str) -> Result<bool, Box<dyn Error>> {
+        use nook_event_log::{CreationRpIdV1, IdentityProvenanceV1, IdentityProvenanceV2};
+        let observation = || json!({"state":"Observed","id":"example.test"});
+        match path {
+            "nook_event_log::identity_control::provenance::IdentityProvenanceV1" => {
+                Self::check::<IdentityProvenanceV1>(observation())?
+            }
+            "nook_event_log::identity_control::provenance::IdentityProvenanceV2" => {
+                Self::check::<IdentityProvenanceV2>(json!([
+                    CreationRpIdV1::VERSION,
+                    observation()
+                ]))?
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn check<T: DeserializeOwned + Serialize>(observation: Value) -> Result<(), Box<dyn Error>> {
+        let recorded = json!({
+            "state":"Recorded", "origin":"https://example.test",
+            "rp_id":observation, "recipients":[],
+            "signature":format!("ed25519:{}", "03".repeat(64)),
+        });
+        let positional = json!([
+            "Recorded",
+            recorded["origin"],
+            recorded["rp_id"],
+            [],
+            recorded["signature"]
+        ]);
+        for valid in [recorded, json!({"state":"Unrecorded"})] {
+            let payload: T = serde_json::from_value(valid.clone())?;
+            if serde_json::to_value(payload)? != valid {
+                return Err("evidence reader changed a named field".into());
+            }
+        }
+        for invalid in [
+            positional,
+            json!(["Unrecorded"]),
+            json!({"state":"Unrecorded","rp_id":null}),
+        ] {
+            if serde_json::from_value::<T>(invalid).is_ok() {
+                return Err("evidence reader accepted invalid fields".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 struct EnvelopeReader;
 
 impl EnvelopeReader {
@@ -162,6 +217,18 @@ fn checkpoint_field(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evidence_readers_require_exact_named_fields() -> Result<(), Box<dyn Error>> {
+        for path in [
+            "nook_event_log::identity_control::provenance::IdentityProvenanceV1",
+            "nook_event_log::identity_control::provenance::IdentityProvenanceV2",
+        ] {
+            assert!(EvidenceReader::validate(path)?);
+        }
+        assert!(!EvidenceReader::validate("other::IdentityProvenanceV1")?);
+        Ok(())
+    }
 
     #[test]
     fn observed_custom_checkpoint_states_keep_absence_distinct_from_an_empty_replacement()
