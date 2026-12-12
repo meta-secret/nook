@@ -189,8 +189,8 @@
             vault is unlocked.
           </li>
           <li>
-            If you enable sync, your provider receives encrypted vault data
-            and a signed keyring log.
+            If you enable sync, your provider receives encrypted vault data and
+            a signed keyring log.
           </li>
           <li>
             Nook does not include advertising or third-party analytics in the
@@ -202,12 +202,12 @@
         <p>
           Anyone who can read the backup, including your provider, can see the
           keyring log. It contains dates, public keys, device labels, vault IDs,
-          published keyring names and sync destinations. Earlier labels can remain
-          in the log after you rename a device.
+          published keyring names and sync destinations. Earlier labels can
+          remain in the log after you rename a device.
         </p>
         <p>
-          To help you recognize a backup before unlocking it, Nook can record the
-          site where the keyring log started or a vault was registered. This
+          To help you recognize a backup before unlocking it, Nook can record
+          the site where the keyring log started or a vault was registered. This
           includes the scheme, hostname and any nondefault port. The passkey
           domain can also appear. These hints exclude page paths, credential IDs
           and passkey cache contents. Nook encrypts the device type reported
@@ -280,13 +280,13 @@
           in the browser to obtain an OAuth access token. At sign-in Nook
           requests <code>https://www.googleapis.com/auth/drive.file</code> to
           open or create the <code>meta-secret-nook</code> folder in My Drive.
-          To list backups, Nook reads file metadata and signed keyring logs
-          in that folder. Only when the folder is shared
-          across Google accounts (when you authorize another account, or a
-          device joins with an onboarding link) Nook also requests
+          To list backups, Nook reads file metadata and signed keyring logs in
+          that folder. Only when the folder is shared across Google accounts
+          (when you authorize another account, or a device joins with an
+          onboarding link) Nook also requests
           <code>https://www.googleapis.com/auth/drive.readonly</code> so each
-          authorized account can read event files created by another
-          account. Nook writes only app-created files in the Nook folder.
+          authorized account can read event files created by another account.
+          Nook writes only app-created files in the Nook folder.
         </p>
         <p>
           The Nook folder is visible in your Google Drive. Nook shares it only
@@ -327,8 +327,8 @@
         <p>
           If you connect GitHub, you provide a personal access token and
           repository name. Nook stores the token in your browser and uses
-          GitHub's API to sync encrypted vault data and signed keyring logs
-          in a repository you control. GitHub can read the backup information
+          GitHub's API to sync encrypted vault data and signed keyring logs in a
+          repository you control. GitHub can read the backup information
           described in section 2. Your vault secrets stay encrypted.
         </p>
 
