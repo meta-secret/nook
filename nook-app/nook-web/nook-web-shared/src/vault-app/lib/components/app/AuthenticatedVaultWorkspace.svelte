@@ -308,7 +308,7 @@ band, the scrolling page and the status line.
   const backDestination = $derived(workspace.back(manageOrigin))
 
   /** Adding a secret is a step inside the vault: Back returns to its list. */
-  const addingSecret = $derived(
+  const addingSecret = $derived<boolean>(
     section === WorkspaceSection.Vault && secretsAddOpen,
   )
 
