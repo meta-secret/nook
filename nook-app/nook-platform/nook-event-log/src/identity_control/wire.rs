@@ -12,6 +12,7 @@ use std::fmt;
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
     Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -181,7 +182,7 @@ impl VersionFamily for MemberDeviceVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -269,7 +270,7 @@ impl VersionFamily for IdentityMountTargetVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -468,7 +469,7 @@ impl VersionFamily for IdentityControlOperationVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -580,8 +581,8 @@ impl VersionFamily for IdentityEventVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
-            Self::V2(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -592,7 +593,7 @@ impl VersionFamily for IdentityEventVersions {
                 actual: self.version(),
             });
         };
-        event.provenance = Nested::new(IdentityProvenanceVersions::V2(event.provenance.curr()?));
+        event.provenance = Nested::new(event.provenance.curr()?.into());
         event.body = event.body.resolve_signed_fields()?;
         Ok(event)
     }

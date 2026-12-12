@@ -5,7 +5,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use nook_auth2::OpaqueCiphertext;
 use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
@@ -45,7 +47,7 @@ impl VersionFamily for EpochVaultNameVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
