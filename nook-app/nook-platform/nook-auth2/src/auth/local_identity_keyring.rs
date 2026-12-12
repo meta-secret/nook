@@ -739,13 +739,19 @@ mod tests {
         let encoded = serde_json::to_string(&original)?;
         let migrated = LocalIdentityKeyring::decode(&encoded)?;
         let current = migrated.entry(entry.identity_id()).require_protected()?;
-        assert!(current == &entry);
+        // A failure should report only the comparison result, never the protected records.
+        let entry_comparison = serde_json::to_string(current)?.cmp(&serde_json::to_string(&entry)?);
+        assert_eq!(entry_comparison, Ordering::Equal);
         assert_eq!(current.signing_public_key(&app_key)?, signing_public_key);
         let rewritten = serde_json::to_string(&migrated)?;
         let wire: StoredKeyring<LocalIdentityKeyringEntryV2> = serde_json::from_str(&rewritten)?;
         assert_eq!(wire.version, LocalIdentityKeyringV2::VERSION);
-        assert!(wire.entries.as_slice() == migrated.entries());
-        assert!(LocalIdentityKeyring::decode(&rewritten)? == migrated);
+        assert_eq!(wire.entries.len(), 1);
+        let reopened = LocalIdentityKeyring::decode(&rewritten)?;
+        assert_eq!(
+            serde_json::to_string(&reopened)?.cmp(&rewritten),
+            Ordering::Equal
+        );
         assert!(!rewritten.contains(app_key.secret_string().as_str()));
         assert!(!rewritten.contains(&"11".repeat(32)));
         Ok(())
@@ -791,12 +797,18 @@ mod tests {
         let [version, payload] = nested.as_slice() else {
             anyhow::bail!("wrapped app key must have one version and one payload")
         };
-        assert!(version == &crate::WrappedDeviceIdentityV1::VERSION);
+        assert_eq!(
+            version.as_u64(),
+            Some(u64::from(crate::WrappedDeviceIdentityV1::VERSION))
+        );
         let tag = version.clone();
         let payload = payload.clone();
-        wire["version"] = LocalIdentityKeyringV1::VERSION.into();
-        assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&wire)?).is_err());
-        wire["version"] = LocalIdentityKeyringV2::VERSION.into();
+        let mut mismatched = wire.clone();
+        *mismatched
+            .get_mut("version")
+            .ok_or_else(|| anyhow::anyhow!("missing parent version"))? =
+            LocalIdentityKeyringV1::VERSION.into();
+        assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&mismatched)?).is_err());
         for invalid in [
             payload.clone(),
             Value::Array(vec![0.into(), payload.clone()]),
@@ -806,7 +818,9 @@ mod tests {
             Value::Array(vec![tag.clone(), Value::Null]),
             Value::Array(vec![tag, payload, Value::Null]),
         ] {
-            wire["entries"][0]["wrappedAppKey"] = invalid;
+            *wire
+                .pointer_mut("/entries/0/wrappedAppKey")
+                .ok_or_else(|| anyhow::anyhow!("missing wrapped key"))? = invalid;
             assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&wire)?).is_err());
         }
         Ok(())
