@@ -16,6 +16,9 @@ pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
     doc = "Why a keyring or device membership operation failed, without its identifiers."
 )]
 pub enum MultiDeviceError {
+    #[error("Unsupported vault record migration")]
+    RecordMigration(#[from] nook_app_common::MigrationError),
+
     #[error("Failed to generate key: {0}")]
     GenerateKey(String),
 

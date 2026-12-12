@@ -2,6 +2,7 @@
 
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -120,12 +121,38 @@ impl TryFrom<String> for IdentityVaultEventId {
 #[derive(
     Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify,
 )]
-#[tsify(type = "string")]
+#[tsify(type = "string", rename = "DeviceSigningPublicKey")]
 #[serde(try_from = "String")]
-pub enum DeviceSigningPublicKey {
+pub enum DeviceSigningPublicKeyV1 {
     #[default]
     Unavailable,
     Ed25519Hex(String),
+}
+
+pub use self::DeviceSigningPublicKeyV1 as DeviceSigningPublicKey;
+
+impl Versioned for DeviceSigningPublicKeyV1 {
+    const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum DeviceSigningPublicKeyVersions {
+    V1(DeviceSigningPublicKeyV1),
+}
+
+impl VersionFamily for DeviceSigningPublicKeyVersions {
+    type Current = DeviceSigningPublicKeyV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => DeviceSigningPublicKeyV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl DeviceSigningPublicKey {

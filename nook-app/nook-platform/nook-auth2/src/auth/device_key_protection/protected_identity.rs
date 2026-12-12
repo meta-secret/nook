@@ -16,13 +16,40 @@ use super::{
     WebAuthnPrfOutput, WebAuthnUserHandle, Zeroize, Zeroizing,
 };
 use crate::DeviceKeyDerivationIterations;
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
-pub enum WrappedDeviceIdentity {
+pub enum WrappedDeviceIdentityV1 {
     PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
     PasskeyDerived(PasskeyDerivedDeviceIdentity),
     Pin(PinWrappedDeviceIdentity),
+}
+
+pub use self::WrappedDeviceIdentityV1 as WrappedDeviceIdentity;
+
+impl Versioned for WrappedDeviceIdentityV1 {
+    const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum WrappedDeviceIdentityVersions {
+    V1(WrappedDeviceIdentityV1),
+}
+
+impl VersionFamily for WrappedDeviceIdentityVersions {
+    type Current = WrappedDeviceIdentityV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => WrappedDeviceIdentityV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

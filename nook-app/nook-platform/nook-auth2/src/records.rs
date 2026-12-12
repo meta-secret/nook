@@ -9,16 +9,16 @@
 
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = SecretType)]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, tsify::Tsify)]
-#[tsify(type_suffix = "Wire")]
+#[tsify(rename = "SecretTypeWire")]
 #[serde(rename_all = "kebab-case")]
-pub enum SecretType {
+pub enum SecretTypeV1 {
     Login,
     ApiKey,
     SeedPhrase,
@@ -34,9 +34,30 @@ pub enum SecretType {
     DomesticAccount,
 }
 
-impl nook_app_common::Versioned for SecretType {
+pub use self::SecretTypeV1 as SecretType;
+
+impl Versioned for SecretTypeV1 {
     const ID: ObjectId = ObjectId::SecretType;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum SecretTypeVersions {
+    V1(SecretTypeV1),
+}
+
+impl VersionFamily for SecretTypeVersions {
+    type Current = SecretTypeV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => SecretTypeV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 /// Vault section that owns a secret type: credentials and keys, or personal data
@@ -154,21 +175,46 @@ impl AsRef<str> for StoredRecordPayload {
 /// An explicit secret tag or the historical untyped record representation.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
-pub enum RecordTypeDeclaration {
-    Secret(SecretType),
+pub enum RecordTypeDeclarationV1 {
+    Secret(SecretTypeV1),
     #[default]
     Undeclared,
 }
 
-impl nook_app_common::Versioned for RecordTypeDeclaration {
+pub use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
+
+impl Versioned for RecordTypeDeclarationV1 {
     const ID: ObjectId = ObjectId::RecordTypeDeclaration;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum RecordTypeDeclarationVersions {
+    V1(RecordTypeDeclarationV1),
+}
+
+impl VersionFamily for RecordTypeDeclarationVersions {
+    type Current = RecordTypeDeclarationV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => RecordTypeDeclarationV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        match value {
+            RecordTypeDeclarationV1::Secret(kind) => SecretTypeVersions::V1(kind)
+                .into_current()
+                .map(RecordTypeDeclaration::Secret),
+            RecordTypeDeclarationV1::Undeclared => Ok(RecordTypeDeclaration::Undeclared),
+        }
+    }
 }
 
 impl RecordTypeDeclaration {
     pub(crate) fn projection_versioned_types() -> Vec<nook_app_common::VersionedObject> {
         use crate::multi_device_api::VaultMetaRecord;
-        use nook_app_common::Versioned;
         vec![
             Self::descriptor(),
             SecretType::descriptor(),
@@ -193,9 +239,17 @@ pub struct StoredSecretRecord {
     )]
     // Preserve the existing optional scalar TS wire field; the Rust state is explicit.
     #[tsify(optional, type = "SecretTypeWire")]
-    pub secret_type: RecordTypeDeclaration,
+    pub secret_type: RecordTypeDeclarationV1,
     #[serde(rename = "data")]
     pub value: StoredRecordPayload,
+}
+
+impl StoredSecretRecord {
+    /// Migrate the declaration independently while retaining the original opaque payload.
+    pub fn into_current(mut self) -> Result<Self, MigrationError> {
+        self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type).into_current()?;
+        Ok(self)
+    }
 }
 
 #[cfg(test)]

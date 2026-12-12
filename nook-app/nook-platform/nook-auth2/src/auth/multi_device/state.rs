@@ -4,11 +4,11 @@ use super::{
     SentinelShareEnvelope, Serialize, StoredRecordPayload, StoredSecretRecord, SymmetricKey,
 };
 use crate::MemberLabelState;
-use crate::RecordTypeDeclaration;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
+use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclaration, RecordTypeDeclarationVersions};
 use age::pq::Identity;
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use std::collections::HashMap;
 
 pub const MEMBER_RECORD_PREFIX: &str = "member:";
@@ -66,9 +66,9 @@ impl AuthKeyId {
 /// `StoredSecretRecord::classify` decodes this outcome once. Consumers select
 /// the typed variant rather than probing the raw record with boolean helpers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VaultMetaRecord {
+pub enum VaultMetaRecordV1 {
     /// A user-visible secret: id, its declared type, and the age-armored ciphertext.
-    Secret(SecretId, SecretType, StoredRecordPayload),
+    Secret(SecretId, crate::SecretTypeV1, StoredRecordPayload),
     /// This device's (or another enrolled device's) auth envelope pair.
     Auth(AuthKeyId, AuthEnvelopes),
     /// A pending join request awaiting approval.
@@ -79,36 +79,64 @@ pub enum VaultMetaRecord {
     SentinelShare(DeviceId, SentinelShareEnvelope),
 }
 
-impl nook_app_common::Versioned for VaultMetaRecord {
+pub use self::VaultMetaRecordV1 as VaultMetaRecord;
+
+impl Versioned for VaultMetaRecordV1 {
     const ID: ObjectId = ObjectId::VaultMetaRecord;
     const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 
+pub enum VaultMetaRecordVersions {
+    V1(VaultMetaRecordV1),
+}
+
+impl VersionFamily for VaultMetaRecordVersions {
+    type Current = VaultMetaRecordV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => VaultMetaRecordV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
 impl StoredSecretRecord {
     pub fn classify(&self) -> MultiDeviceResult<VaultMetaRecord> {
+        let record = self.classify_v1()?;
+        Ok(VaultMetaRecordVersions::V1(record).into_current()?)
+    }
+
+    fn classify_v1(&self) -> MultiDeviceResult<VaultMetaRecordV1> {
         if let Some(device_id_str) = self.key.as_str().strip_prefix(SENTINEL_SHARE_RECORD_PREFIX) {
             let device_id = DeviceId::parse(device_id_str)?;
             let share = SentinelShareEnvelope::parse_sentinel_share_envelope(self.value.as_str())?;
-            return Ok(VaultMetaRecord::SentinelShare(device_id, share));
+            return Ok(VaultMetaRecordV1::SentinelShare(device_id, share));
         }
-        if let Ok(join) = JoinRequest::parse_json(self.value.as_str()) {
-            return Ok(VaultMetaRecord::Join(join.device_id.clone(), join));
+        if let Ok(mut join) = JoinRequest::parse_json(self.value.as_str()) {
+            join.signing_public_key =
+                DeviceSigningPublicKeyVersions::V1(join.signing_public_key).into_current()?;
+            return Ok(VaultMetaRecordV1::Join(join.device_id.clone(), join));
         }
         if let Some(pk_id_str) = self.key.as_str().strip_prefix(MEMBER_RECORD_PREFIX)
             && self.value.as_str().contains("BEGIN AGE ENCRYPTED FILE")
             && let Ok(auth_id) = AuthKeyId::parse(pk_id_str)
         {
-            return Ok(VaultMetaRecord::Member(auth_id, self.value.clone()));
+            return Ok(VaultMetaRecordV1::Member(auth_id, self.value.clone()));
         }
         if crate::AuthKeyId::is_valid(self.key.as_str())
             && let Ok(envelopes) = AuthEnvelopes::parse(self.value.as_str())
             && let Ok(auth_id) = AuthKeyId::parse(self.key.as_str())
         {
-            return Ok(VaultMetaRecord::Auth(auth_id, envelopes));
+            return Ok(VaultMetaRecordV1::Auth(auth_id, envelopes));
         }
-        Ok(VaultMetaRecord::Secret(
+        Ok(VaultMetaRecordV1::Secret(
             self.key.clone(),
-            match self.secret_type {
+            match RecordTypeDeclarationVersions::V1(self.secret_type).into_current()? {
                 RecordTypeDeclaration::Secret(kind) => kind,
                 RecordTypeDeclaration::Undeclared => SecretType::SecureNote,
             },
@@ -313,7 +341,7 @@ pub struct JoinRequest {
     pub device_id: DeviceId,
     pub public_key: DevicePublicKey,
     #[serde(default, skip_serializing_if = "DeviceSigningPublicKey::is_empty")]
-    pub signing_public_key: DeviceSigningPublicKey,
+    pub signing_public_key: crate::DeviceSigningPublicKeyV1,
     pub requested_at: String,
 }
 
