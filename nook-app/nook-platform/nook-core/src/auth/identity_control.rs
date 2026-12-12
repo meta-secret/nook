@@ -598,14 +598,17 @@ mod tests {
     #[test]
     fn snapshot_shows_each_installation_its_own_standing_and_grants() -> anyhow::Result<()> {
         let scenario = Scenario::approved()?;
-        let state = IdentityControlState::project(&scenario.log)?;
         let joiner = IdentityControlSnapshot::project(&IdentityControlSnapshotRequest {
-            state: &state,
+            log: &scenario.log,
             identity_label: "Personal",
-            current_app_id: scenario.joiner.app.app_id(),
+            app_key: &scenario.joiner.app,
             providers: &[],
-        });
+        })?;
         assert_eq!(joiner.standing, IdentityControlStanding::Member);
+        let crate::KeyringCreation::Verified { creator, .. } = &joiner.creation else {
+            anyhow::bail!("an active member sees who founded this keyring");
+        };
+        assert_eq!(&creator.app_id, scenario.founder.app.app_id());
         assert_eq!(joiner.identity_label, "Personal");
         let current = joiner
             .members
@@ -623,24 +626,16 @@ mod tests {
 
         let outsider = AppKey::generate()?;
         let outsider_view = IdentityControlSnapshot::project(&IdentityControlSnapshotRequest {
-            state: &state,
+            log: &scenario.log,
             identity_label: "Personal",
-            current_app_id: outsider.app_id(),
+            app_key: &outsider,
             providers: &[],
-        });
+        })?;
         assert_eq!(outsider_view.standing, IdentityControlStanding::NotListed);
-        assert!(
-            outsider_view
-                .vaults
-                .iter()
-                .all(|vault| !vault.granted_to_current_installation)
-        );
-        assert!(
-            outsider_view
-                .members
-                .iter()
-                .all(|member| !member.is_current_installation)
-        );
+        assert_eq!(outsider_view.creation, crate::KeyringCreation::Unavailable);
+        assert!(outsider_view.vaults.is_empty());
+        assert!(outsider_view.members.is_empty());
+        assert!(outsider_view.devices.is_empty());
         Ok(())
     }
 

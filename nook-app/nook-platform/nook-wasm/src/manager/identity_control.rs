@@ -220,11 +220,11 @@ impl NookVaultManager {
             IdentityControlSnapshot::not_replicated(&identity_id, &identity_label)
         } else {
             IdentityControlSnapshot::project(&IdentityControlSnapshotRequest {
-                state: &IdentityControlState::project(&log)?,
+                log: &log,
                 identity_label: &identity_label,
-                current_app_id: app_key.app_id(),
+                app_key: &app_key,
                 providers,
-            })
+            })?
         })
     }
 }

@@ -21,8 +21,7 @@ use crate::provider_keyring_details::ProviderVaultNameLookup;
 use crate::{
     CredentialCheckReport, FilingIdentity, IdentityCheck, IdentityCheckOutcome,
     IdentityRecoveryOffer, ProviderIdentityJoin, ProviderIdentityLog, ProviderKeyringDetails,
-    ProviderKeyringDevices, ProviderListedIdentity, ProviderVaultAccess, ProviderVaultName,
-    ProviderVaultSummary,
+    ProviderListedIdentity, ProviderVaultAccess, ProviderVaultName, ProviderVaultSummary,
 };
 
 /// Whether an identity is in use on this browser, which merging needs.
@@ -381,33 +380,16 @@ impl ProviderIdentityChoices<'_> {
     /// Use the verified registry, even where Drive does not replicate every
     /// member vault. A keyring with no log only knows its filed namespaces.
     fn keyring_details(&self, choice: &ProviderIdentityChoice) -> ProviderKeyringDetails {
-        let listed = self
+        let Some(listed) = self
             .identities
             .iter()
             .find(|listed| listed.identity.identity_id == choice.identity.identity_id)
-            .map(|listed| &listed.details);
-        match listed {
-            Some(
-                details @ ProviderKeyringDetails {
-                    devices: ProviderKeyringDevices::Listed { .. },
-                    ..
-                },
-            ) => {
-                let mut details = details.clone();
-                for vault in &mut details.vaults {
-                    vault.name = ProviderVaultNameLookup {
-                        store_id: &vault.store_id,
-                        name: &vault.name,
-                    }
-                    .after_checks(self.checks);
-                }
-                details
-            }
-            Some(ProviderKeyringDetails {
-                devices: ProviderKeyringDevices::Unavailable,
-                ..
-            })
-            | None => ProviderKeyringDetails::from_namespaces(&choice.vaults),
+        else {
+            return ProviderKeyringDetails::from_namespaces(&choice.vaults);
+        };
+        match listed.identity.log {
+            ProviderIdentityLog::Absent => ProviderKeyringDetails::from_namespaces(&choice.vaults),
+            ProviderIdentityLog::Read { .. } => listed.after_checks(self.checks),
         }
     }
 
@@ -443,8 +425,8 @@ impl PasskeyFingerprint<'_> {
 mod tests {
     use super::*;
     use crate::{
-        CheckedCredential, IdentityId, IdentityWords, ProviderKeyringVault, ProviderVaultTime,
-        StoreId, VaultCheck, VaultCheckOutcome,
+        CheckedCredential, IdentityId, IdentityWords, ProviderKeyringDevices, ProviderKeyringVault,
+        ProviderVaultTime, StoreId, VaultCheck, VaultCheckOutcome,
     };
     use std::slice;
 
@@ -540,6 +522,15 @@ mod tests {
                     words: identity.words.clone(),
                     name: ProviderVaultName::named("Personal"),
                     outcome: IdentityCheckOutcome::Opens,
+                    devices: ProviderKeyringDevices::Listed {
+                        creator: crate::ProviderKeyringDevice {
+                            app_id: crate::AppKey::generate()?.app_id().clone(),
+                            label: crate::MemberLabel::from_trusted("Creator".to_owned()),
+                        },
+                        creator_device: crate::CreatorDevice::Unavailable,
+                        registrations: Vec::new(),
+                        devices: Vec::new(),
+                    },
                     vaults: vec![VaultCheck {
                         store_id: StoreId::parse(store)?,
                         short_id: store.to_owned(),
@@ -689,16 +680,16 @@ mod tests {
             Ok(ProviderKeyringVault {
                 store_id: StoreId::parse(store)?,
                 name: ProviderVaultName::Unknown,
+                site: crate::ProviderSiteHint::Unrecorded,
             })
         });
         let [first, missing] = registered;
         let listed = ProviderListedIdentity {
             identity: identity.clone(),
             details: ProviderKeyringDetails {
-                devices: ProviderKeyringDevices::Listed {
-                    devices: Vec::new(),
-                },
+                devices: ProviderKeyringDevices::Locked,
                 vaults: vec![first?, missing?],
+                ..ProviderKeyringDetails::default()
             },
         };
         let mut unrelated = Fixture::passkey_opening(&identity, MY_VAULT)?;
@@ -726,6 +717,10 @@ mod tests {
         .choices();
         let checked = Fixture::at(&choices, 0)?;
         assert_eq!(checked.vaults.len(), 2);
+        assert!(matches!(
+            checked.details.devices,
+            ProviderKeyringDevices::Listed { .. }
+        ));
         let [named, unavailable] = checked.details.vaults.as_slice() else {
             anyhow::bail!("only the two registered vaults are linked");
         };

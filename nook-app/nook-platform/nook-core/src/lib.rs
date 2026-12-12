@@ -427,8 +427,9 @@ pub use provider_identity_log::{
 };
 pub use provider_identity_recovery::IdentityRecoveryOffer;
 pub use provider_keyring_details::{
-    ProviderKeyringDetails, ProviderKeyringDevice, ProviderKeyringDevices, ProviderKeyringVault,
-    ProviderListedIdentity,
+    KeyringCreation, ProviderKeyringDetails, ProviderKeyringDevice, ProviderKeyringDevices,
+    ProviderKeyringVault, ProviderListedIdentity, ProviderSiteHint, ProviderVaultRegistrar,
+    ProviderVaultRegistration,
 };
 pub use provider_vault_access::{
     BrowserIdentityVault, BrowserVaultKeys, ProviderVaultAccess, ProviderVaultEvents,

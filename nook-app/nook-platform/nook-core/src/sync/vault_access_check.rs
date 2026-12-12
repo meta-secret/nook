@@ -16,10 +16,11 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::errors::VaultResult;
+use crate::provider_keyring_details::VerifiedKeyring;
 use crate::{
-    AgeArmoredCiphertext, AppKey, EventGraph, IdentityControlLog, IdentityControlState, IdentityId,
-    IdentityPublicName, IdentityVaultDekLookup, IdentityWords, LocalEventStore, LocalEventWrite,
-    ProjectedVaultName, ProviderIdentityLogEvents, ProviderVaultName, ProviderVaultSummary,
+    AgeArmoredCiphertext, AppKey, EventGraph, IdentityControlLog, IdentityId, IdentityPublicName,
+    IdentityVaultDekLookup, IdentityWords, LocalEventStore, LocalEventWrite, ProjectedVaultName,
+    ProviderIdentityLogEvents, ProviderKeyringDevices, ProviderVaultName, ProviderVaultSummary,
     StoreId, SymmetricKey, VaultCrypto, VaultMetaGraphProjection, VaultMetaState, VaultProjection,
     VaultRecordView,
 };
@@ -75,6 +76,8 @@ pub struct IdentityCheck {
     /// The identity's name, once the checked passkey opened it.
     pub name: ProviderVaultName,
     pub outcome: IdentityCheckOutcome,
+    /// A roster is returned only for the keyring the checked key opened.
+    pub devices: ProviderKeyringDevices,
     pub vaults: Vec<VaultCheck>,
 }
 
@@ -119,8 +122,17 @@ pub struct PasskeyAccessCheck<'a> {
 /// The identity the checked app key is a member of, its sealed name, and
 /// the vault keys its log wraps to the app key.
 struct IdentityGrants {
-    member: Option<(IdentityId, ProviderVaultName)>,
+    member: CheckedMembership,
     keys: Vec<(StoreId, SymmetricKey)>,
+}
+
+enum CheckedMembership {
+    NoMembership,
+    Member {
+        identity_id: IdentityId,
+        name: ProviderVaultName,
+        devices: ProviderKeyringDevices,
+    },
 }
 
 impl PasskeyAccessCheck<'_> {
@@ -161,7 +173,7 @@ impl PasskeyAccessCheck<'_> {
             identities: IdentityCheck::group(IdentityGrouping {
                 listed: &listed,
                 vaults: checked,
-                member: grants.member.as_ref(),
+                member: &grants.member,
             }),
         })
     }
@@ -175,7 +187,8 @@ impl PasskeyAccessCheck<'_> {
             let log = IdentityControlLog::new(listed.identity_id.clone())
                 .union_storage_bytes(&listed.events)
                 .map_err(|rejection| rejection.cause)?;
-            let state = IdentityControlState::project(&log)?;
+            let verified = VerifiedKeyring::read(&log)?;
+            let state = verified.state();
             if state.member(app_id).is_none() {
                 continue;
             }
@@ -196,12 +209,16 @@ impl PasskeyAccessCheck<'_> {
                 }
             }
             return Ok(IdentityGrants {
-                member: Some((listed.identity_id.clone(), name)),
+                member: CheckedMembership::Member {
+                    identity_id: listed.identity_id.clone(),
+                    name,
+                    devices: verified.devices(self.app_key)?,
+                },
                 keys,
             });
         }
         Ok(IdentityGrants {
-            member: None,
+            member: CheckedMembership::NoMembership,
             keys: Vec::new(),
         })
     }
@@ -222,7 +239,7 @@ impl VaultCheck {
 struct IdentityGrouping<'a> {
     listed: &'a [IdentityId],
     vaults: Vec<(IdentityId, VaultCheck)>,
-    member: Option<&'a (IdentityId, ProviderVaultName)>,
+    member: &'a CheckedMembership,
 }
 
 impl IdentityCheck {
@@ -250,33 +267,55 @@ impl IdentityCheck {
                 .filter(|(filed_under, _)| filed_under == identity_id)
                 .map(|(_, vault)| vault.clone())
                 .collect::<Vec<_>>();
-            let (outcome, name) = match member {
-                Some((member_id, name)) if member_id == identity_id => {
-                    (IdentityCheckOutcome::Opens, name.clone())
-                }
-                Some(_) | None => {
-                    let any_opens = own
-                        .iter()
-                        .any(|vault| matches!(vault.outcome, VaultCheckOutcome::Opens { .. }));
-                    (
-                        if any_opens {
-                            IdentityCheckOutcome::VaultsOnly
-                        } else {
-                            IdentityCheckOutcome::DoesNotOpen
-                        },
-                        ProviderVaultName::Unknown,
-                    )
-                }
-            };
-            identities.push(Self {
-                words: IdentityWords::of(identity_id),
-                identity_id: identity_id.clone(),
-                name,
-                outcome,
+            identities.push(member.check(CheckedIdentityVaults {
+                identity_id,
                 vaults: own,
-            });
+            }));
         }
         identities
+    }
+}
+
+struct CheckedIdentityVaults<'a> {
+    identity_id: &'a IdentityId,
+    vaults: Vec<VaultCheck>,
+}
+
+impl CheckedMembership {
+    fn check(&self, checked: CheckedIdentityVaults<'_>) -> IdentityCheck {
+        let CheckedIdentityVaults {
+            identity_id,
+            vaults,
+        } = checked;
+        let words = IdentityWords::of(identity_id);
+        match self {
+            Self::Member {
+                identity_id: member_id,
+                name,
+                devices,
+            } if member_id == identity_id => IdentityCheck {
+                words,
+                identity_id: identity_id.clone(),
+                name: name.clone(),
+                devices: devices.clone(),
+                outcome: IdentityCheckOutcome::Opens,
+                vaults,
+            },
+            Self::Member { .. } | Self::NoMembership => IdentityCheck {
+                words,
+                identity_id: identity_id.clone(),
+                name: ProviderVaultName::Unknown,
+                devices: ProviderKeyringDevices::Locked,
+                outcome: match vaults
+                    .iter()
+                    .any(|vault| matches!(vault.outcome, VaultCheckOutcome::Opens { .. }))
+                {
+                    true => IdentityCheckOutcome::VaultsOnly,
+                    false => IdentityCheckOutcome::DoesNotOpen,
+                },
+                vaults,
+            },
+        }
     }
 }
 
@@ -356,10 +395,11 @@ impl CheckedVaultSource {
 mod tests {
     use super::*;
     use crate::{
-        EventId, GenesisImportPayload, GenesisImportRequest, IdentityEvent, IdentityEventSigning,
-        IdentityGenesisRequest, IdentityMemberKeys, IdentityNaming, IdentityVaultRegistration,
-        IsoTimestamp, MemberLabel, OpaqueCiphertext, OpenedVaultDek, SigningIdentity, VaultEvent,
-        VaultEventBody, VaultEventSchemaVersion, VaultKeys, VaultOperation,
+        EventId, GenesisImportPayload, GenesisImportRequest, IdentityControlState, IdentityEvent,
+        IdentityEventSigning, IdentityGenesisRequest, IdentityMemberKeys, IdentityNaming,
+        IdentityVaultRegistration, IsoTimestamp, MemberLabel, OpaqueCiphertext, OpenedVaultDek,
+        SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
+        VaultOperation,
     };
 
     /// An identity named "Personal" whose founder registered one vault that
@@ -512,6 +552,10 @@ mod tests {
         let report = named.check(&named.app_key)?;
 
         assert_eq!(report.opened_keyring(), Some(&identity_id));
+        let founder = crate::ProviderKeyringDevice {
+            app_id: named.app_key.app_id().clone(),
+            label: MemberLabel::from_trusted(String::new()),
+        };
         assert_eq!(
             report.credential,
             CheckedCredential {
@@ -525,6 +569,20 @@ mod tests {
                 identity_id: identity_id.clone(),
                 name: ProviderVaultName::named("Personal"),
                 outcome: IdentityCheckOutcome::Opens,
+                devices: ProviderKeyringDevices::Listed {
+                    devices: vec![founder.clone()],
+                    creator: founder.clone(),
+                    creator_device: crate::CreatorDevice::Unavailable,
+                    registrations: vec![crate::ProviderVaultRegistration {
+                        store_id: named.store_id.clone(),
+                        site: crate::ProviderSiteHint::Unrecorded,
+                        registered_at: crate::ProviderVaultTime::Reported {
+                            at: crate::ProviderInstant::parse_rfc3339("2026-10-27T17:28:00Z")?,
+                        },
+                        registrar: crate::ProviderVaultRegistrar::Member { member: founder },
+                        registrar_device: crate::CreatorDevice::Unavailable,
+                    }],
+                },
                 vaults: vec![VaultCheck {
                     short_id: ProviderVaultSummary::short_id(&named.store_id),
                     store_id: named.store_id.clone(),
@@ -547,6 +605,7 @@ mod tests {
             anyhow::bail!("the source lists one identity");
         };
         assert_eq!(identity.outcome, IdentityCheckOutcome::DoesNotOpen);
+        assert_eq!(identity.devices, ProviderKeyringDevices::Locked);
         assert_eq!(identity.name, ProviderVaultName::Unknown);
         assert!(
             identity
