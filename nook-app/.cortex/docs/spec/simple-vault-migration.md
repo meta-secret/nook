@@ -256,6 +256,17 @@ flowchart LR
     Verify -->|"Pass and activate"| Current["Open in isolated-layout release"]
 ```
 
+### Saving an existing baseline vault
+
+Simple v3.0.1 needs a V1 projection. A current build can read it into
+the latest Rust types and still preserve its format when saving changes
+or editing its label in place. The [projection writer](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#saving-a-projection-in-place)
+checks the existing destination. New projections, existing V2 projections
+and saves in the isolated layout use V2.
+
+A projection save leaves the keyring and signed events untouched.
+Keeping a V1 projection cannot make a V2 keyring readable by v3.0.1.
+
 ### Crossing more than one layout
 
 One consent covers the path from the stored layout to the writer target.

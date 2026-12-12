@@ -24,14 +24,14 @@ Team owner: development core.
 Start with the [persisted type rules](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types).
 Route a change by the type that owns the data.
 
-- `nook-auth2` owns protected keyrings, wrapped app keys and stored
-  record type declarations.
+- `nook-auth2` owns the local identity directory, protected keyrings,
+  wrapped app keys and stored record type declarations.
 - `nook-event-log` owns event envelopes, signed encodings and
   the evidence attached to identity events.
 - `nook-core` owns projections, device access profiles, passkey payloads,
   encrypted search buckets and browser generation rules. `nook-wasm`
-  owns IndexedDB I/O and browser-specific records such as the GitHub
-  discovery checkpoint.
+  owns IndexedDB I/O, GitHub discovery checkpoints and pending records
+  for genesis, identity reconciliation and recovery cleanup.
 - Keep each family's payloads, version union, conversions and tests
   together. Change `nook-app-common` for shared behavior. Change
   `tools/format-registry` for discovery and archive rules. The registry
