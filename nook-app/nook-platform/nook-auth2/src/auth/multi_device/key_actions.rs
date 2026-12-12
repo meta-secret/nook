@@ -18,7 +18,7 @@ use crate::{
 use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclarationV1};
 use age::pq::{Identity, Recipient};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use nook_app_common::{MigrationError, VersionFamily};
+use nook_app_common::VersionFamily;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -61,17 +61,18 @@ impl AuthEnvelopes {
 
 impl JoinRequest {
     pub fn parse_json(value: &str) -> MultiDeviceResult<Self> {
-        Ok(Self::parse_v1(value)?.curr()?)
+        Ok(Self::parse_v1(value)?.curr())
     }
 
     pub(super) fn parse_v1(value: &str) -> MultiDeviceResult<Self> {
         serde_json::from_str(value).map_err(MultiDeviceError::JoinRequestJson)
     }
 
-    pub(super) fn curr(mut self) -> Result<Self, MigrationError> {
+    #[must_use]
+    pub(super) fn curr(mut self) -> Self {
         self.signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr()?;
-        Ok(self)
+            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr();
+        self
     }
 }
 
