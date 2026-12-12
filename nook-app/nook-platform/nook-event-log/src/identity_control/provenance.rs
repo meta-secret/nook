@@ -307,14 +307,23 @@ impl IdentityEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::IdentityEventVersions;
     use crate::identity_control::test_fixtures::{
         AppKey, IdentityControlLog, IdentityEventBody, IdentityEventInsertStatus,
         IdentityEventSigning, IdentityGenesisRequest, IdentityId, IdentityMemberKeys, IsoTimestamp,
         MemberLabel,
     };
+    use nook_app_common::Migration;
 
     #[test]
     fn only_canonical_site_origins_and_bare_rp_hosts_are_recordable() -> anyhow::Result<()> {
+        for malformed in [
+            "{state: Unrecorded, origin: 'https://nokey.sh'}",
+            "{state: Unrecorded, id: nokey.sh}",
+            "{state: Observed, id: 'https://nokey.sh'}",
+        ] {
+            assert!(serde_yaml::from_str::<CreationRpIdV1>(malformed).is_err());
+        }
         for value in [
             "https://nokey.sh",
             "https://app.meta-secret.io",
@@ -405,6 +414,14 @@ mod tests {
             .with_provenance(author.evidence("https://app.nokey.sh")?)?;
         let storage = annotated.serialize_storage_yaml()?;
         assert_eq!(IdentityEvent::parse_storage_bytes(&storage)?, annotated);
+        let downgrade = Migration {
+            from: ObjectVersion::V2_0_0,
+            to: ObjectVersion::V1_0_0,
+        };
+        let source = IdentityEventVersions::V2(annotated.clone());
+        assert!(
+            matches!(source.migrate(downgrade), Err(MigrationError::Unsupported(path)) if path == downgrade)
+        );
         let legacy: LegacyIdentityEvent = serde_yaml::from_slice(storage.as_ref())?;
         let legacy_copy = serde_yaml::to_string(&legacy)?.into_bytes().into();
         assert_eq!(bare.serialize_storage_yaml()?, legacy_copy);

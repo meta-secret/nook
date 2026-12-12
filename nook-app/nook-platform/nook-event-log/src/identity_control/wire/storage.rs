@@ -44,11 +44,20 @@ impl StoredIdentityEvent {
             ProvenanceField::Missing => {
                 IdentityEventVersions::V1(IdentityEventV1 { body, signature })
             }
-            ProvenanceField::Present(provenance) => IdentityEventVersions::V2(IdentityEventV2 {
-                body,
-                signature,
-                provenance,
-            }),
+            // An internally tagged unit variant can discard unknown fields.
+            // Unrecorded is represented only by absence on the storage wire.
+            ProvenanceField::Present(IdentityProvenanceV1::Unrecorded) => {
+                return Err(EventError::ParseStoredEvent(
+                    "present provenance requires recorded evidence".to_owned(),
+                ));
+            }
+            ProvenanceField::Present(provenance @ IdentityProvenanceV1::Recorded { .. }) => {
+                IdentityEventVersions::V2(IdentityEventV2 {
+                    body,
+                    signature,
+                    provenance,
+                })
+            }
         })
     }
 }
@@ -116,23 +125,24 @@ mod tests {
     fn a_present_field_requires_v2_and_cannot_fall_back_to_v1() -> anyhow::Result<()> {
         let legacy = Fixture::new()?.signed_v1()?;
         let yaml = serde_yaml::to_string(&legacy)?;
-        for malformed in ["null", "{}", "{state: Recorded}", "{state: Future}", "[]"] {
+        for malformed in [
+            "null",
+            "{}",
+            "{state: Recorded}",
+            "{state: Future}",
+            "{state: Unrecorded}",
+            "{state: Unrecorded, origin: 'https://nokey.sh'}",
+            "[]",
+        ] {
             let bytes = format!("{yaml}provenance: {malformed}\n")
                 .into_bytes()
                 .into();
             assert!(IdentityEvent::parse_storage_bytes(&bytes).is_err());
         }
-        let explicit = format!("{yaml}provenance: {{state: Unrecorded}}\n");
-        let stored: StoredIdentityEvent = serde_yaml::from_str(&explicit)?;
-        let source = stored.into_revision()?;
-        assert_eq!(source.version(), ObjectVersion::V2_0_0);
         let downgrade = Migration {
             from: ObjectVersion::V2_0_0,
             to: ObjectVersion::V1_0_0,
         };
-        assert!(
-            matches!(source.migrate(downgrade), Err(MigrationError::Unsupported(path)) if path == downgrade)
-        );
         assert!(matches!(
             IdentityEventVersions::V1(legacy).migrate(downgrade),
             Err(MigrationError::SourceMismatch { .. })
