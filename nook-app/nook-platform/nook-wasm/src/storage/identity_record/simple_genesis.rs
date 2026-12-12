@@ -5,14 +5,13 @@
 )]
 //! Crash-safe Simple-vault genesis marker lifecycle.
 
-use super::marker::MarkerObject;
+use super::marker::PendingMarker;
 use crate::BrowserTimestamp;
 use crate::IdentityDbEnsureLocalIdentityForAppKey;
 use crate::StoredStringRecord;
 use crate::{IndexedDbUpdate, NookDatabase};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_core::{IsoTimestamp, StoreId};
 mod event;
@@ -20,7 +19,7 @@ pub(crate) use event::SimpleGenesisEventInput;
 
 use std::{cell::RefCell, rc::Rc};
 
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::{Deserialize, Serialize};
 
 use crate::NookError;
 use crate::storage::indexed_db::StringUpdateGuard;
@@ -49,7 +48,7 @@ pub(crate) enum PendingSimpleGenesisVersions {
 }
 
 impl VersionFamily for PendingSimpleGenesisVersions {
-    type History = Initial<PendingSimpleGenesisV1>;
+    type Current = PendingSimpleGenesisV1;
     const ID: ObjectId = ObjectId::PendingSimpleGenesis;
 
     fn version(&self) -> ObjectVersion {
@@ -104,18 +103,11 @@ impl SimpleGenesisProgress {
     }
 }
 
-// Internally tagged event readers also accept arrays. Check both maps
-// without materializing the signed event or seed envelope a second time.
-#[derive(Deserialize)]
-struct GenesisFields {
-    #[serde(rename = "eventState")]
-    _event_state: MarkerObject<IgnoredAny>,
-}
-
 impl PendingSimpleGenesisV1 {
     pub(super) fn decode(raw: &str) -> Result<PendingSimpleGenesis, NookError> {
-        let stored = serde_json::from_str::<MarkerObject<GenesisFields>>(raw)
-            .and_then(|_| serde_json::from_str::<Self>(raw))
+        let stored = PendingMarker::Genesis
+            .check_objects(raw)
+            .and_then(|()| serde_json::from_str::<Self>(raw))
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis decode error.".to_owned()))?;
         PendingSimpleGenesisVersions::V1(stored)
             .curr()
