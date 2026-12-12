@@ -203,9 +203,7 @@ impl TryFrom<StoredIdentityEvent> for IdentityEventV2 {
                 "missing identity envelope version".to_owned(),
             ));
         };
-        IdentityEventVersions::V2(current)
-            .curr()
-            .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
+        Ok(IdentityEventVersions::V2(current).curr())
     }
 }
 
@@ -236,10 +234,7 @@ impl IdentityEventV2 {
         })?;
         let stored = serde_yaml::from_str::<StoredIdentityEvent>(text)
             .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
-        stored
-            .into_revision()?
-            .curr()
-            .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
+        Ok(stored.into_revision()?.curr())
     }
 
     pub fn serialize_storage_yaml(&self) -> EventResult<EventStorageBytes> {
@@ -286,6 +281,7 @@ mod tests {
         );
         assert!(serde_yaml::from_slice::<IdentityEventV2>(bytes.as_ref()).is_err());
         let current = IdentityEvent::parse_storage_bytes(&bytes)?;
+        assert_eq!(IdentityEventVersions::V1(legacy.clone()).curr(), current);
         assert!(IdentityProvenanceVersions::unrecorded(&current.provenance));
         assert_eq!(current.body, legacy.body);
         assert_eq!(current.signature, legacy.signature);
@@ -302,7 +298,7 @@ mod tests {
             to: IdentityEventV2::VERSION,
         })?;
         assert_eq!(target.version(), IdentityEventV2::VERSION);
-        assert_eq!(target.into_payload()?, current);
+        assert_eq!(target.curr(), current);
         let written = current.serialize_storage_yaml()?;
         let decoded: StoredIdentityEvent = serde_yaml::from_slice(written.as_ref())?;
         assert_eq!(decoded.into_revision()?.version(), IdentityEventV2::VERSION);

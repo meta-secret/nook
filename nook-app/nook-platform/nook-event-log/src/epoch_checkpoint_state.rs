@@ -6,7 +6,7 @@
 )]
 
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::StoredSecretRecord;
 use serde::ser::Error as _;
@@ -43,15 +43,13 @@ impl VersionFamily for EpochMetadataStateVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(metadata) = self;
         match metadata {
-            EpochMetadataStateV1::LegacyRetain => Ok(metadata),
-            EpochMetadataStateV1::Replace(records) => records
-                .into_iter()
-                .map(StoredSecretRecord::curr)
-                .collect::<Result<_, _>>()
-                .map(EpochMetadataStateV1::Replace),
+            EpochMetadataStateV1::LegacyRetain => metadata,
+            EpochMetadataStateV1::Replace(records) => EpochMetadataStateV1::Replace(
+                records.into_iter().map(StoredSecretRecord::curr).collect(),
+            ),
         }
     }
 }

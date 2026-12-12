@@ -11,7 +11,7 @@ use crate::{
     MemberDeviceVersions, VaultEvent, VaultEventBody, VaultOperation, VaultOperationV1,
     VaultOperationVersions,
 };
-use nook_app_common::{MigrationError, VersionFamily, Versioned, VersionedObject};
+use nook_app_common::{VersionFamily, Versioned, VersionedObject};
 use nook_auth2::{DeviceSigningPublicKeyVersions, RecoveryStrengthVersions, SecretTypeVersions};
 
 /// Only the latest revision can appear in the current writer inventory.
@@ -25,9 +25,9 @@ use nook_auth2::{DeviceSigningPublicKeyVersions, RecoveryStrengthVersions, Secre
 /// Asking for the current payload of a V1 event returns the upgraded type.
 ///
 /// ```compile_fail,E0308
-/// use nook_app_common::{MigrationError, VersionFamily};
+/// use nook_app_common::VersionFamily;
 /// use nook_event_log::{IdentityEventV1, IdentityEventVersions};
-/// fn stale(event: IdentityEventV1) -> Result<IdentityEventV1, MigrationError> {
+/// fn stale(event: IdentityEventV1) -> IdentityEventV1 {
 ///     IdentityEventVersions::V1(event).curr()
 /// }
 /// ```
@@ -52,44 +52,45 @@ impl VersionedTypes {
 }
 
 impl EncryptedSecretPayload {
-    fn curr(mut self) -> Result<Self, MigrationError> {
-        self.secret_type = SecretTypeVersions::V1(self.secret_type).curr()?;
-        Ok(self)
+    #[must_use]
+    fn curr(mut self) -> Self {
+        self.secret_type = SecretTypeVersions::V1(self.secret_type).curr();
+        self
     }
 }
 
 impl VaultOperationV1 {
-    pub(crate) fn migrate_children(self) -> Result<Self, MigrationError> {
+    #[must_use]
+    pub(crate) fn migrate_children(self) -> Self {
         match self {
             Self::VaultImported {
                 source_content_hash,
                 secrets,
-            } => Ok(Self::VaultImported {
+            } => Self::VaultImported {
                 source_content_hash,
                 secrets: secrets
                     .into_iter()
                     .map(EncryptedSecretPayload::curr)
-                    .collect::<Result<_, _>>()?,
-            }),
-            Self::SecretCreated { secret } => Ok(Self::SecretCreated {
-                secret: secret.curr()?,
-            }),
-            Self::SecretReplaced { old_id, new_secret } => Ok(Self::SecretReplaced {
+                    .collect(),
+            },
+            Self::SecretCreated { secret } => Self::SecretCreated {
+                secret: secret.curr(),
+            },
+            Self::SecretReplaced { old_id, new_secret } => Self::SecretReplaced {
                 old_id,
-                new_secret: new_secret.curr()?,
-            }),
+                new_secret: new_secret.curr(),
+            },
             Self::JoinRequested {
                 device_id,
                 encryption_public_key,
                 signing_public_key,
                 label,
-            } => Ok(Self::JoinRequested {
+            } => Self::JoinRequested {
                 device_id,
                 encryption_public_key,
-                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key)
-                    .curr()?,
+                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key).curr(),
                 label,
-            }),
+            },
             Self::JoinApproved {
                 device_id,
                 encryption_public_key,
@@ -97,42 +98,39 @@ impl VaultOperationV1 {
                 label,
                 secrets_key_ciphertext,
                 members_key_ciphertext,
-            } => Ok(Self::JoinApproved {
+            } => Self::JoinApproved {
                 device_id,
                 encryption_public_key,
-                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key)
-                    .curr()?,
+                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key).curr(),
                 label,
                 secrets_key_ciphertext,
                 members_key_ciphertext,
-            }),
+            },
             Self::SentinelParticipantEnrolled {
                 device_id,
                 encryption_public_key,
                 signing_public_key,
                 label,
-            } => Ok(Self::SentinelParticipantEnrolled {
+            } => Self::SentinelParticipantEnrolled {
                 device_id,
                 encryption_public_key,
-                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key)
-                    .curr()?,
+                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key).curr(),
                 label,
-            }),
+            },
             Self::EpochCheckpoint {
                 secrets,
                 members_checkpoint_hash,
                 rotated_meta_records,
                 vault_name,
-            } => Ok(Self::EpochCheckpoint {
+            } => Self::EpochCheckpoint {
                 secrets: secrets
                     .into_iter()
                     .map(EncryptedSecretPayload::curr)
-                    .collect::<Result<_, _>>()?,
+                    .collect(),
                 members_checkpoint_hash,
-                rotated_meta_records: EpochMetadataStateVersions::V1(rotated_meta_records)
-                    .curr()?,
-                vault_name: EpochVaultNameVersions::V1(vault_name).curr()?,
-            }),
+                rotated_meta_records: EpochMetadataStateVersions::V1(rotated_meta_records).curr(),
+                vault_name: EpochVaultNameVersions::V1(vault_name).curr(),
+            },
             Self::SecretDeleted { .. }
             | Self::SecretConflictResolved { .. }
             | Self::SentinelSharesIssued { .. }
@@ -140,65 +138,67 @@ impl VaultOperationV1 {
             | Self::MemberRenamed { .. }
             | Self::DeviceRevoked { .. }
             | Self::VaultCleared
-            | Self::VaultNamed { .. } => Ok(self),
+            | Self::VaultNamed { .. } => self,
         }
     }
 }
 
 impl IdentityMemberKeys {
-    fn curr(mut self) -> Result<Self, MigrationError> {
+    #[must_use]
+    fn curr(mut self) -> Self {
         self.signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr()?;
-        Ok(self)
+            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr();
+        self
     }
 }
 
 impl IdentityControlOperationV1 {
-    pub(crate) fn migrate_children(self) -> Result<Self, MigrationError> {
+    #[must_use]
+    pub(crate) fn migrate_children(self) -> Self {
         match self {
-            Self::IdentityCreated { founder } => Ok(Self::IdentityCreated {
-                founder: founder.curr()?,
-            }),
-            Self::MemberJoinRequested { member } => Ok(Self::MemberJoinRequested {
-                member: member.curr()?,
-            }),
+            Self::IdentityCreated { founder } => Self::IdentityCreated {
+                founder: founder.curr(),
+            },
+            Self::MemberJoinRequested { member } => Self::MemberJoinRequested {
+                member: member.curr(),
+            },
             Self::MemberApproved {
                 member,
                 vault_deks,
                 device,
-            } => Ok(Self::MemberApproved {
-                member: member.curr()?,
+            } => Self::MemberApproved {
+                member: member.curr(),
                 vault_deks,
-                device: MemberDeviceVersions::V1(device).curr()?,
-            }),
+                device: MemberDeviceVersions::V1(device).curr(),
+            },
             Self::MemberInvited { mut invite } => {
                 invite.signing_public_key =
-                    DeviceSigningPublicKeyVersions::V1(invite.signing_public_key).curr()?;
-                Ok(Self::MemberInvited { invite })
+                    DeviceSigningPublicKeyVersions::V1(invite.signing_public_key).curr();
+                Self::MemberInvited { invite }
             }
             Self::MemberJoinedByInvite {
                 invite_id,
                 member,
                 invite_signature,
                 vault_deks,
-            } => Ok(Self::MemberJoinedByInvite {
+            } => Self::MemberJoinedByInvite {
                 invite_id,
-                member: member.curr()?,
+                member: member.curr(),
                 invite_signature,
                 vault_deks,
-            }),
+            },
             Self::RecoveryKeyAdded {
                 member,
                 sealed_secret,
                 strength,
-            } => Ok(Self::RecoveryKeyAdded {
-                member: member.curr()?,
+            } => Self::RecoveryKeyAdded {
+                member: member.curr(),
                 sealed_secret,
-                strength: RecoveryStrengthVersions::V1(strength).curr()?,
-            }),
+                strength: RecoveryStrengthVersions::V1(strength).curr(),
+            },
             Self::ProviderMounted { mut mount } => {
-                mount.target = IdentityMountTargetVersions::V1(mount.target).curr()?;
-                Ok(Self::ProviderMounted { mount })
+                mount.target = IdentityMountTargetVersions::V1(mount.target).curr();
+                Self::ProviderMounted { mount }
             }
             Self::MemberJoinDenied { .. }
             | Self::MemberRevoked { .. }
@@ -208,7 +208,7 @@ impl IdentityControlOperationV1 {
             | Self::VaultRemoved { .. }
             | Self::ProviderUnmounted { .. }
             | Self::IdentityNamed { .. }
-            | Self::IdentityPublicNameSet { .. } => Ok(self),
+            | Self::IdentityPublicNameSet { .. } => self,
         }
     }
 }
@@ -216,31 +216,33 @@ impl IdentityControlOperationV1 {
 /// The signed vault schema fixes the key and operation codecs. Keep these
 /// conversions separate from extensible children, which carry their own tags.
 impl VaultEventBody {
-    pub(crate) fn resolve_signed_fields(mut self) -> Result<Self, MigrationError> {
+    #[must_use]
+    pub(crate) fn resolve_signed_fields(mut self) -> Self {
         self.actor_signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr()?;
+            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr();
         self.operations = self
             .operations
             .into_iter()
             .map(VaultOperationVersions::V1)
             .map(VersionFamily::curr)
-            .collect::<Result<_, _>>()?;
-        Ok(self)
+            .collect();
+        self
     }
 }
 
 /// The signed identity schema fixes the key and operation codecs. Keep these
 /// conversions separate from extensible children, which carry their own tags.
 impl IdentityEventBody {
-    pub(crate) fn resolve_signed_fields(mut self) -> Result<Self, MigrationError> {
+    #[must_use]
+    pub(crate) fn resolve_signed_fields(mut self) -> Self {
         self.actor_signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr()?;
+            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr();
         self.operations = self
             .operations
             .into_iter()
             .map(IdentityControlOperationVersions::V1)
             .map(VersionFamily::curr)
-            .collect::<Result<_, _>>()?;
-        Ok(self)
+            .collect();
+        self
     }
 }

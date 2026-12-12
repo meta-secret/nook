@@ -11,8 +11,7 @@ use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
-    Current, MigrationError, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -179,9 +178,9 @@ impl VersionFamily for MemberDeviceVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -260,17 +259,17 @@ impl VersionFamily for IdentityMountTargetVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(target) = self;
         match target {
             IdentityMountTargetV1::S3(mut s3) => {
-                s3.key_prefix = S3KeyPrefixVersions::V1(s3.key_prefix).curr()?;
-                Ok(IdentityMountTargetV1::S3(s3))
+                s3.key_prefix = S3KeyPrefixVersions::V1(s3.key_prefix).curr();
+                IdentityMountTargetV1::S3(s3)
             }
             IdentityMountTargetV1::Github { .. }
             | IdentityMountTargetV1::GoogleDrive { .. }
             | IdentityMountTargetV1::ICloud { .. }
-            | IdentityMountTargetV1::LocalFolder { .. } => Ok(target),
+            | IdentityMountTargetV1::LocalFolder { .. } => target,
         }
     }
 }
@@ -452,7 +451,7 @@ impl VersionFamily for IdentityControlOperationVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(operation) = self;
         operation.migrate_children()
     }
@@ -531,6 +530,15 @@ impl From<IdentityEventV2> for IdentityEventVersions {
     }
 }
 
+impl IdentityEventVersions {
+    fn into_v2(self) -> IdentityEventV2 {
+        match self {
+            Self::V1(value) => value.upgrade(),
+            Self::V2(value) => value,
+        }
+    }
+}
+
 impl VersionFamily for IdentityEventVersions {
     const ID: ObjectId = ObjectId::IdentityEvent;
     type Current = IdentityEventV2;
@@ -543,22 +551,14 @@ impl VersionFamily for IdentityEventVersions {
     }
 
     fn advance(self) -> Self {
-        match self {
-            Self::V1(value) => Self::V2(value.upgrade()),
-            current @ Self::V2(_) => current,
-        }
+        Self::V2(self.into_v2())
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        let Self::V2(mut event) = self else {
-            return Err(MigrationError::TargetMismatch {
-                requested: Self::CURRENT,
-                actual: self.version(),
-            });
-        };
-        event.provenance = Nested::new(event.provenance.curr()?.into());
-        event.body = event.body.resolve_signed_fields()?;
-        Ok(event)
+    fn curr(self) -> Current<Self> {
+        let mut event = self.into_v2();
+        event.provenance = Nested::new(event.provenance.curr().into());
+        event.body = event.body.resolve_signed_fields();
+        event
     }
 }
 
