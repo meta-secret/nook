@@ -2458,7 +2458,7 @@
           "operation": "changed",
           "summary": "IdentityEvent optionally carries signed IdentityProvenance outside the original event body. Older writers can verify the event but omit provenance when copying it.",
           "details": [],
-          "rustType": "nook_event_log::identity_control::wire::IdentityEvent",
+          "rustType": "nook_event_log::identity_control::wire::IdentityEventV2",
           "typeKind": "struct",
           "formats": [
             "identityEvent"
@@ -2614,60 +2614,6 @@
               "nook_event_log::identity_control::wire::IdentityControlOperation": {
                 "versioned": "identity-control-operation"
               },
-              "nook_event_log::identity_control::wire::IdentityEvent": {
-                "attrs": [
-                  "#[serde(rename_all = \"snake_case\")]"
-                ],
-                "body": {
-                  "fields": [
-                    {
-                      "attrs": [
-                        "#[serde(flatten)]"
-                      ],
-                      "name": "body",
-                      "ty": {
-                        "args": null,
-                        "path": "nook_event_log::identity_control::wire::IdentityEventBody"
-                      }
-                    },
-                    {
-                      "attrs": [],
-                      "name": "signature",
-                      "ty": {
-                        "args": null,
-                        "path": "nook_event_log::canonical::Ed25519Signature"
-                      }
-                    },
-                    {
-                      "attrs": [
-                        "#[serde(default, skip_serializing_if = \"IdentityProvenance::unrecorded\")]"
-                      ],
-                      "name": "provenance",
-                      "ty": {
-                        "args": null,
-                        "path": "nook_event_log::identity_control::provenance::IdentityProvenance"
-                      }
-                    }
-                  ],
-                  "style": "struct"
-                },
-                "kind": "struct",
-                "name": "IdentityEvent",
-                "serdeNames": [
-                  {
-                    "read": "body",
-                    "write": "body"
-                  },
-                  {
-                    "read": "signature",
-                    "write": "signature"
-                  },
-                  {
-                    "read": "provenance",
-                    "write": "provenance"
-                  }
-                ]
-              },
               "nook_event_log::identity_control::wire::IdentityEventBody": {
                 "attrs": [
                   "#[serde(rename_all = \"snake_case\")]"
@@ -2814,11 +2760,65 @@
                     "write": "0"
                   }
                 ]
+              },
+              "nook_event_log::identity_control::wire::IdentityEventV2": {
+                "attrs": [
+                  "#[serde(rename_all = \"snake_case\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [
+                        "#[serde(flatten)]"
+                      ],
+                      "name": "body",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::IdentityEventBody"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "signature",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::canonical::Ed25519Signature"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(default, skip_serializing_if = \"IdentityProvenance::unrecorded\")]"
+                      ],
+                      "name": "provenance",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::provenance::IdentityProvenance"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "IdentityEventV2",
+                "serdeNames": [
+                  {
+                    "read": "body",
+                    "write": "body"
+                  },
+                  {
+                    "read": "signature",
+                    "write": "signature"
+                  },
+                  {
+                    "read": "provenance",
+                    "write": "provenance"
+                  }
+                ]
               }
             },
-            "root": "nook_event_log::identity_control::wire::IdentityEvent"
+            "root": "nook_event_log::identity_control::wire::IdentityEventV2"
           },
-          "descriptorSha256": "5939f81115dd5e87095377b2f5c3cbd874d355bb0d09230b14efda2adaa9ee62"
+          "descriptorSha256": "372bcd76c60a352c4b33710b6262d566f38c521e27d890bd9ef86c0d98ab8c79"
         }
       ]
     },
