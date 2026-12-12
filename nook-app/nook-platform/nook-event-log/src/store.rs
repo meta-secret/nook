@@ -141,7 +141,7 @@ mod tests {
     use crate::canonical::Ed25519Signature;
     use crate::event::{
         EncryptedSecretPayload, GenesisImportPayload, VaultEvent, VaultEventBody,
-        VaultEventSchemaVersion, VaultOperation,
+        VaultEventSchemaVersion, VaultEventV1, VaultOperation,
     };
     use crate::graph::EventInsertStatus;
     use crate::signing::SigningIdentity;
@@ -223,7 +223,7 @@ mod tests {
         }
     }
 
-    impl VaultEvent {
+    impl VaultEventV1 {
         fn remote_record(&self) -> EventResult<(EventId, EventStorageBytes)> {
             Ok((self.id()?, VaultEvent::serialize_event_storage_yaml(self)?))
         }

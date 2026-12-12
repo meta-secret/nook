@@ -556,7 +556,7 @@ impl TryFrom<IdentityEventVersions> for IdentityEventV1 {
     fn try_from(value: IdentityEventVersions) -> Result<Self, Self::Error> {
         match value {
             IdentityEventVersions::V1(event) => Ok(event),
-            other => Err(MigrationError::TargetMismatch {
+            other @ IdentityEventVersions::V2(_) => Err(MigrationError::TargetMismatch {
                 requested: Self::VERSION,
                 actual: other.version(),
             }),
