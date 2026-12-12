@@ -15,8 +15,7 @@ use crate::vault_wire::SecretPayloadYaml;
 use crate::{AuthenticatorSecret, CreditCardSecret, SecretId};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -296,7 +295,7 @@ pub enum PasskeySecretVersions {
 }
 
 impl VersionFamily for PasskeySecretVersions {
-    type History = Initial<PasskeySecretV1>;
+    type Current = PasskeySecretV1;
     const ID: ObjectId = ObjectId::PasskeySecret;
 
     fn version(&self) -> ObjectVersion {

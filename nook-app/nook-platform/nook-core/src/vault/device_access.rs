@@ -13,8 +13,7 @@
 )]
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::{error, fmt};
@@ -236,7 +235,7 @@ pub enum DeviceAccessProfileVersions {
 }
 
 impl VersionFamily for DeviceAccessProfileVersions {
-    type History = Initial<DeviceAccessProfileV1>;
+    type Current = DeviceAccessProfileV1;
     const ID: ObjectId = ObjectId::DeviceAccessProfile;
 
     fn version(&self) -> ObjectVersion {

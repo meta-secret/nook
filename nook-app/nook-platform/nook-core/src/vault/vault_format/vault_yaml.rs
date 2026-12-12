@@ -12,8 +12,8 @@ use crate::{
     SentinelConfigurationVersions, VaultTypeVersions,
 };
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
-    Versioned, VersionedObject,
+    Current, MigrationError, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationVersions;
 use serde::{Deserialize, Serialize};
@@ -211,36 +211,21 @@ pub(crate) enum StoredVaultYamlVersions {
     V2(StoredVaultYamlV2),
 }
 
-impl From<StoredVaultYamlV2> for StoredVaultYamlVersions {
-    fn from(value: StoredVaultYamlV2) -> Self {
-        Self::V2(value)
-    }
-}
-
-impl TryFrom<StoredVaultYamlVersions> for StoredVaultYamlV1 {
-    type Error = MigrationError;
-
-    fn try_from(value: StoredVaultYamlVersions) -> Result<Self, Self::Error> {
-        match value {
-            StoredVaultYamlVersions::V1(value) => Ok(value),
-            StoredVaultYamlVersions::V2(_) => Err(MigrationError::TargetMismatch {
-                requested: Self::VERSION,
-                actual: StoredVaultYamlV2::VERSION,
-            }),
-        }
-    }
-}
-
-const _: () = StoredVaultYamlVersions::CHECK;
-
 impl VersionFamily for StoredVaultYamlVersions {
-    type History = Next<Initial<StoredVaultYamlV1>, StoredVaultYamlV2>;
+    type Current = StoredVaultYamlV2;
     const ID: ObjectId = ObjectId::StoredVaultYaml;
 
     fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn advance(self) -> Self {
+        match self {
+            Self::V1(value) => Self::V2(value.upgrade()),
+            current @ Self::V2(_) => current,
         }
     }
 
@@ -596,9 +581,19 @@ secrets:
 
     #[test]
     fn legacy_projection_and_signed_scalar_row_survive_the_current_writer() -> anyhow::Result<()> {
+        use nook_app_common::Migration;
         let old = "schema_version: 1\nvault_version: 9\nsecrets:\n- id: first\n  type: login\n  data: first-ciphertext\n";
         let legacy: StoredVaultYamlV1 = serde_yaml::from_str(old)?;
         assert_eq!(serde_yaml::to_string(&legacy)?, old);
+        let migrated = StoredVaultYamlVersions::V1(legacy).migrate(Migration {
+            from: StoredVaultYamlV1::VERSION,
+            to: StoredVaultYamlV2::VERSION,
+        })?;
+        let StoredVaultYamlVersions::V2(projection) = migrated else {
+            anyhow::bail!("the original projection was not upgraded");
+        };
+        assert_eq!(projection.schema_version, StoredVaultYamlV2::VERSION);
+        assert_eq!(projection.vault_version, 9);
         let doc = VaultFormatDocument::new(old);
         let records = doc.deserialize_yaml()?;
         let rewritten = doc.rename("Team")?;
@@ -624,8 +619,13 @@ secrets:
         for (field, malformed) in [
             ("schema_version: 2", "schema_version: 1"),
             ("[1, Team]", "Team"),
+            ("[1, Team]", "[9, Team]"),
+            ("[1, store_SMypl8K0w9Y]", "[9, store_SMypl8K0w9Y]"),
             ("[1, store_SMypl8K0w9Y]", "[1, invalid]"),
             ("[1, anti-hacker]", "[7, anti-hacker]"),
+            ("[1, simple]", "[9, simple]"),
+            ("[1, personal]", "[9, personal]"),
+            ("[1, {state: disabled}]", "[9, {state: disabled}]"),
             ("[1, login]", "[3, login]"),
             ("[1, login]", "[2, login]"),
             ("[1, api-key]", "[9, api-key]"),

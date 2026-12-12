@@ -2,9 +2,10 @@
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, NestedPayload, ObjectId, ObjectVersion, ReadNested, VersionFamily,
+    Versioned, VersionedObject,
 };
+use serde::de::SeqAccess;
 use serde::{Deserialize, Serialize};
 
 #[wasm_bindgen(js_name = DeviceMode)]
@@ -38,8 +39,14 @@ impl From<DeviceModeV1> for DeviceModeVersions {
     }
 }
 
+impl ReadNested for DeviceModeVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
+    }
+}
+
 impl VersionFamily for DeviceModeVersions {
-    type History = Initial<DeviceModeV1>;
+    type Current = DeviceModeV1;
     const ID: ObjectId = ObjectId::DeviceMode;
 
     fn version(&self) -> ObjectVersion {

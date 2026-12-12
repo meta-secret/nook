@@ -19,8 +19,7 @@ use crate::{
 };
 use hmac::{Hmac, KeyInit, Mac};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -211,7 +210,7 @@ pub(crate) enum SecretSearchCatalogBucketVersions {
 }
 
 impl VersionFamily for SecretSearchCatalogBucketVersions {
-    type History = Initial<SecretSearchCatalogBucketV1>;
+    type Current = SecretSearchCatalogBucketV1;
     const ID: ObjectId = ObjectId::SecretSearchCatalogBucket;
 
     fn version(&self) -> ObjectVersion {

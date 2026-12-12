@@ -16,9 +16,10 @@
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, NestedPayload, ObjectId, ObjectVersion, ReadNested, VersionFamily,
+    Versioned, VersionedObject,
 };
+use serde::de::SeqAccess;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -65,8 +66,14 @@ impl From<VaultTypeV1> for VaultTypeVersions {
     }
 }
 
+impl ReadNested for VaultTypeVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
+    }
+}
+
 impl VersionFamily for VaultTypeVersions {
-    type History = Initial<VaultTypeV1>;
+    type Current = VaultTypeV1;
     const ID: ObjectId = ObjectId::VaultType;
 
     fn version(&self) -> ObjectVersion {
@@ -139,8 +146,14 @@ impl From<ReplicationTypeV1> for ReplicationTypeVersions {
     }
 }
 
+impl ReadNested for ReplicationTypeVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
+    }
+}
+
 impl VersionFamily for ReplicationTypeVersions {
-    type History = Initial<ReplicationTypeV1>;
+    type Current = ReplicationTypeV1;
     const ID: ObjectId = ObjectId::ReplicationType;
 
     fn version(&self) -> ObjectVersion {
@@ -243,8 +256,14 @@ impl From<SentinelConfigurationV1> for SentinelConfigurationVersions {
     }
 }
 
+impl ReadNested for SentinelConfigurationVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
+    }
+}
+
 impl VersionFamily for SentinelConfigurationVersions {
-    type History = Initial<SentinelConfigurationV1>;
+    type Current = SentinelConfigurationV1;
     const ID: ObjectId = ObjectId::SentinelConfiguration;
 
     fn version(&self) -> ObjectVersion {

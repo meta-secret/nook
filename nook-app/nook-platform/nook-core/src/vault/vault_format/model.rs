@@ -1,7 +1,8 @@
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, NestedPayload, ObjectId, ObjectVersion, ReadNested, VersionFamily,
+    Versioned, VersionedObject,
 };
+use serde::de::SeqAccess;
 use serde::{Deserialize, Serialize};
 
 /// On-disk vault serialization format.
@@ -37,8 +38,14 @@ impl From<VaultStoreIdentityV1> for VaultStoreIdentityVersions {
     }
 }
 
+impl ReadNested for VaultStoreIdentityVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
+    }
+}
+
 impl VersionFamily for VaultStoreIdentityVersions {
-    type History = Initial<VaultStoreIdentityV1>;
+    type Current = VaultStoreIdentityV1;
     const ID: ObjectId = ObjectId::VaultStoreIdentity;
 
     fn version(&self) -> ObjectVersion {
@@ -86,8 +93,14 @@ impl From<VaultNameV1> for VaultNameVersions {
     }
 }
 
+impl ReadNested for VaultNameVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
+    }
+}
+
 impl VersionFamily for VaultNameVersions {
-    type History = Initial<VaultNameV1>;
+    type Current = VaultNameV1;
     const ID: ObjectId = ObjectId::VaultName;
 
     fn version(&self) -> ObjectVersion {
