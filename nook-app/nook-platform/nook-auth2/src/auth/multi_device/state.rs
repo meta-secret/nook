@@ -6,7 +6,7 @@ use super::{
 use crate::MemberLabelState;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
-use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclaration, SecretTypeVersions};
+use crate::{RecordTypeDeclaration, SecretTypeVersions};
 use age::pq::Identity;
 use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use std::collections::HashMap;
@@ -107,10 +107,8 @@ impl VersionFamily for VaultMetaRecordVersions {
                 SecretTypeVersions::V1(kind).into_current()?,
                 payload,
             )),
-            VaultMetaRecordV1::Join(id, mut join) => {
-                join.signing_public_key =
-                    DeviceSigningPublicKeyVersions::V1(join.signing_public_key).into_current()?;
-                Ok(VaultMetaRecord::Join(id, join))
+            VaultMetaRecordV1::Join(id, join) => {
+                Ok(VaultMetaRecord::Join(id, join.into_current()?))
             }
             VaultMetaRecordV1::Auth(..)
             | VaultMetaRecordV1::Member(..)
@@ -131,7 +129,7 @@ impl StoredSecretRecord {
             let share = SentinelShareEnvelope::parse_sentinel_share_envelope(self.value.as_str())?;
             return Ok(VaultMetaRecordV1::SentinelShare(device_id, share));
         }
-        if let Ok(join) = JoinRequest::parse_json(self.value.as_str()) {
+        if let Ok(join) = JoinRequest::parse_v1(self.value.as_str()) {
             return Ok(VaultMetaRecordV1::Join(join.device_id.clone(), join));
         }
         if let Some(pk_id_str) = self.key.as_str().strip_prefix(MEMBER_RECORD_PREFIX)
@@ -456,6 +454,7 @@ mod tests {
             anyhow::bail!("expected a join request");
         };
         assert_eq!(request.signing_public_key, signer);
+        assert_eq!(&JoinRequest::parse_json(row.value.as_str())?, request);
         assert_eq!(current.to_stored()?, row);
         Ok(())
     }
