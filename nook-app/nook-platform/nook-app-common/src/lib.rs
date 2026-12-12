@@ -15,7 +15,8 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(raw_numeric_public_api))]
 
 mod versioned;
+pub use semver::Version;
 pub use versioned::{
-    Migration, MigrationError, ObjectId, ObjectVersion, RustType, VersionFamily, Versioned,
-    VersionedObject,
+    Current, History, Initial, Migration, MigrationError, Next, ObjectId, Revision, Revisioned,
+    RustType, VersionFamily, Versioned, VersionedObject,
 };
