@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "added",
+    "summary": "IdentityProvenance records an independently signed creation origin, ceremony RP evidence and member-sealed platform hints. Older readers omit this field.",
+    "details": []
+  }
+]

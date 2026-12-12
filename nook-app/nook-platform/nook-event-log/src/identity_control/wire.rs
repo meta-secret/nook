@@ -17,6 +17,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::IdentityProvenance;
 use crate::canonical::{Ed25519Signature, EventId};
 use crate::signing::SigningIdentity;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes};
@@ -31,7 +32,7 @@ impl IdentityEventSchemaVersion {
         include_str!("../../format-history/identity-event.json");
 
     /// Independently declared semantic version of the current writer contract.
-    pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+    pub const SCHEMA_SEMVER: Version = Version::new(2, 0, 0);
 
     pub const V1: Self = Self(1);
     pub const CURRENT: Self = Self::V1;
@@ -394,6 +395,10 @@ pub struct IdentityEvent {
     #[serde(flatten)]
     pub body: IdentityEventBody,
     pub signature: Ed25519Signature,
+    /// Separate from the canonical body so older readers can still verify its
+    /// signature. Those readers omit the hint when they reserialize the event.
+    #[serde(default, skip_serializing_if = "IdentityProvenance::unrecorded")]
+    pub provenance: IdentityProvenance,
 }
 
 impl IdentityEvent {
@@ -411,7 +416,11 @@ impl IdentityEvent {
         }
         let bytes = body.to_canonical_bytes()?;
         let signature = Ed25519Signature::sign(&bytes, signing_key);
-        Ok(Self { body, signature })
+        Ok(Self {
+            body,
+            signature,
+            provenance: IdentityProvenance::Unrecorded,
+        })
     }
 
     fn verify_actor_signature(&self) -> EventResult<()> {
@@ -429,7 +438,8 @@ impl IdentityEvent {
             });
         }
         self.signature
-            .verify(&self.body.to_canonical_bytes()?, &verifying_key)
+            .verify(&self.body.to_canonical_bytes()?, &verifying_key)?;
+        self.verify_provenance(&verifying_key)
     }
 
     /// Validate schema, identity binding, structure, and signature. Causal

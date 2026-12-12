@@ -263,6 +263,7 @@ impl NookVaultManager {
         // credential wipes itself.
         self.storage = StorageSession::default();
         self.device.id.clear();
+        self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.device.identity_private_key.zeroize();
 
         let mut errors = Vec::new();

@@ -44,6 +44,7 @@ impl NookVaultManager {
     ) -> Result<(), NookError> {
         let request_options = BrowserPasskeyClient::recovery_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
+        let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id)?;
         let observation = BrowserPasskeyObservation::new(&credential).observe_assertion();
         let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
         let credential_fingerprint = PasskeyAccessProfile::credential_identifier(&credential_id);
@@ -63,6 +64,7 @@ impl NookVaultManager {
                 AssertionPurpose::InvitedDevice => self.save_invited_device(&input).await?,
             }
         }
+        self.device.ceremony_rp = ceremony_rp;
         let app_id = self.device.public_app_id();
         drop(
             device_access::AppPasskeyUse {
@@ -124,6 +126,7 @@ impl NookVaultManager {
             super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint::Absent;
         self.device.identity_private_key.zeroize();
         self.device.identity_private_key.clear();
+        self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.event_log.signing_seed.zeroize();
         self.event_log.signing_seed.clear();
         self.clear_keyring_passkey_check();
@@ -325,7 +328,9 @@ impl NookVaultManager {
                     )
                 }
             };
+            let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id)?;
             let device_id = self.save_passkey_material(&material).await?;
+            self.device.ceremony_rp = ceremony_rp;
             let credential_fingerprint =
                 PasskeyAccessProfile::credential_identifier(credential_id.as_ref());
             drop(
@@ -551,8 +556,10 @@ impl NookVaultManager {
         let observation = BrowserPasskeyObservation::new(&credential).observe_assertion();
         let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
         let credential_fingerprint = PasskeyAccessProfile::credential_identifier(&credential_id);
+        let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id)?;
         let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
         self.unlock_device_identity(prf_output).await?;
+        self.device.ceremony_rp = ceremony_rp;
         let app_id = self.device.public_app_id();
         drop(
             device_access::AppPasskeyUse {

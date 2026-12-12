@@ -394,6 +394,29 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
+    /// Use the same RP selection as the completed browser call. For an
+    /// omitted RP, WebAuthn uses the caller's effective domain, never its port.
+    pub(crate) fn ceremony_rp(rp_id: &str) -> Result<nook_core::CreationRpId, NookError> {
+        let Some(window) = web_sys::window() else {
+            return Ok(nook_core::CreationRpId::Unrecorded);
+        };
+        let location = window.location();
+        match location.protocol().as_deref() {
+            Ok("https:" | "http:") => {}
+            Ok(_) => return Ok(nook_core::CreationRpId::Unrecorded),
+            Err(_) => return Err(NookError::invariant("Unavailable ceremony origin")),
+        }
+        let id = match Self::relying_party(rp_id) {
+            RelyingPartySelection::BrowserOrigin => location
+                .hostname()
+                .map_err(|_| NookError::invariant("Unavailable ceremony domain"))?,
+            RelyingPartySelection::Explicit(id) => id.to_ascii_lowercase(),
+        };
+        Ok(nook_core::CreationRpId::Observed(
+            nook_core::ObservedRpId::try_from(id)?,
+        ))
+    }
+
     fn relying_party(rp_id: &str) -> RelyingPartySelection {
         let rp_id = rp_id.trim();
         if rp_id.is_empty() {

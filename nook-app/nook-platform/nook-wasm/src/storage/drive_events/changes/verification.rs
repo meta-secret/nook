@@ -136,7 +136,8 @@ impl Copies {
         };
         if let LocalEventBytes::Stored(local) = local
             && ParsedLogEvent::parse(local.as_ref(), store.location)?
-                != ParsedLogEvent::parse(bytes.as_ref(), store.location)?
+                .compare_copy(&ParsedLogEvent::parse(bytes.as_ref(), store.location)?)
+                == nook_core::EventCopyComparison::Diverged
         {
             return Err(DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged));
         }

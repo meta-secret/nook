@@ -1,8 +1,8 @@
 //! Explicit inventory of independently versioned persisted objects owned by this crate.
 
 use crate::{
-    EpochMetadataState, EpochVaultName, IdentityControlOperation, IdentityEvent,
-    IdentityMountTarget, MemberDevice, VaultEvent, VaultOperation,
+    CreationRpId, EpochMetadataState, EpochVaultName, IdentityControlOperation, IdentityEvent,
+    IdentityMountTarget, IdentityProvenance, MemberDevice, VaultEvent, VaultOperation,
 };
 use nook_app_common::{Versioned, VersionedObject};
 
@@ -13,6 +13,16 @@ impl Versioned for VaultEvent {
 
 impl Versioned for IdentityEvent {
     const ID: &'static str = "identity-event";
+    const VERSION: &'static str = "2.0.0";
+}
+
+impl Versioned for IdentityProvenance {
+    const ID: &'static str = "identity-provenance";
+    const VERSION: &'static str = "1.0.0";
+}
+
+impl Versioned for CreationRpId {
+    const ID: &'static str = "creation-rp-id";
     const VERSION: &'static str = "1.0.0";
 }
 
@@ -54,6 +64,8 @@ impl VersionedTypes {
         vec![
             VaultEvent::descriptor(),
             IdentityEvent::descriptor(),
+            IdentityProvenance::descriptor(),
+            CreationRpId::descriptor(),
             VaultOperation::descriptor(),
             EpochMetadataState::descriptor(),
             EpochVaultName::descriptor(),

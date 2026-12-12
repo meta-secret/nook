@@ -9,6 +9,7 @@
 mod builder;
 mod graph;
 mod projection;
+mod provenance;
 mod recovery;
 mod wire;
 
@@ -25,6 +26,10 @@ pub use projection::{
     IdentityControlMember, IdentityControlState, IdentityControlVault, IdentityJoinRequest,
     IdentityMemberApprover, IdentityMemberKind, IdentityRecoveryMember, IdentityVaultDekLookup,
     IdentityVaultEpochDeks,
+};
+pub use provenance::{
+    CreationOrigin, CreationRpId, EventCopyComparison, IdentityProvenance, MemberSealedPlatform,
+    ObservedRpId, ProvenanceSigning,
 };
 pub use recovery::{IdentityRecoveryAddition, IdentityRecoveryApproval};
 pub use wire::{
