@@ -1,7 +1,9 @@
 //! An absent control row represents an empty generation. Stored rows use
 //! the original, untagged string codec, including retained image seals.
 use super::{GenerationStateV1, NookError, SimpleGeneration};
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, VersionedObject};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, VersionedObject,
+};
 use nook_core::Sha256Hex;
 
 pub(crate) enum GenerationStateVersions {
@@ -12,7 +14,7 @@ impl VersionFamily for GenerationStateVersions {
     type History = Initial<GenerationStateV1>;
     const ID: ObjectId = ObjectId::BrowserGenerationState;
 
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

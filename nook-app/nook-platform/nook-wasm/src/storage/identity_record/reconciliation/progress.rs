@@ -7,7 +7,8 @@
 use super::super::marker::MarkerObject;
 use super::NookError;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_core::{AgeArmoredCiphertext, IdentityVaultEventId, StoreId};
 use serde::de::IgnoredAny;
@@ -23,7 +24,7 @@ pub(crate) struct PendingIdentityReconciliationV2 {
 
 impl Versioned for PendingIdentityReconciliationV2 {
     type Family = PendingIdentityReconciliationVersions;
-    const VERSION: u32 = 2;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub(crate) type PendingIdentityReconciliation = Current<PendingIdentityReconciliationVersions>;
@@ -36,7 +37,7 @@ impl VersionFamily for PendingIdentityReconciliationVersions {
     type History = Initial<PendingIdentityReconciliationV2>;
     const ID: ObjectId = ObjectId::PendingIdentityReconciliation;
 
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }
