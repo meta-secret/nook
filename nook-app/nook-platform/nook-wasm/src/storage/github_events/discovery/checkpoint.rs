@@ -7,7 +7,8 @@ use super::{
 };
 use crate::storage::ResumeEvidence;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -35,14 +36,14 @@ pub(crate) struct GitHubCheckpointV1 {
 
 impl Versioned for GitHubCheckpointV1 {
     type Family = GitHubCheckpointVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 impl VersionFamily for GitHubCheckpointVersions {
     type History = Initial<GitHubCheckpointV1>;
     const ID: ObjectId = ObjectId::GitHubCheckpoint;
 
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(payload) => VersionedObject::version_of(payload),
         }
@@ -213,6 +214,7 @@ mod tests {
     #[derive(Serialize)]
     enum WireTag {
         V1,
+        V0,
         Unknown,
     }
 
@@ -240,6 +242,7 @@ mod tests {
         };
         let encoded = serde_json::to_vec(&original)?;
         let decoded: GitHubCheckpointVersions = serde_json::from_slice(&encoded)?;
+        assert_eq!(decoded.version(), ObjectVersion::new(1));
         assert_eq!(serde_json::to_vec(&decoded)?, encoded);
         let current = decoded.curr()?;
         assert!(current.target == original.target);
@@ -247,11 +250,11 @@ mod tests {
         assert!(current.tree == original.tree);
         assert!(current.entries == original.entries);
 
-        original.version = WireTag::Unknown;
-        assert!(
-            serde_json::from_slice::<GitHubCheckpointVersions>(&serde_json::to_vec(&original)?)
-                .is_err()
-        );
+        for tag in [WireTag::V0, WireTag::Unknown] {
+            original.version = tag;
+            let invalid = serde_json::to_vec(&original)?;
+            assert!(serde_json::from_slice::<GitHubCheckpointVersions>(&invalid).is_err());
+        }
         Ok(())
     }
 }

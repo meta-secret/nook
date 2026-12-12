@@ -445,6 +445,7 @@ impl DeviceInventory {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
+    use nook_app_common::ObjectVersion;
     use nook_core::{CompactToken, LocalIdentityKeyring};
     use rexie::{ObjectStore, Rexie};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -764,6 +765,10 @@ mod tests {
         for (data, expected) in [
             (r#"[2,[]]"#, SimpleKeyringHeader::Unknown),
             (
+                r#"{"version":0,"entries":[]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
                 r#"{"version":2,"entries":[],"extra":true}"#,
                 SimpleKeyringHeader::Unknown,
             ),
@@ -773,7 +778,7 @@ mod tests {
             ),
             (
                 r#"{"version":3,"entries":[]}"#,
-                SimpleKeyringHeader::Other(3.into()),
+                SimpleKeyringHeader::Other(ObjectVersion::new(3).into()),
             ),
             (
                 r#"{"entries":[{"version":3}],"version":1}"#,
