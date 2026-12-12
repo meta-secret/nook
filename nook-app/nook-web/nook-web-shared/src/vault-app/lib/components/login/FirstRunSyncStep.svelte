@@ -262,15 +262,15 @@
         <span class="font-medium text-foreground"
           >{vault.t(I18N_KEYS.ProviderPickerS3)}</span
         >
-        <button
-          type="button"
-          class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-60"
+        <Button
+          variant="muted-link"
+          class="ml-auto"
           data-testid="cancel-provider-setup"
           disabled={s3Connecting}
           onclick={() => void changeProvider()}
         >
           {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-        </button>
+        </Button>
       </div>
       <S3ConnectionPanel
         {vault}
@@ -312,10 +312,10 @@
           {/if}
         </Button>
       </div>
-      <button
-        type="button"
+      <Button
+        variant="vault-row"
         id="first-run-s3-option"
-        class="nk-vault-row px-4 py-3 disabled:opacity-60"
+        class="px-4 py-3 disabled:opacity-60"
         data-testid="first-run-s3-option"
         disabled={vault.googleOAuthBusy}
         onclick={() => actions.beginS3()}
@@ -330,7 +330,7 @@
           class="nk-action-arrow size-4"
           aria-hidden="true"
         />
-      </button>
+      </Button>
     </div>
   {:else}
     {#if s3Location.kind === FirstRunS3LocationKind.Shown}

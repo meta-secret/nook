@@ -1,6 +1,7 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceMode, DeviceProtectionStatus } from '$app-wasm'
+import LoginVaultNameForm from '$lib/components/login/LoginVaultNameForm.svelte'
 import FirstRunProtectStep from '$lib/components/login/FirstRunProtectStep.svelte'
 import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
 import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
@@ -38,6 +39,36 @@ function dock(
   })
   return { vault, view, ready }
 }
+
+test.each([true, false])(
+  'the vault name field forwards edits and submits once on Enter (onboarding %s)',
+  async (onboarding) => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(en)
+    const onCreate = vi.fn()
+    const onNameChange = vi.fn()
+    const view = render(LoginVaultNameForm, {
+      vault,
+      onboarding,
+      isVerifying: false,
+      isInitializing: false,
+      submitLabel: en.first_run.vault_create,
+      onCreate,
+      onNameChange,
+    })
+    const name = view.getByRole('textbox', { name: en.login.vault_name_label })
+    const submit = view.getByRole('button', { name: en.first_run.vault_create })
+    expect(name.getAttribute('maxlength')).toBe('64')
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    await fireEvent.keyDown(name, { key: 'Enter' })
+    expect(onCreate).not.toHaveBeenCalled()
+    await fireEvent.input(name, { target: { value: ' Work ' } })
+    expect(onNameChange).toHaveBeenCalledExactlyOnceWith(' Work ')
+    expect(submit.hasAttribute('disabled')).toBe(false)
+    await fireEvent.keyDown(name, { key: 'Enter' })
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith('Work')
+  },
+)
 
 test.each([en, ru])(
   'local device setup marks the displayed part without adding another navigation control',

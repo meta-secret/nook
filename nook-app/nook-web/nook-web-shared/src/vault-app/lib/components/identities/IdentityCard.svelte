@@ -6,6 +6,7 @@ Opening a vault is the unlock: while locked, the selected vault's unlock
 panel sits inside the card, which then spans the full row.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import type { Snippet } from 'svelte'
   import {
@@ -462,9 +463,9 @@ panel sits inside the card, which then spans the full row.
   icon: Snippet,
   onclick: () => void,
 )}
-  <button
-    type="button"
-    class="nk-vault-row disabled:opacity-45"
+  <Button
+    variant="vault-row"
+    class="disabled:opacity-45"
     data-testid={testId}
     aria-expanded={open}
     {...open ? { 'aria-current': 'true' } : {}}
@@ -480,7 +481,7 @@ panel sits inside the card, which then spans the full row.
       class="size-4 flex-none text-muted-foreground"
       aria-hidden="true"
     />
-  </button>
+  </Button>
 {/snippet}
 
 {#snippet overviewIcon()}<LayoutDashboard class="size-4" />{/snippet}
@@ -586,11 +587,11 @@ panel sits inside the card, which then spans the full row.
 
     {#if protection}
       <section class="border-t border-border px-2 py-2">
-        <button
-          type="button"
-          class="nk-vault-row {protection.nudge === NookIdentityNudge.Urge
+        <Button
+          variant="vault-row"
+          class={protection.nudge === NookIdentityNudge.Urge
             ? 'bg-destructive/5'
-            : 'setup-row'}"
+            : 'setup-row'}
           id={`${chooserId}-toggle`}
           data-testid="identity-protection-toggle"
           data-nudge={protection.nudge === NookIdentityNudge.Urge
@@ -632,7 +633,7 @@ panel sits inside the card, which then spans the full row.
             class="size-4 flex-none text-muted-foreground"
             aria-hidden="true"
           />
-        </button>
+        </Button>
       </section>
     {/if}
 
@@ -653,9 +654,9 @@ panel sits inside the card, which then spans the full row.
             row.state !== IdentityVaultRowState.Open &&
             row.storeId === selectedStoreId}
           <li class="flex min-w-0 items-center">
-            <button
-              type="button"
-              class="nk-vault-row min-w-0 flex-1"
+            <Button
+              variant="vault-row"
+              class="min-w-0 flex-1"
               data-testid="identity-vault-row"
               data-store-id={row.storeId}
               data-state={row.state}
@@ -718,14 +719,14 @@ panel sits inside the card, which then spans the full row.
                   aria-hidden="true"
                 />
               {/if}
-            </button>
+            </Button>
           </li>
         {/each}
         {#if resumesSetup}
           <li>
-            <button
-              type="button"
-              class="nk-vault-row nk-vault-row-add"
+            <Button
+              variant="vault-row"
+              class="nk-vault-row-add"
               data-testid="resume-keyring-setup"
               disabled={busy}
               onclick={resumeSetup}
@@ -737,7 +738,7 @@ panel sits inside the card, which then spans the full row.
                 >{vault.t(I18N_KEYS.WorkspaceResumeSetup)}</span
               >
               <ChevronRight class="ml-auto size-4" aria-hidden="true" />
-            </button>
+            </Button>
           </li>
         {:else if card.vaults.length === 0 && !addsVault}
           <li
@@ -749,9 +750,9 @@ panel sits inside the card, which then spans the full row.
         {/if}
         {#if addsVault}
           <li>
-            <button
-              type="button"
-              class="nk-vault-row nk-vault-row-add font-medium text-foreground"
+            <Button
+              variant="vault-row"
+              class="nk-vault-row-add font-medium text-foreground"
               data-testid="identity-new-vault"
               disabled={busy}
               onclick={openNewVault}
@@ -762,7 +763,7 @@ panel sits inside the card, which then spans the full row.
               <span class="text-sm font-medium"
                 >{vault.t(I18N_KEYS.WorkspaceNewVault)}</span
               >
-            </button>
+            </Button>
           </li>
         {/if}
       </ul>
@@ -786,8 +787,8 @@ panel sits inside the card, which then spans the full row.
     {#if !preview && !pinPromptOpen}
       <div class="nk-card-actions">
         {#if card.status === IdentityCardStatus.Locked && vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             data-testid="identity-protection-retry"
             disabled={busy}
             onclick={() => void vault.init()}
@@ -797,10 +798,10 @@ panel sits inside the card, which then spans the full row.
               aria-hidden="true"
             />
             {vault.t(I18N_KEYS.DevicesAccessTryAgain)}
-          </button>
+          </Button>
         {:else if card.status === IdentityCardStatus.Locked}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             data-testid="identity-unlock"
             id="identity-unlock-action"
             title={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey
@@ -811,10 +812,10 @@ panel sits inside the card, which then spans the full row.
           >
             <LockOpen class="size-4 text-muted-foreground" aria-hidden="true" />
             {vault.t(I18N_KEYS.WorkspaceUnlock)}
-          </button>
+          </Button>
         {:else if live}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             data-testid="identity-lock"
             title={vault.t(I18N_KEYS.WorkspaceLockIdentityTitle)}
             disabled={busy}
@@ -822,12 +823,12 @@ panel sits inside the card, which then spans the full row.
           >
             <Lock class="size-4 text-muted-foreground" aria-hidden="true" />
             {vault.t(I18N_KEYS.WorkspaceLock)}
-          </button>
+          </Button>
         {:else if card.status === IdentityCardStatus.Inactive}
           <!-- An identity not in use here makes it current, as its vaults'
                panels offer: it switches to its key stored on this browser. -->
-          <button
-            type="button"
+          <Button
+            variant="plain"
             data-testid="identity-use"
             disabled={busy}
             onclick={() => onUseIdentity(card.identityId)}
@@ -837,7 +838,7 @@ panel sits inside the card, which then spans the full row.
               aria-hidden="true"
             />
             {vault.t(I18N_KEYS.WorkspaceUseIdentity)}
-          </button>
+          </Button>
         {/if}
       </div>
     {/if}
@@ -922,11 +923,11 @@ panel sits inside the card, which then spans the full row.
             {vault.t(I18N_KEYS.ReceiverChooseVault)}
           </h3>
           {#each importTargets as row (row.storeId)}
-            <button
-              type="button"
+            <Button
+              variant="vault-row"
               data-testid="identity-import-target"
               data-store-id={row.storeId}
-              class="nk-vault-row min-w-0 text-start"
+              class="min-w-0 text-start"
               disabled={busy}
               onclick={() => void importInto(row)}
             >
@@ -935,7 +936,7 @@ panel sits inside the card, which then spans the full row.
                 {importLabel(row)}
               </span>
               <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
-            </button>
+            </Button>
           {/each}
         </div>
       {/if}
@@ -960,20 +961,20 @@ panel sits inside the card, which then spans the full row.
 </article>
 
 <style>
-  .setup-row {
+  section > :global(.setup-row) {
     --setup-orange: #e75f00;
     --setup-progress: #ad4100;
     background: color-mix(in srgb, var(--setup-orange) 6%, var(--card));
   }
-  :global(.dark) .setup-row {
+  :global(.dark) section > :global(.setup-row) {
     --setup-orange: #ff7800;
     --setup-progress: #ff9c48;
   }
-  .setup-row[aria-expanded='true'],
-  .setup-row:hover:enabled {
+  section > :global(.setup-row[aria-expanded='true']),
+  section > :global(.setup-row:hover:enabled) {
     background: color-mix(in srgb, var(--setup-orange) 12%, var(--card));
   }
-  .setup-row[aria-expanded='true'] {
+  section > :global(.setup-row[aria-expanded='true']) {
     box-shadow: inset 2px 0 var(--setup-orange);
   }
   .setup-shield {

@@ -1,7 +1,8 @@
-import { render } from '@testing-library/svelte'
+import { fireEvent, render } from '@testing-library/svelte'
 import { flushSync, type ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import { DeviceProtectionStatus } from '$app-wasm'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { DeviceRecoveryKind } from '$lib/components/device-recovery'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import CardPinUnlock from '../../../../nook-web-shared/src/vault-app/lib/components/identities/CardPinUnlock.svelte'
@@ -19,11 +20,27 @@ class CardPinUnlockScenario {
       onUnlock: vi.fn(),
       onCancel: vi.fn(),
     }
-    return { vault, view: render(CardPinUnlock, { props }) }
+    return { vault, props, view: render(CardPinUnlock, { props }) }
   }
 }
 
 describe('PIN unlock on an identity card', () => {
+  test('only submission sends the entered PIN and cancel never submits', async () => {
+    const { props, view } = CardPinUnlockScenario.render()
+    const pin = view.getByLabelText(I18N_KEYS.DeviceProtectionPinLabel)
+    const submit = view.getByTestId('card-pin-submit')
+    expect(pin.getAttribute('type')).toBe('password')
+    expect(pin.getAttribute('autocomplete')).toBe('current-password')
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    await fireEvent.input(pin, { target: { value: '0123' } })
+    expect(submit.hasAttribute('disabled')).toBe(false)
+    await fireEvent.click(view.getByRole('button', { name: I18N_KEYS.CommonCancel }))
+    expect(props.onCancel).toHaveBeenCalledOnce()
+    expect(props.onUnlock).not.toHaveBeenCalled()
+    await fireEvent.click(submit)
+    expect(props.onUnlock).toHaveBeenCalledExactlyOnceWith('0123')
+  })
+
   test('a wrong PIN shows why and offers PIN recovery in the prompt', () => {
     const { vault, view } = CardPinUnlockScenario.render()
     expect(view.queryAllByTestId('card-pin-error')).toHaveLength(0)

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import type { Snippet } from 'svelte'
   import {
     CircleQuestionMark,
@@ -41,9 +42,9 @@
       {:else}
         <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
       {/if}
-      <button
+      <Button
         class="help"
-        type="button"
+        variant="plain"
         aria-label={vault.t(I18N_KEYS.FirstRunHowItWorks)}
         title={vault.t(I18N_KEYS.FirstRunHowItWorks)}
         aria-expanded={expanded}
@@ -51,7 +52,7 @@
         onclick={() => (expanded = !expanded)}
       >
         <CircleQuestionMark size={18} strokeWidth={1.6} aria-hidden="true" />
-      </button>
+      </Button>
       {#if utilities}<div class="heading-utilities">{@render utilities()}</div>{/if}
     </div>
     <div class="explanation" id={explanationId} hidden={!expanded}>
@@ -113,7 +114,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(90px, 1fr);
   }
-  .has-utilities .help,
+  .has-utilities :global(.help),
   .heading-utilities {
     grid-column: 3;
     grid-row: 1;
@@ -130,7 +131,7 @@
     letter-spacing: -0.052em;
     line-height: 1.08;
   }
-  .help {
+  .caption-header > :global(.help) {
     display: grid;
     flex: none;
     place-items: center;
@@ -138,9 +139,9 @@
     height: 44px;
     color: var(--setup-dim);
   }
-  .help:hover,
-  .help:focus-visible,
-  .help[aria-expanded='true'] {
+  .caption-header > :global(.help:hover),
+  .caption-header > :global(.help:focus-visible),
+  .caption-header > :global(.help[aria-expanded='true']) {
     color: var(--setup-ink);
   }
   .explanation {

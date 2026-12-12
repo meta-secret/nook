@@ -7,6 +7,7 @@ Technical identifiers stay behind "Details". The keyring's recovery
 passphrases follow as keys of their own, kept on paper.
 -->
 <script lang="ts">
+  import { Input } from "$lib/components/ui/input";
   import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import { onMount } from "svelte";
   import { err, ok } from "neverthrow";
@@ -333,8 +334,9 @@ passphrases follow as keys of their own, kept on paper.
                     void saveRename();
                   }}
                 >
-                  <input
-                    class="h-9 min-w-0 flex-[1_1_10rem] border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  <Input
+                    variant="compact"
+                    class="flex-[1_1_10rem]"
                     aria-label={vault.t(I18N_KEYS.CommonRename)}
                     bind:value={draft}
                     data-testid="identity-key-name-input"
