@@ -5,10 +5,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::{DeviceSigningPublicKey, MultiDeviceError, MultiDeviceResult};
+use crate::{DeviceSigningPublicKeyV1, MultiDeviceError, MultiDeviceResult};
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
 
-impl DeviceSigningPublicKey {
+impl DeviceSigningPublicKeyV1 {
     #[must_use]
     pub(super) fn from_signing_key(signing_key: &SigningKey) -> Self {
         Self::from_trusted(hex::encode(signing_key.verifying_key().to_bytes()))
@@ -37,7 +37,8 @@ impl DeviceSigningPublicKey {
 
 #[cfg(test)]
 mod tests {
-    use super::{DeviceSigningPublicKey, MultiDeviceError, SigningKey};
+    use super::{MultiDeviceError, SigningKey};
+    use crate::DeviceSigningPublicKey;
     use ed25519_dalek::Signer;
     use std::mem;
 

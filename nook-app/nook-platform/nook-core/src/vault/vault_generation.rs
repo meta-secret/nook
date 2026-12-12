@@ -13,7 +13,7 @@ mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, VersionFamily, Versioned,
 };
 use std::collections::BTreeMap;
 
@@ -82,7 +82,7 @@ pub struct SimpleVaultSchema {
     changes: Vec<FormatChange>,
 }
 
-impl VaultGenerationFormat {
+impl VaultGenerationFormatV1 {
     pub(crate) fn schema_version(self) -> Version {
         match self {
             Self::Baseline => Version::new(1, 0, 0),
@@ -211,7 +211,7 @@ impl VersionFamily for VaultGenerationStoreVersions {
     }
 }
 
-impl VaultGenerationStore {
+impl VaultGenerationStoreV1 {
     pub const ALL: [Self; 5] = [
         Self::Vault,
         Self::Events,
@@ -277,7 +277,7 @@ impl VersionFamily for VaultGenerationValueVersions {
     }
 }
 
-impl VaultGenerationValue {
+impl VaultGenerationValueV1 {
     fn text(&self) -> Result<&str, VaultGenerationMigrationError> {
         match self {
             Self::Text(text) => Ok(text),

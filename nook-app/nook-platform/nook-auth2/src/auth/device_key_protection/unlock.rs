@@ -11,7 +11,7 @@ use super::{
     DeviceKeyProtectionResult, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
     PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV1,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
 use hkdf::Hkdf;
@@ -87,7 +87,7 @@ impl WebAuthnUserHandle {
         SigningSeedHex::parse(&encoded).map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
 }
-impl WrappedDeviceIdentity {
+impl WrappedDeviceIdentityV1 {
     pub fn assertion_request(&self) -> DeviceKeyProtectionResult<PasskeyAssertionRequest> {
         let record = self;
 

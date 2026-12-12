@@ -16,7 +16,8 @@ mod seal;
 mod words;
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use std::fmt;
 
@@ -70,7 +71,7 @@ impl VersionFamily for RecoveryStrengthVersions {
     }
 }
 
-impl RecoveryStrength {
+impl RecoveryStrengthV1 {
     #[must_use]
     pub fn word_count(self) -> RecoveryWordCount {
         match self {

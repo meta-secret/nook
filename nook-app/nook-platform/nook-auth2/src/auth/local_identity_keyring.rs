@@ -7,7 +7,7 @@
 #[cfg(test)]
 use crate::DeviceIdentityProtection;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, VersionFamily, Versioned,
 };
 
 use std::collections::HashSet;
@@ -18,8 +18,9 @@ use serde::de::Error as DecodeError;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgeArmoredCiphertext, AppId, AppKey, DeviceSigningPublicKey, IdentityId, MultiDeviceError,
-    MultiDeviceResult, SigningSeedHex, WrappedDeviceIdentity, WrappedDeviceIdentityVersions,
+    AgeArmoredCiphertext, AppId, AppKey, DeviceSigningPublicKey, DeviceSigningPublicKeyV1,
+    IdentityId, MultiDeviceError, MultiDeviceResult, SigningSeedHex, WrappedDeviceIdentity,
+    WrappedDeviceIdentityVersions,
 };
 
 mod transition;
@@ -137,7 +138,7 @@ impl LocalIdentityKeyringEntry {
     }
 }
 
-impl DeviceSigningPublicKey {
+impl DeviceSigningPublicKeyV1 {
     fn derive_from_seed(signing_seed: &str) -> MultiDeviceResult<Self> {
         let seed = SigningSeedHex::parse(signing_seed)?;
         let bytes = hex::decode(seed.as_str()).map_err(|_| {
@@ -197,7 +198,7 @@ impl VersionFamily for LocalIdentityKeyringVersions {
     }
 }
 
-impl LocalIdentityKeyring {
+impl LocalIdentityKeyringV1 {
     /// Select the contract of the protected envelope before admitting any of its keys.
     pub fn decode(raw: &str) -> serde_json::Result<Self> {
         let keyring: LocalIdentityKeyringV1 = serde_json::from_str(raw)?;
@@ -448,7 +449,7 @@ impl LocalIdentityKeyring {
     }
 }
 
-impl Default for LocalIdentityKeyring {
+impl Default for LocalIdentityKeyringV1 {
     fn default() -> Self {
         Self::empty()
     }
