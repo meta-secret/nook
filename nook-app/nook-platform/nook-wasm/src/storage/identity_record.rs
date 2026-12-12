@@ -170,9 +170,8 @@ impl NookDatabase {
             NookError::IndexedDb(format!("Identity directory decode error: {error}"))
         })?;
         directory
-            .validate()
-            .map_err(NookDatabase::map_domain_error)?;
-        Ok(directory)
+            .into_validated()
+            .map_err(NookDatabase::map_domain_error)
     }
 }
 
