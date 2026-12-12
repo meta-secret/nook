@@ -499,7 +499,7 @@ catalogTest(
       await expect(appSchema).toBeVisible()
       const keyringSchema = page.getByTestId('release-running-keyring-schema')
       await expect(keyringSchema).toBeVisible()
-      await expect(keyringSchema).toHaveText('1.0.0')
+      await expect(keyringSchema).toHaveText('2.0.0')
       const schemas = page.locator('dl[aria-labelledby="writer-schemas"]')
       await expect(schemas.locator('dt')).toHaveCount(2)
       await expect(schemas.getByTestId('release-running-schema')).toHaveText(
@@ -524,7 +524,7 @@ catalogTest(
 )
 
 catalogTest(
-  'opens the published v3.0.1 from the Simple release list before and after vault setup',
+  'offers v3.0.1 before setup and excludes it after checking a new Simple keyring',
   async ({ page, baseURL }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -603,6 +603,15 @@ catalogTest(
     const location = page.url()
     const documentStart = await page.evaluate(() => performance.timeOrigin)
     await releases.click()
+    await expect(baseline).toHaveAttribute('href', '/simple/')
+    await page.getByTestId('check-device-formats').click()
+    await expect(page.getByTestId('release-vault-schema')).toHaveText('1.0.0')
+    await expect(page.getByTestId('release-keyring-schema')).toHaveText('2.0.0')
+    await expect(page.locator('#release-index')).toContainText(
+      'This release cannot open the selected local copy.',
+    )
+    await expect(baseline).toHaveCount(0)
+    await expect(page.locator('a[href="/simple/"]')).toHaveCount(0)
     await page.getByRole('button', { name: 'Back to Nook' }).click()
     await expect(page).toHaveURL(location)
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(
@@ -692,7 +701,7 @@ catalogTest(
     ).toBeVisible()
     await expect(
       versions.getByTestId('release-running-keyring-schema'),
-    ).toHaveText('1.0.0')
+    ).toHaveText('2.0.0')
     await expect(versions.getByRole('button')).toHaveCount(0)
     await expect(
       local.getByRole('button', { name: 'Check this device' }),
@@ -729,7 +738,7 @@ catalogTest(
     ).toBeVisible()
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
-    await expect(runningSource).toContainText('simple-browser-keyring-v1')
+    await expect(runningSource).toContainText('simple-browser-keyring-v2')
     await expect(runningSource.locator('#writer-schemas')).toHaveCount(0)
     await expect(
       versions.getByText('Preview build', { exact: true }),

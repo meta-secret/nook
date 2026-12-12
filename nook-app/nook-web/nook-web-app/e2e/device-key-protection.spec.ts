@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
@@ -205,6 +206,7 @@ async function readActiveIdentityKeyringEntry(
   )
 
   const keyringRecord = requireRecord(parseJson(rawKeyring), 'identity keyring')
+  expect(keyringRecord.version).toBe(2)
   const entriesValue = keyringRecord.entries
   if (!Array.isArray(entriesValue)) {
     throw new Error('Identity keyring entries were not an array.')
@@ -212,24 +214,17 @@ async function readActiveIdentityKeyringEntry(
   const entries: LocalIdentityKeyringEntrySnapshot[] = []
   for (const entryValue of entriesValue) {
     const entryRecord = requireRecord(entryValue, 'identity keyring entry')
-    const wrappedRecord = requireRecord(
-      entryRecord.wrappedAppKey,
-      'identity keyring wrapped app key',
-    )
-    const protection = readStringProperty(
-      wrappedRecord,
-      'protection',
-      'identity keyring wrapped app key',
-    )
+    const wrapped = entryRecord.wrappedAppKey
+    ok(Array.isArray(wrapped) && wrapped.length === 2)
+    ok(wrapped[0] === 1, 'Expected wrapped app key schema 1')
+    const label = 'identity keyring wrapped app key'
+    const wrappedRecord = requireRecord(wrapped[1], label)
+    const protection = readStringProperty(wrappedRecord, 'protection', label)
     const wrappedAppKey =
       'ciphertext' in wrappedRecord
         ? {
             protection,
-            ciphertext: readStringProperty(
-              wrappedRecord,
-              'ciphertext',
-              'identity keyring wrapped app key',
-            ),
+            ciphertext: readStringProperty(wrappedRecord, 'ciphertext', label),
           }
         : { protection }
     entries.push({
