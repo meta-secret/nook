@@ -2,8 +2,9 @@
 //! into WASM and discard each after Serde skips it. No keyring entry is decoded.
 use js_sys::JsString;
 use nook_core::simple_release::compatibility::{KeyringEnvelopeVersion, SimpleKeyringHeader};
-use serde::Deserialize;
-use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer as _};
+use serde_json::Deserializer;
 use std::{
     fmt,
     io::{self, Read},
@@ -11,10 +12,27 @@ use std::{
 use zeroize::Zeroizing;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct KeyringHeader {
     version: KeyringEnvelopeVersion,
     #[serde(rename = "entries")]
     _entries: SkippedEntries,
+}
+
+// A derived struct also accepts positional arrays. Require the same object
+// shape as the keyring decoder while streaming past the protected entries.
+struct KeyringObject;
+
+impl<'de> Visitor<'de> for KeyringObject {
+    type Value = KeyringHeader;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a keyring object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        KeyringHeader::deserialize(MapAccessDeserializer::new(map))
+    }
 }
 
 struct SkippedEntries;
@@ -55,8 +73,12 @@ impl KeyringReader<'_> {
             chunk: Zeroizing::new(Vec::new()),
             offset: 0,
         };
-        match serde_json::from_reader::<_, KeyringHeader>(input) {
-            Ok(header) => header.version.into(),
+        let mut decoder = Deserializer::from_reader(input);
+        let Ok(header) = decoder.deserialize_map(KeyringObject) else {
+            return SimpleKeyringHeader::Unknown;
+        };
+        match decoder.end() {
+            Ok(()) => header.version.into(),
             Err(_) => SimpleKeyringHeader::Unknown,
         }
     }
