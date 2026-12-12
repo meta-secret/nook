@@ -2,7 +2,7 @@
 //! changes use a pinned comparison. Only a cold start or an unprovable
 //! comparison needs a complete tree, always pinned to the observed SHA.
 mod checkpoint;
-pub(crate) use checkpoint::GitHubCheckpoint;
+pub(crate) use checkpoint::{GitHubCheckpoint, GitHubCheckpointVersions};
 mod compare;
 mod publication;
 

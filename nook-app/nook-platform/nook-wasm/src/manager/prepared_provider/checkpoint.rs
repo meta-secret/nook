@@ -3,7 +3,7 @@
 use crate::storage::ResumeEvidence;
 use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor};
 use crate::storage::drive_events::{DriveCheckpoint, DriveDiscovery};
-use crate::storage::github_events::{GitHubCheckpoint, GitHubDiscovery};
+use crate::storage::github_events::{GitHubCheckpointVersions, GitHubDiscovery};
 use crate::storage::icloud::{ICloudCheckpoint, ICloudDiscovery};
 use crate::{NookDatabase, NookError};
 use nook_core::{
@@ -26,7 +26,7 @@ pub(super) struct Restart {
 pub(super) enum Cursor {
     Github {
         account: Sha256Hex,
-        state: GitHubCheckpoint,
+        state: GitHubCheckpointVersions,
     },
     Drive {
         account: Sha256Hex,
