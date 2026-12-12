@@ -12,10 +12,8 @@ use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
-use serde::de::SeqAccess;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -47,8 +45,8 @@ impl Versioned for SecretTypeV1 {
     const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum SecretTypeVersions {
     V1(SecretTypeV1),
 }
@@ -57,10 +55,6 @@ impl From<SecretTypeV1> for SecretTypeVersions {
     fn from(value: SecretTypeV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for SecretTypeVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for SecretTypeVersions {
@@ -245,8 +239,8 @@ impl RecordTypeDeclarationV2 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum RecordTypeDeclarationVersions {
     V1(RecordTypeDeclarationV1),
     V2(RecordTypeDeclarationV2),
@@ -261,16 +255,6 @@ impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationVersions {
 impl From<RecordTypeDeclarationV2> for RecordTypeDeclarationVersions {
     fn from(value: RecordTypeDeclarationV2) -> Self {
         Self::V2(value)
-    }
-}
-
-impl ReadNested for RecordTypeDeclarationVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
-
-    fn read_older<'de, A: SeqAccess<'de>>(
-        reader: &mut NestedReader<A, Self>,
-    ) -> Result<(), A::Error> {
-        reader.variant(Self::V1)
     }
 }
 
@@ -382,6 +366,22 @@ mod tests {
         assert_eq!(current, RecordTypeDeclarationV2::Secret(nested));
         let resolved = RecordTypeDeclarationVersions::V2(current).curr();
         assert_eq!(resolved.into_stored(), original);
+    }
+
+    #[test]
+    fn legacy_declaration_resolves_to_named_versions_at_both_levels() -> anyhow::Result<()> {
+        let original = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
+        let pair = serde_json::to_string(&(RecordTypeDeclarationV1::VERSION, original))?;
+        let legacy: Nested<RecordTypeDeclarationVersions> = serde_json::from_str(&pair)?;
+        let current = Nested::new(RecordTypeDeclarationVersions::V2(legacy.curr()));
+        let encoded = serde_json::to_string(&current)?;
+        assert_eq!(
+            encoded,
+            r#"{"version":"V2","data":{"kind":"secret","secret":{"version":"V1","data":"api-key"}}}"#
+        );
+        let decoded: Nested<RecordTypeDeclarationVersions> = serde_json::from_str(&encoded)?;
+        assert_eq!(decoded.curr().into_stored(), original);
+        Ok(())
     }
 
     #[test]

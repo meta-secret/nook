@@ -17,7 +17,7 @@ use super::{
 };
 use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::Error as DecodeError;
 
@@ -36,8 +36,8 @@ impl Versioned for WrappedDeviceIdentityV1 {
     const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum WrappedDeviceIdentityVersions {
     V1(WrappedDeviceIdentityV1),
 }
@@ -46,10 +46,6 @@ impl From<WrappedDeviceIdentityV1> for WrappedDeviceIdentityVersions {
     fn from(value: WrappedDeviceIdentityV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for WrappedDeviceIdentityVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for WrappedDeviceIdentityVersions {
