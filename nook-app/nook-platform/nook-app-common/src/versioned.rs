@@ -99,10 +99,17 @@ impl<const MAJOR: u64, const MINOR: u64, const PATCH: u64> RevisionNumber
 /// The revision is derived from the concrete payload's type declaration.
 pub trait Revisioned {
     const VERSION: Version;
+
+    #[must_use]
+    fn revision(&self) -> Version;
 }
 
 impl<T: Versioned> Revisioned for T {
     const VERSION: Version = T::Revision::VALUE;
+
+    fn revision(&self) -> Version {
+        Self::VERSION
+    }
 }
 
 /// First payload in an object's history.
@@ -316,11 +323,6 @@ impl RustType {
 pub trait Versioned: Sized + 'static {
     type Revision: RevisionNumber;
     type Family: VersionFamily;
-
-    #[must_use]
-    fn revision(&self) -> Version {
-        Self::VERSION
-    }
 
     #[must_use]
     fn descriptor() -> VersionedObject
@@ -634,7 +636,7 @@ mod tests {
         assert_eq!(
             ModeVersions::V1(ModeV1::Online).migrate(request),
             Err(MigrationError::SourceMismatch {
-                declared: request.from,
+                declared: ModeV2::VERSION,
                 actual: ModeV1::VERSION,
             }),
         );
