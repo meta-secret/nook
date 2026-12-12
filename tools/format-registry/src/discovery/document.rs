@@ -463,6 +463,7 @@ impl Doc<'_> {
                 graph.nested_readers.insert(owner, variants);
             }
             "nook_app_common::versioned::VersionFamily" => {
+                member("curr")?;
                 if members.iter().any(|item| item["name"] == "CURRENT") {
                     return Err(err(format!(
                         "{owner} must derive CURRENT from its Current payload"
