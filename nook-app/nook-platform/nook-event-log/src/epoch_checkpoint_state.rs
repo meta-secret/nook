@@ -35,9 +35,16 @@ impl VersionFamily for EpochMetadataStateVersions {
     const ID: ObjectId = ObjectId::EpochMetadataState;
     type History = Initial<EpochMetadataStateV1>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => EpochMetadataStateV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 

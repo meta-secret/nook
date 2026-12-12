@@ -7,11 +7,12 @@ use super::{
     IdentityEventV1, IdentityEventV2, IdentityEventVersions, IdentityId,
     IdentityProvenanceVersions, IsoTimestamp,
 };
-use crate::IdentityProvenanceV1;
+use crate::{CanonicalEventBodyBytes, IdentityProvenanceV1};
 use nook_app_common::{Nested, VersionFamily, Versioned};
 use semver::Version;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use std::{fmt, str};
 
 /// There is no caller-supplied version to pair with a V2 payload.
@@ -204,6 +205,26 @@ impl TryFrom<StoredIdentityEvent> for IdentityEventV2 {
         IdentityEventVersions::V2(current)
             .curr()
             .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
+    }
+}
+
+impl IdentityEventBody {
+    pub fn to_canonical_bytes(&self) -> EventResult<CanonicalEventBodyBytes> {
+        let mut body = self.clone();
+        body.parents
+            .sort_by(|left, right| left.as_str().cmp(right.as_str()));
+        // The generic canonical JSON writer is the signing wire boundary.
+        let value: Value = serde_json::to_value(&body).map_err(EventError::EventBodySerialize)?;
+        CanonicalEventBodyBytes::from_json(&value)
+    }
+
+    pub fn event_id(&self) -> EventResult<EventId> {
+        Ok(EventId::from_body_bytes(&self.to_canonical_bytes()?))
+    }
+
+    #[must_use]
+    pub fn is_genesis(&self) -> bool {
+        self.parents.is_empty()
     }
 }
 

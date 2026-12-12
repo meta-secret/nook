@@ -6,9 +6,10 @@
 use crate::{
     CreationRpId, EncryptedSecretPayload, EpochMetadataState, EpochMetadataStateVersions,
     EpochVaultName, EpochVaultNameVersions, IdentityControlOperation, IdentityControlOperationV1,
-    IdentityEvent, IdentityMemberKeys, IdentityMountTarget, IdentityMountTargetVersions,
-    IdentityProvenance, MemberDevice, MemberDeviceVersions, VaultEvent, VaultOperation,
-    VaultOperationV1,
+    IdentityControlOperationVersions, IdentityEvent, IdentityEventBody, IdentityMemberKeys,
+    IdentityMountTarget, IdentityMountTargetVersions, IdentityProvenance, MemberDevice,
+    MemberDeviceVersions, VaultEvent, VaultEventBody, VaultOperation, VaultOperationV1,
+    VaultOperationVersions,
 };
 use nook_app_common::{MigrationError, VersionFamily, Versioned, VersionedObject};
 use nook_auth2::{DeviceSigningPublicKeyVersions, RecoveryStrengthVersions, SecretTypeVersions};
@@ -209,5 +210,37 @@ impl IdentityControlOperationV1 {
             | Self::IdentityNamed { .. }
             | Self::IdentityPublicNameSet { .. } => Ok(self),
         }
+    }
+}
+
+/// The signed vault schema fixes the key and operation codecs. Keep these
+/// conversions separate from extensible children, which carry their own tags.
+impl VaultEventBody {
+    pub(crate) fn resolve_signed_fields(mut self) -> Result<Self, MigrationError> {
+        self.actor_signing_public_key =
+            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr()?;
+        self.operations = self
+            .operations
+            .into_iter()
+            .map(VaultOperationVersions::V1)
+            .map(VersionFamily::curr)
+            .collect::<Result<_, _>>()?;
+        Ok(self)
+    }
+}
+
+/// The signed identity schema fixes the key and operation codecs. Keep these
+/// conversions separate from extensible children, which carry their own tags.
+impl IdentityEventBody {
+    pub(crate) fn resolve_signed_fields(mut self) -> Result<Self, MigrationError> {
+        self.actor_signing_public_key =
+            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr()?;
+        self.operations = self
+            .operations
+            .into_iter()
+            .map(IdentityControlOperationVersions::V1)
+            .map(VersionFamily::curr)
+            .collect::<Result<_, _>>()?;
+        Ok(self)
     }
 }

@@ -163,9 +163,16 @@ impl VersionFamily for CreationRpIdVersions {
     const ID: ObjectId = ObjectId::CreationRpId;
     type History = Initial<CreationRpIdV1>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => CreationRpIdV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -243,10 +250,17 @@ impl VersionFamily for IdentityProvenanceVersions {
     const ID: ObjectId = ObjectId::IdentityProvenance;
     type History = Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => IdentityProvenanceV1::VERSION,
-            Self::V2(_) => IdentityProvenanceV2::VERSION,
+            Self::V1(value) => value.version(),
+            Self::V2(value) => value.version(),
         }
     }
 
@@ -565,6 +579,140 @@ mod tests {
                 merged.log.storage_bytes()?,
                 vec![(annotated.id()?, storage.clone())]
             );
+        }
+        Ok(())
+    }
+
+    impl Author {
+        fn legacy_evidence(&self, event: &IdentityEvent) -> EventResult<IdentityProvenanceV1> {
+            let request = self.evidence("https://app.nokey.sh")?;
+            let message = ProvenanceMessage {
+                purpose: SignaturePurpose::IdentityProvenanceV1,
+                event_id: event.id()?,
+                origin: &request.origin,
+                rp_id: &request.rp_id,
+                recipients: &request.recipients,
+            };
+            let signature =
+                Ed25519Signature::sign(&message.canonical_bytes()?, self.signer.signing_key());
+            Ok(IdentityProvenanceV1::Recorded {
+                origin: request.origin,
+                rp_id: request.rp_id,
+                recipients: request.recipients,
+                signature,
+            })
+        }
+    }
+
+    #[test]
+    fn only_the_evidence_upgrades_inside_a_current_envelope() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let mut mixed = author.genesis()?;
+        let old = author.legacy_evidence(&mixed)?;
+        mixed.provenance = Nested::new(IdentityProvenanceVersions::V1(old.clone()));
+        let stored = mixed.serialize_storage_yaml()?;
+        assert_eq!(mixed.version(), 2);
+        assert_eq!(mixed.provenance.as_family().version(), 1);
+        let current = IdentityEvent::parse_storage_bytes(&stored)?;
+        assert_eq!(current.version(), mixed.version());
+        assert_eq!(current.provenance.as_family().version(), 2);
+        assert_eq!(
+            current.body.to_canonical_bytes()?,
+            mixed.body.to_canonical_bytes()?
+        );
+        assert_eq!(current.signature, mixed.signature);
+        assert_eq!(
+            current.validate_envelope(&mixed.body.identity_id)?,
+            mixed.id()?
+        );
+        let IdentityProvenanceV1::Recorded {
+            rp_id: old_rp,
+            signature: old_signature,
+            ..
+        } = old
+        else {
+            anyhow::bail!("missing old evidence");
+        };
+        let IdentityProvenanceV2::Recorded {
+            rp_id, signature, ..
+        } = current.provenance()?
+        else {
+            anyhow::bail!("missing migrated evidence");
+        };
+        assert_eq!(rp_id.as_family().version(), 1);
+        assert_eq!(rp_id.as_family().signed(), &old_rp);
+        assert_eq!(signature, &old_signature);
+        assert_eq!(IdentityEventVersions::V2(mixed).curr()?, current);
+        assert_eq!(
+            serde_yaml::from_slice::<IdentityEventV2>(stored.as_ref())?,
+            current
+        );
+        let rewritten = current.serialize_storage_yaml()?;
+        assert_ne!(stored, rewritten);
+        assert_eq!(IdentityEvent::parse_storage_bytes(&rewritten)?, current);
+        assert_eq!(
+            IdentityEvent::parse_storage_bytes(&rewritten)?.serialize_storage_yaml()?,
+            rewritten
+        );
+        Ok(())
+    }
+
+    #[derive(Serialize)]
+    struct DraftEnvelope<'a> {
+        version: semver::Version,
+        #[serde(flatten)]
+        body: &'a IdentityEventBody,
+        signature: &'a Ed25519Signature,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<&'a IdentityProvenanceV1>,
+    }
+
+    #[test]
+    fn draft_copies_retain_both_signatures_when_reencoded() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let bare = author.genesis()?;
+        let old = author.legacy_evidence(&bare)?;
+        let annotated = bare
+            .clone()
+            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
+        for (provenance, expected) in [(None, &bare), (Some(&old), &annotated)] {
+            let draft = DraftEnvelope {
+                version: semver::Version::new(2, 0, 0),
+                body: &bare.body,
+                signature: &bare.signature,
+                provenance,
+            };
+            let bytes = serde_yaml::to_string(&draft)?.into_bytes().into();
+            let current = IdentityEvent::parse_storage_bytes(&bytes)?;
+            assert_eq!(&current, expected);
+            assert_eq!(
+                current.validate_envelope(&bare.body.identity_id)?,
+                bare.id()?
+            );
+            assert_ne!(current.serialize_storage_yaml()?, bytes);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn nested_tags_must_match_the_signed_evidence_and_the_parent_format() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let annotated = author
+            .genesis()?
+            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
+        let json = serde_json::to_string(&annotated)?;
+        for (source, invalid) in [
+            (r#""version":2"#, r#""version":"2.0.0""#),
+            (r#""provenance":[2,"#, r#""provenance":[1,"#),
+            (r#""provenance":[2,"#, r#""provenance":[3,"#),
+            (r#""provenance":[2,"#, r#""provenance":[null,"#),
+            (r#""rp_id":[1,"#, r#""rp_id":[2,"#),
+            (r#""rp_id":[1,"#, r#""rp_id":["1","#),
+        ] {
+            let altered = json.replacen(source, invalid, 1);
+            assert_ne!(altered, json);
+            assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
+            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
         }
         Ok(())
     }
