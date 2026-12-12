@@ -47,4 +47,8 @@
 {/if}
 {#if device.state === 'Observed'}
   · {vault.t(platform[device.platform])}
+{:else if device.state === 'Unreadable'}
+  <span class="text-warning"
+    >{vault.t(I18N_KEYS.ProviderVaultsDeviceUnreadable)}</span
+  >
 {/if}

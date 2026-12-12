@@ -112,6 +112,7 @@
     "devices_locked": "Unlock the keyring to see its devices.",
     "created_by": "Created by",
     "registered_by": "Registered by",
+    "device_unreadable": "Couldn’t decrypt the device type.",
     "unknown_device": "Device not recorded",
     "platform_android": "Android",
     "platform_apple_mobile": "iOS or iPadOS",

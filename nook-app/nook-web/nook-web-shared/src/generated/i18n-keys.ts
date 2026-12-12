@@ -2367,6 +2367,7 @@ export const I18N_KEYS = {
   ProviderVaultsCreatedBy: 'provider_vaults.created_by',
   ProviderVaultsCreatedFrom: 'provider_vaults.created_from',
   ProviderVaultsDeviceHint: 'provider_vaults.device_hint',
+  ProviderVaultsDeviceUnreadable: 'provider_vaults.device_unreadable',
   ProviderVaultsDevices: 'provider_vaults.devices',
   ProviderVaultsDevicesDisclosure: 'provider_vaults.devices_disclosure',
   ProviderVaultsDevicesLocked: 'provider_vaults.devices_locked',

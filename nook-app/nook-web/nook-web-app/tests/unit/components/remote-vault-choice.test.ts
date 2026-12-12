@@ -228,6 +228,43 @@ describe('Recovery vault choice', () => {
     expect(familyCard?.textContent).not.toContain('Office laptop')
   })
 
+  test('a late passkey result cannot restore members after the keyring locks', async () => {
+    const listed = strangerWhoseJoinIs('notAsked')
+    const { view, vault } = renderChoice([], [listed])
+    const report: CredentialCheckReport = {
+      credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
+      identities: [
+        {
+          identityId: listed.identityId,
+          words: listed.words,
+          name: listed.name,
+          devices: KeyringDetailsFixture.unlocked(),
+          outcome: 'opens',
+          vaults: [],
+        },
+      ],
+    }
+    let complete = () => {}
+    const paused = new Promise<void>((resume) => {
+      complete = resume
+    })
+    const checking = vi
+      .spyOn(AccessCheckActions.prototype, 'checkKeyring')
+      .mockReturnValue(paused.then(() => ok(report)))
+    const card = view.getByTestId('provider-identity')
+    await fireEvent.click(view.getByTestId('provider-identity-find-passkey'))
+    expect(checking).toHaveBeenCalledOnce()
+    vault.identityControl.forgetIdentity()
+    complete()
+    await vi.waitFor(() =>
+      expect(
+        view.getByTestId('provider-identity-find-passkey').matches(':disabled'),
+      ).toBe(false),
+    )
+    expect(card.textContent).not.toContain('Office laptop')
+    expect(card.dataset.standing).toBe('unchecked')
+  })
+
   test('guided backup Back leaves words for the same inventory before returning to service settings', async () => {
     const { vault, view } = renderChoice([], [strangerWhoseJoinIs('notAsked')])
     view.unmount()

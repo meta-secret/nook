@@ -162,7 +162,7 @@ describe('identity panel', () => {
           created_at: { state: 'reported', at: Date.UTC(2024, 0, 2) },
           site: { state: 'Recorded', origin: 'https://nokey.sh' },
           creator: unlocked.creator,
-          creator_device: unlocked.creator_device,
+          creator_device: { state: 'Unreadable' },
           registrations: unlocked.registrations,
         },
         extensionOnThisDevice: 'notJoined',
@@ -196,6 +196,9 @@ describe('identity panel', () => {
     const details = view.getByTestId('identity-panel-details')
     expect(details.textContent).toContain('https://nokey.sh')
     expect(details.textContent).toContain('Office laptop')
+    expect(details.textContent).toContain(
+      vault.t(I18N_KEYS.ProviderVaultsDeviceUnreadable),
+    )
     expect(details.textContent).not.toContain(unlocked.creator.app_id)
     // The keyring's name is the title; renaming is the edit icon beside it.
     expect(view.getByTestId('identity-overview-title').textContent).toContain(
