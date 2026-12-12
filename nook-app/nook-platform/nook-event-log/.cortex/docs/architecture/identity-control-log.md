@@ -52,13 +52,39 @@ verifies, even though its `identity_id` names a different identity.
 **Required:** reject the event at envelope validation. A valid signature proves
 who wrote the bytes. It does not move the event into another identity's log.
 
+### Reading an identity event envelope
+
+The signed body has `schema_version: 1` in both envelope revisions.
+Its canonical bytes determine the event ID and the provider path.
+Changing the body to carry site hints would change the ID referenced
+by later events. The envelope therefore carries the hints separately.
+
+- **Untagged V1.** Accept only the original flattened body and signature.
+  The reader wraps the result in `IdentityEventVersions::V1`.
+  Calling `.curr()` preserves the body and signature. It sets provenance
+  to `Unrecorded` without rewriting the stored event.
+- **Tagged V2.** The serializer always writes `version: 2.0.0` alongside
+  the body and signature. It takes the version from `IdentityEventV2`.
+  Omitting `provenance` means the site is unknown. A present field must
+  carry `Recorded` evidence. Reject null, malformed data or an explicit
+  `Unrecorded` field.
+- **Invalid envelopes.** The [reader](../../../src/identity_control/wire/storage.rs)
+  rejects unknown or duplicate envelope fields. It rejects every
+  explicit version except `2.0.0`, including `1.0.0`. Untagged
+  development records with `provenance` fail too. Never drop a hint
+  to make an event fit V1 or infer V2 from a hint.
+
+The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-an-identity-event)
+advances to `2.0.0` because an earlier writer can verify the unchanged
+body yet discard the new fields on a later write.
+
 ### Site hints on identity events
 
-An optional `provenance` field sits beside the signature on an
-`IdentityEvent`. The event actor signs the hints separately, binding them
-to their purpose and the event ID. Readers verify this signature before
-using the hints. A signature authenticates the actor’s report. It cannot
-attest to the hardware or grant access.
+For `Recorded` provenance the actor supplies a second Ed25519 signature.
+It covers the purpose, event ID, origin, relying party ID state and
+encrypted platform reports. Readers verify it before using the hints.
+The signature authenticates the actor’s report. It cannot attest to
+the hardware or grant access.
 
 - **Source.** The browser can record its origin when it starts the
   identity log or registers a vault. Registration can happen after vault
@@ -74,14 +100,7 @@ attest to the hardware or grant access.
   join does not rewrap past reports. A new member may therefore see the
   site without the platform.
 
-The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#choosing-a-schema-version)
-advances to `2.0.0`. The wire discriminator stays at `1`. Older clients
-can verify the unchanged canonical body but drop the optional field
-when they serialize the event again. Its absence leaves the site unknown.
-
-Readers convert V1 in memory. Stored events need no rewrite. The V2
-representation leaves the site unknown for V1 events. Signatures,
-event IDs and provider paths stay unchanged.
+Never fill in missing evidence from the browser reading the backup.
 
 ### Record membership and access as typed operations
 
@@ -385,6 +404,10 @@ Behavior-focused Rust tests cover the log in
 `nook-event-log/src/identity_control/tests.rs`,
 `nook-event-log/src/location.rs`, and `nook-event-log/src/graph/roster.rs`.
 
+- **Envelope revisions and signed bytes**
+  ([storage tests](../../../src/identity_control/wire/storage.rs))
+  - `signed_v1_migrates_without_rewriting_the_signed_body`
+  - `malformed_and_unsupported_envelopes_have_no_fallback`
 - **Founder genesis, approval with DEK wrapping, member actions**
   - `approval_wraps_every_owned_vault_dek_to_the_joiner`
 - **Outsider writes, impersonated requests, self-approval**
