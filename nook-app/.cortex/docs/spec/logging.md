@@ -64,9 +64,10 @@ See [Agent rule: use app logs](#agent-rule-use-app-logs-for-playwright-debug-and
   buffer, newest ~5000 entries kept). Separate from the vault DB (`nook_db`).
 - **Write deadline** — the first pending record arms one 250 ms timer. JavaScript
   records, the pre-init backlog and Rust tracing echoes share that deadline.
-  Later records do not postpone it. Explicit flush, automatic writes and
-  suspension share one writer. Suspension stops admission and waits for the
-  trailing batch before local data cleanup.
+  Later records do not postpone it. The viewer flushes pending records when
+  reading pages or counts. Those reads, clear requests and flushes share one
+  writer. Suspension retires queued viewer requests and waits for active
+  operations and the trailing batch before local data cleanup.
 - **Entry shape:** `{ ts, level, scope, message, data? }`.
 - **Bindings:** `log_record` (message-only persist), `log_record_with_data`
   (serialized context persist), `log_init`, `log_set_level`, `log_get_level`,

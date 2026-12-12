@@ -131,3 +131,122 @@ test('suspension persists queued work and reinitialization resumes from the back
   await vi.advanceTimersByTimeAsync(250)
   expect(wasm.log_flush).toHaveBeenCalledTimes(2)
 })
+
+test('suspension waits for a held count and rejects queued viewer work before storage cleanup', async () => {
+  browserLogRuntime.initWasmLogging()
+  const pending = Deferred.makeUnsafe<number>()
+  const count = vi.spyOn(wasm, 'log_count').mockResolvedValue(5)
+  count.mockImplementationOnce(() => Effect.runPromise(Deferred.await(pending)))
+  const clear = vi.spyOn(wasm, 'log_clear').mockResolvedValue()
+  const dump = vi.spyOn(wasm, 'log_dump_page')
+  const query: Parameters<typeof browserLogRuntime.dumpLogs>[0] = {
+    minLevel: LogLevel.Info,
+    limit: 10,
+    offset: 0,
+  }
+  const reading = browserLogRuntime.logCount()
+  await vi.advanceTimersByTimeAsync(10)
+  const queuedCount = browserLogRuntime.logCount()
+  const queuedDump = browserLogRuntime.dumpLogs(query)
+  const queuedClear = browserLogRuntime.clearLogs()
+  const queuedFlush = browserLogRuntime.flushLogs()
+  const suspended = vi.fn()
+  const cleanup = browserLogRuntime.suspendWasmLogging().then(suspended)
+  try {
+    await vi.advanceTimersByTimeAsync(10)
+    expect(suspended).not.toHaveBeenCalled()
+    expect(count).toHaveBeenCalledOnce()
+    expect(clear).not.toHaveBeenCalled()
+    expect(dump).not.toHaveBeenCalled()
+  } finally {
+    Effect.runSync(Deferred.succeed(pending, 3))
+    await vi.advanceTimersByTimeAsync(20)
+  }
+  expect(await reading).toBe(3)
+  expect(await queuedCount).toBe(0)
+  expect(await queuedDump).toHaveLength(0)
+  await queuedClear
+  await queuedFlush
+  await cleanup
+  expect(suspended).toHaveBeenCalledOnce()
+  expect(wasm.log_flush).not.toHaveBeenCalled()
+  expect(count).toHaveBeenCalledOnce()
+  expect(clear).not.toHaveBeenCalled()
+  expect(dump).not.toHaveBeenCalled()
+})
+
+test('parallel count and dump finish in order before clear, which holds the writer through suspension', async () => {
+  vi.useRealTimers()
+  browserLogRuntime.initWasmLogging()
+  const count = vi.spyOn(wasm, 'log_count')
+  const dump = vi.spyOn(wasm, 'log_dump_page')
+  const pending = Deferred.makeUnsafe<void>()
+  const clear = vi
+    .spyOn(wasm, 'log_clear')
+    .mockImplementationOnce(() => Effect.runPromise(Deferred.await(pending)))
+  const query: Parameters<typeof browserLogRuntime.dumpLogs>[0] = {
+    minLevel: LogLevel.Info,
+    limit: 10,
+    offset: 0,
+  }
+  const countResult = browserLogRuntime.logCount()
+  const pageResult = browserLogRuntime.dumpLogs(query)
+  const clearing = browserLogRuntime.clearLogs()
+  try {
+    expect(await countResult).toBe(0)
+    expect(await pageResult).toHaveLength(0)
+    await vi.waitFor(() => expect(clear).toHaveBeenCalledOnce())
+    expect(count).toHaveBeenCalledBefore(dump)
+    expect(dump).toHaveBeenCalledBefore(clear)
+    const suspended = vi.fn()
+    const cleanup = browserLogRuntime.suspendWasmLogging().then(suspended)
+    await browserLogRuntime.clearLogs()
+    expect(suspended).not.toHaveBeenCalled()
+    Effect.runSync(Deferred.succeed(pending, void 0))
+    await clearing
+    await cleanup
+    expect(suspended).toHaveBeenCalledOnce()
+    expect(clear).toHaveBeenCalledOnce()
+  } finally {
+    Effect.runSync(Deferred.succeed(pending, void 0))
+  }
+})
+
+test('clear waits for a held viewer page to be released and the next count can proceed', async () => {
+  vi.useRealTimers()
+  browserLogRuntime.initWasmLogging()
+  const page = await wasm.log_dump_page(LogLevel.Info, 10, 0)
+  const release = vi.spyOn(page, 'free')
+  const pending = Deferred.makeUnsafe<wasm.NookLogEntries>()
+  const dump = vi
+    .spyOn(wasm, 'log_dump_page')
+    .mockImplementationOnce(() => Effect.runPromise(Deferred.await(pending)))
+  const clear = vi.spyOn(wasm, 'log_clear')
+  const query: Parameters<typeof browserLogRuntime.dumpLogs>[0] = {
+    minLevel: LogLevel.Info,
+    limit: 10,
+    offset: 0,
+  }
+  const reading = browserLogRuntime.dumpLogs(query)
+  const clearing = browserLogRuntime.clearLogs()
+  try {
+    await vi.waitFor(() => expect(dump).toHaveBeenCalledOnce())
+    expect(clear).not.toHaveBeenCalled()
+  } finally {
+    Effect.runSync(Deferred.succeed(pending, page))
+  }
+  await reading
+  await clearing
+  expect(release).toHaveBeenCalledOnce()
+  expect(release).toHaveBeenCalledBefore(clear)
+  expect(await browserLogRuntime.logCount()).toBe(0)
+})
+
+test('a failed viewer operation preserves its error and releases the writer', async () => {
+  browserLogRuntime.initWasmLogging()
+  const failure = new Error('viewer unavailable')
+  vi.spyOn(wasm, 'log_count').mockRejectedValueOnce(failure)
+  await expect(browserLogRuntime.logCount()).rejects.toBe(failure)
+  await browserLogRuntime.flushLogs()
+  expect(wasm.log_flush).toHaveBeenCalledOnce()
+})

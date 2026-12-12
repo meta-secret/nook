@@ -209,6 +209,11 @@ export type ScopedLogger = {
   warnWithContext: (context: SerializedLogContext) => void;
 };
 
+interface LogStorageRequest<Value> {
+  readonly unavailable: () => Value;
+  readonly run: () => Promise<Value>;
+}
+
 /** Read persisted entries (oldest first), optionally filtered/paginated. */
 type LogQuery = {
   minLevel: LogLevel;
@@ -243,13 +248,18 @@ class BrowserLogRuntime {
     this.batch = LogBatch.WaitingForWriter;
     Effect.runFork(this.writePendingBatch);
   });
-  // Explicit flush, suspension and automatic writes share a single writer.
+  // The viewer's dump and count flush pending records in Rust. Serialize
+  // them and clear with explicit flush, suspension and automatic writes.
   // Clear the batch only on acquiring the permit. Records received during
   // IndexedDB work then belong to the next batch.
   private readonly writer = Semaphore.makeUnsafe(1);
-  private readonly writeBatch = Effect.tryPromise(() => {
+  private consumePendingBatch(): void {
     this.flushDeadline.cancel();
     this.batch = LogBatch.Empty;
+  }
+
+  private readonly writeBatch = Effect.tryPromise(() => {
+    this.consumePendingBatch();
     return log_flush();
   });
   private readonly writePendingBatch = this.writer.withPermit(
@@ -733,33 +743,84 @@ class BrowserLogRuntime {
     return this.initialLevel();
   }
 
-  async dumpLogs(options: LogQuery): Promise<LogEntry[]> {
-    if (!this.wasmReady) return [];
-    const entries = await log_dump_page(
-      options.minLevel,
-      options.limit,
-      options.offset,
+  private async accessLogStorage<Value>(
+    request: LogStorageRequest<Value>,
+  ): Promise<Value> {
+    const owner = this.logRuntimeReadiness;
+    switch (owner.kind) {
+      case LogRuntimeReadinessKind.Pending:
+        return request.unavailable();
+      case LogRuntimeReadinessKind.Ready:
+        break;
+    }
+    // Requests queued before suspension must stay inactive even when
+    // logging is reinitialized before they acquire the writer.
+    const operation = Effect.tryPromise(() => {
+      switch (this.logRuntimeReadiness) {
+        case owner:
+          return request.run();
+        default:
+          return Promise.resolve(request.unavailable());
+      }
+    });
+    const result = await Effect.runPromise(
+      Effect.result(this.writer.withPermit(operation)),
     );
-    try {
-      return entries.to_array();
-    } finally {
-      entries.free();
+    switch (result._tag) {
+      case "Success":
+        return result.success;
+      case "Failure":
+        throw result.failure.cause;
     }
   }
 
-  async logCount(): Promise<number> {
-    if (!this.wasmReady) return 0;
-    return log_count();
+  dumpLogs(options: LogQuery): Promise<LogEntry[]> {
+    const request: LogStorageRequest<LogEntry[]> = {
+      unavailable: () => [],
+      run: async () => {
+        const entries = await log_dump_page(
+          options.minLevel,
+          options.limit,
+          options.offset,
+        );
+        try {
+          return entries.to_array();
+        } finally {
+          entries.free();
+        }
+      },
+    };
+    return this.accessLogStorage(request);
   }
 
-  async clearLogs(): Promise<void> {
-    if (!this.wasmReady) return;
-    await log_clear();
+  logCount(): Promise<number> {
+    const request: LogStorageRequest<number> = {
+      unavailable: () => 0,
+      run: log_count,
+    };
+    return this.accessLogStorage(request);
   }
 
-  async flushLogs(): Promise<void> {
-    if (!this.wasmReady) return;
-    await Effect.runPromise(this.writer.withPermit(this.writeBatch));
+  clearLogs(): Promise<void> {
+    const request: LogStorageRequest<void> = {
+      unavailable: () => {},
+      run: () => {
+        this.consumePendingBatch();
+        return log_clear();
+      },
+    };
+    return this.accessLogStorage(request);
+  }
+
+  flushLogs(): Promise<void> {
+    const request: LogStorageRequest<void> = {
+      unavailable: () => {},
+      run: () => {
+        this.consumePendingBatch();
+        return log_flush();
+      },
+    };
+    return this.accessLogStorage(request);
   }
 
   async suspendWasmLogging(): Promise<void> {
