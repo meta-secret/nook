@@ -43,10 +43,20 @@ impl<F: VersionFamily> From<F> for Nested<F> {
     }
 }
 
+/// The stored tag always comes from the borrowed payload's variant.
+#[derive(Serialize)]
+struct NestedWire<'a, F: VersionFamily>(ObjectVersion, &'a F);
+
+impl<'a, F: VersionFamily> From<&'a F> for NestedWire<'a, F> {
+    fn from(family: &'a F) -> Self {
+        Self(family.version(), family)
+    }
+}
+
+// Serde's `into` attribute clones the source and cannot borrow this view.
 impl<F: VersionFamily + Serialize> Serialize for Nested<F> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let family = self.as_family();
-        (family.version(), family).serialize(serializer)
+        NestedWire::from(self.as_family()).serialize(serializer)
     }
 }
 

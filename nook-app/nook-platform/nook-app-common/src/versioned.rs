@@ -729,6 +729,27 @@ mod tests {
     }
 
     #[test]
+    fn nested_wire_preserves_each_variant_without_cloning_or_upgrading() -> anyhow::Result<()> {
+        for (family, wire) in [
+            (ModeVersions::V1(ModeV1), "[1,null]"),
+            (ModeVersions::V2(ModeV2::Online), r#"[2,"Online"]"#),
+            (
+                ModeVersions::V4(ModeV4 {
+                    location: Location::Cloud,
+                }),
+                r#"[4,{"location":"Cloud"}]"#,
+            ),
+        ] {
+            let child = Nested::new(family);
+            let bytes = serde_json::to_vec(&child)?;
+            assert_eq!(bytes, wire.as_bytes());
+            let decoded: Nested<ModeVersions> = serde_json::from_slice(&bytes)?;
+            assert_eq!(decoded, child);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn nested_payloads_dispatch_by_version_before_migration() -> anyhow::Result<()> {
         let mode: Nested<ModeVersions> = serde_json::from_str("[1,null]")?;
         assert_eq!(mode.as_family(), &ModeVersions::V1(ModeV1));
