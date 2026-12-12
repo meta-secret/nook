@@ -390,8 +390,8 @@ anything is written. `list_google_drive_vaults` looks the root up without
 creating it. Rust lists its vault namespaces from Drive metadata, as
 [the vault event log](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#provider-vault-listing)
 describes. Rust verifies each signed control log before reading its keyring
-name, devices, and registered vaults. Vault names stay encrypted at the
-provider.
+name, site hints, device count and registered vaults. Vault names stay
+encrypted at the provider.
 
 Rust `provider_identity_choices` combines the listing with passkey checks
 from the page. Each `ProviderIdentityChoice` carries the keyring's standing,
@@ -406,32 +406,43 @@ Each Drive keyring card shows these details.
   log appears alongside those words before a passkey check in both
   recovery and setup. The words identify an unfamiliar keyring whose log
   has only a sealed name or no name.
+- **Site.** The log’s genesis gives the creation time. Display the
+  [signed site hints](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events)
+  when recorded. They never select a WebAuthn relying party or start
+  authentication.
 - **Standing.** On the recovery screen, the tag reports how the keyring can
   open or where its join request stands. In setup, it reports this
   browser's membership or join status.
-- **Devices.** The verified log supplies one row per active device. Apps
-  sharing a device contribute one row. The row shows the installation's full
-  app ID with its signed label when present. It can wrap on narrow
-  screens. An absent control log leaves device information unavailable.
-  A verified empty roster has a known count of zero.
+- **Devices.** Initial discovery withholds individual device rows.
+  An absent control log leaves the count unknown. After a passkey check
+  proves active membership, the picker can show the founder and one row
+  per active device. Apps sharing a device contribute one row. The
+  founder’s reported platform requires a matching decryption key.
 - **Vaults.** The verified log supplies one row per currently registered
   vault, including a vault whose namespace has yet to replicate to this
   provider. If the control log is absent, the card can show the namespaces
   observed under that keyring. Each row shows the vault's full store ID
-  alongside its name when available.
+  alongside its name when available. A recorded site belongs to the
+  vault’s registration in that keyring. Once the passkey check proves
+  membership, show the registration time, signing app and reported
+  platform where available.
 
 The local identity directory and vault registry can supply names this
-browser already knows. **Reveal names** calls `check_passkey_access` with
-the signed-in Drive source for names that require authenticated access.
+browser already knows. An explicit passkey check uses the signed-in
+Drive source for details that require authenticated access.
 A historical sealed keyring name requires its member key. A vault name
 requires access to its encrypted metadata. The read-only check keeps its
-results in memory for the current Drive listing.
+results in memory for the current Drive listing. Opening a vault alone
+does not establish keyring membership.
 
 The picker receives typed Rust/WASM details from the verified records.
 Mounted replication carries the
 [signed keyring name](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#readable-keyring-names-in-the-signed-log).
 Anyone with access to a sync folder can read the keyring's current signed
-name and previous readable names in its event history.
+name and previous readable names in its event history. This also applies
+to signed member labels and public app IDs even when the picker hides
+them. Nook no longer publishes an automatic device name for an unnamed
+installation. Explicit member renames remain public.
 
 The Drive wizard runs each keyring action when pressed.
 
@@ -441,7 +452,7 @@ The Drive wizard runs each keyring action when pressed.
   request can be checked again. **Create a new identity** below the list
   saves the identity in use on the provider as a new one and connects.
 - **No identity in use.** The card offers the permitted ways to open,
-  recover, or join the keyring. The passkey check inspects names without
+  recover, or join the keyring. The passkey check reveals details without
   adding the keyring.
 
 ### Create a keyring from an empty Drive listing

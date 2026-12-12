@@ -52,6 +52,34 @@ verifies, even though its `identity_id` names a different identity.
 **Required:** reject the event at envelope validation. A valid signature proves
 who wrote the bytes. It does not move the event into another identity's log.
 
+### Site hints on identity events
+
+An optional `provenance` field sits beside the signature on an
+`IdentityEvent`. The event actor signs the hints separately, binding them
+to their purpose and the event ID. Readers verify this signature before
+using the hints. A signature authenticates the actor’s report. It cannot
+attest to the hardware or grant access.
+
+- **Source.** The browser can record its origin when it starts the
+  identity log or registers a vault. Registration can happen after vault
+  creation. Later syncs never supply missing hints.
+- **Public fields.** Folder readers can see the HTTP or HTTPS origin,
+  including any nondefault port. It excludes credentials, paths, queries
+  and fragments. Unsupported origins omit the hints. A successful
+  WebAuthn operation in the active session can supply the separate
+  relying party ID. The hints contain no credential IDs or passkey cache.
+- **Private field.** The writer seals the reported platform using hybrid
+  age. Only the founding app receives a copy at genesis. Vault registration
+  includes all active app members. Recovery keys receive no copy. A later
+  join does not rewrap past reports. A new member may therefore see the
+  site without the platform.
+
+The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#choosing-a-schema-version)
+advances to `2.0.0`. The wire discriminator stays at `1`. Older clients
+can verify the unchanged canonical body but drop the optional field
+when they serialize the event again. Its absence leaves the site unknown.
+No migration is needed. Existing events, IDs and provider paths stay unchanged.
+
 ### Record membership and access as typed operations
 
 The operation set is closed. Every operation is kebab-case tagged on the wire.

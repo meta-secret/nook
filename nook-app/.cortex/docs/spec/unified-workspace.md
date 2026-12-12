@@ -108,8 +108,10 @@ the invite and recovery choices at 04. Each path shows its own progress.
    storage. Selecting Google Drive starts sign-in. A current grant opens
    the account’s inventory with **Change account** available. Nook lists
    keyrings in the chosen location before creating anything there.
-   - **Choose an existing keyring.** Expand a row to inspect the vaults
-     under its three-word identifier. **Use this keyring** adopts a
+   - **Choose an existing keyring.** Compare the
+     [site and passkey hints](devices-and-access.md#recognizing-a-keyring-in-a-backup)
+     beside the keyring’s creation date when available. Expand a row
+     to inspect its vaults. **Use this keyring** adopts a
      matching keyring and its grants. **Request to join** asks a member
      for access when approval is needed. Neither action creates a vault.
    - **Create new keyring** stays available below **or** while a request
@@ -131,7 +133,8 @@ the invite and recovery choices at 04. Each path shows its own progress.
      or invitation form preparation as each operation runs. Failed
      connections can be retried.
    - Each vault row shows the available name or a localized vault label
-     and short ID. A single vault appears beside the action on wide
+     and short ID. Show its registration site when recorded.
+     A single vault appears beside the action on wide
      screens. Empty and multi-vault keyrings show a count.
    - An unaddressed iCloud account can create a share or use a received
      invitation. If GitHub cannot find a repository, the user can create
@@ -211,10 +214,11 @@ two milestones.
 
 ### Recovery
 
-Choose the cloud or folder that holds the backup and verify access with a synced
-passkey, recovery words, or approval from a connected device. Discovery
-keeps the receiver at 04. A signed grant for this installation unlocks
-the explicit offline save in 05.
+Choose the cloud or folder that holds the backup. Use the same site hints
+as in [first run](#first-run) to recognize a keyring before unlocking it.
+Verify access with a synced passkey, recovery words, or approval from
+a connected device. Discovery keeps the receiver at 04. A signed grant
+for this installation unlocks the explicit offline save in 05.
 [Identity recovery architecture](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
 
 ### New identity
@@ -267,6 +271,9 @@ its own enrollment form and can cancel back to its passkey choices.
   copied) *opens on* Devices (where it opens), each with a count, a short list
   and its main action; Add a device waits for a cloud provider. A quiet
   security strip links Keys.
+  - An unlocked member can inspect the keyring’s creation details,
+    including the founding installation and its platform when available.
+    Each vault has its own registration details.
 - **Vaults** creates, renames, and switches the identity's vaults.
 - **Sync** mounts providers on the identity. The provider list shows each
   provider once; mounts recorded on the identity but not connected here are
