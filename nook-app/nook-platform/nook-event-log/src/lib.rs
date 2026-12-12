@@ -125,7 +125,7 @@ mod test_support {
 
     use crate::event::{
         EncryptedSecretPayload, GenesisImportPayload, VaultEvent, VaultEventBody,
-        VaultEventSchemaVersion, VaultOperation,
+        VaultEventSchemaVersion, VaultEventV1, VaultOperation,
     };
     use crate::{
         EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection, EventId,
@@ -196,7 +196,7 @@ mod test_support {
         }
     }
 
-    impl VaultEvent {
+    impl VaultEventV1 {
         pub(crate) fn fixture_genesis(signing_key: &SigningKey) -> EventResult<Self> {
             VaultEvent::build_genesis_import_event(GenesisImportRequest {
                 store_id: &store()?,
