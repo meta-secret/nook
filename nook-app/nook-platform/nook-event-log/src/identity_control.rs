@@ -29,8 +29,8 @@ pub use projection::{
 };
 pub use provenance::{
     CreationOrigin, CreationRpId, CreationRpIdV1, CreationRpIdVersions, EventCopyComparison,
-    IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceVersions, MemberSealedPlatform,
-    ObservedRpId, ProvenanceSigning,
+    IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceV2, IdentityProvenanceVersions,
+    MemberSealedPlatform, ObservedRpId, ProvenanceSigning,
 };
 pub use recovery::{IdentityRecoveryAddition, IdentityRecoveryApproval};
 pub use wire::{

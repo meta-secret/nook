@@ -3,8 +3,7 @@
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::{Deserialize, Serialize};
@@ -116,25 +115,57 @@ pub enum IdentityProvenanceV1 {
     },
 }
 
+/// The RP observation has its own revision inside current evidence. The
+/// original signature covers the observation itself, never its storage tag.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", deny_unknown_fields)]
+pub enum IdentityProvenanceV2 {
+    #[default]
+    Unrecorded,
+    Recorded {
+        origin: CreationOrigin,
+        rp_id: Nested<CreationRpIdVersions>,
+        recipients: Vec<MemberSealedPlatform>,
+        signature: Ed25519Signature,
+    },
+}
+
 pub type CreationRpId = Current<CreationRpIdVersions>;
 pub type IdentityProvenance = Current<IdentityProvenanceVersions>;
 
 impl Versioned for CreationRpIdV1 {
     type Family = CreationRpIdVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum CreationRpIdVersions {
     V1(CreationRpIdV1),
+}
+
+impl From<CreationRpIdV1> for CreationRpIdVersions {
+    fn from(value: CreationRpIdV1) -> Self {
+        Self::V1(value)
+    }
+}
+
+impl CreationRpIdVersions {
+    /// Borrow the original observation covered by the actor's signature.
+    #[must_use]
+    pub fn signed(&self) -> &CreationRpIdV1 {
+        let Self::V1(value) = self;
+        value
+    }
 }
 
 impl VersionFamily for CreationRpIdVersions {
     const ID: ObjectId = ObjectId::CreationRpId;
     type History = Initial<CreationRpIdV1>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => CreationRpIdV1::VERSION,
         }
     }
 
@@ -146,47 +177,114 @@ impl VersionFamily for CreationRpIdVersions {
 
 impl Versioned for IdentityProvenanceV1 {
     type Family = IdentityProvenanceVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
+impl Versioned for IdentityProvenanceV2 {
+    type Family = IdentityProvenanceVersions;
+    const VERSION: u32 = 2;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum IdentityProvenanceVersions {
     V1(IdentityProvenanceV1),
+    V2(IdentityProvenanceV2),
 }
 
-impl VersionFamily for IdentityProvenanceVersions {
-    const ID: ObjectId = ObjectId::IdentityProvenance;
-    type History = Initial<IdentityProvenanceV1>;
-
-    fn version(&self) -> Version {
-        match self {
-            Self::V1(value) => value.revision(),
-        }
+impl From<IdentityProvenanceV1> for IdentityProvenanceVersions {
+    fn from(value: IdentityProvenanceV1) -> Self {
+        Self::V1(value)
     }
+}
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        let Self::V1(provenance) = self;
-        match provenance {
-            IdentityProvenanceV1::Unrecorded => Ok(IdentityProvenance::Unrecorded),
-            IdentityProvenanceV1::Recorded {
-                origin,
-                rp_id,
-                recipients,
-                signature,
-            } => Ok(IdentityProvenance::Recorded {
-                origin,
-                rp_id: CreationRpIdVersions::V1(rp_id).curr()?,
-                recipients,
-                signature,
+impl From<IdentityProvenanceV2> for IdentityProvenanceVersions {
+    fn from(value: IdentityProvenanceV2) -> Self {
+        Self::V2(value)
+    }
+}
+
+impl TryFrom<IdentityProvenanceVersions> for IdentityProvenanceV1 {
+    type Error = MigrationError;
+
+    fn try_from(value: IdentityProvenanceVersions) -> Result<Self, Self::Error> {
+        match value {
+            IdentityProvenanceVersions::V1(evidence) => Ok(evidence),
+            IdentityProvenanceVersions::V2(_) => Err(MigrationError::TargetMismatch {
+                requested: Self::VERSION,
+                actual: IdentityProvenanceV2::VERSION,
             }),
         }
     }
 }
 
-impl IdentityProvenanceV1 {
-    // Serde's skip_serializing_if callback requires a boolean. Omitting this
-    // field preserves the previous storage form for existing records.
-    pub(super) fn unrecorded(&self) -> bool {
-        matches!(self, Self::Unrecorded)
+impl From<IdentityProvenanceV1> for IdentityProvenanceV2 {
+    fn from(value: IdentityProvenanceV1) -> Self {
+        match value {
+            IdentityProvenanceV1::Unrecorded => Self::Unrecorded,
+            IdentityProvenanceV1::Recorded {
+                origin,
+                rp_id,
+                recipients,
+                signature,
+            } => Self::Recorded {
+                origin,
+                rp_id: Nested::new(CreationRpIdVersions::V1(rp_id)),
+                recipients,
+                signature,
+            },
+        }
+    }
+}
+
+const _: () = IdentityProvenanceVersions::CHECK;
+
+impl VersionFamily for IdentityProvenanceVersions {
+    const ID: ObjectId = ObjectId::IdentityProvenance;
+    type History = Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>;
+
+    fn version(&self) -> u32 {
+        match self {
+            Self::V1(_) => IdentityProvenanceV1::VERSION,
+            Self::V2(_) => IdentityProvenanceV2::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V2(mut evidence) = self else {
+            return Err(MigrationError::TargetMismatch {
+                requested: Self::CURRENT,
+                actual: self.version(),
+            });
+        };
+        if let IdentityProvenanceV2::Recorded {
+            origin,
+            rp_id,
+            recipients,
+            signature,
+        } = evidence
+        {
+            evidence = IdentityProvenanceV2::Recorded {
+                origin,
+                rp_id: Nested::new(CreationRpIdVersions::V1(rp_id.curr()?)),
+                recipients,
+                signature,
+            };
+        }
+        Ok(evidence)
+    }
+}
+
+impl IdentityProvenanceVersions {
+    pub(super) fn missing() -> Nested<Self> {
+        Nested::new(Self::V2(IdentityProvenanceV2::Unrecorded))
+    }
+
+    pub(super) fn unrecorded(evidence: &Nested<Self>) -> bool {
+        matches!(
+            evidence.as_family(),
+            Self::V1(IdentityProvenanceV1::Unrecorded) | Self::V2(IdentityProvenanceV2::Unrecorded)
+        )
     }
 }
 
@@ -200,7 +298,7 @@ struct ProvenanceMessage<'a> {
     purpose: SignaturePurpose,
     event_id: EventId,
     origin: &'a CreationOrigin,
-    rp_id: &'a CreationRpId,
+    rp_id: &'a CreationRpIdV1,
     recipients: &'a [MemberSealedPlatform],
 }
 
@@ -227,19 +325,29 @@ pub enum EventCopyComparison {
 }
 
 impl IdentityEventV2 {
+    /// Storage readers resolve historical evidence before returning an event.
+    pub fn provenance(&self) -> EventResult<&IdentityProvenance> {
+        match self.provenance.as_family() {
+            IdentityProvenanceVersions::V2(evidence) => Ok(evidence),
+            IdentityProvenanceVersions::V1(_) => Err(EventError::IdentityControlInvalid(
+                "historical evidence requires migration".to_owned(),
+            )),
+        }
+    }
+
     #[must_use]
     pub fn compare_copy(&self, other: &Self) -> EventCopyComparison {
-        match (&self.provenance, &other.provenance) {
+        match (self.provenance(), other.provenance()) {
             _ if self == other => EventCopyComparison::KeepExisting,
             _ if self.body != other.body || self.signature != other.signature => {
                 EventCopyComparison::Diverged
             }
-            (IdentityProvenance::Unrecorded, IdentityProvenance::Recorded { .. })
+            (Ok(IdentityProvenance::Unrecorded), Ok(IdentityProvenance::Recorded { .. }))
                 if other.validate_envelope(&self.body.identity_id).is_ok() =>
             {
                 EventCopyComparison::PreferIncoming
             }
-            (IdentityProvenance::Recorded { .. }, IdentityProvenance::Unrecorded)
+            (Ok(IdentityProvenance::Recorded { .. }), Ok(IdentityProvenance::Unrecorded))
                 if self.validate_envelope(&self.body.identity_id).is_ok() =>
             {
                 EventCopyComparison::KeepExisting
@@ -279,12 +387,14 @@ impl IdentityEventV2 {
             recipients: &recipients,
         };
         let signature = Ed25519Signature::sign(&message.canonical_bytes()?, signer.signing_key());
-        self.provenance = IdentityProvenance::Recorded {
-            origin,
-            rp_id,
-            recipients,
-            signature,
-        };
+        self.provenance = Nested::new(IdentityProvenanceVersions::V2(
+            IdentityProvenanceV2::Recorded {
+                origin,
+                rp_id: Nested::new(CreationRpIdVersions::V1(rp_id)),
+                recipients,
+                signature,
+            },
+        ));
         Ok(self)
     }
 
@@ -294,7 +404,7 @@ impl IdentityEventV2 {
             rp_id,
             recipients,
             signature,
-        } = &self.provenance
+        } = self.provenance()?
         else {
             return Ok(());
         };
@@ -302,7 +412,7 @@ impl IdentityEventV2 {
             purpose: SignaturePurpose::IdentityProvenanceV1,
             event_id: self.provenance_id()?,
             origin,
-            rp_id,
+            rp_id: rp_id.as_family().signed(),
             recipients,
         };
         signature.verify(&message.canonical_bytes()?, key)
@@ -425,7 +535,7 @@ mod tests {
         };
         let source = IdentityEventVersions::V2(annotated.clone());
         assert!(
-            matches!(source.migrate(downgrade.clone()), Err(MigrationError::Unsupported(path)) if path == downgrade)
+            matches!(source.migrate(downgrade), Err(MigrationError::Unsupported(path)) if path == downgrade)
         );
         let legacy: LegacyIdentityEvent = serde_yaml::from_slice(storage.as_ref())?;
         let legacy_copy = serde_yaml::to_string(&legacy)?.into_bytes().into();
@@ -466,13 +576,13 @@ mod tests {
             .genesis()?
             .with_provenance(author.evidence("https://app.nokey.sh")?)?;
         let json = serde_json::to_string(&annotated)?;
-        let version = format!(r#""version":"{}","#, IdentityEventV2::VERSION);
+        let version = format!(r#""version":{},"#, IdentityEventV2::VERSION);
         assert!(json.contains(&version));
         assert_eq!(serde_json::from_str::<IdentityEventV2>(&json)?, annotated);
         assert!(serde_json::from_str::<IdentityEventV1>(&json).is_err());
         for replacement in [
             String::new(),
-            format!(r#""version":"{}","#, IdentityEventV1::VERSION),
+            format!(r#""version":{},"#, IdentityEventV1::VERSION),
             format!("{version}{version}"),
             r#""version":null,"#.to_owned(),
             r#""version":"99.0.0","#.to_owned(),
@@ -525,10 +635,12 @@ mod tests {
             EventCopyComparison::Diverged
         );
         let mut tampered = annotated;
-        let IdentityProvenance::Recorded { rp_id, .. } = &mut tampered.provenance else {
+        let mut evidence = tampered.provenance.curr()?;
+        let IdentityProvenance::Recorded { rp_id, .. } = &mut evidence else {
             anyhow::bail!("missing signed evidence");
         };
-        *rp_id = CreationRpId::Unrecorded;
+        *rp_id = Nested::new(CreationRpIdVersions::V1(CreationRpId::Unrecorded));
+        tampered.provenance = Nested::new(IdentityProvenanceVersions::V2(evidence));
         assert!(tampered.validate_envelope(&bare.body.identity_id).is_err());
         assert_eq!(bare.compare_copy(&tampered), EventCopyComparison::Diverged);
         assert_eq!(tampered.compare_copy(&bare), EventCopyComparison::Diverged);
