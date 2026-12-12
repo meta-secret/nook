@@ -595,7 +595,10 @@ mod tests {
         let plaintext = crypto.decrypt_value(&ciphertext)?;
         let mut restored = SecretSearchCatalog::default();
         restored.restore_bucket_json(bucket, plaintext.as_str())?;
-        assert!(restored.bucket_json(bucket)? == SearchCatalogBucketPayload::Json(json));
+        assert!(matches!(
+            restored.bucket_json(bucket)?,
+            SearchCatalogBucketPayload::Json(rewritten) if rewritten == json
+        ));
         assert_eq!(
             usize::from(
                 restored

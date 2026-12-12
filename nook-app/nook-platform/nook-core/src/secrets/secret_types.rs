@@ -798,7 +798,8 @@ mod tests {
         let decoded = SecretValue::from_yaml(SecretType::Passkey, &yaml)?;
 
         assert_eq!(decoded, value);
-        assert!(decoded.to_yaml()?.as_str() == yaml.as_str());
+        // Keep the private key out of test diagnostics on mismatch.
+        assert!(decoded.to_yaml()?.as_str().eq(yaml.as_str()));
         assert!(yaml.as_str().contains("version: 1"));
         assert!(yaml.as_str().contains("signatureCount: 4"));
         assert!(yaml.as_str().contains("rpId: accounts.example.com"));
