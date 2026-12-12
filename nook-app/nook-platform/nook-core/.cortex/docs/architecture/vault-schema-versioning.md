@@ -34,8 +34,9 @@ same object to decide whether it needs migration.
   - **Owned by:** `nook-core` defines the format and transition, and
     `nook-wasm` stages and activates it in IndexedDB.
 - **Projection `schema_version`**
-  - `nook-core` writes version `2` and reads versions `1` and `2`.
-    A schema-1 reader cannot open the new projection.
+  - `nook-core` reads versions `1` and `2`. It writes version `2` by
+    default. [In-place baseline saves](#saving-a-projection-in-place)
+    preserve an existing V1 projection for schema-1 readers.
 - **Vault event `schema_version`**
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
@@ -111,6 +112,14 @@ to the Rust crate that reads and writes each type.
   type's integer version. V1 search buckets keep their `u8` field.
   The sealed GitHub discovery checkpoint keeps its string tag `"V1"`.
   Registering these families requires no rewrite.
+- **Versioned storage keys.** The [local identity directory](../../../../.cortex/docs/architecture/identity-vault-architecture.md#local-directory-phase)
+  uses `identity_directory_v1` to select `IdentityDirectoryV1`. Preserve
+  the original JSON without adding a tag. The directory's format stays
+  independent of the protected keyring's envelope version.
+- **Pending operations.** The [browser transaction records](../../../../.cortex/docs/architecture/identity-vault-architecture.md#pending-identity-operations)
+  use their existing keys to select the active payload. Tagged states
+  inside these records belong to the enclosing format. A scalar list
+  alone does not establish an independent versioned object.
 - **Shared protocols.** The S3 placement record in `S3PlacementClaim`,
   the inventory `Pointer` and `SegmentWire` use their protocol's wire
   versions. Sentinel exchanges also use their own protocol rules.
@@ -257,6 +266,24 @@ order, product tag, package version or manifest envelope version.
 - Projection cache bytes are never treated as authoritative sync input.
 - `store_id` mismatches are hard errors.
 
+### Saving a projection in place
+
+Reading a V1 projection resolves its children in memory. The destination
+selects the writer. Simple v3.0.1 cannot read a V2 projection.
+
+- **Existing baseline V1.** On an event projection save, check the
+  actual stored projection even if the session came from replay.
+  For a validated V1 destination with the same `store_id`, serialize
+  through the V1 writer. A local label edit also keeps the original
+  baseline schema.
+- **New, V2 or isolated.** Write V2 for a new projection, an existing
+  V2 projection or a save in the isolated generation. Never choose V1
+  as a retry after a failed V2 decode.
+
+This choice affects only the projection cache. It preserves the signed
+event bytes and leaves the local keyring unchanged. An older release
+still requires a compatible keyring.
+
 ## Choosing a release version
 
 A stable production tag has three numeric components, `vMAJOR.MINOR.PATCH`.
@@ -291,9 +318,10 @@ new release tag.
 
 The checked-in [release-manifest.json](../../../../../../release-manifest.json)
 inventories versions for its source tree. Its integer `manifestVersion`
-(currently `1`) identifies the JSON envelope. Each object under `schemas` pairs the emitted integer
-`wireVersion` with the contract’s SemVer string `version`. Reader support
-and migration preconditions remain part of the owning format contract.
+(currently `1`) identifies the JSON envelope. Each entry under `schemas`
+pairs the current integer `wireVersion` with the writer's SemVer string
+`version`. The format owner defines supported reads and any historical
+writes that preserve an existing copy.
 
 - **Vault event.** `schemas.vaultEvent` initially pairs wire discriminator
   `3` with contract version `3.0.0`. The current reader also accepts wire
@@ -366,10 +394,11 @@ an extra registration or a duplicate ID fails the check.
 The separate coverage check follows types reachable from the
 [durable roots](../../../../../../tools/format-registry/src/discovery.rs).
 Include the writer schemas, browser layout and independently stored
-records such as device access profiles, passkey payloads, encrypted
-search buckets and GitHub discovery checkpoints. Register each new
-durable root even when another format cannot reach it. Wire descriptors
-reflect Serde structure or an explicit adapter for a custom encoding.
+records such as the local identity directory, device access profiles,
+passkey payloads, encrypted search buckets, GitHub discovery checkpoints
+and pending identity operations. Register each new durable root even when
+another format cannot reach it. Wire descriptors reflect Serde structure
+or an explicit adapter for a custom encoding.
 
 - A nested field refers to the child's stable ID and its
   `[version, payload]` encoding, including inside a container.
@@ -379,6 +408,10 @@ reflect Serde structure or an explicit adapter for a custom encoding.
   An exception never carries over to a new parent version. Pre-existing
   components without independent tags remain part of the V1 owner's
   descriptor. Give independently evolving children their own families.
+- The `identityDirectory` root records the frozen V1 reference from
+  `IdentityMember.signing_public_key` to `DeviceSigningPublicKeyV1`.
+  Preserve the signing key's existing V1 archive entry and format list.
+  This exception applies only to that field of `IdentityDirectoryV1`.
 - Supply the chronological change history at
   `tools/format-registry/history/<id>.json`. The archive renders object
   version `2` as `2.0.0` to preserve its established history format.

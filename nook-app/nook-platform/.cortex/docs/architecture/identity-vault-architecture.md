@@ -126,18 +126,27 @@ success so extension status cannot claim a usable session for the wrong grant.
 
 ### Local directory phase
 
-The browser stores the local directory under `identity_directory_v1`.
-The directory contains:
+The IndexedDB key `identity_directory_v1` selects `IdentityDirectoryV1`.
+The original JSON has no version field. Keep this key bound to that
+shape. The protected keyring has its own format and version.
 
-- zero or more `IdentityRecord` values. A fresh record can reserve its
+The [Rust owner](../../../nook-auth2/src/auth/identity_directory.rs)
+resolves the typed directory with `.curr()` before validating it.
+A member's signing public key keeps the original V1 scalar encoding
+when present. Reading the directory or checking it during a browser
+layout migration never rewrites it.
+
+The directory stores the following values.
+
+- Zero or more `IdentityRecord` values. A fresh record can reserve its
   app key for [join requests](provider-identity-decisions.md#ask-to-join).
   The optional `reserved_joins` list stores only signed join request
   event IDs. Each ID binds the target identity through the event content.
   The list stores no separate target IDs or provider information.
   Missing lists default to empty and empty lists are omitted on write.
   This requires no IndexedDB version change.
-- an explicit `Empty` or `Selected(identity_id)` state
-- app IDs retired by destructive local recovery.
+- An explicit `Empty` or `Selected(identity_id)` state.
+- App IDs retired by destructive local recovery.
 
 Each app key belongs to exactly one identity; a directory that breaks this is
 rejected when it is read. A valid directory remains usable without decoding a
@@ -205,7 +214,22 @@ identity may enroll.
   graph's active approvals after revocations, not from stale encrypted auth
   rows.
 
-Simple vault creation uses the following marker contract:
+### Pending identity operations
+
+`nook-wasm` keeps each resumable operation under a versioned IndexedDB
+key. The key selects the payload. Keep the state tags inside the JSON
+bound to that payload's existing format.
+
+- `pending_simple_genesis_v1` selects `PendingSimpleGenesisV1`.
+- `pending_identity_reconciliation_v2:{store_id}` selects
+  `PendingIdentityReconciliationV2`. Destructive recovery recognizes
+  the retired `pending_identity_reconciliation_v1:` prefix only to remove
+  old markers. No V1 reconciliation reader runs.
+- `pending_local_identity_recovery_cleanup_v1` selects
+  `LocalIdentityRecoveryV1`. Recovery can resume cleanup for the
+  original target after an interruption.
+
+#### Simple genesis marker
 
 - Store `pending_simple_genesis_v1` in IndexedDB before any event-log state.
 - Record `storeId`, `identityId`, `createdAt`, and `eventState`.
@@ -223,16 +247,18 @@ Simple vault creation uses the following marker contract:
 - Decode the marker strictly: a missing field or unknown event state is an
   error, and older marker shapes are not upgraded.
 
+#### Recovery and reconciliation
+
 Destructive recovery clears identity ownership atomically while retaining a
 fail-closed ledger of retired app IDs. Tabs quiesce before recovery. Separate
 auth cleanup remains retryable after a partial failure. The exclusive recovery
 lock advances the storage generation on success or failure. The initiating tab
 adopts that generation before it performs another queued storage operation.
-Identity DEK grants
-store the verified observed epoch during import. Legacy omissions require
-verified reconciliation. Locked remote sync persists the verified projected
-epoch before self-enrollment can append a membership event. The v2
-reconciliation marker preserves resumable progress across reloads.
+
+Identity DEK grants store the verified observed epoch during import.
+Legacy omissions require verified reconciliation. Locked remote sync
+persists the verified projected epoch before self-enrollment can append
+a membership event. The V2 marker preserves progress across reloads.
 
 The local directory caches the replicated identity control log. Identity sync
 applies the log's members and DEK envelopes to the matching local record.
