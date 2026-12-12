@@ -362,9 +362,11 @@ mod tests {
             let log = IdentityControlLog::new(id.clone())
                 .insert(first.clone())?
                 .log;
+            let merged = log.insert(next.clone())?;
+            assert_eq!(merged.status, IdentityEventInsertStatus::Duplicate);
             assert_eq!(
-                log.insert(next.clone())?.status,
-                IdentityEventInsertStatus::Duplicate
+                merged.log.storage_bytes()?,
+                vec![(annotated.id()?, storage.clone())]
             );
         }
         Ok(())
@@ -383,6 +385,20 @@ mod tests {
         assert_eq!(
             annotated.compare_copy(&different),
             EventCopyComparison::Diverged
+        );
+        let batch = [
+            annotated.serialize_storage_yaml()?,
+            bare.serialize_storage_yaml()?,
+            different.serialize_storage_yaml()?,
+        ];
+        let Err(rejection) =
+            IdentityControlLog::new(bare.body.identity_id.clone()).union_storage_bytes(&batch)
+        else {
+            anyhow::bail!("conflicting signed copies cannot be merged");
+        };
+        assert_eq!(
+            rejection.log.storage_bytes()?,
+            vec![(annotated.id()?, annotated.serialize_storage_yaml()?)]
         );
         let mut transplanted = author.genesis()?;
         transplanted.provenance = annotated.provenance.clone();

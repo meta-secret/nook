@@ -94,6 +94,7 @@ impl NookVaultManager {
         if selection == AddedIdentitySelection::InUse {
             self.reset_vault_session();
             self.use_unlocked_app_key(&passkey.app_key, passkey.signer.into_inner());
+            self.device.ceremony_rp = passkey.ceremony_rp;
         }
         Ok(NookIdentityAdded {
             identity_id,
@@ -144,6 +145,9 @@ mod browser_tests {
             anyhow::bail!("missing passkey signer");
         };
         let key = DerivedPasskey {
+            ceremony_rp: nook_core::CreationRpId::Observed(nook_core::ObservedRpId::try_from(
+                "nokey.sh".to_owned(),
+            )?),
             fingerprint: nook_core::PasskeyAccessProfile::credential_identifier(&CREDENTIAL_ID),
             app_key: DeviceIdentity::from_secret_str(material.identity_secret())?,
             record: material.record().clone(),
@@ -269,6 +273,13 @@ mod browser_tests {
             )?
             .decode()?;
             assert_eq!(added.selection, expected);
+            let expected_rp = match expected {
+                AddedIdentitySelection::InUse => nook_core::CreationRpId::Observed(
+                    nook_core::ObservedRpId::try_from("nokey.sh".to_owned())?,
+                ),
+                AddedIdentitySelection::BesideIdentityInUse => nook_core::CreationRpId::Unrecorded,
+            };
+            assert_eq!(manager.device.ceremony_rp, expected_rp);
             assert!(!NookDatabase::load_identity_log(&family).await?.is_empty());
             assert!(
                 manager
