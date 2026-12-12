@@ -141,7 +141,7 @@ pub enum DeviceSigningPublicKeyVersions {
 }
 
 impl VersionFamily for DeviceSigningPublicKeyVersions {
-    type Current = DeviceSigningPublicKeyV1;
+    type Current = DeviceSigningPublicKey;
 
     fn version(&self) -> ObjectVersion {
         match self {

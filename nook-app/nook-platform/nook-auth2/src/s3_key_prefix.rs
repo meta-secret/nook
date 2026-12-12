@@ -37,7 +37,7 @@ pub enum S3KeyPrefixVersions {
 }
 
 impl VersionFamily for S3KeyPrefixVersions {
-    type Current = S3KeyPrefixV1;
+    type Current = S3KeyPrefix;
 
     fn version(&self) -> ObjectVersion {
         match self {

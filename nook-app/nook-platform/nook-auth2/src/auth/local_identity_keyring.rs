@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use ed25519_dalek::SigningKey;
 use semver::Version;
+use serde::de::Error as DecodeError;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -175,7 +176,7 @@ pub enum LocalIdentityKeyringVersions {
 }
 
 impl VersionFamily for LocalIdentityKeyringVersions {
-    type Current = LocalIdentityKeyringV1;
+    type Current = LocalIdentityKeyring;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -201,8 +202,8 @@ impl LocalIdentityKeyring {
         match keyring.version {
             LOCAL_IDENTITY_KEYRING_VERSION => LocalIdentityKeyringVersions::V1(keyring)
                 .into_current()
-                .map_err(serde::de::Error::custom),
-            _ => Err(serde::de::Error::custom(
+                .map_err(DecodeError::custom),
+            _ => Err(DecodeError::custom(
                 "unsupported local identity keyring version",
             )),
         }

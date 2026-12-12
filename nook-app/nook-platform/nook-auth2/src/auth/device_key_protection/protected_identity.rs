@@ -38,7 +38,7 @@ pub enum WrappedDeviceIdentityVersions {
 }
 
 impl VersionFamily for WrappedDeviceIdentityVersions {
-    type Current = WrappedDeviceIdentityV1;
+    type Current = WrappedDeviceIdentity;
 
     fn version(&self) -> ObjectVersion {
         match self {
