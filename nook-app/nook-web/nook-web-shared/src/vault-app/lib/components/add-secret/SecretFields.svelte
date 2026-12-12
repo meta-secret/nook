@@ -501,7 +501,6 @@
     <MarkdownEditor
       bind:value={state.noteBody}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderNote)}
-      fill
     />
   </div>
 {/if}

@@ -47,23 +47,20 @@ shows under the field, naming the words it refused.
     return new RecoveryWordsText(vault).slip(request)
   })
   const refused = $derived(slip.kind === RecoveryWordsSlipKind.Refused)
-  let field: HTMLInputElement
 
   function complete(word: string): void {
     const completion: RecoveryWordCompletion = { typed: value, word }
     value = RecoveryWordSuggestions.complete(completion)
     onedit()
-    field.focus()
   }
 </script>
 
-<div class="grid gap-2">
+<div class="grid gap-2" data-recovery-words>
   <Label variant="plain" class="nk-label" for={id}>
     {vault.t(I18N_KEYS.RecoveryPassphraseWordsLabel)}
   </Label>
   <Input
     variant="plain"
-    bind:ref={field}
     {id}
     class="h-10 w-full border bg-card px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 {refused
       ? 'border-destructive'
@@ -94,7 +91,13 @@ shows under the field, naming the words it refused.
           data-testid="{testId}-suggestion"
           data-word={word}
           {disabled}
-          onclick={() => complete(word)}
+          onclick={(event) => {
+            complete(word)
+            event.currentTarget
+              .closest('[data-recovery-words]')
+              ?.querySelector('input')
+              ?.focus()
+          }}
         >
           {word}
         </Button>

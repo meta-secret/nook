@@ -25,6 +25,7 @@
     id: string
     toggleTestId: string
     value: string
+    /** Binds the editor's existing visibility flags directly to aria-pressed. */
     shown: boolean
     class: string
   } = $props()
