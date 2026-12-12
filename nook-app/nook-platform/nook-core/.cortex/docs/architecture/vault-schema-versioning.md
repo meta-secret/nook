@@ -113,9 +113,14 @@ whether that number occurs in its history. For a family with versions
 1, 2 and 4, `ObjectVersion::try_from(3_u32)` succeeds but a migration to
 version 3 fails with `Unsupported`.
 
-- Use `ObjectVersion::new(1)` for a declared constant. Zero fails
-  during constant evaluation. At a boundary that supplies a raw
-  `u32`, use `ObjectVersion::try_from(raw)` and handle invalid input.
+- Declare `VERSION` with a direct call such as `ObjectVersion::new(1)`.
+  Use a positive decimal literal without a suffix. Zero fails during
+  constant evaluation. The registry rejects expressions such as `1 + 1`.
+- Rustdoc omits the constructor argument. The registry checks the
+  compiler-resolved type and reads the literal from the declaration's
+  source span. It checks the payload name against the declared version.
+- At a boundary that supplies a raw `u32`, use
+  `ObjectVersion::try_from(raw)` and handle invalid input.
 - Use `ObjectVersion` for `VERSION`, `CURRENT`, family lookups,
   descriptors, both `Migration` endpoints and all version fields in
   `MigrationError`. Use `.get()` only where the underlying number
@@ -237,9 +242,11 @@ changes one enum inside `IdentityEventV2`. Its field stays
    }
    ```
 
-2. Derive `Deserialize` on the concrete types. The union serializes
-   only its payload because `Nested` supplies the version. Implement
-   `From` for each payload into the union.
+2. Implement `Deserialize` for each concrete payload. Keep the
+   [V1 and V2 readers](../../../../nook-event-log/src/identity_control/provenance/input.rs)
+   that require a map with named fields and reject positional arrays.
+   The union serializes only its payload because `Nested` supplies the
+   version. Implement `From` for each payload into the union.
 3. In `impl VersionFamily`, set `type History` to
    `Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>`.
    In `version()`, return `VersionedObject::version_of(value)` for each

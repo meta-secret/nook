@@ -142,7 +142,7 @@ impl SimpleReleaseCapabilities {
     pub fn compiled(direct: VaultGenerationFormat) -> Self {
         const {
             let current = LOCAL_IDENTITY_KEYRING_VERSION;
-            assert!(matches!(current, LocalIdentityKeyringV2::VERSION))
+            assert!(matches!(current, LocalIdentityKeyringV2::VERSION));
         };
         HeaderProfile::BrowserKeyringV2.capabilities(direct)
     }
