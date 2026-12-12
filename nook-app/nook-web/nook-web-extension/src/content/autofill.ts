@@ -371,9 +371,13 @@ export class AuthenticationScanRenderLifecycle {
     const fieldClassification =
       passwordFieldDiscovery.prepareCompanionClassification(document)
     await fieldClassification
+    if (sequence !== this.request.scanState.sequence)
+      return AuthenticationScanOutcome.Stale
     await recoveryCopyObservation.prepareAuthenticationRecoveryEvidence(
       AuthenticationObservationPurpose.PassiveScan,
     )
+    if (sequence !== this.request.scanState.sequence)
+      return AuthenticationScanOutcome.Stale
     const setupSnapshot =
       await pageQrCapture.prepareAuthenticationAuthenticatorSetupObservation(
         AuthenticationObservationPurpose.PassiveScan,
@@ -409,6 +413,7 @@ export class AuthenticationScanRenderLifecycle {
     >[0] = {
       authenticatorSetupHint: enrollmentHints.qr,
       backupCodesHint: enrollmentHints.backupCodes,
+      isCurrent: () => sequence === this.request.scanState.sequence,
     }
     passive.observe(companionPoliciesRequest)
     const canObserveWorkflow = passwordFieldDiscovery.usernameEvidenceAvailable
@@ -417,6 +422,8 @@ export class AuthenticationScanRenderLifecycle {
         companionPoliciesRequest,
       )
     }
+    if (sequence !== this.request.scanState.sequence)
+      return AuthenticationScanOutcome.Stale
     const pendingOffer = await loginSaveInteraction.loadPendingSaveOffer()
     if (sequence !== this.request.scanState.sequence)
       return AuthenticationScanOutcome.Stale
@@ -485,6 +492,8 @@ export class AuthenticationScanRenderLifecycle {
             manualCheckpointPresent: this.checkpoint.present,
           },
         })
+      if (sequence !== this.request.scanState.sequence)
+        return AuthenticationScanOutcome.Stale
       if (
         enrollmentMatchDelivery.kind ===
           RuntimeMessageDeliveryKind.Unavailable ||

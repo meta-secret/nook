@@ -281,7 +281,7 @@ function policyPayloadBatches(
   return batches;
 }
 
-type PolicyDelivery = CompanionWasmRuntimeDelivery & {
+type PolicyDelivery = CompanionWasmRuntimeDelivery<PolicyReply> & {
   readonly complete: boolean;
 };
 type PolicyReply = Extract<
@@ -320,9 +320,15 @@ function policyReplyComplete(
   );
 }
 
+type PolicyEvaluation =
+  | CompanionAuthenticationPolicyEvaluationRequest
+  | (CompanionAuthenticationPolicyEvaluationRequest & {
+      readonly isCurrent: () => boolean;
+    });
+
 export async function evaluateCompanionAuthenticationPolicies(
   browser: typeof globalThis,
-  request: CompanionAuthenticationPolicyEvaluationRequest,
+  request: PolicyEvaluation,
 ): Promise<PolicyDelivery> {
   const transportability = request.transportability.map(() => false);
   const advanceControls = request.advanceControls.map(() => false);
@@ -338,6 +344,8 @@ export async function evaluateCompanionAuthenticationPolicies(
   const batches = policyPayloadBatches(request);
   let complete = false;
   for (const batch of batches) {
+    if ("isCurrent" in request && !request.isCurrent())
+      return { kind: CompanionWasmRuntimeDeliveryKind.Unavailable, complete: false };
     const delivery = await sendCompanionWasmRuntimeMessage(browser, {
       type: CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies,
       payload: batch.payload,
@@ -354,7 +362,15 @@ export async function evaluateCompanionAuthenticationPolicies(
       !("pageFactsPriorities" in delivery.response) ||
       !("pageFactsAdmissibility" in delivery.response) ||
       !("activityProgress" in delivery.response) ||
-      !("implicitSubmissions" in delivery.response)
+      !("implicitSubmissions" in delivery.response) ||
+      !Array.isArray(delivery.response.transportability) ||
+      !Array.isArray(delivery.response.advanceControls) ||
+      !Array.isArray(delivery.response.passwordDisclosureControls) ||
+      !Array.isArray(delivery.response.passkeyCandidates) ||
+      !Array.isArray(delivery.response.pageFactsPriorities) ||
+      !Array.isArray(delivery.response.pageFactsAdmissibility) ||
+      !Array.isArray(delivery.response.activityProgress) ||
+      !Array.isArray(delivery.response.implicitSubmissions)
     ) {
       continue;
     }

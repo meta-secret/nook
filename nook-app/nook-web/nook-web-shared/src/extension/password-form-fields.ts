@@ -349,9 +349,8 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       add(CompanionWasmLabelKind.LoginAdvance, label);
       add(CompanionWasmLabelKind.PasskeyControl, label);
     }
-    for (const checkbox of root.querySelectorAll<HTMLInputElement>(
-      'input[type="checkbox"]',
-    )) {
+    for (const checkbox of fields) {
+      if (!checkbox.matches('input[type="checkbox"]')) continue;
       const label = checkbox.labels?.[0];
       const ariaLabel = checkbox.attributes.getNamedItem("aria-label");
       add(

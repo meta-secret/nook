@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { WorkflowPolicyDecisions } from "./workflow-policy-decisions";
 import type {
   PasswordFormObservation,
@@ -38,7 +39,6 @@ import type {
   AuthenticationPasskeyControlObservation,
   AuthenticationControlTransportability,
   AuthenticationDisplayProgress,
-  AuthenticationImplicitSubmitActuationObservation,
 } from "./nook-companion-wasm/nook_companion_wasm.js";
 import { CompanionWasmRuntimeDeliveryKind } from "./companion-wasm-runtime-transport";
 import {
@@ -119,6 +119,14 @@ function companionExtensionRuntimePresent(): boolean {
   return typeof chrome === "object" && Boolean(chrome.runtime?.id);
 }
 
+type WorkflowPolicyRequest =
+  | PrepareCompanionWorkflowPoliciesRequest
+  | (PrepareCompanionWorkflowPoliciesRequest & { readonly isCurrent: () => boolean });
+
+type WorkflowPolicyContext = {
+  readonly self: PasswordFormWorkflowObservation;
+};
+
 /** Owns this browser host’s resources and interaction lifecycle. */
 export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservation {
   private collectingPolicies:
@@ -126,11 +134,9 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     | false = false;
   private collectingSettledPageFacts:
     AuthenticationPageObservationFacts[] | false = false;
-  private readonly decisions = new WorkflowPolicyDecisions();
+  private decisions = new WorkflowPolicyDecisions();
   private preparation = 0;
-  private projectedPreparation = 0;
   private completedPreparation = 0;
-  private emptyScanGeneration = 0;
   private readonly activityProgress = new Map<
     AuthenticationWorkflowActivity,
     AuthenticationDisplayProgress
@@ -210,12 +216,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   authenticationImplicitSubmitActuationIsSafe(
     facts: AuthenticationPageObservationFacts,
   ): boolean {
-    const request: AuthenticationImplicitSubmitActuationObservation = {
-      fields: facts.fields,
-      ceremony: facts.ceremony,
-      controlLabel: "",
-      controlMachineIdentity: "",
-    };
+    const request = WorkflowPolicyDecisions.implicitObservation(facts);
     const cached = this.decisions.implicitSubmissions.get(
       this.policyKey(request),
     );
@@ -259,149 +260,135 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     );
   }
 
-  async prepareCompanionWorkflowPolicies(
-    request: PrepareCompanionWorkflowPoliciesRequest,
-  ): Promise<void> {
-    const preparation = ++this.preparation;
-    this.completedPreparation = 0;
-    this.preparedWorkflowHints = request;
-    const collection = this.collectWorkflowInputs(request);
-    // An empty request only supplies invariant Rust display progress. Clear
-    // all DOM decisions and invalidate pending replies before reusing it.
-    if (
-      authenticationPolicyInputsAreEmpty(collection) &&
-      workflowActivities.every((activity) =>
-        this.activityProgress.has(activity),
-      )
-    ) {
-      this.emptyScanGeneration++;
-      this.decisions.clear();
-      return;
-    }
-    const generation = this.emptyScanGeneration;
-    const delivery = await evaluateCompanionAuthenticationPolicies(
-      this.browser,
-      collection,
-    );
-    if (generation !== this.emptyScanGeneration) return;
-    this.completedPreparation = 0;
-    this.projectedPreparation = preparation;
-    this.decisions.clear();
-    this.activityProgress.clear();
-    if (
-      delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
-      !delivery.response ||
-      typeof delivery.response !== "object" ||
-      !("transportability" in delivery.response) ||
-      !("advanceControls" in delivery.response) ||
-      !("passwordDisclosureControls" in delivery.response) ||
-      !("passkeyCandidates" in delivery.response) ||
-      !("pageFactsPriorities" in delivery.response) ||
-      !("pageFactsAdmissibility" in delivery.response) ||
-      !("activityProgress" in delivery.response) ||
-      !("implicitSubmissions" in delivery.response)
-    ) {
-      return;
-    }
-    const response = delivery.response;
-    let complete = delivery.complete;
-    const projection = { inputs: collection, decisions: response };
-    this.decisions.apply(projection);
-    workflowActivities.forEach((activity, index) => {
-      const progress = response.activityProgress[index];
-      if (progress) this.activityProgress.set(activity, progress);
-    });
-    const settledInputs = createAuthenticationPolicyInputs();
-    const settledPageFacts = settledInputs.pageFacts;
-    this.collectingSettledPageFacts = settledPageFacts;
+  // Rust control decisions influence the settled page facts. Expose a draft
+  // only during synchronous observation, never while another reply is pending.
+  private settledFacts(
+    draft: WorkflowPolicyDecisions,
+  ): AuthenticationPolicyInputs {
+    const inputs = createAuthenticationPolicyInputs();
+    const previous = this.decisions;
+    this.decisions = draft;
+    this.collectingSettledPageFacts = inputs.pageFacts;
     try {
       this.summarizeAuthenticationWorkflowForms();
+      return inputs;
     } finally {
       this.collectingSettledPageFacts = false;
+      this.decisions = previous;
     }
-    // Recheck the live DOM after the first request, even if it was empty.
-    // Every field-bearing or passkey-only workflow contributes facts here.
-    if (settledPageFacts.length === 0) return;
-    const comparison = {
-      initial: collection.pageFacts,
-      settled: settledPageFacts,
-      response,
-    };
-    if (!settledFactsAlreadyAdmitted(comparison)) {
-      const settledDelivery = await evaluateCompanionAuthenticationPolicies(
-        this.browser,
-        settledInputs,
-      );
-      if (
-        generation !== this.emptyScanGeneration ||
-        settledDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
-        !settledDelivery.response ||
-        typeof settledDelivery.response !== "object" ||
-        !("pageFactsPriorities" in settledDelivery.response) ||
-        !("pageFactsAdmissibility" in settledDelivery.response)
-      ) {
-        return;
+  }
+
+  private settledImplicit(
+    draft: WorkflowPolicyDecisions,
+  ): AuthenticationPolicyInputs {
+    const inputs = createAuthenticationPolicyInputs();
+    const previous = this.decisions;
+    this.decisions = draft;
+    try {
+      const pass = new WorkflowObservationPass();
+      for (const observation of this.summarizeAuthenticationWorkflowForms()) {
+        const request: WorkflowPageFactsRequest = { observation, pass };
+        inputs.implicitSubmissions.push(
+          WorkflowPolicyDecisions.implicitObservation(this.passwordFormPageFacts(request)),
+        );
       }
-      const settledProjection = {
-        facts: settledPageFacts,
-        decisions: settledDelivery.response,
-      };
-      this.completedPreparation = 0;
-      if (this.projectedPreparation !== preparation)
-        this.projectedPreparation = 0;
-      complete = complete && settledDelivery.complete;
-      this.decisions.applyPageFacts(settledProjection);
+      return inputs;
+    } finally {
+      this.decisions = previous;
     }
-    const settledWorkflowForms = this.summarizeAuthenticationWorkflowForms();
-    if (settledWorkflowForms.length === 0) return;
-    const pass = new WorkflowObservationPass();
-    const implicitSubmissions = settledWorkflowForms.map(
-      (observation): AuthenticationImplicitSubmitActuationObservation => {
-        const facts = this.authenticationPageObservationFacts({
-          observation,
-          pass,
-          authenticatorSetupHint: "absent",
-        });
-        return {
-          fields: facts.fields,
-          ceremony: facts.ceremony,
-          controlLabel: "",
-          controlMachineIdentity: "",
-        };
-      },
-    );
-    const implicitDelivery = await evaluateCompanionAuthenticationPolicies(
-      this.browser,
-      { ...createAuthenticationPolicyInputs(), implicitSubmissions },
-    );
-    if (
-      generation !== this.emptyScanGeneration ||
-      implicitDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
-      !implicitDelivery.response ||
-      typeof implicitDelivery.response !== "object" ||
-      !("implicitSubmissions" in implicitDelivery.response)
-    ) {
-      return;
-    }
-    const implicitResponse = implicitDelivery.response;
-    const implicitResponses: readonly boolean[] =
-      implicitResponse.implicitSubmissions;
-    if (this.projectedPreparation !== preparation)
-      this.projectedPreparation = 0;
-    implicitSubmissions.forEach((request, index) =>
-      this.decisions.implicitSubmissions.set(
-        this.policyKey(request),
-        implicitResponses[index] === true,
-      ),
-    );
-    this.completedPreparation =
-      complete &&
-      implicitDelivery.complete &&
+  }
+
+  prepareCompanionWorkflowPolicies(request: WorkflowPolicyRequest): Promise<void> {
+    const preparation = ++this.preparation;
+    const current = () =>
       preparation === this.preparation &&
-      preparation === this.projectedPreparation &&
-      this.activityProgress.size === workflowActivities.length
-        ? preparation
-        : 0;
+      (!("isCurrent" in request) || request.isCurrent());
+    this.completedPreparation = 0;
+    this.decisions.clear();
+    this.preparedWorkflowHints = {
+      authenticatorSetupHint: request.authenticatorSetupHint,
+      backupCodesHint: request.backupCodesHint,
+    };
+    const inputs = this.collectWorkflowInputs(request);
+    // An empty request only supplies invariant Rust display progress.
+    if (
+      authenticationPolicyInputsAreEmpty(inputs) &&
+      workflowActivities.every((activity) => this.activityProgress.has(activity))
+    ) return Promise.resolve();
+
+    inputs.implicitSubmissions = inputs.pageFacts.map(WorkflowPolicyDecisions.implicitObservation);
+    const evaluate = (batch: AuthenticationPolicyInputs) =>
+      Effect.promise(() => {
+        const evaluation = { ...batch, isCurrent: current };
+        return evaluateCompanionAuthenticationPolicies(this.browser, evaluation);
+      });
+    const context: WorkflowPolicyContext = { self: this };
+    return Effect.runPromise(
+      Effect.gen(context, function* () {
+        const delivery = yield* evaluate(inputs);
+        if (!current()) return;
+        this.activityProgress.clear();
+        switch (delivery.kind) {
+          case CompanionWasmRuntimeDeliveryKind.Unavailable:
+            return;
+          case CompanionWasmRuntimeDeliveryKind.Delivered:
+            break;
+        }
+        const response = delivery.response;
+        const projection = { inputs, decisions: response };
+        const draft = new WorkflowPolicyDecisions();
+        draft.apply(projection);
+        workflowActivities.forEach((activity, index) => {
+          const progress = response.activityProgress[index];
+          if (progress) this.activityProgress.set(activity, progress);
+        });
+
+        // Live facts are rebuilt after delivery even on an initially empty page.
+        const settled = this.settledFacts(draft);
+        if (!settled.pageFacts.length) return;
+        const comparison = {
+          initial: inputs.pageFacts,
+          settled: settled.pageFacts,
+          response,
+        };
+        if (delivery.complete && settledFactsAlreadyAdmitted(comparison)) {
+          draft.applyImplicit(projection);
+          this.decisions = draft;
+          if (this.activityProgress.size === workflowActivities.length)
+            this.completedPreparation = preparation;
+          return;
+        }
+
+        // Changed, denied and incomplete projections require fresh Rust
+        // decisions. Never publish the speculative implicit results here.
+        const admission = yield* evaluate(settled);
+        if (!current()) return;
+        switch (admission.kind) {
+          case CompanionWasmRuntimeDeliveryKind.Unavailable:
+            return;
+          case CompanionWasmRuntimeDeliveryKind.Delivered:
+            break;
+        }
+        const facts = { facts: settled.pageFacts, decisions: admission.response };
+        draft.applyPageFacts(facts);
+        const live = this.settledImplicit(draft);
+        if (!live.implicitSubmissions.length) return;
+        const implicit = yield* evaluate(live);
+        if (!current()) return;
+        switch (implicit.kind) {
+          case CompanionWasmRuntimeDeliveryKind.Unavailable:
+            return;
+          case CompanionWasmRuntimeDeliveryKind.Delivered:
+            break;
+        }
+        const checked = this.settledImplicit(draft);
+        if (this.policyKey(checked.implicitSubmissions) !== this.policyKey(live.implicitSubmissions))
+          return;
+        const approved = { inputs: live, decisions: implicit.response };
+        draft.applyImplicit(approved);
+        this.decisions = draft;
+      }),
+    );
   }
 
   private passwordFormPriority(facts: AuthenticationPageObservationFacts): number {
