@@ -214,7 +214,7 @@ pub enum VaultOperationVersions {
 }
 
 impl VersionFamily for VaultOperationVersions {
-    type Current = VaultOperationV1;
+    type Current = VaultOperation;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -368,7 +368,7 @@ pub enum VaultEventVersions {
 }
 
 impl VersionFamily for VaultEventVersions {
-    type Current = VaultEventV1;
+    type Current = VaultEvent;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -590,6 +590,65 @@ mod tests {
         event.verify_signature(&signing_key.verifying_key())?;
         assert!(event.body.parents.is_empty());
         Ok(())
+    }
+
+    #[test]
+    fn object_migration_preserves_signed_checkpoint_schemas_and_storage_bytes() -> anyhow::Result<()>
+    {
+        let signing_key = test_signing_key();
+        let genesis = empty_genesis_event(&signing_key)?;
+        let parent = genesis.id()?;
+        for (schema, metadata, name) in [
+            (
+                VaultEventSchemaVersion::V2,
+                EpochMetadataStateV1::LegacyRetain,
+                EpochVaultNameV1::Unnamed,
+            ),
+            (
+                VaultEventSchemaVersion::V3,
+                EpochMetadataStateV1::Replace(Vec::new()),
+                EpochVaultNameV1::Named(OpaqueCiphertext::from_trusted("ciphertext".to_owned())),
+            ),
+        ] {
+            let body = VaultEventBody {
+                schema_version: schema,
+                parents: vec![parent.clone()],
+                key_epoch: parent.clone(),
+                operations: vec![VaultOperationV1::EpochCheckpoint {
+                    vault_name: name,
+                    secrets: Vec::new(),
+                    members_checkpoint_hash: Sha256Hex::from_trusted("0".repeat(64)),
+                    rotated_meta_records: metadata,
+                }],
+                ..genesis.body.clone()
+            };
+            let signed = VaultEventV1::sign(body, &signing_key)?;
+            let bytes = VaultEventV1::serialize_event_storage_yaml(&signed)?;
+            let current = VaultEvent::parse_remote_event_storage_bytes(&bytes)?;
+            assert_eq!(current.validate_envelope(&store()?)?, signed.id()?);
+            assert_eq!(current.body.schema_version, schema);
+            assert_eq!(
+                current.body.to_canonical_bytes()?,
+                signed.body.to_canonical_bytes()?
+            );
+            assert_eq!(current.signature, signed.signature);
+            assert_eq!(VaultEvent::serialize_event_storage_yaml(&current)?, bytes);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_operation_cannot_migrate_to_an_unimplemented_object_revision() {
+        use nook_app_common::Migration;
+        let requested = Migration {
+            from: ObjectVersion::V1_0_0,
+            to: ObjectVersion::V2_0_0,
+        };
+        let operation = VaultOperationVersions::V1(VaultOperationV1::VaultCleared);
+        assert!(matches!(
+            operation.migrate(requested),
+            Err(MigrationError::Unsupported(route)) if route == requested
+        ));
     }
 
     #[test]

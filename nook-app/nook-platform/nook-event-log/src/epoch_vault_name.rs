@@ -33,7 +33,7 @@ pub enum EpochVaultNameVersions {
 }
 
 impl VersionFamily for EpochVaultNameVersions {
-    type Current = EpochVaultNameV1;
+    type Current = EpochVaultName;
 
     fn version(&self) -> ObjectVersion {
         match self {
