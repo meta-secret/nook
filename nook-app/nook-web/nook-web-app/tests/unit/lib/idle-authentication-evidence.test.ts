@@ -290,6 +290,29 @@ test('a QR appearing after setup instructions wakes without decoding the picture
   expect(fixture.resolveRequests).toHaveLength(0)
 })
 
+test('a paragraph inserted inside a new wrapper can explain an earlier QR', async () => {
+  const fixture = new DialogQrObservationFixture(
+    '<section><div><div><p>Scan this QR code with your authenticator app</p></div></div><img alt="QR"></section>',
+  )
+  const outer = document.querySelector('div')
+  const wrapper = document.querySelector('div div')
+  const copy = document.querySelector('p')
+  const media = document.querySelector('img')
+  assert(outer && wrapper && copy && media)
+  wrapper.remove()
+  copy.remove()
+  observe(() => media.setAttribute('alt', 'account QR code'))
+  await vi.advanceTimersByTimeAsync(250)
+  expect(wake).not.toHaveBeenCalled()
+  observe(() => {
+    outer.append(wrapper)
+    wrapper.append(copy)
+  })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(wake).toHaveBeenCalledOnce()
+  expect(fixture.resolveRequests).toHaveLength(0)
+})
+
 test('a stale setup response cannot wake a newer workflow', async () => {
   const fixture = new DialogQrObservationFixture(
     '<div role="dialog"><h2>Settings</h2></div>',
@@ -392,6 +415,50 @@ test('resuming idle after skipped mutations recognizes a newly linked external l
   })
   await vi.advanceTimersByTimeAsync(1000)
   expect(wake).toHaveBeenCalledOnce()
+})
+
+test('a retargeted external label uses final ownership and still requires Rust approval', async () => {
+  document.body.innerHTML =
+    '<button aria-labelledby="old"></button><section><span id="old">Play</span></section>'
+  const button = document.querySelector('button')
+  const section = document.querySelector('section')
+  const label = document.querySelector('span')
+  assert(button && section && label)
+  observe(() => {
+    label.textContent = 'Delete passkey'
+    button.setAttribute('aria-labelledby', 'temporary')
+    label.id = 'temporary'
+    section.remove()
+    document.body.append(section)
+    label.id = 'current'
+    button.setAttribute('aria-labelledby', 'current')
+  })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(messages).toHaveLength(1)
+  expect(wake).not.toHaveBeenCalled()
+  observe(() => {
+    label.textContent = 'Sign in with a passkey'
+  })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(messages).toHaveLength(2)
+  expect(wake).toHaveBeenCalledOnce()
+})
+
+test('a nested marker remains an explicit wake after repeated moves', async () => {
+  const group = document.createElement('section')
+  const button = document.createElement('button')
+  button.setAttribute('data-nook-passkey-control', '')
+  observe(() => {
+    document.body.append(group)
+    group.append(button)
+    group.remove()
+    document.body.append(group)
+  })
+  vi.advanceTimersByTime(249)
+  expect(wake).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(wake).toHaveBeenCalledOnce()
+  expect(messages).toHaveLength(0)
 })
 
 test('the companion supplies all three nonempty wake dependencies', () => {

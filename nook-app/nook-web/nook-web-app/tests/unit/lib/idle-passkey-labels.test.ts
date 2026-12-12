@@ -28,14 +28,7 @@ function change(edit: () => void): Set<Element> {
   edit()
   const batch = observer.takeRecords()
   expect(batch.length).toBeGreaterThan(0)
-  index.synchronize(batch)
-  const controls = new Set<Element>()
-  for (const record of batch) {
-    if (record.type !== 'attributes' || record.attributeName === 'id') {
-      for (const control of index.affected(record)) controls.add(control)
-    }
-  }
-  return controls
+  return index.synchronize(batch).controls
 }
 
 function element(selector: string): Element {
@@ -107,6 +100,81 @@ test('an empty lazy index shares the inserted subtree walk and skips detached ro
   change(() => row.remove())
   expect(subtree).toHaveBeenCalledOnce()
   expect(initial).toHaveBeenCalledOnce()
+})
+
+test('repeated edits inspect the shared label ancestry just once per delivery', () => {
+  document.body.innerHTML =
+    '<button aria-labelledby="subject"></button><section id="subject"><b></b><i></i></section>'
+  const control = element('button')
+  const root = element('section')
+  const first = element('b')
+  const second = element('i')
+  observer.takeRecords()
+  const read = vi.spyOn(root, 'id', 'get')
+  expect(
+    change(() => {
+      for (let i = 0; i < 50; i++) {
+        first.append('A')
+        second.append('B')
+      }
+    }),
+  ).toEqual(new Set([control]))
+  expect(read).toHaveBeenCalledOnce()
+  expect(change(() => second.append('C'))).toEqual(new Set([control]))
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+test('nested insertion and repeated moves search only the final outer subtree', () => {
+  document.body.innerHTML =
+    '<button aria-labelledby="action"></button><main></main><aside></aside>'
+  const control = element('button')
+  const first = element('main')
+  const second = element('aside')
+  const group = document.createElement('section')
+  const child = document.createElement('article')
+  const label = document.createElement('span')
+  label.id = 'action'
+  observer.takeRecords()
+  const nested = vi.spyOn(child, 'querySelectorAll')
+  expect(
+    change(() => {
+      first.append(group)
+      group.append(child)
+      child.append(label)
+    }),
+  ).toEqual(new Set([control]))
+  expect(nested).not.toHaveBeenCalled()
+  const outer = vi.spyOn(group, 'querySelectorAll')
+  expect(
+    change(() => {
+      for (let i = 0; i < 25; i++) {
+        second.append(group)
+        first.append(group)
+      }
+      group.remove()
+    }),
+  ).toEqual(new Set([control]))
+  expect(
+    outer.mock.calls.filter(([selector]) => selector === '[id]'),
+  ).toHaveLength(1)
+  expect(change(() => first.append(group))).toEqual(new Set([control]))
+})
+
+test('an ID reassigned after detachment keeps every previous endpoint', () => {
+  document.body.innerHTML =
+    '<button aria-labelledby="old"></button><button aria-labelledby="middle"></button><section><span id="old"></span></section>'
+  const old = element('button:first-of-type')
+  const middle = element('button:last-of-type')
+  const group = element('section')
+  const label = element('span')
+  observer.takeRecords()
+  expect(
+    change(() => {
+      label.id = 'middle'
+      label.id = 'final'
+      group.remove()
+    }),
+  ).toEqual(new Set([old, middle]))
 })
 
 test('evaluates eligibility from current href, input type, role and marker', () => {

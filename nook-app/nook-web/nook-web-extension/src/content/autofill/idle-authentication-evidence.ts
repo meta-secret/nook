@@ -260,6 +260,8 @@ const scopeSelector = dialogSelector + ',section,article,form,[role="group"]'
 const elementsOfInterest = [
   passkeyControlSelector,
   recoveryInstructionSelector,
+  // A nested paragraph can supply the instructions for an earlier QR.
+  'p',
   mediaSelector,
   dialogSelector,
 ].join(',')
@@ -340,7 +342,10 @@ export class IdleAuthenticationEvidence {
       )
         headings.add(element)
     }
-    for (const element of labels.synchronize(records)) collect(element)
+    const changes = labels.synchronize(records)
+    for (const element of changes.inserted) collect(element)
+    for (const control of changes.controls) controls.add(control)
+    const inspected = new Set<Element>()
     for (const record of records) {
       const target =
         record.target instanceof Element
@@ -353,8 +358,12 @@ export class IdleAuthenticationEvidence {
       )
         continue
       const attribute = record.attributeName || ''
-      if (record.type !== 'attributes' || attribute === 'id')
-        for (const control of labels.affected(record)) controls.add(control)
+      // Inserted subtrees and old ID endpoints were handled above. Text and
+      // child-list edits on the same target now describe one live context.
+      if (record.type !== 'attributes') {
+        if (inspected.has(target)) continue
+        inspected.add(target)
+      }
       const copyChanged =
         record.type !== 'attributes' || controlCopyAttributes.has(attribute)
       if (copyChanged) {
