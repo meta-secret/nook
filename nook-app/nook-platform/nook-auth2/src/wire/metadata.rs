@@ -2,7 +2,9 @@
 
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -153,7 +155,7 @@ impl VersionFamily for DeviceSigningPublicKeyVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 

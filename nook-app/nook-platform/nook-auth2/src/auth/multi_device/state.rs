@@ -8,7 +8,9 @@ use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
 use crate::{RecordTypeDeclarationV1, SecretTypeVersions};
 use age::pq::Identity;
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use std::collections::HashMap;
 
 pub const MEMBER_RECORD_PREFIX: &str = "member:";
@@ -103,7 +105,7 @@ impl VersionFamily for VaultMetaRecordVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
