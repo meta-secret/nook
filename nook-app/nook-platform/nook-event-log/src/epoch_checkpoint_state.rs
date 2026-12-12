@@ -6,7 +6,8 @@
 )]
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::StoredSecretRecord;
 use serde::ser::Error as _;
@@ -26,7 +27,7 @@ pub type EpochMetadataState = Current<EpochMetadataStateVersions>;
 
 impl Versioned for EpochMetadataStateV1 {
     type Family = EpochMetadataStateVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub enum EpochMetadataStateVersions {
@@ -37,14 +38,7 @@ impl VersionFamily for EpochMetadataStateVersions {
     const ID: ObjectId = ObjectId::EpochMetadataState;
     type History = Initial<EpochMetadataStateV1>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

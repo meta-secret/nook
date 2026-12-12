@@ -7,8 +7,8 @@
 #[cfg(test)]
 use crate::DeviceIdentityProtection;
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
+    Versioned, VersionedObject,
 };
 
 use std::collections::HashSet;
@@ -45,7 +45,7 @@ impl<'a> LocalIdentityProtection<'a> {
     }
 }
 
-pub const LOCAL_IDENTITY_KEYRING_VERSION: u32 = LocalIdentityKeyring::VERSION;
+pub const LOCAL_IDENTITY_KEYRING_VERSION: ObjectVersion = LocalIdentityKeyring::VERSION;
 
 /// The V1 envelope fixes the wrapped key's shape without a child version.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -196,14 +196,14 @@ impl DeviceSigningPublicKeyV1 {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalIdentityKeyringV1 {
-    version: u32,
+    version: ObjectVersion,
     entries: Vec<LocalIdentityKeyringEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalIdentityKeyringV2 {
-    version: u32,
+    version: ObjectVersion,
     entries: Vec<LocalIdentityKeyringEntryV2>,
 }
 
@@ -211,12 +211,12 @@ pub type LocalIdentityKeyring = Current<LocalIdentityKeyringVersions>;
 
 impl Versioned for LocalIdentityKeyringV1 {
     type Family = LocalIdentityKeyringVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 impl Versioned for LocalIdentityKeyringV2 {
     type Family = LocalIdentityKeyringVersions;
-    const VERSION: u32 = 2;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub enum LocalIdentityKeyringVersions {
@@ -259,14 +259,7 @@ impl VersionFamily for LocalIdentityKeyringVersions {
     type History = Next<Initial<LocalIdentityKeyringV1>, LocalIdentityKeyringV2>;
     const ID: ObjectId = ObjectId::LocalIdentityKeyring;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
@@ -843,7 +836,7 @@ mod tests {
         };
         assert_eq!(
             version.as_u64(),
-            Some(u64::from(crate::WrappedDeviceIdentityV1::VERSION))
+            Some(u64::from(crate::WrappedDeviceIdentityV1::VERSION.get()))
         );
         let tag = version.clone();
         let payload = payload.clone();
@@ -851,7 +844,7 @@ mod tests {
         *mismatched
             .get_mut("version")
             .ok_or_else(|| anyhow::anyhow!("missing parent version"))? =
-            LocalIdentityKeyringV1::VERSION.into();
+            serde_json::to_value(LocalIdentityKeyringV1::VERSION)?;
         assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&mismatched)?).is_err());
         for invalid in [
             payload.clone(),
@@ -871,9 +864,28 @@ mod tests {
     }
 
     #[test]
+    fn keyring_versions_keep_their_original_numeric_wire_tags() -> serde_json::Result<()> {
+        let historical = LocalIdentityKeyringV1 {
+            version: LocalIdentityKeyringV1::VERSION,
+            entries: Vec::new(),
+        };
+        let v1 = serde_json::to_string(&historical)?;
+        assert_eq!(v1, r#"{"version":1,"entries":[]}"#);
+        let current = LocalIdentityKeyring::decode(&v1)?;
+        assert_eq!(
+            serde_json::to_string(&current)?,
+            r#"{"version":2,"entries":[]}"#
+        );
+        Ok(())
+    }
+
+    #[test]
     fn keyring_decode_rejects_an_unknown_envelope_before_migration() {
         assert!(LocalIdentityKeyring::decode(r#"{"version":99,"entries":[]}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"{"version":0,"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":-1,"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":4294967296,"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":"2","entries":[]}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"{"version":1,"version":2,"entries":[]}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"{"entries":[]}"#).is_err());
         assert!(LocalIdentityKeyring::decode(r#"[2,[]]"#).is_err());

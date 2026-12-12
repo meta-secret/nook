@@ -11,8 +11,8 @@ use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
+    Versioned, VersionedObject,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -162,7 +162,7 @@ pub type MemberDevice = Current<MemberDeviceVersions>;
 
 impl Versioned for MemberDeviceV1 {
     type Family = MemberDeviceVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub enum MemberDeviceVersions {
@@ -173,14 +173,7 @@ impl VersionFamily for MemberDeviceVersions {
     const ID: ObjectId = ObjectId::MemberDevice;
     type History = Initial<MemberDeviceV1>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -250,7 +243,7 @@ pub type IdentityMountTarget = Current<IdentityMountTargetVersions>;
 
 impl Versioned for IdentityMountTargetV1 {
     type Family = IdentityMountTargetVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub enum IdentityMountTargetVersions {
@@ -261,14 +254,7 @@ impl VersionFamily for IdentityMountTargetVersions {
     const ID: ObjectId = ObjectId::IdentityMountTarget;
     type History = Initial<IdentityMountTargetV1>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -449,7 +435,7 @@ pub type IdentityControlOperation = Current<IdentityControlOperationVersions>;
 
 impl Versioned for IdentityControlOperationV1 {
     type Family = IdentityControlOperationVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub enum IdentityControlOperationVersions {
@@ -460,14 +446,7 @@ impl VersionFamily for IdentityControlOperationVersions {
     const ID: ObjectId = ObjectId::IdentityControlOperation;
     type History = Initial<IdentityControlOperationV1>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -522,12 +501,12 @@ pub type IdentityEvent = Current<IdentityEventVersions>;
 
 impl Versioned for IdentityEventV1 {
     type Family = IdentityEventVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 impl Versioned for IdentityEventV2 {
     type Family = IdentityEventVersions;
-    const VERSION: u32 = 2;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub enum IdentityEventVersions {
@@ -572,14 +551,7 @@ impl VersionFamily for IdentityEventVersions {
     const ID: ObjectId = ObjectId::IdentityEvent;
     type History = Next<Initial<IdentityEventV1>, IdentityEventV2>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
