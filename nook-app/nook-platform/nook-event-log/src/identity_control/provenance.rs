@@ -1,6 +1,8 @@
 //! Non-authoritative site hints. A second actor signature binds these to the
 //! original event without changing its content address or its control signature.
 
+mod input;
+
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
     Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
@@ -170,7 +172,7 @@ pub struct MemberSealedPlatform {
 
 /// Older readers omit the whole field. Its absence does not authorize any
 /// operation, select a credential or imply a match to the current browser.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", deny_unknown_fields)]
 pub enum IdentityProvenanceV1 {
     #[default]
@@ -185,7 +187,7 @@ pub enum IdentityProvenanceV1 {
 
 /// The RP observation has its own revision inside current evidence. The
 /// original signature covers the observation itself, never its storage tag.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", deny_unknown_fields)]
 pub enum IdentityProvenanceV2 {
     #[default]
@@ -796,6 +798,12 @@ mod tests {
         };
         let positional =
             serde_json::to_string(&("Recorded", origin, rp_id, recipients, signature))?;
+        let current = IdentityProvenanceV2::from(old.clone());
+        let IdentityProvenanceV2::Recorded { rp_id, .. } = &current else {
+            anyhow::bail!("missing current evidence");
+        };
+        let positional_current =
+            serde_json::to_string(&("Recorded", origin, rp_id, recipients, signature))?;
         let named = serde_json::to_string(&old)?;
         let draft = DraftEnvelope {
             version: semver::Version::new(2, 0, 0),
@@ -806,8 +814,15 @@ mod tests {
         let legacy_json = serde_json::to_string(&draft)?;
         event.provenance = Nested::new(IdentityProvenanceVersions::V1(old));
         let mixed_json = serde_json::to_string(&event)?;
-        for json in [legacy_json, mixed_json] {
-            let altered = json.replacen(&named, &positional, 1);
+        let named_current = serde_json::to_string(&current)?;
+        event.provenance = Nested::new(IdentityProvenanceVersions::V2(current));
+        let current_json = serde_json::to_string(&event)?;
+        for (json, named, positional) in [
+            (legacy_json, &named, &positional),
+            (mixed_json, &named, &positional),
+            (current_json, &named_current, &positional_current),
+        ] {
+            let altered = json.replacen(named, positional, 1);
             assert_ne!(altered, json);
             assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
             assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
