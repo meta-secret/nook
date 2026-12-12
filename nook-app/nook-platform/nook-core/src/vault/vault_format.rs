@@ -14,10 +14,11 @@ mod model;
 mod vault_yaml;
 
 pub use model::*;
-use nook_app_common::VersionFamily;
+use nook_app_common::{Current, VersionFamily};
 use serde::de::Error as DecodeError;
-pub(crate) use vault_yaml::StoredVaultYaml;
 use vault_yaml::{StoredVaultYamlV1, StoredVaultYamlVersions};
+
+pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
 
 /// Borrowed persisted vault content with owned format transitions.
 pub struct VaultFormatDocument<'a> {
