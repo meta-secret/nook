@@ -7,6 +7,7 @@
 )]
 
 use nook_auth2::MemberLabel;
+use nook_event_log::IdentityEventV2;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -236,10 +237,10 @@ impl<'a> VerifiedKeyring<'a> {
     }
 }
 
-impl TryFrom<&IdentityEvent> for ProviderVaultTime {
+impl TryFrom<&IdentityEventV2> for ProviderVaultTime {
     type Error = ValidationError;
 
-    fn try_from(event: &IdentityEvent) -> Result<Self, Self::Error> {
+    fn try_from(event: &IdentityEventV2) -> Result<Self, Self::Error> {
         Ok(Self::Reported {
             at: ProviderInstant::parse_rfc3339(event.body.created_at.as_str())?,
         })
