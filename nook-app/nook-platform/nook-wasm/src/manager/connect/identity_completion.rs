@@ -59,47 +59,44 @@ impl NookVaultManager {
             return Ok(());
         };
         let store_id = StoreId::parse(assigned)?;
-        let evidence = match self.event_log {
-            EventLogSessionState { enabled: false, .. } => {
-                ConnectedIdentityEvidence::Legacy(&self.vault.meta)
-            }
-            EventLogSessionState { enabled: true, .. } => {
-                let key_epoch = self.ensure_key_epoch().await?;
-                let checkpoint = self.ensure_causal_event_checkpoint().await?;
-                // Creating the checkpoint can append a merge event. Load after
-                // that write and derive ancestry and recipients from one graph.
-                let event_store = NookDatabase::load_local_event_store(store_id.as_str()).await?;
-                let graph = event_store.load_graph(store_id.as_str())?;
-                let checkpoint_event_id = EventId::parse(&checkpoint)?;
-                let ordered_event_ids = graph.topological_order()?;
-                let key_epoch_event_id = EventId::parse(&key_epoch)?;
-                let verified_previous_key_epoch = match graph.get(&key_epoch_event_id) {
-                    EventLookup::UnknownEvent => VerifiedPreviousEpoch::Unverified,
-                    EventLookup::Recorded(event) if event.body.key_epoch == key_epoch_event_id => {
-                        VerifiedPreviousEpoch::Unverified
-                    }
-                    EventLookup::Recorded(event) => VerifiedPreviousEpoch::Verified(
-                        IdentityVaultEventId::parse(event.body.key_epoch.as_str())?,
-                    ),
-                };
-                let committed_event_ids = ordered_event_ids
-                    .iter()
-                    .map(|event_id| IdentityVaultEventId::parse(event_id.as_str()))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let checkpoint_ancestors = ordered_event_ids
-                    .iter()
-                    .filter(|event_id| graph.is_ancestor(event_id, &checkpoint_event_id))
-                    .map(|event_id| IdentityVaultEventId::parse(event_id.as_str()))
-                    .collect::<Result<Vec<_>, _>>()?;
-                ConnectedIdentityEvidence::Events(EventEvidence {
-                    graph,
-                    key_epoch: IdentityVaultEventId::parse(&key_epoch)?,
-                    checkpoint: IdentityVaultEventId::parse(&checkpoint)?,
-                    committed_event_ids,
-                    checkpoint_ancestors,
-                    verified_previous_key_epoch,
-                })
-            }
+        let evidence = if let EventLogSessionState { enabled: true, .. } = self.event_log {
+            let key_epoch = self.ensure_key_epoch().await?;
+            let checkpoint = self.ensure_causal_event_checkpoint().await?;
+            // Creating the checkpoint can append a merge event. Load after
+            // that write and derive ancestry and recipients from one graph.
+            let event_store = NookDatabase::load_local_event_store(store_id.as_str()).await?;
+            let graph = event_store.load_graph(store_id.as_str())?;
+            let checkpoint_event_id = EventId::parse(&checkpoint)?;
+            let ordered_event_ids = graph.topological_order()?;
+            let key_epoch_event_id = EventId::parse(&key_epoch)?;
+            let verified_previous_key_epoch = match graph.get(&key_epoch_event_id) {
+                EventLookup::UnknownEvent => VerifiedPreviousEpoch::Unverified,
+                EventLookup::Recorded(event) if event.body.key_epoch == key_epoch_event_id => {
+                    VerifiedPreviousEpoch::Unverified
+                }
+                EventLookup::Recorded(event) => VerifiedPreviousEpoch::Verified(
+                    IdentityVaultEventId::parse(event.body.key_epoch.as_str())?,
+                ),
+            };
+            let committed_event_ids = ordered_event_ids
+                .iter()
+                .map(|event_id| IdentityVaultEventId::parse(event_id.as_str()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let checkpoint_ancestors = ordered_event_ids
+                .iter()
+                .filter(|event_id| graph.is_ancestor(event_id, &checkpoint_event_id))
+                .map(|event_id| IdentityVaultEventId::parse(event_id.as_str()))
+                .collect::<Result<Vec<_>, _>>()?;
+            ConnectedIdentityEvidence::Events(EventEvidence {
+                graph,
+                key_epoch: IdentityVaultEventId::parse(&key_epoch)?,
+                checkpoint: IdentityVaultEventId::parse(&checkpoint)?,
+                committed_event_ids,
+                checkpoint_ancestors,
+                verified_previous_key_epoch,
+            })
+        } else {
+            ConnectedIdentityEvidence::Legacy(&self.vault.meta)
         };
         let Some(envelopes) = self.vault.meta.auth.get(&identity.auth_id()) else {
             drop(evidence);
