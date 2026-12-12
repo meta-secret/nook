@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use super::{
-    AppKeyIdentityMembership, IdentityDirectory, IdentityDirectoryRejection, IdentitySelection,
+    AppKeyIdentityMembership, IdentityDirectoryRejection, IdentityDirectoryV1, IdentitySelection,
     LocalIdentityLog,
 };
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
@@ -225,7 +225,7 @@ impl IdentityRecord {
     }
 }
 
-impl IdentityDirectory {
+impl IdentityDirectoryV1 {
     /// The app keys local identities other than `identity_id` list.
     fn listed_elsewhere(&self, identity_id: &IdentityId) -> HashSet<AppId> {
         self.identities
@@ -392,8 +392,8 @@ impl IdentityDirectory {
 mod tests {
     use super::*;
     use crate::{
-        DeviceSigningPublicKey, IdentityCreation, IdentityVaultKeyOpening, MemberLabelState,
-        VaultKeys,
+        DeviceSigningPublicKey, IdentityCreation, IdentityDirectory, IdentityVaultKeyOpening,
+        MemberLabelState, VaultKeys,
     };
 
     fn member(app: &AppKey, label: &str) -> IdentityMember {
