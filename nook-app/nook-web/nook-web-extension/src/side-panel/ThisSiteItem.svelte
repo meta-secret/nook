@@ -7,6 +7,7 @@ service worker fills the active tab without submitting. Passkeys and API keys
 are shown for reference only.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import {
     Braces,
     Check,
@@ -149,17 +150,19 @@ are shown for reference only.
     {/if}
   </div>
   {#if 'label_key' in row.action}
-    <button
-      type="button"
-      class="side-panel-fill"
-      class:secondary-button={count === ThisSiteMatchCount.Several}
+    <Button
+      variant="plain"
+      class={[
+        'side-panel-fill',
+        { 'secondary-button': count === ThisSiteMatchCount.Several },
+      ]}
       aria-label={actionLabel(row.action.accessible_label_key)}
       aria-disabled={activity === ThisSiteFillActivity.Running}
       data-testid="side-panel-fill"
       onclick={() => onfill(row)}
     >
       {translateSelected(row.action.label_key)}
-    </button>
+    </Button>
   {/if}
   {#if result === ThisSiteRowResult.Shown}
     {#if fill.kind === ThisSiteFillKind.Failed}

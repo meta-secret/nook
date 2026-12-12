@@ -5,6 +5,7 @@ widget's consented enrollment; the panel sends only its window and shows
 whether the review started on the page. No secret reaches the panel.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import type { I18nKey } from '../../../nook-web-shared/src/generated/i18n-keys'
   import type { SiteSecretPageOffer } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
   import {
@@ -73,15 +74,15 @@ whether the review started on the page. No secret reaches the panel.
 
 {#if 'label_key' in offer}
   <div class="side-panel-site-status" data-testid="side-panel-page-offer">
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="side-panel-fill"
       aria-disabled={status === ThisSitePageOfferStatus.Pending}
       data-testid="side-panel-add-authenticator"
       onclick={() => void add()}
     >
       {translateSelected(offer.label_key)}
-    </button>
+    </Button>
     {#if status === ThisSitePageOfferStatus.Started || status === ThisSitePageOfferStatus.Missing}
       <p
         role="status"

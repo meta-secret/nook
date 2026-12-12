@@ -98,63 +98,31 @@
   border-radius: 0;
 }
 
-/* The card's own action bar: square cells, monospace capitals, hairline
- * dividers. The primary cell is the lit one. */
-.side-panel-action-bar {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  border-top: 1px solid var(--border);
-}
-
-.side-panel .side-panel-action-bar > button {
+/* The companion action bar allows wrapped labels in the narrow panel. */
+.side-panel .companion-actions > button {
   position: relative;
-  min-width: 0;
-  min-height: 46px;
-  padding: 10px 8px;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--foreground);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
   line-height: 1.3;
-  text-transform: uppercase;
   white-space: normal;
 }
 
-.side-panel .side-panel-action-bar > button + button {
-  border-left: 1px solid var(--border);
-}
-
-.side-panel .side-panel-action-bar > button.is-primary {
+.side-panel .companion-actions > button.is-primary {
   background: var(--accent);
 }
 
 .side-panel
-  .side-panel-action-bar
+  .companion-actions
   > button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
   background: var(--secondary);
-}
-
-.side-panel .side-panel-action-bar > button:focus-visible {
-  outline-offset: -2px;
 }
 
 /* Two cells wrap to rows when a language's labels do not fit side by
  * side in the narrowest panel. */
 @media (max-width: 359.98px) {
-  .side-panel-connect-card .side-panel-action-bar {
+  .side-panel-connect-card .companion-actions {
     grid-auto-flow: row;
   }
 
-  .side-panel
-    .side-panel-connect-card
-    .side-panel-action-bar
-    > button
-    + button {
+  .side-panel .side-panel-connect-card .companion-actions > button + button {
     border-top: 1px solid var(--border);
     border-left: 0;
   }
@@ -399,22 +367,12 @@
   padding: 0 var(--side-panel-gutter) 12px;
 }
 
-.side-panel-authenticator-search-field {
-  position: relative;
-  display: block;
+.side-panel .picker-filter > svg {
+  width: 14px;
+  height: 14px;
 }
 
-.side-panel-authenticator-search-field > svg {
-  position: absolute;
-  top: 50%;
-  left: 12px;
-  color: var(--muted-foreground);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.side-panel-authenticator-search-field input {
-  width: 100%;
+.side-panel .picker-filter input {
   padding-left: 34px;
 }
 

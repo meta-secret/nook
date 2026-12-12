@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import {
     I18N_KEYS,
     type I18nKey,
@@ -411,15 +412,15 @@
                   translatePlain(I18N_KEYS.ExtensionCompanionOtherVaults)}
               </p>
               {#if activeDeviceId && group.deviceId !== activeDeviceId}
-                <button
-                  type="button"
+                <Button
+                  variant="plain"
                   class="menu-secondary-action"
                   disabled={busy}
                   data-testid="companion-use-identity"
                   onclick={() => void useIdentity(group.deviceId)}
                 >
                   {translatePlain(I18N_KEYS.ExtensionCompanionUseIdentity)}
-                </button>
+                </Button>
               {/if}
             </div>
             <ul class="vault-list">
@@ -473,8 +474,8 @@
                       {translatePlain(I18N_KEYS.ExtensionCompanionDefaultVault)}
                     </span>
                   {:else}
-                    <button
-                      type="button"
+                    <Button
+                      variant="plain"
                       class="menu-secondary-action vault-make-default"
                       disabled={busy}
                       title={translatePlain(
@@ -484,7 +485,7 @@
                       onclick={() => void makeDefault(vault.vaultStoreId)}
                     >
                       {translatePlain(I18N_KEYS.ExtensionCompanionMakeDefault)}
-                    </button>
+                    </Button>
                   {/if}
                 </li>
               {:else}
@@ -510,10 +511,13 @@
     {/if}
 
     <div class="companion-actions">
-      <button
-        type="button"
-        class:secondary-button={groups.length > 0 &&
-          launcherIntent !== OpenCompanionLauncherIntent.Pair}
+      <Button
+        variant="plain"
+        class={{
+          'secondary-button':
+            groups.length > 0 &&
+            launcherIntent !== OpenCompanionLauncherIntent.Pair,
+        }}
         disabled={busy ||
           pairingCandidate.kind !== PairingCandidateKind.Selected}
         data-testid="connect-simple-vault-btn"
@@ -528,16 +532,16 @@
           : groups.length > 0
             ? translatePlain(I18N_KEYS.ExtensionCompanionConnectAnother)
             : translatePlain(I18N_KEYS.ExtensionCompanionConnectVault)}
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
+        variant="plain"
         class="secondary-button"
         data-testid="open-simple-vault-btn"
         onclick={openSimpleVault}
       >
         {translatePlain(I18N_KEYS.ExtensionCompanionOpenNook)}
         <ArrowUpRight size={14} aria-hidden="true" />
-      </button>
+      </Button>
     </div>
     {#if error}
       <p class="error-message" role="alert">{error}</p>

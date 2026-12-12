@@ -149,26 +149,29 @@ html:has(.side-panel-body) {
     color 120ms ease;
 }
 
-.side-panel .side-panel-text-button {
+.side-panel :is(.side-panel-text-button, .side-panel-icon-button) {
   position: relative;
   min-height: 36px;
-  padding: 6px 8px;
-  border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: var(--muted-foreground);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 .side-panel
-  .side-panel-text-button:is(:hover, :focus-visible):not(
-    :disabled,
-    [aria-disabled='true']
-  ) {
+  :is(.side-panel-text-button, .side-panel-icon-button):is(
+    :hover,
+    :focus-visible
+  ):not(:disabled, [aria-disabled='true']) {
   background: var(--accent);
   color: var(--foreground);
+}
+
+.side-panel .side-panel-text-button {
+  padding: 6px 8px;
+  border: 0;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .side-panel
@@ -177,25 +180,11 @@ html:has(.side-panel-body) {
 }
 
 .side-panel .side-panel-icon-button {
-  position: relative;
   width: 36px;
   min-width: 36px;
   height: 36px;
-  min-height: 36px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--muted-foreground);
-}
-
-.side-panel
-  .side-panel-icon-button:is(:hover, :focus-visible):not(
-    :disabled,
-    [aria-disabled='true']
-  ) {
-  background: var(--accent);
-  color: var(--foreground);
 }
 
 /* Open vault: a text link from 380px; below that an icon button beside

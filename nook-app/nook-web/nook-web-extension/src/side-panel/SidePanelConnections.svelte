@@ -5,6 +5,7 @@ starts the connect at once and shows the connect card in place while it
 runs; the sections already name every connected identity and vault.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { Plus } from '@lucide/svelte'
   import {
     I18N_KEYS,
@@ -67,14 +68,14 @@ runs; the sections already name every connected identity and vault.
   {:else}
     <SidePanelIdentitySync {i18n} {identitySync} />
     <!-- Secondary to everything above it: a quiet text action. -->
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="side-panel-quiet-action"
       data-testid="side-panel-connect"
       onclick={onconnect}
     >
       <Plus size={14} aria-hidden="true" />
       {translatePlain(I18N_KEYS.ExtensionActionConnectAnother)}
-    </button>
+    </Button>
   {/if}
 </div>
