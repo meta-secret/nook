@@ -1,31 +1,14 @@
 import type { KnipConfig } from "knip";
+import { parse, print } from "svelte/compiler";
 
 // Knip 6 runs from nook-web: it analyzes only files under its root, and every
 // surface shares components from nook-web-shared.
 
-const scriptBlock =
-  /<script(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/script>/gi;
-const styleBlock =
-  /<style(?![\w-])(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/style>/gi;
-const htmlComment = /<!--[\s\S]*?-->/g;
-const memberAccess = /(?<![\w$.])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g;
+interface ModernSvelteOptions {
+  readonly modern: true;
+}
 
-/** Knip's own Svelte compiler keeps only import lines, so member uses such as
- * `LogoSize.Small` or `<Select.Root>` are invisible to it. This passes the
- * whole script bodies, plus each `Name.member` written in the markup. */
-const svelte = (text: string): string => {
-  const scripts = [...text.matchAll(scriptBlock)].map((match) => match[1]);
-  const markup = text
-    .replace(scriptBlock, "")
-    .replace(styleBlock, "")
-    .replace(htmlComment, "");
-  const accesses = [...markup.matchAll(memberAccess)].map(
-    (match) => `${match[0]};`,
-  );
-  return [...scripts, ...accesses].join("\n");
-};
-
-const config: KnipConfig = {
+export default {
   include: ["files", "exports", "types", "enumMembers", "namespaceMembers"],
   includeEntryExports: true,
   ignoreExportsUsedInFile: true,
@@ -105,7 +88,19 @@ const config: KnipConfig = {
     "nook-web-extension/src/**/*.{ts,svelte}",
     "!nook-web-extension/src/**/*.d.ts",
   ],
-  compilers: { svelte },
-};
-
-export default config;
+  compilers: {
+    // Knip needs both scripts and template-only uses like <Select.Root>
+    // and {LogoSize.Small}. Svelte keeps component CSS out of the fragment.
+    svelte(text: string): string {
+      const options: ModernSvelteOptions = { modern: true };
+      const { module, instance, fragment } = parse(text, options);
+      const scripts = [module, instance]
+        .filter((script) => script?.type === "Script")
+        .map((script) => print(script.content).code);
+      const markup = print(fragment).code.replace(/<!--[\s\S]*?-->/g, " ");
+      const member = /(?<![\w$.])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g;
+      const accesses = [...markup.matchAll(member)].map((match) => `${match[0]};`);
+      return [...scripts, ...accesses].join("\n");
+    },
+  },
+} satisfies KnipConfig;
