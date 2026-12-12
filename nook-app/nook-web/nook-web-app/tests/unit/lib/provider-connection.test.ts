@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { err, ok, type Result } from 'neverthrow'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
@@ -319,7 +320,7 @@ describe('keyring recovery from a sync provider', () => {
       words: ['amber', 'falcon', 'tide'],
       log: { state: 'absent' },
     },
-    details: { devices: { state: 'Unavailable' }, vaults: [] },
+    details: KeyringDetailsFixture.unavailable(),
   }
 
   /** The recovery screen with a picked folder staged, and what the folder

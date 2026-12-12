@@ -65,6 +65,7 @@ function admitted(
       ],
       devices: [],
       deviceCount: 2,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       mounts: [],

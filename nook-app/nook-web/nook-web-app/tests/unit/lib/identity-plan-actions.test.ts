@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { NookFailureFixture } from '../nook-failure-fixture'
 import type { NookFailure } from '$app-wasm'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -63,7 +64,7 @@ function family(decisions: IdentityDecision[]): ProviderIdentityChoice {
     decisions,
     setup: { kind: 'requestToJoin' },
     recovery: 'notOffered',
-    details: { devices: { state: 'Unavailable' }, vaults: [] },
+    details: KeyringDetailsFixture.unavailable(),
     passkey_check: 'Available',
     vaults: [],
   }

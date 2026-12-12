@@ -61,6 +61,7 @@ const emptyKeyring: IdentityControlSnapshot = {
   members: [],
   devices: [],
   deviceCount: 0,
+  creation: { state: 'Unavailable' },
   extensionOnThisDevice: 'notJoined',
   joinRequests: [],
   vaults: [],

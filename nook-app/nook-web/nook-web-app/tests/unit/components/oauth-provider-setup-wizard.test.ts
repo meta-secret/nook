@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { err, ok } from 'neverthrow'
@@ -106,6 +107,7 @@ function useIdentity(vault: VaultState): void {
     ],
     devices: [],
     deviceCount: 1,
+    creation: { state: 'Unavailable' },
     extensionOnThisDevice: 'notJoined',
     joinRequests: [],
     vaults: [],
@@ -551,15 +553,16 @@ describe('Google Drive provider setup', () => {
         name: { state: 'named', name: 'Signed keyring' },
       },
       details: {
-        devices: {
-          state: 'Listed',
-          devices: [
-            { label: 'Office laptop', app_id: '0011223344556677' },
-            { label: '', app_id: '8899aabbccddeeff' },
-          ],
+        site: {
+          state: 'RecordedWithPasskey',
+          origin: 'http://localhost:5173',
+          rp_id: 'localhost',
         },
+        created_at: first.created,
+        devices: { state: 'Locked' },
         vaults: [first, second].map(({ storeId, name }) => ({
           store_id: storeId,
+          site: { state: 'Recorded', origin: 'https://nokey.sh' },
           name,
         })),
       },
@@ -581,6 +584,7 @@ describe('Google Drive provider setup', () => {
           identityId: 'idn_strangerabc',
           words: ['ripple', 'canvas', 'orbit'],
           name: { state: 'named', name: 'Personal' },
+          devices: KeyringDetailsFixture.unlocked(),
           outcome: 'opens',
           vaults: [
             {
@@ -627,16 +631,12 @@ describe('Google Drive provider setup', () => {
     expect(identity.textContent).not.toContain('Family')
     const deviceDisclosure = card.getByTestId('provider-keyring-devices')
     expect(deviceDisclosure.hasAttribute('open')).toBe(false)
-    expect(deviceDisclosure.querySelector('summary')?.textContent?.trim()).toBe(
-      enLocale.provider_vaults.devices_disclosure.replace('{count}', '2'),
-    )
-    const devices = within(deviceDisclosure)
-    expect(devices.getByText('Office laptop').textContent).toBe('Office laptop')
-    const laptopId = devices.getByText('0011223344556677')
-    expect(laptopId.closest('li')?.textContent).toContain('Office laptop')
-    const phoneId = devices.getByText('8899aabbccddeeff')
-    expect(phoneId.closest('li')?.textContent?.trim()).toBe('8899aabbccddeeff')
-    expect(deviceDisclosure.querySelectorAll('details')).toHaveLength(0)
+    expect(check).not.toHaveBeenCalled()
+    expect(card.getByText('http://localhost:5173')).toBeTruthy()
+    expect(card.getByText('localhost')).toBeTruthy()
+    expect(identity.textContent).not.toContain('Office laptop')
+    expect(identity.textContent).not.toContain('0011223344556677')
+    expect(identity.textContent).not.toContain('Android')
     const vaultDisclosure = card.getByTestId('provider-keyring-vaults')
     expect(vaultDisclosure.hasAttribute('open')).toBe(false)
     expect(vaultDisclosure.querySelector('summary')?.textContent?.trim()).toBe(
@@ -665,6 +665,18 @@ describe('Google Drive provider setup', () => {
       expect(identity.dataset.standing).toBe('openedByPasskey'),
     )
     expect(check).toHaveBeenCalledWith(DRIVE_SOURCE)
+    expect(deviceDisclosure.querySelector('summary')?.textContent?.trim()).toBe(
+      enLocale.provider_vaults.devices_disclosure.replace('{count}', '2'),
+    )
+    const devices = within(deviceDisclosure)
+    expect(deviceDisclosure.textContent).toContain('macOS')
+    const laptopId = devices.getByText('0011223344556677')
+    expect(laptopId.closest('li')?.textContent).toContain('Office laptop')
+    const phoneId = devices.getByText('8899aabbccddeeff')
+    expect(phoneId.closest('li')?.textContent?.trim()).toBe('8899aabbccddeeff')
+    expect(deviceDisclosure.querySelectorAll('details')).toHaveLength(0)
+    expect(vaultDisclosure.textContent).toContain('Android')
+    expect(vaultDisclosure.textContent).toContain('2025')
     expect(heading.textContent?.trim()).toBe('Signed keyring')
     expect(heading.getAttribute('title')).toBe('idn_strangerabc')
     expect(card.getAllByText('ripple-canvas-orbit')).toHaveLength(1)
@@ -758,6 +770,7 @@ describe('Google Drive provider setup', () => {
             identityId: 'idn_strangerabc',
             words: ['ripple', 'canvas', 'orbit'],
             name: { state: 'unknown' },
+            devices: { state: 'Locked' },
             outcome: 'doesNotOpen',
             vaults: [
               {
@@ -818,7 +831,10 @@ describe('Google Drive provider setup', () => {
                 join: 'notAsked',
               },
             },
-            details: { devices: { state: 'Listed', devices: [] }, vaults: [] },
+            details: {
+              ...KeyringDetailsFixture.unavailable(),
+              devices: { state: 'Locked' },
+            },
           },
         ],
       },
@@ -836,7 +852,7 @@ describe('Google Drive provider setup', () => {
 
     const card = within(await view.findByTestId('setup-identity'))
     expect(card.getByTestId('provider-keyring-devices').textContent).toContain(
-      vault.t(I18N_KEYS.ProviderVaultsNoLinkedDevices),
+      vault.t(I18N_KEYS.ProviderVaultsDevicesLocked),
     )
     expect(card.getByTestId('provider-keyring-vaults').textContent).toContain(
       vault.t(I18N_KEYS.ProviderVaultsNoLinkedVaults),
@@ -868,6 +884,7 @@ describe('Google Drive provider setup', () => {
           identityId: 'idn_strangerabc',
           words: ['ripple', 'canvas', 'orbit'],
           name: { state: 'named', name: 'Previous account label' },
+          devices: { state: 'Locked' },
           outcome: 'opens',
           vaults: [],
         },

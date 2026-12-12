@@ -208,6 +208,7 @@ describe('IdentityPages', () => {
       members: [],
       devices: [],
       deviceCount: 0,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [
@@ -324,6 +325,7 @@ describe('naming this browser in its keyring', () => {
       ],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [],
@@ -355,20 +357,13 @@ describe('naming this browser in its keyring', () => {
     return { vault, rename, sync }
   }
 
-  test('an unnamed browser takes its browser name before it publishes', async () => {
+  test('sync never publishes an unnamed browser’s local device description', async () => {
     const { vault, rename, sync } = openKeyring('')
 
     await vault.identityControl.followOpenVault()
 
-    expect(rename).toHaveBeenCalledOnce()
-    const [call] = rename.mock.calls
-    if (!call) throw new Error('Expected a rename')
-    const [appId, name] = call
-    expect(appId).toBe('app_here')
-    expect(name.trim()).not.toBe('')
-    expect(Math.min(...rename.mock.invocationCallOrder)).toBeLessThan(
-      Math.min(...sync.mock.invocationCallOrder),
-    )
+    expect(rename).not.toHaveBeenCalled()
+    expect(sync).toHaveBeenCalledOnce()
   })
 
   test('a browser with a name keeps it', async () => {

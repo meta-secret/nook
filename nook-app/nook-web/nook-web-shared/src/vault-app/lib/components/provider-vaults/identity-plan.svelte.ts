@@ -77,10 +77,9 @@ export type PlannedDecision = {
   readonly decision: IdentityDecision;
 };
 
-/** Drive's read-only controls in the card's header and in its body. */
+/** Drive's passkey check control. */
 export type CompactIdentityCard = {
   readonly reveal: Snippet<[ProviderIdentityChoice]>;
-  readonly details: Snippet<[ProviderIdentityChoice]>;
 };
 
 export enum IdentityRunKind {

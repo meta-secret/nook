@@ -31,6 +31,7 @@ const passkeyOpens: CredentialCheckReport = {
       identityId: 'idn_personalide',
       words: ['amber', 'falcon', 'tide'],
       name: { state: 'named', name: 'Personal' },
+      devices: { state: 'Locked' },
       outcome: 'opens',
       vaults: [
         {
@@ -44,6 +45,7 @@ const passkeyOpens: CredentialCheckReport = {
       identityId: 'idn_otheridenti',
       words: ['ripple', 'canvas', 'orbit'],
       name: { state: 'unknown' },
+      devices: { state: 'Locked' },
       outcome: 'doesNotOpen',
       vaults: [
         {

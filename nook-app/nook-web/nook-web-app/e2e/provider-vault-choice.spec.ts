@@ -189,15 +189,15 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     ).toHaveText(enLocale.first_run.identity_not_member)
     const devices = identityA.getByTestId('provider-keyring-devices')
     const deviceSummary = devices.locator(':scope > summary')
-    await expect(deviceSummary).toHaveText(
-      enLocale.provider_vaults.devices_disclosure.replace('{count}', '1'),
+    await expect(identityA.getByTestId('keyring-origin')).toContainText(
+      new URL(deviceA.url()).origin,
     )
+    await expect(deviceSummary).toHaveText(enLocale.workspace.section_devices)
     await expect(devices).not.toHaveAttribute('open', '')
     await deviceSummary.press('Enter')
-    await expect(devices.getByRole('listitem')).toHaveCount(1)
-    const device = devices.getByRole('listitem')
-    await expect(device).toContainText(/[0-9a-f]{16}$/)
-    await expect(device.getByRole('button')).toHaveCount(0)
+    await expect(devices).toContainText(enLocale.provider_vaults.devices_locked)
+    await expect(devices.getByRole('listitem')).toHaveCount(0)
+    await expect(devices).not.toContainText(/[0-9a-f]{16}/)
     const vaults = identityA.getByTestId('provider-keyring-vaults')
     const vaultSummary = vaults.locator(':scope > summary')
     await expect(vaultSummary).toHaveText(

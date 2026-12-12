@@ -144,6 +144,10 @@ export class GuidedCloudInventory {
   close(): void {
     this.closed = true;
     this.admitted = false;
+    this.clearChecks();
+  }
+
+  clearChecks(): void {
     this.access.clearKeyring();
     this.checkedReports = [];
   }
@@ -311,8 +315,14 @@ export class GuidedCloudInventory {
       source: this.source,
     };
     const generation = this.readGeneration;
+    const epoch = this.vault.identityControl.evidenceEpoch;
+    this.checkedReports = [];
     const checked = await this.access.checkKeyring(source);
-    if (!this.current() || generation !== this.readGeneration)
+    if (
+      !this.current() ||
+      generation !== this.readGeneration ||
+      epoch !== this.vault.identityControl.evidenceEpoch
+    )
       return err(this.vault.t(I18N_KEYS.AccessCheckPasskeyFailed));
     this.checkedReports = checked.isOk() ? [checked.value] : [];
     return checked.mapErr((failure) => this.vault.t(failure.translationKey));
