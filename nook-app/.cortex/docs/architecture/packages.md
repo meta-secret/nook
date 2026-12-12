@@ -15,8 +15,10 @@ Team owner: development core.
 ### Shared Leaf: `nook-app-common`
 
 - **Cross-cutting primitives:** Owns dependency-light facilities needed by sibling portable crates without depending on their auth, event, or vault domains.
-- **Versioned types.** Owns `Versioned`, `VersionFamily`, `Nested`,
-  history traversal and registry descriptors.
+- **Versioned types.** Owns `ObjectVersion`, `Versioned`, `VersionFamily`,
+  `Nested`, history traversal and registry descriptors. The shared
+  type enforces positivity. Each domain family declares which versions
+  it supports.
 - **Strict scope:** Authentication policy stays in `nook-auth2`, vault semantics stay in `nook-core`, and browser behavior stays in `nook-wasm` or the web packages.
 
 ### Persisted type ownership

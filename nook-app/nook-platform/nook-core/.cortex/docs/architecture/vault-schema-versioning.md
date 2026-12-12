@@ -16,9 +16,9 @@ This vault-specific contract follows the repository-wide
 ## Version axes
 
 The product, each package and each writer format have separate
-semantic versions. Each registered struct or enum uses its own
-positive integer. Compare that integer with the target for the
-same object to decide whether it needs migration.
+semantic versions. Each registered struct or enum declares its own
+`ObjectVersion`. Keep the signed body schema, protocol versions and
+vault save counter distinct from this value.
 
 - **App semver**
   - **Current value:** Release tag
@@ -75,9 +75,10 @@ types, encrypted records, caches and provider checkpoints. Follow
 to the Rust crate that reads and writes each type.
 
 1. **Declare the version once.** Give each payload a concrete name
-   such as `FooV1`. Implement `Versioned` with a positive
-   `const VERSION: u32` and its `Family`. The `FooVersions` enum owns
-   one stable ID and one variant for each supported payload.
+   such as `FooV1`. Its `Versioned` implementation declares
+   `const VERSION: ObjectVersion = ObjectVersion::new(1);` and
+   `type Family = FooVersions;`. The family owns one stable ID
+   and one variant for each supported payload.
 2. **Let the history select current.** Start with `Initial<FooV1>`.
    Append each higher version with `Next` and a typed conversion from
    its immediate predecessor. Keep those conversions beside the types.
@@ -85,8 +86,9 @@ to the Rust crate that reads and writes each type.
    separate latest-version number or a manual alias to `FooV2`.
 3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
    parent fields, including inside collections. The serializer writes
-   `[version, payload]`. The reader uses the integer to select exactly
-   one concrete decoder. Reject unknown numbers and malformed pairs.
+   `[version, payload]`. The reader validates the tag as an
+   `ObjectVersion`. The family selects exactly one concrete decoder.
+   Reject unknown versions and malformed pairs.
    Never try successive payload shapes to guess a version.
 4. **Resolve every stored value on read.** Call `.curr()` on the decoded
    union. The shared code runs the necessary steps in order. The owner
@@ -103,13 +105,31 @@ to the Rust crate that reads and writes each type.
    children can advance independently. Verify unaffected values, invalid
    tags, source mismatches and unsupported destinations.
 
+### Validating an object version
+
+[`ObjectVersion`](../../../../nook-app-common/src/versioned.rs) wraps
+`NonZeroU32`. It guarantees a positive number. The family checks
+whether that number occurs in its history. For a family with versions
+1, 2 and 4, `ObjectVersion::try_from(3_u32)` succeeds but a migration to
+version 3 fails with `Unsupported`.
+
+- Use `ObjectVersion::new(1)` for a declared constant. Zero fails
+  during constant evaluation. At a boundary that supplies a raw
+  `u32`, use `ObjectVersion::try_from(raw)` and handle invalid input.
+- Use `ObjectVersion` for `VERSION`, `CURRENT`, family lookups,
+  descriptors, both `Migration` endpoints and all version fields in
+  `MigrationError`. Use `.get()` only where the underlying number
+  is required, such as a fixed integer codec or a constant comparison.
+- Serde encodes the value transparently as the same positive integer.
+  Existing tags, signed bytes and archive entries need no rewrite.
+
 ### Distinguishing storage from protocol fields
 
 - **Local records.** Register the persisted object. For example,
   `SecretSearchCatalog` groups entries in memory. The encrypted
   `SecretSearchCatalogBucket` is the persisted unit.
 - **Existing encodings.** Map the original wire tag to the concrete
-  type's integer version. V1 search buckets keep their `u8` field.
+  type's `ObjectVersion`. V1 search buckets keep their `u8` field.
   The sealed GitHub discovery checkpoint keeps its string tag `"V1"`.
   Registering these families requires no rewrite.
 - **Versioned storage keys.** The [local identity directory](../../../../.cortex/docs/architecture/identity-vault-architecture.md#local-directory-phase)
@@ -166,7 +186,8 @@ The event stays at version `2`. Only provenance upgrades to V2.
 Its relying party ID remains at V1. Neither signature needs replacing.
 
 The storage reader calls `.curr()` to return the latest payload.
-To target one version explicitly, use `.migrate()` with two integers.
+To target one version explicitly, pass two `ObjectVersion` values to
+`.migrate()` through `Migration`.
 Here `event` is the V2 event with V1 evidence from the
 [mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs).
 
@@ -200,12 +221,12 @@ changes one enum inside `IdentityEventV2`. Its field stays
    `Nested<CreationRpIdVersions>`. Extend the family union.
 
    ```rust
-   use nook_app_common::Versioned;
+   use nook_app_common::{ObjectVersion, Versioned};
    use serde::Serialize;
 
    impl Versioned for IdentityProvenanceV2 {
        type Family = IdentityProvenanceVersions;
-       const VERSION: u32 = 2;
+       const VERSION: ObjectVersion = ObjectVersion::new(2);
    }
 
    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -221,8 +242,8 @@ changes one enum inside `IdentityEventV2`. Its field stays
    `From` for each payload into the union.
 3. In `impl VersionFamily`, set `type History` to
    `Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>`.
-   Read each variant's number from its payload in `version()`. Resolve
-   the nested `rp_id` in `into_payload()`. The application type
+   In `version()`, return `VersionedObject::version_of(value)` for each
+   variant's payload. Resolve the nested `rp_id` in `into_payload()`.
    `Current<IdentityProvenanceVersions>` follows the last entry automatically.
 4. Extract V1 with `TryFrom<IdentityProvenanceVersions>`. Implement
    `From<IdentityProvenanceV1> for IdentityProvenanceV2` beside the
@@ -230,9 +251,9 @@ changes one enum inside `IdentityEventV2`. Its field stays
    recipients and signature. Keep `Unrecorded` unchanged. A future V3
    needs only a V2-to-V3 step. V1 inputs will pass through V2.
 5. Keep `const _: () = IdentityProvenanceVersions::CHECK;` at module
-   scope. Rust rejects zero, repeated or decreasing versions, a payload
-   from another family, a missing adjacent conversion or registration
-   of a stale type.
+   scope. Rust rejects repeated or decreasing versions, a payload from
+   another family, a missing adjacent conversion or registration of a
+   stale type.
 6. Register `IdentityProvenance::descriptor()` once for the family.
    Update its history. Round-trip both inputs and verify both signatures,
    the event ID and the unchanged parent version.
@@ -416,7 +437,7 @@ or an explicit adapter for a custom encoding.
 - Supply the chronological change history at
   `tools/format-registry/history/<id>.json`. The archive renders object
   version `2` as `2.0.0` to preserve its established history format.
-  Migration code uses the integer directly. Choose the writer's SemVer
+  Migration code uses `ObjectVersion`. Choose the writer's SemVer
   separately.
 - The aggregate `tools/format-registry/history.json` contains
   `schemaVersion: 1` and `objects` sorted by stable ID. Each object's
