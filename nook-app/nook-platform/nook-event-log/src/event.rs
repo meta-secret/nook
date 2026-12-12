@@ -1,7 +1,8 @@
 //! Vault event envelope, typed domain operations, and signing helpers.
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use nook_auth2::RecordTypeDeclaration;
 use std::{fmt, str};
@@ -645,7 +646,7 @@ mod tests {
 
     #[test]
     fn an_operation_cannot_migrate_to_an_unimplemented_object_revision() {
-        use nook_app_common::{Migration, Revisioned};
+        use nook_app_common::Migration;
         let requested = Migration {
             from: VaultOperationV1::VERSION,
             to: Version::new(2, 0, 0),

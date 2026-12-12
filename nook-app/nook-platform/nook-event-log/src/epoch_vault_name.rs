@@ -6,7 +6,8 @@
 )]
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use nook_auth2::OpaqueCiphertext;
 use serde::ser::Error as _;
