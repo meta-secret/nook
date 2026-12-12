@@ -221,6 +221,8 @@ serves `/logs` and `/app-logs`. A Simple preview mounted at `/simple/` serves
 - **Rust status channel:** `$lib/nook` awaits batches from a detached receiver
   and logs them in the `wasm` scope at `debug`. Waiting holds no manager borrow.
   Closing the last sender wakes the consumer and releases the receiver.
+  A rejected read ends the consumer and releases the receiver. Its warning
+  records only the failure category decoded by Rust.
 
 ## e2e integration (per-test log attachment)
 
