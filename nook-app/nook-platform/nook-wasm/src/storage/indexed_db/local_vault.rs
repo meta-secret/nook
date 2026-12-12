@@ -499,22 +499,22 @@ impl NookDatabase {
             label: RegistryLabelUpdate::Set(trimmed),
             touch_unlock: false,
         });
-        NookDatabase::save_vault_registry(&registry).await?;
         if let VaultSnapshotLookup::Stored(content) =
             NookDatabase::load_vault_blob(store_id).await?
         {
             let document = nook_core::VaultFormatDocument::new(&content);
-            let named = match SimpleGeneration::native_format() {
-                nook_core::VaultGenerationFormat::Baseline => document.rename_in_place(trimmed)?,
-                nook_core::VaultGenerationFormat::Isolated => document.rename(trimmed)?,
-            };
+            let named = document.rename_in_place(nook_core::VaultLabelUpdate {
+                store_id,
+                name: trimmed,
+                generation: SimpleGeneration::native_format(),
+            })?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &NookDatabase::vault_blob_key(store_id),
                 value: named.as_str(),
             })
             .await?;
         }
-        Ok(())
+        NookDatabase::save_vault_registry(&registry).await
     }
 }
 
