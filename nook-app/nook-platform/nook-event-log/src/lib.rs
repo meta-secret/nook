@@ -73,12 +73,12 @@ pub use identity_control::{
     IdentityInvite, IdentityInviteIssue, IdentityInviteJoin, IdentityInviteProof,
     IdentityJoinRequest, IdentityMemberAddition, IdentityMemberApprover, IdentityMemberKeys,
     IdentityMemberKind, IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions,
-    IdentityNaming, IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceVersions,
-    IdentityProviderMount, IdentityRecoveryAddition, IdentityRecoveryApproval,
-    IdentityRecoveryMember, IdentityVaultDekGrant, IdentityVaultDekLookup, IdentityVaultEpochDeks,
-    IdentityVaultRegistration, MemberDevice, MemberDeviceV1, MemberDeviceVersions,
-    MemberSealedName, MemberSealedPlatform, MemberVaultDek, ObservedRpId, OpenedVaultDek,
-    ProvenanceSigning, ProviderMountId, S3MountTarget,
+    IdentityNaming, IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceV2,
+    IdentityProvenanceVersions, IdentityProviderMount, IdentityRecoveryAddition,
+    IdentityRecoveryApproval, IdentityRecoveryMember, IdentityVaultDekGrant,
+    IdentityVaultDekLookup, IdentityVaultEpochDeks, IdentityVaultRegistration, MemberDevice,
+    MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform, MemberVaultDek,
+    ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId, S3MountTarget,
 };
 pub use location::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,

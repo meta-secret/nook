@@ -42,15 +42,17 @@ impl From<&IdentityProvenance> for ProviderSiteHint {
     fn from(provenance: &IdentityProvenance) -> Self {
         match provenance {
             IdentityProvenance::Unrecorded => Self::Unrecorded,
-            IdentityProvenance::Recorded { origin, rp_id, .. } => match rp_id {
-                CreationRpId::Unrecorded => Self::Recorded {
-                    origin: origin.clone(),
-                },
-                CreationRpId::Observed(id) => Self::RecordedWithPasskey {
-                    origin: origin.clone(),
-                    rp_id: id.clone(),
-                },
-            },
+            IdentityProvenance::Recorded { origin, rp_id, .. } => {
+                match rp_id.as_family().signed() {
+                    CreationRpId::Unrecorded => Self::Recorded {
+                        origin: origin.clone(),
+                    },
+                    CreationRpId::Observed(id) => Self::RecordedWithPasskey {
+                        origin: origin.clone(),
+                        rp_id: id.clone(),
+                    },
+                }
+            }
         }
     }
 }
@@ -156,11 +158,11 @@ impl<'a> VerifiedKeyring<'a> {
             let event = self.registration(vault)?;
             registrations.push(ProviderVaultRegistration {
                 store_id: vault.store_id.clone(),
-                site: ProviderSiteHint::from(&event.provenance),
+                site: ProviderSiteHint::from(event.provenance()?),
                 registered_at: ProviderVaultTime::try_from(event)?,
                 registrar: self.registrar(event),
                 registrar_device: CreatorDevice::open(CreatorDeviceRequest {
-                    provenance: &event.provenance,
+                    provenance: event.provenance()?,
                     app_key,
                 }),
             });
@@ -175,12 +177,12 @@ impl<'a> VerifiedKeyring<'a> {
             vaults.push(ProviderKeyringVault {
                 store_id: vault.store_id.clone(),
                 name: ProviderVaultName::Unknown,
-                site: ProviderSiteHint::from(&registered.provenance),
+                site: ProviderSiteHint::from(registered.provenance()?),
             });
         }
         Ok(ProviderKeyringDetails {
             created_at: ProviderVaultTime::try_from(self.genesis)?,
-            site: ProviderSiteHint::from(&self.genesis.provenance),
+            site: ProviderSiteHint::from(self.genesis.provenance()?),
             devices: ProviderKeyringDevices::Locked,
             vaults,
         })
@@ -202,7 +204,7 @@ impl<'a> VerifiedKeyring<'a> {
         if let MemberAccess::Denied = self.access(app_key) {
             return Ok(KeyringCreation::Unavailable);
         }
-        let provenance = &self.genesis.provenance;
+        let provenance = self.genesis.provenance()?;
         Ok(KeyringCreation::Verified {
             created_at: ProviderVaultTime::try_from(self.genesis)?,
             site: ProviderSiteHint::from(provenance),

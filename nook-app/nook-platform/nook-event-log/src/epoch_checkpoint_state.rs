@@ -5,10 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use nook_auth2::StoredSecretRecord;
 use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
@@ -27,7 +24,7 @@ pub type EpochMetadataState = Current<EpochMetadataStateVersions>;
 
 impl Versioned for EpochMetadataStateV1 {
     type Family = EpochMetadataStateVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum EpochMetadataStateVersions {
@@ -38,9 +35,9 @@ impl VersionFamily for EpochMetadataStateVersions {
     const ID: ObjectId = ObjectId::EpochMetadataState;
     type History = Initial<EpochMetadataStateV1>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => EpochMetadataStateV1::VERSION,
         }
     }
 
