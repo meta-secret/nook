@@ -202,7 +202,7 @@ pub enum MigrationError {
 }
 
 /// Implemented by each object's enum of supported payloads. The storage
-/// adapter decodes a concrete source variant before calling `migrate`.
+/// adapter decodes a concrete source variant before calling `curr` or `migrate`.
 pub trait VersionFamily: Sized {
     const ID: ObjectId;
     type Current: Versioned<Family = Self>;
@@ -217,11 +217,9 @@ pub trait VersionFamily: Sized {
         self
     }
 
-    /// Extract the current payload, resolving independently versioned children.
-    ///
-    /// # Errors
-    /// Reject an unconverted historical variant or an unsupported nested migration.
-    fn into_payload(self) -> Result<Current<Self>, MigrationError>;
+    /// Convert any supported variant and its children to their current payloads.
+    #[must_use]
+    fn curr(self) -> Current<Self>;
 
     /// # Errors
     /// Reject a mismatched source, unsupported path or wrong destination.
@@ -260,17 +258,6 @@ pub trait VersionFamily: Sized {
                 }
             }
         }
-    }
-
-    /// # Errors
-    /// Propagate this object's migration failure or that of a nested object.
-    fn curr(self) -> Result<Current<Self>, MigrationError> {
-        let from = self.version();
-        self.migrate(Migration {
-            from,
-            to: Current::<Self>::VERSION,
-        })?
-        .into_payload()
     }
 }
 
@@ -359,9 +346,9 @@ impl VersionedObject {
     /// The current payload must be at least as new as every supported variant.
     ///
     /// ```compile_fail,E0080
-    /// use nook_app_common::{MigrationError, ObjectId, ObjectVersion, Versioned, VersionedObject, VersionFamily};
+    /// use nook_app_common::{ObjectId, ObjectVersion, Versioned, VersionedObject, VersionFamily};
     /// struct First;
-    /// struct Second;
+    /// struct Second(First);
     /// enum Family { V1(First), V2(Second) }
     /// impl Versioned for First {
     ///     const VERSION: ObjectVersion = ObjectVersion::new(1);
@@ -380,16 +367,13 @@ impl VersionedObject {
     ///             Self::V2(second) => VersionedObject::version_of(second),
     ///         }
     ///     }
-    ///     fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    ///     fn curr(self) -> Self::Current {
     ///         match self {
-    ///             Self::V1(first) => Ok(first),
-    ///             Self::V2(_) => Err(MigrationError::TargetMismatch {
-    ///                 requested: First::VERSION, actual: Second::VERSION,
-    ///             }),
+    ///             Self::V1(first) | Self::V2(Second(first)) => first,
     ///         }
     ///     }
     /// }
-    /// const _: ObjectVersion = VersionedObject::version_of(&Second);
+    /// const _: ObjectVersion = VersionedObject::version_of(&Second(First));
     /// ```
     #[must_use]
     pub const fn version_of<T: Versioned>(_: &T) -> ObjectVersion {
@@ -510,9 +494,9 @@ mod tests {
             }
         }
 
-        fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        fn curr(self) -> Current<Self> {
             let Self::V1(label) = self;
-            Ok(label)
+            label
         }
     }
 
@@ -541,11 +525,11 @@ mod tests {
             }
         }
 
-        fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        fn curr(self) -> Current<Self> {
             let Self::V1(ProfileV1 { mode, label }) = self;
-            let mode = Nested::from(ModeVersions::V4(mode.curr()?));
-            let label = Nested::from(LabelVersions::V1(label.curr()?));
-            Ok(ProfileV1 { mode, label })
+            let mode = Nested::from(ModeVersions::V4(mode.curr()));
+            let label = Nested::from(LabelVersions::V1(label.curr()));
+            ProfileV1 { mode, label }
         }
     }
 
@@ -657,13 +641,11 @@ mod tests {
             }
         }
 
-        fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        fn curr(self) -> Current<Self> {
             match self {
-                Self::V4(value) => Ok(value),
-                Self::V1(_) | Self::V2(_) => Err(MigrationError::TargetMismatch {
-                    requested: Self::CURRENT,
-                    actual: self.version(),
-                }),
+                Self::V1(value) => value.upgrade::<ModeV2>().upgrade(),
+                Self::V2(value) => value.upgrade(),
+                Self::V4(value) => value,
             }
         }
     }
@@ -677,8 +659,13 @@ mod tests {
             to: ModeV2::VERSION,
         })?;
         assert_eq!(at_v2, ModeVersions::V2(ModeV2::Offline));
-        let mode: ModeV4 = ModeVersions::V1(ModeV1).curr()?;
+        let mode: ModeV4 = ModeVersions::V1(ModeV1).curr();
         assert_eq!(mode.location, Location::Local);
+        let migrated = ModeVersions::V1(ModeV1).migrate(Migration {
+            from: ModeV1::VERSION,
+            to: ModeV4::VERSION,
+        })?;
+        assert_eq!(migrated, ModeVersions::V4(mode));
         assert_eq!(ModeVersions::CURRENT, ModeV4::VERSION);
         Ok(())
     }
@@ -701,7 +688,7 @@ mod tests {
         let decoded: Nested<ProfileVersions> = serde_json::from_str(stored)?;
         assert_eq!(serde_json::to_string(&decoded)?, stored);
 
-        let current = decoded.curr()?;
+        let current: ProfileV1 = decoded.curr();
         assert_eq!(
             current.label.as_family(),
             &LabelVersions::V1(LabelV1::Shared)
@@ -720,7 +707,7 @@ mod tests {
         );
         let reloaded: Nested<ProfileVersions> = serde_json::from_str(&rewritten)?;
         assert_eq!(reloaded.as_family().version(), ProfileV1::VERSION);
-        let unchanged = Nested::new(ProfileVersions::V1(reloaded.curr()?));
+        let unchanged = Nested::new(ProfileVersions::V1(reloaded.curr()));
         assert_eq!(serde_json::to_string(&unchanged)?, rewritten);
         Ok(())
     }
@@ -750,7 +737,7 @@ mod tests {
     fn nested_payloads_dispatch_by_version_before_migration() -> anyhow::Result<()> {
         let mode: Nested<ModeVersions> = serde_json::from_str("[1,null]")?;
         assert_eq!(mode.as_family(), &ModeVersions::V1(ModeV1));
-        assert_eq!(mode.curr()?.location, Location::Local);
+        assert_eq!(mode.curr().location, Location::Local);
         let mode: Nested<ModeVersions> = serde_json::from_str(r#"[2,"Online"]"#)?;
         assert_eq!(mode.as_family(), &ModeVersions::V2(ModeV2::Online));
         Ok(())
@@ -801,24 +788,21 @@ mod tests {
     }
 
     #[test]
-    fn failed_child_upgrade_propagates_through_the_parent() -> anyhow::Result<()> {
+    fn current_children_resolve_even_when_advance_stalls() -> anyhow::Result<()> {
         let stored = r#"[1,{"mode":[2,"Stalled"],"label":[1,"Personal"]}]"#;
         let decoded: Nested<ProfileVersions> = serde_json::from_str(stored)?;
-        assert_eq!(
-            decoded.curr(),
-            Err(MigrationError::TargetMismatch {
-                requested: ModeV4::VERSION,
-                actual: ModeV2::VERSION,
-            })
-        );
+        let profile: ProfileV1 = decoded.curr();
+        let mode: ModeV4 = profile.mode.curr();
+        let label: LabelV1 = profile.label.curr();
+        assert_eq!(mode.location, Location::Stalled);
+        assert_eq!(label, LabelV1::Personal);
         Ok(())
     }
 
     #[test]
-    fn selects_the_concrete_current_payload_from_an_older_variant() -> Result<(), MigrationError> {
-        let mode: ModeV4 = ModeVersions::V2(ModeV2::Online).curr()?;
+    fn selects_the_concrete_current_payload_from_an_older_variant() {
+        let mode: ModeV4 = ModeVersions::V2(ModeV2::Online).curr();
         assert_eq!(mode.location, Location::Cloud);
-        Ok(())
     }
 
     #[test]

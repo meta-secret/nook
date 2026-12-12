@@ -2,7 +2,7 @@
 //! Serde derive cannot select the type of the second tuple element from the
 //! first. The family's reader selects the concrete payload before decoding it once.
 
-use super::{Current, MigrationError, ObjectVersion, VersionFamily, Versioned};
+use super::{Current, ObjectVersion, VersionFamily, Versioned};
 use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{cmp::Ordering, fmt};
@@ -24,9 +24,9 @@ impl<F: VersionFamily> Nested<F> {
         family
     }
 
-    /// # Errors
-    /// Propagate migration failures for this child or any of its descendants.
-    pub fn curr(self) -> Result<Current<F>, MigrationError> {
+    /// Resolve this child and its descendants to their current payloads.
+    #[must_use]
+    pub fn curr(self) -> Current<F> {
         let Self(family) = self;
         family.curr()
     }
