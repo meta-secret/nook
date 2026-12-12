@@ -119,26 +119,25 @@ impl StoredIdentityEvent {
         };
         let signature = fields.signature;
         let ProvenanceField(provenance) = fields.provenance;
-        match fields.version {
-            EnvelopeRevision(Some(version)) => Ok(IdentityEventVersions::V2(IdentityEventV2 {
+        if let EnvelopeRevision(Some(version)) = fields.version {
+            return Ok(IdentityEventVersions::V2(IdentityEventV2 {
                 version,
                 body,
                 signature,
                 provenance,
-            })),
-            // Only the original wire format had no discriminator.
-            EnvelopeRevision(None) => {
-                if !matches!(provenance, IdentityProvenanceV1::Unrecorded) {
-                    return Err(EventError::ParseStoredEvent(
-                        "legacy identity events cannot contain provenance".to_owned(),
-                    ));
-                }
-                Ok(IdentityEventVersions::V1(IdentityEventV1 {
-                    body,
-                    signature,
-                }))
-            }
+            }));
         }
+
+        // Only the original wire format had no discriminator.
+        if !matches!(provenance, IdentityProvenanceV1::Unrecorded) {
+            return Err(EventError::ParseStoredEvent(
+                "legacy identity events cannot contain provenance".to_owned(),
+            ));
+        }
+        Ok(IdentityEventVersions::V1(IdentityEventV1 {
+            body,
+            signature,
+        }))
     }
 }
 
