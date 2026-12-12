@@ -96,11 +96,12 @@ to the Rust crate that reads and writes each type.
 
    A derived `Deserialize` cannot use the first element to choose the
    second element's type. The [reader](../../../../nook-app-common/src/versioned/nested.rs)
-   requires exactly two elements. It checks the tag before decoding one
-   payload directly from the stream. It wraps the current payload with
-   `ReadNested::CURRENT_VARIANT`, sends lower tags to `read_older()` and
-   rejects higher tags. Never guess a version from the shape or buffer
-   the payload in a generic JSON value.
+   requires exactly two elements. It uses `ReadNested::CURRENT_VARIANT`
+   for the current version and the constructors in `read_older()` for
+   older versions. The shared reader rejects unknown tags, including
+   gaps and future versions, before consuming the payload. It decodes
+   the matching type directly from the stream. Never guess a version
+   from the shape or buffer the payload in a generic JSON value.
 4. **Resolve every stored value on read.** Call `.curr()` on the decoded
    union. The shared code runs the necessary steps in order. The owner
    resolves nested children in `into_payload()` even when the parent
@@ -201,11 +202,14 @@ can read an `IdentityEventV2` containing `IdentityProvenanceV1`.
 The event stays at version `2`. Only provenance upgrades to V2.
 Its relying party ID remains at V1. Neither signature needs replacing.
 
-The storage reader calls `.curr()` to return the latest payload.
-To target one version explicitly, pass two `ObjectVersion` values to
-`.migrate()` through `Migration`.
-Here `event` is the V2 event with V1 evidence from the
-[mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs).
+In the [mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs),
+`mixed.provenance.as_family()` borrows the stored family. Call
+`mixed.provenance.curr()?` to consume the nested value and return
+the current payload.
+
+To target a specific version, call `.migrate()` on the owned family.
+Both endpoints must be valid `ObjectVersion` values. This example
+uses the test's V1 evidence `old`.
 
 ```rust
 use nook_app_common::{Migration, VersionFamily, Versioned};
@@ -213,8 +217,8 @@ use nook_app_common::{Migration, VersionFamily, Versioned};
 // Prohibited. The parent version can differ from the child's.
 // let from = IdentityEventV2::VERSION;
 
-// Required. Use the decoded child's version.
-let evidence = event.provenance.into_family();
+// Required. Use the child's version.
+let evidence = IdentityProvenanceVersions::V1(old);
 let from = evidence.version();
 let upgraded = evidence.migrate(Migration {
     from,
@@ -259,29 +263,32 @@ changes one enum inside `IdentityEventV2`. Its field stays
    [V1 and V2 readers](../../../../nook-event-log/src/identity_control/provenance/input.rs)
    that require a map with named fields and reject positional arrays.
    The union serializes only its payload. `Nested` supplies the version.
-   Give `ReadNested` the V2 constructor and a reader for V1.
+   Give `ReadNested` the V2 constructor and supply V1 in `read_older()`.
 
    ```rust
-   use nook_app_common::{NestedPayload, ReadNested};
+   use nook_app_common::{NestedReader, ReadNested};
    use serde::de::SeqAccess;
 
    impl ReadNested for IdentityProvenanceVersions {
        const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
 
        fn read_older<'de, A: SeqAccess<'de>>(
-           payload: NestedPayload<A>,
-       ) -> Result<Self, A::Error> {
-           payload.read().map(Self::V1)
+           reader: &mut NestedReader<A, Self>,
+       ) -> Result<(), A::Error> {
+           reader.variant(Self::V1)
        }
    }
    ```
 
-   A family with one variant supplies only its constructor, such as
-   `Self::V1`. The default `read_older()` rejects lower tags. For multiple
-   older variants, match `payload.version()` against their constants
-   and reject unknown tags with `Err(payload.unsupported())`.
-   [`NestedPayload::read`](../../../../nook-app-common/src/versioned/nested.rs)
-   checks the tag against the payload type before decoding.
+   A family with one variant supplies only `CURRENT_VARIANT`.
+   For multiple older versions, use `?` on all but the final call
+   and return its result. With V3 current, `read_older()` would use
+   this body. `NestedReader` handles tag matching and unknown versions.
+
+   ```rust
+   reader.variant(Self::V1)?;
+   reader.variant(Self::V2)
+   ```
 
 3. Implement `From<IdentityProvenanceV1> for IdentityProvenanceV2`.
    Wrap the existing relying party ID. Preserve the origin, recipients
@@ -329,9 +336,9 @@ changes one enum inside `IdentityEventV2`. Its field stays
   final payload. It rejects a separate override of `CURRENT`.
   Between registered payloads it requires a `From`
   conversion for every adjacent pair and rejects all other pairs.
-  It checks for `ReadNested` on nested families. Multiple variants
-  require an `advance()` override and, for nested families, a
-  `read_older()` override. Rust alone cannot prove adjacency.
+  Multiple variants require an `advance()` override. Nested families
+  must implement `ReadNested` and supply each historical constructor
+  exactly once in `read_older()`. Rust alone cannot prove adjacency.
 - **Storage tests.** Exercise each supported tag and conversion. The
   registry checks declarations. Tests must verify that the methods
   choose the right decoder, preserve the data and reject bad inputs.

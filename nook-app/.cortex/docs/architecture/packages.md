@@ -16,8 +16,9 @@ Team owner: development core.
 
 - **Cross-cutting primitives:** Owns dependency-light facilities needed by sibling portable crates without depending on their auth, event, or vault domains.
 - **Versioned types.** Owns `ObjectVersion`, `Versioned`, `VersionFamily`,
-  `Nested`, `ReadNested` and registry descriptors. The shared code
-  validates positive versions and runs the migration loop.
+  `Nested`, `ReadNested`, `NestedReader` and registry descriptors.
+  Shared code validates positive versions, matches tags to the owning
+  family's constructors and runs the migration loop.
 - **Strict scope:** Authentication policy stays in `nook-auth2`, vault semantics stay in `nook-core`, and browser behavior stays in `nook-wasm` or the web packages.
 
 ### Persisted type ownership
