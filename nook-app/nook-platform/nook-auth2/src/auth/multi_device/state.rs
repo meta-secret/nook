@@ -6,12 +6,9 @@ use super::{
 use crate::MemberLabelState;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
-use crate::{RecordTypeDeclaration, SecretTypeVersions};
+use crate::{RecordTypeDeclarationV1, SecretTypeVersions};
 use age::pq::Identity;
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use std::collections::HashMap;
 
 pub const MEMBER_RECORD_PREFIX: &str = "member:";
@@ -86,7 +83,7 @@ pub type VaultMetaRecord = Current<VaultMetaRecordVersions>;
 
 impl Versioned for VaultMetaRecordV1 {
     type Family = VaultMetaRecordVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum VaultMetaRecordVersions {
@@ -97,9 +94,16 @@ impl VersionFamily for VaultMetaRecordVersions {
     type History = Initial<VaultMetaRecordV1>;
     const ID: ObjectId = ObjectId::VaultMetaRecord;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => VaultMetaRecordV1::VERSION,
         }
     }
 
@@ -149,8 +153,8 @@ impl StoredSecretRecord {
         Ok(VaultMetaRecordV1::Secret(
             self.key.clone(),
             match self.secret_type {
-                RecordTypeDeclaration::Secret(kind) => kind,
-                RecordTypeDeclaration::Undeclared => SecretType::SecureNote,
+                RecordTypeDeclarationV1::Secret(kind) => kind,
+                RecordTypeDeclarationV1::Undeclared => SecretType::SecureNote,
             },
             self.value.clone(),
         ))
@@ -163,12 +167,12 @@ impl VaultMetaRecordV1 {
         Ok(match self {
             Self::Secret(id, secret_type, payload) => StoredSecretRecord {
                 key: id.clone(),
-                secret_type: RecordTypeDeclaration::Secret(*secret_type),
+                secret_type: RecordTypeDeclarationV1::Secret(*secret_type),
                 value: payload.clone(),
             },
             Self::Auth(auth_id, envelopes) => StoredSecretRecord {
                 key: SecretId::from_vault_record(auth_id.as_str()),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from_trusted(
                     serde_json::to_string(envelopes)
                         .map_err(MultiDeviceError::AuthEnvelopesSerialize)?,
@@ -176,19 +180,19 @@ impl VaultMetaRecordV1 {
             },
             Self::Join(_, join) => StoredSecretRecord {
                 key: SecretId::from_vault_record(join.device_id.as_str()),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from_trusted(
                     serde_json::to_string(join).map_err(MultiDeviceError::JoinRequestSerialize)?,
                 ),
             },
             Self::Member(auth_id, payload) => StoredSecretRecord {
                 key: SecretId::from_vault_record(&auth_id.member_record_key()),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: payload.clone(),
             },
             Self::SentinelShare(device_id, share) => StoredSecretRecord {
                 key: SecretId::from_vault_record(&DeviceId::sentinel_share_record_key(device_id)),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from_trusted(
                     serde_json::to_string(share)
                         .map_err(MultiDeviceError::SentinelShareSerialize)?,
@@ -311,7 +315,7 @@ impl VaultMetaState {
         for (id, (secret_type, payload)) in &self.secrets {
             records.push(StoredSecretRecord {
                 key: id.clone(),
-                secret_type: RecordTypeDeclaration::Secret(*secret_type),
+                secret_type: RecordTypeDeclarationV1::Secret(*secret_type),
                 value: payload.clone(),
             });
         }
@@ -332,7 +336,7 @@ impl VaultMetaState {
         for (auth_id, payload) in &self.members {
             records.push(StoredSecretRecord {
                 key: SecretId::from_vault_record(&auth_id.member_record_key()),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: payload.clone(),
             });
         }

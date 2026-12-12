@@ -191,11 +191,11 @@ mod tests {
             Ok(self.evidence()?.record(genesis)?)
         }
 
-        fn open(&self, event: &IdentityEvent) -> CreatorDevice {
-            CreatorDevice::open(CreatorDeviceRequest {
-                provenance: &event.provenance,
+        fn open(&self, event: &IdentityEvent) -> anyhow::Result<CreatorDevice> {
+            Ok(CreatorDevice::open(CreatorDeviceRequest {
+                provenance: event.provenance()?,
                 app_key: &self.key,
-            })
+            }))
         }
     }
 
@@ -211,16 +211,18 @@ mod tests {
         let mut parsed = IdentityEvent::parse_storage_bytes(&stored)?;
         parsed.validate_envelope(&event.body.identity_id)?;
         assert_eq!(
-            founder.open(&parsed),
+            founder.open(&parsed)?,
             CreatorDevice::Observed {
                 platform: PasskeyObservedPlatform::Android
             }
         );
-        assert_eq!(App::new()?.open(&parsed), CreatorDevice::Unavailable);
-        let IdentityProvenance::Recorded { recipients, .. } = &mut parsed.provenance else {
+        assert_eq!(App::new()?.open(&parsed)?, CreatorDevice::Unavailable);
+        let mut evidence = parsed.provenance.curr()?;
+        let IdentityProvenance::Recorded { recipients, .. } = &mut evidence else {
             anyhow::bail!("missing creation evidence");
         };
         recipients.clear();
+        parsed.provenance = nook_event_log::IdentityProvenanceVersions::V2(evidence).into();
         assert!(parsed.validate_envelope(&event.body.identity_id).is_err());
         Ok(())
     }
@@ -239,7 +241,7 @@ mod tests {
                 signer: &founder.signer,
             })?;
             event.validate_envelope(&event.body.identity_id)?;
-            assert_eq!(founder.open(&event), CreatorDevice::Unreadable);
+            assert_eq!(founder.open(&event)?, CreatorDevice::Unreadable);
         }
         Ok(())
     }
@@ -297,7 +299,7 @@ mod tests {
         log.insert(parsed.clone())?;
         for member in [&founder, &second] {
             assert_eq!(
-                member.open(&parsed),
+                member.open(&parsed)?,
                 CreatorDevice::Observed {
                     platform: PasskeyObservedPlatform::Android
                 }
@@ -305,7 +307,7 @@ mod tests {
         }
         assert_eq!(
             CreatorDevice::open(CreatorDeviceRequest {
-                provenance: &parsed.provenance,
+                provenance: parsed.provenance()?,
                 app_key: recovery.app_key()
             }),
             CreatorDevice::Unavailable

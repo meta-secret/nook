@@ -2028,7 +2028,6 @@ name = "nook-app-common"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "semver",
  "serde",
  "serde_json",
  "strum",

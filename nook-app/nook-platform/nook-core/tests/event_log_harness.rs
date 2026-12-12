@@ -10,7 +10,7 @@
 use nook_auth2::{GenesisMembersRecordsRequest, VaultMember};
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
-use nook_core::RecordTypeDeclaration;
+use nook_core::RecordTypeDeclarationV1;
 use nook_core::{
     AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultFormat,
     VaultStoreIdentityRef, VaultSyncError, VaultVersionWrite,
@@ -187,7 +187,7 @@ impl EventLogDevice {
         let live = self.project()?.live_secrets(&graph);
         let mut passwords = BTreeSet::new();
         for record in live.values() {
-            if record.secret_type != RecordTypeDeclaration::Secret(SecretType::Login) {
+            if record.secret_type != RecordTypeDeclarationV1::Secret(SecretType::Login) {
                 continue;
             }
             let plaintext = self

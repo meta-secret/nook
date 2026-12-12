@@ -11,8 +11,7 @@ use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
-    Current, Initial, MigrationError, Next, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -20,10 +19,11 @@ use nook_auth2::{
     IsoTimestamp, MemberLabel, PublicKeyringLabel, RecoverySealedSecret, RecoveryStrengthV1,
     S3KeyPrefixV1, S3KeyPrefixVersions, StoreId,
 };
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{IdentityProvenanceV1, IdentityProvenanceVersions};
+use super::IdentityProvenanceVersions;
 use crate::canonical::{Ed25519Signature, EventId};
 use crate::signing::SigningIdentity;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes};
@@ -37,8 +37,8 @@ impl IdentityEventSchemaVersion {
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/identity-event.json");
 
-    /// The envelope revision is independent of the signed body's schema.
-    pub const SCHEMA_SEMVER: Version = IdentityEvent::VERSION;
+    /// Format release, separate from integer object revisions and the signed schema.
+    pub const SCHEMA_SEMVER: Version = Version::new(2, 0, 0);
 
     pub const V1: Self = Self(1);
     pub const CURRENT: Self = Self::V1;
@@ -162,7 +162,7 @@ pub type MemberDevice = Current<MemberDeviceVersions>;
 
 impl Versioned for MemberDeviceV1 {
     type Family = MemberDeviceVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum MemberDeviceVersions {
@@ -173,9 +173,9 @@ impl VersionFamily for MemberDeviceVersions {
     const ID: ObjectId = ObjectId::MemberDevice;
     type History = Initial<MemberDeviceV1>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => MemberDeviceV1::VERSION,
         }
     }
 
@@ -243,7 +243,7 @@ pub type IdentityMountTarget = Current<IdentityMountTargetVersions>;
 
 impl Versioned for IdentityMountTargetV1 {
     type Family = IdentityMountTargetVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum IdentityMountTargetVersions {
@@ -254,9 +254,9 @@ impl VersionFamily for IdentityMountTargetVersions {
     const ID: ObjectId = ObjectId::IdentityMountTarget;
     type History = Initial<IdentityMountTargetV1>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => IdentityMountTargetV1::VERSION,
         }
     }
 
@@ -435,7 +435,7 @@ pub type IdentityControlOperation = Current<IdentityControlOperationVersions>;
 
 impl Versioned for IdentityControlOperationV1 {
     type Family = IdentityControlOperationVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum IdentityControlOperationVersions {
@@ -446,9 +446,9 @@ impl VersionFamily for IdentityControlOperationVersions {
     const ID: ObjectId = ObjectId::IdentityControlOperation;
     type History = Initial<IdentityControlOperationV1>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => IdentityControlOperationV1::VERSION,
         }
     }
 
@@ -458,7 +458,8 @@ impl VersionFamily for IdentityControlOperationVersions {
     }
 }
 
-/// Signed identity control body (everything except the signature).
+/// Frozen signing codec. Its operations and keys retain the schema-1 encoding
+/// for signature verification and content addressing across envelope revisions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub struct IdentityEventBody {
@@ -512,20 +513,20 @@ pub struct IdentityEventV2 {
     pub signature: Ed25519Signature,
     /// Separate from the canonical body so older readers can still verify its
     /// signature. Those readers omit the hint when they reserialize the event.
-    #[serde(default, skip_serializing_if = "IdentityProvenanceV1::unrecorded")]
-    pub provenance: IdentityProvenanceV1,
+    #[serde(skip_serializing_if = "IdentityProvenanceVersions::unrecorded")]
+    pub provenance: Nested<IdentityProvenanceVersions>,
 }
 
 pub type IdentityEvent = Current<IdentityEventVersions>;
 
 impl Versioned for IdentityEventV1 {
     type Family = IdentityEventVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 impl Versioned for IdentityEventV2 {
     type Family = IdentityEventVersions;
-    type Revision = Revision<2, 0, 0>;
+    const VERSION: u32 = 2;
 }
 
 pub enum IdentityEventVersions {
@@ -539,7 +540,7 @@ impl From<IdentityEventV1> for IdentityEventV2 {
             version: storage::IdentityEnvelopeVersion,
             body: event.body,
             signature: event.signature,
-            provenance: IdentityProvenanceV1::Unrecorded,
+            provenance: IdentityProvenanceVersions::missing(),
         }
     }
 }
@@ -570,10 +571,10 @@ impl VersionFamily for IdentityEventVersions {
     const ID: ObjectId = ObjectId::IdentityEvent;
     type History = Next<Initial<IdentityEventV1>, IdentityEventV2>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(event) => event.revision(),
-            Self::V2(event) => event.revision(),
+            Self::V1(_) => IdentityEventV1::VERSION,
+            Self::V2(_) => IdentityEventV2::VERSION,
         }
     }
 
@@ -584,7 +585,7 @@ impl VersionFamily for IdentityEventVersions {
                 actual: self.version(),
             });
         };
-        event.provenance = IdentityProvenanceVersions::V1(event.provenance).curr()?;
+        event.provenance = Nested::new(IdentityProvenanceVersions::V2(event.provenance.curr()?));
         event.body.actor_signing_public_key =
             DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key).curr()?;
         event.body.operations = event
@@ -617,7 +618,7 @@ impl IdentityEventV2 {
             version: storage::IdentityEnvelopeVersion,
             body,
             signature,
-            provenance: IdentityProvenanceV1::Unrecorded,
+            provenance: IdentityProvenanceVersions::missing(),
         })
     }
 

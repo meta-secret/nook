@@ -410,7 +410,7 @@ impl EvaluatedVaultAccess<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{GenesisImportRequest, RecordTypeDeclaration};
+    use crate::{GenesisImportRequest, RecordTypeDeclarationV1};
     struct EncryptedSecretFixture<'a> {
         id: &'a str,
         crypto: &'a VaultCrypto,
@@ -444,7 +444,7 @@ mod tests {
 
             Ok(StoredSecretRecord {
                 key: SecretId::from_vault_record(id),
-                secret_type: RecordTypeDeclaration::Secret(SecretType::ApiKey),
+                secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
                 value: StoredRecordPayload::from_age_armored(
                     crypto.encrypt_value(
                         SecretValue::ApiKey(ApiKeySecret {
@@ -627,7 +627,7 @@ mod tests {
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.push(StoredSecretRecord {
             key: SecretId::from_vault_record("secret_corrupt01"),
-            secret_type: RecordTypeDeclaration::Secret(SecretType::ApiKey),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
             value: StoredRecordPayload::from_trusted("not age".to_owned()),
         });
 

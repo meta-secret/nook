@@ -1,6 +1,8 @@
 //! Typed migrations and release-registry identities for persisted structs and enums.
 
-use semver::Version;
+mod nested;
+pub use nested::Nested;
+
 use std::any::{TypeId, type_name};
 use std::cmp::Ordering;
 use std::marker::PhantomData;
@@ -80,38 +82,6 @@ impl ObjectId {
     }
 }
 
-/// Stable semantic version at the type level. Only this representation can
-/// implement a revision, so the value and its ordering always agree.
-pub struct Revision<const MAJOR: u64, const MINOR: u64, const PATCH: u64>;
-
-pub trait RevisionNumber {
-    const VALUE: Version;
-    const NUMBER: &'static Version;
-}
-
-impl<const MAJOR: u64, const MINOR: u64, const PATCH: u64> RevisionNumber
-    for Revision<MAJOR, MINOR, PATCH>
-{
-    const VALUE: Version = Version::new(MAJOR, MINOR, PATCH);
-    const NUMBER: &'static Version = &Self::VALUE;
-}
-
-/// The revision is derived from the concrete payload's type declaration.
-pub trait Revisioned {
-    const VERSION: Version;
-
-    #[must_use]
-    fn revision(&self) -> Version;
-}
-
-impl<T: Versioned> Revisioned for T {
-    const VERSION: Version = T::Revision::VALUE;
-
-    fn revision(&self) -> Version {
-        Self::VERSION
-    }
-}
-
 /// First payload in an object's history.
 pub struct Initial<T>(PhantomData<T>);
 
@@ -131,7 +101,7 @@ pub trait History: Routing<Self::Family> {
 impl<T: Versioned> History for Initial<T> {
     type Family = T::Family;
     type Latest = T;
-    const CHECK: () = ();
+    const CHECK: () = assert!(T::VERSION > 0, "object versions must be positive");
 }
 
 impl<H, T> History for Next<H, T>
@@ -145,34 +115,76 @@ where
     type Latest = T;
     const CHECK: () = {
         let () = H::CHECK;
-        let prior = <H::Latest as Versioned>::Revision::NUMBER;
-        let next = T::Revision::NUMBER;
         assert!(
-            prior.major < next.major
-                || (prior.major == next.major && prior.minor < next.minor)
-                || (prior.major == next.major
-                    && prior.minor == next.minor
-                    && prior.patch < next.patch),
-            "object revisions must strictly increase"
+            T::VERSION > H::Latest::VERSION,
+            "object versions must strictly increase"
         );
     };
 }
 
 /// Both numbers refer to the same object's history.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Migration {
-    pub from: Version,
-    pub to: Version,
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
+    pub from: u32,
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
+    pub to: u32,
 }
 
-#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
 pub enum MigrationError {
     #[error("declared source {declared} differs from the decoded version {actual}")]
-    SourceMismatch { declared: Version, actual: Version },
+    SourceMismatch {
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                raw_numeric_public_api,
+                reason = "serialization boundary: integer version of the persisted payload"
+            )
+        )]
+        declared: u32,
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                raw_numeric_public_api,
+                reason = "serialization boundary: integer version of the persisted payload"
+            )
+        )]
+        actual: u32,
+    },
     #[error("unsupported object migration {0:?}")]
     Unsupported(Migration),
     #[error("migration returned {actual} instead of {requested}")]
-    TargetMismatch { requested: Version, actual: Version },
+    TargetMismatch {
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                raw_numeric_public_api,
+                reason = "serialization boundary: integer version of the persisted payload"
+            )
+        )]
+        requested: u32,
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                raw_numeric_public_api,
+                reason = "serialization boundary: integer version of the persisted payload"
+            )
+        )]
+        actual: u32,
+    },
 }
 
 // Internal to this module. Owners supply adjacent typed conversions only.
@@ -182,7 +194,7 @@ pub trait Routing<F> {
 
 pub struct Destination<F> {
     value: F,
-    to: Version,
+    to: u32,
 }
 
 impl<F: VersionFamily> Destination<F> {
@@ -239,10 +251,17 @@ pub trait VersionFamily: Sized {
     const ID: ObjectId;
     type History: History<Family = Self>;
     const CHECK: () = Self::History::CHECK;
-    const CURRENT: Version = Current::<Self>::VERSION;
+    const CURRENT: u32 = Current::<Self>::VERSION;
 
     #[must_use]
-    fn version(&self) -> Version;
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
+    fn version(&self) -> u32;
 
     /// Extract the current payload, resolving independently versioned children.
     ///
@@ -266,7 +285,7 @@ pub trait VersionFamily: Sized {
         }
         let converted = Destination {
             value: self,
-            to: migration.to.clone(),
+            to: migration.to,
         }
         .via::<Self::History>()?;
         let actual = converted.version();
@@ -321,8 +340,21 @@ impl RustType {
 /// let _ = Transient::descriptor();
 /// ```
 pub trait Versioned: Sized + 'static {
-    type Revision: RevisionNumber;
+    /// Positive, strictly increasing integer written alongside this payload.
+    const VERSION: u32;
     type Family: VersionFamily;
+
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
+        Self::VERSION
+    }
 
     #[must_use]
     fn descriptor() -> VersionedObject
@@ -341,10 +373,10 @@ pub trait Versioned: Sized + 'static {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct VersionedObject {
     id: ObjectId,
-    version: Version,
+    version: u32,
     rust_type: RustType,
 }
 
@@ -355,8 +387,15 @@ impl VersionedObject {
     }
 
     #[must_use]
-    pub fn version(&self) -> Version {
-        self.version.clone()
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
+    pub const fn version(&self) -> u32 {
+        self.version
     }
 
     #[must_use]
@@ -389,7 +428,7 @@ mod tests {
         let descriptor = ProfileV1::descriptor();
         assert_eq!(descriptor.id(), ObjectId::StoredVaultYaml);
         assert_eq!(descriptor.id().wire_id(), "stored-vault-yaml");
-        assert_eq!(descriptor.version(), Version::new(1, 0, 0));
+        assert_eq!(descriptor.version(), 1);
         assert_eq!(descriptor.rust_type().id(), TypeId::of::<ProfileV1>());
         assert_eq!(descriptor.rust_type().name(), type_name::<ProfileV1>());
     }
@@ -398,7 +437,7 @@ mod tests {
     // object retains its own version, even when they differ in the same record.
     #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
     struct ProfileV1 {
-        mode: ModeVersions,
+        mode: Nested<ModeVersions>,
         label: LabelV1,
     }
 
@@ -414,7 +453,7 @@ mod tests {
     }
 
     impl Versioned for ProfileV1 {
-        type Revision = Revision<1, 0, 0>;
+        const VERSION: u32 = 1;
         type Family = ProfileVersions;
     }
 
@@ -422,45 +461,41 @@ mod tests {
         const ID: ObjectId = ObjectId::StoredVaultYaml;
         type History = Initial<ProfileV1>;
 
-        fn version(&self) -> Version {
+        fn version(&self) -> u32 {
             match self {
-                Self::V1(value) => value.revision(),
+                Self::V1(value) => value.version(),
             }
         }
 
         fn into_payload(self) -> Result<Current<Self>, MigrationError> {
             let Self::V1(ProfileV1 { mode, label }) = self;
-            let from = mode.version();
-            let mode = mode.migrate(Migration {
-                from,
-                to: ModeVersions::CURRENT,
-            })?;
+            let mode = Nested::from(ModeVersions::V4(mode.curr()?));
             Ok(ProfileV1 { mode, label })
         }
     }
 
     #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
-    struct OfflineOnly;
+    struct ModeV1;
 
-    impl Versioned for OfflineOnly {
-        type Revision = Revision<0, 9, 1>;
+    impl Versioned for ModeV1 {
+        const VERSION: u32 = 1;
         type Family = ModeVersions;
     }
 
     #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
-    enum ModeV1 {
+    enum ModeV2 {
         Offline,
         Online,
         Stalled,
     }
 
-    impl Versioned for ModeV1 {
-        type Revision = Revision<1, 0, 0>;
+    impl Versioned for ModeV2 {
+        const VERSION: u32 = 2;
         type Family = ModeVersions;
     }
 
-    impl From<OfflineOnly> for ModeV1 {
-        fn from(_: OfflineOnly) -> Self {
+    impl From<ModeV1> for ModeV2 {
+        fn from(_: ModeV1) -> Self {
             Self::Offline
         }
     }
@@ -473,45 +508,32 @@ mod tests {
     }
 
     #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
-    struct ModeV2 {
+    struct ModeV4 {
         location: Location,
     }
 
-    impl Versioned for ModeV2 {
-        type Revision = Revision<2, 0, 0>;
+    impl Versioned for ModeV4 {
+        const VERSION: u32 = 4;
         type Family = ModeVersions;
     }
 
-    impl From<ModeV1> for ModeV2 {
-        fn from(mode: ModeV1) -> Self {
+    impl From<ModeV2> for ModeV4 {
+        fn from(mode: ModeV2) -> Self {
             let location = match mode {
-                ModeV1::Offline => Location::Local,
-                ModeV1::Online => Location::Cloud,
-                ModeV1::Stalled => Location::Stalled,
+                ModeV2::Offline => Location::Local,
+                ModeV2::Online => Location::Cloud,
+                ModeV2::Stalled => Location::Stalled,
             };
             Self { location }
         }
     }
 
-    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[derive(Debug, Eq, PartialEq, Serialize)]
+    #[serde(untagged)]
     enum ModeVersions {
-        Original(OfflineOnly),
         V1(ModeV1),
         V2(ModeV2),
-    }
-
-    impl TryFrom<ModeVersions> for OfflineOnly {
-        type Error = MigrationError;
-
-        fn try_from(mode: ModeVersions) -> Result<Self, Self::Error> {
-            match mode {
-                ModeVersions::Original(value) => Ok(value),
-                ModeVersions::V1(_) | ModeVersions::V2(_) => Err(MigrationError::TargetMismatch {
-                    requested: Self::VERSION,
-                    actual: mode.version(),
-                }),
-            }
-        }
+        V4(ModeV4),
     }
 
     impl TryFrom<ModeVersions> for ModeV1 {
@@ -520,12 +542,24 @@ mod tests {
         fn try_from(mode: ModeVersions) -> Result<Self, Self::Error> {
             match mode {
                 ModeVersions::V1(value) => Ok(value),
-                ModeVersions::Original(_) | ModeVersions::V2(_) => {
-                    Err(MigrationError::TargetMismatch {
-                        requested: Self::VERSION,
-                        actual: mode.version(),
-                    })
-                }
+                ModeVersions::V2(_) | ModeVersions::V4(_) => Err(MigrationError::TargetMismatch {
+                    requested: Self::VERSION,
+                    actual: mode.version(),
+                }),
+            }
+        }
+    }
+
+    impl TryFrom<ModeVersions> for ModeV2 {
+        type Error = MigrationError;
+
+        fn try_from(mode: ModeVersions) -> Result<Self, Self::Error> {
+            match mode {
+                ModeVersions::V2(value) => Ok(value),
+                ModeVersions::V1(_) | ModeVersions::V4(_) => Err(MigrationError::TargetMismatch {
+                    requested: Self::VERSION,
+                    actual: mode.version(),
+                }),
             }
         }
     }
@@ -538,30 +572,36 @@ mod tests {
 
     impl From<ModeV2> for ModeVersions {
         fn from(value: ModeV2) -> Self {
+            Self::V2(value)
+        }
+    }
+
+    impl From<ModeV4> for ModeVersions {
+        fn from(value: ModeV4) -> Self {
             match value.location {
                 // A deliberately faulty adapter must not report a successful upgrade.
-                Location::Stalled => Self::V1(ModeV1::Stalled),
-                Location::Local | Location::Cloud => Self::V2(value),
+                Location::Stalled => Self::V2(ModeV2::Stalled),
+                Location::Local | Location::Cloud => Self::V4(value),
             }
         }
     }
 
     impl VersionFamily for ModeVersions {
         const ID: ObjectId = ObjectId::DeviceMode;
-        type History = Next<Next<Initial<OfflineOnly>, ModeV1>, ModeV2>;
+        type History = Next<Next<Initial<ModeV1>, ModeV2>, ModeV4>;
 
-        fn version(&self) -> Version {
+        fn version(&self) -> u32 {
             match self {
-                Self::Original(mode) => mode.revision(),
-                Self::V1(mode) => mode.revision(),
-                Self::V2(mode) => mode.revision(),
+                Self::V1(value) => value.version(),
+                Self::V2(value) => value.version(),
+                Self::V4(value) => value.version(),
             }
         }
 
         fn into_payload(self) -> Result<Current<Self>, MigrationError> {
             match self {
-                Self::V2(value) => Ok(value),
-                Self::Original(_) | Self::V1(_) => Err(MigrationError::TargetMismatch {
+                Self::V4(value) => Ok(value),
+                Self::V1(_) | Self::V2(_) => Err(MigrationError::TargetMismatch {
                     requested: Self::CURRENT,
                     actual: self.version(),
                 }),
@@ -572,26 +612,26 @@ mod tests {
     #[test]
     fn traverses_adjacent_steps_and_can_stop_at_a_requested_intermediate()
     -> Result<(), MigrationError> {
-        let original = ModeVersions::Original(OfflineOnly);
-        let at_v1 = original.migrate(Migration {
-            from: OfflineOnly::VERSION,
-            to: ModeV1::VERSION,
+        let original = ModeVersions::V1(ModeV1);
+        let at_v2 = original.migrate(Migration {
+            from: ModeV1::VERSION,
+            to: ModeV2::VERSION,
         })?;
-        assert_eq!(at_v1, ModeVersions::V1(ModeV1::Offline));
-        let mode: ModeV2 = ModeVersions::Original(OfflineOnly).curr()?;
+        assert_eq!(at_v2, ModeVersions::V2(ModeV2::Offline));
+        let mode: ModeV4 = ModeVersions::V1(ModeV1).curr()?;
         assert_eq!(mode.location, Location::Local);
-        assert_eq!(ModeVersions::CURRENT, Version::new(2, 0, 0));
+        assert_eq!(ModeVersions::CURRENT, 4);
         Ok(())
     }
 
     #[test]
-    fn rejects_an_unregistered_semantic_version() {
+    fn rejects_a_gap_in_the_version_history() {
         let migration = Migration {
-            from: ModeV1::VERSION,
-            to: Version::new(1, 5, 0),
+            from: ModeV2::VERSION,
+            to: 3,
         };
         assert_eq!(
-            ModeVersions::V1(ModeV1::Offline).migrate(migration.clone()),
+            ModeVersions::V2(ModeV2::Offline).migrate(migration),
             Err(MigrationError::Unsupported(migration)),
         );
     }
@@ -599,15 +639,15 @@ mod tests {
     #[test]
     fn only_the_nested_mode_changes_when_reading_a_v1_profile() -> anyhow::Result<()> {
         let stored = serde_json::to_vec(&ProfileVersions::V1(ProfileV1 {
-            mode: ModeVersions::V1(ModeV1::Offline),
+            mode: Nested::new(ModeVersions::V2(ModeV2::Offline)),
             label: LabelV1::Shared,
         }))?;
         let decoded: ProfileVersions = serde_json::from_slice(&stored)?;
         let current = decoded.curr()?;
         assert_eq!(current.label, LabelV1::Shared);
         assert_eq!(
-            current.mode,
-            ModeVersions::V2(ModeV2 {
+            current.mode.into_family(),
+            ModeVersions::V4(ModeV4 {
                 location: Location::Local
             })
         );
@@ -622,7 +662,7 @@ mod tests {
 
     #[test]
     fn selects_the_concrete_current_payload_from_an_older_variant() -> Result<(), MigrationError> {
-        let mode: ModeV2 = ModeVersions::V1(ModeV1::Online).curr()?;
+        let mode: ModeV4 = ModeVersions::V2(ModeV2::Online).curr()?;
         assert_eq!(mode.location, Location::Cloud);
         Ok(())
     }
@@ -630,56 +670,56 @@ mod tests {
     #[test]
     fn rejects_a_mismatched_source_even_when_the_requested_versions_match() {
         let request = Migration {
-            from: ModeV2::VERSION,
-            to: ModeV2::VERSION,
+            from: ModeV4::VERSION,
+            to: ModeV4::VERSION,
         };
         assert_eq!(
-            ModeVersions::V1(ModeV1::Online).migrate(request),
+            ModeVersions::V2(ModeV2::Online).migrate(request),
             Err(MigrationError::SourceMismatch {
-                declared: ModeV2::VERSION,
-                actual: ModeV1::VERSION,
+                declared: ModeV4::VERSION,
+                actual: ModeV2::VERSION,
             }),
         );
     }
 
     #[test]
-    fn rejects_a_converter_returning_v1_for_a_v2_request() {
-        let source = ModeVersions::V1(ModeV1::Stalled);
+    fn rejects_a_converter_returning_v2_for_a_v4_request() {
+        let source = ModeVersions::V2(ModeV2::Stalled);
         assert_eq!(
             source.migrate(Migration {
-                from: ModeV1::VERSION,
-                to: ModeV2::VERSION,
+                from: ModeV2::VERSION,
+                to: ModeV4::VERSION,
             }),
             Err(MigrationError::TargetMismatch {
-                requested: ModeV2::VERSION,
-                actual: ModeV1::VERSION,
+                requested: ModeV4::VERSION,
+                actual: ModeV2::VERSION,
             }),
         );
     }
 
     #[test]
-    fn only_the_mode_supports_a_v2_destination_and_it_cannot_downgrade() {
+    fn only_the_mode_supports_a_v4_destination_and_it_cannot_downgrade() {
         let profile = ProfileVersions::V1(ProfileV1 {
-            mode: ModeVersions::V1(ModeV1::Online),
+            mode: Nested::new(ModeVersions::V2(ModeV2::Online)),
             label: LabelV1::Personal,
         });
         let upgrade = Migration {
-            from: ModeV1::VERSION,
-            to: ModeV2::VERSION,
+            from: ProfileV1::VERSION,
+            to: ModeV4::VERSION,
         };
         assert_eq!(
-            profile.migrate(upgrade.clone()),
+            profile.migrate(upgrade),
             Err(MigrationError::Unsupported(upgrade))
         );
-        let mode = ModeVersions::V2(ModeV2 {
+        let mode = ModeVersions::V4(ModeV4 {
             location: Location::Local,
         });
         let downgrade = Migration {
-            from: ModeV2::VERSION,
-            to: ModeV1::VERSION,
+            from: ModeV4::VERSION,
+            to: ModeV2::VERSION,
         };
         assert_eq!(
-            mode.migrate(downgrade.clone()),
+            mode.migrate(downgrade),
             Err(MigrationError::Unsupported(downgrade))
         );
     }

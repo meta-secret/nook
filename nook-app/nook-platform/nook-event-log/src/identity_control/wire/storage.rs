@@ -4,57 +4,82 @@
 use super::{
     AuthKeyId, DeviceSigningPublicKeyV1, Ed25519Signature, EventError, EventId, EventResult,
     EventStorageBytes, IdentityControlOperationV1, IdentityEventBody, IdentityEventSchemaVersion,
-    IdentityEventV1, IdentityEventV2, IdentityEventVersions, IdentityId, IdentityProvenanceV1,
-    IsoTimestamp,
+    IdentityEventV1, IdentityEventV2, IdentityEventVersions, IdentityId,
+    IdentityProvenanceVersions, IsoTimestamp,
 };
-use nook_app_common::{Revisioned, Version, VersionFamily};
+use crate::IdentityProvenanceV1;
+use nook_app_common::{Nested, VersionFamily, Versioned};
+use semver::Version;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{fmt, str};
 
 /// There is no caller-supplied version to pair with a V2 payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(into = "Version")]
+#[serde(into = "u32")]
 pub(super) struct IdentityEnvelopeVersion;
 
-impl From<IdentityEnvelopeVersion> for Version {
+impl From<IdentityEnvelopeVersion> for u32 {
     fn from(_: IdentityEnvelopeVersion) -> Self {
         IdentityEventV2::VERSION
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(try_from = "Version")]
-struct EnvelopeRevision(Option<IdentityEnvelopeVersion>);
-
-impl TryFrom<Version> for EnvelopeRevision {
-    type Error = EventError;
-
-    fn try_from(version: Version) -> EventResult<Self> {
-        if version == IdentityEventV2::VERSION {
-            Ok(Self(Some(IdentityEnvelopeVersion)))
-        } else {
-            Err(EventError::ParseStoredEvent(format!(
-                "unsupported identity envelope version {version}"
-            )))
-        }
-    }
+// A prerelease writer used a semantic version string and plain evidence.
+// Numeric writers always pair the evidence revision with its concrete payload.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum VersionInput {
+    Integer(u32),
+    Draft(Version),
 }
 
 #[derive(Default, Deserialize)]
-#[serde(try_from = "IdentityProvenanceV1")]
-struct ProvenanceField(IdentityProvenanceV1);
+#[serde(try_from = "VersionInput")]
+struct EnvelopeRevision(Option<VersionInput>);
 
-impl TryFrom<IdentityProvenanceV1> for ProvenanceField {
+impl TryFrom<VersionInput> for EnvelopeRevision {
     type Error = EventError;
 
-    fn try_from(value: IdentityProvenanceV1) -> EventResult<Self> {
-        match value {
-            IdentityProvenanceV1::Recorded { .. } => Ok(Self(value)),
-            IdentityProvenanceV1::Unrecorded => Err(EventError::ParseStoredEvent(
-                "present provenance requires recorded evidence".to_owned(),
-            )),
+    fn try_from(version: VersionInput) -> EventResult<Self> {
+        let supported = match &version {
+            VersionInput::Integer(value) => *value == IdentityEventV2::VERSION,
+            VersionInput::Draft(value) => *value == Version::new(2, 0, 0),
+        };
+        if !supported {
+            return Err(EventError::ParseStoredEvent(
+                "unsupported identity envelope version".to_owned(),
+            ));
         }
+        Ok(Self(Some(version)))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ProvenanceInput {
+    Nested(Nested<IdentityProvenanceVersions>),
+    Draft(IdentityProvenanceV1),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(try_from = "ProvenanceInput")]
+struct ProvenanceField(Option<ProvenanceInput>);
+
+impl TryFrom<ProvenanceInput> for ProvenanceField {
+    type Error = EventError;
+
+    fn try_from(value: ProvenanceInput) -> EventResult<Self> {
+        let missing = match &value {
+            ProvenanceInput::Nested(nested) => IdentityProvenanceVersions::unrecorded(nested),
+            ProvenanceInput::Draft(legacy) => matches!(legacy, IdentityProvenanceV1::Unrecorded),
+        };
+        if missing {
+            return Err(EventError::ParseStoredEvent(
+                "present provenance requires recorded evidence".to_owned(),
+            ));
+        }
+        Ok(Self(Some(value)))
     }
 }
 
@@ -81,7 +106,7 @@ struct TypedFields {
 /// A derived struct also accepts positional sequences. Require a map here so
 /// a positional array can never stand in for a versioned envelope. Serde's
 /// `MapAccessDeserializer` still delegates every field and duplicate check to
-/// the derived reader, including semantic version validation.
+/// the derived reader, including version validation.
 pub(super) struct StoredIdentityEvent(TypedFields);
 
 struct EnvelopeMap;
@@ -119,9 +144,22 @@ impl StoredIdentityEvent {
         };
         let signature = fields.signature;
         let ProvenanceField(provenance) = fields.provenance;
-        if let EnvelopeRevision(Some(version)) = fields.version {
+        if let EnvelopeRevision(Some(source)) = fields.version {
+            let provenance = match (source, provenance) {
+                (_, None) => IdentityProvenanceVersions::missing(),
+                (VersionInput::Integer(_), Some(ProvenanceInput::Nested(value))) => value,
+                (VersionInput::Draft(_), Some(ProvenanceInput::Draft(value))) => {
+                    Nested::new(IdentityProvenanceVersions::V1(value))
+                }
+                (VersionInput::Integer(_), Some(ProvenanceInput::Draft(_)))
+                | (VersionInput::Draft(_), Some(ProvenanceInput::Nested(_))) => {
+                    return Err(EventError::ParseStoredEvent(
+                        "identity evidence does not match envelope format".to_owned(),
+                    ));
+                }
+            };
             return Ok(IdentityEventVersions::V2(IdentityEventV2 {
-                version,
+                version: IdentityEnvelopeVersion,
                 body,
                 signature,
                 provenance,
@@ -129,7 +167,7 @@ impl StoredIdentityEvent {
         }
 
         // Only the original wire format had no discriminator.
-        if !matches!(provenance, IdentityProvenanceV1::Unrecorded) {
+        if provenance.is_some() {
             return Err(EventError::ParseStoredEvent(
                 "legacy identity events cannot contain provenance".to_owned(),
             ));
@@ -163,7 +201,9 @@ impl TryFrom<StoredIdentityEvent> for IdentityEventV2 {
                 "missing identity envelope version".to_owned(),
             ));
         };
-        Ok(current)
+        IdentityEventVersions::V2(current)
+            .curr()
+            .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
     }
 }
 
@@ -224,7 +264,7 @@ mod tests {
         );
         assert!(serde_yaml::from_slice::<IdentityEventV2>(bytes.as_ref()).is_err());
         let current = IdentityEvent::parse_storage_bytes(&bytes)?;
-        assert_eq!(current.provenance, IdentityProvenanceV1::Unrecorded);
+        assert!(IdentityProvenanceVersions::unrecorded(&current.provenance));
         assert_eq!(current.body, legacy.body);
         assert_eq!(current.signature, legacy.signature);
         assert_eq!(
@@ -284,7 +324,12 @@ mod tests {
             "version: null",
             "version: []",
             "version: {}",
-            "version: 2",
+            "version: 0",
+            "version: 1",
+            "version: 3",
+            "version: 2.0",
+            "version: '2'",
+            "version: 2\nversion: 2",
             "version: 1.0.0",
             "version: 2.0.0-beta",
             "version: 2.0.0+future",
@@ -293,6 +338,12 @@ mod tests {
             "version: 2.0.0\nversion: 2.0.0",
             "extra: true",
             "version: 2.0.0\nextra: true",
+            "version: 2\nextra: true",
+            "version: 2\nprovenance: [1, {state: Unrecorded}]",
+            "version: 2\nprovenance: [2, {state: Unrecorded}]",
+            "version: 2\nprovenance: [3, {state: Unrecorded}]",
+            "version: 2\nprovenance: {state: Unrecorded}",
+            "version: 2\nprovenance: null",
             "schema_version: 1",
             "provenance: null",
             "provenance: {state: Unrecorded}",

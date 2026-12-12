@@ -1,10 +1,7 @@
 //! Vault event envelope, typed domain operations, and signing helpers.
 
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
-use nook_auth2::RecordTypeDeclaration;
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_auth2::RecordTypeDeclarationV1;
 use std::{fmt, str};
 
 use crate::canonical::{Ed25519Signature, EventId};
@@ -20,6 +17,7 @@ use nook_auth2::{
     SentinelParticipantCount, SentinelShareIndex, SentinelThreshold, Sha256Hex, StoreId,
     StoredRecordPayload, StoredSecretRecord,
 };
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(test)]
@@ -101,7 +99,7 @@ impl EncryptedSecretPayload {
     pub fn to_stored(&self) -> StoredSecretRecord {
         StoredSecretRecord {
             key: self.id.clone(),
-            secret_type: RecordTypeDeclaration::Secret(self.secret_type),
+            secret_type: RecordTypeDeclarationV1::Secret(self.secret_type),
             value: StoredRecordPayload::from_trusted(self.ciphertext.as_str().to_owned()),
         }
     }
@@ -215,7 +213,7 @@ pub type VaultOperation = Current<VaultOperationVersions>;
 
 impl Versioned for VaultOperationV1 {
     type Family = VaultOperationVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum VaultOperationVersions {
@@ -226,9 +224,9 @@ impl VersionFamily for VaultOperationVersions {
     const ID: ObjectId = ObjectId::VaultOperation;
     type History = Initial<VaultOperationV1>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => VaultOperationV1::VERSION,
         }
     }
 
@@ -370,7 +368,7 @@ pub type VaultEvent = Current<VaultEventVersions>;
 
 impl Versioned for VaultEventV1 {
     type Family = VaultEventVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum VaultEventVersions {
@@ -381,9 +379,9 @@ impl VersionFamily for VaultEventVersions {
     const ID: ObjectId = ObjectId::VaultEvent;
     type History = Initial<VaultEventV1>;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => VaultEventV1::VERSION,
         }
     }
 
@@ -649,11 +647,11 @@ mod tests {
         use nook_app_common::Migration;
         let requested = Migration {
             from: VaultOperationV1::VERSION,
-            to: Version::new(2, 0, 0),
+            to: 2,
         };
         let operation = VaultOperationVersions::V1(VaultOperationV1::VaultCleared);
         assert!(matches!(
-            operation.migrate(requested.clone()),
+            operation.migrate(requested),
             Err(MigrationError::Unsupported(route)) if route == requested
         ));
     }
@@ -693,7 +691,7 @@ mod tests {
     fn reserved_sentinel_checkpoint_key_is_architecture_evidence() {
         let malformed_share = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:not-a-device"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted("malformed".to_owned()),
         };
         let operation = VaultOperation::EpochCheckpoint {

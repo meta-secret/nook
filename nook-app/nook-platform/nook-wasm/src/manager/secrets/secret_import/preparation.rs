@@ -2,7 +2,7 @@ use crate::NookError;
 use gloo_timers::future;
 use nook_core::{
     AgeArmoredCiphertext, EncodedSearchCatalogHint, ImportedSearchCatalogRow,
-    ImportedSearchCatalogRowSource, RecordTypeDeclaration, SecretValue, SymmetricKey,
+    ImportedSearchCatalogRowSource, RecordTypeDeclarationV1, SecretValue, SymmetricKey,
     VaultOperation,
 };
 use std::collections::{HashMap, HashSet};
@@ -187,7 +187,7 @@ impl<'a> CoalescedSecretImport<'a> {
                 .find(|(_, existing)| existing == &fingerprint),
         };
         if let Some((record, _)) = matched {
-            let RecordTypeDeclaration::Secret(secret_type) = record.secret_type else {
+            let RecordTypeDeclarationV1::Secret(secret_type) = record.secret_type else {
                 return Err(NookError::Database(format!(
                     "Secret {} is missing its type.",
                     record.key
@@ -346,7 +346,7 @@ mod tests {
             yaml.zeroize_plaintext();
             let record = StoredSecretRecord {
                 key: nook_core::SecretId::generate()?,
-                secret_type: RecordTypeDeclaration::Secret(value.secret_type()),
+                secret_type: RecordTypeDeclarationV1::Secret(value.secret_type()),
                 value: StoredRecordPayload::from_age_armored(encrypted),
             };
             value.zeroize_plaintext();
@@ -654,7 +654,7 @@ mod tests {
     )]
     async fn malformed_existing_record_rejects_preparation() -> anyhow::Result<()> {
         let mut fixture = ImportFixture::new()?;
-        fixture.record.secret_type = RecordTypeDeclaration::Undeclared;
+        fixture.record.secret_type = RecordTypeDeclarationV1::Undeclared;
         let original = fixture.record.clone();
         match fixture
             .prepare("same note\n\n## LastPass\n- group: Personal")

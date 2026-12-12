@@ -6,7 +6,7 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use crate::RecordTypeDeclaration;
+use crate::RecordTypeDeclarationV1;
 use crate::{EncryptedSecretPayload, SecretValue};
 use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest, VaultMember};
 
@@ -49,7 +49,7 @@ impl<'a> SecretEpochReencryption<'a> {
         let new_crypto = VaultCrypto::new(new_secrets_key)?;
         let mut out = Vec::new();
         for record in records {
-            let RecordTypeDeclaration::Secret(secret_type) = record.secret_type else {
+            let RecordTypeDeclarationV1::Secret(secret_type) = record.secret_type else {
                 return Err(VaultEpochError::MissingSecretType {
                     key: record.key.to_string(),
                 });
@@ -335,7 +335,7 @@ mod tests {
         )?;
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_testtoken1"),
-            secret_type: RecordTypeDeclaration::Secret(SecretType::ApiKey),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
             value: StoredRecordPayload::from_age_armored(
                 VaultCrypto::new(&old_key)?.encrypt_value(
                     SecretValue::ApiKey(ApiKeySecret {

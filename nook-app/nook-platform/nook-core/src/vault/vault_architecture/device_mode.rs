@@ -1,10 +1,7 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 
 #[wasm_bindgen(js_name = DeviceMode)]
@@ -21,22 +18,37 @@ pub enum DeviceModeV1 {
 
 impl Versioned for DeviceModeV1 {
     type Family = DeviceModeVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub type DeviceMode = Current<DeviceModeVersions>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum DeviceModeVersions {
     V1(DeviceModeV1),
+}
+
+impl From<DeviceModeV1> for DeviceModeVersions {
+    fn from(value: DeviceModeV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for DeviceModeVersions {
     type History = Initial<DeviceModeV1>;
     const ID: ObjectId = ObjectId::DeviceMode;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => DeviceModeV1::VERSION,
         }
     }
 
