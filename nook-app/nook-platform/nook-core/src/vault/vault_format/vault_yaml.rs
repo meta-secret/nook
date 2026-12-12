@@ -6,7 +6,9 @@ use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
 };
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,29 +54,30 @@ pub(crate) struct StoredVaultYamlV1 {
 }
 
 impl Versioned for StoredVaultYamlV1 {
-    const ID: ObjectId = ObjectId::StoredVaultYaml;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = StoredVaultYamlVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub(crate) use self::StoredVaultYamlV1 as StoredVaultYaml;
+pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
 
 pub(crate) enum StoredVaultYamlVersions {
     V1(StoredVaultYamlV1),
 }
 
 impl VersionFamily for StoredVaultYamlVersions {
-    type Current = StoredVaultYaml;
+    type History = Initial<StoredVaultYamlV1>;
+    const ID: ObjectId = ObjectId::StoredVaultYaml;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => StoredVaultYamlV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(mut vault) = self;
-        vault.name = VaultNameVersions::V1(vault.name).into_current()?;
-        vault.store_id = VaultStoreIdentityVersions::V1(vault.store_id).into_current()?;
+        vault.name = VaultNameVersions::V1(vault.name).curr()?;
+        vault.store_id = VaultStoreIdentityVersions::V1(vault.store_id).curr()?;
         vault.secrets = Self::current_records(vault.secrets)?;
         vault.joins = Self::current_records(vault.joins)?;
         vault.sentinel_shares = Self::current_records(vault.sentinel_shares)?;
@@ -86,10 +89,7 @@ impl StoredVaultYamlVersions {
     fn current_records(
         records: Vec<StoredSecretRecord>,
     ) -> Result<Vec<StoredSecretRecord>, MigrationError> {
-        records
-            .into_iter()
-            .map(StoredSecretRecord::into_current)
-            .collect()
+        records.into_iter().map(StoredSecretRecord::curr).collect()
     }
 }
 
@@ -295,12 +295,12 @@ mod tests {
         assert_eq!(doc.rename("Team")?.as_str(), stored.as_str());
 
         let future = Migration {
-            from: VaultNameV1::VERSION,
-            to: ObjectVersion::V2_0_0,
+            from: VaultNameVersions::CURRENT,
+            to: Version::new(2, 0, 0),
         };
         let name = VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned()));
         assert!(
-            matches!(name.migrate(future), Err(MigrationError::Unsupported(request)) if request == future)
+            matches!(name.migrate(future.clone()), Err(MigrationError::Unsupported(request)) if request == future)
         );
         Ok(())
     }

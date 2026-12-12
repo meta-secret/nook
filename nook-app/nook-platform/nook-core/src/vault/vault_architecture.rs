@@ -15,7 +15,9 @@
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -44,26 +46,27 @@ pub enum VaultTypeV1 {
 }
 
 impl Versioned for VaultTypeV1 {
-    const ID: ObjectId = ObjectId::VaultType;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultTypeVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::VaultTypeV1 as VaultType;
+pub type VaultType = Current<VaultTypeVersions>;
 
 pub enum VaultTypeVersions {
     V1(VaultTypeV1),
 }
 
 impl VersionFamily for VaultTypeVersions {
-    type Current = VaultType;
+    type History = Initial<VaultTypeV1>;
+    const ID: ObjectId = ObjectId::VaultType;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultTypeV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -109,26 +112,27 @@ pub enum ReplicationTypeV1 {
 }
 
 impl Versioned for ReplicationTypeV1 {
-    const ID: ObjectId = ObjectId::ReplicationType;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = ReplicationTypeVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::ReplicationTypeV1 as ReplicationType;
+pub type ReplicationType = Current<ReplicationTypeVersions>;
 
 pub enum ReplicationTypeVersions {
     V1(ReplicationTypeV1),
 }
 
 impl VersionFamily for ReplicationTypeVersions {
-    type Current = ReplicationType;
+    type History = Initial<ReplicationTypeV1>;
+    const ID: ObjectId = ObjectId::ReplicationType;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => ReplicationTypeV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -204,26 +208,27 @@ pub enum SentinelConfigurationV1 {
 }
 
 impl Versioned for SentinelConfigurationV1 {
-    const ID: ObjectId = ObjectId::SentinelConfiguration;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = SentinelConfigurationVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::SentinelConfigurationV1 as SentinelConfiguration;
+pub type SentinelConfiguration = Current<SentinelConfigurationVersions>;
 
 pub enum SentinelConfigurationVersions {
     V1(SentinelConfigurationV1),
 }
 
 impl VersionFamily for SentinelConfigurationVersions {
-    type Current = SentinelConfiguration;
+    type History = Initial<SentinelConfigurationV1>;
+    const ID: ObjectId = ObjectId::SentinelConfiguration;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => SentinelConfigurationV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -323,10 +328,10 @@ impl TryFrom<VaultArchitectureWire> for VaultArchitecture {
     type Error = ArchitectureReadError;
     fn try_from(wire: VaultArchitectureWire) -> Result<Self, Self::Error> {
         let architecture = Self {
-            device_mode: DeviceModeVersions::V1(wire.device_mode).into_current()?,
-            vault_type: VaultTypeVersions::V1(wire.vault_type).into_current()?,
-            replication_type: ReplicationTypeVersions::V1(wire.replication_type).into_current()?,
-            sentinel: SentinelConfigurationVersions::V1(wire.sentinel).into_current()?,
+            device_mode: DeviceModeVersions::V1(wire.device_mode).curr()?,
+            vault_type: VaultTypeVersions::V1(wire.vault_type).curr()?,
+            replication_type: ReplicationTypeVersions::V1(wire.replication_type).curr()?,
+            sentinel: SentinelConfigurationVersions::V1(wire.sentinel).curr()?,
         };
         architecture.validate()?;
         Ok(architecture)

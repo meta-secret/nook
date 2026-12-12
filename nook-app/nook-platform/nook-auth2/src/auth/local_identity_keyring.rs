@@ -6,7 +6,9 @@
 )]
 #[cfg(test)]
 use crate::DeviceIdentityProtection;
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, VersionFamily, Versioned,
+};
 
 use std::collections::HashSet;
 
@@ -53,9 +55,8 @@ pub struct LocalIdentityKeyringEntry {
 }
 
 impl LocalIdentityKeyringEntry {
-    fn into_current(mut self) -> Result<Self, MigrationError> {
-        self.wrapped_app_key =
-            WrappedDeviceIdentityVersions::V1(self.wrapped_app_key).into_current()?;
+    fn curr(mut self) -> Result<Self, MigrationError> {
+        self.wrapped_app_key = WrappedDeviceIdentityVersions::V1(self.wrapped_app_key).curr()?;
         Ok(self)
     }
 
@@ -164,11 +165,11 @@ pub struct LocalIdentityKeyringV1 {
     entries: Vec<LocalIdentityKeyringEntry>,
 }
 
-pub use self::LocalIdentityKeyringV1 as LocalIdentityKeyring;
+pub type LocalIdentityKeyring = Current<LocalIdentityKeyringVersions>;
 
 impl Versioned for LocalIdentityKeyringV1 {
-    const ID: ObjectId = ObjectId::LocalIdentityKeyring;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = LocalIdentityKeyringVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum LocalIdentityKeyringVersions {
@@ -176,20 +177,21 @@ pub enum LocalIdentityKeyringVersions {
 }
 
 impl VersionFamily for LocalIdentityKeyringVersions {
-    type Current = LocalIdentityKeyring;
+    type History = Initial<LocalIdentityKeyringV1>;
+    const ID: ObjectId = ObjectId::LocalIdentityKeyring;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => LocalIdentityKeyringV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(mut keyring) = self;
         keyring.entries = keyring
             .entries
             .into_iter()
-            .map(LocalIdentityKeyringEntry::into_current)
+            .map(LocalIdentityKeyringEntry::curr)
             .collect::<Result<_, _>>()?;
         Ok(keyring)
     }
@@ -201,7 +203,7 @@ impl LocalIdentityKeyring {
         let keyring: LocalIdentityKeyringV1 = serde_json::from_str(raw)?;
         match keyring.version {
             LOCAL_IDENTITY_KEYRING_VERSION => LocalIdentityKeyringVersions::V1(keyring)
-                .into_current()
+                .curr()
                 .map_err(DecodeError::custom),
             _ => Err(DecodeError::custom(
                 "unsupported local identity keyring version",
