@@ -16,6 +16,71 @@ import {
   SENTINEL_APP,
 } from './helpers'
 
+test(
+  'keeps keyboard focus in the chosen dashboard and permits a pending passkey prompt after Back',
+  SENTINEL_APP,
+  async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('nook_e2e_manual_passkey', 'true')
+    })
+    await page.goto('/')
+    await waitForVaultAppMount(page)
+    await page.getByTestId('get-started-path-sentinel').click()
+    const terminal = page.getByTestId('sentinel-dashboard-terminal')
+    const back = page.getByTestId('sentinel-dashboard-back')
+    const app = page.locator('#app')
+    await terminal.press('Enter')
+    const workspace = page.getByTestId('sentinel-terminal-dashboard')
+    await expect(workspace).toBeFocused()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toHaveAccessibleName(/\S/)
+    await expect(dialog).toHaveAttribute('aria-modal', 'true')
+    await page.keyboard.press('Escape')
+    await expect(workspace).toBeFocused()
+    await expect(app).toHaveJSProperty('inert', true)
+    const last = workspace.locator('[data-participant-count]').last()
+    await last.press('Tab')
+    const first = dialog.locator('summary, button').first()
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(last).toBeFocused()
+    const name = workspace.getByTestId('sentinel-genesis-name-input')
+    await expect(name).toHaveValue('')
+    await expect(name).toHaveAccessibleName(/\S/)
+    await workspace
+      .getByTestId('sentinel-genesis-participant-count')
+      .press('Enter')
+    await workspace.getByTestId('sentinel-genesis-threshold').press('Enter')
+    const start = workspace.getByTestId('sentinel-genesis-start')
+    await expect(start).toBeDisabled()
+    await name.fill('Terminal quorum')
+    await expect(start).toBeEnabled()
+    await name.press('Tab')
+    await expect(start).toBeFocused()
+    await back.press('Enter')
+    await expect(app).toHaveJSProperty('inert', false)
+    await expect(terminal).toBeFocused()
+
+    const cards = page.getByTestId('sentinel-dashboard-card-stack')
+    await cards.press('Enter')
+    await expect(
+      page.getByTestId('sentinel-card-stack-dashboard'),
+    ).toBeFocused()
+    await page.getByTestId('sentinel-onboarding-create-keys').click()
+    const dismiss = page.getByTestId('passkey-auth-overlay-dismiss')
+    await expect(dismiss).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await dismiss.focus()
+    await expect(dismiss).toBeFocused()
+    await back.press('Enter')
+    await expect(cards).toBeFocused()
+    await dismiss.focus()
+    await expect(dismiss).toBeFocused()
+    await dismiss.press('Enter')
+    await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
+    await expect(cards).toBeEnabled()
+  },
+)
+
 test.describe(
   'Sentinel member onboarding and unlock ceremony',
   SENTINEL_APP,
@@ -83,10 +148,15 @@ test.describe(
       await expect(nameStep).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await deviceA
-        .getByTestId('sentinel-genesis-name-input')
-        .fill('Sentinel quorum')
-      await deviceA.getByTestId('sentinel-onboarding-continue-policy').click()
+      const name = deviceA.getByTestId('sentinel-genesis-name-input')
+      const continueToPolicy = deviceA.getByTestId(
+        'sentinel-onboarding-continue-policy',
+      )
+      await name.fill('   ')
+      await expect(continueToPolicy).toBeDisabled()
+      await name.fill('Sentinel quorum')
+      await expect(continueToPolicy).toBeEnabled()
+      await continueToPolicy.press('Enter')
       await expect(policyStep).toBeVisible()
       await deviceA.getByTestId('sentinel-genesis-participant-count').click()
       await deviceA.getByTestId('sentinel-participant-count-option-3').click()
@@ -99,6 +169,7 @@ test.describe(
         'sentinel-genesis-request-output',
       )
       await expect(genesisRequest).toBeVisible({ timeout: UI_TIMEOUT_MS })
+      await expect(genesisRequest).toHaveJSProperty('readOnly', true)
       const invitationLink = await genesisRequest.inputValue()
       expect(invitationLink).toContain('#sentinel-request=')
       expect(invitationLink.length).toBeGreaterThan(20)
@@ -257,9 +328,12 @@ test.describe(
         'sentinel-genesis-delivery-complete',
       )
       await expect(continueToUnlock).toBeDisabled()
-      await deviceA
-        .getByTestId('sentinel-genesis-delivery-acknowledgement')
-        .check()
+      const acknowledgement = deviceA.getByTestId(
+        'sentinel-genesis-delivery-acknowledgement',
+      )
+      await expect(acknowledgement).not.toBeChecked()
+      await acknowledgement.press('Space')
+      await expect(acknowledgement).toBeChecked()
       await expect(continueToUnlock).toBeEnabled()
       await continueToUnlock.click()
       await expect(deviceA.getByTestId('sentinel-ceremony-panel')).toBeVisible({

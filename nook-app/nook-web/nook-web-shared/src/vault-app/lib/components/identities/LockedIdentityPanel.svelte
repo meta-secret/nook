@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { ArrowRight } from '@lucide/svelte'
   import { DeviceProtectionStatus } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -37,15 +38,15 @@
   <p class="max-w-[49ch] text-sm leading-relaxed text-pretty text-muted-foreground">
     {vault.t(tip.body)}
   </p>
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class="group inline-flex min-h-11 items-center gap-2 justify-self-start text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     data-testid="identity-tip-help"
     onclick={() => vault.openHelp()}
   >
     {vault.t(I18N_KEYS.WorkspaceTipOpenHelp)}
     <ArrowRight class="size-4" aria-hidden="true" />
-  </button>
+  </Button>
   <div class="art" data-testid="identity-tip-art" aria-hidden="true">
     <KeyringTipArt passkey={vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey} />
   </div>
@@ -62,7 +63,7 @@
   h2 {
     align-self: end;
   }
-  button {
+  section > :global(button) {
     align-self: start;
   }
   .art {
@@ -86,7 +87,7 @@
       grid-row: 1;
     }
     p,
-    button {
+    section > :global(button) {
       grid-column: 1 / -1;
     }
   }

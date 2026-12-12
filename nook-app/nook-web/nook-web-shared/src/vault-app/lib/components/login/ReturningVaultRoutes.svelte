@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { Cloud, Link } from '@lucide/svelte'
   import ReceiverSetupGuide from '../join/ReceiverSetupGuide.svelte'
   import { ReceiverStage } from '../join/receiver-stage'
@@ -53,8 +54,8 @@
 
     <div class="journey" data-testid="login-paths">
       {#if onInvite}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           id="welcome-invite-route"
           class="route"
           disabled={isBusy}
@@ -63,10 +64,10 @@
         >
           <Link class="size-5" aria-hidden="true" />
           <span>{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</span>
-        </button>
+        </Button>
       {/if}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="route"
         id="welcome-backup-route"
         disabled={isBusy}
@@ -75,7 +76,7 @@
       >
         <Cloud class="size-5" aria-hidden="true" />
         <span>{vault.t(I18N_KEYS.FirstRunPathRecover)}</span>
-      </button>
+      </Button>
     </div>
   </ReceiverSetupGuide>
 </section>
@@ -92,7 +93,7 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: 0.25rem 1rem;
   }
-  .route {
+  .journey > :global(.route) {
     display: flex;
     align-items: center;
     gap: 0.65rem;
@@ -106,18 +107,18 @@
     font-weight: 560;
     line-height: 1.35;
   }
-  .route :global(svg) {
+  .journey > :global(.route) :global(svg) {
     flex: none;
     color: var(--setup-quiet);
   }
-  .route:hover {
+  .journey > :global(.route:hover) {
     background: var(--setup-action);
   }
-  .route:focus-visible {
+  .journey > :global(.route:focus-visible) {
     outline: 2px solid var(--setup-signal);
     outline-offset: 2px;
   }
-  .route:disabled {
+  .journey > :global(.route:disabled) {
     opacity: 0.55;
   }
 </style>

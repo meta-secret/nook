@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -17,28 +19,27 @@
   } = $props()
   let pin = $state('')
   let confirmPin = $state('')
-  const field = $derived(
-    onboarding
-      ? 'device-setup-input w-full'
-      : 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30',
-  )
+  const field = $derived(onboarding ? 'setup' : 'rounded')
 
-  async function submit(event: SubmitEvent): Promise<void> {
+  function submit(event: SubmitEvent): void {
     event.preventDefault()
     if (vault.isVerifying) return
     const entry: DeviceProtectionPinEntry = { pin, confirmPin }
-    await onSubmit(entry)
+    pin = ''
+    confirmPin = ''
+    void onSubmit(entry)
   }
 </script>
 
 <form class="grid gap-3" onsubmit={submit}>
   <div class="space-y-2">
-    <label class="block text-sm font-medium" for="device-protection-pin"
-      >{vault.t(I18N_KEYS.DeviceProtectionPinLabel)}</label
+    <Label variant="block" for="device-protection-pin"
+      >{vault.t(I18N_KEYS.DeviceProtectionPinLabel)}</Label
     >
-    <input
+    <Input
       id="device-protection-pin"
-      class={field}
+      variant={field}
+      class="w-full"
       type="password"
       autocomplete={setup ? 'new-password' : 'current-password'}
       bind:value={pin}
@@ -50,14 +51,15 @@
   </div>
   {#if setup}
     <div class="space-y-2">
-      <label
-        class="block text-sm font-medium"
+      <Label
+        variant="block"
         for="device-protection-pin-confirm"
-        >{vault.t(I18N_KEYS.DeviceProtectionPinConfirmLabel)}</label
+        >{vault.t(I18N_KEYS.DeviceProtectionPinConfirmLabel)}</Label
       >
-      <input
+      <Input
         id="device-protection-pin-confirm"
-        class={field}
+        variant={field}
+        class="w-full"
         type="password"
         autocomplete="new-password"
         bind:value={confirmPin}

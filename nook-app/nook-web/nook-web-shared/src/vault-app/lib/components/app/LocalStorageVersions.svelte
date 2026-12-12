@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import { Label } from '$lib/components/ui/label'
   import { KeyRound, RotateCw, Vault } from '@lucide/svelte'
   import ReleaseCompatibility from './ReleaseCompatibility.svelte'
   import {
@@ -83,8 +85,8 @@
     <h2 id="local-storage-versions" class="text-lg font-semibold leading-tight">
       {t(K.ReleaseCatalogDeviceVersions)}
     </h2>
-    <button
-      type="button"
+    <Button
+      variant="plain"
       id="check-device-formats"
       data-testid="check-device-formats"
       aria-disabled={check.phase === DeviceCheckPhase.Checking}
@@ -100,7 +102,7 @@
             ? K.CompatibilityChecking
             : K.CompatibilityRecheck,
       )}
-    </button>
+    </Button>
   </div>
   <p id="local-check-description" class="mt-1 text-sm text-muted-foreground">
     {t(K.CompatibilityLocal)}
@@ -112,7 +114,8 @@
       >
       <div class="mt-1 flex flex-wrap gap-1">
         {#each check.report.groups as item, index (item.format)}
-          <label
+          <Label
+            variant="plain"
             class="inline-flex min-h-11 cursor-pointer items-center gap-2 border border-border px-2.5 text-sm has-checked:bg-secondary has-focus-visible:outline-2 has-focus-visible:outline-ring"
           >
             <input
@@ -123,7 +126,7 @@
               onchange={() => onselect(index)}
             />
             <span>{copySummary(item)}</span>
-          </label>
+          </Label>
         {/each}
       </div>
     </fieldset>

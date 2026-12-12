@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { I18N_KEYS } from '../../../nook-web-shared/src/generated/i18n-keys'
-  import { Search } from '@lucide/svelte'
   import { onMount, untrack } from 'svelte'
   import type { ExtensionI18n } from '../lib/i18n'
+  import PickerSearch from './PickerSearch.svelte'
   import {
     LoginPickerActivity,
     LoginPickerController,
@@ -25,10 +26,6 @@
   $effect(() => picker.load(picker.query))
 
   onMount(() => {
-    const searchInput = document.getElementById('login-search')
-    if (searchInput instanceof HTMLInputElement) {
-      searchInput.focus()
-    }
     const close = picker.close.bind(picker)
     window.addEventListener('pagehide', close)
     return () => {
@@ -53,19 +50,12 @@
   </header>
 
   <div class="login-picker-search">
-    <div class="picker-filter">
-      <Search aria-hidden="true" size={18} />
-      <label for="login-search">
-        {picker.translate(I18N_KEYS.ExtensionLoginPickerSearchLabel)}
-      </label>
-      <input
+    <div class="field-group">
+      <PickerSearch
         id="login-search"
-        data-testid="login-search"
-        type="search"
-        bind:value={picker.query}
+        label={picker.translate(I18N_KEYS.ExtensionLoginPickerSearchLabel)}
+        bind:query={picker.query}
         disabled={picker.activity === LoginPickerActivity.Selecting}
-        maxlength="200"
-        autocomplete="off"
         placeholder={picker.translate(
           I18N_KEYS.ExtensionLoginPickerSearchPlaceholder,
         )}
@@ -91,8 +81,8 @@
   {:else}
     <div class="authenticator-results" data-testid="login-results">
       {#each picker.accounts as account (account.vaultStoreId + account.secretId)}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="authenticator-result secondary-button"
           disabled={picker.activity === LoginPickerActivity.Selecting}
           onclick={() => picker.choose(account)}
@@ -100,7 +90,7 @@
           <strong>{picker.primaryLabel(account)}</strong>
           <span>{account.websiteHost}</span>
           <small>{account.vaultName}</small>
-        </button>
+        </Button>
       {/each}
     </div>
   {/if}

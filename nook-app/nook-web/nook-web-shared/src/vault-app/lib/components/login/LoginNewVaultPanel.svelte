@@ -4,6 +4,7 @@ keyring card. Keyrings, not vaults, come from a sync provider: that is the
 keyrings page's own Recover keyring.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { X } from '@lucide/svelte'
   import LoginVaultNameForm from '$lib/components/login/LoginVaultNameForm.svelte'
@@ -41,16 +42,15 @@ keyrings page's own Recover keyring.
         {vault.t(I18N_KEYS.LoginNewVaultDescriptionCreate)}
       </p>
     </div>
-    <button
-      type="button"
-      class="nk-icon-btn"
+    <Button
+      variant="icon-action"
       aria-label={vault.t(I18N_KEYS.LoginNewVaultClose)}
       title={vault.t(I18N_KEYS.LoginNewVaultClose)}
       data-testid="login-new-vault-close"
       onclick={onClose}
     >
       <X class="size-4" />
-    </button>
+    </Button>
   </header>
 
   <div data-testid="login-vault-create-workflow">

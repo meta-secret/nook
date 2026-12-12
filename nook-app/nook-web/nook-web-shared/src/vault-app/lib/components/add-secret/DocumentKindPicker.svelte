@@ -4,6 +4,7 @@ kind, the chosen one edged in titanium. Arrow keys move the choice (wrapping)
 and focus; only the chosen plate is in the tab order.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import type { IdentityDocumentKind } from '$app-wasm'
   import { tick, type Component } from 'svelte'
   import {
@@ -102,14 +103,15 @@ and focus; only the chosen plate is in the tab order.
 >
   {#each IDENTITY_DOCUMENT_KINDS as entry (entry)}
     {@const Icon = icon(entry)}
-    <button
+    <Button
+      variant="choice"
       type="button"
       role="radio"
       aria-checked={entry === kind}
       tabindex={entry === kind ? 0 : -1}
       data-kind={entry}
       data-testid={`identity-document-kind-${entry}`}
-      class="nk-frame-nick nk-frame-interactive nk-choice-tile group flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      class="group"
       onclick={() => (kind = entry)}
       onkeydown={moveWithKeys}
     >
@@ -121,6 +123,6 @@ and focus; only the chosen plate is in the tab order.
       <span class="min-w-0 text-sm font-medium text-foreground"
         >{vault.t(documentKindLabelKey(entry))}</span
       >
-    </button>
+    </Button>
   {/each}
 </div>

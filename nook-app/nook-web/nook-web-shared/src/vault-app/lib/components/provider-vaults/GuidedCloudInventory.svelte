@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { getContext, hasContext, untrack } from 'svelte'
   import {
     GuidedCloudCreation,
@@ -338,8 +339,8 @@
 </script>
 
 {#snippet createAction()}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class={listed.length
       ? 'create-card slot nk-frame-keytag nk-frame-interactive'
       : 'create-card lead nk-frame-keytag nk-frame-interactive'}
@@ -379,7 +380,7 @@
         size={18}
         aria-hidden="true"
       />{/if}
-  </button>
+  </Button>
 {/snippet}
 
 <section
@@ -422,8 +423,8 @@
       {/if}
     </h3>
     {#if result && result.kind !== GuidedInventoryKind.Unaddressed && !waiting && !connectionPending}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="inventory-refresh"
         data-testid="guided-inventory-refresh"
         {disabled}
@@ -431,20 +432,19 @@
         onclick={() => void read(source)}
       >
         <RefreshCw size={14} aria-hidden="true" />
-      </button>
+      </Button>
     {/if}
   </div>
   {#if connectionPending}
     <p>{vault.t(I18N_KEYS.CloudInventoryAdmitted)}</p>
-    <button
-      type="button"
-      class="device-setup-primary"
+    <Button
+      variant="setup"
       {disabled}
       data-testid="guided-inventory-retry-connection"
       onclick={retryConnection}
     >
       {vault.t(I18N_KEYS.CloudInventoryRetryConnection)}
-    </button>
+    </Button>
   {:else if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     {@const join = vault.keyringRecovery.join}
     {@const connect = recoveryConnection(join.identityId)}
@@ -469,15 +469,14 @@
     <p role="status" data-testid="guided-inventory-repository-unavailable">
       {vault.t(I18N_KEYS.CloudInventoryRepositoryUnavailable)}
     </p>
-    <button
-      type="button"
-      class="device-setup-primary"
+    <Button
+      variant="setup"
       data-testid="guided-inventory-create-repository"
       {disabled}
       onclick={createRepository}
     >
       {vault.t(I18N_KEYS.CloudInventoryCreateRepository)}
-    </button>
+    </Button>
   {:else if newShare}
     <p role="status" data-testid="guided-inventory-unaddressed">
       {vault.t(I18N_KEYS.CloudInventoryIcloudScope)}
@@ -511,12 +510,11 @@
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
   {#if showCreate && !listed.length}{@render createAction()}{/if}
-  {#if onEdit && !waiting}<button
-      type="button"
-      class="device-setup-secondary"
+  {#if onEdit && !waiting}<Button
+      variant="setup-secondary"
       data-testid="guided-inventory-edit"
       {disabled}
-      onclick={onEdit}>{vault.t(I18N_KEYS.CloudInventoryLocation)}</button
+      onclick={onEdit}>{vault.t(I18N_KEYS.CloudInventoryLocation)}</Button
     >{/if}
 </section>
 
@@ -563,7 +561,7 @@
   .inventory-count {
     color: var(--setup-ink);
   }
-  .guided-cloud-inventory button.inventory-refresh {
+  .guided-cloud-inventory :global(button.inventory-refresh) {
     display: grid;
     place-items: center;
     flex: none;
@@ -573,14 +571,14 @@
     color: var(--setup-quiet);
     transition: color 120ms;
   }
-  .inventory-refresh:hover:enabled {
+  .guided-cloud-inventory :global(.inventory-refresh:hover:enabled) {
     color: var(--setup-ink);
   }
-  .inventory-refresh:focus-visible {
+  .guided-cloud-inventory :global(.inventory-refresh:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 0;
   }
-  .inventory-refresh:disabled {
+  .guided-cloud-inventory :global(.inventory-refresh:disabled) {
     opacity: 0.5;
   }
   /* The cloud as a key rack: one keyring tag per row, new keyring as the empty slot. */
@@ -590,7 +588,7 @@
     container: keyrings / inline-size;
   }
   /* Both create states are key tags: the frame fill is the edge, ::before the face. */
-  .create-card {
+  .guided-cloud-inventory :global(.create-card) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -602,18 +600,18 @@
     text-align: start;
     background: var(--nk-edge);
   }
-  .create-card.lead {
+  .guided-cloud-inventory :global(.create-card.lead) {
     --nk-edge: color-mix(in oklab, var(--primary) 55%, var(--border));
   }
-  .create-card.lead:hover:enabled {
+  .guided-cloud-inventory :global(.create-card.lead:hover:enabled) {
     --nk-edge: var(--primary);
     --nk-face: var(--card);
   }
-  .create-card:focus-visible {
+  .guided-cloud-inventory :global(.create-card:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
-  .create-card:disabled {
+  .guided-cloud-inventory :global(.create-card:disabled) {
     opacity: 0.55;
   }
   .create-icon {
@@ -639,7 +637,7 @@
     font-size: 1rem;
     font-weight: 600;
   }
-  .create-card.slot {
+  .guided-cloud-inventory :global(.create-card.slot) {
     --nk-edge: color-mix(in oklab, var(--border) 70%, transparent);
     --nk-face: var(--background);
     grid-template-columns: auto minmax(0, 1fr);
@@ -649,36 +647,36 @@
     border: 0;
     background: var(--nk-edge);
   }
-  .create-card.slot:hover:enabled {
+  .guided-cloud-inventory :global(.create-card.slot:hover:enabled) {
     --nk-edge: var(--muted-foreground);
     --nk-face: var(--background);
     background: var(--nk-edge);
   }
-  .slot .create-icon {
+  :global(.create-card.slot) .create-icon {
     border: 1px dashed var(--muted-foreground);
     background: transparent;
     color: var(--muted-foreground);
   }
-  .slot:hover:enabled .create-icon {
+  :global(.create-card.slot:hover:enabled) .create-icon {
     border-style: solid;
     color: var(--foreground);
   }
-  .slot .create-text strong {
+  :global(.create-card.slot) .create-text strong {
     font-size: 0.9375rem;
     font-weight: 500;
   }
-  .slot .create-text {
+  :global(.create-card.slot) .create-text {
     font-size: 0.75rem;
   }
-  .slot .create-icon {
+  :global(.create-card.slot) .create-icon {
     width: 2.75rem;
     height: 2.75rem;
   }
-  .create-card :global(.create-chevron) {
+  .guided-cloud-inventory :global(.create-card .create-chevron) {
     color: var(--muted-foreground);
     transition: transform 120ms, color 120ms;
   }
-  .create-card:hover:enabled :global(.create-chevron) {
+  .guided-cloud-inventory :global(.create-card:hover:enabled .create-chevron) {
     color: var(--foreground);
     transform: translateX(2px);
   }

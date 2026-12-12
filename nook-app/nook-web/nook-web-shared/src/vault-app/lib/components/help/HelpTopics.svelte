@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import { Button } from '$lib/components/ui/button'
   import {
     ArrowLeftRight,
     ArrowRightLeft,
@@ -61,7 +63,7 @@
     [HelpArticleId.Technical]: FileLock2,
   } satisfies Record<HelpArticleId, typeof BookOpen>
 
-  let toggle: HTMLButtonElement
+  const toggle = new FormControlFocus<HTMLButtonElement>()
   const topicsId = $props.id()
 
   function closeTopics(event: KeyboardEvent): void {
@@ -81,9 +83,9 @@
   data-testid="help-navigation"
   class="min-w-0"
 >
-  <button
-    bind:this={toggle}
-    type="button"
+  <Button
+    {@attach toggle.attach}
+    variant="plain"
     class="flex min-h-11 w-full items-center justify-between gap-3 border border-input bg-card px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring md:hidden"
     data-testid="help-topic-toggle"
     aria-controls={topicsId}
@@ -100,7 +102,7 @@
       class={expanded ? 'size-4 rotate-180' : 'size-4'}
       aria-hidden="true"
     />
-  </button>
+  </Button>
   <div
     id={topicsId}
     class="space-y-5 max-md:max-h-[50svh] max-md:overflow-y-auto max-md:border-x max-md:border-b max-md:border-input max-md:bg-card max-md:py-3 {expanded
@@ -112,8 +114,8 @@
         <p class="nk-label mb-1.5 px-3">{group.title}</p>
         {#each group.articles as article (article.id)}
           {@const Icon = icons[article.id]}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             class="topic"
             aria-current={article.id === active ? 'page' : false}
             data-testid="help-navigation-{article.id}"
@@ -122,7 +124,7 @@
           >
             <Icon class="size-4 shrink-0" aria-hidden="true" />
             <span>{article.title}</span>
-          </button>
+          </Button>
         {/each}
       </div>
     {/each}
@@ -130,7 +132,7 @@
 </nav>
 
 <style>
-  .topic {
+  nav :global(.topic) {
     display: flex;
     align-items: center;
     gap: 0.625rem;
@@ -142,16 +144,16 @@
     text-align: start;
     overflow-wrap: anywhere;
   }
-  .topic:hover {
+  nav :global(.topic:hover) {
     background: var(--card);
   }
-  .topic[aria-current='page'] {
+  nav :global(.topic[aria-current='page']) {
     color: var(--accent-foreground);
     background: var(--accent);
     box-shadow: inset 3px 0 var(--primary);
     font-weight: 600;
   }
-  .topic:focus-visible {
+  nav :global(.topic:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
   }

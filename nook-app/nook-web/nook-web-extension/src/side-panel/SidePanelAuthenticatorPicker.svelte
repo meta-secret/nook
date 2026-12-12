@@ -5,16 +5,13 @@ request belongs to the page that asked; the worker fills only that page, and
 the panel shows where the code goes.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
+  import PickerSearch from '../popup/PickerSearch.svelte'
   import {
     I18N_KEYS,
     type I18nKey,
   } from '../../../nook-web-shared/src/generated/i18n-keys'
-  import {
-    CircleAlert,
-    LoaderCircle,
-    Search,
-    ShieldCheck,
-  } from '@lucide/svelte'
+  import { CircleAlert, LoaderCircle, ShieldCheck } from '@lucide/svelte'
   import { onMount } from 'svelte'
   import type { WebsiteAuthenticatorOption } from '../lib/login-fill-messages'
   import type { BrowserRuntimeMessageValue } from '../lib/browser-runtime-message'
@@ -205,8 +202,6 @@ the panel shows where the code goes.
   })
 
   onMount(() => {
-    const searchInput = document.getElementById('authenticator-search')
-    if (searchInput instanceof HTMLInputElement) searchInput.focus()
     // Closing the panel ends the request, as closing its window did.
     window.addEventListener('pagehide', cancel)
     return () => window.removeEventListener('pagehide', cancel)
@@ -237,23 +232,14 @@ the panel shows where the code goes.
   </h1>
 
   <div class="side-panel-field side-panel-authenticator-search">
-    <label for="authenticator-search">
-      {translatePlain(I18N_KEYS.ExtensionAuthenticatorPickerSearchLabel)}
-    </label>
-    <span class="side-panel-authenticator-search-field">
-      <Search size={14} aria-hidden="true" />
-      <input
-        id="authenticator-search"
-        data-testid="authenticator-search"
-        type="search"
-        bind:value={query}
-        maxlength="200"
-        autocomplete="off"
-        placeholder={translatePlain(
-          I18N_KEYS.ExtensionAuthenticatorPickerSearchPlaceholder,
-        )}
-      />
-    </span>
+    <PickerSearch
+      id="authenticator-search"
+      label={translatePlain(I18N_KEYS.ExtensionAuthenticatorPickerSearchLabel)}
+      bind:query
+      placeholder={translatePlain(
+        I18N_KEYS.ExtensionAuthenticatorPickerSearchPlaceholder,
+      )}
+    />
   </div>
 
   {#if error}
@@ -291,8 +277,8 @@ the panel shows where the code goes.
               <span class="side-panel-login-vault">{subtitle(account)}</span>
             {/if}
           </div>
-          <button
-            type="button"
+          <Button
+            variant="plain"
             class="side-panel-fill secondary-button"
             aria-label={fillLabel(account)}
             aria-disabled={busy}
@@ -300,20 +286,20 @@ the panel shows where the code goes.
             onclick={() => void choose(account)}
           >
             {translatePlain(I18N_KEYS.ExtensionActionFillCode)}
-          </button>
+          </Button>
         </li>
       {/each}
     </ul>
   {/if}
 
   <div class="side-panel-authenticator-actions">
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="side-panel-text-button"
       data-testid="authenticator-cancel"
       onclick={dismiss}
     >
       {translatePlain(I18N_KEYS.CommonCancel)}
-    </button>
+    </Button>
   </div>
 </section>

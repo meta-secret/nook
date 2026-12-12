@@ -4,6 +4,7 @@ holds. Setup names a fresh identity from it; the Sync page saves the
 identity in use there as a new one.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { Plus, RefreshCw } from '@lucide/svelte'
 
   let {
@@ -24,8 +25,8 @@ identity in use there as a new one.
   } = $props()
 </script>
 
-<button
-  type="button"
+<Button
+  variant="plain"
   class="group flex w-full items-center gap-3 bg-foreground/[0.04] p-4 text-left transition-colors hover:bg-foreground/[0.08] disabled:opacity-60"
   data-testid={testId}
   {disabled}
@@ -42,4 +43,4 @@ identity in use there as a new one.
     <span class="block text-sm font-semibold text-foreground">{title}</span>
     <span class="block text-xs text-pretty text-muted-foreground">{detail}</span>
   </span>
-</button>
+</Button>

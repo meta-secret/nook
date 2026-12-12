@@ -1,9 +1,5 @@
 <script lang="ts">
-
-  import {
-    WorkspacePath,
-    WorkspaceRouteLookupKind,
-  } from '$lib/app/workspace-route'
+  import { WorkspacePath, WorkspaceRoute, WorkspaceRouteLookupKind } from '$lib/app/workspace-route'
   import type {
     IdentitySectionTarget,
     IdentityVaultTarget,
@@ -21,6 +17,13 @@
   import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
+  import {
+    GuidedBackupStep,
+    LoginAccessKind,
+    LoginSetupPurpose,
+    type GuidedBackup,
+    type LoginAccess,
+  } from '$lib/components/login/login-access'
   import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
   import { ReceiverStage } from '$lib/components/join/receiver-stage'
   import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
@@ -46,12 +49,10 @@
   } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
   import type { ProviderKind } from '$lib/auth/providers'
-  import { WorkspaceRoute } from '$lib/app/workspace-route'
-  import { WorkspaceSectionRoute } from '$lib/vault/ui'
+  import { VaultWorkspaceActions, WorkspaceSectionRoute } from '$lib/vault/ui'
   import { ProviderConnectionActions } from '$lib/vault/provider-connection'
   import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { IdentityPages } from '$lib/vault/identity-pages'
-  import { VaultWorkspaceActions } from '$lib/vault/ui'
   import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
   import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
   import GitHubProviderSetupWizard from '$lib/components/GitHubProviderSetupWizard.svelte'
@@ -201,26 +202,38 @@
   })
 
   let newVaultOpen = $state(false)
-  let guidedBackup = $state(false)
+  let backupStep = $state.raw<GuidedBackup>({ kind: GuidedBackupStep.Inactive })
+  const guidedBackup = $derived(backupStep.kind !== GuidedBackupStep.Inactive)
+  const backupRestore = $derived<BackupRestore | false>(
+    backupStep.kind === GuidedBackupStep.Restore && backupStep.restore,
+  )
   let backupConnecting = $state(false)
-  let backupRestore = $state.raw<BackupRestore | false>(false)
 
-  onDestroy(() => { backupRestore = false })
+  function endBackup(): void {
+    backupStep = { kind: GuidedBackupStep.Inactive }
+  }
+
+  onDestroy(endBackup)
 
   function beginWelcomeRecovery(): void {
-    guidedBackup = returning
+    switch (returning) {
+      case true:
+        backupStep = { kind: GuidedBackupStep.ChooseProvider }
+        break
+      case false:
+        endBackup()
+    }
     recoverKeyring()
   }
 
   function leaveBackupProvider(): void {
-    backupRestore = false
+    backupStep = { kind: GuidedBackupStep.ChooseProvider }
     onCancelSetup()
     void focusAfterRender('login-access-heading')
   }
 
   function leaveRecovery(): void {
-    backupRestore = false
-    guidedBackup = false
+    endBackup()
     vault.cancelKeyringRecovery()
     vault.keyringRecoveryOpen = false
     if (returning) void focusAfterRender('welcome-backup-route')
@@ -233,11 +246,12 @@
           binding: cloud.type === 'oauth-file' ? ProviderFolderBinding.DriveFolder : ProviderFolderBinding.Named,
           cloud,
           identityId: backup.identityId,
-          current: () => backup.current() && backupRestore === restore && vault.keyringRecoveryOpen,
+          current: () => backup.current() && backupStep.kind === GuidedBackupStep.Restore &&
+            backupStep.restore === restore && vault.keyringRecoveryOpen,
         }
         return new FirstRunActions(vault).connectRecoveredKeyring(selection)
       }
-      backupRestore = restore
+      backupStep = { kind: GuidedBackupStep.Restore, restore }
     }
     onBeginSetup(cloud)
     if (guidedBackup) void focusAfterRender('backup-service-heading')
@@ -248,8 +262,7 @@
   function closeSidePanels(): void {
     pinPrompt = { kind: PinPromptKind.Closed }
     newVaultOpen = false
-    guidedBackup = false
-    backupRestore = false
+    endBackup()
     if (vault.keyringRecoveryOpen) {
       vault.cancelKeyringRecovery()
       vault.keyringRecoveryOpen = false
@@ -467,18 +480,10 @@
    * when asked for (New vault, Add provider). */
   let identityCardsShown = $state(false)
   const showSetup = $derived(loginSetup.kind === LoginSetupKind.Active)
+  const storageOpen = $derived(showSetup || addProviderOpen || vault.keyringRecoveryOpen)
   /** Rust keeps the draft's kind equal to the setup's, so the draft picks
    * the wizard and each wizard gets exactly its own draft. */
   const setupView = $derived(SetupDraftViews.of(vault.providerDraft))
-  const driveRecovery = $derived(
-    showSetup &&
-      vault.keyringRecoveryOpen &&
-      vault.keyringRecoveryActive &&
-      !addProviderOpen &&
-      !vault.identityInUse &&
-      setupView.kind === SetupDraftForm.OAuth &&
-      setupView.draft.preset === 'google-drive',
-  )
   const showVaultPicker = $derived(
     vault.showLoginVaultPicker && !vault.keyringRecoveryOpen,
   )
@@ -515,7 +520,7 @@
   const standaloneSetup = $derived(
     appKind !== VaultApplication.Sentinel &&
       (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
-      !showQrOnboarding && !showSetup && !addProviderOpen && !vault.keyringRecoveryOpen &&
+      !showQrOnboarding && !storageOpen &&
       !newVaultOpen && !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
       !sentinelOnboardingPackage && vault.identityPage === WorkspaceSection.Identities &&
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
@@ -551,13 +556,9 @@
     continuingUnlock = true
     try { await unlockWithPin(pin) } finally { continuingUnlock = false }
   }
+  const deliveringShares = $derived(vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares)
   const showLocalUnlock = $derived(
-    hasKnownLocalVault &&
-      vault.sentinelGenesisPhase !== SentinelGenesisPhase.DeliveringShares &&
-      !showSetup &&
-      !addProviderOpen &&
-      !vault.keyringRecoveryOpen &&
-      !showVaultPicker,
+    hasKnownLocalVault && !deliveringShares && !storageOpen && !showVaultPicker,
   )
   const activeLoginVault = $derived.by((): LoginVaultEntry => {
     const selectedStoreId =
@@ -586,44 +587,59 @@
   // Sentinel creates its vault from this chooser, beside the lone card that
   // making the initiator's key brings.
   const showCreateVault = $derived(
-    (vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares ||
-      (!vault.localVaultPresent &&
-        vault.localVaults.length === 0 &&
-        (!identityCardsShown || appKind === VaultApplication.Sentinel))) &&
-      !showQrOnboarding &&
-      !showSetup &&
-      !addProviderOpen &&
-      !vault.keyringRecoveryOpen &&
-      !showVaultPicker,
+    (deliveringShares ||
+      (!hasKnownLocalVault && (!identityCardsShown || appKind === VaultApplication.Sentinel))) &&
+      !showQrOnboarding && !storageOpen && !showVaultPicker,
   )
-  // A browser without a keyring creates one or recovers one: provider
-  // setup opens here only for keyring recovery or to add a provider.
-  const showProviderSetup = $derived(
-    (vault.keyringRecoveryOpen || addProviderOpen) &&
-      !showSetup &&
-      !showLocalUnlock &&
-      !showCreateVault,
-  )
-  const showAccessSheet = $derived(
-    (showSentinelCeremony && !showLocalUnlock && !showVaultPicker) ||
-      showSetup ||
-      showProviderSetup,
-  )
+  const invited = $derived(Boolean(sentinelInvitationRequest.trim()))
+  const showVaultSetup = $derived(!showQrOnboarding && (showCreateVault || invited))
   /** With identity cards on screen, storage setup and restore open beside
    * the current card instead of as a sheet of their own. */
-  const accessBesideCard = $derived(
-    identityCardsShown && showAccessSheet && (showSetup || showProviderSetup),
-  )
-  const isUnlocking = $derived(
-    isVerifying && (showLocalUnlock || showSetup) && !showSetup,
-  )
-  const setupProviderName = $derived.by(() => {
-    const request: ProviderSetupNameRequest = {
-      vault,
-      setup: loginSetup,
-      localWords: I18N_KEYS.OnboardingLocalStorage,
+  const accessBesideCard = $derived(identityCardsShown && storageOpen)
+  const setupPurpose = $derived.by(() => {
+    switch (vault.keyringRecoveryOpen && vault.keyringRecoveryActive &&
+      !addProviderOpen && !vault.identityInUse &&
+      setupView.kind === SetupDraftForm.OAuth && setupView.draft.preset === 'google-drive') {
+      case true: return LoginSetupPurpose.DriveRecovery
+      case false: return LoginSetupPurpose.Connect
     }
-    return new ProviderSetupName(request).text()
+  })
+  const access = $derived.by((): LoginAccess => {
+    switch (loginSetup.kind) {
+      case LoginSetupKind.Active: {
+        const request: ProviderSetupNameRequest = {
+          vault,
+          setup: loginSetup,
+          localWords: I18N_KEYS.OnboardingLocalStorage,
+        }
+        return {
+          kind: LoginAccessKind.Setup,
+          provider: loginSetup.providerKind.type,
+          name: new ProviderSetupName(request).text(),
+          purpose: setupPurpose,
+        }
+      }
+      case LoginSetupKind.Inactive:
+        break
+    }
+    switch (addProviderOpen) {
+      case true:
+        return { kind: LoginAccessKind.AddProvider }
+      case false:
+        break
+    }
+    switch (vault.keyringRecoveryOpen) {
+      case true:
+        return { kind: LoginAccessKind.Recovery }
+      case false:
+        break
+    }
+    switch (showSentinelCeremony && !showLocalUnlock && !showVaultPicker) {
+      case true:
+        return { kind: LoginAccessKind.Ceremony }
+      case false:
+        return { kind: LoginAccessKind.Closed }
+    }
   })
   async function createFromEmptyDrive(token: string): Promise<void> {
     if (!new FirstRunActions(vault).beginEmptyDriveCreation(token)) return
@@ -735,26 +751,20 @@
     class="min-w-0 {framed ? 'nk-frame-sheet' : ''}"
     data-testid="login-access-sheet"
   >
-    {#if !guidedBackup}
-      <LoginAccessHeading {vault} {framed} {showProviderSetup} {showSetup} {addProviderOpen}
-        {showSentinelCeremony} {driveRecovery} {isUnlocking} {setupProviderName}
-        setupType={loginSetup.kind === LoginSetupKind.Active && loginSetup.providerKind.type}
-        onBack={leaveRecovery}
-      />
-    {/if}
-
-    {#if guidedBackup && showSetup}
-      <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{setupProviderName}</h2>
+    {#if !guidedBackup && access.kind !== LoginAccessKind.Closed}
+      <LoginAccessHeading {vault} {framed} {access} onBack={leaveRecovery} />
+    {:else if access.kind === LoginAccessKind.Setup}
+      <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{access.name}</h2>
     {/if}
     <div class="pt-4 {framed ? 'px-5 pb-5 sm:px-6 sm:pb-6' : ''}">
-      {#if showSentinelCeremony && !showSetup && !showProviderSetup}
+      {#if access.kind === LoginAccessKind.Ceremony}
         <SentinelCeremonyPanel
           {vault}
           {isVerifying}
           {isInitializing}
           {...onSentinelUnlocked ? { onUnlocked: onSentinelUnlocked } : {}}
         />
-      {:else if showSetup}
+      {:else if access.kind === LoginAccessKind.Setup}
         {#if vault.remoteVaultChoices.identities.length > 0}
           {#key vault.remoteVaultChoices}
             <RemoteVaultChoice
@@ -768,7 +778,7 @@
           <OAuthProviderSetupWizard
             {vault}
             draft={setupView.draft}
-            {driveRecovery}
+            driveRecovery={access.purpose === LoginSetupPurpose.DriveRecovery}
             {backupRestore}
             {isVerifying}
             {isInitializing}
@@ -834,10 +844,10 @@
             </div>
           </form>
         {/if}
-      {:else if showProviderSetup}
+      {:else if access.kind === LoginAccessKind.AddProvider || access.kind === LoginAccessKind.Recovery}
         <LoginProviderManagement
           {vault}
-          addingProvider={addProviderOpen}
+          addingProvider={access.kind === LoginAccessKind.AddProvider}
           {...onCancelAddProvider ? { onCancelAddProvider } : {}}
           {guidedBackup}
           onBeginSetup={pickRecoveryProvider}
@@ -917,16 +927,13 @@
         ? { identityPrompt: cardPinUnlock }
         : {}}
       {...showVaultPicker && !newVaultOpen ? { vaultPicker } : {}}
-      {...(showCreateVault || sentinelInvitationRequest.trim()) &&
-      !showQrOnboarding
+      {...showVaultSetup
         ? { vaultSetup: vaultSetupPanel }
         : newVaultOpen &&
             (showLocalUnlock || showVaultPicker || identityCardsShown)
           ? { vaultSetup: newVaultPanel }
           : {}}
-      vaultSetupOpen={newVaultOpen ||
-        Boolean(sentinelInvitationRequest.trim()) ||
-        vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares}
+      vaultSetupOpen={newVaultOpen || invited || deliveringShares}
     >
       <div class="grid min-w-0 grid-cols-1 gap-3 [&:not(:has(*))]:hidden">
         {#if vault.sessionExpiredByIdle}
@@ -946,10 +953,8 @@
             code={prefillEnrollmentCode}
             {onUseEnrollmentCode}
           />
-        {:else if !showCreateVault && !sentinelInvitationRequest.trim()}
-          {#if showAccessSheet && !accessBesideCard}
-            {@render accessSheet(true)}
-          {/if}
+        {:else if !showVaultSetup && !accessBesideCard && access.kind !== LoginAccessKind.Closed}
+          {@render accessSheet(true)}
         {/if}
       </div>
     </IdentitiesHub>

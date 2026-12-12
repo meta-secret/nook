@@ -6,6 +6,9 @@ own empty state leads with adding the first item. Adding lives in the vault's
 header bar.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { IdCard, Search, Vault } from '@lucide/svelte'
   import type { Component } from 'svelte'
@@ -80,7 +83,8 @@ header bar.
   >
     {#each sections as section (section.section)}
       {@const Icon = sectionIcon(section.section)}
-      <button
+      <Button
+        variant="plain"
         type="button"
         role="tab"
         class="nk-section-tab"
@@ -99,16 +103,17 @@ header bar.
             data-testid="vault-secret-count">{vault.secretTotal}</span
           >
         {/if}
-      </button>
+      </Button>
     {/each}
   </div>
   {#if !sectionEmpty}
     <div class="nk-filter-bar">
-      <label class="nk-search">
+      <Label variant="plain" class="nk-search">
         <Search
           class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
         />
-        <input
+        <Input
+          variant="plain"
           type="search"
           bind:value={searchPattern}
           data-testid="search-secrets"
@@ -116,7 +121,7 @@ header bar.
           aria-label={vault.t(definition.copy.searchKey)}
           class="flex h-9 w-full rounded-none border-0 bg-transparent py-2 pl-9 pr-3 text-sm focus:outline-hidden"
         />
-      </label>
+      </Label>
       <VaultTypeFilterMenu {vault} {definition} onSelect={onSelectTypeFilter} />
     </div>
   {/if}

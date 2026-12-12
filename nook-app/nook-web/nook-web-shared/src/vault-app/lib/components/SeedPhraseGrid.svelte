@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   type PastedMnemonicApplication = {
     readonly text: string
     readonly startIndex: number
@@ -31,6 +32,9 @@
 
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Check } from '@lucide/svelte'
+  import { Button } from '$lib/components/ui/button'
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import type { VaultState } from '$lib/vault.svelte'
   import {
     ChecksumStatusKind,
@@ -75,7 +79,7 @@
   let syncingFromCells = $state(false)
   let focusedIndex = $state<FocusedWord>({ kind: FocusedWordKind.None })
   let suggestionIndex = $state(0)
-  let inputRefs = $state<HTMLInputElement[]>([])
+  const inputRefs = Array.from(fromArgs, () => new FormControlFocus<HTMLInputElement>())
   let checksumValid = $state<ChecksumStatus>({
     kind: ChecksumStatusKind.NotChecked,
   })
@@ -295,39 +299,44 @@
 <div class="space-y-3" data-testid="seed-phrase-grid">
   {#if !readonly}
     <div class="flex flex-wrap items-center gap-2">
-      <button
+      <Button
+        variant="chip"
         type="button"
-        class="nk-chip"
         aria-pressed={wordCount === 12}
         data-testid="seed-word-count-12"
         onclick={() => setWordCount(12)}
       >
         {vault.t(I18N_KEYS.AddSecretSeedWordCount12)}
-      </button>
-      <button
+      </Button>
+      <Button
+        variant="chip"
         type="button"
-        class="nk-chip"
         aria-pressed={wordCount === 24}
         data-testid="seed-word-count-24"
         onclick={() => setWordCount(24)}
       >
         {vault.t(I18N_KEYS.AddSecretSeedWordCount24)}
-      </button>
-      <button
+      </Button>
+      <Button
+        variant="chip"
         type="button"
-        class="nk-chip ml-auto disabled:pointer-events-none disabled:opacity-40"
+        class="ml-auto disabled:pointer-events-none disabled:opacity-40"
         data-testid="seed-phrase-clear-btn"
         disabled={!hasPhraseContent}
         onclick={clearPhrase}
       >
         {vault.t(I18N_KEYS.AddSecretSeedPhraseClear)}
-      </button>
+      </Button>
     </div>
   {/if}
 
   <div class="grid gap-2 {gridCols}">
     {#each activeCells as word, index (index)}
-      <label class="relative block" data-testid="seed-word-cell-{index + 1}">
+      <Label
+        variant="plain"
+        class="relative block"
+        data-testid="seed-word-cell-{index + 1}"
+      >
         <span
           class="pointer-events-none absolute left-2 top-1.5 z-10 font-mono text-[10px] font-medium tracking-wider text-muted-foreground"
         >
@@ -349,8 +358,10 @@
           </div>
         {:else}
           <span class="relative block">
-            <input
-              bind:this={inputRefs[index]}
+            <Input
+              variant="plain"
+              ownership={InputOwnership.Controlled}
+              {@attach inputRefs[index]?.attach}
               type="text"
               value={word}
               autocomplete="off"
@@ -376,7 +387,7 @@
               )
                 ? 'border-destructive focus:ring-destructive/40'
                 : 'border-border/45'}"
-              oninput={(event) =>
+              oninput={(event: InputEditEvent) =>
                 (() => {
                   const onCellInputArgs: Parameters<typeof onCellInput>[0] = {
                     index,
@@ -384,7 +395,7 @@
                   }
                   return onCellInput(onCellInputArgs)
                 })()}
-              onpaste={(event) =>
+              onpaste={(event: ClipboardEvent) =>
                 (() => {
                   const onCellPasteArgs: Parameters<typeof onCellPaste>[0] = {
                     index,
@@ -412,7 +423,7 @@
                     focusedIndex = { kind: FocusedWordKind.None }
                 })
               }}
-              onkeydown={(event) =>
+              onkeydown={(event: KeyboardEvent) =>
                 (() => {
                   const onCellKeyDownArgs: Parameters<typeof onCellKeyDown>[0] =
                     {
@@ -431,7 +442,8 @@
               >
                 {#each suggestions as suggestion, suggestionIdx (suggestion)}
                   <li role="presentation">
-                    <button
+                    <Button
+                      variant="plain"
                       type="button"
                       role="option"
                       aria-selected={suggestionIdx === suggestionIndex}
@@ -440,7 +452,7 @@
                       suggestionIndex
                         ? 'bg-accent text-accent-foreground'
                         : 'text-foreground hover:bg-accent/60'}"
-                      onmousedown={(event) => event.preventDefault()}
+                      onmousedown={(event: MouseEvent) => event.preventDefault()}
                       onclick={() =>
                         (() => {
                           const selectSuggestionArgs3: Parameters<
@@ -450,7 +462,7 @@
                         })()}
                     >
                       {suggestion}
-                    </button>
+                    </Button>
                   </li>
                 {/each}
               </ul>
@@ -465,7 +477,7 @@
             </span>
           {/if}
         {/if}
-      </label>
+      </Label>
     {/each}
   </div>
 

@@ -3,6 +3,8 @@ Setup names the new keyring and explains who can read that name if it syncs.
 A keyring kept on this browser asks next whether to create a first vault.
 -->
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
@@ -91,15 +93,16 @@ A keyring kept on this browser asks next whether to create a first vault.
       void actions.createNamed(label)
     }}
   >
-    <label class="sr-only" for="first-vault-name">
+    <Label variant="sr-only" for="first-vault-name">
       {vault.t(I18N_KEYS.FirstRunNameLabel)}
-    </label>
-    <input
+    </Label>
+    <Input
       id="first-vault-name"
       type="text"
-      class="h-11 min-w-0 border border-border bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring sm:h-10 sm:flex-1"
+      variant="compact"
+      class="h-11 placeholder:text-muted-foreground sm:h-10 sm:flex-1"
       placeholder={vault.t(I18N_KEYS.FirstRunNamePlaceholder)}
-      maxlength="64"
+      maxlength={64}
       autocomplete="off"
       aria-describedby="first-run-keyring-name-visibility"
       data-testid="first-run-identity-name-input"

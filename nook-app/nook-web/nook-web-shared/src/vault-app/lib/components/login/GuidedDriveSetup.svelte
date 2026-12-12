@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { getContext, hasContext, tick, type Snippet } from 'svelte'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
   import {
@@ -68,13 +69,13 @@
 </script>
 
 {#snippet signInButton()}
-  <button
-    type="button"
-    class={signedIn && inventoryContext
-      ? 'drive-change disabled:opacity-50'
+  <Button
+    variant={signedIn && inventoryContext
+      ? 'plain'
       : signedIn
-        ? 'device-setup-secondary disabled:opacity-50'
-        : 'device-setup-primary disabled:opacity-50'}
+        ? 'setup-secondary'
+        : 'setup'}
+    class={['disabled:opacity-50', { 'drive-change': signedIn && inventoryContext }]}
     data-testid="google-sign-in-btn"
     disabled={busy ||
       vault.googleOAuthBusy ||
@@ -89,7 +90,7 @@
           ? I18N_KEYS.ProviderSetupGoogleChangeAccount
           : I18N_KEYS.ProviderSetupSignInWithGoogle,
     )}
-  </button>
+  </Button>
 {/snippet}
 
 <div
@@ -175,7 +176,7 @@
     font-size: 0.9375rem;
     font-weight: 600;
   }
-  .drive-change {
+  .drive-account > :global(.drive-change) {
     min-height: 2.25rem;
     padding: 0.375rem 0.75rem;
     border: 1px solid var(--border);
@@ -185,11 +186,11 @@
     white-space: nowrap;
     transition: border-color 120ms, color 120ms;
   }
-  .drive-change:hover:enabled {
+  .drive-account > :global(.drive-change:hover:enabled) {
     border-color: var(--muted-foreground);
     color: var(--foreground);
   }
-  .drive-change:focus-visible {
+  .drive-account > :global(.drive-change:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }

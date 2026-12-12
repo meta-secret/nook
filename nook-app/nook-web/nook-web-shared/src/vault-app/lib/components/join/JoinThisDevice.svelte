@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import { Button } from '$lib/components/ui/button'
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
@@ -49,7 +53,7 @@
   let cloudRegion = $state<HTMLElement>()
   let offerProtection = $state(false)
   let alreadyConfigured = $state(untrack(() => vault.deviceProtectionReady))
-  let protectButton = $state<HTMLButtonElement>()
+  const protectButton = new FormControlFocus<HTMLButtonElement>()
   let localError = $state('')
   let attempted = $state(false)
   let clouds = $state.raw<readonly EnrollmentCloud[]>([])
@@ -57,8 +61,8 @@
   const direct = $derived(fromLink || Boolean(code))
   let opening = $state(false)
   let mounted = true
-  let phraseInput = $state<HTMLInputElement>()
-  let linkField = $state<HTMLInputElement>()
+  const phraseInput = new FormControlFocus<HTMLInputElement>()
+  const linkField = new FormControlFocus<HTMLInputElement>()
   const busy = $derived(opening || isVerifying || vault.isInviteBusy)
   const exitsToVaults = $derived(direct && !onBack && clouds.length === 0)
   const joinCode = $derived(
@@ -86,8 +90,14 @@
     })
   })
 
+  function releaseCredentials(): void {
+    passphrase = ''
+    keyEntries = []
+  }
+
   onDestroy(() => {
     mounted = false
+    releaseCredentials()
     if (!vault.receivedVaultAccess) {
       vault.enrollmentJoinRevision += 1
       vault.inviteKeyRequest = InviteKeyRequests.NONE
@@ -97,7 +107,7 @@
   async function dismissProtection(): Promise<void> {
     offerProtection = false
     await tick()
-    protectButton?.focus()
+    protectButton.focus()
   }
 
   async function unlock(event: SubmitEvent): Promise<void> {
@@ -106,7 +116,7 @@
     attempted = true
     if (!valid) {
       await tick()
-      if (mounted) linkField?.focus()
+      if (mounted) linkField.focus()
       return
     }
     const envelope = joinCode
@@ -139,15 +149,21 @@
     opening = true
     try {
       await PaintOpportunity.next()
-      if (!current()) return
+      if (!current()) {
+        passphrase = ''
+        return
+      }
       const request: Parameters<typeof EnrollmentPresentation.open>[0] = {
         code: envelope,
         password: passphrase,
         providers: vault.providers,
       }
       const details = EnrollmentPresentation.open(request)
-      if (details.isErr()) localError = vault.t(details.error.translationKey)
-      else {
+      if (details.isErr()) {
+        passphrase = ''
+        localError = vault.t(details.error.translationKey)
+      } else {
+        // Cloud authorization can be retried against this unlocked invite.
         vault.errorMsg = ''
         clouds = details.value
       }
@@ -156,7 +172,7 @@
     }
     await tick()
     if (!current()) return
-    if (localError) phraseInput?.focus()
+    if (localError) phraseInput.focus()
     else cloudRegion?.focus()
   }
 
@@ -184,6 +200,7 @@
 
   function leave(): void {
     if (busy) return
+    releaseCredentials()
     vault.enrollmentJoinRevision += 1
     vault.inviteKeyRequest = InviteKeyRequests.NONE
     vault.errorMsg = ''
@@ -191,8 +208,6 @@
       // The credential entry belongs to this envelope. A new attempt must
       // unlock it again before another grant can be used.
       clouds = []
-      keyEntries = []
-      passphrase = ''
       localError = ''
       void focusAfterRender('join-passphrase-input')
       return
@@ -273,10 +288,9 @@
               />
             </div>
           {:else}
-            <button
-              type="button"
-              class="device-setup-primary"
-              bind:this={protectButton}
+            <Button
+              variant="setup"
+              {@attach protectButton.attach}
               disabled={vault.isInitializing}
               onclick={() => {
                 offerProtection = true
@@ -284,7 +298,7 @@
               }}
               id="join-protect-device"
               data-testid="receiver-protect-device"
-              >{vault.t(I18N_KEYS.ReceiverSetupDevice)}</button
+              >{vault.t(I18N_KEYS.ReceiverSetupDevice)}</Button
             >
           {/if}
         </div>
@@ -326,15 +340,15 @@
         </div>
         <div class="setup-dock-controls">
           {#if direct}
-            <label for="join-passphrase-input"
-              >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</label
+            <Label variant="plain" for="join-passphrase-input"
+              >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</Label
             >
-            <input
+            <Input
+              variant="setup"
               id="join-passphrase-input"
               type="password"
-              class="device-setup-input"
               bind:value={passphrase}
-              bind:this={phraseInput}
+              {@attach phraseInput.attach}
               readonly={opening}
               aria-invalid={Boolean(localError)}
               {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
@@ -343,14 +357,14 @@
               data-testid="enrollment-password-input"
             />
           {:else}
-            <label for="join-link-input"
-              >{vault.t(I18N_KEYS.JoinLinkLabel)}</label
+            <Label variant="plain" for="join-link-input"
+              >{vault.t(I18N_KEYS.JoinLinkLabel)}</Label
             >
-            <input
+            <Input
+              variant="setup"
               id="join-link-input"
-              class="device-setup-input"
               bind:value={linkInput}
-              bind:this={linkField}
+              {@attach linkField.attach}
               aria-invalid={attempted && !valid}
               {...attempted && !valid
                 ? { 'aria-describedby': 'join-unavailable-hint' }
@@ -363,8 +377,9 @@
               data-testid="enrollment-code-input"
             />
           {/if}
-          <button
-            class="device-setup-primary join-submit"
+          <Button
+            variant="setup"
+            class="join-submit"
             type="submit"
             disabled={busy ||
               !joinCode ||
@@ -376,7 +391,7 @@
                 ? I18N_KEYS.ReceiverUnlockInvite
                 : I18N_KEYS.ReceiverOpenLink,
             )}
-          </button>
+          </Button>
           {#if opening}
             <ReceiverConnectionStatus
               message={vault.t(I18N_KEYS.LoginUnlocking)}
@@ -399,7 +414,7 @@
 <style>
   /* The link and passphrase read like the sender's passphrase field: one
      strong field with a titanium edge, then the step's action at its side. */
-  .join-step label {
+  .join-step :global(label) {
     color: var(--setup-quiet);
     font-size: 0.8125rem;
   }
@@ -414,7 +429,7 @@
     color: var(--setup-quiet);
     font-family: var(--font-sans, inherit);
   }
-  .join-step .join-submit {
+  .join-step :global(.join-submit) {
     justify-self: start;
     min-width: 12rem;
     margin-top: 0.25rem;

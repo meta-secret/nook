@@ -84,7 +84,6 @@
   },
   "dependencies": {
     "@lucide/svelte": "1.64.0",
-    "@xyflow/svelte": "1.7.0",
     "clsx": "2.1.1",
     "dompurify": "3.5.1",
     "effect": "4.1.0",

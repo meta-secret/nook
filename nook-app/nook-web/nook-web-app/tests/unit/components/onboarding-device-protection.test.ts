@@ -1,6 +1,8 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
+import type { ComponentProps } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceMode, DeviceProtectionStatus } from '$app-wasm'
+import LoginVaultNameForm from '$lib/components/login/LoginVaultNameForm.svelte'
 import FirstRunProtectStep from '$lib/components/login/FirstRunProtectStep.svelte'
 import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
 import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
@@ -38,6 +40,47 @@ function dock(
   })
   return { vault, view, ready }
 }
+
+test.each([true, false])(
+  'the vault name field forwards edits and submits once on Enter (onboarding %s)',
+  async (onboarding) => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(en)
+    const onCreate = vi.fn()
+    const onNameChange = vi.fn()
+    const props: ComponentProps<typeof LoginVaultNameForm> = {
+      vault,
+      onboarding,
+      isVerifying: false,
+      isInitializing: false,
+      submitLabel: en.first_run.vault_create,
+      onCreate,
+      onNameChange,
+    }
+    const view = render(LoginVaultNameForm, props)
+    const nameField: Parameters<typeof view.getByRole>[1] = {
+      name: en.login.vault_name_label,
+    }
+    const createAction: Parameters<typeof view.getByRole>[1] = {
+      name: en.first_run.vault_create,
+    }
+    const name = view.getByRole('textbox', nameField)
+    const submit = view.getByRole('button', createAction)
+    const enter: KeyboardEventInit = { key: 'Enter' }
+    const edit: Parameters<typeof fireEvent.input>[1] = {
+      target: { value: ' Work ' },
+    }
+    expect(name.getAttribute('maxlength')).toBe('64')
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    await fireEvent.keyDown(name, enter)
+    expect(onCreate).not.toHaveBeenCalled()
+    await fireEvent.input(name, edit)
+    expect(onNameChange).toHaveBeenCalledExactlyOnceWith(' Work ')
+    expect(submit.hasAttribute('disabled')).toBe(false)
+    await fireEvent.keyDown(name, enter)
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith('Work')
+  },
+)
 
 test.each([en, ru])(
   'local device setup marks the displayed part without adding another navigation control',
@@ -333,6 +376,45 @@ test('an unsupported passkey offers the PIN form and submits the entered values 
   expect(ready).toHaveBeenCalledOnce()
 })
 
+test('a failed PIN setup clears both fields for retry', async () => {
+  const setup = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupPinDeviceProtection')
+    .mockResolvedValueOnce(DeviceProtectionActionOutcome.Incomplete)
+    .mockResolvedValueOnce(DeviceProtectionActionOutcome.Ready)
+  const { view, ready } = dock(DeviceProtectionStatus.PinSetup)
+  const pin = view.getByTestId('device-protection-pin-input')
+  const confirmation = view.getByTestId('device-protection-pin-confirm')
+  const submit = view.getByTestId('device-protection-pin-setup-btn')
+  const first: Parameters<typeof fireEvent.input>[1] = {
+    target: { value: '123456' },
+  }
+  const second: Parameters<typeof fireEvent.input>[1] = {
+    target: { value: '012345' },
+  }
+  await fireEvent.input(pin, first)
+  await fireEvent.input(confirmation, second)
+  await fireEvent.click(submit)
+  expect(setup).toHaveBeenCalledOnce()
+  expect(ready).not.toHaveBeenCalled()
+  expect(pin).toHaveProperty('value', '')
+  expect(confirmation).toHaveProperty('value', '')
+  await fireEvent.input(pin, second)
+  await fireEvent.input(confirmation, second)
+  await fireEvent.click(submit)
+  type SetupRequest = Parameters<
+    DeviceProtectionActions['setupPinDeviceProtection']
+  >[0]
+  const retry: SetupRequest = {
+    pin: '012345',
+    confirmPin: '012345',
+    initializeSession: true,
+  }
+  expect(setup).toHaveBeenLastCalledWith(retry)
+  expect(ready).toHaveBeenCalledOnce()
+  expect(pin).toHaveProperty('value', '')
+  expect(confirmation).toHaveProperty('value', '')
+})
+
 test('an existing PIN offers a single unlock field without passkey registration', async () => {
   const pin = vi
     .spyOn(DeviceProtectionActions.prototype, 'unlockPinDeviceProtection')
@@ -345,6 +427,10 @@ test('an existing PIN offers a single unlock field without passkey registration'
     { target: { value: 'test-PIN' } },
   )
   await fireEvent.click(view.getByTestId('device-protection-pin-unlock-btn'))
+  expect(view.getByTestId('device-protection-pin-unlock-input')).toHaveProperty(
+    'value',
+    '',
+  )
   expect(pin).toHaveBeenCalledExactlyOnceWith({
     pin: 'test-PIN',
     initializeSession: true,

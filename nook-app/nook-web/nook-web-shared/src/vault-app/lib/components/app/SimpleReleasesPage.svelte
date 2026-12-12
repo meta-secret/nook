@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { onMount, tick } from 'svelte'
   import {
     ArrowRight,
@@ -183,10 +186,10 @@
             class="flex flex-wrap items-center justify-between gap-2 border-y border-border py-2"
           >
             <p class="text-sm">{t(K.ReleaseCatalogUnavailable)}</p>
-            <button
-              type="button"
-              class="min-h-11 px-2 text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
-              onclick={retryCatalog}>{t(K.ReleaseCatalogRetry)}</button
+            <Button
+              variant="text-action"
+              class="px-2"
+              onclick={retryCatalog}>{t(K.ReleaseCatalogRetry)}</Button
             >
           </div>
         {:else if model.catalog.releases.length === 0}
@@ -214,8 +217,8 @@
                     : K.ReleaseCatalogMilestones,
                 )}
               </h2>
-              <button
-                type="button"
+              <Button
+                variant="plain"
                 aria-expanded={allVersions}
                 aria-controls="release-index"
                 class="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
@@ -232,16 +235,18 @@
                   class={allVersions ? 'size-3.5 rotate-180' : 'size-3.5'}
                   aria-hidden="true"
                 />
-              </button>
+              </Button>
             </div>
           {/if}
           <div id="release-index">
             {#if allVersions}
-              <label
+              <Label
+                variant="plain"
                 class="mb-2 flex min-h-11 items-center gap-2 border border-border bg-card px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring"
               >
                 <Search class="size-4 shrink-0" aria-hidden="true" />
-                <input
+                <Input
+                  variant="plain"
                   type="search"
                   aria-label={t(K.ReleaseCatalogSearch)}
                   placeholder={t(K.ReleaseCatalogSearch)}
@@ -249,7 +254,7 @@
                   bind:value={query}
                   oninput={() => (limit = pageSize)}
                 />
-              </label>
+              </Label>
             {/if}
             {#if matching.length === 0}
               <p
@@ -476,11 +481,10 @@
                 {/each}
               </ul>
               {#if allVersions && matching.length > limit}
-                <button
-                  type="button"
-                  class="min-h-11 text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+                <Button
+                  variant="text-action"
                   onclick={() => (limit += pageSize)}
-                  >{t(K.ReleaseCatalogMore)}</button
+                  >{t(K.ReleaseCatalogMore)}</Button
                 >
               {/if}
             {/if}

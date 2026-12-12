@@ -9,6 +9,9 @@ request. Each surface frames this ceremony with its own heading art; the
 controls, messages and Rust/WASM calls live here once.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
+  import { Input } from '../../../nook-web-shared/src/vault-app/lib/components/ui/input'
+  import { Label } from '../../../nook-web-shared/src/vault-app/lib/components/ui/label'
   import { Effect } from 'effect'
   import { Fingerprint, KeyRound } from '@lucide/svelte'
   import {
@@ -395,10 +398,11 @@ controls, messages and Rust/WASM calls live here once.
 {#if stage === DeviceProtectionStage.PinSetup}
   <form class="device-protection-form" onsubmit={createPin}>
     <div class="field-group">
-      <label for="device-protection-pin">
+      <Label variant="plain" for="device-protection-pin">
         {translatePlain(I18N_KEYS.DeviceProtectionPinLabel)}
-      </label>
-      <input
+      </Label>
+      <Input
+        variant="plain"
         id="device-protection-pin"
         type="password"
         inputmode="numeric"
@@ -411,10 +415,11 @@ controls, messages and Rust/WASM calls live here once.
       />
     </div>
     <div class="field-group">
-      <label for="device-protection-pin-confirm">
+      <Label variant="plain" for="device-protection-pin-confirm">
         {translatePlain(I18N_KEYS.DeviceProtectionPinConfirmLabel)}
-      </label>
-      <input
+      </Label>
+      <Input
+        variant="plain"
         id="device-protection-pin-confirm"
         type="password"
         inputmode="numeric"
@@ -429,18 +434,19 @@ controls, messages and Rust/WASM calls live here once.
       {translatePlain(I18N_KEYS.DeviceProtectionPinSecurityNote)}
     </p>
     {@render noticeBlock()}
-    <button
+    <Button
+      variant="plain"
       type="submit"
       aria-disabled={pending}
       aria-busy={pending}
       data-testid="device-protection-pin-setup-btn"
     >
       {actionLabel(I18N_KEYS.DeviceProtectionPinSetupAction)}
-    </button>
+    </Button>
   </form>
 {:else if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     aria-disabled={pending}
     aria-busy={pending}
     data-testid="device-protection-use-existing-choice"
@@ -448,9 +454,9 @@ controls, messages and Rust/WASM calls live here once.
   >
     <Fingerprint size={16} aria-hidden="true" />
     {actionLabel(I18N_KEYS.ExtensionDeviceSetupUsePasskey)}
-  </button>
-  <button
-    type="button"
+  </Button>
+  <Button
+    variant="plain"
     class="secondary-button"
     aria-disabled={pending}
     data-testid="device-protection-create-new-choice"
@@ -458,15 +464,15 @@ controls, messages and Rust/WASM calls live here once.
   >
     <KeyRound size={16} aria-hidden="true" />
     {translatePlain(I18N_KEYS.ExtensionDeviceSetupCreateOne)}
-  </button>
+  </Button>
 {:else if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.NotFound}
   <!-- No passkey came back: creating one is the way on, so its controls
        are here at once instead of behind another choice. -->
   {@render createControls(true)}
   <p class="alternative-line">
     {translatePlain(I18N_KEYS.ExtensionDeviceSetupPasskeyElsewhere)}
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="link-button"
       aria-disabled={pending}
       aria-busy={pending}
@@ -474,31 +480,32 @@ controls, messages and Rust/WASM calls live here once.
       onclick={useExistingPasskey}
     >
       {actionLabel(I18N_KEYS.ExtensionDeviceSetupUseExisting)}
-    </button>
+    </Button>
   </p>
 {:else if stage === DeviceProtectionStage.Setup}
   {@render createControls(false)}
   {#if purpose.kind === DeviceProtectionPurposeKind.ExtensionKey}
     <p class="alternative-line">
       {translatePlain(I18N_KEYS.ExtensionDeviceSetupHavePasskey)}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="link-button"
         aria-disabled={pending}
         data-testid="device-protection-use-existing-choice"
         onclick={useExistingPasskey}
       >
         {translatePlain(I18N_KEYS.ExtensionDeviceSetupUseExisting)}
-      </button>
+      </Button>
     </p>
   {/if}
 {:else if stage === DeviceProtectionStage.PinUnlock}
   <form class="device-protection-form" onsubmit={unlockPin}>
     <div class="field-group">
-      <label for="device-protection-pin">
+      <Label variant="plain" for="device-protection-pin">
         {translatePlain(I18N_KEYS.DeviceProtectionPinLabel)}
-      </label>
-      <input
+      </Label>
+      <Input
+        variant="plain"
         id="device-protection-pin"
         type="password"
         inputmode="numeric"
@@ -513,18 +520,19 @@ controls, messages and Rust/WASM calls live here once.
       />
     </div>
     {@render noticeBlock()}
-    <button
+    <Button
+      variant="plain"
       type="submit"
       aria-disabled={pending || pin.length === 0}
       aria-busy={pending}
       data-testid="device-protection-pin-unlock-btn"
     >
       {pinUnlockLabel()}
-    </button>
+    </Button>
   </form>
 {:else}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     aria-disabled={pending}
     aria-busy={pending}
     data-testid="device-protection-unlock-btn"
@@ -533,12 +541,12 @@ controls, messages and Rust/WASM calls live here once.
   >
     <Fingerprint size={16} aria-hidden="true" />
     {actionLabel(I18N_KEYS.ExtensionDeviceSetupUnlockAction)}
-  </button>
+  </Button>
 {/if}
 
 {#snippet createControls(focusOnEnter: boolean)}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     aria-disabled={pending}
     aria-busy={pending}
     data-testid="device-protection-setup-btn"
@@ -547,7 +555,7 @@ controls, messages and Rust/WASM calls live here once.
   >
     <KeyRound size={16} aria-hidden="true" />
     {actionLabel(I18N_KEYS.ExtensionDeviceSetupCreateAction)}
-  </button>
+  </Button>
   <details class="setup-options">
     <summary>{translatePlain(I18N_KEYS.ExtensionDeviceSetupOptions)}</summary>
     <div class="field-group">
@@ -561,8 +569,8 @@ controls, messages and Rust/WASM calls live here once.
         data-testid="device-mode-select"
       >
         {#each deviceModeChoices as choice (choice.mode)}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             role="radio"
             class="mode-choice"
             aria-checked={deviceMode === choice.mode}
@@ -571,7 +579,7 @@ controls, messages and Rust/WASM calls live here once.
             onclick={() => (deviceMode = choice.mode)}
           >
             {translatePlain(choice.titleKey)}
-          </button>
+          </Button>
         {/each}
       </div>
       <p class="field-hint">
@@ -583,10 +591,11 @@ controls, messages and Rust/WASM calls live here once.
       </p>
     </div>
     <div class="field-group">
-      <label for="device-protection-label">
+      <Label variant="plain" for="device-protection-label">
         {translatePlain(I18N_KEYS.DeviceProtectionPasskeyLabel)}
-      </label>
-      <input
+      </Label>
+      <Input
+        variant="plain"
         id="device-protection-label"
         type="text"
         autocomplete="off"
@@ -602,15 +611,15 @@ controls, messages and Rust/WASM calls live here once.
 {/snippet}
 
 {#if purpose.kind === DeviceProtectionPurposeKind.IdentityKey}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class="secondary-button"
     aria-disabled={pending}
     data-testid="identity-key-cancel"
     onclick={cancelIdentityKey}
   >
     {translatePlain(I18N_KEYS.ExtensionDeviceSetupIdentityKeyCancel)}
-  </button>
+  </Button>
 {/if}
 
 {#if noticePlace === DeviceProtectionNoticePlace.AfterControls}

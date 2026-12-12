@@ -4,6 +4,7 @@ create, rename, remove from this browser, or delete everywhere. Vaults that
 belong to another identity stored here stay on that identity's card.
 -->
 <script lang="ts">
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
   import { untrack } from 'svelte'
   type VaultNameDraftChange = {
     readonly entry: NookLocalVaultEntry
@@ -272,22 +273,23 @@ belong to another identity stored here stay on that identity's card.
 
             <div class="min-w-0 space-y-2">
               {#if isEditing}
-                <input
-                  class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
+                <Input
+                  variant="default"
+                  ownership={InputOwnership.Controlled}
+                  class="rounded-md text-foreground transition-colors placeholder:text-muted-foreground focus:border-primary"
                   aria-label={vault.t(I18N_KEYS.VaultManagerNameLabel)}
                   data-testid="vault-admin-name-input"
                   data-store-id={entry.storeId}
                   value={draftFor(entry)}
                   disabled={isBusy}
-                  oninput={(event) =>
-                    (() => {
-                      const setDraftArgs3: Parameters<typeof setDraft>[0] = {
-                        entry,
-                        value: (event.currentTarget as HTMLInputElement).value,
-                      }
-                      return setDraft(setDraftArgs3)
-                    })()}
-                  onkeydown={(event) => {
+                  oninput={(event: InputEditEvent) => {
+                    const change: VaultNameDraftChange = {
+                      entry,
+                      value: event.currentTarget.value,
+                    }
+                    setDraft(change)
+                  }}
+                  onkeydown={(event: KeyboardEvent) => {
                     if (event.key === 'Enter') {
                       event.preventDefault()
                       void renameVault(entry)
@@ -423,8 +425,8 @@ belong to another identity stored here stay on that identity's card.
                     return vault.t(confirmRequest)
                   })()}
                 </p>
-                <input
-                  class="h-10 w-full max-w-sm border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-foreground/50"
+                <Input
+                  class="max-w-sm border-border text-foreground focus:border-foreground/50"
                   aria-label={vault.t(I18N_KEYS.VaultAdminDeleteName)}
                   placeholder={entry.display_label(unnamedVaultLabel)}
                   data-testid="vault-admin-delete-name"
