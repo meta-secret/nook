@@ -42,7 +42,7 @@ impl CreationOrigin {
     }
 }
 
-/// A host selected by a successful WebAuthn ceremony, without scheme or port.
+/// A host selected by a successful `WebAuthn` ceremony, without scheme or port.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct ObservedRpId(String);
@@ -236,5 +236,179 @@ impl IdentityEvent {
             recipients,
         };
         signature.verify(&message.canonical_bytes()?, key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity_control::test_fixtures::{
+        AppKey, IdentityControlLog, IdentityEventBody, IdentityEventInsertStatus,
+        IdentityEventSigning, IdentityGenesisRequest, IdentityId, IdentityMemberKeys, IsoTimestamp,
+        MemberLabel,
+    };
+
+    #[test]
+    fn only_canonical_site_origins_and_bare_rp_hosts_are_recordable() -> anyhow::Result<()> {
+        for value in [
+            "https://nokey.sh",
+            "https://app.meta-secret.io",
+            "http://localhost:5173",
+        ] {
+            assert_eq!(CreationOrigin::try_from(value.to_owned())?.as_str(), value);
+        }
+        for value in [
+            "null",
+            "https://u:p@nokey.sh",
+            "https://nokey.sh/path",
+            "https://nokey.sh?key=secret",
+            "https://nokey.sh#token",
+            "chrome-extension://extensionid",
+            "file:///private",
+            "https://nokey.sh:443",
+        ] {
+            assert!(CreationOrigin::try_from(value.to_owned()).is_err());
+        }
+        for value in ["nokey.sh", "localhost"] {
+            assert_eq!(ObservedRpId::try_from(value.to_owned())?.as_str(), value);
+        }
+        for value in [
+            "https://nokey.sh",
+            "nokey.sh:443",
+            "user@example.com",
+            "a..b",
+            "-bad",
+            "example.com/",
+        ] {
+            assert!(ObservedRpId::try_from(value.to_owned()).is_err());
+        }
+        Ok(())
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct LegacyIdentityEvent {
+        #[serde(flatten)]
+        body: IdentityEventBody,
+        signature: Ed25519Signature,
+    }
+
+    struct Author {
+        signer: SigningIdentity,
+        member: IdentityMemberKeys,
+    }
+
+    impl Author {
+        fn new() -> anyhow::Result<Self> {
+            let (signer, _) = SigningIdentity::generate()?;
+            let app = AppKey::generate()?;
+            let member = IdentityMemberKeys {
+                app_id: app.app_id().clone(),
+                encryption_public_key: app.public_key(),
+                signing_public_key: signer.public_key(),
+                label: MemberLabel::from_trusted(String::new()),
+            };
+            Ok(Self { signer, member })
+        }
+
+        fn genesis(&self) -> anyhow::Result<IdentityEvent> {
+            Ok(IdentityEvent::genesis(IdentityGenesisRequest {
+                identity_id: &IdentityId::generate()?,
+                founder: self.member.clone(),
+                signing: IdentityEventSigning {
+                    signing_key: self.signer.signing_key(),
+                    created_at: &IsoTimestamp::parse("2026-10-12T00:00:00Z")?,
+                },
+            })?)
+        }
+
+        fn evidence(&self, origin: &str) -> EventResult<ProvenanceSigning<'_>> {
+            Ok(ProvenanceSigning {
+                origin: CreationOrigin::try_from(origin.to_owned())?,
+                rp_id: CreationRpId::Observed(ObservedRpId::try_from("nokey.sh".to_owned())?),
+                recipients: vec![],
+                signer: &self.signer,
+            })
+        }
+    }
+
+    #[test]
+    fn original_readers_retain_the_signed_body_event_id_and_deduplication() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let bare = author.genesis()?;
+        let annotated = bare
+            .clone()
+            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
+        let storage = annotated.serialize_storage_yaml()?;
+        assert_eq!(IdentityEvent::parse_storage_bytes(&storage)?, annotated);
+        let legacy: LegacyIdentityEvent = serde_yaml::from_slice(storage.as_ref())?;
+        let legacy_copy = serde_yaml::to_string(&legacy)?.into_bytes().into();
+        assert_eq!(bare.serialize_storage_yaml()?, legacy_copy);
+        let stripped = IdentityEvent::parse_storage_bytes(&legacy_copy)?;
+        assert_eq!(stripped, bare);
+        let id = &bare.body.identity_id;
+        assert_eq!(
+            stripped.validate_envelope(id)?,
+            annotated.validate_envelope(id)?
+        );
+        assert_eq!(
+            stripped.compare_copy(&annotated),
+            EventCopyComparison::PreferIncoming
+        );
+        assert_eq!(
+            annotated.compare_copy(&stripped),
+            EventCopyComparison::KeepExisting
+        );
+        for (first, next) in [(&stripped, &annotated), (&annotated, &stripped)] {
+            let log = IdentityControlLog::new(id.clone())
+                .insert(first.clone())?
+                .log;
+            assert_eq!(
+                log.insert(next.clone())?.status,
+                IdentityEventInsertStatus::Duplicate
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_copies_never_hide_tampering_transplants_or_conflicting_hints() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let bare = author.genesis()?;
+        let annotated = bare
+            .clone()
+            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
+        let different = bare
+            .clone()
+            .with_provenance(author.evidence("https://nokey.sh")?)?;
+        assert_eq!(
+            annotated.compare_copy(&different),
+            EventCopyComparison::Diverged
+        );
+        let mut transplanted = author.genesis()?;
+        transplanted.provenance = annotated.provenance.clone();
+        assert!(
+            transplanted
+                .validate_envelope(&transplanted.body.identity_id)
+                .is_err()
+        );
+        assert_eq!(
+            bare.compare_copy(&transplanted),
+            EventCopyComparison::Diverged
+        );
+        let mut tampered = annotated;
+        let IdentityProvenance::Recorded { rp_id, .. } = &mut tampered.provenance else {
+            anyhow::bail!("missing signed evidence");
+        };
+        *rp_id = CreationRpId::Unrecorded;
+        assert!(tampered.validate_envelope(&bare.body.identity_id).is_err());
+        assert_eq!(bare.compare_copy(&tampered), EventCopyComparison::Diverged);
+        assert_eq!(tampered.compare_copy(&bare), EventCopyComparison::Diverged);
+        let mut invalid = bare.clone();
+        invalid.signature = transplanted.signature;
+        assert_eq!(
+            invalid.compare_copy(&different),
+            EventCopyComparison::Diverged
+        );
+        Ok(())
     }
 }

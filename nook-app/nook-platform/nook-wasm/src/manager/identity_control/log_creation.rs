@@ -58,7 +58,7 @@ impl NookVaultManager {
                     device: &self.device,
                     signer: &signing,
                 })
-                .observe()?
+                .observe()
                 {
                     super::CreationSite::Website(evidence) => {
                         evidence.register(nook_core::VaultRegistrationEvidence {
@@ -129,7 +129,7 @@ impl NookVaultManager {
             device: &self.device,
             signer: &signing,
         })
-        .observe()?
+        .observe()
         {
             super::CreationSite::Website(evidence) => evidence.record(genesis)?,
             super::CreationSite::Unavailable => genesis,
@@ -390,6 +390,23 @@ mod browser_tests {
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
         assert_eq!(log.storage_bytes()?.len(), 1);
+        let events = log.ordered_applicable_events()?;
+        let [(_, genesis)] = events.as_slice() else {
+            anyhow::bail!("expected a single genesis");
+        };
+        let nook_core::IdentityProvenance::Recorded { origin, rp_id, .. } = &genesis.provenance
+        else {
+            anyhow::bail!("expected a website origin");
+        };
+        let window = web_sys::window().ok_or_else(|| anyhow::anyhow!("missing test window"))?;
+        assert_eq!(
+            origin.as_str(),
+            window
+                .location()
+                .origin()
+                .map_err(|_| anyhow::anyhow!("missing test origin"))?
+        );
+        assert_eq!(*rp_id, nook_core::CreationRpId::Unrecorded);
         assert_eq!(
             IdentityControlState::project(&log)?.public_name,
             IdentityPublicName::Unpublished
