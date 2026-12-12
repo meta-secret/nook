@@ -8,14 +8,15 @@
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{NookDatabase, NookError};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use rexie::TransactionMode;
 
-use super::super::marker::MarkerObject;
 use super::RetiredInstallation;
-use serde::{Deserialize, Serialize};
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer as _, Serialize};
+use serde_json::Deserializer;
+use std::fmt;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum RecoveryCleanupState {
@@ -46,7 +47,7 @@ pub(crate) enum LocalIdentityRecoveryVersions {
 }
 
 impl VersionFamily for LocalIdentityRecoveryVersions {
-    type History = Initial<LocalIdentityRecoveryV1>;
+    type Current = LocalIdentityRecoveryV1;
     const ID: ObjectId = ObjectId::LocalIdentityRecovery;
 
     fn version(&self) -> ObjectVersion {
@@ -61,9 +62,27 @@ impl VersionFamily for LocalIdentityRecoveryVersions {
     }
 }
 
+// A positional array cannot identify the target of a destructive cleanup.
+struct CleanupObject;
+
+impl<'de> Visitor<'de> for CleanupObject {
+    type Value = LocalIdentityRecoveryV1;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a local identity recovery object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        LocalIdentityRecoveryV1::deserialize(MapAccessDeserializer::new(map))
+    }
+}
+
 impl LocalIdentityRecoveryV1 {
     fn decode(raw: &str) -> Result<LocalIdentityRecovery, NookError> {
-        let MarkerObject(stored) = serde_json::from_str::<MarkerObject<Self>>(raw)
+        let mut decoder = Deserializer::from_str(raw);
+        let stored = decoder
+            .deserialize_map(CleanupObject)
+            .and_then(|stored| decoder.end().map(|()| stored))
             .map_err(|_| NookError::IndexedDb("Recovery cleanup decode error.".to_owned()))?;
         LocalIdentityRecoveryVersions::V1(stored)
             .curr()

@@ -2,7 +2,7 @@
 //! the original, untagged string codec, including retained image seals.
 use super::{GenerationStateV1, NookError, SimpleGeneration};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, VersionedObject,
 };
 use nook_core::Sha256Hex;
 
@@ -11,7 +11,7 @@ pub(crate) enum GenerationStateVersions {
 }
 
 impl VersionFamily for GenerationStateVersions {
-    type History = Initial<GenerationStateV1>;
+    type Current = GenerationStateV1;
     const ID: ObjectId = ObjectId::BrowserGenerationState;
 
     fn version(&self) -> ObjectVersion {

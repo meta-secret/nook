@@ -7,8 +7,7 @@ use super::{
 };
 use crate::storage::ResumeEvidence;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -40,7 +39,7 @@ impl Versioned for GitHubCheckpointV1 {
 }
 
 impl VersionFamily for GitHubCheckpointVersions {
-    type History = Initial<GitHubCheckpointV1>;
+    type Current = GitHubCheckpointV1;
     const ID: ObjectId = ObjectId::GitHubCheckpoint;
 
     fn version(&self) -> ObjectVersion {
