@@ -99,6 +99,7 @@ export default {
           case script?.type === "Script":
             return [print(script.content).code];
           case true:
+          default:
             return [];
         }
       });

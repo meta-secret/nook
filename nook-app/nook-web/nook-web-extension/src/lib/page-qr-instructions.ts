@@ -218,6 +218,7 @@ export class PageQrInstructions {
         case dialog instanceof HTMLElement:
           break
         case true:
+        default:
           continue
       }
       switch (
@@ -706,6 +707,7 @@ export class PageQrInstructions {
       case element instanceof SVGSVGElement:
         return [{ kind: QrMediaKind.Vector, element }]
       case true:
+      default:
         return []
     }
   }
