@@ -10,6 +10,7 @@ in this component's memory, in Rust's order, and are dropped when the tab,
 its address, the panel's visibility or the lock state changes.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { tick, untrack } from 'svelte'
   import {
     AppWindow,
@@ -656,14 +657,14 @@ empty line. -->
   {:else if view.body.kind === ThisSiteBodyKind.Locked}
     <div class="side-panel-site-status" data-testid="side-panel-site-locked">
       <p>{translatePlain(I18N_KEYS.ExtensionActionSiteLocked)}</p>
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="side-panel-text-button"
         data-testid="side-panel-site-retry"
         onclick={() => void load()}
       >
         {translatePlain(I18N_KEYS.ExtensionActionTryAgain)}
-      </button>
+      </Button>
     </div>
   {:else}
     <div class="side-panel-site-status">
@@ -675,14 +676,14 @@ empty line. -->
         <CircleAlert size={14} aria-hidden="true" />
         {translatePlain(I18N_KEYS.ExtensionActionSiteFailed)}
       </p>
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="side-panel-text-button"
         data-testid="side-panel-site-retry"
         onclick={() => void load()}
       >
         {translatePlain(I18N_KEYS.ExtensionActionTryAgain)}
-      </button>
+      </Button>
     </div>
   {/if}
 </section>

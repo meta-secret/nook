@@ -801,8 +801,11 @@ test.describe('PIN Pilot mock-auth coverage', () => {
         await expect(otpWidget.getByText('bob-2fa@nook.test')).toHaveCount(0)
         await expect(picker.getByText('Mock Auth Primary')).toBeVisible()
         await expect(picker.getByText('Mock Auth Secondary')).toBeVisible()
-        await picker.getByTestId('authenticator-search').fill('bob-2fa')
+        const search = picker.getByTestId('authenticator-search')
+        await expect(search).toHaveAccessibleName('Search 2FA items')
+        await search.fill('bob-2fa')
         await expect(picker.getByText('Mock Auth Primary')).toHaveCount(0)
+        await expect(search).toBeFocused()
         await picker
           .getByRole('button', { name: /Mock Auth Secondary/ })
           .click()

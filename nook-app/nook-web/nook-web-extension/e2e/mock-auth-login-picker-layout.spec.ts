@@ -243,7 +243,11 @@ test.describe('PIN Pilot mock-auth coverage', () => {
         timeout: 20_000,
       })
       await expect(loginPicker.getByText('bob@nook.test')).toBeVisible()
-      await expect(loginPicker.getByTestId('login-search')).toBeFocused()
+      const search = loginPicker.getByTestId('login-search')
+      await expect(search).toBeFocused()
+      await expect(search).toHaveAccessibleName('Search logins')
+      await expect(search).toHaveAttribute('maxlength', '200')
+      await expect(search).toHaveAttribute('autocomplete', 'off')
       const layouts = [
         { width: 1280, height: 720, colorScheme: 'light' as const },
         { width: 1280, height: 720, colorScheme: 'dark' as const },
@@ -267,10 +271,10 @@ test.describe('PIN Pilot mock-auth coverage', () => {
         await panel.evaluate((element) => {
           element.scrollTop = element.scrollHeight
         })
-        const cancelVisibility: { ratio: number } = { ratio: 1 }
+        const fullyVisible: { ratio: number } = { ratio: 1 }
         await expect(
           widget.locator('.inline-login-picker-cancel'),
-        ).toBeInViewport(cancelVisibility)
+        ).toBeInViewport(fullyVisible)
         await panel.evaluate((element) => {
           element.scrollTop = 0
         })
@@ -296,16 +300,14 @@ test.describe('PIN Pilot mock-auth coverage', () => {
             contentType: 'image/png',
           },
         )
-        await expect(firstRow).toBeInViewport({ ratio: 1 })
-        await loginPicker.getByTestId('login-search').focus()
-        await loginPicker.getByTestId('login-search').press('Tab')
+        await expect(firstRow).toBeInViewport(fullyVisible)
+        await search.focus()
+        await search.press('Tab')
         await expect(firstRow).toBeFocused()
         await loginPicker.getByTestId('login-results').hover()
         await loginPage.mouse.wheel(0, 120)
         await expect(iframe).toBeVisible()
-        await expect(loginPicker.getByTestId('login-search')).toBeInViewport({
-          ratio: 1,
-        })
+        await expect(search).toBeInViewport(fullyVisible)
       }
       expect(paired.context.pages()).toHaveLength(pageCount)
       expect(
@@ -318,10 +320,10 @@ test.describe('PIN Pilot mock-auth coverage', () => {
           )
         }),
       ).toBe(true)
-      await loginPicker.getByTestId('login-search').fill('bob')
+      await search.fill('bob')
       await expect(loginPicker.getByText('alice@nook.test')).toHaveCount(0)
       await expect(loginPicker.getByText('bob@nook.test')).toBeVisible()
-      await loginPicker.getByTestId('login-search').fill('')
+      await search.fill('')
       await expect(loginPicker.getByText('alice@nook.test')).toBeVisible()
       await loginPicker
         .getByRole('button', { name: /alice@nook\.test/ })
