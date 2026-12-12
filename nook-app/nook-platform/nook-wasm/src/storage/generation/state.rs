@@ -1,9 +1,7 @@
 //! An absent control row represents an empty generation. Stored rows use
 //! the original, untagged string codec, including retained image seals.
 use super::{GenerationStateV1, NookError, SimpleGeneration};
-use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, VersionedObject,
-};
+use nook_app_common::{Current, ObjectId, ObjectVersion, VersionFamily, VersionedObject};
 use nook_core::Sha256Hex;
 
 pub(crate) enum GenerationStateVersions {
@@ -20,9 +18,9 @@ impl VersionFamily for GenerationStateVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(state) = self;
-        Ok(state)
+        state
     }
 }
 
@@ -41,9 +39,7 @@ impl GenerationStateV1 {
                 GenerationStateV1::Retained(Some(seal))
             }
         };
-        GenerationStateVersions::V1(state)
-            .curr()
-            .map_err(|_| SimpleGeneration::failure())
+        Ok(GenerationStateVersions::V1(state).curr())
     }
 }
 

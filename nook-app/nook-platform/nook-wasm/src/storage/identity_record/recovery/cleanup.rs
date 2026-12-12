@@ -8,7 +8,7 @@
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{NookDatabase, NookError};
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use rexie::TransactionMode;
 
@@ -56,9 +56,9 @@ impl VersionFamily for LocalIdentityRecoveryVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -84,10 +84,7 @@ impl LocalIdentityRecoveryV1 {
             .deserialize_map(CleanupObject)
             .and_then(|stored| decoder.end().map(|()| stored))
             .map_err(|_| NookError::IndexedDb("Recovery cleanup decode error.".to_owned()))?;
-        LocalIdentityRecoveryVersions::V1(stored)
-            .curr()
-            .map_err(nook_core::MultiDeviceError::from)
-            .map_err(NookError::from)
+        Ok(LocalIdentityRecoveryVersions::V1(stored).curr())
     }
 
     fn encode(&self) -> Result<String, NookError> {

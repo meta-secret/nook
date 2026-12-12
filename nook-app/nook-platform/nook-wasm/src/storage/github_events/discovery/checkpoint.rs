@@ -7,7 +7,7 @@ use super::{
 };
 use crate::storage::ResumeEvidence;
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -48,9 +48,9 @@ impl VersionFamily for GitHubCheckpointVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(payload) = self;
-        Ok(payload)
+        payload
     }
 }
 
@@ -114,9 +114,7 @@ impl GitHubDiscovery {
         store: &GitHubEventStore<'_>,
         ids: &BTreeSet<EventId>,
     ) -> Result<Self, NookError> {
-        let checkpoint = checkpoint
-            .curr()
-            .map_err(|_| NookError::CloudInventoryConflict)?;
+        let checkpoint = checkpoint.curr();
         let scope = Scope::new(
             &GitHubRepository::prepared(store.token, store.repo),
             store.placed.location(),
@@ -201,7 +199,7 @@ mod tests {
         assert!(GitHubDiscovery::restore(snapshot.clone(), &repo.store(&moved), &ids).is_err());
         let other = GitHubRepository::prepared(&token, "different/repo");
         assert!(GitHubDiscovery::restore(snapshot.clone(), &other.store(&place), &ids).is_err());
-        let mut duplicate = snapshot.curr()?;
+        let mut duplicate = snapshot.curr();
         duplicate.entries.push((id, GitSha("f".repeat(40))));
         assert!(
             GitHubDiscovery::restore(GitHubCheckpointVersions::V1(duplicate), &store, &ids)
@@ -243,7 +241,7 @@ mod tests {
         let decoded: GitHubCheckpointVersions = serde_json::from_slice(&encoded)?;
         assert_eq!(decoded.version(), ObjectVersion::new(1));
         assert_eq!(serde_json::to_vec(&decoded)?, encoded);
-        let current = decoded.curr()?;
+        let current = decoded.curr();
         assert!(current.target == original.target);
         assert!(current.commit == original.commit);
         assert!(current.tree == original.tree);
