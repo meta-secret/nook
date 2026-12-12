@@ -140,7 +140,7 @@ impl NookVaultManager {
     }
 }
 
-#[cfg(all(test, target_arch = "wasm32"))]
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
