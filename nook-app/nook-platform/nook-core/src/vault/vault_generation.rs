@@ -13,8 +13,7 @@ mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::IdentityDirectoryV1;
 use std::collections::BTreeMap;
@@ -53,7 +52,7 @@ pub enum VaultGenerationFormatVersions {
 }
 
 impl VersionFamily for VaultGenerationFormatVersions {
-    type History = Initial<VaultGenerationFormatV1>;
+    type Current = VaultGenerationFormatV1;
     const ID: ObjectId = ObjectId::VaultGenerationFormat;
 
     fn version(&self) -> ObjectVersion {
@@ -198,7 +197,7 @@ pub enum VaultGenerationStoreVersions {
 }
 
 impl VersionFamily for VaultGenerationStoreVersions {
-    type History = Initial<VaultGenerationStoreV1>;
+    type Current = VaultGenerationStoreV1;
     const ID: ObjectId = ObjectId::VaultGenerationStore;
 
     fn version(&self) -> ObjectVersion {
@@ -264,7 +263,7 @@ pub enum VaultGenerationValueVersions {
 }
 
 impl VersionFamily for VaultGenerationValueVersions {
-    type History = Initial<VaultGenerationValueV1>;
+    type Current = VaultGenerationValueV1;
     const ID: ObjectId = ObjectId::VaultGenerationValue;
 
     fn version(&self) -> ObjectVersion {
