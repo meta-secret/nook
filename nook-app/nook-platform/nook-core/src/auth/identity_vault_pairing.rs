@@ -88,6 +88,7 @@ mod tests {
             identity_id: "identity-1".to_owned(),
             identity_label: "Family".to_owned(),
             standing,
+            creation: crate::KeyringCreation::Unavailable,
             members: Vec::new(),
             devices: Vec::new(),
             device_count: 0,

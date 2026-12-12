@@ -1,9 +1,16 @@
-use super::{VaultName, VaultStoreIdentity};
+// Keep the archived Serde callback paths bound to V1 when the current types advance.
+use self::StoredVaultYamlV1 as StoredVaultYaml;
+use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
+use super::{VaultNameV1 as VaultName, VaultStoreIdentityV1 as VaultStoreIdentity};
 use crate::RecordTypeDeclaration;
 use crate::errors::{VaultFormatError, VaultFormatResult};
 use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
+};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +29,7 @@ pub(super) struct MembersYamlRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-pub(crate) struct StoredVaultYaml {
+pub(crate) struct StoredVaultYamlV1 {
     /// Explicit projection-cache schema.
     pub(super) schema_version: u32,
     /// Monotonic revision counter — incremented on every save.
@@ -30,10 +37,10 @@ pub(crate) struct StoredVaultYaml {
     pub(super) vault_version: u64,
     /// Logical secret-store identity — same id on every provider replica of this vault.
     #[serde(default, skip_serializing_if = "VaultStoreIdentity::is_unassigned")]
-    pub(super) store_id: VaultStoreIdentity,
+    pub(super) store_id: VaultStoreIdentityV1,
     /// Human-readable vault label.
     #[serde(default, skip_serializing_if = "VaultName::is_unnamed")]
-    pub(super) name: VaultName,
+    pub(super) name: VaultNameV1,
     /// Grouped vault architecture modes.
     #[serde(default, skip_serializing_if = "VaultArchitecture::is_default")]
     pub(super) architecture: VaultArchitecture,
@@ -49,9 +56,42 @@ pub(crate) struct StoredVaultYaml {
     pub(super) sentinel_shares: Vec<StoredSecretRecord>,
 }
 
-impl nook_app_common::Versioned for StoredVaultYaml {
-    const ID: &'static str = "stored-vault-yaml";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for StoredVaultYamlV1 {
+    type Family = StoredVaultYamlVersions;
+    type Revision = Revision<1, 0, 0>;
+}
+
+pub(crate) enum StoredVaultYamlVersions {
+    V1(StoredVaultYamlV1),
+}
+
+impl VersionFamily for StoredVaultYamlVersions {
+    type History = Initial<StoredVaultYamlV1>;
+    const ID: ObjectId = ObjectId::StoredVaultYaml;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(mut vault) = self;
+        vault.name = VaultNameVersions::V1(vault.name).curr()?;
+        vault.store_id = VaultStoreIdentityVersions::V1(vault.store_id).curr()?;
+        vault.secrets = Self::current_records(vault.secrets)?;
+        vault.joins = Self::current_records(vault.joins)?;
+        vault.sentinel_shares = Self::current_records(vault.sentinel_shares)?;
+        Ok(vault)
+    }
+}
+
+impl StoredVaultYamlVersions {
+    fn current_records(
+        records: Vec<StoredSecretRecord>,
+    ) -> Result<Vec<StoredSecretRecord>, MigrationError> {
+        records.into_iter().map(StoredSecretRecord::curr).collect()
+    }
 }
 
 impl AuthYamlRecord {
@@ -97,7 +137,7 @@ impl MembersYamlRecord {
     }
 }
 
-impl StoredVaultYaml {
+impl StoredVaultYamlV1 {
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         let mut vault = Self::default();
         for record in records {
@@ -185,7 +225,8 @@ mod tests {
     use std::slice;
 
     use super::super::{
-        VaultFormatDocument, VaultNameRef, VaultRecordSet, VaultStoreIdentityRef, VaultVersionWrite,
+        StoredVaultYaml as CurrentVaultYaml, VaultFormatDocument, VaultNameRef, VaultRecordSet,
+        VaultStoreIdentityRef, VaultVersionWrite,
     };
     use super::*;
 
@@ -228,9 +269,42 @@ mod tests {
 
         fn partition_yaml_records(
             records: &[StoredSecretRecord],
-        ) -> VaultFormatResult<StoredVaultYaml> {
-            StoredVaultYaml::from_records(records)
+        ) -> VaultFormatResult<CurrentVaultYaml> {
+            CurrentVaultYaml::from_records(records)
         }
+    }
+
+    #[test]
+    fn projection_migration_preserves_nested_values_and_untagged_wire() -> anyhow::Result<()> {
+        use nook_app_common::Migration;
+
+        let record = StoredSecretRecord {
+            key: VaultYamlTestData::sid("example"),
+            secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+            value: StoredRecordPayload::from_trusted("encrypted".to_owned()),
+        };
+        let architecture = VaultArchitecture::simple_personal(DeviceMode::AntiHacker);
+        let stored = VaultYamlTestData::serialize_stored_yaml_with_name_architecture(
+            slice::from_ref(&record),
+            VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
+            VaultNameRef::Named("Team"),
+            VaultVersionWrite::Version(17.into()),
+            &architecture,
+        )?;
+        let doc = VaultFormatDocument::new(stored.as_str());
+        assert_eq!(doc.architecture()?, architecture);
+        assert_eq!(doc.deserialize_yaml()?, vec![record]);
+        assert_eq!(doc.rename("Team")?.as_str(), stored.as_str());
+
+        let future = Migration {
+            from: VaultNameVersions::CURRENT,
+            to: Version::new(2, 0, 0),
+        };
+        let name = VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned()));
+        assert!(
+            matches!(name.migrate(future.clone()), Err(MigrationError::Unsupported(request)) if request == future)
+        );
+        Ok(())
     }
 
     #[test]

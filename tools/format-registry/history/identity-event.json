@@ -4,5 +4,12 @@
     "operation": "baseline",
     "summary": "Records the signed identity-control event envelope.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Every V2 envelope carries its semantic version outside the signed event body, even without optional signed provenance. The reader upgrades untagged V1 events without changing their signed body or signature.",
+    "details": []
   }
 ]

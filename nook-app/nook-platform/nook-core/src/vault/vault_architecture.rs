@@ -15,6 +15,10 @@
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -24,17 +28,17 @@ mod device_mode;
 mod provider_replication;
 
 pub use application::{VaultApplication, VaultConnectIntent};
-pub use device_mode::DeviceMode;
+pub use device_mode::{DeviceMode, DeviceModeV1, DeviceModeVersions};
 pub use provider_replication::{
     ProviderJoinerIdentity, ProviderReplicationCapability, ReplicationSupport,
     SharedJoinerIdentityKind, SharedReplication,
 };
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = VaultType)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum VaultType {
+pub enum VaultTypeV1 {
     /// Existing per-device full vault-key envelope model.
     #[default]
     Simple,
@@ -42,12 +46,34 @@ pub enum VaultType {
     Sentinel,
 }
 
-impl nook_app_common::Versioned for VaultType {
-    const ID: &'static str = "vault-type";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for VaultTypeV1 {
+    type Family = VaultTypeVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-impl VaultType {
+pub type VaultType = Current<VaultTypeVersions>;
+
+pub enum VaultTypeVersions {
+    V1(VaultTypeV1),
+}
+
+impl VersionFamily for VaultTypeVersions {
+    type History = Initial<VaultTypeV1>;
+    const ID: ObjectId = ObjectId::VaultType;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
+impl VaultTypeV1 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -67,18 +93,18 @@ impl VaultType {
     }
 }
 
-impl TryFrom<String> for VaultType {
+impl TryFrom<String> for VaultTypeV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = ReplicationType)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum ReplicationType {
+pub enum ReplicationTypeV1 {
     /// Same owner / highly trusted devices may reuse sync-provider credentials.
     #[default]
     Personal,
@@ -86,19 +112,41 @@ pub enum ReplicationType {
     Shared,
 }
 
-impl nook_app_common::Versioned for ReplicationType {
-    const ID: &'static str = "replication-type";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for ReplicationTypeV1 {
+    type Family = ReplicationTypeVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-impl TryFrom<String> for ReplicationType {
+pub type ReplicationType = Current<ReplicationTypeVersions>;
+
+pub enum ReplicationTypeVersions {
+    V1(ReplicationTypeV1),
+}
+
+impl VersionFamily for ReplicationTypeVersions {
+    type History = Initial<ReplicationTypeV1>;
+    const ID: ObjectId = ObjectId::ReplicationType;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
+impl TryFrom<String> for ReplicationTypeV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
     }
 }
 
-impl ReplicationType {
+impl ReplicationTypeV1 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -154,18 +202,40 @@ pub struct SentinelPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "state", content = "policy", rename_all = "snake_case")]
-pub enum SentinelConfiguration {
+pub enum SentinelConfigurationV1 {
     #[default]
     Disabled,
     Enabled(SentinelPolicy),
 }
 
-impl nook_app_common::Versioned for SentinelConfiguration {
-    const ID: &'static str = "sentinel-configuration";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for SentinelConfigurationV1 {
+    type Family = SentinelConfigurationVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-impl SentinelConfiguration {
+pub type SentinelConfiguration = Current<SentinelConfigurationVersions>;
+
+pub enum SentinelConfigurationVersions {
+    V1(SentinelConfigurationV1),
+}
+
+impl VersionFamily for SentinelConfigurationVersions {
+    type History = Initial<SentinelConfigurationV1>;
+    const ID: ObjectId = ObjectId::SentinelConfiguration;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
+impl SentinelConfigurationV1 {
     #[must_use]
     pub fn policy_or_default(self) -> SentinelPolicy {
         match self {
@@ -223,38 +293,46 @@ impl SentinelPolicy {
 #[serde(rename_all = "snake_case")]
 pub struct VaultArchitecture {
     #[serde(default)]
-    pub device_mode: DeviceMode,
+    pub device_mode: DeviceModeV1,
     #[serde(default)]
-    pub vault_type: VaultType,
+    pub vault_type: VaultTypeV1,
     /// New vault genesis does not select or derive behavior from replication;
     /// providers are configured after creation.
     #[serde(default, skip_serializing_if = "ReplicationType::is_default")]
-    pub replication_type: ReplicationType,
+    pub replication_type: ReplicationTypeV1,
     /// Sentinel quorum policy.
     #[serde(default)]
-    pub sentinel: SentinelConfiguration,
+    pub sentinel: SentinelConfigurationV1,
 }
 
 #[derive(Deserialize)]
 struct VaultArchitectureWire {
     #[serde(default)]
-    device_mode: DeviceMode,
+    device_mode: DeviceModeV1,
     #[serde(default)]
-    vault_type: VaultType,
+    vault_type: VaultTypeV1,
     #[serde(default)]
-    replication_type: ReplicationType,
+    replication_type: ReplicationTypeV1,
     #[serde(default)]
-    sentinel: SentinelConfiguration,
+    sentinel: SentinelConfigurationV1,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum ArchitectureReadError {
+    #[error(transparent)]
+    Migration(#[from] MigrationError),
+    #[error(transparent)]
+    Validation(#[from] ValidationError),
 }
 
 impl TryFrom<VaultArchitectureWire> for VaultArchitecture {
-    type Error = ValidationError;
+    type Error = ArchitectureReadError;
     fn try_from(wire: VaultArchitectureWire) -> Result<Self, Self::Error> {
         let architecture = Self {
-            device_mode: wire.device_mode,
-            vault_type: wire.vault_type,
-            replication_type: wire.replication_type,
-            sentinel: wire.sentinel,
+            device_mode: DeviceModeVersions::V1(wire.device_mode).curr()?,
+            vault_type: VaultTypeVersions::V1(wire.vault_type).curr()?,
+            replication_type: ReplicationTypeVersions::V1(wire.replication_type).curr()?,
+            sentinel: SentinelConfigurationVersions::V1(wire.sentinel).curr()?,
         };
         architecture.validate()?;
         Ok(architecture)

@@ -1,6 +1,6 @@
 //! Explicit, read-only inspection. The normal vault opener initializes storage
 //! and is intentionally never called here.
-use super::{COMMITTED_LOCATOR, CONTROL, GenerationDatabase, STATE};
+use super::{COMMITTED_LOCATOR, CONTROL, GenerationDatabase, GenerationState, STATE};
 use crate::storage::identity_record::{IDENTITY_DIRECTORY_KEY, LOCAL_IDENTITY_KEYRING_KEY};
 use futures_util::{
     future::{Either, select},
@@ -227,12 +227,12 @@ impl DeviceInventory {
             .transaction();
         Self::bounded_read(abort, timeout_ms, async move {
             if tombstone {
-                let retired =
-                    Self::marker(&tx, CONTROL, STATE).await?.as_deref() == Some("retired");
+                let stored = Self::marker(&tx, CONTROL, STATE).await?.ok_or(())?;
                 Self::finish(tx).await?;
-                if !retired {
+                let GenerationState::Retired = GenerationState::decode(&stored).map_err(|_| ())?
+                else {
                     return Err(());
-                }
+                };
                 return Ok(Self::absent(format, SimpleLocalState::Retired));
             }
             Self::read_contents(tx, format).await
@@ -267,17 +267,13 @@ impl DeviceInventory {
         if managed {
             state = match Self::marker(&tx, CONTROL, STATE).await?.as_deref() {
                 None if Self::count(&tx, CONTROL, None).await? == 0 => SimpleLocalState::Empty,
-                Some("active") => SimpleLocalState::Active,
-                Some("staged") => SimpleLocalState::Staged,
-                Some("retained") => SimpleLocalState::Retained,
-                Some(stored)
-                    if stored
-                        .strip_prefix("retained:")
-                        .is_some_and(|hash| Sha256Hex::parse(hash).is_ok()) =>
-                {
-                    SimpleLocalState::Retained
-                }
-                _ => return Err(()),
+                Some(stored) => match GenerationState::decode(stored).map_err(|_| ())? {
+                    GenerationState::Active => SimpleLocalState::Active,
+                    GenerationState::Staged => SimpleLocalState::Staged,
+                    GenerationState::Retained(_) => SimpleLocalState::Retained,
+                    GenerationState::Empty | GenerationState::Retired => return Err(()),
+                },
+                None => return Err(()),
             };
         }
         if state == SimpleLocalState::Staged {

@@ -1,7 +1,9 @@
 //! Witnesses come from the production readers and writers of custom scalar and omitted fields.
+use nook_app_common::Revisioned;
 use nook_auth2::{DeviceSigningPublicKey, OpaqueCiphertext, Sha256Hex};
 use nook_event_log::{
-    Ed25519Signature, EpochMetadataState, EpochVaultName, EventId, VaultOperation,
+    Ed25519Signature, EpochMetadataState, EpochVaultName, EventId, IdentityEventV1,
+    IdentityEventV2, VaultOperation,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -9,6 +11,9 @@ use std::{error::Error, path::Path};
 
 pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Box<dyn Error>> {
     let value = match rust_type {
+        "nook_event_log::identity_control::wire::storage::StoredIdentityEvent" => {
+            EnvelopeReader::observe()?
+        }
         "nook_auth2::wire::metadata::DeviceSigningPublicKey" => {
             let key = "aF".repeat(32);
             json!({"encoding":"Ed25519 hexadecimal public key or empty string", "examples":[
@@ -42,6 +47,51 @@ pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Box<d
         _ => return Ok(None),
     };
     Ok(Some(value))
+}
+
+struct EnvelopeReader;
+
+impl EnvelopeReader {
+    /// Exercise the production map visitor and its writer with public fixture
+    /// data. No signature verification or authority is inferred by this probe.
+    fn observe() -> Result<Value, Box<dyn Error>> {
+        let legacy = json!({
+            "schema_version": 1,
+            "identity_id": "idn_abcdefghijk",
+            "actor_id": format!("key_{}", "01".repeat(32)),
+            "actor_signing_public_key": "02".repeat(32),
+            "parents": [],
+            "created_at": "2026-07-22T00:00:00Z",
+            "operations": [],
+            "signature": format!("ed25519:{}", "03".repeat(64)),
+        });
+        let original: IdentityEventV1 = serde_json::from_value(legacy.clone())?;
+        let current = IdentityEventV2::from(original);
+        let encoded = serde_json::to_value(&current)?;
+        let decoded: IdentityEventV2 = serde_json::from_value(encoded.clone())?;
+        if encoded["version"] != json!(IdentityEventV2::VERSION)
+            || current != decoded
+            || serde_json::from_value::<IdentityEventV2>(legacy).is_ok()
+            || serde_json::from_value::<IdentityEventV1>(encoded.clone()).is_ok()
+        {
+            return Err("identity envelope reader and writer disagree".into());
+        }
+        let positional = json!([
+            encoded["version"],
+            encoded["schema_version"],
+            encoded["identity_id"],
+            encoded["actor_id"],
+            encoded["actor_signing_public_key"],
+            encoded["parents"],
+            encoded["created_at"],
+            encoded["operations"],
+            encoded["signature"]
+        ]);
+        if serde_json::from_value::<IdentityEventV2>(positional).is_ok() {
+            return Err("identity envelope reader accepted positional fields".into());
+        }
+        Ok(json!({"input":"map", "untagged":"legacy", "version":encoded["version"]}))
+    }
 }
 
 fn scalar<T: DeserializeOwned + Serialize>(input: &str) -> Result<Value, serde_json::Error> {
@@ -89,6 +139,14 @@ mod tests {
         .ok_or("missing custom codec")?;
         assert_eq!(metadata["legacyRetain"], json!({"omitted":true}));
         assert_eq!(metadata["replaceEmpty"], json!({"stored":[]}));
+        Ok(())
+    }
+
+    #[test]
+    fn the_shared_identity_reader_discriminates_before_returning_a_payload()
+    -> Result<(), Box<dyn Error>> {
+        let observed = EnvelopeReader::observe()?;
+        assert_eq!(observed["version"], json!(IdentityEventV2::VERSION));
         Ok(())
     }
 }

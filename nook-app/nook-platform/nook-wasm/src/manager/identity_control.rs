@@ -8,6 +8,7 @@
 
 mod app_addition;
 mod connection;
+mod creation_site;
 mod invite;
 mod join_request;
 mod listed_vault;
@@ -23,18 +24,17 @@ mod vault_names;
 mod vault_removal;
 
 use crate::{TypedInput, TypedOutput};
+use creation_site::{CreationSite, SiteObservation};
 use nook_core::{
-    AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, IdentityControlOperation,
-    IdentityControlSnapshot, IdentityControlSnapshotRequest, IdentityControlState,
-    IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
-    MemberLabel, MemberLabelState, StorageConnection, StorageMode,
+    AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, IdentityControlSnapshot,
+    IdentityControlSnapshotRequest, IdentityControlState, IdentityId, IdentityMemberKeys,
+    IsoTimestamp, MemberLabel, MemberLabelState, StorageConnection, StorageMode,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
-use crate::storage::identity_log::IdentityLogWrite;
 use crate::storage::identity_record::ReplicatedIdentityDirectoryWrite;
 use crate::{NookDatabase, NookError};
 
@@ -101,43 +101,6 @@ impl NookVaultManager {
 
     pub(in crate::manager) fn identity_event_time() -> Result<IsoTimestamp, NookError> {
         IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string()).map_err(Into::into)
-    }
-
-    /// Sign operations as this installation and persist the event locally.
-    /// The event must apply: an unauthorized append is an error, never a
-    /// silently quarantined local write.
-    pub(in crate::manager) async fn append_identity_operations(
-        &mut self,
-        operations: Vec<IdentityControlOperation>,
-    ) -> Result<IdentityControlState, NookError> {
-        let app_key = self.unlocked_app_key()?;
-        let identity_id = Self::current_identity_id(&app_key).await?;
-        let log = NookDatabase::load_identity_log(&identity_id).await?;
-        let signing = self.ensure_signing_identity().await?;
-        let created_at = Self::identity_event_time()?;
-        let event = log.build_append(
-            operations,
-            &IdentityEventSigning {
-                signing_key: signing.signing_key(),
-                created_at: &created_at,
-            },
-        )?;
-        let event_id = event.id()?;
-        let bytes = event.serialize_storage_yaml()?;
-        let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
-        if inserted.status != IdentityEventInsertStatus::Applied {
-            return Err(NookError::Precondition(
-                nook_core::EnginePrecondition::IdentityEventNotApplied,
-            ));
-        }
-        NookDatabase::save_identity_events(IdentityLogWrite {
-            identity_id: &identity_id,
-            events: &[(event_id, bytes)],
-        })
-        .await?;
-        let state = IdentityControlState::project(&inserted.log)?;
-        Self::apply_identity_state_locally(&app_key, &state).await?;
-        Ok(state)
     }
 
     /// Cache an active member's replicated membership and own DEK grants in
@@ -220,11 +183,11 @@ impl NookVaultManager {
             IdentityControlSnapshot::not_replicated(&identity_id, &identity_label)
         } else {
             IdentityControlSnapshot::project(&IdentityControlSnapshotRequest {
-                state: &IdentityControlState::project(&log)?,
+                log: &log,
                 identity_label: &identity_label,
-                current_app_id: app_key.app_id(),
+                app_key: &app_key,
                 providers,
-            })
+            })?
         })
     }
 }
@@ -234,8 +197,10 @@ mod browser_tests {
     use super::invite::InviteJoinOperation;
     use super::log_creation::NookIdentityLogEnsureOutcome;
     use super::*;
+    use crate::storage::identity_log::IdentityLogWrite;
     use crate::test_fixtures::WasmFixture;
     use crate::{NookEnrollmentIssueInput, NookEnrollmentProvider};
+    use nook_core::IdentityEventSigning;
     use nook_core::{
         ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
         StorageProvider, StoredProvider,

@@ -4,10 +4,14 @@ use super::{
     SentinelShareEnvelope, Serialize, StoredRecordPayload, StoredSecretRecord, SymmetricKey,
 };
 use crate::MemberLabelState;
-use crate::RecordTypeDeclaration;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
+use crate::{RecordTypeDeclaration, SecretTypeVersions};
 use age::pq::Identity;
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use std::collections::HashMap;
 
 pub const MEMBER_RECORD_PREFIX: &str = "member:";
@@ -59,15 +63,15 @@ impl AuthKeyId {
     }
 }
 
-/// Single classification site for the four record kinds that share the
+/// Single classification site for the record kinds that share the
 /// `StoredSecretRecord { key, secret_type, value }` wire shape.
 ///
 /// `StoredSecretRecord::classify` decodes this outcome once. Consumers select
 /// the typed variant rather than probing the raw record with boolean helpers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VaultMetaRecord {
+pub enum VaultMetaRecordV1 {
     /// A user-visible secret: id, its declared type, and the age-armored ciphertext.
-    Secret(SecretId, SecretType, StoredRecordPayload),
+    Secret(SecretId, crate::SecretTypeV1, StoredRecordPayload),
     /// This device's (or another enrolled device's) auth envelope pair.
     Auth(AuthKeyId, AuthEnvelopes),
     /// A pending join request awaiting approval.
@@ -78,34 +82,71 @@ pub enum VaultMetaRecord {
     SentinelShare(DeviceId, SentinelShareEnvelope),
 }
 
-impl nook_app_common::Versioned for VaultMetaRecord {
-    const ID: &'static str = "vault-meta-record";
-    const VERSION: &'static str = "1.0.0";
+pub type VaultMetaRecord = Current<VaultMetaRecordVersions>;
+
+impl Versioned for VaultMetaRecordV1 {
+    type Family = VaultMetaRecordVersions;
+    type Revision = Revision<1, 0, 0>;
+}
+
+pub enum VaultMetaRecordVersions {
+    V1(VaultMetaRecordV1),
+}
+
+impl VersionFamily for VaultMetaRecordVersions {
+    type History = Initial<VaultMetaRecordV1>;
+    const ID: ObjectId = ObjectId::VaultMetaRecord;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(record) = self;
+        match record {
+            VaultMetaRecordV1::Secret(id, kind, payload) => Ok(VaultMetaRecord::Secret(
+                id,
+                SecretTypeVersions::V1(kind).curr()?,
+                payload,
+            )),
+            VaultMetaRecordV1::Join(id, join) => Ok(VaultMetaRecord::Join(id, join.curr()?)),
+            VaultMetaRecordV1::Auth(..)
+            | VaultMetaRecordV1::Member(..)
+            | VaultMetaRecordV1::SentinelShare(..) => Ok(record),
+        }
+    }
 }
 
 impl StoredSecretRecord {
     pub fn classify(&self) -> MultiDeviceResult<VaultMetaRecord> {
+        let record = self.classify_v1()?;
+        Ok(VaultMetaRecordVersions::V1(record).curr()?)
+    }
+
+    fn classify_v1(&self) -> MultiDeviceResult<VaultMetaRecordV1> {
         if let Some(device_id_str) = self.key.as_str().strip_prefix(SENTINEL_SHARE_RECORD_PREFIX) {
             let device_id = DeviceId::parse(device_id_str)?;
             let share = SentinelShareEnvelope::parse_sentinel_share_envelope(self.value.as_str())?;
-            return Ok(VaultMetaRecord::SentinelShare(device_id, share));
+            return Ok(VaultMetaRecordV1::SentinelShare(device_id, share));
         }
-        if let Ok(join) = JoinRequest::parse_json(self.value.as_str()) {
-            return Ok(VaultMetaRecord::Join(join.device_id.clone(), join));
+        if let Ok(join) = JoinRequest::parse_v1(self.value.as_str()) {
+            return Ok(VaultMetaRecordV1::Join(join.device_id.clone(), join));
         }
         if let Some(pk_id_str) = self.key.as_str().strip_prefix(MEMBER_RECORD_PREFIX)
             && self.value.as_str().contains("BEGIN AGE ENCRYPTED FILE")
             && let Ok(auth_id) = AuthKeyId::parse(pk_id_str)
         {
-            return Ok(VaultMetaRecord::Member(auth_id, self.value.clone()));
+            return Ok(VaultMetaRecordV1::Member(auth_id, self.value.clone()));
         }
         if crate::AuthKeyId::is_valid(self.key.as_str())
             && let Ok(envelopes) = AuthEnvelopes::parse(self.value.as_str())
             && let Ok(auth_id) = AuthKeyId::parse(self.key.as_str())
         {
-            return Ok(VaultMetaRecord::Auth(auth_id, envelopes));
+            return Ok(VaultMetaRecordV1::Auth(auth_id, envelopes));
         }
-        Ok(VaultMetaRecord::Secret(
+        Ok(VaultMetaRecordV1::Secret(
             self.key.clone(),
             match self.secret_type {
                 RecordTypeDeclaration::Secret(kind) => kind,
@@ -116,7 +157,7 @@ impl StoredSecretRecord {
     }
 }
 
-impl VaultMetaRecord {
+impl VaultMetaRecordV1 {
     /// Wire-boundary encoding back to the shared `StoredSecretRecord` shape.
     pub fn to_stored(&self) -> MultiDeviceResult<StoredSecretRecord> {
         Ok(match self {
@@ -312,7 +353,7 @@ pub struct JoinRequest {
     pub device_id: DeviceId,
     pub public_key: DevicePublicKey,
     #[serde(default, skip_serializing_if = "DeviceSigningPublicKey::is_empty")]
-    pub signing_public_key: DeviceSigningPublicKey,
+    pub signing_public_key: crate::DeviceSigningPublicKeyV1,
     pub requested_at: String,
 }
 
@@ -396,5 +437,27 @@ impl AppKey {
         ciphertext: &AgeArmoredCiphertext,
     ) -> MultiDeviceResult<zeroize::Zeroizing<Vec<u8>>> {
         Self::open_identity_raw_bytes(ciphertext, &self.identity)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::JoinRequestIssuance;
+
+    #[test]
+    fn migrating_a_join_preserves_the_device_signer_and_stored_row() -> anyhow::Result<()> {
+        let app = AppKey::generate()?;
+        let signer = DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
+        let row =
+            JoinRequestIssuance::with_signing_key(&app, "2026-06-21T00:00:00Z", &signer).issue()?;
+        let current = row.classify()?;
+        let VaultMetaRecord::Join(_, request) = &current else {
+            anyhow::bail!("expected a join request");
+        };
+        assert_eq!(request.signing_public_key, signer);
+        assert_eq!(&JoinRequest::parse_json(row.value.as_str())?, request);
+        assert_eq!(current.to_stored()?, row);
+        Ok(())
     }
 }

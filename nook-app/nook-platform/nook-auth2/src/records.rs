@@ -9,15 +9,19 @@
 
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = SecretType)]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, tsify::Tsify)]
-#[tsify(type_suffix = "Wire")]
+#[tsify(rename = "SecretTypeWire")]
 #[serde(rename_all = "kebab-case")]
-pub enum SecretType {
+pub enum SecretTypeV1 {
     Login,
     ApiKey,
     SeedPhrase,
@@ -33,9 +37,31 @@ pub enum SecretType {
     DomesticAccount,
 }
 
-impl nook_app_common::Versioned for SecretType {
-    const ID: &'static str = "secret-type";
-    const VERSION: &'static str = "1.0.0";
+pub type SecretType = Current<SecretTypeVersions>;
+
+impl Versioned for SecretTypeV1 {
+    type Family = SecretTypeVersions;
+    type Revision = Revision<1, 0, 0>;
+}
+
+pub enum SecretTypeVersions {
+    V1(SecretTypeV1),
+}
+
+impl VersionFamily for SecretTypeVersions {
+    type History = Initial<SecretTypeV1>;
+    const ID: ObjectId = ObjectId::SecretType;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 /// Vault section that owns a secret type: credentials and keys, or personal data
@@ -48,7 +74,7 @@ pub enum SecretCategory {
     PersonalData,
 }
 
-impl SecretType {
+impl SecretTypeV1 {
     pub fn parse(value: &str) -> SecretPayloadResult<Self> {
         match value {
             "login" => Ok(Self::Login),
@@ -153,28 +179,45 @@ impl AsRef<str> for StoredRecordPayload {
 /// An explicit secret tag or the historical untyped record representation.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
-pub enum RecordTypeDeclaration {
-    Secret(SecretType),
+pub enum RecordTypeDeclarationV1 {
+    Secret(SecretTypeV1),
     #[default]
     Undeclared,
 }
 
-impl nook_app_common::Versioned for RecordTypeDeclaration {
-    const ID: &'static str = "record-type-declaration";
-    const VERSION: &'static str = "1.0.0";
+pub type RecordTypeDeclaration = Current<RecordTypeDeclarationVersions>;
+
+impl Versioned for RecordTypeDeclarationV1 {
+    type Family = RecordTypeDeclarationVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-impl RecordTypeDeclaration {
-    pub(crate) fn projection_versioned_types() -> Vec<nook_app_common::VersionedObject> {
-        use crate::multi_device_api::VaultMetaRecord;
-        use nook_app_common::Versioned;
-        vec![
-            Self::descriptor(),
-            SecretType::descriptor(),
-            VaultMetaRecord::descriptor(),
-        ]
+pub enum RecordTypeDeclarationVersions {
+    V1(RecordTypeDeclarationV1),
+}
+
+impl VersionFamily for RecordTypeDeclarationVersions {
+    type History = Initial<RecordTypeDeclarationV1>;
+    const ID: ObjectId = ObjectId::RecordTypeDeclaration;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
     }
 
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        match value {
+            RecordTypeDeclarationV1::Secret(kind) => SecretTypeVersions::V1(kind)
+                .curr()
+                .map(RecordTypeDeclaration::Secret),
+            RecordTypeDeclarationV1::Undeclared => Ok(RecordTypeDeclaration::Undeclared),
+        }
+    }
+}
+
+impl RecordTypeDeclarationV1 {
     pub fn is_undeclared(&self) -> bool {
         matches!(self, Self::Undeclared)
     }
@@ -192,15 +235,49 @@ pub struct StoredSecretRecord {
     )]
     // Preserve the existing optional scalar TS wire field; the Rust state is explicit.
     #[tsify(optional, type = "SecretTypeWire")]
-    pub secret_type: RecordTypeDeclaration,
+    pub secret_type: RecordTypeDeclarationV1,
     #[serde(rename = "data")]
     pub value: StoredRecordPayload,
+}
+
+impl StoredSecretRecord {
+    /// Migrate the declaration independently while retaining the original opaque payload.
+    pub fn curr(mut self) -> Result<Self, MigrationError> {
+        self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type).curr()?;
+        Ok(self)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::AgeArmoredCiphertext;
+    use nook_app_common::Migration;
+
+    #[test]
+    fn record_declaration_rejects_unknown_migrations() -> anyhow::Result<()> {
+        let declaration = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
+        let wrong_source = Migration {
+            from: Version::new(2, 0, 0),
+            to: declaration.revision(),
+        };
+        assert!(matches!(
+            RecordTypeDeclarationVersions::V1(declaration).migrate(wrong_source),
+            Err(MigrationError::SourceMismatch { declared, actual }) if declared == Version::new(2, 0, 0) && actual == Version::new(1, 0, 0)
+        ));
+        let unknown_target = Migration {
+            from: declaration.revision(),
+            to: Version::new(2, 0, 0),
+        };
+        assert!(matches!(
+            RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target.clone()),
+            Err(MigrationError::Unsupported(request)) if request == unknown_target
+        ));
+        let current = RecordTypeDeclarationVersions::V1(declaration).curr()?;
+        assert_eq!(current, RecordTypeDeclaration::Secret(SecretType::ApiKey));
+        assert_eq!(serde_json::to_string(&current)?, r#""api-key""#);
+        Ok(())
+    }
 
     #[test]
     fn secret_type_parse_display_and_serde_roundtrip() -> anyhow::Result<()> {
@@ -296,7 +373,9 @@ mod tests {
         assert!(encoded.get("data").is_some());
 
         let decoded: StoredSecretRecord = serde_json::from_value(encoded)?;
-        assert_eq!(decoded, record);
+        let current = decoded.curr()?;
+        assert_eq!(current, record);
+        assert_eq!(current.classify()?.to_stored()?, record);
 
         let auth_row = StoredSecretRecord {
             key: SecretId::from_vault_record("auth:key"),
@@ -306,7 +385,7 @@ mod tests {
         let encoded_auth_row = serde_json::to_value(&auth_row)?;
         assert!(encoded_auth_row.get("type").is_none());
         assert_eq!(
-            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?,
+            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?.curr()?,
             auth_row
         );
         let explicit_null = serde_json::json!({"id": "auth:key", "type": null, "data": "{}"});

@@ -12,6 +12,7 @@ once: there is no plan to apply.
   import type { ProviderIdentityChoice } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
+  import KeyringDetails from './KeyringDetails.svelte'
   import IdentityCardHeader from '$lib/components/provider-vaults/IdentityCardHeader.svelte'
   import { IdentityCardTag } from '$lib/components/provider-vaults/identity-card-tag'
   import { repeatedIdentityNames, type CompactIdentityCard } from '$lib/components/provider-vaults/identity-plan.svelte'
@@ -140,7 +141,11 @@ once: there is no plan to apply.
         </Button>
       {/if}
       {@render compact?.reveal(choice)}
-      {@render compact?.details(choice)}
+      <KeyringDetails
+        {vault}
+        devices={choice.details.devices}
+        vaults={choice.details.vaults}
+      />
     </section>
   {/each}
 </div>

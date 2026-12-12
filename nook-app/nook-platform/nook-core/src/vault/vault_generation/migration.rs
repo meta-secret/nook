@@ -1,6 +1,8 @@
 //! Execute compiled physical-format transitions. Release notes and archived hosts
 //! are presentation metadata and do not participate in choosing executable code.
-use super::{VaultGenerationFormat, VaultGenerationImage, VaultGenerationMigrationError as Error};
+use super::{
+    VaultGenerationFormatV1, VaultGenerationImage, VaultGenerationMigrationError as Error,
+};
 
 type Image = VaultGenerationImage;
 type Admission = fn(&Image) -> Result<(), Error>;
@@ -109,7 +111,7 @@ impl<'a, F: Copy + Eq> VaultMigrationPlan<'a, F> {
     }
 }
 
-impl VaultGenerationFormat {
+impl VaultGenerationFormatV1 {
     const STEPS: &[VaultMigrationStep<Self>] = &[VaultMigrationStep::preserve(
         Self::Baseline,
         Self::Isolated,

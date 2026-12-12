@@ -1,49 +1,105 @@
 //! Explicit inventory of independently versioned persisted objects owned by this crate.
 
+use crate::multi_device_api::VaultMetaRecord;
 use crate::{
     DeviceSigningPublicKey, LocalIdentityKeyring, RecordTypeDeclaration, RecoveryStrength,
-    S3KeyPrefix, WrappedDeviceIdentity,
+    S3KeyPrefix, SecretType, WrappedDeviceIdentity,
 };
 use nook_app_common::{Versioned, VersionedObject};
 
-impl Versioned for LocalIdentityKeyring {
-    const ID: &'static str = "local-identity-keyring";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for WrappedDeviceIdentity {
-    const ID: &'static str = "wrapped-device-identity";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for DeviceSigningPublicKey {
-    const ID: &'static str = "device-signing-public-key";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for RecoveryStrength {
-    const ID: &'static str = "recovery-strength";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for S3KeyPrefix {
-    const ID: &'static str = "s3-key-prefix";
-    const VERSION: &'static str = "1.0.0";
-}
-
+/// Each registered type belongs to one family, even when two objects share
+/// the same semantic version. A history cannot cross that boundary.
+///
+/// ```compile_fail,E0271
+/// use nook_app_common::{History, Initial, Next};
+/// use nook_auth2::{RecoveryStrengthV1, SecretTypeV1};
+/// type Mixed = Next<Initial<SecretTypeV1>, RecoveryStrengthV1>;
+/// const _: () = <Mixed as History>::CHECK;
+/// ```
+///
+/// Even an otherwise complete chain of conversions must advance the revision.
+///
+/// ```compile_fail,E0080
+/// use nook_app_common::{
+///     Current, Initial, MigrationError, Next, ObjectId, Revision, Revisioned,
+///     Version, VersionFamily, Versioned,
+/// };
+/// struct First;
+/// struct Later;
+/// enum Family { First(First), Later(Later) }
+/// impl Versioned for First {
+///     type Family = Family;
+///     type Revision = Revision<2, 0, 0>;
+/// }
+/// impl Versioned for Later {
+///     type Family = Family;
+///     type Revision = Revision<1, 9, 9>;
+/// }
+/// impl From<First> for Later {
+///     fn from(_: First) -> Self { Later }
+/// }
+/// impl From<Later> for Family {
+///     fn from(value: Later) -> Self { Self::Later(value) }
+/// }
+/// impl TryFrom<Family> for First {
+///     type Error = MigrationError;
+///     fn try_from(value: Family) -> Result<Self, MigrationError> {
+///         match value {
+///             Family::First(first) => Ok(first),
+///             Family::Later(_) => Err(MigrationError::TargetMismatch {
+///                 requested: First::VERSION, actual: Later::VERSION,
+///             }),
+///         }
+///     }
+/// }
+/// impl VersionFamily for Family {
+///     const ID: ObjectId = ObjectId::SecretType;
+///     type History = Next<Initial<First>, Later>;
+///     fn version(&self) -> Version {
+///         match self {
+///             Self::First(_) => First::VERSION,
+///             Self::Later(_) => Later::VERSION,
+///         }
+///     }
+///     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+///         match self {
+///             Self::First(first) => Ok(first.into()),
+///             Self::Later(later) => Ok(later),
+///         }
+///     }
+/// }
+/// const _: () = Family::CHECK;
+/// ```
 pub struct VersionedTypes;
 
 impl VersionedTypes {
     #[must_use]
     pub fn all() -> Vec<VersionedObject> {
-        let mut objects = RecordTypeDeclaration::projection_versioned_types();
-        objects.extend([
+        vec![
+            RecordTypeDeclaration::descriptor(),
+            SecretType::descriptor(),
+            VaultMetaRecord::descriptor(),
             LocalIdentityKeyring::descriptor(),
             WrappedDeviceIdentity::descriptor(),
             DeviceSigningPublicKey::descriptor(),
             RecoveryStrength::descriptor(),
             S3KeyPrefix::descriptor(),
-        ]);
-        objects
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsify::Tsify;
+
+    #[test]
+    fn concrete_rust_revisions_keep_the_public_wire_names() {
+        assert!(
+            DeviceSigningPublicKey::DECL.contains("export type DeviceSigningPublicKey = string;")
+        );
+        assert!(RecoveryStrength::DECL.contains("export type RecoveryStrength ="));
+        assert!(S3KeyPrefix::DECL.contains("export type S3KeyPrefix ="));
+        assert!(SecretType::DECL.contains("export type SecretTypeWire ="));
     }
 }

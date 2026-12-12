@@ -301,6 +301,7 @@ test('rejected native admission releases the selected row for a fresh attempt an
           identityId: choice.identity.identityId,
           words: choice.identity.words,
           name: choice.identity.name,
+          devices: { state: 'Locked' },
           outcome: 'opens',
           vaults: [],
         },

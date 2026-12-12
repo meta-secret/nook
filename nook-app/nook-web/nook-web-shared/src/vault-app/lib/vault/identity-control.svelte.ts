@@ -46,7 +46,6 @@ type MountVaultDeletion = {
 };
 import { IdentityStandingPresentation } from "$lib/components/identity-control/identity-standing";
 import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
-import { CurrentDeviceName } from "$lib/components/settings/current-device-name";
 import { browserLogRuntime } from "$lib/runtime/log";
 import type { VaultState } from "$lib/vault.svelte";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
@@ -157,6 +156,8 @@ export type HeldStoreIds = ReadonlySet<string>;
 
 /** Identity-level devices, onboarding, and sync-provider mounts. */
 export class IdentityControlModel {
+  /** Invalidate decrypted details on lock, session reset or identity change. */
+  evidenceEpoch = $state(0);
   view = $state<IdentityControlView>({ kind: IdentityControlViewKind.Loading });
   join = $state<IdentityJoin>({ kind: IdentityJoinKind.Idle });
   /** Remote provider rows that carry this identity's control log. */
@@ -228,28 +229,6 @@ export class IdentityControlModel {
     };
   }
 
-  /** Every device in the keyring shows the others its name. A browser that
-   * never got one, as the one that created the keyring, takes its browser
-   * and OS name, so the devices it invites do not see a raw key id. */
-  private async nameUnnamedInstallation(
-    manager: NookVaultManager,
-  ): Promise<void> {
-    const snapshot = await manager.identity_control_snapshot(
-      this.providersSnapshot(),
-    );
-    const member = snapshot.members.find(
-      (entry) => entry.isCurrentInstallation,
-    );
-    if (!member || member.label.trim()) return;
-    const nameRequest: ConstructorParameters<typeof CurrentDeviceName>[0] = {
-      t: this.vault.t,
-    };
-    await manager.rename_identity_member(
-      member.appId,
-      new CurrentDeviceName(nameRequest).text,
-    );
-  }
-
   private async withManager<T>(
     request: IdentityManagerRequest<T>,
   ): Promise<Result<T, VaultStorageFailure>> {
@@ -301,6 +280,7 @@ export class IdentityControlModel {
   /** Another keyring is now in use: the prior one's log, with its vaults
    * and mounts, no longer describes this browser's keyring. */
   forgetIdentity(): void {
+    this.evidenceEpoch += 1;
     this.vault.receivedVaultAccess = false;
     this.view = { kind: IdentityControlViewKind.Loading };
     this.mounts = [];
@@ -361,6 +341,7 @@ export class IdentityControlModel {
     expectedIdentityId: IdentitySelection = false,
   ): Promise<Result<IdentityActionOutcome, VaultStorageFailure>> {
     const providers = this.providersSnapshot();
+    const epoch = this.evidenceEpoch;
     const request: ScopedIdentityOperation<{
       snapshot: IdentityControlSnapshot;
       mounts: StorageProvider[];
@@ -373,6 +354,10 @@ export class IdentityControlModel {
       },
     };
     const loaded = await this.withManager(request);
+    if (epoch !== this.evidenceEpoch)
+      return err(
+        new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+      );
     if (loaded.isErr()) {
       if (expectedIdentityId === false) {
         this.view = {
@@ -549,7 +534,6 @@ export class IdentityControlModel {
           throw new VaultStorageFailure(
             VaultStorageFailureKind.GenerationChanged,
           );
-        await this.nameUnnamedInstallation(manager);
         return manager.issue_identity_invite_code(input, passphrase);
       },
     };
@@ -818,10 +802,6 @@ export class IdentityControlModel {
     if (!this.vault.isAuthenticated) return this.loadSnapshot();
     const refreshed = await this.refresh();
     if (refreshed.isErr()) return refreshed;
-    const named = await this.withManager((manager) =>
-      this.nameUnnamedInstallation(manager),
-    );
-    if (named.isErr()) return err(named.error);
     const synced = await this.syncWithMounts();
     if (synced.isErr()) return synced;
     return this.reconcileOpenVault();

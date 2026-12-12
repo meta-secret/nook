@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use nook_app_common::ObjectId;
+use semver::Version;
 use serde_json::{Value, json};
 
 use super::{Result, err};
@@ -9,12 +11,155 @@ pub(super) struct Shape {
     pub definition: Value,
     pub links: BTreeSet<String>,
 }
+
+pub(super) struct Declaration {
+    pub family: String,
+    pub version: Version,
+}
+
+pub(super) struct Family {
+    pub id: ObjectId,
+    pub history: Vec<String>,
+}
+
+impl Family {
+    pub(super) fn latest(&self) -> Result<&str> {
+        self.history
+            .last()
+            .map(String::as_str)
+            .ok_or_else(|| err("empty typed history"))
+    }
+
+    fn identity(value: &str) -> Result<ObjectId> {
+        value
+            .strip_prefix("ObjectId::")
+            .and_then(|variant| variant.parse().ok())
+            .ok_or_else(|| err(format!("expected a known ObjectId variant, got {value}")))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Graph {
     pub shapes: BTreeMap<String, Result<Shape>>,
-    pub versions: BTreeMap<String, (String, semver::Version)>,
+    pub versions: BTreeMap<String, Declaration>,
+    pub families: BTreeMap<String, Family>,
     pub handwritten: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
+}
+
+impl Graph {
+    pub(super) fn family(&self, path: &str) -> Result<&Family> {
+        self.families
+            .get(path)
+            .ok_or_else(|| err(format!("missing family {path}")))
+    }
+
+    // Each enum must own exactly the revisions in its typed history, including
+    // historical readers. Only the final payload is callable as a live descriptor.
+    pub(super) fn check_families(&self) -> Result<BTreeMap<String, &str>> {
+        let mut current = BTreeMap::new();
+        let mut owned = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        for (name, family) in &self.families {
+            if !ids.insert(family.id) {
+                return Err(err(format!("duplicate family ID {}", family.id.wire_id())));
+            }
+            let stem = name
+                .rsplit("::")
+                .next()
+                .and_then(|s| s.strip_suffix("Versions"))
+                .ok_or_else(|| err(format!("expected a named version family at {name}")))?;
+            let shape = self.shape(name)?;
+            let mut variants = BTreeMap::new();
+            for variant in array(&shape.definition["variants"])? {
+                let body = &variant["body"];
+                let [field] = array(&body["fields"])?.as_slice() else {
+                    return Err(err(format!("expected one payload per variant of {name}")));
+                };
+                let payload = string(&field["ty"]["path"])?;
+                if body["style"] != "tuple"
+                    || !field["ty"]["args"].is_null()
+                    || variants
+                        .insert(payload, string(&variant["name"])?)
+                        .is_some()
+                {
+                    return Err(err(format!("invalid or duplicate {payload} in {name}")));
+                }
+            }
+            let mut previous = None;
+            for payload in &family.history {
+                let declaration = self
+                    .versions
+                    .get(payload)
+                    .ok_or_else(|| err(format!("unregistered payload {payload} in {name}")))?;
+                let version = &declaration.version;
+                let suffix = match (version.minor, version.patch) {
+                    (0, 0) => format!("V{}", version.major),
+                    _ => format!("V{}_{}_{}", version.major, version.minor, version.patch),
+                };
+                let leaf = payload.rsplit("::").next();
+                if declaration.family != *name
+                    || !owned.insert(payload)
+                    || previous.is_some_and(|prior| prior >= version)
+                    || variants.remove(payload.as_str()) != Some(suffix.as_str())
+                    || leaf != Some(format!("{stem}{suffix}").as_str())
+                {
+                    return Err(err(format!(
+                        "invalid revision {version} for {payload} in {name}"
+                    )));
+                }
+                previous = Some(version);
+            }
+            if let Some((extra, _)) = variants.first_key_value() {
+                return Err(err(format!(
+                    "{extra} missing from the typed history of {name}"
+                )));
+            }
+            let latest = family.latest()?;
+            let (module, _) = latest
+                .rsplit_once("::")
+                .ok_or_else(|| err(format!("missing module for {latest}")))?;
+            if let Some(other) = current.insert(format!("{module}::{stem}"), latest) {
+                return Err(err(format!("duplicate family {name} for {other}")));
+            }
+        }
+        if let Some(path) = self.versions.keys().find(|path| !owned.contains(path)) {
+            return Err(err(format!("no family owns {path}")));
+        }
+        Ok(current)
+    }
+
+    // The original 1.0.0 archive predates the explicit suffix. Restore only
+    // the qualified name of a checked family member at that exact revision.
+    pub(super) fn archive_path<'a>(&self, path: &'a str) -> &'a str {
+        match self.versions.get(path) {
+            Some(payload) if payload.version == Version::new(1, 0, 0) => {
+                path.strip_suffix("V1").unwrap_or(path)
+            }
+            _ => path,
+        }
+    }
+
+    // A Rustdoc field type can contain paths inside generic arguments.
+    // Leave field names, Serde attributes, variants and codec samples alone.
+    pub(super) fn archive_references(&self, ty: &mut Value) {
+        match ty {
+            Value::Object(fields) => {
+                if let Some(Value::String(path)) = fields.get_mut("path") {
+                    *path = self.archive_path(path).to_owned();
+                }
+                for child in fields.values_mut() {
+                    self.archive_references(child);
+                }
+            }
+            Value::Array(children) => {
+                for child in children {
+                    self.archive_references(child);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 struct Doc<'a>(&'a Value);
@@ -183,42 +328,93 @@ impl Doc<'_> {
             }
             return Ok(());
         }
-        if path != "nook_app_common::versioned::Versioned" {
+        if !matches!(
+            path.as_str(),
+            "nook_app_common::versioned::VersionFamily" | "nook_app_common::versioned::Versioned"
+        ) {
             return Ok(());
         }
         let owner = self.path(&imp["for"]["resolved_path"]["id"])?;
         if !array(&imp["generics"]["params"])?.is_empty() {
             return Err(err(format!(
-                "generic Versioned implementation needs a concrete descriptor: {owner}"
+                "generic implementation needs a concrete descriptor: {owner}"
             )));
         }
         let members = array(&imp["items"])?
             .iter()
             .map(|id| self.index(id))
             .collect::<Result<Vec<_>>>()?;
-        let literal = |name: &str| -> Result<String> {
-            let value = members
+        let member = |name: &str| {
+            members
                 .iter()
-                .find(|m| m["name"] == name)
-                .and_then(|m| m["inner"]["assoc_const"]["value"].as_str())
-                .ok_or_else(|| err(format!("{owner} must declare its {name} string literal")))?;
-            syn::parse_str::<syn::LitStr>(value)
-                .map(|s| s.value())
-                .map_err(|_| err(format!("{owner}::{name} must be a string literal")))
+                .find(|item| item["name"] == name)
+                .map(|item| &item["inner"])
+                .ok_or_else(|| err(format!("missing {name} on {owner}")))
         };
-        let id = literal("ID")?;
-        let version = semver::Version::parse(&literal("VERSION")?)
-            .map_err(|e| err(format!("{owner}: {e}")))?;
-        if graph
-            .versions
-            .insert(owner.clone(), (id, version))
-            .is_some()
-        {
-            return Err(err(format!(
-                "duplicate Versioned implementation for {owner}"
-            )));
+        match path.as_str() {
+            "nook_app_common::versioned::VersionFamily" => {
+                let id = Family::identity(string(&member("ID")?["assoc_const"]["value"])?)?;
+                let history = self.history(&member("History")?["assoc_type"]["type"])?;
+                if graph
+                    .families
+                    .insert(owner.clone(), Family { id, history })
+                    .is_some()
+                {
+                    return Err(err(format!("duplicate family {owner}")));
+                }
+            }
+            _ => {
+                let family =
+                    self.path(&member("Family")?["assoc_type"]["type"]["resolved_path"]["id"])?;
+                let version = self.revision(&member("Revision")?["assoc_type"]["type"])?;
+                let declaration = Declaration { family, version };
+                if graph.versions.insert(owner.clone(), declaration).is_some() {
+                    return Err(err(format!(
+                        "duplicate Versioned implementation for {owner}"
+                    )));
+                }
+            }
         }
         Ok(())
+    }
+
+    fn history(&self, ty: &Value) -> Result<Vec<String>> {
+        let reference = &ty["resolved_path"];
+        let path = self.path(&reference["id"])?;
+        let args = array(&reference["args"]["angle_bracketed"]["args"])?;
+        let (mut history, payload) = match (path.as_str(), args.as_slice()) {
+            ("nook_app_common::versioned::Initial", [first]) => (Vec::new(), first),
+            ("nook_app_common::versioned::Next", [prior, next]) => {
+                (self.history(&prior["type"])?, next)
+            }
+            _ => {
+                return Err(err(format!(
+                    "expected Initial or Next in typed history, got {path}"
+                )));
+            }
+        };
+        history.push(self.path(&payload["type"]["resolved_path"]["id"])?);
+        Ok(history)
+    }
+
+    fn revision(&self, ty: &Value) -> Result<Version> {
+        let reference = &ty["resolved_path"];
+        let path = self.path(&reference["id"])?;
+        let args = array(&reference["args"]["angle_bracketed"]["args"])?;
+        let ("nook_app_common::versioned::Revision", [major, minor, patch]) =
+            (path.as_str(), args.as_slice())
+        else {
+            return Err(err(format!(
+                "expected Revision<major, minor, patch>, got {path}"
+            )));
+        };
+        let number = |arg: &Value| {
+            let literal = string(&arg["const"]["expr"])?;
+            literal
+                .parse::<u64>()
+                .map_err(|_| err(format!("expected revision number, got {literal}")))
+        };
+        Ok(Version::new(number(major)?, number(minor)?, number(patch)?))
     }
 }
 
@@ -280,6 +476,29 @@ fn serde_attrs(item: &Value) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compiler_paths_and_complete_semantic_revision_literals_are_required() -> Result<()> {
+        let raw = json!({"paths":{"1":{"path":["nook_app_common","versioned","Revision"]},
+            "2":{"path":["other","Revision"]}}});
+        let doc = Doc(&raw);
+        let mut ty = json!({"resolved_path":{"id":1,"args":{"angle_bracketed":{"args":[
+            {"const":{"expr":"12"}},{"const":{"expr":"6"}},{"const":{"expr":"19"}}
+        ]}}}});
+        assert_eq!(doc.revision(&ty)?, Version::new(12, 6, 19));
+        ty["resolved_path"]["id"] = 2.into();
+        assert!(doc.revision(&ty).is_err());
+        ty["resolved_path"]["id"] = 1.into();
+        for value in ["_", "VERSION", "18446744073709551616", "-1"] {
+            ty["resolved_path"]["args"]["angle_bracketed"]["args"][0]["const"]["expr"] =
+                value.into();
+            assert!(doc.revision(&ty).is_err());
+        }
+        for value in ["ObjectId::Unknown", "Other::VaultEvent", "vault-event"] {
+            assert!(Family::identity(value).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn incomplete_or_unknown_compiler_facts_block_inventory() {

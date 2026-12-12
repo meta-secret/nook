@@ -20,12 +20,10 @@ identities you authorize.
 
 Nook's k8s and k0s automation is Kubernetes-native: cluster Pods never run or control Docker, Podman, DinD, or another nested container runtime. BuildKit is build-only, and browser tests execute directly inside purpose-built Pods. The local-machine runtime policy remains intentionally undecided.
 
-There is no centrally hosted Nook account and no master password. The shipped
-applications keep multiple local identities in an independently protected
-browser keyring. Replicated identity control remains target architecture;
-identity records are not owned by a Nook account service. See the
-[identity and vault architecture](nook-app/nook-platform/.cortex/docs/architecture/identity-vault-architecture.md)
-for the implemented/target boundary.
+There is no centrally hosted Nook account and no master password. Your
+browser can hold several independently protected identities. A signed
+[keyring log](nook-app/nook-platform/nook-event-log/.cortex/docs/architecture/identity-control-log.md)
+keeps membership in sync across your devices.
 
 > [!WARNING]
 > Nook is early-stage software. Vault formats and workflows may still change.
@@ -52,9 +50,7 @@ can be phished. Lose it, and you may lose the vault.
 Nook replaces that with device keys and deliberate consent:
 
 - **Locally controlled.** Each local identity owns a distinct protected app key.
-  The target replicated identity model will group installation-specific app
-  keys under encrypted identity control records. Neither layer depends on a
-  central account database.
+  You decide which devices can join your keyring.
 - **Ciphertext outside.** Secrets are encrypted before leaving the client.
   Providers carry data without owning access.
 - **Consent required.** New devices and sensitive operations need visible,
@@ -64,11 +60,11 @@ Nook replaces that with device keys and deliberate consent:
 
 Unlock this browser with a passkey (WebAuthn PRF) or PIN fallback. GitHub,
 Google Drive, iCloud, S3-compatible storage, and local-folder sync are
-available today; more providers are planned. Google Drive syncs through one folder named `Nook` in your My
-Drive, each vault in its own subfolder; iCloud syncs through a share. You
-authorize other accounts on that folder or share — a device invite names one
-authorized account and carries only the share target; each browser signs in
-independently.
+available today. Google Drive stores one folder per keyring under
+`meta-secret-nook` in My Drive. Each vault has its own subfolder.
+iCloud syncs through a share. You authorize other accounts on the folder
+or share. A device invite names one authorized account and carries the
+share target. Each browser signs in independently.
 
 One trade-off: if you lose every approved device (and any recovery path you
 configured), you lose the vault. Approve at least two devices.
@@ -179,8 +175,7 @@ keys or user handles, Nook stops the entire import before saving any changes.
 - Unlock with this browser's passkey/PIN-protected device keys. The website and the
   browser extension are separate apps, each with its own app key and passkey;
   the website only ever unlocks with its own.
-- Importing an existing remote vault asks for this browser's passkey or PIN
-  before connect.
+- To recover from a backup, first choose the keyring that owns your vaults.
 - Decrypted secrets exist only in the active browser session. Reveal and copy
   decrypt one item on demand, then free it when that action ends.
 - Public list/search metadata is cached separately in IndexedDB so large-vault
@@ -188,18 +183,29 @@ keys or user handles, Nook stops the entire import before saving any changes.
   vault key and their encrypted records. **Lock vault** clears vault keys and
   any revealed secret values; encrypted data, public search metadata, and providers stay.
 
+### Recognizing a backup
+
+Before you unlock a keyring, check when and where its log started.
+A vault may have joined that keyring on a different site. Look for the
+listed passkey domain in your passkey manager. For example, the site
+`https://localhost:5173` can use a passkey for `localhost`.
+Older backups may lack these hints.
+
+Anyone who can read the backup can see those hints and the device labels
+in the signed log. The backup picker shows the member list only after
+you prove access. Nook encrypts the creator’s device type when available.
+It cannot list the passkeys stored on other devices.
+
 ### Devices & access
 
-Open **Devices & access** from the login screen or the authenticated **Access**
-tab. The identity rail lists every independently protected local identity.
-**Add identity** opens the browser-protection widget and atomically adds a new
-passkey- or PIN-protected app key. Selecting another local identity clears the
-prior vault and provider session, then requires that identity to authenticate.
-The passkey row owns its inline rename action; browser ceremony diagnostics are
-not part of the primary page. The page remains useful before a vault exists and
-while every vault is locked. See the [product
-specification](PRODUCT.md) for the access model and honest limits on
-passkey-provider visibility.
+Unlock your keyring and open **Overview** to check which installation
+started the log. Select a vault on the identity card to see which app
+registered it. Nook shows these details when available.
+
+**Devices** lists the apps that belong to the keyring now.
+**Keys** shows what Nook knows about the passkey protecting this
+browser. You can manage a keyring even before it has any vaults. See
+[Devices and access](nook-app/.cortex/docs/spec/devices-and-access.md).
 
 ### When you add another device
 
@@ -225,14 +231,13 @@ The shipped browser stores a local identity directory, selected identity, and
 `local_identity_keyring_v1`. It migrates the former singleton wrapped app key
 and event-signing seed into the selected identity on first use.
 Local encrypted identity-to-vault grants are implemented for Simple vaults.
-Replicated identity control, replicated grant enforcement, and virtual-identity
-association for quorum-protected Sentinel vaults remain future work.
+Sentinel vaults still require their own quorum ceremony.
 
 ```text
 local command
   → signed encrypted event
   → IndexedDB event store
-  ↔ set union ↔ GitHub (nook-log/v1/events/…)
+  ↔ set union ↔ GitHub (meta-secret-nook/…)
   → causal DAG + deterministic projection
   → encrypted session + encrypted local search catalog
   → one-record plaintext exposure on reveal/copy (unlocked only)
@@ -452,8 +457,9 @@ sudo launchctl limit maxfiles 1382400 2764800
 The launchd limit applies to newly launched processes — reopen affected
 terminals afterward.
 
-To use GitHub sync, connect a personal access token in the UI. Nook stores the
-encrypted event log under `nook-log/v1/events/` in a private repository.
+To use GitHub sync, connect a personal access token in the UI. Nook stores
+the signed keyring log and encrypted vault data under `meta-secret-nook/`
+in a private repository.
 
 ## Development
 

@@ -3,6 +3,9 @@
 //! unrecognized writer expression requires an explicit new adapter.
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
+use nook_app_common::Revisioned;
+use nook_event_log::IdentityEventV2;
+use quote::ToTokens;
 use serde_json::{Value, json};
 use syn::{Arm, Expr, ExprMatch, Item, Lit, Pat, Stmt, Type, visit::Visit};
 
@@ -20,9 +23,13 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         Ok(syn::parse_file(&fs::read_to_string(platform.join(path))?)?)
     };
     match rust_type {
+        "nook_event_log::identity_control::wire::storage::IdentityEnvelopeVersion" => {
+            let source = read("nook-event-log/src/identity_control/wire/storage.rs")?;
+            Ok(Some(EnvelopeWriter::describe(&source)?))
+        }
         "nook_core::vault::vault_generation::VaultGenerationStore" => {
             let stores = read(GENERATION)?;
-            let entries = writer(&stores, "VaultGenerationStore", "as_str", "Self")?;
+            let entries = writer(&stores, "VaultGenerationStoreV1", "as_str", "Self")?;
             Ok(Some(
                 json!({"indexedDbObjectStores": literal_names(entries)?}),
             ))
@@ -49,7 +56,7 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         "nook_wasm::storage::generation::GenerationState" => {
             let storage = read(STORAGE)?;
             let mut variants = BTreeMap::<String, Vec<Value>>::new();
-            for arm in writer(&storage, "GenerationState", "stored", "Self")? {
+            for arm in writer(&storage, "GenerationStateV1", "stored", "Self")? {
                 let name = variant_names(&arm.pat)?
                     .pop()
                     .ok_or("missing state variant")?;
@@ -80,9 +87,14 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         }
         "nook_auth2::auth::multi_device::state::VaultMetaRecord" => {
             let yaml = read(YAML)?;
-            let names = serialized_fields(&yaml, "StoredVaultYaml")?;
+            let names = serialized_fields(&yaml, "StoredVaultYamlV1")?;
             let mut sections = BTreeMap::new();
-            for arm in writer(&yaml, "StoredVaultYaml", "from_records", "VaultMetaRecord")? {
+            for arm in writer(
+                &yaml,
+                "StoredVaultYamlV1",
+                "from_records",
+                "VaultMetaRecord",
+            )? {
                 let Expr::MethodCall(push) = single_expression(&arm.body)? else {
                     return Err("expected YAML section insertion".into());
                 };
@@ -110,7 +122,7 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             let name = rust_type.rsplit("::").next().ok_or("missing type")?;
             let source = read(if name == "DeviceMode" { MODE } else { ARCH })?;
             let mut aliases = BTreeMap::new();
-            for arm in matches_in(&source, name, "parse")?
+            for arm in matches_in(&source, &format!("{name}V1"), "parse")?
                 .first()
                 .ok_or("missing scalar reader")?
                 .arms
@@ -135,6 +147,40 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             Ok(Some(json!({"acceptedStrings":aliases})))
         }
         _ => crate::custom_events::wire(root, rust_type),
+    }
+}
+
+/// Rustdoc links the Serde conversion to semver::Version. The provider of
+/// that scalar must be the payload's derived revision, never a second literal.
+struct EnvelopeWriter;
+
+impl EnvelopeWriter {
+    fn describe(source: &syn::File) -> Result<Value> {
+        for item in &source.items {
+            let Item::Impl(conversion) = item else {
+                continue;
+            };
+            let Some((_, trait_path, _)) = &conversion.trait_ else {
+                continue;
+            };
+            if trait_path.to_token_stream().to_string() != "From < IdentityEnvelopeVersion >"
+                || conversion.self_ty.to_token_stream().to_string() != "Version"
+            {
+                continue;
+            }
+            let [syn::ImplItem::Fn(method)] = conversion.items.as_slice() else {
+                return Err("expected the envelope revision conversion".into());
+            };
+            match method.block.stmts.as_slice() {
+                [Stmt::Expr(Expr::Path(path), None)]
+                    if path.path.to_token_stream().to_string() == "IdentityEventV2 :: VERSION" =>
+                {
+                    return Ok(json!({"semver": IdentityEventV2::VERSION}));
+                }
+                _ => return Err("expected the derived identity envelope revision".into()),
+            }
+        }
+        Err("missing identity envelope writer".into())
     }
 }
 
@@ -411,6 +457,19 @@ fn single_expression(expr: &Expr) -> Result<&Expr> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn the_envelope_writer_cannot_duplicate_its_revision_as_a_literal() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = fs::read_to_string(
+            root.join("nook-app/nook-platform/nook-event-log/src/identity_control/wire/storage.rs"),
+        )?;
+        let derived = EnvelopeWriter::describe(&syn::parse_file(&source)?)?;
+        assert_eq!(derived["semver"], json!(IdentityEventV2::VERSION));
+        let duplicate = source.replace("IdentityEventV2::VERSION", "Version::new(2, 0, 0)");
+        assert!(EnvelopeWriter::describe(&syn::parse_file(&duplicate)?).is_err());
+        Ok(())
+    }
 
     #[test]
     fn catalog_reads_custom_writers_from_the_requested_checkout() -> Result<()> {

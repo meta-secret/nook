@@ -261,12 +261,14 @@ impl DriveEventStore<'_> {
                 continue;
             }
             if let DriveCandidateSelection::Accepted(existing) = &accepted {
-                if existing.event == event {
-                    continue;
+                match existing.event.compare_copy(&event) {
+                    nook_core::EventCopyComparison::KeepExisting => continue,
+                    nook_core::EventCopyComparison::PreferIncoming => {}
+                    nook_core::EventCopyComparison::Diverged => {
+                        return Err(DriveRequest::EventRead
+                            .protocol(ProtocolViolation::EventContentDiverged));
+                    }
                 }
-                return Err(
-                    DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged)
-                );
             }
             accepted = DriveCandidateSelection::accepted(AcceptedDriveEvent { event, bytes });
         }

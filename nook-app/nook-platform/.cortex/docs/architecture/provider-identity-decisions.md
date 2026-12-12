@@ -276,12 +276,15 @@ accent, no pills.
   standing tag on the recovery screen and the setup tag in setup. Use the
   success tone when the identity opens. On other providers, show available
   device and vault counts in the header.
+- **Site hints.** Show the keyring’s creation date, origin and passkey
+  domain where recorded. Keep each vault’s registration site on its
+  own row. The hints never change the available actions.
 - **Drive details.** The **Vaults** and **Devices** rows start collapsed.
-  Show counts where known. Each row expands to show its linked items or
-  its empty or unavailable state. Each device row shows its full app ID
-  with its signed label when present. The row can wrap on narrow screens. See
-  [the Drive listing](auth-providers.md#what-the-provider-already-holds)
-  for the source of these details.
+  Show counts where known. Keep the vault list available while the
+  keyring is locked. Explain how to reveal the devices without exposing
+  individual labels or IDs. Follow the
+  [provider listing](auth-providers.md#what-the-provider-already-holds)
+  for the details a successful check can reveal.
 - **Drive recovery actions.** The first decision Rust allows is the
   primary button. The passkey option leads when available. Put the
   remaining allowed decisions in the overflow menu.
@@ -289,9 +292,9 @@ accent, no pills.
   The first uses the primary style. A passkey, recovery words, or device
   icon indicates the way in. The active action shows a spinner while it
   runs.
-- **Checks.** Show **Reveal names** beneath the heading on eligible Drive
-  cards. The action checks a passkey for names that require authenticated
-  access. Opening, recovering, or joining the keyring requires its own action.
+- **Checks.** Offer a passkey check on eligible Drive cards. A successful
+  check can reveal names and member details for the matching keyring.
+  Opening, recovering, or joining the keyring requires its own action.
 
 ## Invariants
 

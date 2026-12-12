@@ -161,7 +161,7 @@ pub enum RecoveredKeyring {
     /// device lost.
     Named {
         approval: IdentityEvent,
-        naming: IdentityEvent,
+        naming: Box<IdentityEvent>,
         name: RecoveredKeyringName,
     },
     /// No member named the keyring: the approval alone.
@@ -304,7 +304,7 @@ impl RecoveryPassphraseUse<'_> {
         .insert()?;
         Ok(RecoveredKeyring::Named {
             approval,
-            naming,
+            naming: Box::new(naming),
             name,
         })
     }

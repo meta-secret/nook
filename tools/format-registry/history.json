@@ -195,6 +195,107 @@
       ]
     },
     {
+      "id": "creation-rp-id",
+      "history": [
+        {
+          "version": "1.0.0",
+          "operation": "added",
+          "summary": "CreationRpId distinguishes an observed WebAuthn relying party from a session without RP evidence.",
+          "details": [],
+          "rustType": "nook_event_log::identity_control::provenance::CreationRpId",
+          "typeKind": "enum",
+          "formats": [
+            "identityEvent"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_event_log::identity_control::provenance::CreationRpId": {
+                "attrs": [
+                  "#[serde(tag = \"state\", content = \"id\", deny_unknown_fields)]"
+                ],
+                "kind": "enum",
+                "name": "CreationRpId",
+                "serdeNames": [
+                  {
+                    "fields": [],
+                    "read": "Unrecorded",
+                    "write": "Unrecorded"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      }
+                    ],
+                    "read": "Observed",
+                    "write": "Observed"
+                  }
+                ],
+                "variants": [
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [],
+                      "style": "unit"
+                    },
+                    "discriminant": null,
+                    "name": "Unrecorded"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::identity_control::provenance::ObservedRpId"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "Observed"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::provenance::ObservedRpId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "ObservedRpId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              }
+            },
+            "root": "nook_event_log::identity_control::provenance::CreationRpId"
+          },
+          "descriptorSha256": "56c27ab9cff8a97db473e82b864497265cd77b5aeff5dcbba13fb748d89d88e4"
+        }
+      ]
+    },
+    {
       "id": "device-mode",
       "history": [
         {
@@ -2350,6 +2451,657 @@
             "root": "nook_event_log::identity_control::wire::IdentityEvent"
           },
           "descriptorSha256": "db6da5c0822a11eda84b4e496acda8c1f63447d69fa318535214dc3920afed91"
+        },
+        {
+          "version": "2.0.0",
+          "previousVersion": "1.0.0",
+          "operation": "changed",
+          "summary": "Every V2 envelope carries its semantic version outside the signed event body, even without optional signed provenance. The reader upgrades untagged V1 events without changing their signed body or signature.",
+          "details": [],
+          "rustType": "nook_event_log::identity_control::wire::IdentityEventV2",
+          "typeKind": "struct",
+          "formats": [
+            "identityEvent"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::auth::identity::IdentityId": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "IdentityId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::ids::AuthKeyId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AuthKeyId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::metadata::DeviceSigningPublicKey": {
+                "versioned": "device-signing-public-key"
+              },
+              "nook_auth2::wire::metadata::IsoTimestamp": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "IsoTimestamp",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::canonical::Ed25519Signature": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "custom": {
+                  "encoding": "ed25519: followed by 64 hexadecimal octets",
+                  "example": "ed25519:01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+                  "rejectsMalformed": true
+                },
+                "kind": "struct",
+                "name": "Ed25519Signature",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::canonical::EventId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "custom": {
+                  "encoding": "sha256u: followed by unpadded base64url of a 32-byte SHA-256 digest",
+                  "example": "sha256u:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+                  "rejectsMalformed": true
+                },
+                "kind": "struct",
+                "name": "EventId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::provenance::IdentityProvenance": {
+                "versioned": "identity-provenance"
+              },
+              "nook_event_log::identity_control::wire::IdentityControlOperation": {
+                "versioned": "identity-control-operation"
+              },
+              "nook_event_log::identity_control::wire::IdentityEventBody": {
+                "attrs": [
+                  "#[serde(rename_all = \"snake_case\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "schema_version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::IdentityEventSchemaVersion"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "identity_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::identity::IdentityId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "actor_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::AuthKeyId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "actor_signing_public_key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::metadata::DeviceSigningPublicKey"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "parents",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_event_log::canonical::EventId"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "alloc::vec::Vec"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "created_at",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::metadata::IsoTimestamp"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "operations",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_event_log::identity_control::wire::IdentityControlOperation"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "alloc::vec::Vec"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "IdentityEventBody",
+                "serdeNames": [
+                  {
+                    "read": "schema_version",
+                    "write": "schema_version"
+                  },
+                  {
+                    "read": "identity_id",
+                    "write": "identity_id"
+                  },
+                  {
+                    "read": "actor_id",
+                    "write": "actor_id"
+                  },
+                  {
+                    "read": "actor_signing_public_key",
+                    "write": "actor_signing_public_key"
+                  },
+                  {
+                    "read": "parents",
+                    "write": "parents"
+                  },
+                  {
+                    "read": "created_at",
+                    "write": "created_at"
+                  },
+                  {
+                    "read": "operations",
+                    "write": "operations"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::wire::IdentityEventSchemaVersion": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u32"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "IdentityEventSchemaVersion",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::wire::IdentityEventV2": {
+                "attrs": [
+                  "#[serde(rename_all = \"snake_case\")]",
+                  "#[serde(try_from = \"storage::StoredIdentityEvent\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::storage::IdentityEnvelopeVersion"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(flatten)]"
+                      ],
+                      "name": "body",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::IdentityEventBody"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "signature",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::canonical::Ed25519Signature"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(default, skip_serializing_if = \"IdentityProvenanceV1::unrecorded\")]"
+                      ],
+                      "name": "provenance",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::provenance::IdentityProvenance"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "IdentityEventV2",
+                "serdeNames": [
+                  {
+                    "read": "version",
+                    "write": "version"
+                  },
+                  {
+                    "read": "body",
+                    "write": "body"
+                  },
+                  {
+                    "read": "signature",
+                    "write": "signature"
+                  },
+                  {
+                    "read": "provenance",
+                    "write": "provenance"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::wire::storage::EnvelopeRevision": {
+                "attrs": [
+                  "#[serde(try_from = \"Version\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_event_log::identity_control::wire::storage::IdentityEnvelopeVersion"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "core::option::Option"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "EnvelopeRevision",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::wire::storage::IdentityEnvelopeVersion": {
+                "attrs": [
+                  "#[serde(into = \"Version\")]"
+                ],
+                "body": {
+                  "fields": [],
+                  "style": "unit"
+                },
+                "custom": {
+                  "semver": "2.0.0"
+                },
+                "kind": "struct",
+                "name": "IdentityEnvelopeVersion",
+                "serdeNames": []
+              },
+              "nook_event_log::identity_control::wire::storage::ProvenanceField": {
+                "attrs": [
+                  "#[serde(try_from = \"IdentityProvenanceV1\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::provenance::IdentityProvenance"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "ProvenanceField",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::wire::storage::StoredIdentityEvent": {
+                "attrs": [],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::storage::TypedFields"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "custom": {
+                  "input": "map",
+                  "untagged": "legacy",
+                  "version": "2.0.0"
+                },
+                "kind": "struct",
+                "name": "StoredIdentityEvent",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::wire::storage::TypedFields": {
+                "attrs": [
+                  "#[serde(deny_unknown_fields)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [
+                        "#[serde(default)]"
+                      ],
+                      "name": "version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::storage::EnvelopeRevision"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "schema_version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::IdentityEventSchemaVersion"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "identity_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::identity::IdentityId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "actor_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::AuthKeyId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "actor_signing_public_key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::metadata::DeviceSigningPublicKey"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "parents",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_event_log::canonical::EventId"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "alloc::vec::Vec"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "created_at",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::metadata::IsoTimestamp"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "operations",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_event_log::identity_control::wire::IdentityControlOperation"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "alloc::vec::Vec"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "signature",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::canonical::Ed25519Signature"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(default)]"
+                      ],
+                      "name": "provenance",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::identity_control::wire::storage::ProvenanceField"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "TypedFields",
+                "serdeNames": [
+                  {
+                    "read": "version",
+                    "write": "version"
+                  },
+                  {
+                    "read": "schema_version",
+                    "write": "schema_version"
+                  },
+                  {
+                    "read": "identity_id",
+                    "write": "identity_id"
+                  },
+                  {
+                    "read": "actor_id",
+                    "write": "actor_id"
+                  },
+                  {
+                    "read": "actor_signing_public_key",
+                    "write": "actor_signing_public_key"
+                  },
+                  {
+                    "read": "parents",
+                    "write": "parents"
+                  },
+                  {
+                    "read": "created_at",
+                    "write": "created_at"
+                  },
+                  {
+                    "read": "operations",
+                    "write": "operations"
+                  },
+                  {
+                    "read": "signature",
+                    "write": "signature"
+                  },
+                  {
+                    "read": "provenance",
+                    "write": "provenance"
+                  }
+                ]
+              }
+            },
+            "root": "nook_event_log::identity_control::wire::IdentityEventV2"
+          },
+          "descriptorSha256": "f34f013cf5fce28c0ee411e3d7cfb58aaab90837d14c76e0fc40869e32e98281"
         }
       ]
     },
@@ -2578,6 +3330,279 @@
             "root": "nook_event_log::identity_control::wire::IdentityMountTarget"
           },
           "descriptorSha256": "d055c7c57d853162af86d7efcd147b17d756494b20bcd8bce29f4255e6dbe06c"
+        }
+      ]
+    },
+    {
+      "id": "identity-provenance",
+      "history": [
+        {
+          "version": "1.0.0",
+          "operation": "added",
+          "summary": "IdentityProvenance records an independently signed creation origin, ceremony RP evidence and member-sealed platform hints. Older readers omit this field.",
+          "details": [],
+          "rustType": "nook_event_log::identity_control::provenance::IdentityProvenance",
+          "typeKind": "enum",
+          "formats": [
+            "identityEvent"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::ids::AppId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AppId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::AgeArmoredCiphertext": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AgeArmoredCiphertext",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::canonical::Ed25519Signature": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "custom": {
+                  "encoding": "ed25519: followed by 64 hexadecimal octets",
+                  "example": "ed25519:01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+                  "rejectsMalformed": true
+                },
+                "kind": "struct",
+                "name": "Ed25519Signature",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::provenance::CreationOrigin": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "CreationOrigin",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::provenance::CreationRpId": {
+                "versioned": "creation-rp-id"
+              },
+              "nook_event_log::identity_control::provenance::IdentityProvenance": {
+                "attrs": [
+                  "#[serde(tag = \"state\", deny_unknown_fields)]"
+                ],
+                "kind": "enum",
+                "name": "IdentityProvenance",
+                "serdeNames": [
+                  {
+                    "fields": [],
+                    "read": "Unrecorded",
+                    "write": "Unrecorded"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "origin",
+                        "write": "origin"
+                      },
+                      {
+                        "read": "rp_id",
+                        "write": "rp_id"
+                      },
+                      {
+                        "read": "recipients",
+                        "write": "recipients"
+                      },
+                      {
+                        "read": "signature",
+                        "write": "signature"
+                      }
+                    ],
+                    "read": "Recorded",
+                    "write": "Recorded"
+                  }
+                ],
+                "variants": [
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [],
+                      "style": "unit"
+                    },
+                    "discriminant": null,
+                    "name": "Unrecorded"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "origin",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::identity_control::provenance::CreationOrigin"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "rp_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::identity_control::provenance::CreationRpId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "recipients",
+                          "ty": {
+                            "args": {
+                              "angle_bracketed": {
+                                "args": [
+                                  {
+                                    "type": {
+                                      "args": null,
+                                      "path": "nook_event_log::identity_control::provenance::MemberSealedPlatform"
+                                    }
+                                  }
+                                ],
+                                "constraints": []
+                              }
+                            },
+                            "path": "alloc::vec::Vec"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "signature",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::canonical::Ed25519Signature"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "Recorded"
+                  }
+                ]
+              },
+              "nook_event_log::identity_control::provenance::MemberSealedPlatform": {
+                "attrs": [
+                  "#[serde(deny_unknown_fields)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "app_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::AppId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "ciphertext",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::AgeArmoredCiphertext"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "MemberSealedPlatform",
+                "serdeNames": [
+                  {
+                    "read": "app_id",
+                    "write": "app_id"
+                  },
+                  {
+                    "read": "ciphertext",
+                    "write": "ciphertext"
+                  }
+                ]
+              }
+            },
+            "root": "nook_event_log::identity_control::provenance::IdentityProvenance"
+          },
+          "descriptorSha256": "42de43f2825a66b50f94788542a5861224b2c3058ebde5186f2e88f66e3d1829"
         }
       ]
     },

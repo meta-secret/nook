@@ -259,6 +259,7 @@ export class VaultState extends VaultRuntimeState {
   }
 
   lockDeviceProtection() {
+    this.identityControl.forgetIdentity();
     return new deviceProtectionActions.DeviceProtectionActions(
       this,
     ).lockDeviceProtection();
@@ -382,6 +383,7 @@ export class VaultState extends VaultRuntimeState {
   }
 
   clearUnlockedSession(resetManager = true) {
+    this.identityControl.forgetIdentity();
     // eslint-disable-next-line nook-typed-api/no-raw-object-arguments -- Existing call shape is preserved for this lint-only fix.
     return this.sessionActions.clearUnlockedSession({ resetManager });
   }

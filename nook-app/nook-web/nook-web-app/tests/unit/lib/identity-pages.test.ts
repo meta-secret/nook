@@ -3,6 +3,8 @@ import { err, ok } from 'neverthrow'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
+  NookEnrollmentIssueInput,
+  NookEnrollmentProvider,
   type IdentityControlSnapshot,
 } from '$app-wasm'
 import {
@@ -208,6 +210,7 @@ describe('IdentityPages', () => {
       members: [],
       devices: [],
       deviceCount: 0,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [
@@ -324,6 +327,7 @@ describe('naming this browser in its keyring', () => {
       ],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [],
@@ -352,23 +356,55 @@ describe('naming this browser in its keyring', () => {
     vi.spyOn(vault.identityControl, 'reconcileOpenVault').mockResolvedValue(
       completed,
     )
-    return { vault, rename, sync }
+    return { vault, manager, rename, sync }
   }
 
-  test('an unnamed browser takes its browser name before it publishes', async () => {
+  test('sync never publishes an unnamed browser’s local device description', async () => {
     const { vault, rename, sync } = openKeyring('')
 
     await vault.identityControl.followOpenVault()
 
-    expect(rename).toHaveBeenCalledOnce()
-    const [call] = rename.mock.calls
-    if (!call) throw new Error('Expected a rename')
-    const [appId, name] = call
-    expect(appId).toBe('app_here')
-    expect(name.trim()).not.toBe('')
-    expect(Math.min(...rename.mock.invocationCallOrder)).toBeLessThan(
-      Math.min(...sync.mock.invocationCallOrder),
+    expect(rename).not.toHaveBeenCalled()
+    expect(sync).toHaveBeenCalledOnce()
+  })
+
+  test('issuing an invitation leaves an unnamed browser unnamed', async () => {
+    const { vault, manager, rename, sync } = openKeyring('')
+    const issue = vi
+      .spyOn(manager, 'issue_identity_invite_code')
+      .mockResolvedValue('invite')
+    const input = NookEnrollmentIssueInput.for_identity(
+      [NookEnrollmentProvider.local()],
+      'idn_home',
+      'Home',
+      'entry',
+      '2026-01-02T03:04:05Z',
     )
+    try {
+      const request: Parameters<typeof vault.identityControl.issueInvite>[0] = {
+        input,
+        passphrase: 'invitation',
+      }
+      expect((await vault.identityControl.issueInvite(request)).isOk()).toBe(
+        true,
+      )
+      expect(issue).toHaveBeenCalledOnce()
+      expect(rename).not.toHaveBeenCalled()
+      expect(sync).toHaveBeenCalledOnce()
+    } finally {
+      input.free()
+    }
+  })
+
+  test('a delayed overview read cannot restore member details after a reset', async () => {
+    const { vault, manager } = openKeyring('Office laptop')
+    vi.spyOn(manager, 'identity_replication_providers').mockImplementation(
+      async (providers) => providers,
+    )
+    const pending = vault.identityControl.loadSnapshot()
+    vault.clearUnlockedSession(false)
+    expect((await pending).isErr()).toBe(true)
+    expect(vault.identityControl.snapshot).toBe(false)
   })
 
   test('a browser with a name keeps it', async () => {

@@ -2,6 +2,10 @@
 
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -120,15 +124,42 @@ impl TryFrom<String> for IdentityVaultEventId {
 #[derive(
     Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify,
 )]
-#[tsify(type = "string")]
+#[tsify(type = "string", rename = "DeviceSigningPublicKey")]
 #[serde(try_from = "String")]
-pub enum DeviceSigningPublicKey {
+pub enum DeviceSigningPublicKeyV1 {
     #[default]
     Unavailable,
     Ed25519Hex(String),
 }
 
-impl DeviceSigningPublicKey {
+pub type DeviceSigningPublicKey = Current<DeviceSigningPublicKeyVersions>;
+
+impl Versioned for DeviceSigningPublicKeyV1 {
+    type Family = DeviceSigningPublicKeyVersions;
+    type Revision = Revision<1, 0, 0>;
+}
+
+pub enum DeviceSigningPublicKeyVersions {
+    V1(DeviceSigningPublicKeyV1),
+}
+
+impl VersionFamily for DeviceSigningPublicKeyVersions {
+    type History = Initial<DeviceSigningPublicKeyV1>;
+    const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
+impl DeviceSigningPublicKeyV1 {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let hex = raw.trim();
         if hex.is_empty() {
@@ -171,25 +202,25 @@ impl DeviceSigningPublicKey {
     }
 }
 
-impl fmt::Display for DeviceSigningPublicKey {
+impl fmt::Display for DeviceSigningPublicKeyV1 {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
 }
 
-impl AsRef<str> for DeviceSigningPublicKey {
+impl AsRef<str> for DeviceSigningPublicKeyV1 {
     fn as_ref(&self) -> &str {
         self.as_str()
     }
 }
 
-impl Serialize for DeviceSigningPublicKey {
+impl Serialize for DeviceSigningPublicKeyV1 {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-impl TryFrom<String> for DeviceSigningPublicKey {
+impl TryFrom<String> for DeviceSigningPublicKeyV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)

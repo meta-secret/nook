@@ -29,6 +29,8 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   } from "$lib/auth/providers";
   import { ProviderSyncStatusView } from "$lib/auth/provider-sync-status";
   import { NookIdentityNextStep, type NookIdentityHealth } from "$app-wasm";
+  import KeyringOrigin from "../provider-vaults/KeyringOrigin.svelte";
+  import DeviceEvidence from "../provider-vaults/DeviceEvidence.svelte";
   import { CurrentDeviceName } from "$lib/components/settings/current-device-name";
   import { DeviceIdLabel } from "$lib/components/settings/device-id-label";
   import {
@@ -534,6 +536,18 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
     <h3 class="nk-subpanel-head">
       {vault.t(I18N_KEYS.IdentityOverviewDetailsHeading)}
     </h3>
+    {#if control.snapshot && control.snapshot.creation.state === "Verified"}
+      {@const creation = control.snapshot.creation}
+      <KeyringOrigin {vault} site={creation.site} createdAt={creation.created_at} />
+      <p class="wrap-anywhere text-xs text-muted-foreground">
+        {vault.t(I18N_KEYS.ProviderVaultsCreatedBy)}
+        <DeviceEvidence
+          {vault}
+          member={creation.creator}
+          device={creation.creator_device}
+        />
+      </p>
+    {/if}
     <ul class="divide-y divide-border/60">
       {@render detailRow(
         "overview-keys",

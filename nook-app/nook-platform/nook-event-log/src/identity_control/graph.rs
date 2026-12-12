@@ -14,7 +14,7 @@ use nook_replication::{CausalEventInsertion, CausalGraph, CausalInsertStatus, Ca
 
 use super::wire::{IdentityControlOperation, IdentityEvent, MemberDevice};
 use crate::graph::ManifestClosure;
-use crate::{EventError, EventId, EventResult, EventStorageBytes};
+use crate::{EventCopyComparison, EventError, EventId, EventResult, EventStorageBytes};
 
 /// Outcome of inserting one identity control event.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,7 +136,7 @@ impl IdentityControlLog {
     /// Insert one event after envelope validation; unauthorized actors are
     /// quarantined together with their causal descendants.
     pub fn insert(
-        self,
+        mut self,
         event: IdentityEvent,
     ) -> Result<IdentityControlInsertion, IdentityControlRejection> {
         let id = match event.validate_envelope(&self.identity_id) {
@@ -148,7 +148,22 @@ impl IdentityControlLog {
                 });
             }
         };
-        if self.events.contains_key(&id) {
+        if let Some(existing) = self.events.get_mut(&id) {
+            // An older writer can strip the optional envelope. Keep a verified
+            // annotation regardless of arrival order, without reapplying the
+            // original operation or changing the causal graph.
+            match existing.compare_copy(&event) {
+                EventCopyComparison::KeepExisting => {}
+                EventCopyComparison::PreferIncoming => *existing = event,
+                EventCopyComparison::Diverged => {
+                    return Err(IdentityControlRejection {
+                        log: Box::new(self),
+                        cause: EventError::IdentityControlInvalid(
+                            "divergent signed copies of an identity event".to_owned(),
+                        ),
+                    });
+                }
+            }
             return Ok(IdentityControlInsertion {
                 log: self,
                 status: IdentityEventInsertStatus::Duplicate,

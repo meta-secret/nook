@@ -137,12 +137,12 @@ impl WebIdentity {
     fn snapshot_for(&self, member: &Member) -> anyhow::Result<IdentityControlSnapshot> {
         Ok(IdentityControlSnapshot::project(
             &IdentityControlSnapshotRequest {
-                state: &self.state()?,
+                log: &self.log,
                 identity_label: "Family",
-                current_app_id: member.app.app_id(),
+                app_key: &member.app,
                 providers: &[],
             },
-        ))
+        )?)
     }
 
     /// The founder creates a vault; the identity wraps its key to every

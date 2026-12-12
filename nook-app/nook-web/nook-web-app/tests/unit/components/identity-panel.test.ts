@@ -1,5 +1,6 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render, within } from '@testing-library/svelte'
-import type { ComponentProps } from 'svelte'
+import { tick, type ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import initNookWasm, {
   assess_identity_health,
@@ -144,7 +145,8 @@ describe('identity panel', () => {
     expect(onAddSyncProvider).toHaveBeenCalledOnce()
   })
 
-  test('renames the active member keyring from its overview', async () => {
+  test('shows verified creation details until the active keyring is locked', async () => {
+    const unlocked = KeyringDetailsFixture.unlocked()
     const vault = VaultStateTestFixture.create()
     vault.identityControl.view = {
       kind: IdentityControlViewKind.Ready,
@@ -155,6 +157,14 @@ describe('identity panel', () => {
         members: [],
         devices: [],
         deviceCount: 1,
+        creation: {
+          state: 'Verified',
+          created_at: { state: 'reported', at: Date.UTC(2024, 0, 2) },
+          site: { state: 'Recorded', origin: 'https://nokey.sh' },
+          creator: unlocked.creator,
+          creator_device: { state: 'Unreadable' },
+          registrations: unlocked.registrations,
+        },
         extensionOnThisDevice: 'notJoined',
         joinRequests: [],
         vaults: [],
@@ -183,6 +193,13 @@ describe('identity panel', () => {
       onClose: vi.fn(),
     })
 
+    const details = view.getByTestId('identity-panel-details')
+    expect(details.textContent).toContain('https://nokey.sh')
+    expect(details.textContent).toContain('Office laptop')
+    expect(details.textContent).toContain(
+      vault.t(I18N_KEYS.ProviderVaultsDeviceUnreadable),
+    )
+    expect(details.textContent).not.toContain(unlocked.creator.app_id)
     // The keyring's name is the title; renaming is the edit icon beside it.
     expect(view.getByTestId('identity-overview-title').textContent).toContain(
       'Travel',
@@ -206,6 +223,10 @@ describe('identity panel', () => {
       label: 'Shared travel',
     })
     expect(view.queryAllByTestId('identity-rename-input')).toHaveLength(0)
+    vault.clearUnlockedSession(false)
+    await tick()
+    expect(view.queryByTestId('keyring-origin')).toBeFalsy()
+    expect(view.container.textContent).not.toContain('Office laptop')
   })
 
   test('reports an interrupted rename without syncing the newly selected keyring', async () => {
@@ -227,6 +248,7 @@ describe('identity panel', () => {
       members: [],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [],
@@ -324,6 +346,7 @@ describe('identity panel devices', () => {
           { apps: other, current: false },
         ],
         deviceCount: 2,
+        creation: { state: 'Unavailable' },
         extensionOnThisDevice: 'notJoined',
         joinRequests: [],
         vaults: [],

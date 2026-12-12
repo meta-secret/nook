@@ -9,7 +9,10 @@ use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 mod metadata;
-pub use metadata::{DeviceSigningPublicKey, IdentityVaultEventId, IsoTimestamp, Sha256Hex};
+pub use metadata::{
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
+    IdentityVaultEventId, IsoTimestamp, Sha256Hex,
+};
 
 const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 const HEX_32_BYTE_LEN: usize = 64;

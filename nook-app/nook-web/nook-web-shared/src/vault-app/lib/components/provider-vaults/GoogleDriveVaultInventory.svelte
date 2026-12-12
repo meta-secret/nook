@@ -30,7 +30,6 @@ Checking which passkey opens an identity decrypts in memory.
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import ProviderIdentityList from '$lib/components/provider-vaults/ProviderIdentityList.svelte'
   import SetupIdentityList from '$lib/components/provider-vaults/SetupIdentityList.svelte'
-  import DriveKeyringDetails from '$lib/components/provider-vaults/DriveKeyringDetails.svelte'
   import OptionDivider from '$lib/components/provider-vaults/OptionDivider.svelte'
   import { SetupRecoveryKind } from '$lib/components/provider-vaults/setup-identity-offer'
   import {
@@ -185,6 +184,20 @@ Checking which passkey opens an identity decrypts in memory.
       passkeys.clearKeyring()
       // Invalidate a read or passkey check when this sign-in leaves the page.
       inventory = { kind: DriveVaultInventoryKind.Loading, token: '' }
+    }
+  })
+
+  $effect(() => {
+    void vault.identityControl.evidenceEpoch
+    return () => {
+      passkeys.clearKeyring()
+      if (inventory.kind === DriveVaultInventoryKind.Loaded) {
+        inventory = {
+          ...inventory,
+          checks: [],
+          passkeyCheck: { kind: DrivePasskeyCheckKind.Idle },
+        }
+      }
     }
   })
 
@@ -442,6 +455,7 @@ Checking which passkey opens an identity decrypts in memory.
       <Button
         variant="plain"
         class="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+        title={vault.t(I18N_KEYS.ProviderVaultsDeviceHint)}
         data-testid="provider-identity-find-passkey"
         disabled={disabled || workingOn !== ''}
         onclick={() => void checkPasskey(choice)}
@@ -467,10 +481,6 @@ Checking which passkey opens an identity decrypts in memory.
       </p>
     {/if}
   {/if}
-{/snippet}
-
-{#snippet details(choice: ProviderIdentityChoice)}
-  <DriveKeyringDetails {vault} details={choice.details} />
 {/snippet}
 
 {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
@@ -528,7 +538,7 @@ Checking which passkey opens an identity decrypts in memory.
       {vault.t(I18N_KEYS.ProviderVaultsRootEmpty)}
     </p>
   {:else}
-    {@const compact = { reveal, details }}
+    {@const compact = { reveal }}
     <div class="w-full max-w-lg space-y-2" data-testid="google-drive-vaults">
       <p class="nk-subpanel-head">
         {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.ProviderVaultsListTitle)}

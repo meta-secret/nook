@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { ok } from 'neverthrow'
@@ -99,7 +100,7 @@ function renderChoice(
     vaults,
     identities: identities.map((identity) => ({
       identity,
-      details: { devices: { state: 'Unavailable' }, vaults: [] },
+      details: KeyringDetailsFixture.unavailable(),
     })),
   }
   vault.remoteVaultChoices = new RemoteVaultChoices(choices)
@@ -141,6 +142,7 @@ describe('Recovery vault choice', () => {
           identityId: family.identityId,
           words: family.words,
           name: { state: 'named', name: 'Family' },
+          devices: KeyringDetailsFixture.unlocked(),
           outcome: 'opens',
           vaults: [
             {
@@ -157,6 +159,7 @@ describe('Recovery vault choice', () => {
           identityId: stranger.identityId,
           words: stranger.words,
           name: { state: 'unknown' },
+          devices: { state: 'Locked' },
           outcome: 'doesNotOpen',
           vaults: [
             {
@@ -171,7 +174,11 @@ describe('Recovery vault choice', () => {
     const check = vi
       .spyOn(AccessCheckActions.prototype, 'checkKeyring')
       .mockResolvedValue(ok(report))
-    const { view } = renderChoice([choice(familyVault), choice(strangerVault)])
+    const listed = { ...family, log: strangerWhoseJoinIs('notAsked').log }
+    const { view } = renderChoice(
+      [{ ...choice(familyVault), identity: listed }, choice(strangerVault)],
+      [listed],
+    )
 
     expect(
       view
@@ -195,6 +202,8 @@ describe('Recovery vault choice', () => {
     })
     const [familyCard, strangerCard] = view.getAllByTestId('provider-identity')
     expect(familyCard?.textContent).toContain('Family')
+    expect(familyCard?.textContent).toContain('Office laptop')
+    expect(strangerCard?.textContent).not.toContain('Office laptop')
     expect(decisionsOf(familyCard)).toEqual(['addToBrowser'])
     // The identity no passkey opened can only be asked to let this browser in.
     expect(decisionsOf(strangerCard)).toEqual(['askToJoin'])
@@ -205,6 +214,7 @@ describe('Recovery vault choice', () => {
       identities: report.identities.map((identity) => ({
         ...identity,
         name: { state: 'unknown' },
+        devices: { state: 'Locked' },
         outcome: 'doesNotOpen',
         vaults: [],
       })),
@@ -215,6 +225,44 @@ describe('Recovery vault choice', () => {
       expect(familyCard?.dataset.standing).toBe('notOpened'),
     )
     expect(decisionsOf(familyCard)).toEqual(['askToJoin'])
+    expect(familyCard?.textContent).not.toContain('Office laptop')
+  })
+
+  test('a late passkey result cannot restore members after the keyring locks', async () => {
+    const listed = strangerWhoseJoinIs('notAsked')
+    const { view, vault } = renderChoice([], [listed])
+    const report: CredentialCheckReport = {
+      credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
+      identities: [
+        {
+          identityId: listed.identityId,
+          words: listed.words,
+          name: listed.name,
+          devices: KeyringDetailsFixture.unlocked(),
+          outcome: 'opens',
+          vaults: [],
+        },
+      ],
+    }
+    let complete = () => {}
+    const paused = new Promise<void>((resume) => {
+      complete = resume
+    })
+    const checking = vi
+      .spyOn(AccessCheckActions.prototype, 'checkKeyring')
+      .mockReturnValue(paused.then(() => ok(report)))
+    const card = view.getByTestId('provider-identity')
+    await fireEvent.click(view.getByTestId('provider-identity-find-passkey'))
+    expect(checking).toHaveBeenCalledOnce()
+    vault.identityControl.forgetIdentity()
+    complete()
+    await vi.waitFor(() =>
+      expect(
+        view.getByTestId('provider-identity-find-passkey').matches(':disabled'),
+      ).toBe(false),
+    )
+    expect(card.textContent).not.toContain('Office laptop')
+    expect(card.dataset.standing).toBe('unchecked')
   })
 
   test('guided backup Back leaves words for the same inventory before returning to service settings', async () => {
@@ -273,6 +321,7 @@ describe('Recovery vault choice', () => {
             identityId: family.identityId,
             words: family.words,
             name: { state: 'named', name: 'Family' },
+            devices: { state: 'Locked' },
             outcome: 'opens',
             vaults: [
               {

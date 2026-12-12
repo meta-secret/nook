@@ -34,6 +34,7 @@ impl NookVaultManager {
         self.reset_vault_session();
         self.device.identity_private_key.zeroize();
         self.device.id.clear();
+        self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         // Dropping the prepared provider wipes its credential.
         self.storage.provider = PreparedProvider::ThisBrowser;
     }

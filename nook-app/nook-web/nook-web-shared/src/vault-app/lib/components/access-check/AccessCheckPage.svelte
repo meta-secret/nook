@@ -139,14 +139,23 @@ keeps one live action button: preparing a source comes first, then Check.
     }
   }
 
+  $effect(() => {
+    void vault.identityControl.evidenceEpoch
+    return () => {
+      reports = []
+    }
+  })
+
   async function check(): Promise<void> {
     if (prepared.kind !== PreparedSourceKind.Ready) return
     busy = true
     vault.errorMsg = ''
     try {
+      const epoch = vault.identityControl.evidenceEpoch
       const checked = await new AccessCheckActions(vault).checkPasskey(
         prepared.target,
       )
+      if (epoch !== vault.identityControl.evidenceEpoch) return
       if (checked.isErr()) {
         vault.errorMsg = vault.t(checked.error.translationKey)
         return

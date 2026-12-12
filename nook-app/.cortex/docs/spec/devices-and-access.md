@@ -92,6 +92,32 @@ It is a clue about this credential, not an inventory of the keeper.
 A synced passkey is shown as provider-available.
 It is never shown as stored on one physical laptop.
 
+### Recognizing a keyring in a backup
+
+When several keyrings share a provider, help the user choose a passkey
+without starting a WebAuthn request.
+
+- **Site.** Show the browser origin that started the keyring log.
+  A vault can have a different registration site. Neither site identifies
+  a website saved inside the vault.
+- **Passkey domain.** Show the relying party ID from a successful passkey
+  operation when recorded. For example, `https://localhost:5173` and
+  `https://localhost:5175` are different origins. Both can use the
+  relying party ID `localhost`. The hint alone cannot identify a
+  credential or prove it opens this keyring.
+- **Creator.** Identify the founding installation after proof of membership.
+  A reported platform describes that installation. It cannot establish a
+  person's identity or where a synced passkey resides. The founder may
+  no longer be a member.
+- **Vault registration.** Show who registered each vault when the signer
+  matches exactly one active app. A registration identifies who added the
+  vault to this keyring. The original creator may be different.
+- **Missing evidence.** Keep unrecorded details unknown. Never substitute
+  the site or device reading the backup.
+
+The [provider listing](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#what-the-provider-already-holds)
+defines what the picker can disclose before and after a passkey check.
+
 ## Persistence boundary
 
 - **Local identity keyring:** Use `local_identity_keyring_v1`.

@@ -1,13 +1,17 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use serde::{Deserialize, Serialize};
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = DeviceMode)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum DeviceMode {
+pub enum DeviceModeV1 {
     /// Passkey PRF deterministically derives the local age/device identity.
     #[default]
     Standard,
@@ -15,12 +19,34 @@ pub enum DeviceMode {
     AntiHacker,
 }
 
-impl nook_app_common::Versioned for DeviceMode {
-    const ID: &'static str = "device-mode";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for DeviceModeV1 {
+    type Family = DeviceModeVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-impl DeviceMode {
+pub type DeviceMode = Current<DeviceModeVersions>;
+
+pub enum DeviceModeVersions {
+    V1(DeviceModeV1),
+}
+
+impl VersionFamily for DeviceModeVersions {
+    type History = Initial<DeviceModeV1>;
+    const ID: ObjectId = ObjectId::DeviceMode;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
+impl DeviceModeV1 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -40,7 +66,7 @@ impl DeviceMode {
     }
 }
 
-impl TryFrom<String> for DeviceMode {
+impl TryFrom<String> for DeviceModeV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)

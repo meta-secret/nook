@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
 import { ok } from 'neverthrow'
 import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
@@ -138,13 +139,20 @@ test.each([en, ru])(
           {
             identity: first.identity,
             details: {
-              devices: { state: 'Listed', devices: [] },
+              created_at: first.created,
+              site: {
+                state: 'RecordedWithPasskey',
+                origin: 'https://app.nokey.sh',
+                rp_id: 'nokey.sh',
+              },
+              devices: { state: 'Locked' },
               vaults: [
                 first.storeId,
                 'store_linkedonly1',
                 'store_linkedonly1',
               ].map((store_id) => ({
                 store_id,
+                site: { state: 'Recorded', origin: 'https://meta-secret.io' },
                 name: { state: 'unknown' },
               })),
             },
@@ -162,6 +170,11 @@ test.each([en, ru])(
       view.getByTestId('guided-inventory-backup').classList.contains('slot'),
     ).toBe(true)
     const membership = within(group)
+    const origin = membership.getByTestId('keyring-origin')
+    expect(origin.textContent).toContain(locale.provider_vaults.passkey_domain)
+    expect(origin.textContent).toContain('2024')
+    expect(within(origin).getByText('https://app.nokey.sh')).toBeTruthy()
+    expect(within(origin).getByText('nokey.sh')).toBeTruthy()
     const toggle = membership.getByTestId('inventory-keyring-toggle')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(
@@ -180,6 +193,9 @@ test.each([en, ru])(
       }),
     ).toBe(toggle)
     expect(within(listed).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(listed).getAllByText('https://meta-secret.io')).toHaveLength(
+      2,
+    )
     expect(
       membership
         .getByTestId('inventory-keyring-toggle')
@@ -408,7 +424,7 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
       vaults: [first],
       identities: [empty, unique, unnamed].map((identity) => ({
         identity,
-        details: { devices: { state: 'Unavailable' }, vaults: [] },
+        details: KeyringDetailsFixture.unavailable(),
       })),
     },
   })
@@ -556,6 +572,7 @@ test.each([en, ru])(
         members: [],
         devices: [],
         deviceCount: 1,
+        creation: { state: 'Unavailable' },
         extensionOnThisDevice: 'joined',
         joinRequests: [],
         vaults: [],
@@ -686,6 +703,7 @@ test('a legacy vault reference can connect the local keyring without claiming an
       members: [],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [],
@@ -711,7 +729,7 @@ test('a legacy vault reference can connect the local keyring without claiming an
       identities: [
         {
           identity: row.identity,
-          details: { devices: { state: 'Unavailable' }, vaults: [] },
+          details: KeyringDetailsFixture.unavailable(),
         },
       ],
       vaults: [],
@@ -728,7 +746,7 @@ test('a legacy vault reference can connect the local keyring without claiming an
       identities: [
         {
           identity: keyring.identity,
-          details: { devices: { state: 'Unavailable' }, vaults: [] },
+          details: KeyringDetailsFixture.unavailable(),
         },
       ],
       vaults: [row],

@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { unselectedVaultScope } from '$lib/auth/providers'
 import { err, ok } from 'neverthrow'
@@ -106,7 +107,7 @@ function locked(): ProviderIdentityChoice {
     decisions: ['addToBrowser', 'askToJoin'],
     setup: { kind: 'requestToJoin' },
     recovery: 'notOffered',
-    details: { devices: { state: 'Unavailable' }, vaults: [] },
+    details: KeyringDetailsFixture.unavailable(),
     passkey_check: 'Available',
     vaults: [],
   }
@@ -850,6 +851,7 @@ describe('guided backup access', () => {
         members: [],
         devices: [],
         deviceCount: 1,
+        creation: { state: 'Unavailable' },
         extensionOnThisDevice: 'notJoined',
         joinRequests: [],
         mounts: [],

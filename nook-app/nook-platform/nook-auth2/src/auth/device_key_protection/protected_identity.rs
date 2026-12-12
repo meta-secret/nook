@@ -16,13 +16,45 @@ use super::{
     WebAuthnPrfOutput, WebAuthnUserHandle, Zeroize, Zeroizing,
 };
 use crate::DeviceKeyDerivationIterations;
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
+use serde::de::Error as DecodeError;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
-pub enum WrappedDeviceIdentity {
+pub enum WrappedDeviceIdentityV1 {
     PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
     PasskeyDerived(PasskeyDerivedDeviceIdentity),
     Pin(PinWrappedDeviceIdentity),
+}
+
+pub type WrappedDeviceIdentity = Current<WrappedDeviceIdentityVersions>;
+
+impl Versioned for WrappedDeviceIdentityV1 {
+    type Family = WrappedDeviceIdentityVersions;
+    type Revision = Revision<1, 0, 0>;
+}
+
+pub enum WrappedDeviceIdentityVersions {
+    V1(WrappedDeviceIdentityV1),
+}
+
+impl VersionFamily for WrappedDeviceIdentityVersions {
+    type History = Initial<WrappedDeviceIdentityV1>;
+    const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -65,7 +97,7 @@ pub struct PinWrappedDeviceIdentity {
     pub ciphertext: String,
 }
 
-impl WrappedDeviceIdentity {
+impl WrappedDeviceIdentityV1 {
     pub fn credential_id(&self) -> DeviceKeyProtectionResult<WebAuthnCredentialId> {
         let bytes = match self {
             Self::PasskeyDerived(record) => (ProtectionField {
@@ -245,7 +277,7 @@ impl<'a> DeviceIdentityProtection<'a> {
         Ok(WrappedDeviceIdentity::PasskeyWrappedLocal(record))
     }
 }
-impl WrappedDeviceIdentity {
+impl WrappedDeviceIdentityV1 {
     pub fn passkey_derived(input: &PasskeyRecordMetadata<'_>) -> DeviceKeyProtectionResult<Self> {
         let PasskeyRecordMetadata {
             credential_id,
@@ -270,7 +302,11 @@ impl WrappedDeviceIdentity {
         serde_json::to_string(record).map_err(DeviceKeyProtectionError::Serialize)
     }
     pub fn parse(raw: &str) -> DeviceKeyProtectionResult<Self> {
-        serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)
+        let record: WrappedDeviceIdentityV1 =
+            serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)?;
+        WrappedDeviceIdentityVersions::V1(record)
+            .curr()
+            .map_err(|error| DeviceKeyProtectionError::Parse(DecodeError::custom(error)))
     }
 }
 impl PasskeyKeyInput<'_> {
@@ -313,6 +349,14 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn wrapped_identity_rejects_an_incomplete_envelope_as_a_parse_error() {
+        assert!(matches!(
+            WrappedDeviceIdentity::parse(r#"{"version":1}"#),
+            Err(DeviceKeyProtectionError::Parse(_))
+        ));
+    }
+
     #[test]
     fn passkey_derived_record_stores_only_recovery_metadata() -> anyhow::Result<()> {
         let credential_id = WebAuthnCredentialId::try_from(vec![7u8; 48])?;

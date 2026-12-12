@@ -3,10 +3,12 @@
 use super::NookDatabase;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
+use nook_app_common::{Current, Revision, Versioned};
 use nook_core::{
     VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore, VaultGenerationValue,
 };
 use rexie::{Transaction, TransactionMode};
+use state::GenerationStateVersions;
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 
@@ -14,6 +16,7 @@ pub(crate) mod inventory;
 mod lock;
 mod retirement;
 mod route;
+mod state;
 use lock::GenerationLock;
 use route::GenerationRoute;
 
@@ -63,7 +66,7 @@ impl GenerationDatabase {
 }
 
 #[derive(PartialEq, Eq)]
-pub(crate) enum GenerationState {
+pub(crate) enum GenerationStateV1 {
     Empty,
     Staged,
     Active,
@@ -71,12 +74,14 @@ pub(crate) enum GenerationState {
     Retired,
 }
 
-impl nook_app_common::Versioned for GenerationState {
-    const ID: &'static str = "browser-generation-state";
-    const VERSION: &'static str = "1.0.0";
+pub(crate) type GenerationState = Current<GenerationStateVersions>;
+
+impl Versioned for GenerationStateV1 {
+    type Family = GenerationStateVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-impl GenerationState {
+impl GenerationStateV1 {
     /// Existing `IndexedDB` rows store plain strings. An empty generation has no row.
     fn stored(&self) -> Option<String> {
         match self {
@@ -137,22 +142,8 @@ impl SimpleGeneration {
             .map_err(Self::database_error)?;
         match value {
             None => Ok(GenerationState::Empty),
-            Some(value) => match value.as_string().as_deref() {
-                Some("active") => Ok(GenerationState::Active),
-                Some("retired") => Ok(GenerationState::Retired),
-                Some("staged") => Ok(GenerationState::Staged),
-                Some("retained") => Ok(GenerationState::Retained(None)),
-                Some(text) if text.starts_with("retained:") => {
-                    Self::retained_seal(text).map(|seal| GenerationState::Retained(Some(seal)))
-                }
-                _ => Err(Self::failure()),
-            },
+            Some(value) => GenerationState::decode(&value.as_string().ok_or_else(Self::failure)?),
         }
-    }
-
-    fn retained_seal(state: &str) -> Result<nook_core::Sha256Hex, NookError> {
-        let digest = state.strip_prefix("retained:").ok_or_else(Self::failure)?;
-        nook_core::Sha256Hex::parse(digest).map_err(|_| Self::failure())
     }
 
     async fn durable_state(database: &NookDatabase) -> Result<GenerationState, NookError> {

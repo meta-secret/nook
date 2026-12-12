@@ -50,7 +50,7 @@ mod records;
 mod s3_key_prefix;
 mod wire;
 
-pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath};
+pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath, S3KeyPrefixV1, S3KeyPrefixVersions};
 
 pub use auth::device_key_protection::{
     AwaitingPasskeyAssertion, DeviceIdentityProtection, DeviceKeyProtectionSetup,
@@ -59,7 +59,7 @@ pub use auth::device_key_protection::{
     PasskeyRecoveryInput, PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
     PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
     WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
-    WrappedDeviceIdentity,
+    WrappedDeviceIdentity, WrappedDeviceIdentityV1, WrappedDeviceIdentityVersions,
 };
 pub use auth::enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
@@ -93,8 +93,8 @@ pub use auth::identity_directory::{
 
 pub use auth::local_identity_keyring::{
     KeyringEntryRejection, KeyringRejection, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
-    LocalIdentityKeyringEntry, LocalIdentityProtection, RemovedLocalIdentityKey,
-    WrappedAppKeyReplacement,
+    LocalIdentityKeyringEntry, LocalIdentityKeyringV1, LocalIdentityKeyringVersions,
+    LocalIdentityProtection, RemovedLocalIdentityKey, WrappedAppKeyReplacement,
 };
 #[cfg(any(test, feature = "mock-passkey"))]
 pub use auth::mock_passkey::{
@@ -116,15 +116,16 @@ pub mod multi_device_api {
         JoinRequestIssuance, MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare,
         SENTINEL_SHARE_RECORD_PREFIX, SelfRosterSync, SentinelKeyReconstruction,
         SentinelParticipantEntry, SentinelShareEnvelope, SentinelShareOpening,
-        SentinelShareVersion, VaultKeys, VaultMember, VaultMetaRecord, VaultMetaState,
-        VaultRecordView,
+        SentinelShareVersion, VaultKeys, VaultMember, VaultMetaRecord, VaultMetaRecordV1,
+        VaultMetaRecordVersions, VaultMetaState, VaultRecordView,
     };
 }
 pub use auth::recovery_passphrase::{
     RecoveryPassphraseError, RecoveryPassphraseErrorKind, RecoveryPhrase, RecoverySealedSecret,
-    RecoverySecret, RecoveryStrength, RecoveryWord, RecoveryWordCount, RecoveryWordDraw,
-    RecoveryWordPosition, RecoveryWordSample, RecoveryWordSuggestions, RecoveryWordTyping,
-    TypedRecoveryWord, TypedRecoveryWords, UnknownRecoveryWord,
+    RecoverySecret, RecoveryStrength, RecoveryStrengthV1, RecoveryStrengthVersions, RecoveryWord,
+    RecoveryWordCount, RecoveryWordDraw, RecoveryWordPosition, RecoveryWordSample,
+    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWord, TypedRecoveryWords,
+    UnknownRecoveryWord,
 };
 pub use auth::sentinel_genesis::{
     CheckedSentinelGenesisDelivery, CheckedSentinelGenesisResponse, ReadySentinelGenesis,
@@ -154,12 +155,14 @@ pub use ids::{
 };
 pub use multi_device_api::*;
 pub use records::{
-    RecordTypeDeclaration, SecretCategory, SecretType, StoredRecordPayload, StoredSecretRecord,
+    RecordTypeDeclaration, RecordTypeDeclarationV1, RecordTypeDeclarationVersions, SecretCategory,
+    SecretType, SecretTypeV1, SecretTypeVersions, StoredRecordPayload, StoredSecretRecord,
 };
 pub use wire::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
-    DeviceSigningPublicKey, IdentityVaultEventId, IsoTimestamp, MemberLabel, OpaqueCiphertext,
-    ProviderSecretText, Sha256Hex, SigningSeedHex, SymmetricKey, Url64EncodedString,
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
+    IdentityVaultEventId, IsoTimestamp, MemberLabel, OpaqueCiphertext, ProviderSecretText,
+    Sha256Hex, SigningSeedHex, SymmetricKey, Url64EncodedString,
 };
 
 pub use auth::identity_genesis::IdentityVaultGenesisRecordsRequest;

@@ -41,14 +41,120 @@ stored identifiers and signed bytes.
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
 - **Identity event and local identity keyring**
-  - Each has its own writer version and its own Rust owner. The current
-    writers both report version `1`. Changing one does not change the other.
+  - Both wire discriminators remain `1`. Each writer has its own SemVer.
+    The `IdentityEvent` writer uses `2.0.0` for the
+    [signed site hints](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
+    The `LocalIdentityKeyring` writer stays at `1.0.0`.
+- **Persisted object revision**
+  - Each registered struct or enum belongs to a family with a stable
+    `ObjectId`. Each concrete type declares its own SemVer. For example,
+    `VaultOperationV1` represents revision `1.0.0` of `vault-operation`
+    in both supported vault event schemas.
 
 Current builds write event schema `3` and read schemas `2` and `3`. Schema `3`
 adds checkpoint replacement fields, so schema-2 readers reject those events
 before persistence. Other unsupported versions fail with an actionable error.
 These readers verify each signature over the canonical event body under its
 recorded schema.
+
+## Migrating one persisted object
+
+Compare each decoded object with its own target. The enclosing schema
+cannot tell a reader which children need migration. For example, both
+vault event schemas use `VaultOperationVersions::V1(VaultOperationV1)`.
+
+- Each concrete struct or enum declares its SemVer once through
+  `Versioned::Revision`. The shared `Revisioned` trait derives `VERSION`.
+  No global version enum needs updating.
+- Each family owns one stable `ObjectId` and a Rust enum carrying the
+  supported payloads. The storage adapter selects a variant from the
+  format's discriminator or the field's declared type.
+- `.curr()?` returns the last concrete type in the family's ordered
+  history. It resolves children through `into_payload` even if the
+  parent already has its target revision.
+
+The [migration tests](../../../../nook-app-common/src/versioned.rs)
+use a `ProfileV1` that accepts a `ModeVersions` child alongside a
+`LabelV1` sibling. Only the mode advances to V2. A field that accepts
+only V1 must keep its concrete V1 type. Using the child's current type
+there would change the old decoder when the child advances.
+
+### Reading an identity event
+
+Of the 29 registered families, only `identity-event` moves from
+`1.0.0` to `2.0.0` for site hints. The new enums `IdentityProvenanceV1`
+and `CreationRpIdV1` each start at `1.0.0`. The signed body keeps
+`schema_version: 1` in both envelopes.
+
+The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#reading-an-identity-event-envelope)
+accepts the original untagged V1 or an explicit `version: 2.0.0`.
+It rejects untagged records with `provenance`. A V2 event can lack
+hints, so hints alone cannot distinguish the revisions. The serializer
+takes the version from the payload type on every V2 write.
+
+Use `.curr()` for the latest payload. To request a specific variant,
+pass both semantic versions to `.migrate()`. Here `event` is the
+decoded `IdentityEventVersions` value.
+
+```rust
+use nook_app_common::{Migration, Revisioned, VersionFamily};
+
+// Prohibited. Guessing from the signed body misidentifies V2.
+// let from = Version::new(1, 0, 0);
+
+// Required. Read the source from the decoded variant.
+let from = event.version();
+let upgraded = event.migrate(Migration {
+    from,
+    to: IdentityEventV2::VERSION,
+})?;
+```
+
+A source that disagrees with the variant fails with `SourceMismatch`.
+Equal versions preserve the variant. A downgrade or unknown destination
+fails with `Unsupported`. A wrong result fails with `TargetMismatch`.
+
+### Adding a revision
+
+Follow the [identity envelope upgrade](../../../../nook-event-log/src/identity_control/wire.rs)
+to add the next revision of a family.
+
+1. Keep the original `IdentityEventV1` shape. Add `IdentityEventV2`
+   with a version marker, the original body and signature, plus
+   provenance. Declare its revision and extend the family's union.
+
+   ```rust
+   use nook_app_common::{Revision, Versioned};
+
+   impl Versioned for IdentityEventV2 {
+       type Family = IdentityEventVersions;
+       type Revision = Revision<2, 0, 0>;
+   }
+
+   pub enum IdentityEventVersions {
+       V1(IdentityEventV1),
+       V2(IdentityEventV2),
+   }
+   ```
+
+2. In `impl VersionFamily`, extend `type History` from
+   `Initial<IdentityEventV1>` to `Next<Initial<IdentityEventV1>, IdentityEventV2>`.
+   Match both variants in `version()`. Return the V2 payload from
+   `into_payload()`. The alias `IdentityEvent = Current<IdentityEventVersions>`
+   follows the history automatically.
+3. Implement `From<IdentityEventV1> for IdentityEventV2`. Move the body
+   and signature unchanged. Set provenance to `Unrecorded`. Provide
+   `TryFrom<IdentityEventVersions> for IdentityEventV1` to extract V1
+   and `From<IdentityEventV2> for IdentityEventVersions` to wrap V2.
+   For a later V3, append V3 to this history and convert V2 into V3.
+   A V1 input will pass through V2 automatically.
+4. Keep `const _: () = IdentityEventVersions::CHECK;` at module scope.
+   Rust rejects repeated or decreasing revisions, a payload from another
+   family, a missing adjacent conversion or registration of a stale type.
+   Register `IdentityEvent::descriptor()` once for the family.
+5. Update the storage adapter and affected histories. Round-trip both
+   inputs. Verify the canonical body bytes, event ID and signature stay
+   unchanged even when the outer YAML gains its version field.
 
 ## Choosing a schema version
 
@@ -120,10 +226,11 @@ and migration preconditions remain part of the owning format contract.
 - **Vault event.** `schemas.vaultEvent` initially pairs wire discriminator
   `3` with contract version `3.0.0`. The current reader also accepts wire
   discriminator `2`.
-- **Other writer schemas.** `schemas.vaultProjection`,
-  `schemas.identityEvent` and `schemas.localIdentityKeyring` each
-  initially pair discriminator `1` with contract version `1.0.0`.
-  Each contract can advance independently.
+- **Identity event.** `schemas.identityEvent` retains discriminator `1`
+  as the contract advances from `1.0.0` to `2.0.0`.
+- **Projection and keyring.** `schemas.vaultProjection` and
+  `schemas.localIdentityKeyring` each pair discriminator `1` with
+  contract version `1.0.0`. Each contract can advance independently.
 - **Browser layout.** The tagged build reports its compiled target in
   `simple.vaultSchema`. Its initial declared associations are format
   `baseline` with version `1.0.0` and format `isolated` with version
@@ -172,31 +279,37 @@ alone cannot establish an earlier semantic version or its change summary.
 
 ### Auditing versioned structs and enums
 
-Implement `nook_app_common::Versioned` on the owning struct or enum and
-declare its stable ID and version. Each participating crate explicitly
-lists its versioned types in `src/versioned_types.rs`. Its
-`VersionedTypes::all()` method calls
-`<T as Versioned>::descriptor()` for each. Listing a nonconforming type
-fails Rust compilation. A workspace aggregation collects those results. An independent check
-compares the crate lists against the implementations found in compiler
-Rustdoc JSON, including private items, in both directions. This includes
-versioned types that ordinary application code never constructs.
-An omitted implementation, an extra registration or a duplicate ID
-fails the registry check.
-The separate coverage check follows
-durable types reachable from the four writer schemas and the browser
-layout. It requires registration for persisted enums in that scope.
+Implement `nook_app_common::Versioned` on each concrete revision.
+Register the current payload once per family through the owning
+crate's `VersionedTypes::all()`. Listing a type without a version
+declaration fails Rust compilation.
+
+The registry compares the compiled descriptor with the declarations
+Rustdoc finds, including private types the application never constructs.
+Each history entry needs exactly one matching variant. Use `V2` for
+`2.0.0`. Include all components when the minor or patch is nonzero,
+as in `V2_1_0(ExampleV2_1_0)` for `2.1.0`. An omitted family,
+an extra registration or a duplicate ID fails the check.
+
+The separate coverage check follows durable types reachable from
+the four writer schemas and the browser layout. It requires
+registration for persisted enums in that scope.
 Ordinary transient structs acquire no automatic version. Wire descriptors
 reflect Serde structure or an explicit adapter for a custom encoding.
 
 - Supply the authored chronological change history at
   `tools/format-registry/history/<id>.json`. Pair its current entry with
-  the owner’s `Versioned::VERSION`. The aggregate
+  the current payload's derived SemVer. The aggregate
   `tools/format-registry/history.json` contains `schemaVersion: 1` and
   `objects` sorted by stable ID. An object’s revisions run oldest first.
   They record the kind, Rust type, affected formats, semantic version,
   wire descriptor, predecessor and reason for the change. The release
   manifest embeds the complete snapshot under `formatRegistry`.
+- Discovery checks concrete Rust paths such as
+  `nook_event_log::event::VaultOperationV1`. For a verified family
+  member at `1.0.0`, the archive keeps the original unsuffixed name
+  `nook_event_log::event::VaultOperation`. This preserves the existing
+  descriptor and nested references. Later revisions keep their suffix.
 - For a new ID, append an addition. For a retired ID, retain its history
   and append a retirement tombstone with a null `wire` descriptor. For an
   ID rename, link the retirement’s `renamedTo` to the addition’s ID and
@@ -239,8 +352,9 @@ reflect Serde structure or an explicit adapter for a custom encoding.
    the captured predecessor’s `descriptorSha256` in its successor’s
    `previousDescriptorSha256`. The source check rejects an unbound
    intermediate descriptor.
-   Use `task release:manifest:write` and
-   `task release:manifest:check` to rebuild and verify the release inventory.
+   Run `task release:manifest:test` for the local registry unit tests.
+   Use `task release:manifest:write` and `task release:manifest:check`
+   to rebuild and verify the release inventory.
 
 ### Finding a persisted enum change
 

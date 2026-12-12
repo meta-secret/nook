@@ -61,6 +61,7 @@ function renderReturningDevice(
       members: [],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       mounts: [],

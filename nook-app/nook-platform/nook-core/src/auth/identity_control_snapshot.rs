@@ -7,16 +7,21 @@
 
 use std::iter;
 
-use nook_auth2::{AppId, IdentityId, RecoveryStrength};
+use nook_auth2::{IdentityId, RecoveryStrength};
 use nook_event_log::{
-    IdentityControlMember, IdentityControlState, IdentityMemberApprover, IdentityMountTarget,
-    IdentityProviderMount, IdentityVaultDekLookup, MemberDevice,
+    IdentityControlMember, IdentityControlState, IdentityJoinRequest, IdentityMemberApprover,
+    IdentityMountTarget, IdentityProviderMount, IdentityVaultDekLookup, MemberDevice,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use super::identity_control::ReplicatedIdentityStanding;
-use crate::{BrowserExtensionMembership, IdentityMountCapability, StorageProvider};
+use crate::errors::VaultResult;
+use crate::provider_keyring_details::VerifiedKeyring;
+use crate::{
+    AppKey, BrowserExtensionMembership, IdentityControlLog, IdentityMountCapability,
+    KeyringCreation, StorageProvider,
+};
 
 /// This installation's standing in its identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -29,6 +34,17 @@ pub enum IdentityControlStanding {
     Revoked,
     /// The log exists but does not list this installation.
     NotListed,
+}
+
+impl From<ReplicatedIdentityStanding> for IdentityControlStanding {
+    fn from(standing: ReplicatedIdentityStanding) -> Self {
+        match standing {
+            ReplicatedIdentityStanding::ActiveMember => Self::Member,
+            ReplicatedIdentityStanding::Revoked => Self::Revoked,
+            ReplicatedIdentityStanding::PendingJoin => Self::PendingJoin,
+            ReplicatedIdentityStanding::NotListed => Self::NotListed,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -126,6 +142,16 @@ pub struct IdentityJoinRequestView {
     pub requested_at: String,
 }
 
+impl From<&IdentityJoinRequest> for IdentityJoinRequestView {
+    fn from(request: &IdentityJoinRequest) -> Self {
+        Self {
+            app_id: request.member.app_id.as_str().to_owned(),
+            label: request.member.label.as_str().to_owned(),
+            requested_at: request.requested_at.as_str().to_owned(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityVaultView {
@@ -166,6 +192,7 @@ pub struct IdentityControlSnapshot {
     /// The local name of the identity. Names never enter the replicated log.
     pub identity_label: String,
     pub standing: IdentityControlStanding,
+    pub creation: KeyringCreation,
     pub members: Vec<IdentityMemberView>,
     /// The members grouped by the device they run on.
     pub devices: Vec<IdentityDeviceView>,
@@ -192,9 +219,9 @@ pub struct IdentityControlSnapshot {
 
 /// Named values required to project a snapshot for one installation.
 pub struct IdentityControlSnapshotRequest<'a> {
-    pub state: &'a IdentityControlState,
+    pub log: &'a IdentityControlLog,
     pub identity_label: &'a str,
-    pub current_app_id: &'a AppId,
+    pub app_key: &'a AppKey,
     pub providers: &'a [StorageProvider],
 }
 
@@ -238,6 +265,7 @@ impl IdentityControlSnapshot {
             identity_id: identity_id.as_str().to_owned(),
             identity_label: identity_label.to_owned(),
             standing: IdentityControlStanding::NotReplicated,
+            creation: KeyringCreation::Unavailable,
             members: Vec::new(),
             devices: Vec::new(),
             device_count: 0,
@@ -249,25 +277,31 @@ impl IdentityControlSnapshot {
         }
     }
 
-    #[must_use]
-    pub fn project(request: &IdentityControlSnapshotRequest<'_>) -> Self {
+    pub fn project(request: &IdentityControlSnapshotRequest<'_>) -> VaultResult<Self> {
         let IdentityControlSnapshotRequest {
-            state,
+            log,
             identity_label,
-            current_app_id,
+            app_key,
             providers,
         } = request;
-        let standing = match ReplicatedIdentityStanding::of(state, current_app_id) {
-            ReplicatedIdentityStanding::ActiveMember => IdentityControlStanding::Member,
-            ReplicatedIdentityStanding::Revoked => IdentityControlStanding::Revoked,
-            ReplicatedIdentityStanding::PendingJoin => IdentityControlStanding::PendingJoin,
-            ReplicatedIdentityStanding::NotListed => IdentityControlStanding::NotListed,
-        };
+        let verified = VerifiedKeyring::read(log)?;
+        let state = verified.state();
+        let identity_label = state.public_name.display_or(identity_label);
+        let current_app_id = app_key.app_id();
+        let standing =
+            IdentityControlStanding::from(ReplicatedIdentityStanding::of(state, current_app_id));
+        let creation = verified.creation(app_key)?;
+        if let KeyringCreation::Unavailable = creation {
+            return Ok(Self {
+                standing,
+                ..Self::not_replicated(&state.identity_id, identity_label)
+            });
+        }
         let view = |member: &IdentityControlMember| IdentityMemberView {
             app_id: member.keys.app_id.as_str().to_owned(),
             label: member.keys.label.as_str().to_owned(),
-            is_current_installation: &member.keys.app_id == *current_app_id,
-            on_current_device: &member.keys.app_id == *current_app_id
+            is_current_installation: &member.keys.app_id == current_app_id,
+            on_current_device: &member.keys.app_id == current_app_id
                 || state.share_a_device(&member.keys.app_id, current_app_id),
             approved_by: IdentityMemberApprovalView::from(&member.approved_by),
         };
@@ -294,17 +328,18 @@ impl IdentityControlSnapshot {
             matches!(
                 device,
                 MemberDevice::SameAs { app_id }
-                    if app_id == *current_app_id || &member.keys.app_id == *current_app_id
+                    if app_id == current_app_id || &member.keys.app_id == current_app_id
             )
         }) {
             BrowserExtensionMembership::Joined
         } else {
             BrowserExtensionMembership::NotJoined
         };
-        Self {
+        Ok(Self {
             identity_id: state.identity_id.as_str().to_owned(),
-            identity_label: state.public_name.display_or(identity_label).to_owned(),
+            identity_label: identity_label.to_owned(),
             standing,
+            creation,
             members: state
                 .app_members()
                 .map(|(member, _)| view(member))
@@ -312,22 +347,11 @@ impl IdentityControlSnapshot {
             device_count: devices.len(),
             devices,
             extension_on_this_device,
-            // Only a member answers join requests.
-            join_requests: match standing {
-                IdentityControlStanding::Member => state
-                    .pending_joins
-                    .iter()
-                    .map(|request| IdentityJoinRequestView {
-                        app_id: request.member.app_id.as_str().to_owned(),
-                        label: request.member.label.as_str().to_owned(),
-                        requested_at: request.requested_at.as_str().to_owned(),
-                    })
-                    .collect(),
-                IdentityControlStanding::NotReplicated
-                | IdentityControlStanding::PendingJoin
-                | IdentityControlStanding::Revoked
-                | IdentityControlStanding::NotListed => Vec::new(),
-            },
+            join_requests: state
+                .pending_joins
+                .iter()
+                .map(IdentityJoinRequestView::from)
+                .collect(),
             vaults: state
                 .vaults
                 .iter()
@@ -350,7 +374,7 @@ impl IdentityControlSnapshot {
                 .map(|mount| IdentityMountView::from_mount(mount, providers))
                 .collect(),
             recovery_passphrases: IdentityRecoveryPassphraseView::list(state),
-        }
+        })
     }
 }
 

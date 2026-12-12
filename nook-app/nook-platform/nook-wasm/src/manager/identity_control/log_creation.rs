@@ -31,6 +31,63 @@ struct IdentityLogCreation<'a> {
 }
 
 impl NookVaultManager {
+    /// Sign operations as this installation and persist the event locally.
+    /// The event must apply: an unauthorized append is an error, never a
+    /// silently quarantined local write.
+    pub(in crate::manager) async fn append_identity_operations(
+        &mut self,
+        operations: Vec<IdentityControlOperation>,
+    ) -> Result<IdentityControlState, NookError> {
+        let app_key = self.unlocked_app_key()?;
+        let identity_id = Self::current_identity_id(&app_key).await?;
+        let log = NookDatabase::load_identity_log(&identity_id).await?;
+        let signing = self.ensure_signing_identity().await?;
+        let created_at = Self::identity_event_time()?;
+        let event = log.build_append(
+            operations,
+            &IdentityEventSigning {
+                signing_key: signing.signing_key(),
+                created_at: &created_at,
+            },
+        )?;
+        let event =
+            match event.body.operations.iter().find(|operation| {
+                matches!(operation, IdentityControlOperation::VaultRegistered { .. })
+            }) {
+                Some(_) => match (super::SiteObservation {
+                    device: &self.device,
+                    signer: &signing,
+                })
+                .observe()
+                {
+                    super::CreationSite::Website(evidence) => {
+                        evidence.register(nook_core::VaultRegistrationEvidence {
+                            event,
+                            state: &IdentityControlState::project(&log)?,
+                        })?
+                    }
+                    super::CreationSite::Unavailable => event,
+                },
+                None => event,
+            };
+        let event_id = event.id()?;
+        let bytes = event.serialize_storage_yaml()?;
+        let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
+        if inserted.status != IdentityEventInsertStatus::Applied {
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::IdentityEventNotApplied,
+            ));
+        }
+        NookDatabase::save_identity_events(IdentityLogWrite {
+            identity_id: &identity_id,
+            events: &[(event_id, bytes)],
+        })
+        .await?;
+        let state = IdentityControlState::project(&inserted.log)?;
+        Self::apply_identity_state_locally(&app_key, &state).await?;
+        Ok(state)
+    }
+
     /// Whether the app key's local identity already has a control log.
     pub(in crate::manager) async fn local_identity_log(
         app_key: &nook_core::AppKey,
@@ -68,6 +125,15 @@ impl NookVaultManager {
             founder,
             signing: sign(),
         })?;
+        let genesis = match (super::SiteObservation {
+            device: &self.device,
+            signer: &signing,
+        })
+        .observe()
+        {
+            super::CreationSite::Website(evidence) => evidence.record(genesis)?,
+            super::CreationSite::Unavailable => genesis,
+        };
         let mut log = IdentityControlLog::new(identity_id.clone())
             .insert(genesis)
             .map_err(|rejection| rejection.cause)?
@@ -324,6 +390,23 @@ mod browser_tests {
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
         assert_eq!(log.storage_bytes()?.len(), 1);
+        let events = log.ordered_applicable_events()?;
+        let [(_, genesis)] = events.as_slice() else {
+            anyhow::bail!("expected a single genesis");
+        };
+        let nook_core::IdentityProvenance::Recorded { origin, rp_id, .. } = &genesis.provenance
+        else {
+            anyhow::bail!("expected a website origin");
+        };
+        let window = web_sys::window().ok_or_else(|| anyhow::anyhow!("missing test window"))?;
+        assert_eq!(
+            origin.as_str(),
+            window
+                .location()
+                .origin()
+                .map_err(|_| anyhow::anyhow!("missing test origin"))?
+        );
+        assert_eq!(*rp_id, nook_core::CreationRpId::Unrecorded);
         assert_eq!(
             IdentityControlState::project(&log)?.public_name,
             IdentityPublicName::Unpublished

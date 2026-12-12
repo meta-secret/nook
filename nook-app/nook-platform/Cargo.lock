@@ -2026,6 +2026,14 @@ dependencies = [
 [[package]]
 name = "nook-app-common"
 version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "semver",
+ "serde",
+ "serde_json",
+ "strum",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "nook-auth2"
@@ -2187,6 +2195,7 @@ dependencies = [
  "strum",
  "thiserror 2.0.21",
  "tsify",
+ "url",
  "wasm-bindgen",
 ]
 

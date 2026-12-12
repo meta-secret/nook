@@ -5,6 +5,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use nook_auth2::StoredSecretRecord;
 use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
@@ -13,25 +17,59 @@ use serde::{Deserialize, Serialize};
 /// metadata, while an explicit empty array clears every metadata record.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "Vec<StoredSecretRecord>")]
-pub enum EpochMetadataState {
+pub enum EpochMetadataStateV1 {
     #[default]
     LegacyRetain,
     Replace(Vec<StoredSecretRecord>),
 }
 
-impl EpochMetadataState {
+pub type EpochMetadataState = Current<EpochMetadataStateVersions>;
+
+impl Versioned for EpochMetadataStateV1 {
+    type Family = EpochMetadataStateVersions;
+    type Revision = Revision<1, 0, 0>;
+}
+
+pub enum EpochMetadataStateVersions {
+    V1(EpochMetadataStateV1),
+}
+
+impl VersionFamily for EpochMetadataStateVersions {
+    const ID: ObjectId = ObjectId::EpochMetadataState;
+    type History = Initial<EpochMetadataStateV1>;
+
+    fn version(&self) -> Version {
+        match self {
+            Self::V1(value) => value.revision(),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(metadata) = self;
+        match metadata {
+            EpochMetadataStateV1::LegacyRetain => Ok(metadata),
+            EpochMetadataStateV1::Replace(records) => records
+                .into_iter()
+                .map(StoredSecretRecord::curr)
+                .collect::<Result<_, _>>()
+                .map(EpochMetadataStateV1::Replace),
+        }
+    }
+}
+
+impl EpochMetadataStateV1 {
     pub(crate) fn is_legacy_retain(&self) -> bool {
         matches!(self, Self::LegacyRetain)
     }
 }
 
-impl From<Vec<StoredSecretRecord>> for EpochMetadataState {
+impl From<Vec<StoredSecretRecord>> for EpochMetadataStateV1 {
     fn from(values: Vec<StoredSecretRecord>) -> Self {
         Self::Replace(values)
     }
 }
 
-impl EpochMetadataState {
+impl EpochMetadataStateV1 {
     pub(crate) fn serialize_epoch_metadata_state<S>(
         state: &EpochMetadataState,
         serializer: S,

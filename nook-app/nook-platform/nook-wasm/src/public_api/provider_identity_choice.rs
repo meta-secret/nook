@@ -52,11 +52,10 @@ pub struct NookProviderIdentityChoices {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use nook_auth2::MemberLabel;
     use nook_core::{
-        AppKey, FilingIdentity, IdentityId, IdentityWords, ProviderIdentityJoin,
-        ProviderIdentityLog, ProviderKeyringDetails, ProviderKeyringDevice, ProviderKeyringDevices,
-        ProviderKeyringVault, ProviderLogCount, ProviderVaultName, ProviderVaultTime, StoreId,
+        CreationOrigin, FilingIdentity, IdentityId, IdentityWords, ProviderIdentityJoin,
+        ProviderIdentityLog, ProviderKeyringDetails, ProviderKeyringDevices, ProviderKeyringVault,
+        ProviderLogCount, ProviderSiteHint, ProviderVaultName, ProviderVaultTime, StoreId,
     };
     use serde_json::Value;
     use wasm_bindgen_test::*;
@@ -96,19 +95,18 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    fn the_listed_keyring_roster_survives_the_wasm_boundary() -> anyhow::Result<()> {
+    fn locked_site_and_registry_without_member_ids_cross_the_wasm_boundary() -> anyhow::Result<()> {
         let identity_id = IdentityId::parse("idn_exampleabcd")?;
-        let devices = ProviderKeyringDevices::Listed {
-            devices: vec![ProviderKeyringDevice {
-                app_id: AppKey::generate()?.app_id().clone(),
-                label: MemberLabel::from_trusted("Laptop".to_owned()),
-            }],
-        };
         let details = ProviderKeyringDetails {
-            devices,
+            devices: ProviderKeyringDevices::Locked,
+            created_at: ProviderVaultTime::Unreported,
+            site: ProviderSiteHint::Recorded {
+                origin: CreationOrigin::try_from("http://localhost:4173".to_owned())?,
+            },
             vaults: vec![ProviderKeyringVault {
                 store_id: StoreId::parse("store_vaultabcd01")?,
                 name: ProviderVaultName::Unknown,
+                site: ProviderSiteHint::Unrecorded,
             }],
         };
         let request = NookProviderIdentityChoicesRequest {
@@ -149,9 +147,10 @@ mod browser_tests {
         assert_eq!(
             wire.pointer("/details/devices/state")
                 .and_then(Value::as_str),
-            Some("Listed")
+            Some("Locked")
         );
-        assert!(wire.pointer("/details/devices/devices/0/app_id").is_some());
+        assert!(wire.pointer("/details/devices/devices").is_none());
+        assert!(wire.pointer("/details/devices/creator").is_none());
         assert_eq!(
             wire.pointer("/details/vaults/0/store_id")
                 .and_then(Value::as_str),

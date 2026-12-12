@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "added",
+    "summary": "CreationRpId distinguishes an observed WebAuthn relying party from a session without RP evidence.",
+    "details": []
+  }
+]

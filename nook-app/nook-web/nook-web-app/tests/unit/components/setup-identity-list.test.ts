@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -37,7 +38,7 @@ function choice({ id, standing, setup }: Listed): ProviderIdentityChoice {
     decisions: [],
     setup,
     recovery: 'notOffered',
-    details: { devices: { state: 'Unavailable' }, vaults: [] },
+    details: KeyringDetailsFixture.unavailable(),
     passkey_check: 'Available',
     vaults: [],
   }

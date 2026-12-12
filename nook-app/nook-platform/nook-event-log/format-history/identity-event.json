@@ -1,5 +1,31 @@
 [
   {
+    "version": "2.0.0",
+    "summary": "The envelope always carries its semantic version outside the signed body, including when hints are absent. IdentityProvenance adds signed site hints and encrypted device platform details to keyring creation and vault registration. Earlier writers drop the hints when copying events.",
+    "enumChanges": [
+      {
+        "operation": "added",
+        "enumType": "IdentityProvenance",
+        "variants": [
+          "Unrecorded",
+          "Recorded"
+        ],
+        "before": "The event envelope holds only the signed body and its signature.",
+        "after": "An optional second actor signature binds provenance to the same event ID."
+      },
+      {
+        "operation": "added",
+        "enumType": "CreationRpId",
+        "variants": [
+          "Unrecorded",
+          "Observed"
+        ],
+        "before": "No ceremony scope was recorded.",
+        "after": "A successful passkey ceremony can identify its RP independently of the site origin."
+      }
+    ]
+  },
+  {
     "version": "1.0.0",
     "summary": "Signed identity operations record membership and authorize vault access.",
     "enumChanges": [

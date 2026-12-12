@@ -15,6 +15,7 @@ it. Each available action has a button, in the order Rust supplies.
   import PasskeyAuthOverlay from '$lib/components/PasskeyAuthOverlay.svelte'
   import type { IdentityDecision, ProviderIdentityChoice } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
+  import KeyringDetails from './KeyringDetails.svelte'
   import IdentityCardHeader from '$lib/components/provider-vaults/IdentityCardHeader.svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -176,6 +177,7 @@ it. Each available action has a button, in the order Rust supplies.
       {#if !compact && choice.passkey_check === 'Available'}
         <Button
           variant="muted-link"
+          title={vault.t(I18N_KEYS.ProviderVaultsDeviceHint)}
           data-testid="provider-identity-find-passkey"
           disabled={disabled || checking || !!pendingOpen}
           onclick={() => void onFindPasskey(choice)}
@@ -186,7 +188,11 @@ it. Each available action has a button, in the order Rust supplies.
         </Button>
       {/if}
       {@render compact?.reveal(choice)}
-      {@render compact?.details(choice)}
+      <KeyringDetails
+        {vault}
+        devices={choice.details.devices}
+        vaults={choice.details.vaults}
+      />
     </section>
   {/each}
 </div>
