@@ -168,7 +168,7 @@
 
   function participantActionFailure(): SentinelActionResult<SentinelGenesisParticipantResponseOutcome> {
     return err(
-      new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+      new VaultStorageFailure(VaultStorageFailureKind.SentinelActionUnavailable),
     );
   }
 

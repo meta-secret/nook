@@ -377,7 +377,10 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(75);
+    ).toHaveLength(76);
+    expect(discoveredConsumerPaths).toContain(
+      'nook-app/nook-web/nook-web-extension/src/popup/ExtensionDeviceProtection.svelte',
+    );
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HelpPage.svelte',
     );

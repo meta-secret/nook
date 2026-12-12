@@ -5,12 +5,12 @@ use crate::TypedOutput;
 use nook_core::{
     IdentityControlLog, IdentityControlOperation, IdentityControlState, IdentityEvent,
     IdentityEventInsertStatus, IdentityEventSigning, IdentityGenesisRequest, IdentityId,
-    IdentityInvitationBinding, IdentityInvitationBindingRequest, IdentityMemberKind,
-    IdentityPublicName, LocalIdentityLog, MultiDeviceError, PublicKeyringLabel,
+    IdentityInvitationBinding, IdentityJoinKey, IdentityMemberKind, IdentityPublicName,
+    LocalIdentityLog, MultiDeviceError, PublicKeyringLabel,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::storage::identity_log::{IdentityLogCreationWrite, IdentityLogOrigin, IdentityLogWrite};
@@ -79,8 +79,8 @@ impl NookVaultManager {
             )?;
             let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
             if inserted.status != IdentityEventInsertStatus::Applied {
-                return Err(NookError::Database(
-                    "The new keyring name did not apply.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::IdentityEventNotApplied,
                 ));
             }
             log = inserted.log;
@@ -111,7 +111,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn ensure_identity_control_log(
         &mut self,
-    ) -> Result<tsify::Ts<NookIdentityLogEnsureOutcome>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityLogEnsureOutcome>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let outcome = if NookDatabase::load_identity_log(&identity_id)
@@ -139,18 +139,17 @@ impl NookVaultManager {
         &mut self,
         identity_id: String,
         identity_label: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let invited = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let local_log = Self::local_identity_log(&app_key).await?;
-        let binding = NookDatabase::load_identity_directory()
-            .await?
-            .invitation_binding(&IdentityInvitationBindingRequest {
-                app_key: &app_key,
-                invited: &invited,
-                local_log,
-            })
-            .map_err(NookDatabase::map_domain_error)?;
+        let binding = IdentityJoinKey {
+            directory: &NookDatabase::load_identity_directory().await?,
+            app_key: &app_key,
+            invited: &invited,
+            local_log,
+        }
+        .invite_binding()?;
         let IdentityInvitationBinding::Adopt { local_identity_id } = binding else {
             return Ok(());
         };
@@ -166,9 +165,8 @@ impl NookVaultManager {
     /// Explicitly found and name this browser's fresh keyring. Retrying the
     /// same committed name is a no-op for the log.
     #[wasm_bindgen]
-    pub async fn name_fresh_identity(&mut self, label: String) -> Result<(), JsError> {
-        let label =
-            PublicKeyringLabel::parse(&label).map_err(|error| JsError::new(&error.to_string()))?;
+    pub async fn name_fresh_identity(&mut self, label: String) -> Result<(), crate::NookRejection> {
+        let label = PublicKeyringLabel::parse(&label).map_err(NookError::from)?;
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
@@ -201,9 +199,8 @@ impl NookVaultManager {
 
     /// Explicitly publish a new display name for the unlocked current keyring.
     #[wasm_bindgen]
-    pub async fn rename_identity(&mut self, label: String) -> Result<(), JsError> {
-        let name =
-            PublicKeyringLabel::parse(&label).map_err(|error| JsError::new(&error.to_string()))?;
+    pub async fn rename_identity(&mut self, label: String) -> Result<(), crate::NookRejection> {
+        let name = PublicKeyringLabel::parse(&label).map_err(NookError::from)?;
         self.append_identity_operations(vec![IdentityControlOperation::IdentityPublicNameSet {
             name,
         }])
@@ -215,20 +212,20 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::test_fixtures::WasmFixture;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
-
     async fn assert_setup_state(expected: crate::NookIdentitySetupState) -> anyhow::Result<()> {
-        let locked = js(crate::load_identity_directory_snapshot().await)?;
+        let locked = WasmFixture::js(crate::load_identity_directory_snapshot().await)?;
         assert_eq!(locked.length(), 1);
-        assert_eq!(js(locked.identity(0))?.setup_state(), expected);
-        let selected = js(crate::load_identity_snapshot().await)?;
-        assert_eq!(js(selected.snapshot())?.setup_state(), expected);
+        assert_eq!(WasmFixture::js(locked.identity(0))?.setup_state(), expected);
+        let selected = WasmFixture::js(crate::load_identity_snapshot().await)?;
+        assert_eq!(
+            WasmFixture::js(selected.snapshot())?.setup_state(),
+            expected
+        );
         Ok(())
     }
 
@@ -250,10 +247,12 @@ mod browser_tests {
     )]
     async fn a_fresh_identity_takes_its_name_until_its_log_exists() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("naming pin".to_owned())
-            .await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("naming pin".to_owned())
+                .await,
+        )?;
         assert_setup_state(crate::NookIdentitySetupState::Provisional).await?;
         // A blank name is refused and changes nothing.
         let before = identity_label().await?;
@@ -261,7 +260,7 @@ mod browser_tests {
         assert_eq!(identity_label().await?, before);
 
         // The key's own identity exists here, so it carries the name now.
-        js(manager.name_fresh_identity(" Solo ".to_owned()).await)?;
+        WasmFixture::js(manager.name_fresh_identity(" Solo ".to_owned()).await)?;
         assert_setup_state(crate::NookIdentitySetupState::Established).await?;
         assert_eq!(identity_label().await?, "Solo");
         let app_key = manager.unlocked_app_key()?;
@@ -273,7 +272,7 @@ mod browser_tests {
         );
         let original = named.storage_bytes()?;
         assert_eq!(original.len(), 2);
-        js(manager.name_fresh_identity("Solo".to_owned()).await)?;
+        WasmFixture::js(manager.name_fresh_identity("Solo".to_owned()).await)?;
         assert_eq!(
             NookDatabase::load_identity_log(&identity_id)
                 .await?
@@ -282,7 +281,7 @@ mod browser_tests {
         );
 
         // Once its control log exists, the identity keeps its name.
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         assert!(
             manager
                 .name_fresh_identity("Other".to_owned())
@@ -291,7 +290,7 @@ mod browser_tests {
         );
         assert_eq!(identity_label().await?, "Solo");
         let stale = IdentityControlState::project(&named)?;
-        js(manager.rename_identity(" Team ".to_owned()).await)?;
+        WasmFixture::js(manager.rename_identity(" Team ".to_owned()).await)?;
         NookVaultManager::apply_identity_state_locally(&app_key, &stale).await?;
         assert_eq!(identity_label().await?, "Team");
         let log = NookDatabase::load_identity_log(&identity_id).await?;
@@ -300,7 +299,7 @@ mod browser_tests {
             IdentityPublicName::Published(PublicKeyringLabel::parse("Team")?)
         );
         assert_eq!(log.storage_bytes()?.len(), 3);
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -314,20 +313,22 @@ mod browser_tests {
     )]
     async fn ensuring_a_log_does_not_publish_the_local_directory_label() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("naming pin".to_owned())
-            .await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("naming pin".to_owned())
+                .await,
+        )?;
         let app_key = manager.unlocked_app_key()?;
         let identity_id = NookVaultManager::current_identity_id(&app_key).await?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
         assert_eq!(log.storage_bytes()?.len(), 1);
         assert_eq!(
             IdentityControlState::project(&log)?.public_name,
             IdentityPublicName::Unpublished
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -341,10 +342,12 @@ mod browser_tests {
     )]
     async fn explicit_naming_cannot_found_a_different_identity_namespace() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("naming pin".to_owned())
-            .await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("naming pin".to_owned())
+                .await,
+        )?;
         let wrong_id = IdentityId::generate()?;
         let refused = manager
             .create_identity_log(IdentityLogCreation {
@@ -354,7 +357,7 @@ mod browser_tests {
             .await;
         assert!(refused.is_err());
         assert!(NookDatabase::load_identity_log(&wrong_id).await?.is_empty());
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -368,10 +371,12 @@ mod browser_tests {
     )]
     async fn an_admitted_join_cannot_move_a_newly_named_identity() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("naming pin".to_owned())
-            .await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("naming pin".to_owned())
+                .await,
+        )?;
         let app_key = manager.unlocked_app_key()?;
         let local = NookVaultManager::current_identity_id(&app_key).await?;
         let invited = IdentityId::generate()?;
@@ -382,7 +387,7 @@ mod browser_tests {
         };
         assert!(NookDatabase::load_identity_log(&local).await?.is_empty());
 
-        js(manager.name_fresh_identity("Team".to_owned()).await)?;
+        WasmFixture::js(manager.name_fresh_identity("Team".to_owned()).await)?;
         assert!(NookDatabase::rebind_local_identity(join).await.is_err());
         NookDatabase::rebind_local_identity(KeyringDbRebindLocalIdentity {
             local_identity_id: &local,
@@ -401,7 +406,7 @@ mod browser_tests {
                 .public_name,
             IdentityPublicName::Published(PublicKeyringLabel::parse("Team")?)
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

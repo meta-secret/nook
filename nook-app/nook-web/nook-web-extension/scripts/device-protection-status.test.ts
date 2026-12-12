@@ -1,11 +1,21 @@
 import initNookWasm from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import {
+  DeviceMode,
   DeviceProtectionStatus,
   ExtensionSessionRuntimeClosed,
   extensionWasmRuntime,
 } from '../src/lib/nook-wasm'
 
+import { PasskeyCeremonyFailure } from '../src/lib/passkey-ceremony-error'
+import {
+  DeviceProtectionFailureMap,
+  DeviceProtectionFailureKind,
+  PinProtectionOperation,
+  type DeviceProtectionFailureRequest,
+} from '../src/popup/device-protection-ceremony'
+import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
+import { SessionOperationFailureKind } from '../src/lib/session-operation-queue'
 import { retryClosedExtensionSessionOnce } from '../src/lib/extension-runtime-retry'
 import { ExtensionRuntimeRequestType } from '../src/lib/extension-runtime-request-type'
 import { ExtensionSessionMessageType } from '../src/lib/extension-session-message-type'
@@ -230,4 +240,119 @@ describe('extensionDeviceProtectionStatus', () => {
     }
     expect(rejected).toBe(true)
   })
+})
+
+test('a PIN refusal survives the extension response and selects its localized guidance', async () => {
+  installSessionResponses([
+    { ok: true },
+    {
+      ok: false,
+      error: SessionOperationFailureKind.Failed,
+      stage: ExtensionSessionMessageType.CreatePin,
+      cause: {
+        kind: 'crypto',
+        detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
+      },
+    },
+  ])
+  const rejected = await extensionWasmRuntime
+    .createExtensionPin('5261')
+    .catch((cause: unknown) => cause)
+  const request: DeviceProtectionFailureRequest = {
+    operation: PinProtectionOperation.Setup,
+    reported: PasskeyCeremonyFailure.reported(rejected),
+  }
+  expect(DeviceProtectionFailureMap.from(request)).toEqual({
+    kind: DeviceProtectionFailureKind.Message,
+    message: I18N_KEYS.DeviceProtectionPinSecurityNote,
+  })
+  expect(rejected).toMatchObject({
+    stage: ExtensionSessionMessageType.CreatePin,
+    failure: {
+      kind: 'crypto',
+      detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
+    },
+  })
+  expect(JSON.stringify(rejected)).not.toContain('5261')
+})
+
+test('a locked session survives transport without parsing exception text', async () => {
+  installSessionResponses([
+    { ok: true },
+    { ok: false, error: SessionOperationFailureKind.Locked },
+  ])
+  const rejected = await extensionWasmRuntime
+    .unlockExtensionPin('526159')
+    .catch((cause: unknown) => cause)
+  const request: DeviceProtectionFailureRequest = {
+    operation: PinProtectionOperation.Unlock,
+    reported: PasskeyCeremonyFailure.reported(rejected),
+  }
+  expect(DeviceProtectionFailureMap.from(request)).toEqual({
+    kind: DeviceProtectionFailureKind.Message,
+    message: I18N_KEYS.ExtensionSetupSessionBusyRetry,
+  })
+})
+
+test('an insecure page blocks both passkey operations before missing APIs can offer a PIN', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const insecure: PropertyDescriptor = {
+    configurable: true,
+    value: { isSecureContext: false },
+  }
+  Object.defineProperty(globalThis, 'window', insecure)
+  try {
+    const bytes = Array.from({ length: 32 }, () => 7)
+    installSessionResponses([
+      { ok: true },
+      { ok: true, setup: { userHandle: bytes, prfInput: bytes } },
+    ])
+    const setup: Parameters<
+      typeof extensionWasmRuntime.createExtensionPasskey
+    >[0] = {
+      passkeyLabel: 'test',
+      deviceMode: DeviceMode.Standard,
+    }
+    const operations = {
+      create: () => extensionWasmRuntime.createExtensionPasskey(setup),
+      recover: () => extensionWasmRuntime.recoverExtensionPasskey(),
+    }
+    for (const operation of ['create', 'recover'] as const) {
+      const reported = await operations[operation]().catch((cause: unknown) =>
+        PasskeyCeremonyFailure.reported(cause),
+      )
+      expect(reported).toEqual({
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'ceremonyBlocked' },
+      })
+      if ('deviceId' in reported)
+        throw new Error('An insecure ceremony must fail')
+      const request: DeviceProtectionFailureRequest = { operation, reported }
+      expect(DeviceProtectionFailureMap.from(request)).toEqual({
+        kind: DeviceProtectionFailureKind.Message,
+        message: I18N_KEYS.DeviceProtectionPasskeyBlocked,
+      })
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
+
+test('session admission retains only a known setup stage and the typed cause', () => {
+  const cause = { kind: 'foreign', detail: { class: 'error' } } as const
+  const response = {
+    ok: false,
+    error: SessionOperationFailureKind.Failed,
+    stage: 'association-failed',
+    cause,
+  }
+  expect(PasskeyCeremonyFailure.session(response)).toMatchObject({
+    stage: response.stage,
+    failure: cause,
+  })
+  const untrusted = { ...response, stage: 'private account' }
+  const failure = PasskeyCeremonyFailure.session(untrusted)
+  expect(JSON.stringify(failure)).not.toContain(untrusted.stage)
+  expect(PasskeyCeremonyFailure.reported(failure)).toEqual(cause)
 })

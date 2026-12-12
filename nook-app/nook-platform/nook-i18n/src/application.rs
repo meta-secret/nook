@@ -1,9 +1,9 @@
 //! Each application resolves messages against its own bundled vocabulary.
 use super::{
-    AppLocale, MergeTranslationCatalogsRequest, ResolveErrorMessageRequest,
+    AppLocale, BundledLookupRequest, MergeTranslationCatalogsRequest,
     ResolveTranslationCatalogRequest, SupportedAppLocale, TranslateFromCatalogRequest,
     TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
-    TranslationLookup, TranslationNode, TranslationPrefix, TranslationPrefixMatch,
+    TranslationLookup, TranslationNode,
 };
 use flate2::read::ZlibDecoder;
 use serde::de::Error as DecodeError;
@@ -113,6 +113,12 @@ impl CatalogApplication {
     #[must_use]
     pub fn catalog(self, locale: SupportedAppLocale) -> &'static str {
         self.embedded(locale).text()
+    }
+
+    /// What this application's bundled catalog holds at a runtime key.
+    #[must_use]
+    pub fn lookup(self, request: BundledLookupRequest<'_>) -> TranslationLookup {
+        self.embedded(request.locale).lookup(request.key)
     }
 
     /// Looks up an authored or runtime key in this application's bundled catalog.
@@ -244,34 +250,6 @@ impl CatalogApplication {
             .fold(text, |message, (name, value)| {
                 message.replace(&format!("{{{name}}}"), value)
             })
-    }
-
-    #[must_use]
-    pub fn resolve_error_message(self, request: ResolveErrorMessageRequest<'_>) -> String {
-        let stripped = ["GitHub error:", "Drive error:", "Database error:"]
-            .into_iter()
-            .fold(request.message, |current, prefix| {
-                match TranslationCatalog::strip_prefix_ignore_ascii_case(TranslationPrefix {
-                    value: current,
-                    prefix,
-                }) {
-                    TranslationPrefixMatch::Unmatched => current,
-                    TranslationPrefixMatch::Remainder(tail) => tail.trim_start(),
-                }
-            })
-            .trim();
-        let key = if stripped.starts_with("errors.") {
-            stripped
-        } else if request.message.starts_with("errors.") {
-            request.message
-        } else {
-            return request.message.to_owned();
-        };
-        self.translate_from_catalog_dynamic(TranslateFromCatalogRequest {
-            catalog_json: request.catalog_json,
-            locale: request.locale,
-            key,
-        })
     }
 
     /// Bundled text wins, older and custom leaves survive, and foreign canonical leaves are discarded.

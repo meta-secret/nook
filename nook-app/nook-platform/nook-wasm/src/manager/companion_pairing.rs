@@ -1,4 +1,5 @@
 use super::{NookVaultManager, VaultNameState};
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
     AdmittedCompanionPairingApproval, CompanionExtensionPairingEndpoint, CompanionPairingApproval,
@@ -7,7 +8,7 @@ use nook_companion_core::{
 };
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{AuthProvidersSnapshot, SigningIdentity, VaultApplication, VaultType};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 mod activation;
 pub use activation::{
@@ -25,31 +26,24 @@ pub struct NookCompanionPairingExtensionEndpoint {
 impl NookCompanionPairingExtensionEndpoint {
     #[wasm_bindgen(constructor)]
     #[allow(clippy::needless_pass_by_value)]
-    pub fn new(
-        request: &tsify::Ts<CompanionPairingRequest>,
-    ) -> Result<Self, wasm_bindgen::JsError> {
+    pub fn new(request: &tsify::Ts<CompanionPairingRequest>) -> Result<Self, crate::NookRejection> {
         let request = request.decode()?;
 
         Ok(Self {
-            inner: CompanionExtensionPairingEndpoint::issue(request)
-                .map_err(|error| JsError::new(&error.to_string()))?,
+            inner: CompanionExtensionPairingEndpoint::issue(request).map_err(NookError::from)?,
         })
     }
 
-    pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, wasm_bindgen::JsError> {
-        let result = self
-            .inner
-            .request()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+    pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, crate::NookRejection> {
+        let result = self.inner.request().map_err(NookError::from)?;
         Ok(result.encode()?)
     }
 
-    pub fn take_authority(self) -> Result<NookCompanionPairingApprovalAuthority, JsError> {
+    pub fn take_authority(
+        self,
+    ) -> Result<NookCompanionPairingApprovalAuthority, crate::NookRejection> {
         Ok(NookCompanionPairingApprovalAuthority {
-            inner: self
-                .inner
-                .take_authority()
-                .map_err(|error| JsError::new(&error.to_string()))?,
+            inner: self.inner.take_authority().map_err(NookError::from)?,
         })
     }
 }
@@ -70,13 +64,13 @@ impl NookCompanionPairingApprovalAuthority {
 
         attempt: &tsify::Ts<CompanionPairingApprovalAttempt>,
         providers: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<NookPrevalidatedCompanionPairingApproval, wasm_bindgen::JsError> {
+    ) -> Result<NookPrevalidatedCompanionPairingApproval, crate::NookRejection> {
         let providers = providers.decode()?;
 
         let attempt = attempt.decode()?;
 
         self.prevalidate_inner(manager, attempt, providers)
-            .map_err(NookVaultManager::failure_js_error)
+            .map_err(Into::into)
     }
 }
 
@@ -142,9 +136,20 @@ impl NookCompanionPairingApprovalAuthority {
     }
 }
 
-impl NookVaultManager {
-    fn failure_js_error(failure: CompanionPairingFailure) -> JsError {
-        JsError::new(&format!("{failure:?}"))
+impl From<CompanionPairingFailure> for NookError {
+    fn from(failure: CompanionPairingFailure) -> Self {
+        use nook_companion_core::CompanionPairingError as Cause;
+        Self::CompanionPairing(match failure {
+            CompanionPairingFailure::InvalidValue => Cause::InvalidValue,
+            CompanionPairingFailure::RequestExpired => Cause::RequestExpired,
+            CompanionPairingFailure::RequestMismatch => Cause::RequestMismatch,
+            CompanionPairingFailure::AuthorityUnavailable => Cause::AuthorityUnavailable,
+            CompanionPairingFailure::InstallationMismatch => Cause::InstallationMismatch,
+            CompanionPairingFailure::VaultMismatch => Cause::VaultMismatch,
+            CompanionPairingFailure::ScopeMismatch => Cause::ScopeMismatch,
+            CompanionPairingFailure::ProviderManifestMismatch => Cause::ProviderManifestMismatch,
+            CompanionPairingFailure::ProviderRecipientMismatch => Cause::ProviderRecipientMismatch,
+        })
     }
 }
 
@@ -164,7 +169,6 @@ mod tests {
         CompanionPairingApproval, CompanionPairingEpochMilliseconds, CompanionPairingInstallation,
         CompanionPairingProviderManifestDigest, ExtensionPairingVaultType,
     };
-    #[cfg(test)]
     #[cfg(test)]
     use nook_core::ProviderCredentialRejection;
     use nook_core::StoreId;
@@ -453,10 +457,17 @@ mod tests {
             .first_mut()
             .ok_or_else(|| anyhow::anyhow!("provider fixture must be present"))?
             .label = "Substituted".to_owned();
-        assert!(matches!(
-            fixture.prevalidate()?,
-            Err(CompanionPairingFailure::ProviderManifestMismatch)
-        ));
+        let Err(failure) = fixture.prevalidate()? else {
+            anyhow::bail!("substituted provider must be rejected");
+        };
+        assert_eq!(failure, CompanionPairingFailure::ProviderManifestMismatch);
+        assert_eq!(
+            crate::NookRejection::from(failure).failure(),
+            nook_core::NookFailure::Vault(nook_core::VaultFailure::CompanionPairing(
+                nook_companion_core::CompanionPairingErrorKind::ProviderManifestMismatch
+            ))
+        );
+
         Ok(())
     }
 

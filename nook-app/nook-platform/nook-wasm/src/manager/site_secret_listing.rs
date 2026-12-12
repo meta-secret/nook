@@ -6,7 +6,7 @@ use crate::TypedOutput;
 use nook_companion_core::SiteSecretMatches;
 use nook_core::SiteSecretOrigin;
 use tsify::Ts;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 impl NookVaultManager {
     fn list_matching_site_secrets(&self, origin: &str) -> Result<SiteSecretMatches, NookError> {
@@ -28,7 +28,7 @@ impl NookVaultManager {
     pub async fn list_website_site_secrets(
         &mut self,
         origin: &str,
-    ) -> Result<Ts<SiteSecretMatches>, JsError> {
+    ) -> Result<Ts<SiteSecretMatches>, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.prepare_secret_search_catalog().await?;

@@ -86,8 +86,9 @@ pub use auth::identity_directory::{
     IdentityDirectoryRejection, IdentityDirectoryResolution, IdentityDirectoryVaultKeys,
     IdentityInvitationBinding, IdentityInvitationBindingRequest, IdentityPublicName,
     IdentitySelection, LocalIdentityKeyRetirement, LocalIdentityLog, PublicKeyringLabel,
-    PublicKeyringLabelError, RecoveryRetirement, ReplicatedIdentityAddition,
-    ReplicatedIdentityAdoption, ReplicatedIdentityMembership, ReplicatedVaultGrant,
+    PublicKeyringLabelError, PublicKeyringLabelErrorKind, RecoveryRetirement,
+    ReplicatedIdentityAddition, ReplicatedIdentityAdoption, ReplicatedIdentityMembership,
+    ReplicatedVaultGrant,
 };
 
 pub use auth::local_identity_keyring::{
@@ -120,10 +121,10 @@ pub mod multi_device_api {
     };
 }
 pub use auth::recovery_passphrase::{
-    RecoveryPassphraseError, RecoveryPhrase, RecoverySealedSecret, RecoverySecret,
-    RecoveryStrength, RecoveryWord, RecoveryWordCount, RecoveryWordDraw, RecoveryWordPosition,
-    RecoveryWordSample, RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWord,
-    TypedRecoveryWords, UnknownRecoveryWord,
+    RecoveryPassphraseError, RecoveryPassphraseErrorKind, RecoveryPhrase, RecoverySealedSecret,
+    RecoverySecret, RecoveryStrength, RecoveryWord, RecoveryWordCount, RecoveryWordDraw,
+    RecoveryWordPosition, RecoveryWordSample, RecoveryWordSuggestions, RecoveryWordTyping,
+    TypedRecoveryWord, TypedRecoveryWords, UnknownRecoveryWord,
 };
 pub use auth::sentinel_genesis::{
     CheckedSentinelGenesisDelivery, CheckedSentinelGenesisResponse, ReadySentinelGenesis,
@@ -140,9 +141,11 @@ pub use auth::sentinel_unlock::{
 };
 pub use crypto::vault_crypto::VaultCrypto;
 pub use errors::{
-    AgeCryptoError, DeviceKeyProtectionError, DeviceKeyProtectionResult, EnrollmentError,
-    EnrollmentResult, MultiDeviceError, MultiDeviceResult, PasswordError, PasswordResult,
-    SecretPayloadError, SecretPayloadResult, ValidationError, ValidationResult, VaultCryptoError,
+    AgeCryptoError, AgeCryptoErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind,
+    DeviceKeyProtectionResult, EnrollmentError, EnrollmentErrorKind, EnrollmentResult,
+    MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult, PasswordError, PasswordErrorKind,
+    PasswordResult, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
+    ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
     VaultCryptoResult,
 };
 pub use ids::{

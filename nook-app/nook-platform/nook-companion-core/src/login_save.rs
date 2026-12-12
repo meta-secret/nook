@@ -16,8 +16,9 @@ pub use context::{
 };
 pub use outcome::{
     LoginAuthFieldPresence, LoginControlLabel, LoginManualCheckpoint, LoginObservationError,
-    LoginSaveEligibility, LoginSaveOutcomeDecision, LoginSaveOutcomeObservation,
-    LoginSubmissionOrigin, LoginSubmissionPresence, LoginSubmissionTransition,
+    LoginObservationErrorKind, LoginSaveEligibility, LoginSaveOutcomeDecision,
+    LoginSaveOutcomeObservation, LoginSubmissionOrigin, LoginSubmissionPresence,
+    LoginSubmissionTransition,
 };
 pub use submission::{
     LoginCapturedFieldIndex, LoginCapturedValueMatches, LoginPasswordFieldHistory,

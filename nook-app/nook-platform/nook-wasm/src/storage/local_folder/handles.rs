@@ -8,6 +8,7 @@
 use super::{NookLocalFolderConfig, OpenedLocalFolder};
 use crate::NookError;
 use js_sys::{Boolean, Date, Function, JsString, Math, Object, Promise, Reflect};
+use nook_core::BrowserFailure;
 use rexie::{ObjectStore, Rexie, TransactionMode};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -409,17 +410,27 @@ impl NookLocalFolderConfig {
 }
 
 impl NookLocalFolderConfig {
+    /// Show automation-specific guidance only after the actual picker
+    /// rejected the request. The browser's exception text stays private.
+    fn picker_failure(navigator: &Object) -> NookError {
+        let automated = Reflect::get(navigator, &JsString::from("webdriver"))
+            .ok()
+            .and_then(|value| value.as_bool());
+        match automated {
+            Some(true) => NookError::Browser(BrowserFailure::LocalFolderAutomationUnavailable),
+            Some(false) | None => NookError::Browser(BrowserFailure::LocalFolderUnavailable),
+        }
+    }
+
     pub(crate) async fn choose() -> Result<Self, NookError> {
-        let window = web_sys::window().ok_or_else(|| {
-            NookError::Database("Local folder backup requires a browser.".to_owned())
-        })?;
+        let window =
+            web_sys::window().ok_or(NookError::Browser(BrowserFailure::LocalFolderUnsupported))?;
+        let navigator = window.navigator();
         let window: Object = window.into();
         let FolderMethod::Callable(picker) =
             FolderObject::new(&window).method("showDirectoryPicker")?
         else {
-            return Err(NookError::Database(
-                "Local folder backup is not supported in this browser.".to_owned(),
-            ));
+            return Err(NookError::Browser(BrowserFailure::LocalFolderUnsupported));
         };
         let options = Object::new();
         Reflect::set(
@@ -440,17 +451,13 @@ impl NookLocalFolderConfig {
             FolderFailure::new(&e.unchecked_into())
                 .into_error("Could not build directory picker options")
         })?;
-        let handle = FolderPromise {
-            value: picker
-                .call1(&window, &options)
-                .map(JsCast::unchecked_into)
-                .map_err(|e| {
-                    FolderFailure::new(&e.unchecked_into())
-                        .into_error("showDirectoryPicker call failed")
-                })?,
-        }
-        .resolve("showDirectoryPicker failed")
-        .await?;
+        let selected = picker
+            .call1(&window, &options)
+            .map_err(|_| Self::picker_failure(&navigator))?;
+        let handle: Object = JsFuture::from(Promise::resolve(&selected))
+            .await
+            .map(JsCast::unchecked_into)
+            .map_err(|_| Self::picker_failure(&navigator))?;
         FolderObject::new(&handle)
             .observe_write_permission()
             .await?;
@@ -797,6 +804,21 @@ mod tests {
         )
     )]
     fn browser_boundary_helpers_preserve_error_and_option_shapes() -> anyhow::Result<()> {
+        let navigator = Object::new();
+        assert!(matches!(
+            NookLocalFolderConfig::picker_failure(&navigator),
+            NookError::Browser(BrowserFailure::LocalFolderUnavailable)
+        ));
+        Reflect::set(
+            &navigator,
+            &JsString::from("webdriver"),
+            &Boolean::from(true),
+        )
+        .map_err(|_| anyhow::anyhow!("fixture navigator"))?;
+        assert!(matches!(
+            NookLocalFolderConfig::picker_failure(&navigator),
+            NookError::Browser(BrowserFailure::LocalFolderAutomationUnavailable)
+        ));
         let string_error = JsString::from("permission denied");
         assert_eq!(
             FolderFailure::new(&string_error.unchecked_into())

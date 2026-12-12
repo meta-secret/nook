@@ -77,8 +77,8 @@ impl PresealedProviderSnapshotPublication<'_> {
         if snapshot.credential_storage_admission()
             != ProviderCredentialStorageAdmission::MarkerCompatible
         {
-            return Err(NookError::Decryption(
-                "Presealed auth-provider save rejected plaintext credentials.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ProviderCredentialUnencrypted,
             ));
         }
         let state_key = AuthProviderDatabase::state_key_for_app_id(app_id);
@@ -105,8 +105,8 @@ impl PresealedProviderSnapshotPublication<'_> {
         if existing.credential_storage_admission()
             != ProviderCredentialStorageAdmission::MarkerCompatible
         {
-            return Err(NookError::Decryption(
-                "auth-provider-credential-must-be-encrypted".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ProviderCredentialUnencrypted,
             ));
         }
         let merged = match merge {
@@ -270,13 +270,9 @@ mod tests {
         }
         fn expect_plaintext_rejection(result: Result<(), NookError>) -> anyhow::Result<()> {
             match result {
-                Err(NookError::Decryption(message)) => {
-                    assert_eq!(
-                        message,
-                        "Presealed auth-provider save rejected plaintext credentials."
-                    );
-                    Ok(())
-                }
+                Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::ProviderCredentialUnencrypted,
+                )) => Ok(()),
                 Err(error) => Err(error.into()),
                 Ok(()) => anyhow::bail!("plaintext import unexpectedly succeeded"),
             }
@@ -580,8 +576,9 @@ mod tests {
         .await;
         assert!(matches!(
             result,
-            Err(NookError::Decryption(message))
-                if message == "auth-provider-credential-must-be-encrypted"
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ProviderCredentialUnencrypted
+            ))
         ));
 
         let raw = AuthProviderDatabase::read_raw_snapshot_at(

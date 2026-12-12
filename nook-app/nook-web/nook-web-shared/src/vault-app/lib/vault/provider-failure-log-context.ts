@@ -1,33 +1,39 @@
+import type {
+  FailureReport,
+  NookStorageConnection,
+  ProviderKind,
+} from "$app-wasm";
 import type { VaultStorageFailureKind } from "$lib/runtime/storage-failure";
 
-type ProviderFailureLogContextRequest = {
-  readonly provider_type: string;
+interface ProviderFailureLogContextRequest {
+  readonly provider_type: NookStorageConnection["mode"] | ProviderKind["type"];
   readonly failure_kind: VaultStorageFailureKind;
-  /** Rust's loggable category of the failure, such as `unauthorized` for a
-   * token GitHub rejected or `forbidden` for an S3 key without access. */
-  readonly cause: string;
-};
+  readonly report: FailureReport;
+}
 
-type ProviderFailureLogContextRecord = ProviderFailureLogContextRequest;
-
-/** Builds the provider failure context serialized into warning logs. */
+/** Only the transport kind, storage action and Rust's redacted report cross
+ * the logging boundary. Provider rows and connection arguments hold secrets. */
 export class ProviderFailureLogContext {
   private constructor(
-    private readonly record: ProviderFailureLogContextRecord,
+    private readonly request: ProviderFailureLogContextRequest,
   ) {}
 
   static from(
     request: ProviderFailureLogContextRequest,
   ): ProviderFailureLogContext {
-    const record: ProviderFailureLogContextRecord = {
-      provider_type: request.provider_type,
-      failure_kind: request.failure_kind,
-      cause: request.cause,
-    };
-    return new ProviderFailureLogContext(record);
+    return new ProviderFailureLogContext(request);
   }
 
   serialize(): string {
-    return JSON.stringify(this.record);
+    const { provider_type, failure_kind, report } = this.request;
+    const context: Omit<ProviderFailureLogContextRequest, "report"> &
+      FailureReport = {
+      provider_type,
+      failure_kind,
+      operation: report.operation,
+      messageKey: report.messageKey,
+      failure: report.failure,
+    };
+    return JSON.stringify(context);
   }
 }

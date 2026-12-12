@@ -2,9 +2,9 @@
 use super::{
     BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty,
     BrowserPasskeyBytesFromBuffer, BrowserPasskeyClient, BrowserPasskeyGetOptionalBool,
-    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject, PASSKEY_PRF_UNAVAILABLE,
+    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject,
 };
-use wasm_bindgen::JsError;
+use crate::NookError;
 use web_sys::PublicKeyCredential;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PasskeyPrfEvaluation {
@@ -27,7 +27,7 @@ pub(crate) struct BrowserPasskeyPrfOutput<'a> {
 impl BrowserPasskeyClient {
     pub(crate) fn prf_output(
         request: BrowserPasskeyPrfOutput<'_>,
-    ) -> Result<PasskeyPrfEvaluation, JsError> {
+    ) -> Result<PasskeyPrfEvaluation, NookError> {
         let BrowserPasskeyPrfOutput {
             credential,
             requirement,
@@ -40,9 +40,9 @@ impl BrowserPasskeyClient {
             })?
         else {
             if requirement == PasskeyPrfRequirement::Enabled {
-                return Err(BrowserPasskeyClient::prf_unavailable(
-                    "This authenticator does not support the WebAuthn PRF extension required to protect device keys.",
-                ));
+                return Err(NookError::Refusal(nook_core::Refusal::Passkey(
+                    nook_core::PasskeyRefusal::PrfUnavailable,
+                )));
             }
             return Ok(PasskeyPrfEvaluation::NotEvaluated);
         };
@@ -52,9 +52,9 @@ impl BrowserPasskeyClient {
                 field: "enabled",
             })? != BrowserBooleanProperty::Enabled
         {
-            return Err(BrowserPasskeyClient::prf_unavailable(
-                "This authenticator does not support the WebAuthn PRF extension required to protect device keys.",
-            ));
+            return Err(NookError::Refusal(nook_core::Refusal::Passkey(
+                nook_core::PasskeyRefusal::PrfUnavailable,
+            )));
         }
 
         let BrowserObjectProperty::Reported(results) =
@@ -83,22 +83,18 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    pub(crate) fn require_prf_output(credential: &PublicKeyCredential) -> Result<Vec<u8>, JsError> {
+    pub(crate) fn require_prf_output(
+        credential: &PublicKeyCredential,
+    ) -> Result<Vec<u8>, NookError> {
         match BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
             credential,
             requirement: PasskeyPrfRequirement::OutputOnly,
         })? {
             PasskeyPrfEvaluation::Evaluated(output) => Ok(output),
-            PasskeyPrfEvaluation::NotEvaluated => Err(BrowserPasskeyClient::prf_unavailable(
-                "The passkey did not return the required PRF output.",
+            PasskeyPrfEvaluation::NotEvaluated => Err(NookError::Refusal(
+                nook_core::Refusal::Passkey(nook_core::PasskeyRefusal::PrfUnavailable),
             )),
         }
-    }
-}
-
-impl BrowserPasskeyClient {
-    pub(crate) fn prf_unavailable(message: &str) -> JsError {
-        JsError::new(&format!("{PASSKEY_PRF_UNAVAILABLE}: {message}"))
     }
 }
 
@@ -110,7 +106,7 @@ mod tests {
     use wasm_bindgen_test::*;
     #[wasm_bindgen_test]
     fn prf_projection_distinguishes_absent_disabled_empty_and_present_results()
-    -> Result<(), JsError> {
+    -> Result<(), NookError> {
         let extension_results = Object::new();
         let credential_object = Object::new();
         let callback = Closure::<dyn FnMut() -> Object>::new({
@@ -122,7 +118,7 @@ mod tests {
             &JsString::from("getClientExtensionResults"),
             callback.as_ref(),
         )
-        .map_err(|_| JsError::new("failed to set extension result callback"))?;
+        .map_err(|_| NookError::invariant("failed to set extension result callback"))?;
         let credential: PublicKeyCredential = credential_object.unchecked_into();
 
         assert_eq!(
@@ -142,7 +138,7 @@ mod tests {
 
         let prf = Object::new();
         Reflect::set(&extension_results, &JsString::from("prf"), &prf)
-            .map_err(|_| JsError::new("failed to set PRF object"))?;
+            .map_err(|_| NookError::invariant("failed to set PRF object"))?;
         assert_eq!(
             BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
                 credential: &credential,
@@ -155,7 +151,7 @@ mod tests {
             &JsString::from("enabled"),
             &js_sys::Boolean::from(false),
         )
-        .map_err(|_| JsError::new("failed to set disabled PRF"))?;
+        .map_err(|_| NookError::invariant("failed to set disabled PRF"))?;
         assert!(
             BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
                 credential: &credential,
@@ -170,9 +166,9 @@ mod tests {
             &JsString::from("enabled"),
             &js_sys::Boolean::from(true),
         )
-        .map_err(|_| JsError::new("failed to set enabled PRF"))?;
+        .map_err(|_| NookError::invariant("failed to set enabled PRF"))?;
         Reflect::set(&prf, &JsString::from("results"), &results)
-            .map_err(|_| JsError::new("failed to set PRF results"))?;
+            .map_err(|_| NookError::invariant("failed to set PRF results"))?;
         assert_eq!(
             BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
                 credential: &credential,
@@ -184,7 +180,7 @@ mod tests {
         let buffer = ArrayBuffer::new(2);
         Uint8Array::new(&buffer).copy_from(&[3, 5]);
         Reflect::set(&results, &JsString::from("first"), &buffer)
-            .map_err(|_| JsError::new("failed to set PRF output"))?;
+            .map_err(|_| NookError::invariant("failed to set PRF output"))?;
         assert_eq!(
             BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
                 credential: &credential,

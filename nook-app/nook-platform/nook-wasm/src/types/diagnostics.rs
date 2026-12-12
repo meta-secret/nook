@@ -2,7 +2,7 @@
 
 use super::NookError;
 use nook_core::DiagnosticEpoch;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// How far an identity is protected against loss.
 #[wasm_bindgen]
@@ -325,8 +325,8 @@ impl NookVaultSecretAccessDiagnostic {
     }
 
     #[wasm_bindgen(getter, js_name = epochId)]
-    pub fn epoch_id(&self) -> Result<String, wasm_bindgen::JsError> {
-        NookDiagnosticEpochState::diagnostic_epoch_id(&self.epoch)
+    pub fn epoch_id(&self) -> Result<String, crate::NookRejection> {
+        NookDiagnosticEpochState::diagnostic_epoch_id(&self.epoch).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = epochState)]
@@ -408,8 +408,8 @@ impl NookVaultAccessReport {
     }
 
     #[wasm_bindgen(getter, js_name = currentEpoch)]
-    pub fn current_epoch(&self) -> Result<String, wasm_bindgen::JsError> {
-        NookDiagnosticEpochState::diagnostic_epoch_id(&self.current_epoch)
+    pub fn current_epoch(&self) -> Result<String, crate::NookRejection> {
+        NookDiagnosticEpochState::diagnostic_epoch_id(&self.current_epoch).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = currentEpochState)]
@@ -504,11 +504,9 @@ impl NookDiagnosticEpochState {
 }
 
 impl NookDiagnosticEpochState {
-    fn diagnostic_epoch_id(
-        epoch: &nook_core::DiagnosticEpoch,
-    ) -> Result<String, wasm_bindgen::JsError> {
+    fn diagnostic_epoch_id(epoch: &nook_core::DiagnosticEpoch) -> Result<String, crate::NookError> {
         match epoch {
-            DiagnosticEpoch::Unknown => Err(JsError::new("diagnostic epoch is unknown")),
+            DiagnosticEpoch::Unknown => Err(NookError::invariant("diagnostic epoch is unknown")),
             DiagnosticEpoch::Known(epoch_id) => Ok(epoch_id.clone()),
         }
     }

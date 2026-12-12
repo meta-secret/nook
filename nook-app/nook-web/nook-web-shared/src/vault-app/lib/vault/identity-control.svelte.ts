@@ -856,9 +856,13 @@ export class IdentityControlModel {
       const opened = await this.openGrantedVault(storeId);
       if (opened.isErr()) {
         const failure = opened.error;
-        log.warn(
-          `granted vault open failed: ${failure.kind} (${failure.translationKey}${failure instanceof VaultStorageFailure ? `, ${failure.cause}` : ""})`,
-        );
+        const warning: Parameters<typeof log.warnWithContext>[0] = {
+          message: "granted vault open failed",
+          serializedContext: JSON.stringify(
+            failure.report(I18N_KEYS.ErrorsVaultConnectionFailed),
+          ),
+        };
+        log.warnWithContext(warning);
       }
       return opened;
     } finally {

@@ -16,7 +16,7 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::storage::auth_providers::{
@@ -55,7 +55,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn keyring_provider_shares(
         &self,
-    ) -> Result<tsify::Ts<NookKeyringProviderShares>, JsError> {
+    ) -> Result<tsify::Ts<NookKeyringProviderShares>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let membership = NookDatabase::load_identity_directory()
             .await?
@@ -97,7 +97,7 @@ impl NookVaultManager {
     pub async fn take_keyring_provider_shares(
         &self,
         shares: &tsify::Ts<NookKeyringProviderSharesAdmission>,
-    ) -> Result<u32, JsError> {
+    ) -> Result<u32, crate::NookRejection> {
         let mut shares = shares.decode()?;
         let mut taken = 0_usize;
         for share in &mut shares.0.apps {
@@ -134,7 +134,7 @@ impl NookVaultManager {
         &self,
         identity_id: String,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let identity_id = IdentityId::parse(&identity_id)?;
         let snapshot = snapshot.decode()?;
         let keyring = NookDatabase::load_keyring().await?;
@@ -155,9 +155,7 @@ impl NookVaultManager {
             })
             .map(|member| member.public_key.clone())
             .ok_or_else(|| {
-                crate::NookError::Database(
-                    "The added identity lists no key of this browser.".to_owned(),
-                )
+                crate::NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember)
             })?;
         let sealed = snapshot
             .seal_credentials_for(&public_key)
@@ -182,10 +180,6 @@ mod browser_tests {
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     fn github(id: &str, pat: &str) -> anyhow::Result<StorageProvider> {
         Ok(WasmFixture::github_row(id, pat, "nook")?)
@@ -213,10 +207,12 @@ mod browser_tests {
 
     async fn unlocked_web_app() -> anyhow::Result<NookVaultManager> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("web app pin".to_owned())
-            .await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("web app pin".to_owned())
+                .await,
+        )?;
         Ok(manager)
     }
 
@@ -237,7 +233,7 @@ mod browser_tests {
     }
 
     async fn shares(manager: &NookVaultManager) -> anyhow::Result<NookKeyringProviderShares> {
-        Ok(js(manager.keyring_provider_shares().await)?.decode()?)
+        Ok(WasmFixture::js(manager.keyring_provider_shares().await)?.decode()?)
     }
 
     #[wasm_bindgen_test]
@@ -252,16 +248,18 @@ mod browser_tests {
         // A key with no keyring log yet has no other apps.
         assert!(shares(&manager).await?.apps.is_empty());
 
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let extension = AppKey::generate()?;
-        js(manager
-            .add_identity_member(
-                extension.app_id().to_string(),
-                extension.public_key().to_string(),
-                SigningIdentity::generate()?.0.public_key().to_string(),
-                "Nook Extension".to_owned(),
-            )
-            .await)?;
+        WasmFixture::js(
+            manager
+                .add_identity_member(
+                    extension.app_id().to_string(),
+                    extension.public_key().to_string(),
+                    SigningIdentity::generate()?.0.public_key().to_string(),
+                    "Nook Extension".to_owned(),
+                )
+                .await,
+        )?;
 
         let shared = shares(&manager).await?;
         assert_eq!(shared.apps.len(), 1);
@@ -276,7 +274,7 @@ mod browser_tests {
         .open_credentials(&extension)
         .map_err(ProviderCredentialRejection::into_cause)?;
         assert_eq!(token(&opened.providers, 0)?, "github_pat_11SHARE");
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -314,11 +312,13 @@ mod browser_tests {
         };
 
         assert_eq!(
-            js(manager
-                .take_keyring_provider_shares(&Tsify::into_ts(
-                    &NookKeyringProviderSharesAdmission(handed)
-                )?)
-                .await)?,
+            WasmFixture::js(
+                manager
+                    .take_keyring_provider_shares(&Tsify::into_ts(
+                        &NookKeyringProviderSharesAdmission(handed)
+                    )?)
+                    .await
+            )?,
             1
         );
 
@@ -341,17 +341,19 @@ mod browser_tests {
             }],
         };
         assert_eq!(
-            js(manager
-                .take_keyring_provider_shares(&Tsify::into_ts(
-                    &NookKeyringProviderSharesAdmission(removed)
-                )?)
-                .await)?,
+            WasmFixture::js(
+                manager
+                    .take_keyring_provider_shares(&Tsify::into_ts(
+                        &NookKeyringProviderSharesAdmission(removed)
+                    )?)
+                    .await
+            )?,
             0
         );
         let stored = AuthProviderDatabase::load_auth_providers(&held).await?;
         let ids: Vec<&str> = stored.providers.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, vec!["local"]);
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -380,7 +382,7 @@ mod browser_tests {
                 .providers
                 .is_empty()
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

@@ -1,7 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use nook_core::{ManualProviderSync, VaultLastSync};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 const MAX_SAFE_JAVASCRIPT_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -31,10 +32,10 @@ impl NookVaultLastSync {
             reason = "FFI boundary: projects the `synced` timestamp or duration through a JavaScript Number scalar"
         )
     )]
-    pub fn synced(at_unix_milliseconds: f64) -> Result<Self, wasm_bindgen::JsError> {
+    pub fn synced(at_unix_milliseconds: f64) -> Result<Self, crate::NookRejection> {
         let at_unix_milliseconds =
             NookVaultLastSync::valid_javascript_milliseconds(at_unix_milliseconds)
-                .map_err(JsError::new)?;
+                .map_err(NookError::invariant)?;
         Ok(Self(VaultLastSync::Synced {
             at_unix_milliseconds: at_unix_milliseconds.into(),
         }))
@@ -57,13 +58,13 @@ impl NookVaultLastSync {
             reason = "FFI boundary: projects the `synced_at_unix_milliseconds` timestamp or duration through a JavaScript Number scalar"
         )
     )]
-    pub fn synced_at_unix_milliseconds(&self) -> Result<f64, wasm_bindgen::JsError> {
+    pub fn synced_at_unix_milliseconds(&self) -> Result<f64, crate::NookRejection> {
         match &self.0 {
             VaultLastSync::Synced {
                 at_unix_milliseconds,
             } => Ok(u64::from(*at_unix_milliseconds) as f64),
             VaultLastSync::NeverSynced => {
-                Err(JsError::new("vault has not completed a synchronization"))
+                Err(NookError::invariant("vault has not completed a synchronization").into())
             }
         }
     }
@@ -115,10 +116,12 @@ impl NookManualProviderSync {
     }
 
     #[wasm_bindgen(getter, js_name = providerId)]
-    pub fn provider_id(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn provider_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             ManualProviderSync::Running { provider_id } => Ok(provider_id.clone()),
-            ManualProviderSync::Idle => Err(JsError::new("manual provider sync is idle")),
+            ManualProviderSync::Idle => {
+                Err(NookError::invariant("manual provider sync is idle").into())
+            }
         }
     }
 }

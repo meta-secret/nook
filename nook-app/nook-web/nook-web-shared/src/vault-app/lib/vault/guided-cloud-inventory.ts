@@ -1,11 +1,11 @@
+import { OperationFailure } from "$lib/runtime/storage-failure";
 import { err, type Result } from "neverthrow";
 import {
   create_github_backup_repository,
-  ProviderFailureCode,
-  provider_failure_code,
+  GitHubRepositoryOutcome,
+  github_repository_outcome,
   draft_storage_args,
   list_remote_vaults,
-  provider_failure_translation_key,
   type CredentialCheckReport,
   type NookRemoteSource,
   type ProviderDraft,
@@ -19,6 +19,8 @@ import {
   FirstRunActions,
   FirstRunConnectionKind,
   FirstRunInventoryKind,
+  ProviderInventoryAction,
+  ProviderInventoryDiagnostics,
 } from "./first-run";
 import {
   IdentityPlanActions,
@@ -230,19 +232,24 @@ export class GuidedCloudInventory {
       return { kind: GuidedInventoryKind.Loaded, listing };
     } catch (failure) {
       if (!current()) return { kind: GuidedInventoryKind.Stale };
-      const request: Parameters<typeof provider_failure_translation_key>[0] = {
-        message: failure instanceof Error ? failure.message : String(failure),
-        operationFailedKey: I18N_KEYS.CloudInventoryFailed,
-      };
+      const caught = OperationFailure.caught(failure);
+      const report = caught.report(I18N_KEYS.CloudInventoryFailed);
+      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] =
+        {
+          provider: source.kind,
+          action: ProviderInventoryAction.List,
+          report,
+        };
+      ProviderInventoryDiagnostics.record(warning);
       if (
         source.kind === "github" &&
-        provider_failure_code(request.message) ===
-          ProviderFailureCode.GitHubRepositoryNotFound
+        github_repository_outcome(caught.failure) ===
+          GitHubRepositoryOutcome.NotFound
       ) {
         this.repositoryUnavailable = true;
         return { kind: GuidedInventoryKind.RepositoryUnavailable };
       }
-      return this.failed(provider_failure_translation_key(request));
+      return this.failed(report.messageKey);
     }
   }
 
@@ -265,11 +272,17 @@ export class GuidedCloudInventory {
         : { kind: GuidedInventoryKind.Stale };
     } catch (failure) {
       if (!this.current()) return { kind: GuidedInventoryKind.Stale };
-      const request: Parameters<typeof provider_failure_translation_key>[0] = {
-        message: failure instanceof Error ? failure.message : String(failure),
-        operationFailedKey: I18N_KEYS.CloudInventoryFailed,
-      };
-      return this.failed(provider_failure_translation_key(request));
+      const report = OperationFailure.caught(failure).report(
+        I18N_KEYS.CloudInventoryFailed,
+      );
+      const warning: Parameters<typeof ProviderInventoryDiagnostics.record>[0] =
+        {
+          provider: source.kind,
+          action: ProviderInventoryAction.CreateRepository,
+          report,
+        };
+      ProviderInventoryDiagnostics.record(warning);
+      return this.failed(report.messageKey);
     }
   }
 

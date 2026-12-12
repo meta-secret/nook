@@ -1,3 +1,5 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
+import { ProviderRosterRound } from '$lib/vault/provider-roster-round.svelte'
 import { err, ok, type Result } from 'neverthrow'
 import * as wasmModule from '$app-wasm'
 import {
@@ -10,13 +12,14 @@ import {
   JoinEnrollmentState,
   VaultStorageSyncDecision,
   type NookVaultSyncResult,
+  type NookFailure,
 } from '$app-wasm'
 import { scopedProviderVault, type StorageProvider } from '$lib/auth/providers'
 import { ProviderRowFixture } from '../provider-fixtures'
 import { VaultStorageSynchronization } from '$lib/nook'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
-  VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
 import {
   ProviderSyncActions,
@@ -92,7 +95,7 @@ function providerSyncScenario(authenticated: boolean): ProviderSyncScenario {
           pageOffset: 0,
           query: '',
         })
-      : err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      : err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
   )
 
   state.openManager(manager)
@@ -245,7 +248,7 @@ describe('provider synchronization', () => {
     if (!schedule) throw new Error('Expected an active schedule')
     const reset = vi.spyOn(schedule, 'localChange')
     flush.mockResolvedValueOnce(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     expect((await state.handleDeleteSecret('another-record')).isErr()).toBe(
       true,
@@ -291,7 +294,7 @@ describe('provider synchronization', () => {
     expect(checks).toHaveLength(2)
     expect(nextIdleInterval).toHaveBeenCalledOnce()
     sync.mockResolvedValueOnce(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     await vi.advanceTimersByTimeAsync(1000)
     await Promise.all(checks)
@@ -395,7 +398,7 @@ describe('provider synchronization', () => {
       vi.mocked(
         VaultStorageSynchronization.prototype.run,
       ).mockResolvedValueOnce(
-        err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+        err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
       )
       expect(await state.syncFromSyncProviders(request)).toEqual(
         ok(ProviderSyncOutcome.FailureCaptured),
@@ -413,6 +416,39 @@ describe('provider synchronization', () => {
       ok(ProviderSyncOutcome.Synced),
     )
     expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+  })
+
+  test('a failed S3 wake probe preserves its operation, status and the resume origin', async () => {
+    const { state, hint } = wakeRound()
+    const source: NookFailure = {
+      kind: 'provider',
+      detail: {
+        request: { kind: 's3', detail: 'wakeProbe' },
+        cause: {
+          kind: 'answered',
+          detail: { status: 403, meaning: 'forbidden' },
+        },
+      },
+    }
+    hint.mockRejectedValue(new NookFailureFixture(source))
+    const request: Parameters<typeof state.syncProviderById>[0] = {
+      providerId: 'object-store',
+      visibility: ProviderSyncVisibility.Quiet,
+      failureHandling: ProviderSyncFailureHandling.Propagate,
+      trigger: VaultSyncTrigger.Resume,
+      rosterRound: new ProviderRosterRound(state),
+    }
+    const synced = await state.syncProviderById(request)
+    const expected: NookFailure = {
+      kind: 'flow',
+      detail: {
+        kind: 'providerSync',
+        detail: { provider: 's3', origin: 'resume', source },
+      },
+    }
+    expect(synced._unsafeUnwrapErr().failure).toEqual(expected)
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+    expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
   })
 
   test('an unexpected bridge exception cannot certify the S3 mount', async () => {
@@ -607,8 +643,8 @@ describe('provider synchronization', () => {
 
   test('a captured provider failure cannot prove its roster is current', async () => {
     const { state, merge } = providerRound()
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
     )
     vi.mocked(VaultStorageSynchronization.prototype.run).mockResolvedValueOnce(
       err(failure),
@@ -657,8 +693,8 @@ describe('provider synchronization', () => {
     const scenario = providerSyncScenario(false)
     scenario.state.openActiveVault('joiner-store')
     scenario.state.joinEnrollmentPrompt = JoinEnrollmentState.Pending
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
     )
     vi.spyOn(VaultStorageSynchronization.prototype, 'run').mockResolvedValue(
       err(failure),
@@ -673,7 +709,20 @@ describe('provider synchronization', () => {
       scenario.state,
     ).syncFromStorage(storageSyncRequest)
 
-    expect(synchronized).toEqual(err(failure))
+    const expected: NookFailure = {
+      kind: 'flow',
+      detail: {
+        kind: 'providerSync',
+        detail: {
+          provider: 'github',
+          origin: 'periodic',
+          source: failure.failure,
+        },
+      },
+    }
+    expect(synchronized.isErr()).toBe(true)
+    if (synchronized.isErr())
+      expect(synchronized.error.failure).toEqual(expected)
     expect(scenario.secretRefresh).not.toHaveBeenCalled()
     expect(scenario.state.joinEnrollmentPrompt).toBe(
       JoinEnrollmentState.Pending,
@@ -788,8 +837,8 @@ describe('provider synchronization', () => {
 
   test('a failed roster refresh leaves the first checkpoint unset', async () => {
     const { state } = providerSyncScenario(true)
-    const failure = new VaultStorageFailure(
-      VaultStorageFailureKind.OperationFailed,
+    const failure = new NativeVaultStorageFailure(
+      new Error('provider unavailable'),
     )
     vi.spyOn(state, 'hydrateMultiDeviceState').mockResolvedValue(err(failure))
     const synchronized = await state.syncProviderById({

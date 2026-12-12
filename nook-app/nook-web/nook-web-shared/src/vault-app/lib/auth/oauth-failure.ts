@@ -1,94 +1,90 @@
+import { Match } from "effect";
+import { OperationFailure } from "$lib/runtime/storage-failure";
+import type { MessageKey, NookFailure, ProviderFailureCause } from "$app-wasm";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 
 export enum OAuthFailureKind {
-  GoogleConfiguration = "google-configuration",
-  GoogleScript = "google-script",
-  GoogleRequest = "google-request",
-  GoogleResponse = "google-response",
-  GoogleAccountLookup = "google-account-lookup",
-  GoogleInvalidConfiguration = "google-invalid-configuration",
-  GoogleCancelled = "google-cancelled",
-  GoogleScopeDenied = "google-scope-denied",
-  GooglePopupBlocked = "google-popup-blocked",
-  RequestInProgress = "request-in-progress",
-  CloudKitScript = "cloudkit-script",
-  CloudKitUnavailable = "cloudkit-unavailable",
-  CloudKitAuthentication = "cloudkit-authentication",
-  ControlUnavailable = "control-unavailable",
-  TokenUnavailable = "token-unavailable",
-  TimedOut = "timed-out",
+  GoogleConfiguration = "googleConfiguration",
+  GoogleScript = "googleScript",
+  GoogleRequest = "googleRequest",
+  GoogleResponse = "googleResponse",
+  GoogleAccountLookup = "googleAccountLookup",
+  GoogleInvalidConfiguration = "googleInvalidConfiguration",
+  GoogleCancelled = "googleCancelled",
+  GoogleScopeDenied = "googleScopeDenied",
+  GooglePopupBlocked = "googlePopupBlocked",
+  RequestInProgress = "requestInProgress",
+  CloudKitScript = "cloudKitScript",
+  CloudKitUnavailable = "cloudKitUnavailable",
+  CloudKitAuthentication = "cloudKitAuthentication",
+  ControlUnavailable = "controlUnavailable",
+  TokenUnavailable = "tokenUnavailable",
+  TimedOut = "timedOut",
   Cancelled = "cancelled",
-  PopupBlocked = "popup-blocked",
-  CleanupFailed = "cleanup-failed",
-  BrowserStorage = "browser-storage",
-  InvalidChallenge = "invalid-challenge",
-  InvalidConfiguration = "invalid-configuration",
-  GoogleSharedSignInRequired = "google-shared-sign-in-required",
-  GoogleSharedCreation = "google-shared-creation",
-  GoogleVaultFolderAmbiguous = "google-vault-folder-ambiguous",
-  GoogleVaultListing = "google-vault-listing",
-  SharedLinkRequired = "shared-link-required",
-  SharedLocationMissing = "shared-location-missing",
-  SharedSignInRequired = "shared-sign-in-required",
-  SharedCreation = "shared-creation",
-  SharedIdentifierMissing = "shared-identifier-missing",
-  SharedConnection = "shared-connection",
-  ProviderPersistence = "provider-persistence",
+  PopupBlocked = "popupBlocked",
+  CleanupFailed = "cleanupFailed",
+  BrowserStorage = "browserStorage",
+  InvalidChallenge = "invalidChallenge",
+  InvalidConfiguration = "invalidConfiguration",
+  GoogleSharedSignInRequired = "googleSharedSignInRequired",
+  GoogleSharedCreation = "googleSharedCreation",
+  GoogleVaultFolderAmbiguous = "googleVaultFolderAmbiguous",
+  GoogleVaultListing = "googleVaultListing",
+  SharedLinkRequired = "sharedLinkRequired",
+  SharedLocationMissing = "sharedLocationMissing",
+  SharedSignInRequired = "sharedSignInRequired",
+  SharedCreation = "sharedCreation",
+  SharedIdentifierMissing = "sharedIdentifierMissing",
+  SharedConnection = "sharedConnection",
 }
 
-/** Concrete operation failure; foreign exception objects remain at their host boundary. */
-export class OAuthFailure {
-  constructor(readonly kind: OAuthFailureKind) {}
-  get translationKey() {
-    switch (this.kind) {
-      case OAuthFailureKind.GoogleConfiguration:
-        return I18N_KEYS.ProviderSetupGoogleOauthUnconfigured;
-      case OAuthFailureKind.GoogleScript:
-      case OAuthFailureKind.GoogleRequest:
-      case OAuthFailureKind.GoogleResponse:
-      case OAuthFailureKind.GoogleAccountLookup:
-      case OAuthFailureKind.GoogleInvalidConfiguration:
-      case OAuthFailureKind.GoogleCancelled:
-      case OAuthFailureKind.GooglePopupBlocked:
-      case OAuthFailureKind.RequestInProgress:
-        return I18N_KEYS.ErrorsGoogleSignInRequired;
-      case OAuthFailureKind.GoogleScopeDenied:
-        return I18N_KEYS.ProviderSetupGoogleScopeDenied;
-      case OAuthFailureKind.GoogleSharedSignInRequired:
-        return I18N_KEYS.ProviderSetupGoogleSharedSignInFirst;
-      case OAuthFailureKind.GoogleSharedCreation:
-        return I18N_KEYS.ProviderSetupGoogleSharedCreateFailed;
-      case OAuthFailureKind.GoogleVaultFolderAmbiguous:
-        return I18N_KEYS.ErrorsValidationGoogleDriveVaultFolderAmbiguous;
-      case OAuthFailureKind.GoogleVaultListing:
-        return I18N_KEYS.ProviderSetupGoogleVaultsListFailed;
-      case OAuthFailureKind.SharedLinkRequired:
-        return I18N_KEYS.ProviderSetupIcloudSharedLinkRequired;
-      case OAuthFailureKind.SharedLocationMissing:
-        return I18N_KEYS.ProviderSetupIcloudSharedLocationMissing;
-      case OAuthFailureKind.SharedSignInRequired:
-        return I18N_KEYS.ProviderSetupIcloudSharedSignInFirst;
-      case OAuthFailureKind.SharedCreation:
-        return I18N_KEYS.ProviderSetupIcloudSharedCreateFailed;
-      case OAuthFailureKind.SharedIdentifierMissing:
-        return I18N_KEYS.ProviderSetupIcloudSharedIdentifierMissing;
-      case OAuthFailureKind.SharedConnection:
-        return I18N_KEYS.ProviderSetupIcloudSharedConnectFailed;
-      case OAuthFailureKind.TimedOut:
-        return I18N_KEYS.ProviderSetupIcloudSignInTimeout;
-      case OAuthFailureKind.CloudKitScript:
-      case OAuthFailureKind.CloudKitUnavailable:
-      case OAuthFailureKind.CloudKitAuthentication:
-      case OAuthFailureKind.ControlUnavailable:
-      case OAuthFailureKind.TokenUnavailable:
-      case OAuthFailureKind.Cancelled:
-      case OAuthFailureKind.PopupBlocked:
-      case OAuthFailureKind.CleanupFailed:
-      case OAuthFailureKind.BrowserStorage:
-      case OAuthFailureKind.InvalidChallenge:
-      case OAuthFailureKind.InvalidConfiguration:
-      case OAuthFailureKind.ProviderPersistence:
-        return I18N_KEYS.ProviderSetupIcloudSignInFailed;
-    }
+interface SignInRejection {
+  readonly kind: OAuthFailureKind;
+  readonly source: NookFailure;
+}
+
+type SignInInput = OAuthFailureKind | SignInRejection;
+
+/** The sign-in operation and the provider or browser failure that stopped it. */
+export class OAuthFailure extends OperationFailure {
+  readonly kind: OAuthFailureKind;
+
+  constructor(input: SignInInput) {
+    const rejection = Match.value(input).pipe(
+      Match.when(Match.string, (kind): SignInRejection => ({
+        kind,
+        source: { kind: "signIn", detail: kind },
+      })),
+      Match.orElse((failure) => failure),
+    );
+    super(rejection.source);
+    this.kind = rejection.kind;
+  }
+
+  static accountLookup(cause: ProviderFailureCause): OAuthFailure {
+    const rejection: SignInRejection = {
+      kind: OAuthFailureKind.GoogleAccountLookup,
+      source: {
+        kind: "provider",
+        detail: { request: { kind: "googleDrive", detail: "about" }, cause },
+      },
+    };
+    return new OAuthFailure(rejection);
+  }
+
+  because<Thrown>(cause: Thrown): OAuthFailure {
+    const rejection: SignInRejection = {
+      kind: this.kind,
+      source: OperationFailure.caught(cause).failure,
+    };
+    return new OAuthFailure(rejection);
+  }
+
+  get translationKey(): MessageKey {
+    const operation: NookFailure = { kind: "signIn", detail: this.kind };
+    const message = new OperationFailure(operation).report(
+      I18N_KEYS.ErrorsVaultConnectionFailed,
+    );
+    return this.report(message.messageKey).messageKey;
   }
 }

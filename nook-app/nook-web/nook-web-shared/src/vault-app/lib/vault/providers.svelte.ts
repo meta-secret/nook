@@ -255,7 +255,7 @@ export class VaultProviderActions {
           >[0] = {
             provider_type: args.mode,
             failure_kind: failure.kind,
-            cause: failure.cause,
+            report: failure.report(I18N_KEYS.ErrorsVaultConnectionFailed),
           };
           const failureContext = ProviderFailureLogContext.from(failureRequest);
           const warningContext: Parameters<typeof log.warnWithContext>[0] = {

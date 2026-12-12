@@ -6,7 +6,7 @@ use crate::types::{NookAuthenticatorAccount, NookTotpCode};
 use gloo_timers::future;
 use nook_core::{SecretId, SecretType, SecretValue};
 use std::time::Duration;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 enum AuthenticatorFill {
     Ready(NookTotpCode),
@@ -63,8 +63,8 @@ impl NookVaultManager {
                     Ok(AuthenticatorFill::Wait(delay))
                 }
             }
-            _ => Err(NookError::Decryption(
-                "Selected secret is not an authenticator item.".to_owned(),
+            _ => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::AuthenticatorExpected,
             )),
         };
         record.zeroize_plaintext();
@@ -213,7 +213,7 @@ impl NookVaultManager {
     pub async fn list_authenticator_accounts_js(
         &mut self,
         query: &str,
-    ) -> Result<Vec<NookAuthenticatorAccount>, JsError> {
+    ) -> Result<Vec<NookAuthenticatorAccount>, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.list_authenticator_accounts(query).map_err(Into::into)
@@ -223,12 +223,12 @@ impl NookVaultManager {
     pub async fn current_authenticator_code_for_fill(
         &mut self,
         secret_id: &str,
-    ) -> Result<NookTotpCode, JsError> {
+    ) -> Result<NookTotpCode, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         loop {
             let since_epoch = Duration::try_from_secs_f64(js_sys::Date::now() / 1000.0)
-                .map_err(|_| JsError::new("Invalid system time."))?;
+                .map_err(|_| NookError::invariant("Invalid system time."))?;
             match self.authenticator_code_for_fill(secret_id, since_epoch)? {
                 AuthenticatorFill::Ready(code) => return Ok(code),
                 AuthenticatorFill::Wait(delay) => future::sleep(delay).await,

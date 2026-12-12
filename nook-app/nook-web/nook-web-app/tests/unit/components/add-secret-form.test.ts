@@ -24,7 +24,6 @@ const vault = VaultStateTestFixture.create()
 vi.spyOn(vault, 't').mockImplementation((request) =>
   typeof request === 'string' ? request : request.key,
 )
-vi.spyOn(vault, 'resolveErrorMessage').mockImplementation((error) => error)
 
 const legacyAuthenticator = SecretComponentTestFixture.record({
   id: 'legacy-authenticator',

@@ -2,6 +2,7 @@ import { err, ok, type Result } from 'neverthrow'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
+const warnWithContext = vi.hoisted(() => vi.fn())
 const createPasskeyProtection = vi.hoisted(() => vi.fn())
 const authorizePasskeyProtection = vi.hoisted(() => vi.fn())
 const protectInvitedDevice = vi.hoisted(() => vi.fn())
@@ -12,28 +13,33 @@ vi.mock('$lib/auth/passkey-device-protection', async (importOriginal) => {
     await importOriginal<typeof import('$lib/auth/passkey-device-protection')>()
   return {
     ...actual,
-    setupDeviceProtection: createPasskeyProtection,
-    unlockDeviceProtection: authorizePasskeyProtection,
-    recoverDeviceProtectionWithPasskey: recoverPasskeyProtection,
-    setupInvitedDeviceWithPasskey: protectInvitedDevice,
+    PasskeyDeviceProtection: class {
+      setup = createPasskeyProtection
+      unlock = authorizePasskeyProtection
+      recover = recoverPasskeyProtection
+      protectInvited = protectInvitedDevice
+    },
   }
 })
 
 vi.mock('$lib/runtime/log', () => ({
   browserLogRuntime: {
-    createLogger: () => ({ warn: vi.fn(), warnWithContext: vi.fn() }),
+    createLogger: () => ({
+      warn: vi.fn(),
+      warnWithContext,
+      infoWithContext: vi.fn(),
+    }),
   },
 }))
 
 import { DeviceMode, DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
 import {
-  PasskeyCeremonyAction,
   PasskeyCeremonyFailure,
   PasskeyDeviceProtectionSuccess,
-  sanitizedPasskeyCeremonyData,
-  type PasskeyCeremonyFailureInput,
+  type PasskeyCeremonyDiagnostic,
 } from '$lib/auth/passkey-device-protection'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -43,6 +49,7 @@ import {
   DeviceProtectionActionOutcome,
   DeviceProtectionLockOutcome,
 } from '$lib/vault/device-protection.svelte'
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import type { DeviceIdentityInitializationSnapshot } from '$lib/vault/action-contexts'
 
@@ -153,7 +160,7 @@ describe('device protection actions', () => {
 
   test('relocks native identity when post-authorization initialization fails', async () => {
     const state = DeviceProtectionTestState.create(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('rejected'))),
     )
 
     await new DeviceProtectionActions(state).setupDeviceProtection({
@@ -171,11 +178,12 @@ describe('device protection actions', () => {
 
   test('offers PIN setup when passkey capability is unavailable', async () => {
     const state = DeviceProtectionTestState.create()
-    const failureInput: PasskeyCeremonyFailureInput = {
-      action: PasskeyCeremonyAction.Create,
-      diagnostic: sanitizedPasskeyCeremonyData(
-        new Error('PASSKEY_PRF_UNAVAILABLE'),
-      ),
+    const failureInput: PasskeyCeremonyDiagnostic = {
+      action: 'create',
+      failure: {
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'prfUnavailable' },
+      },
     }
     createPasskeyProtection.mockReturnValue(
       err(new PasskeyCeremonyFailure(failureInput)),
@@ -188,6 +196,34 @@ describe('device protection actions', () => {
     })
 
     expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.PinSetup)
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
+  })
+
+  test('shows the PIN requirement and records only the typed refusal', async () => {
+    const state = DeviceProtectionTestState.create()
+    const manager = state.admitManager()._unsafeUnwrap()
+    const rejection = new NookFailureFixture({
+      kind: 'crypto',
+      detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
+    })
+    vi.spyOn(manager, 'finish_pin_device_protection').mockRejectedValue(
+      rejection,
+    )
+    const outcome = await new DeviceProtectionActions(
+      state,
+    ).setupPinDeviceProtection({
+      pin: '9562',
+      confirmPin: '9562',
+      initializeSession: true,
+    })
+    expect(outcome).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionPinSecurityNote)
+    expect(warnWithContext).toHaveBeenCalledOnce()
+    const logs = JSON.stringify(warnWithContext.mock.calls)
+    expect(logs).toContain(I18N_KEYS.DeviceProtectionPinSetupFailed)
+    expect(logs).toContain('pinTooShort')
+    expect(logs).not.toContain('9562')
+    expect(logs).not.toContain('secret')
     expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
   })
 
@@ -209,6 +245,10 @@ describe('device protection actions', () => {
 
     expect(unlockPinDeviceIdentity).toHaveBeenCalledWith('000000')
     expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionPinUnlockFailed)
+    const logs = JSON.stringify(warnWithContext.mock.calls)
+    expect(logs).toContain(I18N_KEYS.DeviceProtectionPinUnlockFailed)
+    expect(logs).not.toContain('000000')
+    expect(logs).not.toContain('native PIN failure')
     expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
     expect(state.deviceProtectionStatus).not.toBe(
       DeviceProtectionStatus.Unlocked,
@@ -249,17 +289,14 @@ describe('device protection actions', () => {
     const unlocking = new DeviceProtectionActions(state).unlockDeviceProtection(
       { initializeSession: true },
     )
-    const diagnostic = sanitizedPasskeyCeremonyData(
-      new DOMException('Cancelled', 'NotAllowedError'),
-    )
-    resolveAuthorization(
-      err(
-        new PasskeyCeremonyFailure({
-          action: PasskeyCeremonyAction.Unlock,
-          diagnostic,
-        }),
-      ),
-    )
+    const diagnostic: PasskeyCeremonyDiagnostic = {
+      action: 'unlock',
+      failure: {
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'ceremonyNotAllowed' },
+      },
+    }
+    resolveAuthorization(err(new PasskeyCeremonyFailure(diagnostic)))
     expect(await unlocking).toBe(DeviceProtectionActionOutcome.Incomplete)
     expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
     expect(state.deviceProtectionStatus).not.toBe(
@@ -269,7 +306,7 @@ describe('device protection actions', () => {
 
   test('failed initialization never reports readiness after successful authorization', async () => {
     const state = DeviceProtectionTestState.create(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('rejected'))),
     )
     expect(
       await new DeviceProtectionActions(state).unlockDeviceProtection({
@@ -300,15 +337,15 @@ describe('device protection actions', () => {
   test('reports a passkey lookup the browser did not finish so the host can offer a choice', async () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const diagnostic: PasskeyCeremonyDiagnostic = {
+      action: 'recover',
+      failure: {
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'ceremonyNotAllowed' },
+      },
+    }
     recoverPasskeyProtection.mockResolvedValue(
-      err(
-        new PasskeyCeremonyFailure({
-          action: PasskeyCeremonyAction.Recover,
-          diagnostic: sanitizedPasskeyCeremonyData(
-            new Error('PASSKEY_CEREMONY_NOT_ALLOWED: NotAllowedError'),
-          ),
-        }),
-      ),
+      err(new PasskeyCeremonyFailure(diagnostic)),
     )
 
     expect(
@@ -325,13 +362,15 @@ describe('device protection actions', () => {
   test('keeps other passkey lookup failures incomplete', async () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const diagnostic: PasskeyCeremonyDiagnostic = {
+      action: 'recover',
+      failure: {
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'authenticatorFailed' },
+      },
+    }
     recoverPasskeyProtection.mockResolvedValue(
-      err(
-        new PasskeyCeremonyFailure({
-          action: PasskeyCeremonyAction.Recover,
-          diagnostic: sanitizedPasskeyCeremonyData(new Error('engine failed')),
-        }),
-      ),
+      err(new PasskeyCeremonyFailure(diagnostic)),
     )
 
     expect(

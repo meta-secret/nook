@@ -848,7 +848,9 @@ test.describe('passkey device-key protection', () => {
       level: 'info',
       messageIncludes: 'passkeys unavailable; PIN offered',
     })
-    expect(((v) => (v ? v : ''))(entry.data)).toContain('passkey_unavailable')
+    expect(entry.data).toContain('"action":"create"')
+    expect(entry.data).toContain('"kind":"passkey"')
+    expect(entry.data).toContain('"detail":"unavailable"')
   })
 
   test('falls back to a new PIN identity when passkey recovery is unavailable', async ({

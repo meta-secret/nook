@@ -5,7 +5,11 @@ use thiserror::Error;
 
 pub type DeviceKeyProtectionResult<T> = Result<T, DeviceKeyProtectionError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(DeviceKeyProtectionErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why device-key protection failed, without its inputs.")]
 pub enum DeviceKeyProtectionError {
     #[error("Passkey credential id is required.")]
     CredentialIdEmpty,

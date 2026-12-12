@@ -4,7 +4,11 @@ use thiserror::Error;
 
 pub type EnrollmentResult<T> = Result<T, EnrollmentError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(EnrollmentErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why an enrollment code failed, without its contents.")]
 pub enum EnrollmentError {
     #[error("A passphrase is required to encrypt the enrollment code.")]
     EncryptPasswordRequired,

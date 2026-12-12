@@ -17,10 +17,7 @@ import {
   IdentityControlViewKind,
   IdentityActionOutcome,
 } from '$lib/vault/identity-control.svelte'
-import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { en } from '../../fixtures/locales'
 
@@ -133,7 +130,7 @@ test('saves only the explicitly chosen granted vault and requires the local cata
 test('an unsuccessful save keeps the explicit retry action, and an already-held copy needs no second save', async () => {
   const { view, open } = admitted()
   open.mockResolvedValueOnce(
-    err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
   )
   await fireEvent.click(view.getByTestId('receiver-save-offline'))
   expect(await view.findByRole('alert')).toBeTruthy()
@@ -427,7 +424,7 @@ test('a retry after failed name publication reuses the locally signed name on th
     const publish = vi
       .spyOn(vault.identityControl, 'syncWithMounts')
       .mockResolvedValueOnce(
-        err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+        err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
       )
       .mockResolvedValue(ok(IdentityActionOutcome.Completed))
     const request: Parameters<typeof vault.identityControl.rename>[0] = {

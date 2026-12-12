@@ -4,7 +4,7 @@
 //!
 //! Rust validates every field and reads the location; the web only renders
 //! the typed results. A refused key rejects like every export, with the
-//! message `provider_failure_code` classifies as `S3KeyAccessDenied`.
+//! typed cause selects the S3 key refusal message.
 use crate::storage::provider_vault_listing::ProviderLocation;
 use crate::storage::s3::{S3Storage, S3VaultListing};
 use crate::{TypedInput, TypedOutput};
@@ -13,7 +13,6 @@ use nook_core::{
     S3KnownService, S3ServiceGuide, S3SpareKeyAddition, S3SpareKeyRemoval, S3SpareKeyRequest,
     StorageProvider,
 };
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Validate the S3 setup form field by field. A valid form yields the
@@ -22,7 +21,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_s3_connection_draft(
     draft: &tsify::Ts<S3ConnectionDraft>,
-) -> Result<tsify::Ts<S3DraftValidation>, JsError> {
+) -> Result<tsify::Ts<S3DraftValidation>, crate::NookRejection> {
     let draft = draft.decode()?;
     Ok(draft.validate().encode()?)
 }
@@ -33,7 +32,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn add_s3_spare_key(
     request: &tsify::Ts<S3SpareKeyRequest>,
-) -> Result<tsify::Ts<S3SpareKeyAddition>, JsError> {
+) -> Result<tsify::Ts<S3SpareKeyAddition>, crate::NookRejection> {
     let request = request.decode()?;
     Ok(request.add()?.encode()?)
 }
@@ -42,7 +41,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn remove_s3_spare_key(
     removal: &tsify::Ts<S3SpareKeyRemoval>,
-) -> Result<tsify::Ts<StorageProvider>, JsError> {
+) -> Result<tsify::Ts<StorageProvider>, crate::NookRejection> {
     let removal = removal.decode()?;
     Ok(removal.remove()?.encode()?)
 }
@@ -52,7 +51,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn staged_s3_provider_detail(
     configuration: &tsify::Ts<S3Connection>,
-) -> Result<String, JsError> {
+) -> Result<String, crate::NookRejection> {
     let configuration = configuration.decode()?;
     Ok(configuration.storage_detail())
 }
@@ -61,7 +60,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 /// and region formats and the console page that issues its access keys.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn s3_service_guides(
-) -> Result<Vec<tsify::Ts<S3ServiceGuide>>, JsError> {
+) -> Result<Vec<tsify::Ts<S3ServiceGuide>>, crate::NookRejection> {
     S3KnownService::guides()
         .iter()
         .map(|guide| Ok(guide.encode()?))
@@ -72,7 +71,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn s3_endpoint_service(
     endpoint: &str,
-) -> Result<tsify::Ts<S3EndpointService>, JsError> {
+) -> Result<tsify::Ts<S3EndpointService>, crate::NookRejection> {
     Ok(S3EndpointService::for_endpoint(endpoint).encode()?)
 }
 
@@ -82,7 +81,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_s3_vaults(
     configuration: &tsify::Ts<S3Connection>,
     session_app_id: &str,
-) -> Result<tsify::Ts<ProviderVaultListing>, JsError> {
+) -> Result<tsify::Ts<ProviderVaultListing>, crate::NookRejection> {
     let configuration = configuration.decode()?;
     let listing = S3VaultListing {
         storage: S3Storage {
@@ -212,11 +211,8 @@ mod tests {
 mod browser_tests {
     use super::list_s3_vaults;
     use crate::TypedOutput;
-    use crate::public_api::provider_failure_code;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::ProviderFailureCode;
-    use wasm_bindgen::JsCast;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -237,14 +233,15 @@ mod browser_tests {
         let Err(failure) = rejected else {
             anyhow::bail!("a refused key fails the listing");
         };
-        let message = js_sys::Error::unchecked_from_js(failure.into())
-            .message()
-            .as_string()
-            .unwrap_or_default();
+
+        let report = failure.failure().report(nook_core::MessageKey::of(
+            nook_i18n::keys::AuthStorageKey::SyncFailed,
+        ));
         assert_eq!(
-            provider_failure_code(&message),
-            ProviderFailureCode::S3KeyAccessDenied
+            report.message_key,
+            nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied)
         );
+
         Ok(())
     }
 }

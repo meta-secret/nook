@@ -3,22 +3,35 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-// Proton WebClients item-proto.transformer.ts exports standard Base64.
-// proton-pass-common passkey_handling.rs wraps a named MessagePack
-// ProtonPassKey (protonpasskey.rs) inside another named MessagePack map.
+//! Proton Pass login passkeys from the JSON export.
+//!
+//! `WebClients` `passkeys/utils.ts` (`sanitizePasskey`) stores each passkey
+//! with standard Base64 `content`, `credentialId`, `userHandle` and `userId`;
+//! `item-proto.transformer.ts` keeps that shape in the export. `content` is
+//! the proton-pass-common credential decoded by [`credential`]. The decoded
+//! credential is authoritative: export labels must agree with it, and an
+//! empty `rpId` (written when the site omitted `rp.id`) defers to it.
+mod credential;
+
 use super::ProtonPassItemData;
-use crate::SecretValue;
-use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport};
+use crate::secrets::passkey_import::{PasskeyImport, PasskeyImportRejection};
+use crate::{
+    ProtonPassPasskeyField as Field, ProtonPassPasskeySkipReason as Reason, ProtonPassPasskeySkips,
+    SecretValue,
+};
 use base64::{
-    Engine as _,
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _, alphabet,
+    engine::{
+        DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig, general_purpose::URL_SAFE_NO_PAD,
+    },
 };
-use serde::{
-    Deserialize,
-    de::{DeserializeOwned, IgnoredAny},
-};
-use std::{fmt, io::Cursor};
+use credential::Credential;
+use serde::{Deserialize, de::IgnoredAny};
+use std::fmt;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+/// Upper bound for one encoded `content` value; ES256 credentials use < 1 KiB.
+const MAX_CONTENT_LEN: usize = 24 * 1024;
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -50,11 +63,15 @@ pub(super) enum Entry {
 #[derive(Deserialize, ZeroizeOnDrop)]
 struct Encoded(String);
 
+/// One `SanitizedPasskey`. Unlisted members (`keyId`, `domain`, `createTime`,
+/// `note`, `creationData` and later additions) do not affect the credential.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct ExportedKey {
     content: Encoded,
+    #[serde(default)]
     credential_id: String,
+    #[serde(default)]
     rp_id: String,
     #[serde(default)]
     rp_name: String,
@@ -62,30 +79,39 @@ pub(super) struct ExportedKey {
     user_name: String,
     #[serde(default)]
     user_display_name: String,
+    #[serde(default)]
     user_handle: String,
     #[serde(default)]
     user_id: String,
-    #[serde(default, rename = "keyId")]
-    _key_id: IgnoredAny,
-    #[serde(default, rename = "domain")]
-    _domain: IgnoredAny,
-    #[serde(default, rename = "createTime")]
-    _create_time: IgnoredAny,
-    #[serde(default, rename = "note")]
-    _note: IgnoredAny,
-    #[serde(default, rename = "creationData")]
-    _creation_data: IgnoredAny,
+}
+
+/// Standard or URL-safe Base64, padded or not, as written by export clients.
+impl Field {
+    const CONFIG: GeneralPurposeConfig =
+        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent);
+
+    fn decode(self, encoded: &str) -> Result<Zeroizing<Vec<u8>>, Reason> {
+        let alphabet = if encoded.contains(['-', '_']) {
+            &alphabet::URL_SAFE
+        } else {
+            &alphabet::STANDARD
+        };
+        GeneralPurpose::new(alphabet, Self::CONFIG)
+            .decode(encoded)
+            .map(Zeroizing::new)
+            .map_err(|_| Reason::Base64(self))
+    }
 }
 
 pub(super) struct Converted {
     pub(super) records: Vec<SecretValue>,
-    pub(super) skipped: usize,
+    pub(super) skips: ProtonPassPasskeySkips,
 }
 
 impl Converted {
     pub(super) fn keep_login(&self, data: &ProtonPassItemData) -> bool {
         let content = &data.content;
-        self.records.is_empty() && self.skipped == 0
+        self.records.is_empty() && self.skips.is_empty()
             || !content.password.is_empty()
             || !content.totp_uri.trim().is_empty()
             || !data.metadata.note.trim().is_empty()
@@ -113,278 +139,645 @@ impl Converted {
 
 impl ProtonPasskeys {
     pub(super) fn convert(self) -> Converted {
-        let mut result = Converted {
+        let result = Converted {
             records: Vec::new(),
-            skipped: 0,
+            skips: ProtonPassPasskeySkips::default(),
         };
         match self {
-            Self::Entries(entries) => {
-                for entry in entries {
-                    match entry {
-                        Entry::Key(key) => match key.convert() {
-                            Some(value) => result.records.push(value),
-                            None => result.skipped += 1,
-                        },
-                        Entry::Malformed(_) => result.skipped += 1,
-                    }
-                }
-            }
-            Self::Malformed(_) => result.skipped += 1,
-            Self::Absent(()) => {}
+            Self::Entries(entries) => entries.into_iter().fold(result, Converted::append),
+            Self::Malformed(_) => Converted {
+                skips: result.skips.record(Reason::MalformedEntry),
+                ..result
+            },
+            Self::Absent(()) => result,
         }
-        result
     }
 }
 
-#[derive(Deserialize, ZeroizeOnDrop)]
-#[serde(deny_unknown_fields)]
-struct Envelope {
-    v: u8,
-    c: Vec<u8>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Credential {
-    key: Key,
-    cid: Vec<u8>,
-    rid: String,
-    uhd: Vec<u8>,
-    cnt: Option<u32>,
-    #[serde(default, rename = "ext")]
-    _extensions: EmptyExtensions,
-    #[serde(default, rename = "un")]
-    _username: Option<String>,
-    #[serde(default, rename = "udn")]
-    _display_name: Option<String>,
-}
-
-// A non-null HMAC secret requires PRF state that Nook cannot preserve.
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EmptyExtensions {
-    #[serde(default, rename = "hmac_secret")]
-    _hmac_secret: (),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Key {
-    kty: Assignment,
-    alg: Assignment,
-    #[serde(rename = "kid")]
-    _kid: [u8; 0],
-    #[serde(rename = "kops")]
-    _kops: [u8; 0],
-    #[serde(rename = "biv")]
-    _biv: [u8; 0],
-    par: [(Label, Parameter); 4],
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "t", content = "c", deny_unknown_fields)]
-enum Assignment {
-    #[serde(rename = "assign")]
-    Assigned(String),
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "t", content = "c", deny_unknown_fields)]
-enum Label {
-    #[serde(rename = "int")]
-    Integer(i64),
-}
-
-#[derive(Deserialize, ZeroizeOnDrop)]
-#[serde(tag = "t", content = "c", deny_unknown_fields)]
-enum Parameter {
-    #[serde(rename = "int")]
-    Integer { inner: [u8; 16] },
-    #[serde(rename = "bytes")]
-    Bytes([u8; 32]),
-}
-
-impl Key {
-    fn coordinates(&self) -> Option<ImportedEs256Key<'_>> {
-        let (Assignment::Assigned(kty), Assignment::Assigned(alg)) = (&self.kty, &self.alg);
-        if kty != "EC2" || alg != "ES256" {
-            return None;
+impl Converted {
+    #[must_use]
+    fn append(mut self, entry: Entry) -> Self {
+        let outcome = match entry {
+            Entry::Key(key) => key.convert(),
+            Entry::Malformed(_) => Err(Reason::MalformedEntry),
+        };
+        match outcome {
+            Ok(value) => self.records.push(value),
+            Err(reason) => self.skips = self.skips.record(reason),
         }
-        let mut coordinates = [None; 3];
-        let mut p256 = false;
-        for (Label::Integer(label), param) in &self.par {
-            match (*label, param) {
-                (-1, Parameter::Integer { inner }) if i128::from_le_bytes(*inner) == 1 => {
-                    p256 = true;
-                }
-                (-2, Parameter::Bytes(bytes)) => coordinates[0] = Some(bytes),
-                (-3, Parameter::Bytes(bytes)) => coordinates[1] = Some(bytes),
-                (-4, Parameter::Bytes(bytes)) => coordinates[2] = Some(bytes),
-                _ => return None,
-            }
+        self
+    }
+}
+
+impl From<PasskeyImportRejection> for Reason {
+    fn from(rejection: PasskeyImportRejection) -> Self {
+        match rejection {
+            PasskeyImportRejection::CounterExhausted => Self::CounterExhausted,
+            PasskeyImportRejection::InvalidKey => Self::InvalidKey,
+            PasskeyImportRejection::InvalidRecord(field) => Self::InvalidRecord(field),
         }
-        if !p256 {
-            return None;
-        }
-        let [x, y, scalar] = coordinates;
-        Some(ImportedEs256Key::Coordinates {
-            scalar: scalar?,
-            x: x?,
-            y: y?,
-        })
     }
 }
 
 impl ExportedKey {
-    fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
-        if bytes.len() > 16 * 1024 {
-            return None;
+    fn convert(&self) -> Result<SecretValue, Reason> {
+        if self.content.0.len() > MAX_CONTENT_LEN {
+            return Err(Reason::ContentTooLarge);
         }
-        let mut decoder = rmp_serde::Deserializer::new(Cursor::new(bytes));
-        decoder.set_max_depth(12);
-        let value = T::deserialize(&mut decoder).ok()?;
-        (decoder.position() == bytes.len() as u64).then_some(value)
-    }
-
-    fn convert(&self) -> Option<SecretValue> {
-        if self.content.0.len() > 24 * 1024 {
-            return None;
+        let bytes = Field::Content.decode(&self.content.0)?;
+        let credential = Credential::open(&bytes)?;
+        let key = credential.key()?;
+        credential.check_extensions()?;
+        if !self.rp_id.is_empty() && !self.rp_id.eq_ignore_ascii_case(credential.rp_id()) {
+            return Err(Reason::RpIdMismatch);
         }
-        let bytes = Zeroizing::new(STANDARD.decode(&self.content.0).ok()?);
-        let envelope: Envelope = Self::decode(&bytes)?;
-        if envelope.v != 1 {
-            return None;
-        }
-        let credential: Credential = Self::decode(&envelope.c)?;
-        if self.rp_id != credential.rid
-            || self.credential_id != STANDARD.encode(&credential.cid)
-            || self.user_handle != STANDARD.encode(&credential.uhd)
-            || (!self.user_id.is_empty() && self.user_id != self.user_handle)
+        if Field::CredentialId.decode(&self.credential_id)?.as_slice() != credential.credential_id()
         {
-            return None;
+            return Err(Reason::CredentialIdMismatch);
+        }
+        let user_handle = credential.user_handle()?;
+        if !self.user_handle.is_empty()
+            && Field::UserHandle.decode(&self.user_handle)?.as_slice() != user_handle
+        {
+            return Err(Reason::UserHandleMismatch);
+        }
+        if !self.user_id.is_empty()
+            && Field::UserId.decode(&self.user_id)?.as_slice() != user_handle
+        {
+            return Err(Reason::UserIdMismatch);
         }
         PasskeyImport {
-            rp_id: &credential.rid,
+            rp_id: credential.rp_id(),
             rp_name: &self.rp_name,
-            credential_id: &URL_SAFE_NO_PAD.encode(&credential.cid),
-            user_handle: &URL_SAFE_NO_PAD.encode(&credential.uhd),
+            credential_id: &URL_SAFE_NO_PAD.encode(credential.credential_id()),
+            user_handle: &URL_SAFE_NO_PAD.encode(user_handle),
             user_name: &self.user_name,
             user_display_name: &self.user_display_name,
-            key: credential.key.coordinates()?,
-            signature_count: credential.cnt.unwrap_or_default(),
+            key,
+            signature_count: credential.signature_count(),
         }
         .into_secret()
-        .ok()
         .map(SecretValue::Passkey)
+        .map_err(Reason::from)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{ProtonPassImportInput, ProtonPassImportPlan, SecretValue};
+    use crate::{
+        PasskeyRecordField, ProtonPassImportInput, ProtonPassImportPlan,
+        ProtonPassMessagePackFailure as Failure, ProtonPassPasskeyAlgorithm as Algorithm,
+        ProtonPassPasskeyCurve as Curve, ProtonPassPasskeyField as Field,
+        ProtonPassPasskeyKeyParameter as Parameter, ProtonPassPasskeyKeyType as KeyType,
+        ProtonPassPasskeyMember as Member, ProtonPassPasskeySkipReason as Reason, SecretValue,
+    };
     use anyhow::Context as _;
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use base64::{
+        Engine as _,
+        engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    };
+    use p256::{SecretKey, elliptic_curve::sec1::ToSec1Point};
     use serde_json::{Value, json};
 
-    struct Synthetic;
-    impl Synthetic {
-        fn key() -> anyhow::Result<Value> {
-            Ok(serde_json::from_str(include_str!(
-                "../../fixtures/synthetic_proton_passkey.json"
-            ))?)
+    const CREDENTIAL_ID: [u8; 16] = [0xfb; 16];
+    const USER_HANDLE: [u8; 16] = [0xfc; 16];
+
+    /// A passkey shaped like the current upstream writers: proton-pass-common
+    /// `ProtonPassKey` from passkey-rs `new_ec2_priv_key(..).algorithm(ES256)`
+    /// inside `SerializedPassKey { c, v }`, and `WebClients` `sanitizePasskey`.
+    struct UpstreamPasskey {
+        credential: Value,
+        version: u8,
+        entry: Value,
+    }
+
+    enum FixtureField<'a> {
+        Credential(&'a str),
+        Export(&'a str),
+    }
+
+    struct FixtureEdit<'a> {
+        passkey: UpstreamPasskey,
+        field: FixtureField<'a>,
+    }
+
+    impl FixtureEdit<'_> {
+        fn set(mut self, value: Value) -> anyhow::Result<UpstreamPasskey> {
+            let field = match self.field {
+                FixtureField::Credential(pointer) => self.passkey.credential.pointer_mut(pointer),
+                FixtureField::Export(member) => self.passkey.entry.get_mut(member),
+            };
+            *field.context("missing passkey fixture field")? = value;
+            Ok(self.passkey)
+        }
+    }
+
+    impl UpstreamPasskey {
+        fn new() -> anyhow::Result<Self> {
+            let point = SecretKey::from_slice(&[7; 32])?
+                .public_key()
+                .to_sec1_point(false);
+            let x = point.x().context("missing x")?.to_vec();
+            let y = point.y().context("missing y")?.to_vec();
+            // proton-pass-common `ProtonInteger::from(i128)`.
+            let crv = 1_i128.to_le_bytes();
+            let int = |label: i64| json!({"t":"int","c":label});
+            Ok(Self {
+                credential: json!({
+                    "key": {
+                        "kty": {"t":"assign","c":"EC2"},
+                        "kid": [],
+                        "alg": {"t":"assign","c":"ES256"},
+                        "kops": [],
+                        "biv": [],
+                        "par": [
+                            [int(-1), {"t":"int","c":{"inner":crv}}],
+                            [int(-2), {"t":"bytes","c":x}],
+                            [int(-3), {"t":"bytes","c":y}],
+                            [int(-4), {"t":"bytes","c":([7_u8; 32].to_vec())}],
+                        ],
+                    },
+                    "cid": CREDENTIAL_ID,
+                    "rid": "example.com",
+                    "uhd": USER_HANDLE,
+                    "cnt": null,
+                    "ext": {"hmac_secret": null},
+                    "udn": "Alice",
+                    "un": "alice@example.com",
+                }),
+                version: 1,
+                entry: json!({
+                    "keyId": URL_SAFE_NO_PAD.encode(CREDENTIAL_ID),
+                    "domain": "login.example.com",
+                    "rpId": "example.com",
+                    "rpName": "Example",
+                    "userName": "alice@example.com",
+                    "userDisplayName": "Alice",
+                    "userId": STANDARD.encode(USER_HANDLE),
+                    "createTime": 1_760_000_000,
+                    "note": "",
+                    "credentialId": STANDARD.encode(CREDENTIAL_ID),
+                    "userHandle": STANDARD.encode(USER_HANDLE),
+                    "creationData": {
+                        "osName": "Firefox", "osVersion": "140",
+                        "deviceName": "", "appVersion": "pass-extension@1.40.0",
+                    },
+                }),
+            })
         }
 
-        fn plan(content: &Value) -> anyhow::Result<ProtonPassImportPlan> {
+        fn credential(self, pointer: &str) -> FixtureEdit<'_> {
+            FixtureEdit {
+                passkey: self,
+                field: FixtureField::Credential(pointer),
+            }
+        }
+
+        fn without(mut self, member: &str) -> anyhow::Result<Self> {
+            self.credential
+                .as_object_mut()
+                .context("credential is a map")?
+                .remove(member)
+                .context("missing credential member")?;
+            Ok(self)
+        }
+
+        fn edited(mut self, edit: impl FnOnce(&mut Value) -> Option<()>) -> anyhow::Result<Self> {
+            edit(&mut self.credential).context("credential edit did not apply")?;
+            Ok(self)
+        }
+
+        fn export(self, member: &str) -> FixtureEdit<'_> {
+            FixtureEdit {
+                passkey: self,
+                field: FixtureField::Export(member),
+            }
+        }
+
+        fn entry(mut self) -> anyhow::Result<Value> {
+            let content = rmp_serde::to_vec_named(&json!({
+                "c": rmp_serde::to_vec_named(&self.credential)?,
+                "v": self.version,
+            }))?;
+            self.entry
+                .as_object_mut()
+                .context("entry is a map")?
+                .insert("content".to_owned(), json!(STANDARD.encode(content)));
+            Ok(self.entry)
+        }
+
+        fn plan(entries: &[Value]) -> anyhow::Result<ProtonPassImportPlan> {
             let bytes = serde_json::to_vec(&json!({"vaults":{"a":{"items":[{"data":{
-                "type":"login", "content":content
+                "type":"login",
+                "content":{"passkeys":entries},
             }}]}}}))?;
             Ok(ProtonPassImportInput::from_bytes(&bytes).plan()?)
         }
 
-        fn modified(
-            changes: impl IntoIterator<Item = (&'static str, Value)>,
-        ) -> anyhow::Result<Value> {
-            let mut key = Self::key()?;
-            let envelope: Value = rmp_serde::from_slice(
-                &STANDARD.decode(
-                    key.get("content")
-                        .and_then(Value::as_str)
-                        .context("missing content")?,
-                )?,
-            )?;
-            let bytes: Vec<u8> =
-                serde_json::from_value(envelope.get("c").context("missing envelope")?.clone())?;
-            let mut credential: Value = rmp_serde::from_slice(&bytes)?;
-            for (path, value) in changes {
-                *credential
-                    .pointer_mut(path)
-                    .context("missing fixture member")? = value;
+        fn assert_skipped(cases: impl IntoIterator<Item = (Value, Reason)>) -> anyhow::Result<()> {
+            for (entry, reason) in cases {
+                let plan = Self::plan(&[entry])?;
+                assert!(plan.items.is_empty(), "{reason:?} imported");
+                assert_eq!(Self::skips(&plan), [(reason, 1)]);
+                assert_eq!(usize::from(plan.skipped_unsupported), 1);
             }
-            *key.get_mut("content").context("missing content")? =
-                json!(STANDARD.encode(rmp_serde::to_vec_named(&json!({
-                    "v":1, "c":rmp_serde::to_vec_named(&credential)?
-                }))?));
-            Ok(key)
+            Ok(())
+        }
+
+        fn skips(plan: &ProtonPassImportPlan) -> Vec<(Reason, usize)> {
+            plan.passkey_skips
+                .counts()
+                .map(|skip| (skip.reason, usize::from(skip.count)))
+                .collect()
         }
     }
 
     #[test]
-    fn independent_messagepack_export_imports_without_an_empty_login() -> anyhow::Result<()> {
-        let key = Synthetic::key()?;
-        let plan = Synthetic::plan(&json!({"itemUsername":key.get("userName"),"passkeys":[key]}))?;
-        let [SecretValue::Passkey(passkey)] = plan.items.as_slice() else {
-            anyhow::bail!("expected a single passkey")
-        };
-        assert_eq!(passkey.rp_id, "example.com");
-        assert_eq!(usize::from(plan.skipped_passkeys), 0);
-        assert_eq!(usize::from(plan.source_count), 1);
+    fn current_web_export_imports_with_canonical_ids() -> anyhow::Result<()> {
+        let entry = UpstreamPasskey::new()?
+            .export("note")
+            .set(json!(""))?
+            .entry()?;
+        let mut future = entry.clone();
+        future
+            .as_object_mut()
+            .context("entry is a map")?
+            .insert("futureField".to_owned(), json!({"nested": true}));
+        for entry in [entry, future] {
+            let plan = UpstreamPasskey::plan(&[entry])?;
+            let [SecretValue::Passkey(passkey)] = plan.items.as_slice() else {
+                anyhow::bail!("expected only the passkey")
+            };
+            assert_eq!(passkey.rp_id, "example.com");
+            assert_eq!(passkey.credential_id, URL_SAFE_NO_PAD.encode(CREDENTIAL_ID));
+            assert_eq!(passkey.user_handle, URL_SAFE_NO_PAD.encode(USER_HANDLE));
+            assert_eq!(passkey.user_display_name, "Alice");
+            assert_eq!(u32::from(passkey.signature_count), 0);
+            assert!(plan.passkey_skips.is_empty());
+            assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        }
         Ok(())
     }
 
     #[test]
-    fn explicit_nil_extensions_and_counter_allow_a_key_with_alternate_login_urls()
-    -> anyhow::Result<()> {
-        let key =
-            Synthetic::modified([("/ext", json!({"hmac_secret":null})), ("/cnt", Value::Null)])?;
-        let plan = Synthetic::plan(&json!({
-            "itemUsername":key.get("userName"), "passkeys":[key],
-            "urls":["https://example.com", "https://other.example.com"]
-        }))?;
-        let [SecretValue::Login(login), SecretValue::Passkey(_)] = plan.items.as_slice() else {
-            anyhow::bail!("expected a login containing both URLs and a passkey")
+    fn upstream_shape_variants_are_accepted() -> anyhow::Result<()> {
+        let base = UpstreamPasskey::new;
+        let url_safe = |bytes: [u8; 16]| json!(URL_SAFE_NO_PAD.encode(bytes));
+        let variants = [
+            // rp.id omitted by the site: generate.rs `rp_id: Option`, utils.ts `rp_id!`.
+            base()?.export("rpId").set(json!(""))?,
+            base()?.export("rpId").set(json!("EXAMPLE.com"))?,
+            base()?
+                .export("credentialId")
+                .set(url_safe(CREDENTIAL_ID))?
+                .export("userHandle")
+                .set(url_safe(USER_HANDLE))?
+                .export("userId")
+                .set(url_safe(USER_HANDLE))?,
+            base()?.export("userId").set(json!(""))?,
+            base()?.credential("/key/alg/c").set(json!("ESP256"))?,
+            // Restored to ES256 by passkey_handling.rs `repair_key`.
+            base()?.credential("/key/alg/c").set(json!("Reserved"))?,
+            // Format before PRF support (2025-10): no ext, un or udn.
+            base()?.without("ext")?.without("un")?.without("udn")?,
+            base()?
+                .credential("/key/kid")
+                .set(json!([1, 2, 3]))?
+                .credential("/key/kops")
+                .set(json!([{"t":"assign","c":"Sign"}, {"t":"txt","c":"x"}]))?,
+            base()?.edited(|credential| {
+                credential.as_object_mut()?.insert(
+                    "future".to_owned(),
+                    json!({"t":"tag","c":[54, {"t":"bool","c":true}]}),
+                );
+                Some(())
+            })?,
+            base()?.edited(|credential| {
+                let parameters = credential.pointer_mut("/key/par")?.as_array_mut()?;
+                parameters.reverse();
+                parameters.push(json!([{"t":"txt","c":"label"}, {"t":"null"}]));
+                parameters.push(json!([{"t":"int","c":5}, {"t":"float","c":1.5}]));
+                Some(())
+            })?,
+        ];
+        for variant in variants {
+            let plan = UpstreamPasskey::plan(&[variant.entry()?])?;
+            assert!(
+                matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]),
+                "{:?}",
+                UpstreamPasskey::skips(&plan)
+            );
+        }
+        let counted =
+            UpstreamPasskey::plan(&[base()?.credential("/cnt").set(json!(7))?.entry()?])?;
+        let [SecretValue::Passkey(passkey)] = counted.items.as_slice() else {
+            anyhow::bail!("expected the counted passkey")
         };
-        assert_eq!(login.website_url, "https://example.com");
-        assert!(login.notes.contains("https://other.example.com"));
+        assert_eq!(u32::from(passkey.signature_count), 7);
         Ok(())
     }
 
     #[test]
-    fn malformed_and_unsupported_entries_leave_siblings_and_totp_intact() -> anyhow::Result<()> {
-        let mut mismatch = Synthetic::key()?;
-        *mismatch.get_mut("rpId").context("missing RP")? = json!("other.example");
-        let mut oversized = Synthetic::key()?;
-        *oversized.get_mut("content").context("missing content")? = json!("a".repeat(25 * 1024));
-        let plan = Synthetic::plan(&json!({"totpUri":"otpauth://totp/synthetic", "passkeys":[
-            Synthetic::key()?, {}, mismatch, oversized,
-            Synthetic::modified([("/key/alg/c",json!("ES384"))])?,
-            Synthetic::modified([("/ext",json!({"hmac_secret":{"cred_with_uv":[1]}}))])?,
-            Synthetic::modified([("/ext",json!({"other":true}))])?,
-            Synthetic::modified([("/key/par/1/1/c/0",json!(0))])?,
-        ]}))?;
+    fn checked_in_e2e_fixture_still_imports() -> anyhow::Result<()> {
+        let key: Value =
+            serde_json::from_str(include_str!("../../fixtures/synthetic_proton_passkey.json"))?;
+        let plan = UpstreamPasskey::plan(&[key])?;
+        assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        Ok(())
+    }
+
+    #[test]
+    fn export_and_binding_skip_reasons_are_reported() -> anyhow::Result<()> {
+        let base = UpstreamPasskey::new;
+        let content = |content: String| -> anyhow::Result<Value> {
+            let mut entry = base()?.entry()?;
+            *entry.get_mut("content").context("missing content")? = json!(content);
+            Ok(entry)
+        };
+        let packed = |value: Value| -> anyhow::Result<String> {
+            Ok(STANDARD.encode(rmp_serde::to_vec_named(&value)?))
+        };
+        let mut wrong_version = base()?;
+        wrong_version.version = 2;
+        let cases = [
+            (json!({"rpId":"example.com"}), Reason::MalformedEntry),
+            (content("a".repeat(25 * 1024))?, Reason::ContentTooLarge),
+            (
+                content("not base64!".to_owned())?,
+                Reason::Base64(Field::Content),
+            ),
+            (
+                content(packed(json!({"c": []}))?)?,
+                Reason::EnvelopeDecode(Failure::MissingMember(Member::V)),
+            ),
+            (wrong_version.entry()?, Reason::EnvelopeVersion(2.into())),
+            (
+                base()?.without("cid")?.entry()?,
+                Reason::CredentialDecode(Failure::MissingMember(Member::Cid)),
+            ),
+            (
+                base()?
+                    .export("rpId")
+                    .set(json!("other.example"))?
+                    .entry()?,
+                Reason::RpIdMismatch,
+            ),
+            (
+                base()?.export("credentialId").set(json!("%%%"))?.entry()?,
+                Reason::Base64(Field::CredentialId),
+            ),
+            (
+                base()?
+                    .export("credentialId")
+                    .set(json!(STANDARD.encode([1; 16])))?
+                    .entry()?,
+                Reason::CredentialIdMismatch,
+            ),
+            (
+                base()?
+                    .export("userHandle")
+                    .set(json!(STANDARD.encode([1; 16])))?
+                    .entry()?,
+                Reason::UserHandleMismatch,
+            ),
+            (
+                base()?
+                    .export("userId")
+                    .set(json!(STANDARD.encode([1; 16])))?
+                    .entry()?,
+                Reason::UserIdMismatch,
+            ),
+            (
+                base()?
+                    .credential("/uhd")
+                    .set(Value::Null)?
+                    .export("userHandle")
+                    .set(json!(""))?
+                    .entry()?,
+                Reason::MissingUserHandle,
+            ),
+        ];
+        UpstreamPasskey::assert_skipped(cases)
+    }
+
+    #[test]
+    fn only_an_explicit_assigned_sign_operation_authorizes_a_restricted_key() -> anyhow::Result<()>
+    {
+        let restricted = |operations| {
+            UpstreamPasskey::new()?
+                .credential("/key/kops")
+                .set(operations)?
+                .entry()
+        };
+        UpstreamPasskey::assert_skipped([
+            (
+                restricted(json!([{"t":"assign","c":"Verify"}]))?,
+                Reason::SigningNotPermitted,
+            ),
+            (
+                restricted(json!([{"t":"txt","c":"Sign"}]))?,
+                Reason::SigningNotPermitted,
+            ),
+            (restricted(Value::Null)?, Reason::InvalidKeyOperations),
+            (
+                restricted(json!([{"t":"assign","c":{"Sign":null}}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+            (
+                restricted(json!([{"t":"assign","c":"Sign"}, {"t":"assign","c":1}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+            (
+                restricted(json!([{"t":"assign","c":"Sign"}, {"t":"assign","c":"Sign"}]))?,
+                Reason::InvalidKeyOperations,
+            ),
+        ])?;
+        let unrestricted = UpstreamPasskey::new()?
+            .edited(|credential| {
+                credential.get_mut("key")?.as_object_mut()?.remove("kops")?;
+                Some(())
+            })?
+            .entry()?;
+        let plan = UpstreamPasskey::plan(&[unrestricted])?;
+        assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        Ok(())
+    }
+
+    #[test]
+    fn key_skip_reasons_are_reported() -> anyhow::Result<()> {
+        let base = UpstreamPasskey::new;
+        let wrong_curve = 2_i128.to_le_bytes();
+        let cases = [
+            (
+                base()?
+                    .credential("/key/kty/c")
+                    .set(json!("OKP"))?
+                    .entry()?,
+                Reason::KeyType(KeyType::Okp),
+            ),
+            (
+                base()?
+                    .credential("/key/kty")
+                    .set(json!({"t":"txt","c":"custom"}))?
+                    .entry()?,
+                Reason::KeyType(KeyType::Text),
+            ),
+            (
+                base()?
+                    .credential("/key/alg/c")
+                    .set(json!("EdDSA"))?
+                    .entry()?,
+                Reason::Algorithm(Algorithm::EdDsa),
+            ),
+            (
+                base()?.credential("/key/alg").set(Value::Null)?.entry()?,
+                Reason::Algorithm(Algorithm::Absent),
+            ),
+            (
+                base()?
+                    .credential("/key/par/0/1/c/inner")
+                    .set(json!(wrong_curve))?
+                    .entry()?,
+                Reason::Curve(Curve::P384),
+            ),
+            (
+                base()?
+                    .credential("/key/par/3/0/c")
+                    .set(json!(-5))?
+                    .entry()?,
+                Reason::MissingKeyParameter(Parameter::D),
+            ),
+            (
+                base()?
+                    .credential("/key/par/1/1")
+                    .set(json!({"t":"int","c":{"inner":[1]}}))?
+                    .entry()?,
+                Reason::InvalidKeyParameter(Parameter::X),
+            ),
+            (
+                base()?
+                    .credential("/key/par/2/0/c")
+                    .set(json!(-2))?
+                    .entry()?,
+                Reason::InvalidKeyParameter(Parameter::X),
+            ),
+            (
+                base()?.credential("/cnt").set(json!(u32::MAX))?.entry()?,
+                Reason::CounterExhausted,
+            ),
+            (
+                base()?
+                    .credential("/key/par/1/1/c")
+                    .set(json!(([0_u8; 32].to_vec())))?
+                    .entry()?,
+                Reason::InvalidKey,
+            ),
+            (
+                base()?
+                    .credential("/key/par/0/1")
+                    .set(json!({"t":"bytes","c":[1]}))?
+                    .entry()?,
+                Reason::InvalidKeyParameter(Parameter::Crv),
+            ),
+        ];
+        UpstreamPasskey::assert_skipped(cases)
+    }
+
+    #[test]
+    fn extension_and_record_skip_reasons_are_reported() -> anyhow::Result<()> {
+        let base = UpstreamPasskey::new;
+        let prf = json!({"hmac_secret":{"cred_with_uv":[1, 2, 3, 4], "cred_without_uv":null}});
+        let cases = [
+            (
+                base()?.credential("/ext").set(prf)?.entry()?,
+                Reason::PrfState,
+            ),
+            (
+                base()?
+                    .credential("/ext")
+                    .set(json!({"hmac_secret": null, "cred_protect": 2}))?
+                    .entry()?,
+                Reason::UnsupportedExtension,
+            ),
+            (
+                base()?
+                    .credential("/ext")
+                    .set(json!({"cred_protect": null}))?
+                    .entry()?,
+                Reason::UnsupportedExtension,
+            ),
+            (
+                base()?.export("userDisplayName").set(json!(""))?.entry()?,
+                Reason::InvalidRecord(PasskeyRecordField::UserDisplayName),
+            ),
+            (
+                base()?
+                    .credential("/rid")
+                    .set(json!("intranet"))?
+                    .export("rpId")
+                    .set(json!("intranet"))?
+                    .entry()?,
+                Reason::InvalidRecord(PasskeyRecordField::RpId),
+            ),
+        ];
+        UpstreamPasskey::assert_skipped(cases)
+    }
+
+    #[test]
+    fn per_reason_counts_reach_the_plan() -> anyhow::Result<()> {
+        let base = UpstreamPasskey::new;
+        let prf =
+            json!({"hmac_secret":{"cred_with_uv":([9_u8; 32].to_vec()), "cred_without_uv":null}});
+        let plan = UpstreamPasskey::plan(&[
+            base()?.credential("/ext").set(prf.clone())?.entry()?,
+            base()?.entry()?,
+            base()?
+                .credential("/key/kty/c")
+                .set(json!("OKP"))?
+                .entry()?,
+            json!(42),
+            base()?.credential("/ext").set(prf)?.entry()?,
+        ])?;
+        assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        assert_eq!(
+            UpstreamPasskey::skips(&plan),
+            [
+                (Reason::MalformedEntry, 1),
+                (Reason::KeyType(KeyType::Okp), 1),
+                (Reason::PrfState, 2),
+            ]
+        );
+        assert_eq!(usize::from(plan.passkey_skips.total()), 4);
+        assert_eq!(usize::from(plan.skipped_unsupported), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn skipped_passkeys_leave_siblings_and_totp_intact() -> anyhow::Result<()> {
+        let bytes = serde_json::to_vec(&json!({"vaults":{"a":{"items":[{"data":{
+            "type":"login",
+            "content":{"totpUri":"otpauth://totp/synthetic", "passkeys":[
+                UpstreamPasskey::new()?.entry()?,
+                UpstreamPasskey::new()?.credential("/key/alg/c").set(json!("ES384"))?.entry()?,
+            ]},
+        }}]}}}))?;
+        let plan = ProtonPassImportInput::from_bytes(&bytes).plan()?;
         let [SecretValue::Login(login), SecretValue::Passkey(_)] = plan.items.as_slice() else {
-            anyhow::bail!("expected only the login and supported key")
+            anyhow::bail!("expected the login and the supported key")
         };
         assert!(login.notes.contains("otpauth://totp/synthetic"));
-        assert_eq!(usize::from(plan.skipped_passkeys), 7);
-        assert_eq!(usize::from(plan.skipped_unsupported), 7);
+        assert_eq!(
+            UpstreamPasskey::skips(&plan),
+            [(Reason::Algorithm(Algorithm::Es384), 1)]
+        );
         Ok(())
     }
 
     #[test]
     fn malformed_passkey_only_item_is_counted_once() -> anyhow::Result<()> {
-        let plan = Synthetic::plan(&json!({"passkeys":[{}]}))?;
+        let plan = UpstreamPasskey::plan(&[json!({})])?;
         assert!(plan.items.is_empty());
-        assert_eq!(usize::from(plan.skipped_passkeys), 1);
+        assert_eq!(UpstreamPasskey::skips(&plan), [(Reason::MalformedEntry, 1)]);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
         Ok(())
     }

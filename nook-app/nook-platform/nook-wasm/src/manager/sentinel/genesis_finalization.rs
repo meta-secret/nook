@@ -15,7 +15,6 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use std::mem;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Serialize, Deserialize)]
@@ -33,7 +32,9 @@ struct PendingSentinelGenesisFinalization {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn has_pending_sentinel_genesis_finalization(&self) -> Result<bool, JsError> {
+    pub async fn has_pending_sentinel_genesis_finalization(
+        &self,
+    ) -> Result<bool, crate::NookRejection> {
         Ok(matches!(
             NookDatabase::load_sentinel_genesis_finalization_pending().await?,
             SentinelFinalizationJournal::Pending(_)
@@ -43,16 +44,18 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn resume_pending_sentinel_genesis_finalization(
         &mut self,
-    ) -> Result<NookSentinelGenesisFinalizeResult, JsError> {
+    ) -> Result<NookSentinelGenesisFinalizeResult, crate::NookRejection> {
         let pending_json = match NookDatabase::load_sentinel_genesis_finalization_pending().await? {
             SentinelFinalizationJournal::Pending(value) => Ok(value),
             SentinelFinalizationJournal::NotPending => {
-                Err(JsError::new("No Sentinel finalization is pending."))
+                Err(NookError::invariant("No Sentinel finalization is pending."))
             }
         }?;
         let pending: PendingSentinelGenesisFinalization = serde_json::from_str(&pending_json)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
-        self.complete_sentinel_genesis_finalization(pending).await
+        self.complete_sentinel_genesis_finalization(pending)
+            .await
+            .map_err(Into::into)
     }
 
     /// Atomically create the complete encrypted Sentinel projection. No vault key
@@ -60,7 +63,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn finalize_sentinel_genesis(
         &mut self,
-    ) -> Result<NookSentinelGenesisFinalizeResult, JsError> {
+    ) -> Result<NookSentinelGenesisFinalizeResult, crate::NookRejection> {
         let pending = NookDatabase::load_sentinel_genesis_finalization_pending().await;
         if let SentinelFinalizationJournal::Pending(pending_json) =
             self.observe_sentinel_genesis_journal(pending)?
@@ -68,14 +71,20 @@ impl NookVaultManager {
             let pending: PendingSentinelGenesisFinalization =
                 serde_json::from_str(&pending_json)
                     .map_err(|error| NookError::Serialization(error.to_string()))?;
-            return self.complete_sentinel_genesis_finalization(pending).await;
+            return self
+                .complete_sentinel_genesis_finalization(pending)
+                .await
+                .map_err(Into::into);
         }
 
         if matches!(self.sentinel_genesis, CeremonyState::Inactive) {
             if self.sentinel_genesis_phase == SentinelGenesisPhase::AwaitingCompletionCheck {
                 self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
             }
-            return Err(JsError::new("No Sentinel genesis ceremony is active."));
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::SentinelGenesisInactive,
+            )
+            .into());
         }
         let signing = self.ensure_signing_identity().await?;
         self.issue_sentinel_genesis(
@@ -84,6 +93,7 @@ impl NookVaultManager {
             IssuanceCheckpoint::Live,
         )
         .await
+        .map_err(Into::into)
     }
 }
 
@@ -105,11 +115,13 @@ impl NookVaultManager {
         signing: &SigningIdentity,
         #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
         checkpoint: IssuanceCheckpoint,
-    ) -> Result<NookSentinelGenesisFinalizeResult, JsError> {
+    ) -> Result<NookSentinelGenesisFinalizeResult, NookError> {
         let session = match mem::replace(&mut self.sentinel_genesis, CeremonyState::Inactive) {
             CeremonyState::Active(session) => session,
             CeremonyState::Inactive => {
-                return Err(JsError::new("No Sentinel genesis ceremony is active."));
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::SentinelGenesisInactive,
+                ));
             }
         };
         let genesis_request = session.request().clone();
@@ -165,7 +177,7 @@ impl NookVaultManager {
     async fn complete_sentinel_genesis_finalization(
         &mut self,
         pending: PendingSentinelGenesisFinalization,
-    ) -> Result<NookSentinelGenesisFinalizeResult, JsError> {
+    ) -> Result<NookSentinelGenesisFinalizeResult, NookError> {
         let format = nook_core::VaultFormatDocument::new(&pending.yaml).detect()?;
         let records = nook_core::VaultFormatDocument::new(&pending.yaml).deserialize(format)?;
         pending.architecture.validate_records(&records)?;
@@ -188,7 +200,9 @@ impl NookVaultManager {
             .iter()
             .find(|delivery| delivery.device_id == *identity.device_id())
             .ok_or_else(|| {
-                JsError::new("Sentinel genesis did not issue the initiator's encrypted share.")
+                NookError::invariant(
+                    "Sentinel genesis did not issue the initiator's encrypted share.",
+                )
             })?;
         let _ = own_delivery
             .check(&nook_core::SentinelGenesisDeliveryRecipient {
@@ -213,12 +227,12 @@ impl NookVaultManager {
         self.sentinel_genesis = CeremonyState::Inactive;
         self.sentinel_genesis_phase = SentinelGenesisPhase::DeliveringShares;
 
-        Ok(NookSentinelGenesisFinalizeResult::from_core(
+        NookSentinelGenesisFinalizeResult::from_core(
             pending.store_id,
             pending.architecture,
             &pending.participants,
             &pending.deliveries,
-        )?)
+        )
     }
 }
 
@@ -252,12 +266,10 @@ impl IssuanceCheckpoint {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use js_sys::Error as BrowserError;
     use nook_core::{DeviceIdentity, StartSentinelGenesisArgs};
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
     use tsify::Tsify;
-    use wasm_bindgen::convert::TryFromJsValue;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct Fixture {
@@ -278,16 +290,18 @@ mod tests {
             Ok(Self { manager, signer })
         }
         fn require_finalization_failure(
-            result: Result<NookSentinelGenesisFinalizeResult, JsError>,
-            expected: &str,
+            result: Result<NookSentinelGenesisFinalizeResult, crate::NookRejection>,
         ) -> anyhow::Result<()> {
             let error = match result {
                 Err(error) => error,
                 Ok(_) => return Err(anyhow::anyhow!("expected finalization failure")),
             };
-            let error = BrowserError::try_from_js_value(error.into())
-                .map_err(|_| anyhow::anyhow!("browser error type unavailable"))?;
-            assert_eq!(String::from(error.message()), expected);
+            assert_eq!(
+                error.failure(),
+                nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
+                    nook_core::EnginePrecondition::SentinelGenesisInactive
+                ))
+            );
             Ok(())
         }
         fn reject_failed_journal_read(&mut self) -> anyhow::Result<()> {
@@ -381,10 +395,7 @@ mod tests {
         let mut fixture = Fixture::new().await?;
         fixture.manager.sentinel_genesis = CeremonyState::Inactive;
         fixture.manager.sentinel_genesis_phase = SentinelGenesisPhase::AwaitingCompletionCheck;
-        Fixture::require_finalization_failure(
-            fixture.manager.finalize_sentinel_genesis().await,
-            "No Sentinel genesis ceremony is active.",
-        )?;
+        Fixture::require_finalization_failure(fixture.manager.finalize_sentinel_genesis().await)?;
         fixture.assert_consumed(SentinelGenesisPhase::Inactive);
         assert!(matches!(
             NookDatabase::load_sentinel_genesis_finalization_pending().await?,
@@ -475,10 +486,9 @@ mod tests {
             .manager
             .issue_sentinel_genesis(&fixture.signer, IssuanceCheckpoint::AfterSaveFailure)
             .await;
-        Fixture::require_finalization_failure(
-            failed,
-            "Database error: injected failure after genesis journal persistence",
-        )?;
+        assert!(
+            matches!(failed, Err(NookError::Database(reason)) if reason == "injected failure after genesis journal persistence")
+        );
         fixture.assert_consumed(SentinelGenesisPhase::AwaitingCompletionCheck);
         let journal = match NookDatabase::load_sentinel_genesis_finalization_pending().await? {
             SentinelFinalizationJournal::Pending(value) => Ok(value),
@@ -535,10 +545,7 @@ mod tests {
             NookDatabase::load_sentinel_genesis_finalization_pending().await?,
             SentinelFinalizationJournal::NotPending
         ));
-        Fixture::require_finalization_failure(
-            fixture.manager.finalize_sentinel_genesis().await,
-            "No Sentinel genesis ceremony is active.",
-        )?;
+        Fixture::require_finalization_failure(fixture.manager.finalize_sentinel_genesis().await)?;
         assert_eq!(
             fixture.manager.sentinel_genesis_status().phase(),
             SentinelGenesisPhase::DeliveringShares

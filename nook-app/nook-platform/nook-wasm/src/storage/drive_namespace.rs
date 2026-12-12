@@ -9,7 +9,9 @@
 )]
 
 use crate::DriveStorageClient;
+use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::ProviderSecretText;
+use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
 use nook_core::{DriveEventParent, EventLogNamespaceKind, IdentityId, PlacedNamespace};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -125,13 +127,8 @@ impl DriveNamespace<'_> {
             [folder] if !folder.id.trim().is_empty() => Ok(DriveFolderLookup::Found(
                 Self::child_parent(folder.id.trim().to_owned()),
             )),
-            [_] => Err(NookError::Drive(
-                "Google Drive namespace folder is missing its ID.".to_owned(),
-            )),
-            _ => Err(NookError::Drive(
-                "Google Drive contains ambiguous namespace folders; sync stopped before choosing one."
-                    .to_owned(),
-            )),
+            [_] => Err(DriveRequest::NamespaceLookup.malformed(AnswerDefect::UnexpectedShape)),
+            _ => Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)),
         }
     }
 
@@ -162,33 +159,24 @@ impl DriveNamespace<'_> {
             if let DrivePageRequest::Continuation(page) = &page_token {
                 request = request.query(&[("pageToken", page.as_str())]);
             }
-            let response = request.send().await?;
-            if !response.status().is_success() {
-                return Err(NookError::Drive(format!(
-                    "Google Drive namespace lookup failed with status {}",
-                    response.status()
-                )));
-            }
+
             let NamespaceFolderList {
                 incomplete_search,
                 files,
                 next_page_token,
-            } = response
-                .json()
-                .await
-                .map_err(|error| NookError::Serialization(error.to_string()))?;
+            } = DriveRequest::NamespaceLookup.json(request).await?;
             if incomplete_search
                 || matches!(&next_page_token, PageCompletion::Continue(token) if token.trim().is_empty() || !seen.insert(token.clone()))
             {
-                return Err(NookError::Drive(
-                    "Incomplete Google Drive namespace listing".to_owned(),
-                ));
+                return Err(
+                    DriveRequest::NamespaceLookup.protocol(ProtocolViolation::IncompleteListing)
+                );
             }
             for row in files.into_rows() {
                 let NamespaceFolderRow::Folder(folder) = row else {
-                    return Err(NookError::Drive(
-                        "Incomplete Drive namespace metadata".to_owned(),
-                    ));
+                    return Err(
+                        DriveRequest::NamespaceLookup.malformed(AnswerDefect::UnexpectedShape)
+                    );
                 };
                 if folder.mime_type == DRIVE_FOLDER_MIME_TYPE
                     && match query {
@@ -207,31 +195,21 @@ impl DriveNamespace<'_> {
     }
 
     async fn create(&self, parent: &DriveEventParent, name: &str) -> Result<String, NookError> {
-        let response = Client::new()
-            .post("https://www.googleapis.com/drive/v3/files")
-            .bearer_auth(self.token.expose())
-            .header("User-Agent", "nook-wasm")
-            .json(&NamespaceFolderMetadata {
-                name,
-                mime_type: DRIVE_FOLDER_MIME_TYPE,
-                parents: [Self::parent_id(parent)],
-            })
-            .send()
+        let created: DriveCreatedFolder = DriveRequest::NamespaceCreate
+            .json(
+                Client::new()
+                    .post("https://www.googleapis.com/drive/v3/files")
+                    .bearer_auth(self.token.expose())
+                    .header("User-Agent", "nook-wasm")
+                    .json(&NamespaceFolderMetadata {
+                        name,
+                        mime_type: DRIVE_FOLDER_MIME_TYPE,
+                        parents: [Self::parent_id(parent)],
+                    }),
+            )
             .await?;
-        if !response.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Google Drive namespace creation failed with status {}",
-                response.status()
-            )));
-        }
-        let created: DriveCreatedFolder = response
-            .json()
-            .await
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
         if created.id.trim().is_empty() || created.name != name {
-            return Err(NookError::Drive(
-                "Google Drive returned an invalid namespace folder.".to_owned(),
-            ));
+            return Err(DriveRequest::NamespaceCreate.malformed(AnswerDefect::UnexpectedShape));
         }
         Ok(created.id.trim().to_owned())
     }
@@ -291,9 +269,9 @@ impl DriveNamespace<'_> {
                 Ok(_) | Err(_) => continue,
             }
             if identity.id.trim().is_empty() || !identity_names.insert(identity.name.clone()) {
-                return Err(NookError::Drive(
-                    "Ambiguous Drive identity folder".to_owned(),
-                ));
+                return Err(
+                    DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)
+                );
             }
             let identity_folder = Self::child_parent(identity.id.trim().to_owned());
             let mut namespace_names = BTreeSet::new();
@@ -311,9 +289,8 @@ impl DriveNamespace<'_> {
                 let folder_id = folder.id.trim();
                 if placed.location().kind() == kind {
                     if folder_id.is_empty() || !namespace_names.insert(placed.clone()) {
-                        return Err(NookError::Drive(
-                            "Ambiguous Drive namespace folder".to_owned(),
-                        ));
+                        return Err(DriveRequest::NamespaceLookup
+                            .protocol(ProtocolViolation::AmbiguousNamespace));
                     }
                     listed.push(ListedNamespaceFolder {
                         placed,

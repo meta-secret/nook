@@ -4,6 +4,53 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(test, derive(strum::VariantArray))]
 pub enum ImportFeedbackKey {
+    PasskeyAlgorithm,
+    PasskeyBase64,
+    PasskeyContentTooLarge,
+    PasskeyCounterExhausted,
+    PasskeyCredentialDecode,
+    PasskeyCredentialDuplicateMember,
+    PasskeyCredentialIdMismatch,
+    PasskeyCredentialMissingMember,
+    PasskeyCurve,
+    PasskeyDetailDepthLimit,
+    PasskeyDetailInvalidUtf8,
+    PasskeyDetailInvalidValue,
+    PasskeyDetailLengthMismatch,
+    PasskeyDetailMalformed,
+    PasskeyDetailNone,
+    PasskeyDetailOutOfRange,
+    PasskeyDetailPrivateUse,
+    PasskeyDetailTextLabel,
+    PasskeyDetailTrailingBytes,
+    PasskeyDetailTruncated,
+    PasskeyDetailTypeMismatch,
+    PasskeyDetailUnknownVariant,
+    PasskeyDetailUnrecognized,
+    PasskeyEnvelopeDecode,
+    PasskeyEnvelopeDuplicateMember,
+    PasskeyEnvelopeMissingMember,
+    PasskeyEnvelopeVersion,
+    PasskeyInvalidCredentialId,
+    PasskeyInvalidFlags,
+    PasskeyInvalidKey,
+    PasskeyInvalidKeyOperations,
+    PasskeyInvalidKeyParameter,
+    PasskeyInvalidRpId,
+    PasskeyInvalidRpName,
+    PasskeyInvalidUserDisplayName,
+    PasskeyInvalidUserHandle,
+    PasskeyInvalidUserName,
+    PasskeyKeyType,
+    PasskeyMalformedEntry,
+    PasskeyMissingKeyParameter,
+    PasskeyMissingUserHandle,
+    PasskeyPrfState,
+    PasskeyRpIdMismatch,
+    PasskeySigningNotPermitted,
+    PasskeyUnsupportedExtension,
+    PasskeyUserHandleMismatch,
+    PasskeyUserIdMismatch,
     SkippedPasskeys,
 }
 
@@ -11,6 +58,61 @@ impl ImportFeedbackKey {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::PasskeyAlgorithm => "import_feedback.passkey_algorithm",
+            Self::PasskeyBase64 => "import_feedback.passkey_base64",
+            Self::PasskeyContentTooLarge => "import_feedback.passkey_content_too_large",
+            Self::PasskeyCounterExhausted => "import_feedback.passkey_counter_exhausted",
+            Self::PasskeyCredentialDecode => "import_feedback.passkey_credential_decode",
+            Self::PasskeyCredentialDuplicateMember => {
+                "import_feedback.passkey_credential_duplicate_member"
+            }
+            Self::PasskeyCredentialIdMismatch => "import_feedback.passkey_credential_id_mismatch",
+            Self::PasskeyCredentialMissingMember => {
+                "import_feedback.passkey_credential_missing_member"
+            }
+            Self::PasskeyCurve => "import_feedback.passkey_curve",
+            Self::PasskeyDetailDepthLimit => "import_feedback.passkey_detail_depth_limit",
+            Self::PasskeyDetailInvalidUtf8 => "import_feedback.passkey_detail_invalid_utf8",
+            Self::PasskeyDetailInvalidValue => "import_feedback.passkey_detail_invalid_value",
+            Self::PasskeyDetailLengthMismatch => "import_feedback.passkey_detail_length_mismatch",
+            Self::PasskeyDetailMalformed => "import_feedback.passkey_detail_malformed",
+            Self::PasskeyDetailNone => "import_feedback.passkey_detail_none",
+            Self::PasskeyDetailOutOfRange => "import_feedback.passkey_detail_out_of_range",
+            Self::PasskeyDetailPrivateUse => "import_feedback.passkey_detail_private_use",
+            Self::PasskeyDetailTextLabel => "import_feedback.passkey_detail_text_label",
+            Self::PasskeyDetailTrailingBytes => "import_feedback.passkey_detail_trailing_bytes",
+            Self::PasskeyDetailTruncated => "import_feedback.passkey_detail_truncated",
+            Self::PasskeyDetailTypeMismatch => "import_feedback.passkey_detail_type_mismatch",
+            Self::PasskeyDetailUnknownVariant => "import_feedback.passkey_detail_unknown_variant",
+            Self::PasskeyDetailUnrecognized => "import_feedback.passkey_detail_unrecognized",
+            Self::PasskeyEnvelopeDecode => "import_feedback.passkey_envelope_decode",
+            Self::PasskeyEnvelopeDuplicateMember => {
+                "import_feedback.passkey_envelope_duplicate_member"
+            }
+            Self::PasskeyEnvelopeMissingMember => "import_feedback.passkey_envelope_missing_member",
+            Self::PasskeyEnvelopeVersion => "import_feedback.passkey_envelope_version",
+            Self::PasskeyInvalidCredentialId => "import_feedback.passkey_invalid_credential_id",
+            Self::PasskeyInvalidFlags => "import_feedback.passkey_invalid_flags",
+            Self::PasskeyInvalidKey => "import_feedback.passkey_invalid_key",
+            Self::PasskeyInvalidKeyOperations => "import_feedback.passkey_invalid_key_operations",
+            Self::PasskeyInvalidKeyParameter => "import_feedback.passkey_invalid_key_parameter",
+            Self::PasskeyInvalidRpId => "import_feedback.passkey_invalid_rp_id",
+            Self::PasskeyInvalidRpName => "import_feedback.passkey_invalid_rp_name",
+            Self::PasskeyInvalidUserDisplayName => {
+                "import_feedback.passkey_invalid_user_display_name"
+            }
+            Self::PasskeyInvalidUserHandle => "import_feedback.passkey_invalid_user_handle",
+            Self::PasskeyInvalidUserName => "import_feedback.passkey_invalid_user_name",
+            Self::PasskeyKeyType => "import_feedback.passkey_key_type",
+            Self::PasskeyMalformedEntry => "import_feedback.passkey_malformed_entry",
+            Self::PasskeyMissingKeyParameter => "import_feedback.passkey_missing_key_parameter",
+            Self::PasskeyMissingUserHandle => "import_feedback.passkey_missing_user_handle",
+            Self::PasskeyPrfState => "import_feedback.passkey_prf_state",
+            Self::PasskeyRpIdMismatch => "import_feedback.passkey_rp_id_mismatch",
+            Self::PasskeySigningNotPermitted => "import_feedback.passkey_signing_not_permitted",
+            Self::PasskeyUnsupportedExtension => "import_feedback.passkey_unsupported_extension",
+            Self::PasskeyUserHandleMismatch => "import_feedback.passkey_user_handle_mismatch",
+            Self::PasskeyUserIdMismatch => "import_feedback.passkey_user_id_mismatch",
             Self::SkippedPasskeys => "import_feedback.skipped_passkeys",
         }
     }

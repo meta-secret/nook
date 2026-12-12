@@ -42,7 +42,18 @@ const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
 /// One signed request, ready for the transport.
 pub type S3HttpRequest = Request<Bytes>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+    tsify::Tsify,
+)]
+#[serde(rename_all = "camelCase")]
 pub enum S3SigningError {
     #[error("S3 request time is outside the signable range")]
     RequestTimeOutOfRange,

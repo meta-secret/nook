@@ -10,7 +10,6 @@ use crate::storage::provider_vault_listing::{DriveVaultListing, ProviderLocation
 use nook_core::{DriveEventParent, DriveVaultFolderSelection, ProviderVaultListing};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// What the signed-in Google account's Nook root holds.
@@ -29,7 +28,7 @@ pub enum NookGoogleDriveVaultListing {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn create_github_backup_repository(
     token: &str,
     repo: &str,
-) -> Result<(), JsError> {
+) -> Result<(), crate::NookRejection> {
     let token = nook_core::ProviderSecretText::try_from(token.to_owned())?;
     let name = nook_core::GithubRepoName::parse(repo)?;
     Ok(crate::GitHubStorageClient::new(&token)?.create_new_repository(&name).await?)
@@ -40,7 +39,7 @@ pub enum NookGoogleDriveVaultListing {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn existing_google_drive_vault_folder_id(
     access_token: &str,
-) -> Result<String, JsError> {
+) -> Result<String, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
     Ok(DriveStorageClient::new(&token).existing_nook_root().await?.folder_id)
 }
@@ -52,7 +51,7 @@ pub enum NookGoogleDriveVaultListing {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_google_drive_vaults(
     access_token: &str,
     session_app_id: &str,
-) -> Result<tsify::Ts<NookGoogleDriveVaultListing>, JsError> {
+) -> Result<tsify::Ts<NookGoogleDriveVaultListing>, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
     let listing = match DriveStorageClient::new(&token)
         .find_vault_folder()

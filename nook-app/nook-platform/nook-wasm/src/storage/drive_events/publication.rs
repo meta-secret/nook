@@ -4,7 +4,9 @@ use super::{
     CheckedEventWrite, DriveChecksum, DriveDiscovery, DriveEventFile, DriveEventStore, EventId,
     ListedEvent, NookError, RemoteEventRead,
 };
+use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{DriveEventParent, Sha256Hex};
+use nook_core::{DriveRequest, ProtocolViolation};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
@@ -42,9 +44,7 @@ impl CreatedDriveEvent {
                 != ListedEvent::Event(event_id.to_string())
             || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if &value != digest)
         {
-            return Err(NookError::Drive(
-                "Drive created an unexpected event file".to_owned(),
-            ));
+            return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::UnexpectedEvent));
         }
         Ok(self.metadata.id)
     }
@@ -67,16 +67,12 @@ impl DriveEventStore<'_> {
             discovery,
         } = request;
         if events.iter().any(|event| event.location() != self.location) {
-            return Err(NookError::Drive(
-                "Drive write targets another log".to_owned(),
-            ));
+            return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::InvalidTarget));
         }
         let mut expected = approved.clone();
         let mut current = self.discover_event_ids(discovery).await?;
         if !approved.is_subset(&current) {
-            return Err(NookError::Drive(
-                "Drive lost a previously admitted event".to_owned(),
-            ));
+            return Err(DriveRequest::ChangesList.protocol(ProtocolViolation::MissingEvent));
         }
         if current
             .difference(approved)
@@ -94,9 +90,9 @@ impl DriveEventStore<'_> {
             expected.insert(event.event_id().clone());
             current = self.discover_event_ids(discovery).await?;
             if !expected.is_subset(&current) || !discovery.confirms(event.event_id(), &digest) {
-                return Err(NookError::Drive(
-                    "Drive did not confirm the published inventory".to_owned(),
-                ));
+                return Err(
+                    DriveRequest::ChangesList.protocol(ProtocolViolation::EventConflictUnresolved)
+                );
             }
             if current != expected {
                 return Err(NookError::CloudInventoryConflict);

@@ -1,29 +1,41 @@
 //! A vault has one deterministic owner claim, independent of publisher.
 //! Retrying an interrupted bootstrap must prove the same placement.
+use super::transport::{Classified, SignedFor, SignedRequest};
 use super::{S3EventStore, S3Storage};
 use crate::NookError;
+use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
-    S3HeadPayload, S3HttpRequest, S3ObjectWrite, S3Placement, S3PlacementClaim, S3PlacementRemoval,
+    S3HeadPayload, S3ObjectWrite, S3Placement, S3PlacementClaim, S3PlacementRemoval, S3Request,
     S3RequestFailure, StoreId, VaultPlacement,
 };
 use reqwest::StatusCode;
+
+pub(super) enum PlacementRemoval {
+    IdentityLog,
+    Vault(Box<SignedRequest>),
+}
 
 impl S3Storage<'_> {
     pub(crate) async fn vault_placement(
         &self,
         store: &StoreId,
     ) -> Result<VaultPlacement, NookError> {
-        let request = S3PlacementClaim::lookup(self.signer(), store)?;
-        let response = Self::receive_head(request, S3HeadPayload::Marker).await?;
-        Ok(S3PlacementClaim::resolve(store, response)?)
+        let request =
+            S3PlacementClaim::lookup(self.signer(), store).signed_for(S3Request::PlacementRead)?;
+        let response = request.receive_head(S3HeadPayload::Marker).await?;
+        S3PlacementClaim::resolve(store, response).at(S3Request::PlacementRead)
     }
 }
 
 impl S3EventStore<'_> {
     pub(super) async fn verify_placement(&self) -> Result<(), NookError> {
         if let S3Placement::Vault(claim) = self.head_namespace().placement() {
-            let request = claim.read(self.storage.signer())?;
-            claim.verify(S3Storage::receive_head(request, S3HeadPayload::Marker).await?)?;
+            let request = claim
+                .read(self.storage.signer())
+                .signed_for(S3Request::PlacementRead)?;
+            claim
+                .verify(request.receive_head(S3HeadPayload::Marker).await?)
+                .at(S3Request::PlacementRead)?;
         }
         Ok(())
     }
@@ -32,37 +44,70 @@ impl S3EventStore<'_> {
         let S3Placement::Vault(claim) = self.head_namespace().placement() else {
             return Ok(());
         };
-        let get = claim.read(self.storage.signer())?;
-        let response = S3Storage::receive_head(get, S3HeadPayload::Marker).await?;
+        let get = claim
+            .read(self.storage.signer())
+            .signed_for(S3Request::PlacementRead)?;
+        let response = get.receive_head(S3HeadPayload::Marker).await?;
         if response.status != StatusCode::NOT_FOUND {
-            claim.verify(response)?;
+            claim.verify(response).at(S3Request::PlacementRead)?;
             return Ok(());
         }
         for _ in 0..3 {
-            let response = S3Storage::head_status(claim.create(self.storage.signer())?).await?;
+            let response = claim
+                .create(self.storage.signer())
+                .signed_for(S3Request::PlacementWrite)?
+                .head_status()
+                .await?;
             if response.status == StatusCode::CONFLICT {
                 continue;
             }
-            if response.into_object_write()? == S3ObjectWrite::AlreadyExists {
-                let get = claim.read(self.storage.signer())?;
-                claim.verify(S3Storage::receive_head(get, S3HeadPayload::Marker).await?)?;
+            if response.into_object_write().at(S3Request::PlacementWrite)?
+                == S3ObjectWrite::AlreadyExists
+            {
+                let get = claim
+                    .read(self.storage.signer())
+                    .signed_for(S3Request::PlacementRead)?;
+                claim
+                    .verify(get.receive_head(S3HeadPayload::Marker).await?)
+                    .at(S3Request::PlacementRead)?;
             }
             return Ok(());
         }
-        Err(S3RequestFailure::ManifestConflict.into())
+        Err(NookError::S3Request {
+            request: S3Request::PlacementWrite,
+            failure: S3RequestFailure::ManifestConflict,
+        })
     }
 
-    pub(super) async fn placement_removal(&self) -> Result<Option<S3HttpRequest>, NookError> {
+    pub(super) async fn placement_removal(&self) -> Result<PlacementRemoval, NookError> {
         let S3Placement::Vault(claim) = self.head_namespace().placement() else {
-            return Ok(None);
+            return Ok(PlacementRemoval::IdentityLog);
         };
-        let request = self.storage.signer().list_objects(&claim.listing())?;
-        let listing = S3Storage::receive_head(request, S3HeadPayload::Listing).await?;
-        let S3PlacementRemoval::Present(removal) = claim.removal(listing)? else {
-            return Err(S3RequestFailure::ManifestRollback.into());
+        let request = self
+            .storage
+            .signer()
+            .list_objects(&claim.listing())
+            .signed_for(S3Request::ObjectList)?;
+        let listing = request.receive_head(S3HeadPayload::Listing).await?;
+        let S3PlacementRemoval::Present(removal) =
+            claim.removal(listing).at(S3Request::ObjectList)?
+        else {
+            return Err(NookError::S3Request {
+                request: S3Request::ObjectList,
+                failure: S3RequestFailure::ManifestRollback,
+            });
         };
-        let get = removal.read(self.storage.signer())?;
-        let proof = S3Storage::receive_head(get, S3HeadPayload::Marker).await?;
-        Ok(Some(removal.delete(self.storage.signer(), proof)?))
+        let get = removal
+            .read(self.storage.signer())
+            .signed_for(S3Request::PlacementRead)?;
+        let proof = get.receive_head(S3HeadPayload::Marker).await?;
+        if !proof.status.is_success() {
+            return Err(S3Request::PlacementRead.answered(proof.status));
+        }
+        Ok(PlacementRemoval::Vault(Box::new(
+            removal
+                .delete(self.storage.signer(), proof)
+                .signed_for(S3Request::ObjectDelete)?,
+        )))
     }
 }

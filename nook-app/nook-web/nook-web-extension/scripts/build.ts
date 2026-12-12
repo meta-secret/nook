@@ -237,6 +237,10 @@ async function buildSveltePage(page: ExtensionPageBuild) {
       sourcemap: true,
       rollupOptions: {
         input: layout.inputs.map((html) => join(root, html)),
+        output: {
+          assetFileNames: ({ names }) =>
+            extensionPageBuildPlan.assetFileName(page, names),
+        },
       },
     },
     resolve: {
@@ -300,22 +304,20 @@ await Promise.all([
     join(projectRoot, 'src/offscreen/session.html'),
     'offscreen/session.html',
   ),
-  copyStaticFile(
-    join(sharedRoot, 'src/vault-app/lib/nook-wasm/nook_wasm_bg.wasm'),
-    'background/nook_wasm_bg.wasm',
-  ),
+  ...extensionPageBuildPlan.sharedWasm.map(async ({ source, destination }) => {
+    const [input, emitted] = await Promise.all([
+      readFile(join(sharedRoot, source)),
+      readFile(join(distDir, destination)),
+    ])
+    if (!input.equals(emitted)) {
+      throw new Error(`Extension WASM differs from its input: ${destination}`)
+    }
+  }),
   // The offscreen document decodes captured QR pictures with this reader; it
   // is an extension page, so the package CSP's 'wasm-unsafe-eval' covers it.
   copyStaticFile(
     Bun.resolveSync('zxing-wasm/reader/zxing_reader.wasm', projectRoot),
     'offscreen/zxing_reader.wasm',
-  ),
-  copyStaticFile(
-    join(
-      sharedRoot,
-      'src/extension/nook-companion-wasm/nook_companion_wasm_bg.wasm',
-    ),
-    'content/nook_companion_wasm_bg.wasm',
   ),
   copyStaticFile(
     join(projectRoot, 'src/content/companion-wasm-host.html'),

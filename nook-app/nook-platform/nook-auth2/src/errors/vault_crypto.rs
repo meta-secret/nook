@@ -5,7 +5,11 @@ use thiserror::Error;
 
 pub type VaultCryptoResult<T> = Result<T, VaultCryptoError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(VaultCryptoErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Which vault encryption step failed, without its library message.")]
 pub enum VaultCryptoError {
     #[error("Encryption setup error: {0}")]
     EncryptSetup(String),

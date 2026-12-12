@@ -488,7 +488,7 @@ mod sentinel_genesis_storage_tests {
 
     #[wasm_bindgen_test]
     async fn vault_blob_registry_and_pending_slot_keep_local_projection_order()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let store_id = "store_indexeddb01";
         NookDatabase::save_vault_blob(SaveVaultBlobRequest {
@@ -530,7 +530,7 @@ mod sentinel_genesis_storage_tests {
 
     #[wasm_bindgen_test]
     async fn secret_search_buckets_round_trip_and_reject_out_of_range_writes()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let store_id = "store_search01";
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
@@ -577,7 +577,7 @@ mod sentinel_genesis_storage_tests {
 
     #[wasm_bindgen_test]
     async fn local_vault_validation_rejects_empty_or_unknown_updates()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         assert!(NookDatabase::save_to_indexed_db(" ").await.is_err());
         assert!(NookDatabase::save_to_indexed_db("not yaml").await.is_err());
@@ -602,8 +602,7 @@ mod sentinel_genesis_storage_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_vault_import_label_switch_and_legacy_cleanup()
-    -> Result<(), wasm_bindgen::JsError> {
+    async fn local_vault_import_label_switch_and_legacy_cleanup() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let first_id = nook_core::StoreId::generate()?.to_string();
         let second_id = nook_core::StoreId::generate()?.to_string();
@@ -646,11 +645,11 @@ mod sentinel_genesis_storage_tests {
         );
         let VaultSnapshotLookup::Stored(renamed) = NookDatabase::load_vault_blob(&first_id).await?
         else {
-            return Err(wasm_bindgen::JsError::new("renamed vault missing"));
+            return Err(NookError::invariant("renamed vault missing"));
         };
         let renamed_name = nook_core::VaultFormatDocument::new(&renamed)
             .name()
-            .map_err(|error| wasm_bindgen::JsError::new(&error.to_string()))?;
+            .map_err(NookError::from)?;
         assert!(matches!(
             renamed_name,
             nook_core::VaultName::Named(name) if name == "Renamed"

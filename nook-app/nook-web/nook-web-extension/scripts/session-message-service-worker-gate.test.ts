@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
-import { ok } from 'neverthrow'
+import { ok, err, type Result } from 'neverthrow'
+import { DeviceProtectionSessionFailure } from '../src/lib/passkey-ceremony-error'
+import { SessionOperationFailureKind } from '../src/lib/session-operation-queue'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
 import {
   ExtensionSessionMessageDispatcher,
@@ -227,12 +229,16 @@ const expectedAudiences: Readonly<
 
 /** The installed offscreen listener with a recording session behind it. */
 class OffscreenGateFixture {
-  readonly enqueued = mock((request: ExtensionSessionRequest) => {
-    void request
-    return Promise.resolve(
-      ok<GateResponse, SessionOperationFailure>({ ok: true }),
-    )
-  })
+  readonly enqueued = mock(
+    (
+      request: ExtensionSessionRequest,
+    ): Promise<Result<GateResponse, SessionOperationFailure>> => {
+      void request
+      return Promise.resolve(
+        ok<GateResponse, SessionOperationFailure>({ ok: true }),
+      )
+    },
+  )
   readonly handled = mock((request: ExtensionSessionRequest) => {
     void request
     return Promise.resolve(
@@ -394,6 +400,38 @@ describe('offscreen session sender policy', () => {
 })
 
 describe('installed offscreen listener gate', () => {
+  test('only an admitted extension page receives its device operation cause', async () => {
+    const fixture = new OffscreenGateFixture()
+    const request: ExtensionSessionRequest = {
+      type: ExtensionSessionMessageType.CreatePin,
+      payload: {
+        pin: '528431',
+        queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
+      },
+    }
+    const failure = DeviceProtectionSessionFailure.capture(request.type)(
+      new Error('private details'),
+    )
+    fixture.enqueued.mockResolvedValue(err(failure))
+    const generic = { ok: false, error: SessionOperationFailureKind.Failed }
+    for (const [, sender] of SessionSenders.extensionPages()) {
+      expect(await fixture.send(request, sender)).toEqual({
+        ...generic,
+        stage: ExtensionSessionMessageType.CreatePin,
+        cause: { kind: 'foreign', detail: { class: 'error' } },
+      })
+    }
+    expect(await fixture.send(request, SessionSenders.serviceWorker())).toEqual(
+      generic,
+    )
+    expect(await fixture.send(request, SessionSenders.contentScript())).toEqual(
+      SessionSenders.forbidden,
+    )
+    expect(
+      await fixture.send(SessionRequests.status(), SessionSenders.sidePanel()),
+    ).toEqual(generic)
+  })
+
   test('forwards worker-only requests from the service worker', async () => {
     for (const request of SessionRequests.workerOnly()) {
       const fixture = new OffscreenGateFixture()

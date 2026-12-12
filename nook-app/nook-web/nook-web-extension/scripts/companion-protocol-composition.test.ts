@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { rejects } from 'node:assert/strict'
+import { rejects, throws } from 'node:assert/strict'
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { Effect } from 'effect'
 import {
@@ -49,6 +49,7 @@ import {
   seal_auth_providers_for_device_public_key,
   VaultApplication,
   type CompanionPairingRequest,
+  type NookFailure,
 } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm.js'
 import {
   ProviderRowFixture,
@@ -211,7 +212,14 @@ class CompanionPairingApprovalFixture {
         substituteProvider,
       }
       if (substituteProvider) {
-        expect(() => this.attempt(request)).toThrow('ProviderManifestMismatch')
+        const cause: NookFailure = {
+          kind: 'vault',
+          detail: {
+            kind: 'companionPairing',
+            detail: 'providerManifestMismatch',
+          },
+        }
+        throws(() => this.attempt(request), { name: 'NookFailure', cause })
       } else {
         const admission = this.attempt(request)
         expect(admission).toBeInstanceOf(
@@ -471,7 +479,11 @@ describe('generated companion protocol composition', () => {
     for (const origin of ['', 'https://']) {
       const listing = extension.list_website_login_accounts(origin)
       await rejects(listing, Error)
-      await rejects(listing, /Invalid requesting login origin:/)
+      const cause: NookFailure = {
+        kind: 'vault',
+        detail: { kind: 'websiteHostInvalid' },
+      }
+      await rejects(listing, { name: 'NookFailure', cause })
     }
 
     const accounts = await extension.list_website_login_accounts(

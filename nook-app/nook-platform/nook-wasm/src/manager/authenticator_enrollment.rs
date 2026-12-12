@@ -7,7 +7,7 @@ use nook_core::{
     AuthenticatorEnrollmentSave, BackupCodeAttachMode, NookReviewedAuthenticatorLabels, SecretId,
     SecretType, SecretValue, ValidationError,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Proof that reviewed authenticator recovery codes were persisted exactly.
@@ -41,13 +41,13 @@ impl NookVaultManager {
         &mut self,
         id: String,
         yaml: String,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookError> {
         let yaml = Zeroizing::new(yaml);
-        self.add_secret(
-            id.clone(),
-            SecretType::Authenticator,
-            yaml.as_str().to_owned(),
-        )
+        self.add_secret_inner(super::secrets::SecretAdditionInput {
+            id: id.clone(),
+            secret_type: SecretType::Authenticator,
+            data: yaml.as_str().to_owned(),
+        })
         .await?;
         Ok(id)
     }
@@ -57,7 +57,7 @@ impl NookVaultManager {
         secret_id: &str,
         codes: Vec<String>,
         mode: &str,
-    ) -> Result<NookAuthenticatorBackupAttachResult, JsError> {
+    ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
         let mode = BackupCodeAttachMode::parse(mode)
             .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
         let reviewed_codes = Zeroizing::new(
@@ -90,8 +90,8 @@ impl NookVaultManager {
             }
             mut other => {
                 other.zeroize_plaintext();
-                Err(NookError::Decryption(
-                    "Selected secret is not an authenticator item.".to_owned(),
+                Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::AuthenticatorExpected,
                 ))
             }
         };
@@ -228,7 +228,7 @@ impl NookVaultManager {
         page_origin: &str,
         reviewed_issuer: &str,
         reviewed_account: &str,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         let authenticator = AuthenticatorEnrollmentSave {
@@ -253,6 +253,7 @@ impl NookVaultManager {
             .to_string();
         self.persist_authenticator_yaml(id, yaml.as_str().to_owned())
             .await
+            .map_err(Into::into)
     }
 
     /// Attach reviewed recovery codes to an authenticator via replace/merge.
@@ -263,10 +264,11 @@ impl NookVaultManager {
         secret_id: &str,
         codes: Vec<String>,
         mode: &str,
-    ) -> Result<NookAuthenticatorBackupAttachResult, JsError> {
+    ) -> Result<NookAuthenticatorBackupAttachResult, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.attach_authenticator_backup_codes_inner(secret_id, codes, mode)
             .await
+            .map_err(Into::into)
     }
 }

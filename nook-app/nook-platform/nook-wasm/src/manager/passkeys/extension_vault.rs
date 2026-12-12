@@ -9,7 +9,7 @@ use nook_core::{
     VaultCrypto, VaultProjectionObservation, VaultProjectionRefresh, VaultSessionProjection,
     VaultType,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 struct ExtensionVaultOpenRequest {
     store_id: StoreId,
@@ -57,8 +57,8 @@ impl ExtensionVaultOpenRequest {
     fn validate_identity(&self, unlocked: ExtensionUnlockedIdentity<'_>) -> Result<(), NookError> {
         match self.identity_match(unlocked) {
             ExtensionGrantIdentityMatch::Matched => Ok(()),
-            ExtensionGrantIdentityMatch::Mismatched => Err(NookError::Decryption(
-                "Approved extension grant does not match the unlocked device.".to_owned(),
+            ExtensionGrantIdentityMatch::Mismatched => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ExtensionGrantMismatch,
             )),
         }
     }
@@ -106,8 +106,8 @@ impl NookVaultManager {
         )? {
             DeviceAuthorization::Granted(envelopes) => envelopes,
             DeviceAuthorization::NotGranted => {
-                return Err(NookError::Decryption(
-                    "Extension vault grant is missing or revoked.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::ExtensionGrantMissing,
                 ));
             }
         };
@@ -167,8 +167,8 @@ impl NookVaultManager {
             ));
         }
         if self.device.identity_private_key.is_empty() {
-            return Err(NookError::Decryption(
-                "Extension device identity is locked.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ProtectedIdentityMissing,
             ));
         }
         Ok(())
@@ -184,7 +184,7 @@ impl NookVaultManager {
         expected_device_id: &str,
         expected_device_public_key: &str,
         expected_device_signing_public_key: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         self.open_extension_passkey_vault(&ExtensionVaultOpenRequest {
             store_id: StoreId::parse(expected_store_id)?,
             app_id: DeviceId::parse(expected_device_id)?,
@@ -381,7 +381,9 @@ mod tests {
                 identity: &fixture.identity,
                 signing_public_key: &other_signing.public_key(),
             }),
-            Err(NookError::Decryption(_))
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ExtensionGrantMismatch
+            ))
         ));
         let other_identity = DeviceIdentity::generate()?;
         assert!(matches!(
@@ -389,7 +391,9 @@ mod tests {
                 identity: &other_identity,
                 signing_public_key: &fixture.signing.public_key(),
             }),
-            Err(NookError::Decryption(_))
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ExtensionGrantMismatch
+            ))
         ));
         Ok(())
     }
@@ -475,7 +479,7 @@ mod tests {
         manager.vault.search_catalog_dirty = false;
         assert!(matches!(
             manager.hydrate_extension_vault_projection(fixture.request()),
-            Err(NookError::Encryption(_))
+            Err(NookError::MultiDevice(_))
         ));
         assert_eq!(manager.vault.store_id, "prior vault");
         assert!(!manager.vault.search_catalog_dirty);
@@ -511,12 +515,12 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::NookVaultManager;
+    use crate::NookError;
     use nook_core::{DeviceIdentity, StoreId};
-    use wasm_bindgen::JsError;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    async fn opening_passkey_vault_rejects_malformed_grants_before_storage() -> Result<(), JsError>
+    async fn opening_passkey_vault_rejects_malformed_grants_before_storage() -> Result<(), NookError>
     {
         let identity = DeviceIdentity::generate()?;
         let store_id = StoreId::generate()?.to_string();

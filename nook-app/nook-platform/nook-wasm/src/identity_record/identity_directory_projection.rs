@@ -5,8 +5,8 @@ use super::{
     NookIdentityDirectorySnapshot, NookIdentitySnapshot, NookSelectedVaultIdentityContextKind,
 };
 use crate::BrowserSelectedVaultContextKind;
+use crate::NookError;
 use crate::device_access::NookDeviceAccessSnapshot;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -30,11 +30,12 @@ impl NookIdentityDirectorySnapshot {
             reason = "FFI boundary: accepts the identity-array index as a JavaScript Number scalar"
         )
     )]
-    pub fn identity(&self, index: usize) -> Result<NookIdentitySnapshot, wasm_bindgen::JsError> {
+    pub fn identity(&self, index: usize) -> Result<NookIdentitySnapshot, crate::NookRejection> {
         self.identities
             .get(index)
             .cloned()
-            .ok_or_else(|| JsError::new("Identity index is out of bounds"))
+            .ok_or_else(|| NookError::invariant("Identity index is out of bounds"))
+            .map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = selectedVaultContextKind)]
@@ -47,15 +48,18 @@ impl NookIdentityDirectorySnapshot {
         )
     }
 
-    pub fn current_browser_identity(&self) -> Result<NookIdentitySnapshot, wasm_bindgen::JsError> {
+    pub fn current_browser_identity(&self) -> Result<NookIdentitySnapshot, crate::NookRejection> {
         if self.selected_vault_context_kind()
             != NookSelectedVaultIdentityContextKind::LinkedWithCurrent
         {
-            return Err(JsError::new(
+            return Err(NookError::invariant(
                 "No linked identity grants this browser access to the selected vault",
-            ));
+            )
+            .into());
         }
-        NookIdentitySnapshot::current_browser_identity(&self.identities).cloned()
+        NookIdentitySnapshot::current_browser_identity(&self.identities)
+            .cloned()
+            .map_err(Into::into)
     }
 
     /// Return access evidence captured from the same protected app ID as the
@@ -75,10 +79,10 @@ impl NookIdentityDirectorySnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = selectedIdentityId)]
-    pub fn selected_identity_id(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn selected_identity_id(&self) -> Result<String, crate::NookRejection> {
         match &self.selection {
             NookIdentityDirectorySelection::Empty => {
-                Err(JsError::new("Identity directory has no selection"))
+                Err(NookError::invariant("Identity directory has no selection").into())
             }
             NookIdentityDirectorySelection::Selected(identity_id) => Ok(identity_id.clone()),
         }

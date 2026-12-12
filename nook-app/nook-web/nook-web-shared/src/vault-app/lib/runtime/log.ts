@@ -6,8 +6,7 @@
  * ring buffer), `nook-core`/`nook-wasm` `tracing` events — lives in WASM. This
  * module makes the WASM logger the single console authority for the web app:
  * - captures the ORIGINAL `console.*` methods at load,
- * - patches `console.*` so every call still prints (via the originals) AND is
- *   persisted through the `log_record` binding,
+ * - echoes console calls unchanged, persisting only their method and arity,
  * - exposes `window.__nookConsole.echo` so Rust `tracing` events (already
  *   persisted by the WASM layer) print through the same original methods,
  * - forwards `createLogger(scope).info(…)` calls: echo once via the originals,
@@ -25,8 +24,6 @@
 
 import {
   type LogEntry,
-  classify_vault_recovery_error,
-  VaultRecoveryErrorKind,
   log_record,
   log_clear,
   log_count,
@@ -42,25 +39,6 @@ import { LogLevel } from "./log-level";
 export { LogLevel } from "./log-level";
 
 export type { LogEntry } from "$app-wasm";
-
-type RuntimeFailureDetails = {
-  readonly message: string;
-  readonly stack?: string;
-};
-
-export class RuntimeFailure {
-  readonly message: string;
-  readonly stack?: string;
-
-  constructor(details: RuntimeFailureDetails) {
-    this.message = details.message;
-    if (details.stack) this.stack = details.stack;
-  }
-
-  vaultRecoveryKind(): VaultRecoveryErrorKind {
-    return classify_vault_recovery_error(this.message);
-  }
-}
 
 const LOG_LEVELS: readonly LogLevel[] = [
   LogLevel.Error,
@@ -281,17 +259,6 @@ class BrowserLogRuntime {
     if (readiness.kind === LogRuntimeReadinessKind.Ready) return;
     await readiness.completion;
   }
-  runtimeFailure<NativeCause>(cause: NativeCause): RuntimeFailure {
-    const details: RuntimeFailureDetails =
-      cause instanceof Error
-        ? {
-            message: cause.message,
-            ...(cause.stack ? { stack: cause.stack } : {}),
-          }
-        : { message: String(cause) };
-    return new RuntimeFailure(details);
-  }
-
   runtimeError<NativeCause>(cause: NativeCause): Error {
     return cause instanceof Error ? cause : new Error(String(cause));
   }
@@ -322,21 +289,6 @@ class BrowserLogRuntime {
       ((v) => (v ? v : ""))(import.meta.env?.VITE_LOG_LEVEL),
     );
     return env.kind === LogLevelParseKind.Valid ? env.level : LogLevel.Info;
-  }
-
-  private stringifyArgs(args: ConsoleArguments): string {
-    return args
-      .map((arg) => {
-        if (typeof arg === "string") return arg;
-        if (arg instanceof Error)
-          return ((...[v = `${arg.name}: ${arg.message}`]) => v)(arg.stack);
-        try {
-          return JSON.stringify(arg);
-        } catch {
-          return String(arg);
-        }
-      })
-      .join(" ");
   }
 
   private levelRank(level: LogLevel): number {
@@ -483,17 +435,46 @@ class BrowserLogRuntime {
     );
   }
 
-  sanitizeLogUrl(url: string): string {
-    try {
-      const parsed =
-        "location" in globalThis ? new URL(url, location.href) : new URL(url);
-      parsed.search = "";
-      parsed.hash = "";
-      return parsed.toString();
-    } catch {
-      const [withoutQuery = url] = url.split("?");
-      const [withoutHash = withoutQuery] = withoutQuery.split("#");
-      return withoutHash;
+  /** Interceptors run before WASM is ready and see third-party values. Never
+   * persist filenames, URLs, method extensions, error text, stacks or objects. */
+  private failureCategory<Thrown>(cause: Thrown): string {
+    switch (cause instanceof Error) {
+      case true:
+        return "error";
+      case false:
+        return "nonError";
+    }
+  }
+
+  private responseStatus(status: number): string {
+    switch (Number.isInteger(status) && status >= 0 && status <= 599) {
+      case true:
+        return String(status);
+      case false:
+        return "unavailable";
+    }
+  }
+
+  private requestMethod([input, init]: LogFetchRequest): string {
+    const method =
+      init?.method || (input instanceof Request && input.method) || "GET";
+    switch (method.toUpperCase()) {
+      case "GET":
+        return "GET";
+      case "HEAD":
+        return "HEAD";
+      case "POST":
+        return "POST";
+      case "PUT":
+        return "PUT";
+      case "DELETE":
+        return "DELETE";
+      case "PATCH":
+        return "PATCH";
+      case "OPTIONS":
+        return "OPTIONS";
+      default:
+        return "OTHER";
     }
   }
 
@@ -522,29 +503,18 @@ class BrowserLogRuntime {
       >[0] = {
         level: LogLevel.Error,
         scope: "window",
-        message: `${event.message || "Uncaught error"} source=${this.sanitizeLogUrl(event.filename)} line=${event.lineno} column=${event.colno}${event.error instanceof Error && event.error.stack ? ` stack=${event.error.stack}` : ""}`,
+        message: this.failureCategory(event.error),
       };
       this.captureDiagnostic(captureDiagnosticArgs);
     });
 
     window.addEventListener("unhandledrejection", (event) => {
-      if (
-        event.reason instanceof Error &&
-        event.reason.stack &&
-        this.isIgnoredErrorSource(event.reason.stack)
-      )
-        return;
-      const message =
-        event.reason instanceof Error
-          ? `${event.reason.name}: ${event.reason.message}`
-          : this.stringifyArgs([event.reason]);
-      if (this.isIgnoredErrorSource(message)) return;
       const captureDiagnosticArgs2: Parameters<
         typeof this.captureDiagnostic
       >[0] = {
         level: LogLevel.Error,
         scope: "unhandledrejection",
-        message: `${message}${event.reason instanceof Error && event.reason.stack ? ` stack=${event.reason.stack}` : " stack=unavailable"}`,
+        message: this.failureCategory(event.reason),
       };
       this.captureDiagnostic(captureDiagnosticArgs2);
     });
@@ -564,17 +534,17 @@ class BrowserLogRuntime {
         : {};
     const wrapped = Object.assign(
       async (...fetchRequest: LogFetchRequest): Promise<Response> => {
-        const [input, init] = fetchRequest;
+        const [input] = fetchRequest;
         const response = await originalFetch(...fetchRequest);
         if (!response.ok) {
-          const url = this.sanitizeLogUrl(this.resolveFetchUrl(input));
+          const url = this.resolveFetchUrl(input);
           if (!this.isIgnoredErrorSource(url)) {
             const captureDiagnosticArgs3: Parameters<
               typeof this.captureDiagnostic
             >[0] = {
               level: LogLevel.Warn,
               scope: "fetch",
-              message: `HTTP ${response.status} ${response.statusText} url=${url} method=${((...[v = "GET"]) => v)(init?.method)}`,
+              message: `HTTP ${this.responseStatus(response.status)} method=${this.requestMethod(fetchRequest)}`,
             };
             this.captureDiagnostic(captureDiagnosticArgs3);
           }
@@ -758,7 +728,7 @@ class BrowserLogRuntime {
             {
               level,
               scope: "console",
-              message: this.stringifyArgs(args),
+              message: `method=${method} arguments=${args.length}`,
             };
           this.persistMessage(persistMessageArgs2);
         }

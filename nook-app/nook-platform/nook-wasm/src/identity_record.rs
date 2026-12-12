@@ -16,7 +16,6 @@ use nook_core::{
     IdentityVaultAppGrantKind, IdentityVaultLinks, IdentityVaultLinksRequest,
 };
 use nook_core::{LocalIdentityLog, MemberLabelState};
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod identity_directory_projection;
@@ -151,10 +150,12 @@ impl NookIdentityMemberSnapshot {
         }
     }
 
-    pub fn label(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn label(&self) -> Result<String, crate::NookRejection> {
         match &self.label {
             MemberLabelState::Named(label) => Ok(label.clone()),
-            MemberLabelState::Unnamed => Err(JsError::new("Identity member label is unknown")),
+            MemberLabelState::Unnamed => {
+                Err(NookError::invariant("Identity member label is unknown").into())
+            }
         }
     }
 }
@@ -188,7 +189,7 @@ impl NookIdentitySnapshot {
         record: &nook_core::IdentityRecord,
         current_app_id: &CurrentAppIdentity,
         local_protections: &[LocalAppProtection],
-    ) -> Result<Self, JsError> {
+    ) -> Result<Self, NookError> {
         let mut snapshot = Self::from_record(record, current_app_id, local_protections);
         // A named but empty keyring already has a control log. Only check
         // storage for local slots whose shape still allows rebinding.
@@ -275,7 +276,7 @@ impl NookIdentitySnapshot {
 
     /// Three words derived from the identity id, the same ones a provider
     /// listing shows for it.
-    pub fn words(&self) -> Result<Vec<String>, wasm_bindgen::JsError> {
+    pub fn words(&self) -> Result<Vec<String>, crate::NookRejection> {
         let identity_id = nook_core::IdentityId::parse(&self.identity_id)?;
         Ok(nook_core::IdentityWords::of(&identity_id).words().to_vec())
     }
@@ -365,10 +366,10 @@ impl NookIdentitySnapshotLoad {
         }
     }
 
-    pub fn snapshot(&self) -> Result<NookIdentitySnapshot, wasm_bindgen::JsError> {
+    pub fn snapshot(&self) -> Result<NookIdentitySnapshot, crate::NookRejection> {
         match &self.0 {
             NookIdentitySnapshotLoadValue::Missing => {
-                Err(JsError::new("Local identity snapshot is missing"))
+                Err(NookError::invariant("Local identity snapshot is missing").into())
             }
             NookIdentitySnapshotLoadValue::Present(snapshot) => Ok(snapshot.clone()),
         }
@@ -460,7 +461,7 @@ impl NookIdentityDirectorySnapshotRequest {
 
 #[wasm_bindgen]
 impl NookIdentityDirectorySnapshotRequest {
-    pub async fn resolve(&self) -> Result<NookIdentityDirectorySnapshot, wasm_bindgen::JsError> {
+    pub async fn resolve(&self) -> Result<NookIdentityDirectorySnapshot, crate::NookRejection> {
         NookIdentityDirectorySnapshot::identity_directory_snapshot_for_session(
             BrowserIdentityDirectorySnapshotForSession {
                 session_app_id: &self.session_app_id,
@@ -469,22 +470,21 @@ impl NookIdentityDirectorySnapshotRequest {
             },
         )
         .await
+        .map_err(Into::into)
     }
 }
 
 impl NookIdentityDirectorySnapshot {
     async fn identity_directory_snapshot_for_session(
         request: BrowserIdentityDirectorySnapshotForSession<'_>,
-    ) -> Result<NookIdentityDirectorySnapshot, wasm_bindgen::JsError> {
+    ) -> Result<NookIdentityDirectorySnapshot, crate::NookError> {
         let BrowserIdentityDirectorySnapshotForSession {
             session_app_id,
             session_unlocked,
             selected_store_id,
         } = request;
         let session_app_id = session_app_id.trim();
-        let projection = NookDatabase::load_local_identity_projection(session_app_id)
-            .await
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let projection = NookDatabase::load_local_identity_projection(session_app_id).await?;
         let protected = projection.protected;
         let current_app = if session_app_id.is_empty() {
             match &protected {
@@ -580,11 +580,11 @@ impl NookIdentityDirectorySnapshot {
 impl NookIdentitySnapshot {
     fn current_browser_identity(
         identities: &[NookIdentitySnapshot],
-    ) -> Result<&NookIdentitySnapshot, JsError> {
+    ) -> Result<&NookIdentitySnapshot, NookError> {
         identities
             .iter()
             .find(|identity| identity.local_access == NookIdentityLocalAccessKind::CurrentBrowser)
-            .ok_or_else(|| JsError::new("No linked identity belongs to this browser"))
+            .ok_or_else(|| NookError::invariant("No linked identity belongs to this browser"))
     }
 }
 
@@ -647,7 +647,7 @@ impl NookSelectedVaultIdentityContextKind {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub async fn load_identity_directory_snapshot()
--> Result<NookIdentityDirectorySnapshot, wasm_bindgen::JsError> {
+-> Result<NookIdentityDirectorySnapshot, crate::NookRejection> {
     NookIdentityDirectorySnapshot::identity_directory_snapshot_for_session(
         BrowserIdentityDirectorySnapshotForSession {
             session_app_id: "",
@@ -656,6 +656,7 @@ pub async fn load_identity_directory_snapshot()
         },
     )
     .await
+    .map_err(Into::into)
 }
 
 #[wasm_bindgen]
@@ -663,17 +664,16 @@ pub async fn load_identity_directory_snapshot()
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn select_identity(identity_id: String) -> Result<(), wasm_bindgen::JsError> {
-    let identity_id =
-        IdentityId::parse(&identity_id).map_err(|error| JsError::new(&error.to_string()))?;
+pub async fn select_identity(identity_id: String) -> Result<(), crate::NookRejection> {
+    let identity_id = IdentityId::parse(&identity_id).map_err(NookError::from)?;
     NookDatabase::update_identity_directory(move |directory| {
         directory
             .select(&identity_id)
             .map(IdentityDirectoryWrite::from)
-            .map_err(|rejected| NookError::Database(rejected.into_cause().to_string()))
+            .map_err(|rejected| NookError::from(rejected.into_cause()))
     })
     .await
-    .map_err(|error| JsError::new(&error.to_string()))
+    .map_err(Into::into)
 }
 
 #[wasm_bindgen]
@@ -681,27 +681,20 @@ pub async fn select_identity(identity_id: String) -> Result<(), wasm_bindgen::Js
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub async fn load_identity_snapshot() -> Result<NookIdentitySnapshotLoad, wasm_bindgen::JsError> {
-    let current_app = match NookDatabase::load_wrapped_device_identity()
-        .await
-        .map_err(|error| JsError::new(&error.to_string()))?
-    {
+pub async fn load_identity_snapshot() -> Result<NookIdentitySnapshotLoad, crate::NookRejection> {
+    let current_app = match NookDatabase::load_wrapped_device_identity().await? {
         ProtectedIdentityLookup::Configured(identity) => {
             CurrentAppIdentity::Identified(identity.app_id)
         }
         ProtectedIdentityLookup::Unconfigured => CurrentAppIdentity::Unidentified,
     };
-    let SelectedIdentityRecord::Selected(record) = NookDatabase::load_selected_identity()
-        .await
-        .map_err(|error| JsError::new(&error.to_string()))?
+    let SelectedIdentityRecord::Selected(record) = NookDatabase::load_selected_identity().await?
     else {
         return Ok(NookIdentitySnapshotLoad(
             NookIdentitySnapshotLoadValue::Missing,
         ));
     };
-    let keyring = NookDatabase::load_keyring()
-        .await
-        .map_err(|error| JsError::new(&error.to_string()))?;
+    let keyring = NookDatabase::load_keyring().await?;
     let local_protections = LocalAppProtection::local_app_protections(&keyring);
     Ok(NookIdentitySnapshotLoad(
         NookIdentitySnapshotLoadValue::Present(

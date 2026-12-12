@@ -86,8 +86,8 @@ impl NookVaultManager {
             }),
         }?;
         if stored_device_id.as_str() != device_id.as_str() {
-            return Err(NookError::Decryption(
-                "Approved extension device does not match the protected local identity.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ExtensionGrantMismatch,
             ));
         }
         Ok(ExtensionImportTargets {
@@ -196,9 +196,8 @@ impl NookVaultManager {
         )
         .await?;
         if self.device.public_app_id() != targets.device_id.as_str() {
-            return Err(NookError::Decryption(
-                "Approved extension device does not match the active protected local identity."
-                    .to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ExtensionGrantMismatch,
             ));
         }
         Self::validate_extension_import_records(&targets.store_id, &records)?;

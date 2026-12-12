@@ -93,11 +93,12 @@ impl NookVaultManager {
         meta: &nook_core::VaultMetaState,
         identity: &nook_core::DeviceIdentity,
     ) -> Result<nook_core::VaultKeys, NookError> {
-        let envelopes = meta.auth.get(&identity.auth_id()).ok_or_else(|| {
-            NookError::Database(
-                "The current security epoch no longer authorizes this device.".to_owned(),
-            )
-        })?;
+        let envelopes = meta
+            .auth
+            .get(&identity.auth_id())
+            .ok_or(NookError::Precondition(
+                nook_core::EnginePrecondition::SecurityEpochUnauthorized,
+            ))?;
         Ok(nook_core::VaultKeys {
             secrets_key: identity.decrypt_envelope(&envelopes.secrets_key)?,
             members_key: identity.decrypt_envelope(&envelopes.members_key)?,
@@ -182,9 +183,9 @@ impl NookVaultManager {
             RemoteEventLogClassification::Empty
             | RemoteEventLogClassification::SameStore { .. } => Ok(()),
             RemoteEventLogClassification::DifferentStore { .. }
-            | RemoteEventLogClassification::MultipleStores { .. } => {
-                Err(NookError::VaultFolderHoldsAnotherVault)
-            }
+            | RemoteEventLogClassification::MultipleStores { .. } => Err(NookError::Refusal(
+                nook_core::Refusal::VaultFolderHoldsAnotherVault,
+            )),
         }
     }
 
@@ -313,7 +314,7 @@ impl NookVaultManager {
         &mut self,
     ) -> Result<VaultPull, NookError> {
         match self.sync_events_from_current_provider().await {
-            Err(NookError::IncompleteEventManifest)
+            Err(NookError::Event(nook_core::EventError::IncompleteEventManifest))
                 if matches!(
                     self.storage.mode(),
                     StorageMode::GoogleDrive | StorageMode::ICloud
@@ -366,8 +367,8 @@ impl NookVaultManager {
         let local_ids = inventory.available();
         if self.storage.mode() != StorageMode::Local && remote_ids.is_empty() {
             if local_ids.is_empty() {
-                return Err(NookError::Database(
-                    "No committed cloud vault history.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::CloudHistoryMissing,
                 ));
             }
             // A never-published local log is eligible for bootstrap, not a
@@ -397,7 +398,9 @@ impl NookVaultManager {
         if let RemoteEventLogClassification::SameStore { store_id } = classification
             && store_id != self.vault.store_id
         {
-            return Err(NookError::VaultFolderHoldsAnotherVault);
+            return Err(NookError::Refusal(
+                nook_core::Refusal::VaultFolderHoldsAnotherVault,
+            ));
         }
         let admission = if self.storage.mode() == StorageMode::Local {
             Admission::Ordinary
@@ -538,9 +541,8 @@ impl NookVaultManager {
         self.export_event_log_records().await
     }
 
-    /// Sync the session's vault with a local folder. A failure is logged at
-    /// warn with its message, which names the refused step and holds no key
-    /// or secret, so a folder sync that fails stays observable.
+    /// Sync the session's vault with a local folder. Only the typed failure
+    /// reaches the log, never a file name or parser diagnostic.
     pub(in crate::manager) async fn sync_local_folder_provider(
         &mut self,
         handle_id: &str,
@@ -549,7 +551,7 @@ impl NookVaultManager {
         if let Err(failure) = &synced {
             tracing::warn!(
                 scope = "wasm-sync",
-                failure = %failure,
+                failure = ?nook_core::NookFailure::from(failure),
                 "local folder sync failed"
             );
         }

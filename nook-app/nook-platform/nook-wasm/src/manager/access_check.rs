@@ -13,7 +13,7 @@ use crate::{TypedInput, TypedOutput};
 use nook_core::{CredentialCheckReport, IdentityId};
 use nook_i18n::keys;
 use std::mem;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -47,14 +47,14 @@ impl NookVaultManager {
         &mut self,
         source: &NookProviderSource,
         identity_id: &IdentityId,
-    ) -> Result<DerivedPasskey, JsError> {
+    ) -> Result<DerivedPasskey, NookError> {
         match mem::replace(&mut self.checked_keyring, CeremonyState::Inactive) {
             CeremonyState::Active(checked)
                 if &checked.source == source && &checked.identity_id == identity_id =>
             {
                 Ok(checked.passkey)
             }
-            _ => Err(JsError::new(
+            _ => Err(NookError::invariant(
                 keys::ProviderIdentitiesKey::AddFailed.as_str(),
             )),
         }
@@ -65,7 +65,7 @@ impl NookVaultManager {
         source: NookProviderSource,
         contents: SourceContents,
         passkey: DerivedPasskey,
-    ) -> Result<tsify::Ts<CredentialCheckReport>, JsError> {
+    ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
         let report = contents.report_for(&passkey)?;
         let encoded = report.encode()?;
         if let Some(identity_id) = report.opened_keyring() {
@@ -104,12 +104,13 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         rp_id: &str,
-    ) -> Result<tsify::Ts<CredentialCheckReport>, JsError> {
+    ) -> Result<tsify::Ts<CredentialCheckReport>, crate::NookRejection> {
         self.clear_keyring_passkey_check();
         let source = source.decode()?;
         let contents = self.provider_source_contents(&source).await?;
         let passkey = CheckedPasskey { rp_id }.derive().await?;
         self.check_keyring_with(source, contents, passkey)
+            .map_err(Into::into)
     }
 
     /// Closing or refreshing the recovery list discards its checked key.
@@ -123,12 +124,13 @@ impl NookVaultManager {
         &self,
         source: &tsify::Ts<NookProviderSource>,
         rp_id: &str,
-    ) -> Result<tsify::Ts<CredentialCheckReport>, JsError> {
+    ) -> Result<tsify::Ts<CredentialCheckReport>, crate::NookRejection> {
         let source = source.decode()?;
         self.provider_source_contents(&source)
             .await?
             .check_passkey(rp_id)
             .await
+            .map_err(Into::into)
     }
 }
 

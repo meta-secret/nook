@@ -127,6 +127,13 @@ test('returns failed setup when passkey association persistence fails', async ()
       (failure) =>
         expect(failure.kind).toBe(SessionOperationFailureKind.Failed),
     )
+    expect(outcome._unsafeUnwrapErr()).toMatchObject({
+      stage: 'association-failed',
+      failure: { kind: 'foreign', detail: { class: 'error' } },
+    })
+    expect(JSON.stringify(outcome._unsafeUnwrapErr())).not.toContain(
+      'Association persistence rejected',
+    )
     expect(fixture.events).toEqual(['protected'])
   } finally {
     finish.mockRestore()

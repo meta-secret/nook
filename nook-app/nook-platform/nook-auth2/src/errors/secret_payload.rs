@@ -5,7 +5,11 @@ use thiserror::Error;
 
 pub type SecretPayloadResult<T> = Result<T, SecretPayloadError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(SecretPayloadErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a secret payload was rejected, without its contents.")]
 pub enum SecretPayloadError {
     #[error("Unknown secret type: {value}")]
     UnknownSecretType { value: String },

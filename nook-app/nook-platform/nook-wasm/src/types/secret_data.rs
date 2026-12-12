@@ -1,6 +1,9 @@
 use super::{NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember};
 use crate::TypedInput;
-use nook_core::{SecretFormFields, SecretImportUnsupportedRecordCount};
+use nook_core::{
+    ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields,
+    SecretImportUnsupportedRecordCount, TranslationLookup,
+};
 use serde::de::DeserializeOwned;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -88,7 +91,48 @@ pub struct NookImportResult {
     imported: u32,
     skipped_unsupported: u32,
     skipped_passkeys: u32,
+    passkey_skips: Vec<NookPasskeySkip>,
     skipped_duplicates: u32,
+}
+
+/// One skipped-passkey reason: its catalog key, protocol detail and count.
+#[wasm_bindgen]
+#[derive(Clone)]
+pub struct NookPasskeySkip {
+    skip: ProtonPassPasskeySkip,
+}
+
+#[wasm_bindgen]
+impl NookPasskeySkip {
+    #[wasm_bindgen(getter, js_name = translationKey)]
+    #[must_use]
+    pub fn translation_key(&self) -> String {
+        self.skip.translation_key().as_str().to_owned()
+    }
+
+    /// Localize this reason and its count with the active vault catalog.
+    pub fn message(&self, catalog_json: &str) -> Result<String, crate::NookRejection> {
+        match self.skip.message(catalog_json) {
+            TranslationLookup::Found(message) => Ok(message),
+            TranslationLookup::Missing => {
+                Err(NookError::invariant("Missing passkey import translation.").into())
+            }
+            TranslationLookup::InvalidCatalog => Err(crate::TypedBoundaryError::Input.into()),
+        }
+    }
+
+    #[wasm_bindgen(getter)]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: projects one reason's skipped passkey count as a JavaScript Number"
+        )
+    )]
+    pub fn count(&self) -> Result<u32, crate::NookRejection> {
+        u32::try_from(usize::from(self.skip.count))
+            .map_err(|_| NookError::invariant("Passkey skip count out of range.").into())
+    }
 }
 
 impl NookImportResult {
@@ -103,6 +147,19 @@ impl NookImportResult {
         Self {
             skipped_passkeys: projected.min(self.skipped_unsupported),
             ..self
+        }
+    }
+
+    /// Proton Pass skips: the subset total plus one entry per reason.
+    #[must_use]
+    pub(crate) fn with_proton_passkey_skips(self, skips: &ProtonPassPasskeySkips) -> Self {
+        let passkey_skips = skips
+            .counts()
+            .map(|skip| NookPasskeySkip { skip })
+            .collect();
+        Self {
+            passkey_skips,
+            ..self.with_skipped_passkeys(skips.total())
         }
     }
 }
@@ -149,6 +206,13 @@ impl NookImportResult {
         self.skipped_passkeys
     }
 
+    /// Proton Pass passkey skips per reason, in stable reason order.
+    #[wasm_bindgen(getter, js_name = passkeySkips)]
+    #[must_use]
+    pub fn passkey_skips(&self) -> Vec<NookPasskeySkip> {
+        self.passkey_skips.clone()
+    }
+
     #[wasm_bindgen(getter, js_name = skippedDuplicates)]
     #[must_use]
     #[cfg_attr(
@@ -171,6 +235,7 @@ impl NookImportResult {
             imported: u32::try_from(imported).unwrap_or(u32::MAX),
             skipped_unsupported: u32::try_from(skipped_unsupported).unwrap_or(u32::MAX),
             skipped_passkeys: 0,
+            passkey_skips: Vec::new(),
             skipped_duplicates: u32::try_from(skipped_duplicates).unwrap_or(u32::MAX),
         }
     }
@@ -301,7 +366,7 @@ impl NookSecretFormFields {
     #[wasm_bindgen]
     pub fn person(
         form: &tsify::Ts<nook_core::PersonSecretForm>,
-    ) -> Result<NookSecretFormFields, wasm_bindgen::JsError> {
+    ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
             inner: SecretFormFields::Person(NookSecretFormFields::decode_form(form)?),
         })
@@ -311,7 +376,7 @@ impl NookSecretFormFields {
     #[wasm_bindgen]
     pub fn address(
         form: &tsify::Ts<nook_core::AddressSecretForm>,
-    ) -> Result<NookSecretFormFields, wasm_bindgen::JsError> {
+    ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
             inner: SecretFormFields::Address(NookSecretFormFields::decode_form(form)?),
         })
@@ -321,7 +386,7 @@ impl NookSecretFormFields {
     #[wasm_bindgen]
     pub fn identity_document(
         form: &tsify::Ts<nook_core::IdentityDocumentSecretForm>,
-    ) -> Result<NookSecretFormFields, wasm_bindgen::JsError> {
+    ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
             inner: SecretFormFields::IdentityDocument(NookSecretFormFields::decode_form(form)?),
         })
@@ -331,7 +396,7 @@ impl NookSecretFormFields {
     #[wasm_bindgen]
     pub fn international_account(
         form: &tsify::Ts<nook_core::InternationalAccountSecretForm>,
-    ) -> Result<NookSecretFormFields, wasm_bindgen::JsError> {
+    ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
             inner: SecretFormFields::InternationalAccount(NookSecretFormFields::decode_form(form)?),
         })
@@ -341,7 +406,7 @@ impl NookSecretFormFields {
     #[wasm_bindgen]
     pub fn domestic_account(
         form: &tsify::Ts<nook_core::DomesticAccountSecretForm>,
-    ) -> Result<NookSecretFormFields, wasm_bindgen::JsError> {
+    ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
             inner: SecretFormFields::DomesticAccount(NookSecretFormFields::decode_form(form)?),
         })
@@ -349,7 +414,7 @@ impl NookSecretFormFields {
 }
 
 impl NookSecretFormFields {
-    fn decode_form<T>(form: &tsify::Ts<T>) -> Result<T, wasm_bindgen::JsError>
+    fn decode_form<T>(form: &tsify::Ts<T>) -> Result<T, crate::NookError>
     where
         T: tsify::Tsify + DeserializeOwned,
         <T as tsify::Tsify>::JsType: Clone,

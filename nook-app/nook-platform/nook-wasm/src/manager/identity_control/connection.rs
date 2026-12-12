@@ -10,7 +10,7 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::{NookDatabase, NookError};
@@ -62,7 +62,7 @@ impl NookVaultManager {
         &self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         paired: &tsify::Ts<NookPairedVaults>,
-    ) -> Result<tsify::Ts<IdentityVaultPairingPlan>, JsError> {
+    ) -> Result<tsify::Ts<IdentityVaultPairingPlan>, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let paired = paired.decode()?;
         let identity = self.current_identity_snapshot(&providers).await?;
@@ -82,7 +82,7 @@ impl NookVaultManager {
     pub async fn begin_identity_connection(
         &mut self,
         label: &str,
-    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, crate::NookRejection> {
         let start = match self.connection_key().await? {
             IdentityConnectionKey::CurrentAppKey => NookIdentityConnectionStart::CurrentKey,
             IdentityConnectionKey::NewAppKey => {

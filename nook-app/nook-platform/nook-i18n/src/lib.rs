@@ -23,7 +23,7 @@ pub use key::TranslationKey;
 pub use language_preference::AppLocale;
 
 pub use i18n::{
-    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveErrorMessageRequest,
+    BundledLookupRequest, LookupTranslationRequest, MergeTranslationCatalogsRequest,
     ResolveTranslationCatalogRequest, TranslateFromCatalogRequest, TranslateRequest,
     TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
     TranslationLookup,

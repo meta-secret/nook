@@ -8,6 +8,8 @@
 //! account lets a device signed in as that account join the vault.
 
 use crate::DriveStorageClient;
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
 
 use super::drive::wire::{DriveCreatedFolder, DrivePageRequest, PageAfter, PageCompletion};
 use super::omittable_list::OmittableList;
@@ -50,22 +52,6 @@ pub(crate) struct DriveStorageClientShareFolderWithEmail<'a> {
     pub(crate) folder_id: &'a str,
     pub(crate) email: &'a str,
 }
-impl DriveStorageClient<'_> {
-    fn shared_drive_error(request: DriveStorageClientSharedDriveError<'_>) -> NookError {
-        let DriveStorageClientSharedDriveError { status, body } = request;
-        if status == reqwest::StatusCode::UNAUTHORIZED {
-            return NookError::GoogleDriveSignInExpired;
-        }
-        NookError::Drive(format!(
-            "Google Drive API responded with status {status}{}",
-            if body.is_empty() {
-                String::new()
-            } else {
-                format!(" — {body}")
-            }
-        ))
-    }
-}
 
 impl DriveStorageClient<'_> {
     /// My Drive root folders this account owns with exactly this name. With
@@ -84,9 +70,7 @@ impl DriveStorageClient<'_> {
     /// stands in for either.
     fn created_root(created: DriveCreatedFolder) -> Result<DriveCreatedFolder, NookError> {
         if created.id.trim().is_empty() || created.name.trim().is_empty() {
-            return Err(NookError::Drive(
-                "Drive folder create response missing id or name.".to_owned(),
-            ));
+            return Err(DriveRequest::VaultFolderCreate.malformed(AnswerDefect::UnexpectedShape));
         }
         Ok(created)
     }
@@ -146,20 +130,9 @@ impl DriveStorageClient<'_> {
             if let DrivePageRequest::Continuation(page) = &page_token {
                 request = request.query(&[("pageToken", page.as_str())]);
             }
-            let response = request.send().await?;
-            if !response.status().is_success() {
-                let status = response.status();
-                let body = response.text().await.unwrap_or_default();
-                return Err(DriveStorageClient::shared_drive_error(
-                    DriveStorageClientSharedDriveError {
-                        status,
-                        body: &body,
-                    },
-                ));
-            }
-            let parsed: DriveVaultFolderListResponse = response.json().await.map_err(|error| {
-                NookError::Serialization(format!("Failed to parse Drive folder list: {error}"))
-            })?;
+            let parsed: DriveVaultFolderListResponse =
+                DriveRequest::VaultFolderList.json(request).await?;
+
             folders.extend(parsed.files.into_rows());
             page_token = match DrivePageRequest::after(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
@@ -176,30 +149,20 @@ impl DriveStorageClient<'_> {
     ) -> Result<DriveCreatedFolder, NookError> {
         let token = self.as_str();
         let client = &self.client;
-        let response = client
-            .post("https://www.googleapis.com/drive/v3/files")
-            .query(&[("fields", "id,name")])
-            .bearer_auth(token)
-            .header("Content-Type", "application/json")
-            .json(&DriveFolderCreateRequest {
-                name: folder_name,
-                mime_type: nook_core::DRIVE_FOLDER_MIME_TYPE,
-            })
-            .send()
+        let created: DriveCreatedFolder = DriveRequest::VaultFolderCreate
+            .json(
+                client
+                    .post("https://www.googleapis.com/drive/v3/files")
+                    .query(&[("fields", "id,name")])
+                    .bearer_auth(token)
+                    .header("Content-Type", "application/json")
+                    .json(&DriveFolderCreateRequest {
+                        name: folder_name,
+                        mime_type: nook_core::DRIVE_FOLDER_MIME_TYPE,
+                    }),
+            )
             .await?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(DriveStorageClient::shared_drive_error(
-                DriveStorageClientSharedDriveError {
-                    status,
-                    body: &body,
-                },
-            ));
-        }
-        let created: DriveCreatedFolder = response.json().await.map_err(|e| {
-            NookError::Serialization(format!("Failed to parse Drive folder create: {e}"))
-        })?;
+
         DriveStorageClient::created_root(created)
     }
 }
@@ -215,45 +178,33 @@ impl DriveStorageClient<'_> {
         let folder_id = folder_id.trim();
         let email = email.trim();
         if folder_id.is_empty() {
-            return Err(NookError::Drive(
-                "Shared Drive folder id is required to grant access.".to_owned(),
-            ));
+            return Err(DriveRequest::PermissionCreate.protocol(ProtocolViolation::InvalidTarget));
         }
         if email.is_empty() {
-            return Err(NookError::Drive(
-                "Joiner email is required to grant shared Drive access.".to_owned(),
-            ));
+            return Err(DriveRequest::PermissionCreate.protocol(ProtocolViolation::InvalidAccount));
         }
         let client = &self.client;
         let url = format!(
             "https://www.googleapis.com/drive/v3/files/{}/permissions",
             urlencoding::encode(folder_id)
         );
-        let response = client
-            .post(&url)
-            .query(&[
-                ("sendNotificationEmail", "true"),
-                ("supportsAllDrives", "true"),
-            ])
-            .bearer_auth(token)
-            .header("Content-Type", "application/json")
-            .json(&DriveFolderPermissionRequest {
-                permission_type: "user",
-                role: "writer",
-                email_address: email,
-            })
-            .send()
+        DriveRequest::PermissionCreate
+            .successful(
+                client
+                    .post(&url)
+                    .query(&[
+                        ("sendNotificationEmail", "true"),
+                        ("supportsAllDrives", "true"),
+                    ])
+                    .bearer_auth(token)
+                    .header("Content-Type", "application/json")
+                    .json(&DriveFolderPermissionRequest {
+                        permission_type: "user",
+                        role: "writer",
+                        email_address: email,
+                    }),
+            )
             .await?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(DriveStorageClient::shared_drive_error(
-                DriveStorageClientSharedDriveError {
-                    status,
-                    body: &body,
-                },
-            ));
-        }
         Ok(())
     }
 }
@@ -296,20 +247,9 @@ impl DriveStorageClient<'_> {
             if let DrivePageRequest::Continuation(page) = &page_token {
                 request = request.query(&[("pageToken", page.as_str())]);
             }
-            let response = request.send().await?;
-            if !response.status().is_success() {
-                let status = response.status();
-                let body = response.text().await.unwrap_or_default();
-                return Err(DriveStorageClient::shared_drive_error(
-                    DriveStorageClientSharedDriveError {
-                        status,
-                        body: &body,
-                    },
-                ));
-            }
-            let parsed: DrivePermissionListResponse = response.json().await.map_err(|error| {
-                NookError::Serialization(format!("Failed to parse Drive permissions: {error}"))
-            })?;
+            let parsed: DrivePermissionListResponse =
+                DriveRequest::PermissionList.json(request).await?;
+
             permissions.extend(parsed.permissions.into_rows());
             page_token = match DrivePageRequest::after(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
@@ -328,32 +268,23 @@ impl DriveStorageClient<'_> {
         let folder_id = nook_core::GoogleDriveFolderId::parse(folder_id)?;
         let permission_id = permission_id.trim();
         if permission_id.is_empty() {
-            return Err(NookError::Drive(
-                "Drive permission id is required to revoke access.".to_owned(),
-            ));
+            return Err(
+                DriveRequest::PermissionDelete.protocol(ProtocolViolation::InvalidPermission)
+            );
         }
         let url = format!(
             "https://www.googleapis.com/drive/v3/files/{}/permissions/{}",
             urlencoding::encode(folder_id.as_str()),
             urlencoding::encode(permission_id)
         );
-        let response = self
-            .client
-            .delete(&url)
-            .query(&[("supportsAllDrives", "true")])
-            .bearer_auth(token)
-            .send()
+        DriveRequest::PermissionDelete
+            .successful(
+                self.client
+                    .delete(&url)
+                    .query(&[("supportsAllDrives", "true")])
+                    .bearer_auth(token),
+            )
             .await?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(DriveStorageClient::shared_drive_error(
-                DriveStorageClientSharedDriveError {
-                    status,
-                    body: &body,
-                },
-            ));
-        }
         Ok(())
     }
 }
@@ -362,20 +293,6 @@ impl DriveStorageClient<'_> {
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn drive_errors_preserve_status_and_optional_body() {
-        assert!(matches!(
-            DriveStorageClient::shared_drive_error(DriveStorageClientSharedDriveError { status: reqwest::StatusCode::BAD_REQUEST, body: "bad query" }),
-            NookError::Drive(message)
-                if message == "Google Drive API responded with status 400 Bad Request — bad query"
-        ));
-        assert!(matches!(
-            DriveStorageClient::shared_drive_error(DriveStorageClientSharedDriveError { status: reqwest::StatusCode::SERVICE_UNAVAILABLE, body: "" }),
-            NookError::Drive(message)
-                if message == "Google Drive API responded with status 503 Service Unavailable"
-        ));
-    }
 
     #[wasm_bindgen_test]
     fn drive_folder_answers_decode_documented_absence_and_require_the_rest() -> anyhow::Result<()> {
@@ -451,10 +368,4 @@ mod browser_tests {
         );
         Ok(())
     }
-}
-/// Named values required by `DriveStorageClient::shared_drive_error`.
-#[derive(Clone, Copy)]
-pub(crate) struct DriveStorageClientSharedDriveError<'a> {
-    pub(crate) status: reqwest::StatusCode,
-    pub(crate) body: &'a str,
 }

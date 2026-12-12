@@ -18,10 +18,14 @@
 
 use crate::VaultSnapshotLookup;
 
+struct StorageInstallation<'a> {
+    prepared: PreparedProvider,
+    connection: &'a StorageConnection,
+}
+
 use crate::AuthProviderDatabase;
 use crate::LoggerState;
 use crate::NookDatabase;
-use crate::NookError;
 use crate::VaultMemberProjectionRequest;
 use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
@@ -31,7 +35,6 @@ use nook_core::{
     VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{EnsureSelfInRosterRequest, VaultMetaState, VaultOperation};
-use nook_i18n::keys;
 use std::mem;
 mod access_check;
 mod authenticator_enrollment;
@@ -86,8 +89,9 @@ pub(in crate::manager) use session::{
     StorageSession, SyncOutbox, VaultCryptoState, VaultNameState, VaultSessionState,
 };
 
+use crate::NookError;
 use crate::{NookJoinRequest, NookSecretRecord, NookVaultArchitecture, NookVaultMember};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
 #[wasm_bindgen]
@@ -108,9 +112,10 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen(getter, js_name = vaultStoreIdPresence)]
-    pub fn vault_store_id_presence(&self) -> Result<crate::NookStoreIdPresence, JsError> {
-        crate::NookStoreIdPresence::from_raw(&self.vault.store_id)
-            .map_err(|error| JsError::new(&error.to_string()))
+    pub fn vault_store_id_presence(
+        &self,
+    ) -> Result<crate::NookStoreIdPresence, crate::NookRejection> {
+        crate::NookStoreIdPresence::from_raw(&self.vault.store_id).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = vaultVersion)]
@@ -134,22 +139,21 @@ impl NookVaultManager {
     pub fn set_vault_architecture(
         &mut self,
         architecture: &NookVaultArchitecture,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let architecture = architecture.to_core();
-        architecture
-            .validate()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        architecture.validate().map_err(NookError::from)?;
         self.application
             .validate_session_access(architecture.vault_type)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(NookError::from)?;
         if !self.vault.store_id.is_empty() && architecture != self.vault.architecture {
-            return Err(JsError::new(
+            return Err(NookError::invariant(
                 "Vault architecture is immutable after vault creation.",
-            ));
+            )
+            .into());
         }
         architecture
             .validate_records(&self.stored_records_snapshot())
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(NookError::from)?;
         self.vault.architecture = architecture;
         Ok(())
     }
@@ -170,9 +174,9 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen(getter, js_name = vaultName)]
-    pub fn vault_name(&self) -> Result<String, JsError> {
+    pub fn vault_name(&self) -> Result<String, crate::NookRejection> {
         match &self.vault.vault_name {
-            VaultNameState::Unnamed => Err(JsError::new("vault is unnamed")),
+            VaultNameState::Unnamed => Err(NookError::invariant("vault is unnamed").into()),
             VaultNameState::Named(name) => Ok(name.clone()),
         }
     }
@@ -180,10 +184,10 @@ impl NookVaultManager {
     /// Name the open vault for every member: the name is recorded in the
     /// vault event log, encrypted under the vault key, and projected back.
     #[wasm_bindgen]
-    pub async fn set_vault_name(&mut self, name: &str) -> Result<(), JsError> {
+    pub async fn set_vault_name(&mut self, name: &str) -> Result<(), crate::NookRejection> {
         let trimmed = name.trim();
         if trimmed.is_empty() {
-            return Err(JsError::new("Vault name cannot be empty."));
+            return Err(NookError::invariant("Vault name cannot be empty.").into());
         }
         self.ensure_vault_crypto_from_cache().await?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(trimmed)?;
@@ -240,7 +244,7 @@ impl NookVaultManager {
     /// later sync reads that vault and never has to discover or choose one.
     /// A malformed id is refused before the current session is touched.
     #[wasm_bindgen]
-    pub fn begin_vault_session(&mut self, store_id: &str) -> Result<(), JsError> {
+    pub fn begin_vault_session(&mut self, store_id: &str) -> Result<(), crate::NookRejection> {
         let store_id = nook_core::StoreId::parse(store_id)?;
         self.reset_vault_session();
         self.vault.store_id = store_id.as_str().to_owned();
@@ -250,7 +254,7 @@ impl NookVaultManager {
     /// Zeroize the active session and clear every Nook-owned browser database.
     /// Remote sync replicas and platform authenticator credentials are not touched.
     #[wasm_bindgen]
-    pub async fn delete_local_browser_data(&mut self) -> Result<(), JsError> {
+    pub async fn delete_local_browser_data(&mut self) -> Result<(), crate::NookRejection> {
         self.reset_vault_session();
         // Replacing the session drops the prepared provider, whose
         // credential wipes itself.
@@ -274,10 +278,11 @@ impl NookVaultManager {
         if errors.is_empty() {
             Ok(())
         } else {
-            Err(JsError::new(&format!(
+            Err(NookError::invariant(&format!(
                 "Could not clear all local browser databases: {}",
                 errors.join("; ")
-            )))
+            ))
+            .into())
         }
     }
 }
@@ -467,8 +472,8 @@ impl NookVaultManager {
             self.vault.last_synced_content = cache;
             return Ok(());
         }
-        Err(NookError::Encryption(
-            "Vault crypto not initialized.".to_owned(),
+        Err(NookError::Precondition(
+            nook_core::EnginePrecondition::VaultLocked,
         ))
     }
 
@@ -535,6 +540,21 @@ impl NookVaultManager {
             status: &self.status.tx,
         })
         .await?;
+
+        self.install_storage(StorageInstallation {
+            prepared,
+            connection,
+        });
+        Ok(())
+    }
+
+    /// Install only a fully prepared provider. A temporary operation can
+    /// keep the original handle to restore without another network request.
+    fn install_storage(&mut self, installation: StorageInstallation<'_>) -> PreparedProvider {
+        let StorageInstallation {
+            prepared,
+            connection,
+        } = installation;
         let previous = mem::replace(&mut self.storage.provider, prepared);
         if let ProviderSwitch::OtherStorage = previous
             .cache_ref()
@@ -549,7 +569,7 @@ impl NookVaultManager {
                 connection: connection.clone(),
             });
         }
-        Ok(())
+        previous
     }
 
     pub(in crate::manager) async fn prepare_storage_preserving_vault_metadata(
@@ -566,10 +586,8 @@ impl NookVaultManager {
         &mut self,
     ) -> Result<nook_core::DeviceIdentity, NookError> {
         if self.device.identity_private_key.is_empty() {
-            return Err(NookError::Decryption(
-                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
-                    .as_str()
-                    .to_owned(),
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
             ));
         }
         self.device_identity()

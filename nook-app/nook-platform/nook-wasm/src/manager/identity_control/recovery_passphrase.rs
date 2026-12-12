@@ -21,7 +21,7 @@ use nook_core::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::join_request::{IdentityJoinLog, NookIdentityJoinCompletion};
 use crate::manager::CeremonyState;
@@ -108,8 +108,8 @@ impl NookVaultManager {
     async fn recovery_removal(&self, id: &AppId) -> Result<IdentityControlState, NookError> {
         let state = self.current_identity_state().await?;
         if state.recovery_member(id).is_none() {
-            return Err(NookError::Database(
-                "This is not a recovery passphrase of the keyring.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::RecoveryPassphraseMismatch,
             ));
         }
         Ok(state)
@@ -127,8 +127,8 @@ impl NookVaultManager {
             .identity_events(identity_id)
             .await?;
         if events.is_empty() {
-            return Err(NookError::Database(
-                "No identity log was found at this provider.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::IdentityLogMissing,
             ));
         }
         let log = IdentityControlLog::new(identity_id.clone())
@@ -148,14 +148,14 @@ impl NookVaultManager {
         &mut self,
         label: String,
         strength: &tsify::Ts<RecoveryStrength>,
-    ) -> Result<tsify::Ts<NookRecoveryWords>, JsError> {
+    ) -> Result<tsify::Ts<NookRecoveryWords>, crate::NookRejection> {
         let strength = strength.decode()?;
         // Only a member of a replicated keyring can add one.
         let state = self.current_identity_state().await?;
         let app_key = self.unlocked_app_key()?;
         if state.member(app_key.app_id()).is_none() {
             return Err(
-                NookError::Database("This app is not a member of the keyring.".to_owned()).into(),
+                NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into(),
             );
         }
         let pending = PendingRecoveryPassphrase::begin(&RecoveryPassphraseStart {
@@ -176,13 +176,12 @@ impl NookVaultManager {
     pub async fn confirm_recovery_passphrase(
         &mut self,
         words: String,
-    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, JsError> {
+    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, crate::NookRejection> {
         let typed = TypedRecoveryWords::from(words);
         let CeremonyState::Active(pending) = &self.recovery_passphrase else {
-            return Err(NookError::Database(
-                "No recovery passphrase is waiting to be confirmed.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::RecoveryNotPending).into(),
+            );
         };
         if let Err(refusal) = pending.confirm(&typed) {
             return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?);
@@ -208,7 +207,10 @@ impl NookVaultManager {
     /// now; every other vault rotates before its next write, so the removed
     /// words cannot read anything written afterwards.
     #[wasm_bindgen]
-    pub async fn remove_recovery_passphrase(&mut self, id: String) -> Result<(), JsError> {
+    pub async fn remove_recovery_passphrase(
+        &mut self,
+        id: String,
+    ) -> Result<(), crate::NookRejection> {
         let id = AppId::parse(&id)?;
         let revocation = self
             .recovery_removal(&id)
@@ -228,7 +230,7 @@ impl NookVaultManager {
         &self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookRecoveryPassphrases>, JsError> {
+    ) -> Result<tsify::Ts<NookRecoveryPassphrases>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let (log, _) = self.identity_log_at(&source, &identity_id).await?;
@@ -257,7 +259,7 @@ impl NookVaultManager {
         identity_id: String,
         recovery_id: String,
         words: String,
-    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, JsError> {
+    ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, crate::NookRejection> {
         let typed = TypedRecoveryWords::from(words);
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
@@ -273,10 +275,9 @@ impl NookVaultManager {
             })
             .map_err(NookDatabase::map_domain_error)?;
         if binding == IdentityInvitationBinding::AlreadyBound {
-            return Err(NookError::Database(
-                "This browser already belongs to the identity.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),
+            );
         }
         let member = self.own_identity_member_keys(&app_key).await?;
         let device_signer = self.ensure_signing_identity().await?;
@@ -326,7 +327,7 @@ impl NookVaultManager {
         {
             NookIdentityJoinCompletion::Approved => Ok(NookRecoveryWordsCheck::Accepted.encode()?),
             NookIdentityJoinCompletion::Pending | NookIdentityJoinCompletion::Denied => Err(
-                NookError::Database("The recovery approval did not admit this device.".to_owned())
+                NookError::Precondition(nook_core::EnginePrecondition::RecoveryApprovalRejected)
                     .into(),
             ),
         }

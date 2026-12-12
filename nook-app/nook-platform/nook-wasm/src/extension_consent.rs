@@ -1,11 +1,12 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use nook_companion_core::{
     ExtensionConsentApprovalAvailability, ExtensionConsentEvent, ExtensionConsentObservation,
     ExtensionConsentPhase, ExtensionConsentTransitionOutcome, ExtensionConsentTransitionRequest,
     ExtensionConsentVaultReadiness,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,13 +188,13 @@ impl NookExtensionConsentTransition {
         }
     }
 
-    pub fn phase(&self) -> Result<NookExtensionConsentPhase, JsError> {
+    pub fn phase(&self) -> Result<NookExtensionConsentPhase, crate::NookRejection> {
         match self.0 {
             ExtensionConsentTransitionOutcome::Transitioned { phase } => {
                 Ok(NookExtensionConsentPhase::from_core(phase))
             }
             ExtensionConsentTransitionOutcome::Rejected { .. } => {
-                Err(JsError::new("extension consent transition was rejected"))
+                Err(NookError::invariant("extension consent transition was rejected").into())
             }
         }
     }
@@ -206,7 +207,8 @@ mod tests {
     struct ConsentValueScenario;
 
     impl ConsentValueScenario {
-        fn assert_generated_values_drive_consent_without_wire_literals() -> Result<(), JsError> {
+        fn assert_generated_values_drive_consent_without_wire_literals()
+        -> Result<(), crate::NookRejection> {
             let awaiting = NookExtensionConsentPhase::awaiting_authorization();
             assert_eq!(
                 awaiting.state(),
@@ -262,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_values_drive_consent_without_wire_literals() -> Result<(), JsError> {
+    fn generated_values_drive_consent_without_wire_literals() -> Result<(), crate::NookRejection> {
         ConsentValueScenario::assert_generated_values_drive_consent_without_wire_literals()
     }
 

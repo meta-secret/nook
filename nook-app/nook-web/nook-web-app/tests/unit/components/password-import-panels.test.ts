@@ -3,15 +3,15 @@ import { Effect } from 'effect'
 import type { QrCodeReader } from '$lib/qr/qr-code-reader'
 import type { PasswordFileImportInput } from '$lib/vault/secret-imports.svelte'
 import type { SecretOperationResult } from '$lib/vault/secret-operation-failure'
-import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import {
   NookImportResult,
+  type NookFailure,
+  NookPasskeySkip,
   NookVaultManager,
   VaultEditDecision,
 } from '$app-wasm'
@@ -74,18 +74,21 @@ vi.spyOn(vault, 't').mockImplementation((request: TranslationRequest) => {
   return values.length > 0 ? `${key} ${values.join(' ')}` : key
 })
 
-function importResult(
-  skippedPasskeys = 0,
-): SecretOperationResult<NookImportResult> {
-  const result = {
-    imported: 2,
-    skippedUnsupported: 2,
-    skippedPasskeys,
-    skippedDuplicates: 3,
-    free: vi.fn(),
-    [Symbol.dispose]: vi.fn(),
-  } satisfies NookImportResult
-  return ok(result)
+class ImportReportFixture {
+  static complete(
+    skippedPasskeys = 0,
+  ): SecretOperationResult<NookImportResult> {
+    const result: NookImportResult = {
+      imported: 2,
+      skippedUnsupported: 2,
+      skippedPasskeys,
+      passkeySkips: [],
+      skippedDuplicates: 3,
+      free: vi.fn(),
+      [Symbol.dispose]: vi.fn(),
+    }
+    return ok(result)
+  }
 }
 
 describe('passkey import feedback', () => {
@@ -97,7 +100,7 @@ describe('passkey import feedback', () => {
       const view = render(BitwardenImportPanel, {
         vault: localized,
         isSaving: false,
-        onImport: async () => importResult(1),
+        onImport: async () => ImportReportFixture.complete(1),
       })
       const region = view.getByRole('status')
       expect(region.getAttribute('aria-atomic')).toBe('true')
@@ -131,8 +134,8 @@ describe('passkey import feedback', () => {
   test('Proton shows passkey skips only when the export contains incompatible passkeys', async () => {
     const onImport = vi
       .fn()
-      .mockResolvedValueOnce(importResult(1))
-      .mockResolvedValueOnce(importResult())
+      .mockResolvedValueOnce(ImportReportFixture.complete(1))
+      .mockResolvedValueOnce(ImportReportFixture.complete())
     const view = render(PasswordManagerImportPanel, {
       ...PASSWORD_IMPORT_PRESETS.ProtonPass,
       vault,
@@ -152,6 +155,71 @@ describe('passkey import feedback', () => {
     expect(await view.findByTestId('proton-pass-import-result')).toBeTruthy()
     expect(view.queryByTestId('import-skipped-passkeys')).toBeFalsy()
   })
+
+  test.each([en, ru])(
+    'Proton displays all 21 skips by reason in the active language and releases each reason',
+    async (locale) => {
+      const localized = VaultStateTestFixture.create()
+      localized.translations = JSON.stringify(locale)
+      const feedback = locale.import_feedback
+      const decode = feedback.passkey_envelope_decode
+        .replace('{detail}', feedback.passkey_detail_truncated)
+        .replace('{count}', '19')
+      const extension = feedback.passkey_unsupported_extension.replace(
+        '{count}',
+        '2',
+      )
+      const passkeySkips: NookPasskeySkip[] = [
+        {
+          translationKey: I18N_KEYS.ImportFeedbackPasskeyEnvelopeDecode,
+          count: 19,
+          message: vi.fn().mockReturnValue(decode),
+          free: vi.fn(),
+          [Symbol.dispose]: vi.fn(),
+        },
+        {
+          translationKey: I18N_KEYS.ImportFeedbackPasskeyUnsupportedExtension,
+          count: 2,
+          message: vi.fn().mockReturnValue(extension),
+          free: vi.fn(),
+          [Symbol.dispose]: vi.fn(),
+        },
+      ]
+      const result: NookImportResult = {
+        imported: 1,
+        skippedUnsupported: 22,
+        skippedPasskeys: 21,
+        passkeySkips,
+        skippedDuplicates: 0,
+        free: vi.fn(),
+        [Symbol.dispose]: vi.fn(),
+      }
+      const view = render(PasswordManagerImportPanel, {
+        ...PASSWORD_IMPORT_PRESETS.ProtonPass,
+        vault: localized,
+        isSaving: false,
+        onImport: async () => ok(result),
+      })
+      await fireEvent.change(view.getByTestId('proton-pass-export-file'), {
+        target: { files: [new File(['{}'], 'synthetic.json')] },
+      })
+      await fireEvent.click(view.getByTestId('proton-pass-import-submit'))
+      const reasons = await view.findByTestId('import-passkey-skip-reasons')
+      const items = Array.from(reasons.querySelectorAll('li'), (item) =>
+        item.textContent?.trim(),
+      )
+      expect(items).toEqual([decode, extension])
+      expect(view.getByTestId('import-skipped-passkeys').textContent).toContain(
+        feedback.skipped_passkeys.replace('{count}', '21'),
+      )
+      for (const skip of passkeySkips) {
+        expect(skip.message).toHaveBeenCalledWith(localized.translations)
+        expect(skip.free).toHaveBeenCalledOnce()
+      }
+      view.unmount()
+      expect(result.free).toHaveBeenCalledOnce()
+    },
+  )
 })
 
 describe('password import session ownership', () => {
@@ -166,7 +234,7 @@ describe('password import session ownership', () => {
       vi.spyOn(state, 'editRestriction', 'get').mockReturnValue({
         decision: VaultEditDecision.Allowed,
       })
-      const result = importResult()._unsafeUnwrap()
+      const result = ImportReportFixture.complete()._unsafeUnwrap()
       const input = {
         exportBytes: new Uint8Array([80, 75]),
         password: 'synthetic',
@@ -240,10 +308,8 @@ describe('password-capable imports', () => {
         seen.push(input.exportBytes)
         expect(Array.from(input.exportBytes)).toEqual([80, 75, 3, 4])
         return attempts.length === 2
-          ? err(
-              new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
-            )
-          : importResult()
+          ? err(new NativeVaultStorageFailure(new Error('rejected')))
+          : ImportReportFixture.complete()
       }
       const view = render(PasswordManagerImportPanel, {
         ...preset,
@@ -306,7 +372,7 @@ describe('password-capable imports', () => {
     })
     const file = new File(['synthetic'], 'vault.pgp')
     vi.spyOn(file, 'arrayBuffer').mockReturnValue(pendingRead)
-    const onImport = vi.fn(async () => importResult())
+    const onImport = vi.fn(async () => ImportReportFixture.complete())
     const view = render(PasswordManagerImportPanel, {
       ...PASSWORD_IMPORT_PRESETS.ProtonPass,
       vault,
@@ -336,7 +402,7 @@ describe('password-capable imports', () => {
       const file = new File(['synthetic'], 'large' + extension)
       Object.defineProperty(file, 'size', { value: 2 ** 32 })
       const read = vi.spyOn(file, 'arrayBuffer')
-      const onImport = vi.fn(async () => importResult())
+      const onImport = vi.fn(async () => ImportReportFixture.complete())
       const view = render(PasswordManagerImportPanel, {
         ...preset,
         vault,
@@ -364,7 +430,7 @@ describe('password-capable imports', () => {
 
   test('Bitwarden clears its password on file changes and rejected imports', async () => {
     const onImport = vi.fn(async () =>
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('rejected'))),
     )
     const view = render(BitwardenImportPanel, {
       vault,
@@ -403,7 +469,7 @@ describe('CSV password import panels', () => {
   ])(
     '$id submits the selected text and renders the result',
     async ({ preset, id, fileTestId, resultKey, accept }) => {
-      const onImport = vi.fn(async () => importResult())
+      const onImport = vi.fn(async () => ImportReportFixture.complete())
       const view = render(PasswordManagerImportPanel, {
         ...preset,
         vault,
@@ -479,7 +545,7 @@ describe('LastPass import panel', () => {
     expect(input.disabled).toBe(true)
     expect(submit.disabled).toBe(true)
 
-    finishImport(importResult())
+    finishImport(ImportReportFixture.complete())
     await waitFor(() => {
       expect(
         view.queryAllByTestId('lastpass-import-panel-progress'),
@@ -488,7 +554,7 @@ describe('LastPass import panel', () => {
   })
 
   test('enables submission after file selection and renders the result', async () => {
-    const onImport = vi.fn(async () => importResult())
+    const onImport = vi.fn(async () => ImportReportFixture.complete())
     const view = render(PasswordManagerImportPanel, {
       ...PASSWORD_IMPORT_PRESETS.LastPass,
       vault,
@@ -520,9 +586,7 @@ describe('LastPass import panel', () => {
 
   test('renders import errors and keeps submission disabled while saving', async () => {
     const onImport = vi.fn(async () => {
-      return err(
-        new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
-      )
+      return err(new NativeVaultStorageFailure(new Error('rejected')))
     })
     const view = render(PasswordManagerImportPanel, {
       ...PASSWORD_IMPORT_PRESETS.LastPass,
@@ -604,7 +668,7 @@ describe('binary password import panels', () => {
       let receivedBytes: number[] = []
       const onImport = vi.fn(async (bytes: Uint8Array) => {
         receivedBytes = Array.from(bytes)
-        return importResult()
+        return ImportReportFixture.complete()
       })
       const view = render(PasswordManagerImportPanel, {
         ...preset,
@@ -639,11 +703,13 @@ describe('binary password import panels', () => {
 })
 
 describe('Proton Pass import panel', () => {
-  test('renders import errors', async () => {
+  test('preserves a typed encryption refusal through a rejected import', async () => {
+    const failure: NookFailure = {
+      kind: 'refusal',
+      detail: { kind: 'protonPassImport', detail: 'encryptedExport' },
+    }
     const onImport = vi.fn(async () => {
-      return err(
-        new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
-      )
+      throw new NookFailureFixture(failure)
     })
     const view = render(PasswordManagerImportPanel, {
       ...PASSWORD_IMPORT_PRESETS.ProtonPass,
@@ -662,7 +728,7 @@ describe('Proton Pass import panel', () => {
     await waitFor(() => {
       expect(
         view.getByTestId('proton-pass-import-error').textContent,
-      ).toContain(I18N_KEYS.AuthStorageSyncFailed)
+      ).toContain(I18N_KEYS.PasswordImportPasswordRequired)
     })
   })
 })
@@ -674,7 +740,7 @@ describe('Google Authenticator import panel', () => {
     qrReads.image
       .mockReturnValueOnce(Effect.succeed([firstUri]))
       .mockReturnValueOnce(Effect.succeed([secondUri]))
-    const onImport = vi.fn(async () => importResult())
+    const onImport = vi.fn(async () => ImportReportFixture.complete())
     const view = render(GoogleAuthenticatorImportPanel, {
       vault,
       isSaving: false,
@@ -721,7 +787,7 @@ describe('Google Authenticator import panel', () => {
       .mockReturnValueOnce(Effect.succeed([firstUri]))
       .mockReturnValueOnce(Effect.succeed([]))
       .mockReturnValueOnce(Effect.succeed([lastUri]))
-    const onImport = vi.fn(async () => importResult())
+    const onImport = vi.fn(async () => ImportReportFixture.complete())
     const view = render(GoogleAuthenticatorImportPanel, {
       vault,
       isSaving: false,
@@ -768,7 +834,7 @@ describe('Google Authenticator import panel', () => {
     const view = render(GoogleAuthenticatorImportPanel, {
       vault,
       isSaving: false,
-      onImport: vi.fn(async () => importResult()),
+      onImport: vi.fn(async () => ImportReportFixture.complete()),
     })
     const input = requireInputElement(
       view.getByTestId('google-authenticator-qr-image'),
@@ -815,7 +881,7 @@ describe('Google Authenticator import panel', () => {
     const view = render(GoogleAuthenticatorImportPanel, {
       vault,
       isSaving: false,
-      onImport: vi.fn(async () => importResult()),
+      onImport: vi.fn(async () => ImportReportFixture.complete()),
     })
     const toggle = view.getByTestId('google-authenticator-camera-toggle')
 
@@ -851,7 +917,7 @@ describe('Google Authenticator import panel', () => {
     const view = render(GoogleAuthenticatorImportPanel, {
       vault,
       isSaving: false,
-      onImport: vi.fn(async () => importResult()),
+      onImport: vi.fn(async () => ImportReportFixture.complete()),
     })
     const toggle = view.getByTestId('google-authenticator-camera-toggle')
 

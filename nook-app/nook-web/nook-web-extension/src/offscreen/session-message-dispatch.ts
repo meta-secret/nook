@@ -1,5 +1,6 @@
 /* eslint-disable nook-typed-api/no-raw-object-arguments, @typescript-eslint/no-unsafe-type-assertion -- Chrome runtime payloads are decoded at this offscreen dispatch boundary. */
 import { err, type Result } from 'neverthrow'
+import { DeviceProtectionSessionFailure } from '../lib/passkey-ceremony-error'
 import { ProviderCredentialBuffer } from '../lib/provider-credential-staging'
 import type { StorageProvider } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
@@ -604,9 +605,25 @@ export class ExtensionSessionMessageDispatcher<SessionResponse> {
             ? this.context.handleMessage(request)
             : this.enqueue(request)
           const result = await response
-          result.match(sendResponse, (failure) =>
-            sendResponse({ ok: false, error: failure.message }),
-          )
+          result.match(sendResponse, (failure) => {
+            switch (true) {
+              case senderPolicy.kind() ===
+                ExtensionSessionSenderKind.ExtensionPage &&
+                DeviceProtectionSessionFailure.admits(type) &&
+                failure instanceof DeviceProtectionSessionFailure: {
+                const rejected: Parameters<typeof sendResponse>[0] = {
+                  ok: false,
+                  error: failure.kind,
+                  stage: failure.stage,
+                  cause: failure.failure,
+                }
+                sendResponse(rejected)
+                break
+              }
+              case true:
+                sendResponse({ ok: false, error: failure.message })
+            }
+          })
         })
         .catch(() => sendResponse(dispatchFailureResponse))
       return true

@@ -1,7 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use nook_core::VaultEditMessage;
 use nook_core::{ActiveVaultStore, VaultAccessObservation, VaultClientPolicy, VaultSwitchDecision};
@@ -92,7 +93,7 @@ impl NookVaultClientPolicy {
         architecture_allows_secret_creation: bool,
         catalog_json: &str,
         locale: &str,
-    ) -> Result<String, wasm_bindgen::JsError> {
+    ) -> Result<String, crate::NookRejection> {
         match VaultClientPolicy::edit_block_message(nook_core::EditBlockMessageRequest {
             security_conflict_count: (security_conflict_count as usize).into(),
             architecture_allows_secret_creation: (architecture_allows_secret_creation).into(),
@@ -100,9 +101,9 @@ impl NookVaultClientPolicy {
             locale,
         }) {
             VaultEditMessage::Blocked(message) => Ok(message),
-            VaultEditMessage::Allowed => Err(JsError::new(
-                "blocked vault edit decision requires a message",
-            )),
+            VaultEditMessage::Allowed => {
+                Err(NookError::invariant("blocked vault edit decision requires a message").into())
+            }
         }
     }
 
@@ -129,7 +130,7 @@ impl NookVaultClientPolicy {
     pub fn join_connect_source(
         &self,
         request: &tsify::Ts<nook_core::JoinConnectRequest>,
-    ) -> Result<tsify::Ts<nook_core::JoinConnectSource>, JsError> {
+    ) -> Result<tsify::Ts<nook_core::JoinConnectSource>, crate::NookRejection> {
         Ok(request.decode()?.source().encode()?)
     }
 
@@ -455,10 +456,12 @@ impl NookVaultSwitchDecision {
         }
     }
 
-    pub fn target(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn target(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             VaultSwitchDecision::SwitchTo(target) => Ok(target.clone()),
-            VaultSwitchDecision::NoChange => Err(JsError::new("vault switch was not requested")),
+            VaultSwitchDecision::NoChange => {
+                Err(NookError::invariant("vault switch was not requested").into())
+            }
         }
     }
 }

@@ -1,3 +1,4 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { describe, expect, test } from 'vitest'
 import {
   JoinEnrollmentState,
@@ -265,7 +266,12 @@ describe('portable vault client policy', () => {
     }
     Object.defineProperty(invalidDraft, 'preset', { value: '' })
     expect(() => staged_storage_args(invalidDraft)).toThrow(
-      'Invalid typed WASM input.',
+      expect.objectContaining(
+        NookFailureFixture.matching({
+          kind: 'engine',
+          detail: { kind: 'input' },
+        }),
+      ),
     )
   })
 })

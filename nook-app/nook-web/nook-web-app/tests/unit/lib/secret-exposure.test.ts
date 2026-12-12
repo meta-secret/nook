@@ -1,5 +1,6 @@
 import { ok, err } from 'neverthrow'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -157,7 +158,7 @@ describe('secret exposure lifecycle', () => {
       id: 'secret-1',
       load: async () => ok(record),
       action: () =>
-        err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+        err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     })
     expect(copied.isErr()).toBe(true)
     expect(record.free).toHaveBeenCalledOnce()
@@ -231,7 +232,7 @@ describe('secret exposure lifecycle', () => {
 
     exposure.free()
     pending.resolve(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     const result = await toggled
 

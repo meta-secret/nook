@@ -1,3 +1,4 @@
+import { ProviderSyncFailures } from "$lib/vault/provider-sync-failure";
 import { InitialProviderConnection } from "$lib/vault/action-contexts";
 import { ProviderSyncActions } from "$lib/vault/provider-sync.svelte";
 import { VaultOperationStale } from "$lib/runtime/vault-operation-stale";
@@ -114,12 +115,16 @@ export class VaultConnectionActions {
             state,
           ).syncLocalFolderProvider(syncLocalFolderProviderArgs);
           if (localSync.isErr()) {
-            // The banner names no cause; the log keeps the failure kind and
-            // its message key, never the provider message.
-            log.warn(
-              `local folder sync failed: ${localSync.error.kind} (${localSync.error.translationKey})`,
-            );
-            state.errorMsg = state.t(localSync.error.translationKey);
+            const failure = new ProviderSyncFailures("connect").forRow(
+              provider,
+            )(localSync.error);
+            const report = failure.report(I18N_KEYS.AuthStorageSyncFailed);
+            const warning: Parameters<typeof log.warnWithContext>[0] = {
+              message: "local folder sync failed",
+              serializedContext: JSON.stringify(report),
+            };
+            log.warnWithContext(warning);
+            state.errorMsg = state.t(report.messageKey);
             return;
           }
         }
@@ -315,16 +320,19 @@ export class VaultConnectionActions {
       );
     } catch (e) {
       state.isAuthenticated = false;
-      const message = e instanceof Error ? e.message : String(e);
-      log.warn("loadDb failed" + " " + JSON.stringify(message));
+      const failure = new NativeVaultStorageFailure(e);
+      const report = failure.report(I18N_KEYS.ErrorsVaultConnectionFailed);
+      const warning: Parameters<typeof log.warnWithContext>[0] = {
+        message: "loadDb failed",
+        serializedContext: JSON.stringify(report),
+      };
+      log.warnWithContext(warning);
       if (
         await (() => {
           const surfaceSentinelCeremonyIfNeededArgs: Parameters<
             SentinelUnlockActions["surfaceSentinelCeremonyIfNeeded"]
           >[0] = {
-            recoveryKind: browserLogRuntime
-              .runtimeFailure(e)
-              .vaultRecoveryKind(),
+            recoveryKind: failure.recoveryKind,
           };
           return new SentinelUnlockActions(
             state,
@@ -342,14 +350,13 @@ export class VaultConnectionActions {
         return;
       }
       if (
-        browserLogRuntime.runtimeFailure(e).vaultRecoveryKind() ===
-        VaultRecoveryErrorKind.SentinelCeremonyRequired
+        failure.recoveryKind === VaultRecoveryErrorKind.SentinelCeremonyRequired
       ) {
         state.sentinelCeremonyPrompt = true;
         state.errorMsg = "";
         return;
       }
-      state.errorMsg = state.resolveErrorMessage(message);
+      state.errorMsg = state.t(report.messageKey);
     } finally {
       if (state.isAuthenticated) {
         const sessionEpoch = state.sessionEpoch;
@@ -357,12 +364,16 @@ export class VaultConnectionActions {
           ProviderSyncFreshness.Forced,
         );
         if (synchronized.isErr()) {
+          const report = synchronized.error.report(
+            I18N_KEYS.AuthStorageSyncFailed,
+          );
+          const warning: Parameters<typeof log.warnWithContext>[0] = {
+            message: "post-login synchronization failed",
+            serializedContext: JSON.stringify(report),
+          };
+          log.warnWithContext(warning);
           if (state.isAuthenticated && state.sessionEpoch === sessionEpoch)
-            state.errorMsg = state.t(synchronized.error.translationKey);
-          else
-            log.warn(
-              `discarded late automatic sync failure: ${synchronized.error.kind}`,
-            );
+            state.errorMsg = state.t(report.messageKey);
         }
         state.startIdleSessionTracking();
         state.startVaultSync();

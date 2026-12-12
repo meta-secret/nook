@@ -1,3 +1,4 @@
+import type { ConsoleMessage } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
   clearBrowserVault,
@@ -6,8 +7,6 @@ import {
   e2eAccount,
   e2eDriveFolderId,
   expectSealedCredential,
-  flushNookLogPersistQueue,
-  fetchAppLogs,
   AuthProviderBrowserFixture,
   RawCredentialKind,
   rawDriveAccessToken,
@@ -76,28 +75,32 @@ test.describe('sync provider credential encryption', () => {
   }) => {
     await connectLocalVault(page)
     await disableVaultIdleLock(page)
-    await page.evaluate(async () => {
-      const vault = window.__nookVault
-      if (!vault?.refreshReplacementConflicts) {
-        throw new Error('E2E vault conflict-refresh hook is unavailable')
-      }
-      await vault.refreshReplacementConflicts()
-    })
-    await waitForStorageChainIdle(page)
-    await waitForVaultSyncIdle(page)
-    await flushNookLogPersistQueue(page)
-    const logs = await fetchAppLogs(page, { minLevel: 'warn', limit: 500 })
-    expect(
-      logs.entries.some(
-        (entry) =>
-          entry.message.includes(
-            'closure invoked recursively or after being dropped',
-          ) ||
-          entry.data?.includes(
-            'closure invoked recursively or after being dropped',
-          ),
-      ),
-    ).toBe(false)
+    const signature = 'closure invoked recursively or after being dropped'
+    let occurrences = 0
+    const onPageError = (error: Error) => {
+      occurrences += Number(error.message.includes(signature))
+    }
+    const onConsole = (message: ConsoleMessage) => {
+      occurrences += Number(message.text().includes(signature))
+    }
+    page.on('pageerror', onPageError)
+    page.on('console', onConsole)
+    try {
+      const refreshed = await page.evaluate(async () => {
+        const vault = window.__nookVault
+        if (!vault?.refreshReplacementConflicts) {
+          throw new Error('E2E vault conflict-refresh hook is unavailable')
+        }
+        return (await vault.refreshReplacementConflicts()).isOk()
+      })
+      expect(refreshed).toBe(true)
+      await waitForStorageChainIdle(page)
+      await waitForVaultSyncIdle(page)
+      expect(occurrences).toBe(0)
+    } finally {
+      page.off('pageerror', onPageError)
+      page.off('console', onConsole)
+    }
   })
 
   test('load rejects a plaintext credential at rest', async ({ page }) => {

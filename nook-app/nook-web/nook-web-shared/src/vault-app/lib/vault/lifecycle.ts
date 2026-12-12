@@ -24,7 +24,7 @@ import {
   type NookVaultManager,
 } from "$app-wasm";
 import {
-  unlockDeviceProtection,
+  PasskeyDeviceProtection,
   type PasskeyCeremonyFailure,
 } from "$lib/auth/passkey-device-protection";
 import * as sentinelGenesisActions from "$lib/vault/sentinel-genesis";
@@ -192,9 +192,9 @@ export class VaultInitializationActions {
               > => {
                 const manager = state.admitManager();
                 if (manager.isErr()) return storageErr(manager.error);
-                return (await unlockDeviceProtection(manager.value)).map(
-                  () => DeviceIdentityAuthorizationState.PasskeyUnlocked,
-                );
+                return (
+                  await new PasskeyDeviceProtection(manager.value).unlock()
+                ).map(() => DeviceIdentityAuthorizationState.PasskeyUnlocked);
               },
             );
             if (authorization.isErr()) {
@@ -285,10 +285,11 @@ export class VaultInitializationActions {
         state.deviceProtectionStatus === DeviceProtectionStatus.Loading
           ? DeviceProtectionStatus.Error
           : state.deviceProtectionStatus;
-      state.errorMsg =
-        error instanceof Error
-          ? error.message
-          : "Failed to initialize Nook Session Manager.";
+      state.errorMsg = state.t(
+        new NativeVaultStorageFailure(error).report(
+          I18N_KEYS.ErrorsEngineUnavailable,
+        ).messageKey,
+      );
       return;
     }
   }

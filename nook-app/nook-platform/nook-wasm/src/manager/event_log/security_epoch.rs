@@ -565,8 +565,7 @@ mod tests {
         let mut plan = SecurityEpochRecoveryPlan::fixture()?;
         plan.checkpoint_event_yaml = "not an event".to_owned();
         match plan.prepare_execution("store_epochstate1", &EpochPublication::Unpublished) {
-            Err(NookError::Database(message))
-                if message.starts_with("failed to parse stored event:") => {}
+            Err(NookError::Event(nook_core::EventError::ParseStoredEvent(_))) => {}
             Err(error) => return Err(error.into()),
             Ok(_) => anyhow::bail!("malformed checkpoint must not be accepted"),
         }
@@ -588,7 +587,10 @@ mod tests {
             anyhow::bail!("invalid store ids must fail closed");
         };
 
-        assert!(matches!(error, NookError::Database(message) if message.contains("store_id")));
+        assert!(matches!(
+            error,
+            NookError::Validation(nook_core::ValidationError::StoreIdInvalid)
+        ));
         Ok(())
     }
 
@@ -610,9 +612,10 @@ mod tests {
             anyhow::bail!("malformed triggers must fail closed");
         };
 
-        assert!(
-            matches!(error, NookError::Database(message) if message.starts_with("failed to parse stored event:"))
-        );
+        assert!(matches!(
+            error,
+            NookError::Event(nook_core::EventError::ParseStoredEvent(_))
+        ));
         Ok(())
     }
 

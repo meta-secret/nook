@@ -1,4 +1,13 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
+import initNookWasm, {
+  configure_vault_application,
+  VaultApplication,
+} from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
+import { PasskeyCeremonyFailure } from '../src/lib/passkey-ceremony-error'
+import {
+  SessionOperationFailure,
+  SessionOperationFailureKind,
+} from '../src/lib/session-operation-queue'
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
 import { DeviceProtectionSetupWorkflow } from '../../nook-web-shared/src/vault-app/lib/components/device-protection-gate-state'
 import { DeviceProtectionStatus } from '../src/lib/nook-wasm'
@@ -18,8 +27,22 @@ import {
   PasskeyNotAllowedOutcome,
   PasskeyNotAllowedReaction,
   type DeviceProtectionCopyRequest,
+  PinProtectionOperation,
   type DeviceProtectionFailureRequest,
 } from '../src/popup/device-protection-ceremony'
+
+beforeAll(async () => {
+  const input: Parameters<typeof initNookWasm>[0] = {
+    module_or_path: await Bun.file(
+      new URL(
+        '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm_bg.wasm',
+        import.meta.url,
+      ),
+    ).arrayBuffer(),
+  }
+  await initNookWasm(input)
+  configure_vault_application(VaultApplication.Extension)
+})
 
 describe('device-protection ceremony stages', () => {
   test('each protection status opens its ceremony stage', () => {
@@ -181,11 +204,27 @@ describe('device-protection ceremony copy', () => {
 })
 
 describe('device-protection ceremony failures', () => {
+  test('a non-error rejection cannot change the passkey workflow', () => {
+    const reported = PasskeyCeremonyFailure.browser(
+      'PASSKEY_UNAVAILABLE secret',
+    ).failure
+    expect(reported).toEqual({ kind: 'foreign', detail: { class: 'nonError' } })
+    const request: DeviceProtectionFailureRequest = {
+      operation: 'create',
+      reported,
+    }
+    expect(DeviceProtectionFailureMap.from(request)).toEqual({
+      kind: DeviceProtectionFailureKind.Message,
+      message: I18N_KEYS.DeviceProtectionPasskeyCreateFailed,
+    })
+  })
+
   test('a cancelled prompt or empty lookup is reported as not allowed', () => {
     const cancelled: DeviceProtectionFailureRequest = {
-      reported:
-        'Error: PASSKEY_CEREMONY_NOT_ALLOWED: Passkey get request did not finish.',
-      fallbackKey: I18N_KEYS.ExtensionDeviceSetupPasskeyUseNotAllowed,
+      reported: PasskeyCeremonyFailure.browser(
+        new DOMException('secret', 'NotAllowedError'),
+      ).failure,
+      operation: 'recover',
     }
     expect(DeviceProtectionFailureMap.from(cancelled)).toEqual({
       kind: DeviceProtectionFailureKind.NotAllowed,
@@ -231,18 +270,16 @@ describe('device-protection ceremony failures', () => {
 
   test('a browser without passkeys or PRF moves to the PIN', () => {
     const unavailable: DeviceProtectionFailureRequest = {
-      reported:
-        'Error: PASSKEY_UNAVAILABLE: Passkeys are not available in this browser.',
-      fallbackKey: I18N_KEYS.ExtensionDeviceSetupPasskeyCreateNotAllowed,
+      reported: PasskeyCeremonyFailure.unavailable().failure,
+      operation: 'create',
     }
     expect(DeviceProtectionFailureMap.from(unavailable)).toEqual({
       kind: DeviceProtectionFailureKind.PinFallback,
       notice: I18N_KEYS.DeviceProtectionPasskeyUnavailablePinFallbackReady,
     })
     const noPrf: DeviceProtectionFailureRequest = {
-      reported:
-        'Error: PASSKEY_PRF_UNAVAILABLE: The passkey did not return the required PRF output.',
-      fallbackKey: I18N_KEYS.ExtensionDeviceSetupPasskeyCreateNotAllowed,
+      reported: PasskeyCeremonyFailure.missingPrf().failure,
+      operation: 'create',
     }
     expect(DeviceProtectionFailureMap.from(noPrf)).toEqual({
       kind: DeviceProtectionFailureKind.PinFallback,
@@ -250,14 +287,25 @@ describe('device-protection ceremony failures', () => {
     })
   })
 
+  test('a missing passkey at unlock never changes device protection', () => {
+    const request: DeviceProtectionFailureRequest = {
+      reported: PasskeyCeremonyFailure.unavailable().failure,
+      operation: 'unlock',
+    }
+    expect(DeviceProtectionFailureMap.from(request)).toEqual({
+      kind: DeviceProtectionFailureKind.Message,
+      message: I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
+    })
+  })
+
   test('a busy or expired session asks to try again', () => {
-    for (const reported of [
-      'Error: EXTENSION_SESSION_REQUEST_EXPIRED',
-      'Error: EXTENSION_SESSION_LOCKED',
+    for (const kind of [
+      SessionOperationFailureKind.Expired,
+      SessionOperationFailureKind.Locked,
     ]) {
       const busy: DeviceProtectionFailureRequest = {
-        reported,
-        fallbackKey: I18N_KEYS.DeviceProtectionPinUnlockFailed,
+        reported: new SessionOperationFailure(kind),
+        operation: PinProtectionOperation.Unlock,
       }
       expect(DeviceProtectionFailureMap.from(busy)).toEqual({
         kind: DeviceProtectionFailureKind.Message,
@@ -268,8 +316,10 @@ describe('device-protection ceremony failures', () => {
 
   test('anything else keeps the step with its own message', () => {
     const wrongPin: DeviceProtectionFailureRequest = {
-      reported: 'Error: Extension session returned malformed device identity.',
-      fallbackKey: I18N_KEYS.DeviceProtectionPinUnlockFailed,
+      reported: PasskeyCeremonyFailure.reported(
+        new Error('PASSKEY_UNAVAILABLE EXTENSION_SESSION_LOCKED secret'),
+      ),
+      operation: PinProtectionOperation.Unlock,
     }
     expect(DeviceProtectionFailureMap.from(wrongPin)).toEqual({
       kind: DeviceProtectionFailureKind.Message,

@@ -2,8 +2,10 @@
 //! GitHub repository in a single commit. A branch that moved in between
 //! fails the ref update instead of being overwritten.
 
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 use reqwest::{Method, RequestBuilder};
-use serde::de::DeserializeOwned;
+
 use serde::{Deserialize, Serialize};
 
 use super::GitHubEventStore;
@@ -101,21 +103,6 @@ impl GitHubEventStore<'_> {
         })
     }
 
-    async fn github_json<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, NookError> {
-        let response = request.send().await?;
-        let status = response.status();
-        let text = response
-            .text()
-            .await
-            .map_err(|e| NookError::Serialization(e.to_string()))?;
-        if !status.is_success() {
-            return Err(NookError::GitHub(format!(
-                "GitHub namespace deletion failed with status {status}"
-            )));
-        }
-        serde_json::from_str(&text).map_err(|e| NookError::Serialization(e.to_string()))
-    }
-
     /// Paths under this namespace's root among the tree's blobs.
     fn namespace_paths<'a>(items: &'a [TreeItem], root: &str) -> Vec<&'a str> {
         let prefix = format!("{root}/");
@@ -130,87 +117,92 @@ impl GitHubEventStore<'_> {
     /// the namespace holds none.
     pub(crate) async fn delete_github_namespace(&self) -> Result<(), NookError> {
         let client = GitHubStorageClient::new(self.token)?;
-        let repo: RepoInfo = Self::github_json(self.github_api(GitHubCall {
-            client: &client,
-            method: Method::GET,
-            path: "",
-        }))
-        .await?;
+        let repo: RepoInfo = Operation::RepositoryCheck
+            .json(self.github_api(GitHubCall {
+                client: &client,
+                method: Method::GET,
+                path: "",
+            }))
+            .await?;
         let branch = urlencoding::encode(&repo.default_branch).into_owned();
-        let head: BranchRef = Self::github_json(self.github_api(GitHubCall {
-            client: &client,
-            method: Method::GET,
-            path: &format!("git/ref/heads/{branch}"),
-        }))
-        .await?;
-        let commit: CommitInfo = Self::github_json(self.github_api(GitHubCall {
-            client: &client,
-            method: Method::GET,
-            path: &format!("git/commits/{}", head.object.sha),
-        }))
-        .await?;
-        let listing: TreeListing = Self::github_json(self.github_api(GitHubCall {
-            client: &client,
-            method: Method::GET,
-            path: &format!("git/trees/{}?recursive=1", commit.tree.sha),
-        }))
-        .await?;
+        let head: BranchRef = Operation::ReferenceRead
+            .json(self.github_api(GitHubCall {
+                client: &client,
+                method: Method::GET,
+                path: &format!("git/ref/heads/{branch}"),
+            }))
+            .await?;
+        let commit: CommitInfo = Operation::CommitRead
+            .json(self.github_api(GitHubCall {
+                client: &client,
+                method: Method::GET,
+                path: &format!("git/commits/{}", head.object.sha),
+            }))
+            .await?;
+        let listing: TreeListing = Operation::TreeRead
+            .json(self.github_api(GitHubCall {
+                client: &client,
+                method: Method::GET,
+                path: &format!("git/trees/{}?recursive=1", commit.tree.sha),
+            }))
+            .await?;
         if listing.truncated {
-            return Err(NookError::GitHub(
-                "GitHub tree listing was truncated; nothing was deleted.".to_owned(),
-            ));
+            return Err(Operation::TreeRead.protocol(ProtocolViolation::IncompleteListing));
         }
         let root = self.placed.root();
         let paths = Self::namespace_paths(&listing.tree, &root);
         if paths.is_empty() {
             return Ok(());
         }
-        let tree: ShaObject = Self::github_json(
-            self.github_api(GitHubCall {
-                client: &client,
-                method: Method::POST,
-                path: "git/trees",
-            })
-            .json(&TreeWrite {
-                base_tree: &commit.tree.sha,
-                tree: paths
-                    .iter()
-                    .map(|path| PathRemoval {
-                        path,
-                        mode: "100644",
-                        kind: "blob",
-                        sha: RemovedBlob,
-                    })
-                    .collect(),
-            }),
-        )
-        .await?;
+        let tree: ShaObject = Operation::TreeCreate
+            .json(
+                self.github_api(GitHubCall {
+                    client: &client,
+                    method: Method::POST,
+                    path: "git/trees",
+                })
+                .json(&TreeWrite {
+                    base_tree: &commit.tree.sha,
+                    tree: paths
+                        .iter()
+                        .map(|path| PathRemoval {
+                            path,
+                            mode: "100644",
+                            kind: "blob",
+                            sha: RemovedBlob,
+                        })
+                        .collect(),
+                }),
+            )
+            .await?;
         let message = format!("Delete {root}");
-        let new_commit: ShaObject = Self::github_json(
-            self.github_api(GitHubCall {
-                client: &client,
-                method: Method::POST,
-                path: "git/commits",
-            })
-            .json(&CommitWrite {
-                message: &message,
-                tree: &tree.sha,
-                parents: [&head.object.sha],
-            }),
-        )
-        .await?;
-        let moved: BranchRef = Self::github_json(
-            self.github_api(GitHubCall {
-                client: &client,
-                method: Method::PATCH,
-                path: &format!("git/refs/heads/{branch}"),
-            })
-            .json(&RefMove {
-                sha: &new_commit.sha,
-                force: false,
-            }),
-        )
-        .await?;
+        let new_commit: ShaObject = Operation::CommitCreate
+            .json(
+                self.github_api(GitHubCall {
+                    client: &client,
+                    method: Method::POST,
+                    path: "git/commits",
+                })
+                .json(&CommitWrite {
+                    message: &message,
+                    tree: &tree.sha,
+                    parents: [&head.object.sha],
+                }),
+            )
+            .await?;
+        let moved: BranchRef = Operation::ReferenceUpdate
+            .json(
+                self.github_api(GitHubCall {
+                    client: &client,
+                    method: Method::PATCH,
+                    path: &format!("git/refs/heads/{branch}"),
+                })
+                .json(&RefMove {
+                    sha: &new_commit.sha,
+                    force: false,
+                }),
+            )
+            .await?;
         if moved.object.sha != new_commit.sha {
             return Err(NookError::CloudInventoryConflict);
         }

@@ -10,7 +10,6 @@ use nook_core::{
     GenesisMembersRecordsRequest, IdentityRecord, IdentityVaultGenesisRecordsRequest, VaultMember,
 };
 use nook_core::{SymmetricKey, VaultMetaState, VaultType};
-use wasm_bindgen::JsError;
 
 impl NookVaultManager {
     /// Create vault keys through a first-class Identity (fail closed without members).
@@ -114,7 +113,7 @@ impl NookVaultManager {
     }
 
     // Initialize an empty database
-    pub async fn initialize_empty(&mut self) -> Result<(), JsError> {
+    pub async fn initialize_empty(&mut self) -> Result<(), crate::NookRejection> {
         drop(self.status.tx.send("INITIALIZE_START".to_owned()));
         self.vault.meta.secrets.clear();
         if self.needs_genesis_persist()? {

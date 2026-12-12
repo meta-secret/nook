@@ -945,9 +945,7 @@ mod browser {
             })
             .await
         {
-            Err(NookError::Database(message)) => {
-                assert!(message.starts_with("failed to parse remote event:"));
-            }
+            Err(NookError::Event(nook_core::EventError::ParseRemoteEvent(_))) => {}
             _ => anyhow::bail!("expected malformed remote event rejection"),
         }
         assert_eq!(fixture.snapshot().await?, before);

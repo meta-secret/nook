@@ -9,7 +9,7 @@ use nook_core::{
     PersonalEnrollmentProviderData, ProviderDraft, ProviderKind, ProviderSecretText,
     SharedEnrollmentProvider, SharedEnrollmentProviderData,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone)]
@@ -27,7 +27,7 @@ impl NookEnrollmentProvider {
 
     /// A blank token is refused with its validation key.
     #[wasm_bindgen]
-    pub fn github(repo: String, pat: String) -> Result<Self, wasm_bindgen::JsError> {
+    pub fn github(repo: String, pat: String) -> Result<Self, crate::NookRejection> {
         Ok(Self(EnrollmentProvider::personal(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::Included {
@@ -60,7 +60,7 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = "type")]
 
-    pub fn provider_type(&self) -> Result<tsify::Ts<ProviderKind>, wasm_bindgen::JsError> {
+    pub fn provider_type(&self) -> Result<tsify::Ts<ProviderKind>, crate::NookRejection> {
         let result = match self.0.data() {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::Local) => {
                 ProviderKind::Local
@@ -100,24 +100,24 @@ impl NookEnrollmentProvider {
     }
 
     #[wasm_bindgen(getter, js_name = githubPat)]
-    pub fn github_pat(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn github_pat(&self) -> Result<String, crate::NookRejection> {
         match self.0.data() {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::Github {
                 token: GithubEnrollmentToken::Included { pat },
                 ..
             }) => Ok(pat.expose().to_owned()),
-            _ => Err(JsError::new("enrollment provider carries no GitHub token")),
+            _ => Err(NookError::invariant("enrollment provider carries no GitHub token").into()),
         }
     }
 
     #[wasm_bindgen(getter, js_name = githubRepo)]
-    pub fn github_repo(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn github_repo(&self) -> Result<String, crate::NookRejection> {
         match self.0.data() {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::Github {
                 repo,
                 ..
             }) => Ok(repo.clone()),
-            _ => Err(JsError::new("enrollment provider is not GitHub")),
+            _ => Err(NookError::invariant("enrollment provider is not GitHub").into()),
         }
     }
 
@@ -126,7 +126,7 @@ impl NookEnrollmentProvider {
     #[wasm_bindgen(getter, js_name = s3Configuration)]
     pub fn s3_configuration(
         &self,
-    ) -> Result<tsify::Ts<nook_core::S3Connection>, wasm_bindgen::JsError> {
+    ) -> Result<tsify::Ts<nook_core::S3Connection>, crate::NookRejection> {
         let connection = nook_core::S3Connection::try_from(&self.0)?;
         Ok(connection.encode()?)
     }
@@ -135,7 +135,7 @@ impl NookEnrollmentProvider {
     /// personal code, the shared target awaiting the joiner's own sign-in
     /// for a grant.
     #[wasm_bindgen]
-    pub fn provider_draft(&self) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
+    pub fn provider_draft(&self) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
         let draft = ProviderDraft::try_from(&self.0)?;
         Ok(draft.encode()?)
     }
@@ -144,13 +144,13 @@ impl NookEnrollmentProvider {
     #[wasm_bindgen(getter, js_name = credentialReadiness)]
     pub fn credential_readiness(
         &self,
-    ) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, JsError> {
+    ) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, crate::NookRejection> {
         let draft = ProviderDraft::try_from(&self.0)?;
         Ok(draft.credential_readiness().encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = oauthPreset)]
-    pub fn oauth_preset(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn oauth_preset(&self) -> Result<String, crate::NookRejection> {
         match self.0.data() {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::GoogleDrive { .. },
@@ -168,12 +168,12 @@ impl NookEnrollmentProvider {
                 PersonalEnrollmentProviderData::Local
                 | PersonalEnrollmentProviderData::Github { .. }
                 | PersonalEnrollmentProviderData::S3(_),
-            ) => Err(JsError::new("enrollment provider does not use OAuth")),
+            ) => Err(NookError::invariant("enrollment provider does not use OAuth").into()),
         }
     }
 
     #[wasm_bindgen(getter, js_name = oauthAccessToken)]
-    pub fn oauth_access_token(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn oauth_access_token(&self) -> Result<String, crate::NookRejection> {
         match self.0.data() {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::GoogleDrive { access_token, .. },
@@ -186,27 +186,29 @@ impl NookEnrollmentProvider {
                 | PersonalEnrollmentProviderData::Github { .. }
                 | PersonalEnrollmentProviderData::S3(_),
             )
-            | EnrollmentProviderDataRef::Shared(_) => Err(JsError::new(
+            | EnrollmentProviderDataRef::Shared(_) => Err(NookError::invariant(
                 "enrollment provider does not carry an OAuth access token",
-            )),
+            )
+            .into()),
         }
     }
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentityKind)]
-    pub fn shared_joiner_identity_kind(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn shared_joiner_identity_kind(&self) -> Result<String, crate::NookRejection> {
         match self.0.data() {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 joiner_identity_kind,
                 ..
             }) => Ok(joiner_identity_kind.clone()),
-            _ => Err(JsError::new(
+            _ => Err(NookError::invariant(
                 "enrollment provider does not require a shared joiner identity",
-            )),
+            )
+            .into()),
         }
     }
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentity)]
-    pub fn shared_joiner_identity(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn shared_joiner_identity(&self) -> Result<String, crate::NookRejection> {
         match self.0.data() {
             EnrollmentProviderDataRef::Shared(
                 SharedEnrollmentProviderData::GoogleDrive {
@@ -216,14 +218,15 @@ impl NookEnrollmentProvider {
                     joiner_identity, ..
                 },
             ) => Ok(joiner_identity.clone()),
-            _ => Err(JsError::new(
+            _ => Err(NookError::invariant(
                 "enrollment provider does not carry a shared joiner identity",
-            )),
+            )
+            .into()),
         }
     }
 
     #[wasm_bindgen(getter, js_name = sharedStorageTargetId)]
-    pub fn shared_storage_target_id(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn shared_storage_target_id(&self) -> Result<String, crate::NookRejection> {
         match self.0.data() {
             EnrollmentProviderDataRef::Shared(
                 SharedEnrollmentProviderData::GoogleDrive {
@@ -233,9 +236,10 @@ impl NookEnrollmentProvider {
                     storage_target_id, ..
                 },
             ) => Ok(storage_target_id.clone()),
-            EnrollmentProviderDataRef::Personal(_) => Err(JsError::new(
+            EnrollmentProviderDataRef::Personal(_) => Err(NookError::invariant(
                 "enrollment provider is not a shared provider grant",
-            )),
+            )
+            .into()),
         }
     }
 }
@@ -260,7 +264,7 @@ impl NookEnrollmentIssueInput {
         identity_label: String,
         entry_id: String,
         issued_at: String,
-    ) -> Result<Self, wasm_bindgen::JsError> {
+    ) -> Result<Self, crate::NookRejection> {
         let providers = EnrollmentProviders::try_from(
             providers
                 .into_iter()
@@ -409,10 +413,10 @@ impl NookVaultSyncResult {
     }
 
     #[wasm_bindgen(getter, js_name = accessStatus)]
-    pub fn access_status(&self) -> Result<nook_core::VaultAccessStatus, wasm_bindgen::JsError> {
+    pub fn access_status(&self) -> Result<nook_core::VaultAccessStatus, crate::NookRejection> {
         match self.access_status {
             VaultSyncAccessAssessment::NotAssessed => {
-                Err(JsError::new("vault access was not assessed"))
+                Err(NookError::invariant("vault access was not assessed").into())
             }
             VaultSyncAccessAssessment::Assessed(status) => Ok(status),
         }
@@ -472,7 +476,8 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn enrollment_provider_projects_personal_and_shared_variants() -> Result<(), JsError> {
+    fn enrollment_provider_projects_personal_and_shared_variants()
+    -> Result<(), crate::NookRejection> {
         use nook_core::{IsoTimestamp, OAuthAccountIdentity};
         let local = NookEnrollmentProvider::local();
         assert_eq!(local.provider_type()?.to_rust()?, ProviderKind::Local);

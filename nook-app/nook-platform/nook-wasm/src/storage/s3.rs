@@ -14,6 +14,8 @@
 mod heads;
 mod placement;
 mod segment_cache;
+mod transport;
+use transport::{Classified, SignedFor};
 mod vault_listing;
 
 pub(crate) use heads::{S3Discovery, S3Publication};
@@ -25,11 +27,11 @@ use std::time::{Duration, UNIX_EPOCH};
 use js_sys::Date;
 use nook_core::{
     EventId, EventLogNamespaceKind, EventStorageBytes, PlacedNamespace, S3Connection,
-    S3EventAddress, S3ExistingEvent, S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage,
-    S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing,
-    S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3RequestFailure, S3RequestSigner, S3Response,
+    S3EventAddress, S3ExistingEvent, S3IdentityFolder, S3ListObjects, S3ListPage, S3ListedEvent,
+    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing, S3ObjectRead,
+    S3ObjectUpload, S3ObjectWrite, S3Request, S3RequestFailure, S3RequestSigner, S3Response,
 };
-use reqwest::{Client, Request, Response, StatusCode};
+use reqwest::StatusCode;
 
 use super::checked_event_write::CheckedEventWrite;
 use super::event_store::EventStore;
@@ -61,28 +63,6 @@ impl S3Storage<'_> {
         }
     }
 
-    /// Send one signed request exactly as built. The URL sets `Host`; a
-    /// failed fetch, a refused CORS preflight included, is a network failure
-    /// without the URL.
-    async fn execute(request: S3HttpRequest) -> Result<Response, NookError> {
-        let request =
-            Request::try_from(request).map_err(|error| NookError::Network(error.without_url()))?;
-        Client::new()
-            .execute(request)
-            .await
-            .map_err(|error| NookError::Network(error.without_url()))
-    }
-
-    async fn send(request: S3HttpRequest) -> Result<S3Response, NookError> {
-        let response = Self::execute(request).await?;
-        let status = response.status();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|error| NookError::Network(error.without_url()))?;
-        Ok(S3Response { status, body })
-    }
-
     /// Consume each page before fetching the next. A continuation belongs
     /// only to this listing, never to a later sync or another prefix.
     async fn list(
@@ -96,15 +76,23 @@ impl S3Storage<'_> {
             page: S3ListPage::First,
         };
         loop {
-            let answer = Self::send(self.signer().list_objects(&listing)?)
+            let answer = self
+                .signer()
+                .list_objects(&listing)
+                .signed_for(S3Request::ObjectList)?
+                .send()
                 .await?
-                .into_listing()?;
+                .into_listing()
+                .at(S3Request::ObjectList)?;
             visit(&answer);
             match answer.continuation {
                 S3ListingContinuation::Complete => return Ok(()),
                 S3ListingContinuation::Continues(token) => {
                     if !continuations.insert(token.clone()) {
-                        return Err(S3RequestFailure::MalformedResponse.into());
+                        return Err(NookError::S3Request {
+                            request: S3Request::ObjectList,
+                            failure: S3RequestFailure::MalformedResponse,
+                        });
                     }
                     listing.page = S3ListPage::After(token);
                 }
@@ -189,34 +177,48 @@ impl S3EventStore<'_> {
         };
         let requested = EventStorageBytes::from(checked.bytes().to_vec());
         for _ in 0..3 {
-            let request = self.storage.signer().put_object_if_absent(S3ObjectUpload {
-                event,
-                body: &requested,
-            })?;
+            let request = self
+                .storage
+                .signer()
+                .put_object_if_absent(S3ObjectUpload {
+                    event,
+                    body: &requested,
+                })
+                .signed_for(S3Request::ObjectWrite)?;
             // Encrypted event bodies may include attachments. Do not apply the
             // small metadata request deadline to a potentially large upload.
             let reply = S3Response {
-                status: S3Storage::execute(request).await?.status(),
+                status: request.execute().await?.status(),
                 body: Vec::new().into(),
             };
             if reply.status == StatusCode::CONFLICT {
                 continue;
             }
-            return match reply.into_object_write()? {
+            return match reply.into_object_write().at(S3Request::ObjectWrite)? {
                 S3ObjectWrite::Created => Ok(()),
                 S3ObjectWrite::AlreadyExists => {
-                    let stored = S3Storage::send(self.storage.signer().get_object(event)?)
+                    let stored = self
+                        .storage
+                        .signer()
+                        .get_object(event)
+                        .signed_for(S3Request::ObjectRead)?
+                        .send()
                         .await?
-                        .into_object_read()?;
-                    Ok(S3ExistingEvent {
+                        .into_object_read()
+                        .at(S3Request::ObjectRead)?;
+                    S3ExistingEvent {
                         event_id,
                         requested: &requested,
                     }
-                    .settle(stored)?)
+                    .settle(stored)
+                    .at(S3Request::ObjectWrite)
                 }
             };
         }
-        Err(S3RequestFailure::ManifestConflict.into())
+        Err(NookError::S3Request {
+            request: S3Request::ObjectWrite,
+            failure: S3RequestFailure::ManifestConflict,
+        })
     }
 }
 
@@ -230,16 +232,26 @@ impl EventStore for S3EventStore<'_> {
         let request = self.storage.signer().get_object(S3EventAddress {
             placed: self.placed,
             event_id,
-        })?;
-        Ok(match S3Storage::send(request).await?.into_object_read()? {
-            S3ObjectRead::Found(bytes) => RemoteEventRead::Retrieved(bytes),
-            S3ObjectRead::Absent => {
-                return Err(S3RequestFailure::EventConflictUnresolved {
-                    event_id: event_id.clone(),
+        });
+        Ok(
+            match request
+                .signed_for(S3Request::ObjectRead)?
+                .send()
+                .await?
+                .into_object_read()
+                .at(S3Request::ObjectRead)?
+            {
+                S3ObjectRead::Found(bytes) => RemoteEventRead::Retrieved(bytes),
+                S3ObjectRead::Absent => {
+                    return Err(NookError::S3Request {
+                        request: S3Request::ObjectRead,
+                        failure: S3RequestFailure::EventConflictUnresolved {
+                            event_id: event_id.clone(),
+                        },
+                    });
                 }
-                .into());
-            }
-        })
+            },
+        )
     }
 
     async fn delete_events(&self) -> Result<(), NookError> {
@@ -251,16 +263,21 @@ impl EventStore for S3EventStore<'_> {
             let request = self.storage.signer().delete_object(S3EventAddress {
                 placed: self.placed,
                 event_id: &event_id,
-            })?;
-            S3Storage::head_status(request)
+            });
+            request
+                .signed_for(S3Request::ObjectDelete)?
+                .head_status()
                 .await?
-                .into_object_deletion()?;
+                .into_object_deletion()
+                .at(S3Request::ObjectDelete)?;
         }
         self.require_removed().await?;
-        if let Some(delete) = placement {
-            S3Storage::head_status(delete)
+        if let placement::PlacementRemoval::Vault(delete) = placement {
+            delete
+                .head_status()
                 .await?
-                .into_object_deletion()?;
+                .into_object_deletion()
+                .at(S3Request::ObjectDelete)?;
         }
         SegmentCache::retire(self, pins).await
     }
@@ -277,7 +294,7 @@ mod browser_tests {
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         DeviceId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3HeadMarker,
-        S3ManifestPage, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
+        S3ManifestPage, S3Request, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
     };
     use std::{collections::BTreeSet, mem, str};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -361,7 +378,10 @@ mod browser_tests {
         let result = fixture.store().delete_events().await;
         assert!(matches!(
             result,
-            Err(NookError::S3Request(S3RequestFailure::MalformedResponse))
+            Err(NookError::S3Request {
+                failure: S3RequestFailure::MalformedResponse,
+                ..
+            })
         ));
         assert_eq!(stub.calls().len(), 3);
         Ok(())
@@ -511,7 +531,10 @@ mod browser_tests {
             let event = self
                 .event
                 .checked(location)
-                .map_err(|_| S3RequestFailure::MalformedResponse)?;
+                .map_err(|_| NookError::S3Request {
+                    request: S3Request::ObjectWrite,
+                    failure: S3RequestFailure::MalformedResponse,
+                })?;
             self.store()
                 .publish_events(S3Publication {
                     publisher: &DeviceId::parse(DEVICE)?,
@@ -568,7 +591,10 @@ mod browser_tests {
         );
         assert!(matches!(
             store.event_ids().await,
-            Err(NookError::S3Request(S3RequestFailure::ManifestRollback))
+            Err(NookError::S3Request {
+                failure: S3RequestFailure::ManifestRollback,
+                ..
+            })
         ));
         assert_eq!(stub.calls().len(), 6);
         Ok(())
@@ -732,7 +758,10 @@ mod browser_tests {
         let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(matches!(
             fixture.publish().await,
-            Err(NookError::S3Request(S3RequestFailure::ManifestConflict))
+            Err(NookError::S3Request {
+                failure: S3RequestFailure::ManifestConflict,
+                ..
+            })
         ));
         assert_eq!(stub.calls().len(), 10);
         Ok(())
@@ -759,13 +788,14 @@ mod browser_tests {
         .map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(matches!(
             fixture.publish().await,
-            Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
+            Err(NookError::S3Request { request: S3Request::PlacementWrite, failure: S3RequestFailure::Answered(answer) }) if answer.status() == reqwest::StatusCode::FORBIDDEN
         ));
         assert!(matches!(
             fixture.publish().await,
-            Err(NookError::S3Request(
-                S3RequestFailure::EventContentDiverged { .. }
-            ))
+            Err(NookError::S3Request {
+                request: S3Request::ObjectWrite,
+                failure: S3RequestFailure::EventContentDiverged { .. }
+            })
         ));
         assert!(fixture.store().read(&fixture.event.event_id).await.is_err());
         assert_eq!(stub.calls().len(), 8);
@@ -800,7 +830,10 @@ mod browser_tests {
         assert!(store.delete_events().await.is_err());
         assert!(matches!(
             store.delete_events().await,
-            Err(NookError::S3Request(S3RequestFailure::ManifestRollback))
+            Err(NookError::S3Request {
+                failure: S3RequestFailure::ManifestRollback,
+                ..
+            })
         ));
         let calls = stub.calls();
         assert_eq!(calls.len(), 5);
@@ -866,7 +899,7 @@ mod browser_tests {
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let next = EventFixture::new()?;
-        for _ in 0..2 {
+        for expected in [S3Request::ObjectWrite, S3Request::PlacementRead] {
             assert!(matches!(
                 store
                     .publish_events(S3Publication {
@@ -876,7 +909,7 @@ mod browser_tests {
                         approved: &approved
                     })
                     .await,
-                Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
+                Err(NookError::S3Request { request, failure: S3RequestFailure::Answered(answer) }) if request == expected && answer.status() == reqwest::StatusCode::FORBIDDEN
             ));
         }
         let calls = stub.calls();

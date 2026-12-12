@@ -3,8 +3,7 @@
   import type { SecretMutationOutcome } from '$lib/vault/secrets'
   import { err, ok } from 'neverthrow'
   import {
-    VaultStorageFailure,
-    VaultStorageFailureKind,
+    NativeVaultStorageFailure,
   } from '$lib/runtime/storage-failure'
   import {
     VaultOperationStale,
@@ -478,9 +477,9 @@
   async function copyToClipboard({ text, id, field }: SecretFieldCopy) {
     try {
       await navigator.clipboard.writeText(text)
-    } catch {
+    } catch (cause) {
       return err(
-        new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        new NativeVaultStorageFailure(cause),
       )
     }
     const notice: ClipboardNotice = {

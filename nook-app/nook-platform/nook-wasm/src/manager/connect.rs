@@ -27,92 +27,30 @@ use crate::storage::identity_record::{PendingSimpleGenesis, SimpleGenesisComplet
 
 use crate::storage::identity_record;
 use crate::{NookError, NookStorageConnection};
-use js_sys::Error as JsNativeError;
 use nook_core::{AssessConnectAccessRequest, VaultMetaState};
 use nook_core::{
     ConnectAccessStatus, EventGraphAuthorizationProjection, EventId, IdentityVaultDekEpoch,
     IdentityVaultEventId, StorageConnection, StorageMode, StoreId, VaultAccessStatus,
 };
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
-
-impl NookError {
-    fn requires_sentinel_ceremony(&self) -> bool {
-        match self {
-            Self::Encryption(message) | Self::Database(message) => {
-                message.contains("opened-share ceremony")
-                    || message.contains("SentinelCeremonyRequired")
-            }
-            _ => false,
-        }
-    }
-}
 
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
+    use crate::NookError;
     #[cfg(feature = "browser-wasm-tests")]
     use crate::TypedOutput;
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
     use crate::test_fixtures::WasmFixture;
-    use wasm_bindgen::JsError;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    struct CeremonyErrorScenario {
-        error: NookError,
-        expected: bool,
-    }
-
-    impl CeremonyErrorScenario {
-        fn verify(self) {
-            assert_eq!(self.error.requires_sentinel_ceremony(), self.expected);
-        }
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn ceremony_error_classification_preserves_variants_and_case_sensitive_markers() {
-        let variants: [fn(String) -> NookError; 2] = [NookError::Encryption, NookError::Database];
-        for variant in variants {
-            for (message, expected) in [
-                ("requires opened-share ceremony now", true),
-                ("cause: SentinelCeremonyRequired", true),
-                ("ordinary database failure", false),
-                ("Opened-share ceremony", false),
-                ("sentinelceremonyrequired", false),
-                ("", false),
-            ] {
-                CeremonyErrorScenario {
-                    error: variant(message.to_owned()),
-                    expected,
-                }
-                .verify();
-            }
-        }
-        for marker in ["opened-share ceremony", "SentinelCeremonyRequired"] {
-            CeremonyErrorScenario {
-                error: NookError::Serialization(marker.to_owned()),
-                expected: false,
-            }
-            .verify();
-        }
-    }
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     #[wasm_bindgen_test]
     async fn a_403_from_the_server_rejects_the_assessment_as_a_refused_key() -> anyhow::Result<()> {
-        use crate::public_api::provider_failure_code;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use js_sys::Reflect;
-        use nook_core::ProviderFailureCode;
         let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let connection = StorageConnection::S3 {
@@ -126,13 +64,15 @@ mod tests {
         let Err(failure) = manager.assess_vault_connect(&connection).await else {
             anyhow::bail!("a refused key fails the assessment");
         };
-        // The assessment rejects like every other export: its message is the
-        // refusal's translation key, which classifies into the stable code.
-        let message = failure.message().as_string().unwrap_or_default();
+
+        let report = failure.failure().report(nook_core::MessageKey::of(
+            nook_i18n::keys::AuthStorageKey::SyncFailed,
+        ));
         assert_eq!(
-            provider_failure_code(&message),
-            ProviderFailureCode::S3KeyAccessDenied
+            report.message_key,
+            nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied)
         );
+
         assert!(
             Reflect::get(&failure, &"code".into())
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?
@@ -188,7 +128,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn local_assessment_reports_new_vault_and_stays_local() -> Result<(), JsError> {
+    async fn local_assessment_reports_new_vault_and_stays_local() -> Result<(), crate::NookRejection>
+    {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -217,7 +158,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    fn genesis_key_helpers_cover_simple_and_sentinel_architectures() -> Result<(), JsError> {
+    fn genesis_key_helpers_cover_simple_and_sentinel_architectures() -> Result<(), NookError> {
         let identity = nook_core::DeviceIdentity::generate()?;
         let mut simple = NookVaultManager::new();
         simple.initialize_genesis_vault(&identity)?;
@@ -277,7 +218,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn connect_fresh_local_bootstraps_genesis_and_can_be_assessed() -> Result<(), JsError> {
+    async fn connect_fresh_local_bootstraps_genesis_and_can_be_assessed()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -311,8 +253,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn connect_existing_local_content_rejects_legacy_without_event_log() -> Result<(), JsError>
-    {
+    async fn connect_existing_local_content_rejects_legacy_without_event_log()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -325,9 +267,9 @@ mod tests {
             .await
             .is_ok()
         {
-            return Err(JsError::new(
-                "legacy local content must require the event log",
-            ));
+            return Err(
+                NookError::invariant("legacy local content must require the event log").into(),
+            );
         }
         manager.delete_local_browser_data().await?;
         Ok(())
@@ -341,7 +283,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn initialize_empty_local_session_persists_a_ready_event_log() -> Result<(), JsError> {
+    async fn initialize_empty_local_session_persists_a_ready_event_log()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
@@ -445,17 +388,14 @@ impl NookVaultManager {
     pub async fn assess_vault_connect(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<nook_core::VaultAccessStatus, JsNativeError> {
-        let connection = connection
-            .decode()
-            .map_err(|error| JsNativeError::new(&error.to_string()))?;
+    ) -> Result<nook_core::VaultAccessStatus, crate::NookRejection> {
+        let connection = connection.decode()?;
         let assessed = self.assess_vault_connect_inner(&connection).await;
-        if let Err(NookError::VaultFolderHoldsAnotherVault) = &assessed {
-            self.restore_local_after_provider_assessment()
-                .await
-                .map_err(|error| JsNativeError::new(&error.to_string()))?;
+        if let Err(NookError::Refusal(nook_core::Refusal::VaultFolderHoldsAnotherVault)) = &assessed
+        {
+            self.restore_local_after_provider_assessment().await?;
         }
-        assessed.map_err(|error| JsNativeError::new(&error.to_string()))
+        assessed.map_err(Into::into)
     }
 
     // Connects to storage (loads, decrypts, and updates session state).
@@ -464,27 +404,29 @@ impl NookVaultManager {
     pub async fn connect(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         self.connect_internal(&connection, nook_core::VaultGenesisIntent::DetectExisting)
             .await
+            .map_err(Into::into)
     }
 
     /// Replace storage with a fresh genesis vault for this device.
     pub async fn connect_fresh(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         self.connect_internal(&connection, nook_core::VaultGenesisIntent::ForceFresh)
             .await
+            .map_err(Into::into)
     }
 
     async fn connect_internal(
         &mut self,
         connection: &StorageConnection,
         genesis_intent: nook_core::VaultGenesisIntent,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         tracing::info!(
             scope = "wasm-connect",
@@ -533,7 +475,7 @@ impl NookVaultManager {
         self.purge_legacy_plaintext_search_catalog().await?;
         if let Err(error) = self.resume_pending_security_epoch_rotation(&identity).await {
             self.reset_vault_session();
-            return Err(error.into());
+            return Err(error);
         }
         VerifiedVaultAccessFlow::Connect
             .complete(Ok(()), identity.device_id(), &self.vault.store_id)
@@ -549,7 +491,7 @@ impl NookVaultManager {
             Ok(pending) => pending,
             Err(error) => {
                 self.reset_vault_session();
-                return Err(error.into());
+                return Err(error);
             }
         };
         if let Err(error) = self
@@ -557,7 +499,7 @@ impl NookVaultManager {
             .await
         {
             self.reset_vault_session();
-            return Err(error.into());
+            return Err(error);
         }
         drop(self.status.tx.send("READY".to_owned()));
         tracing::info!(
@@ -574,7 +516,7 @@ impl NookVaultManager {
         &mut self,
         identity: &nook_core::DeviceIdentity,
         content: &str,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         if self.event_log_has_events().await? || self.ensure_event_log_mode().await? {
             self.event_log.enabled = true;
             let cache = match NookDatabase::load_from_indexed_db().await? {
@@ -597,14 +539,19 @@ impl NookVaultManager {
                     self.apply_event_projection_to_session().await?;
                     Ok(())
                 }
-                Err(err) if err.requires_sentinel_ceremony() => {
+                Err(err)
+                    if nook_core::NookFailure::from(&err).recovery_kind()
+                        == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
+                {
                     self.prepare_sentinel_ceremony_session(&cache)?;
-                    Err(err.into())
+                    Err(err)
                 }
-                Err(err) => Err(err.into()),
+                Err(err) => Err(err),
             }
         } else {
-            Err(NookError::Database("Vault event log is required.".to_owned()).into())
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired,
+            ))
         }
     }
 
@@ -664,13 +611,13 @@ impl NookVaultManager {
         })? {
             ConnectAccessStatus::Ready => {}
             ConnectAccessStatus::JoinPending => {
-                return Err(NookError::Database(
-                    "Join request pending. An enrolled device must approve before you can connect. After approval, click Connect vault again.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::EnrollmentPending,
                 ));
             }
             ConnectAccessStatus::NeedsEnrollment => {
-                return Err(NookError::Database(
-                    "This device is not enrolled yet. Request access from an enrolled device, then connect again.".to_owned(),
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::EnrollmentRequired,
                 ));
             }
         }
@@ -690,7 +637,10 @@ impl NookVaultManager {
                 drop(self.status.tx.send("DECRYPT_SUCCESS".to_owned()));
                 Ok(())
             }
-            Err(err) if err.requires_sentinel_ceremony() => {
+            Err(err)
+                if nook_core::NookFailure::from(&err).recovery_kind()
+                    == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
+            {
                 self.prepare_sentinel_ceremony_session(&projection)?;
                 Err(err)
             }

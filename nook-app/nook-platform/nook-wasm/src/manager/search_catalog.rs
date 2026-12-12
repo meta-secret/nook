@@ -46,7 +46,7 @@ impl SearchCatalogRestore {
                 tracing::warn!(
                     scope = "wasm-search",
                     action = "load-catalog",
-                    reason = %error,
+                    reason = ?nook_core::NookFailure::from(&error),
                     "encrypted secret search catalog is unavailable; rebuilding in memory"
                 );
                 Self::Rebuild
@@ -177,7 +177,7 @@ impl NookVaultManager {
                 tracing::warn!(
                     scope = "wasm-search",
                     action = "save-catalog",
-                    reason = %error,
+                    reason = ?nook_core::NookFailure::from(&error),
                     "encrypted secret search catalog could not be cached; continuing in memory"
                 );
             }

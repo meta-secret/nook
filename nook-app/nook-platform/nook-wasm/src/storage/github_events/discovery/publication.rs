@@ -6,8 +6,10 @@ use super::{
     GitSha, Inventory, NookError, ObservedListing, Revision, Scope,
 };
 use crate::storage::checked_event_write::ParsedLogEvent;
+use crate::storage::provider_request::ProviderRequestExt;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_core::VaultOperation;
+use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
 use nook_core::{EventId, EventStorageBytes, GitBlobChecksum, VaultPlacement};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -72,9 +74,7 @@ impl Addition {
                 .first()
                 .is_none_or(|file| matches!(file.boundary, CommitBoundary::WithParent))
         {
-            return Err(NookError::GitHub(
-                "GitHub event group exceeds the upload budget.".into(),
-            ));
+            return Err(Operation::CommitCreate.protocol(ProtocolViolation::TransferBudgetExceeded));
         }
         Ok(pending.split_at(count))
     }
@@ -181,9 +181,7 @@ impl Answer {
             }) {
                 return Err(NookError::CloudInventoryConflict);
             }
-            return Err(NookError::GitHub(
-                "GitHub refused the branch update.".into(),
-            ));
+            return Err(Operation::CommitCreate.protocol(ProtocolViolation::BranchUpdateRefused));
         }
         let Some(result) = self.data.and_then(|data| data.create_commit_on_branch) else {
             return Err(NookError::CloudInventoryConflict);
@@ -214,10 +212,11 @@ impl GitHubEventStore<'_> {
                 content: &first.contents,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::FileWrite.transport(error))?;
         match response.status() {
             StatusCode::CREATED => {
-                let created: Created = response.json().await?;
+                let created: Created = Operation::FileWrite.decode(response).await?;
                 if !created.commit.parents.is_empty() {
                     return Err(NookError::CloudInventoryConflict);
                 }
@@ -228,13 +227,7 @@ impl GitHubEventStore<'_> {
                     },
                 })
             }
-            StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY => {
-                Err(NookError::CloudInventoryConflict)
-            }
-            status => Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("GitHub initial commit failed: {status}"),
-            )),
+            status => Err(Operation::FileWrite.answered(status)),
         }
     }
 
@@ -263,16 +256,14 @@ impl GitHubEventStore<'_> {
             })
             .json(&mutation)
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::CommitCreate.transport(error))?;
         match response.status() {
-            StatusCode::OK => response.json::<Answer>().await?.confirmed(parent),
-            StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY => {
-                Err(NookError::CloudInventoryConflict)
-            }
-            status => Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("GitHub update failed: {status}"),
-            )),
+            StatusCode::OK => Operation::CommitCreate
+                .decode::<Answer>(response)
+                .await?
+                .confirmed(parent),
+            status => Err(Operation::CommitCreate.answered(status)),
         }
     }
 
@@ -284,15 +275,16 @@ impl GitHubEventStore<'_> {
                 url: &url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::RepositoryCheck.transport(error))?;
         let status = response.status();
         if status != StatusCode::OK {
-            return Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("GitHub repository lookup failed: {status}"),
-            ));
+            return Err(Operation::RepositoryCheck.answered(status));
         }
-        let branch = response.json::<GitHubRepoResponse>().await?.default_branch;
+        let branch = Operation::RepositoryCheck
+            .decode::<GitHubRepoResponse>(response)
+            .await?
+            .default_branch;
         if branch.starts_with("refs/")
             || branch.contains("..")
             || branch.contains("@{")
@@ -435,21 +427,19 @@ impl GitHubEventStore<'_> {
                 url: &url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::BlobRead.transport(error))?;
         let status = response.status();
         if status != StatusCode::OK {
-            return Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("GitHub blob read failed: {status}"),
-            ));
+            return Err(Operation::BlobRead.answered(status));
         }
-        let blob: Blob = GitHubRepository::bounded(response).await?;
+        let blob: Blob = GitHubRepository::bounded(Operation::BlobRead, response).await?;
         if blob.sha != *sha || blob.encoding != "base64" {
             return Err(NookError::CloudInventoryConflict);
         }
         let bytes: EventStorageBytes = STANDARD
             .decode(blob.content.replace(['\r', '\n'], ""))
-            .map_err(|_| NookError::CloudInventoryConflict)?
+            .map_err(|_| Operation::BlobRead.malformed(AnswerDefect::UnexpectedShape))?
             .into();
         if GitBlobChecksum::of(&bytes).as_str() != sha.0 {
             return Err(NookError::CloudInventoryConflict);
@@ -467,6 +457,7 @@ mod tests {
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{IdentityId, PlacedNamespace, StoreId};
+    use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use std::collections::BTreeMap;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -703,14 +694,22 @@ mod tests {
         };
         let mut restarted = GitHubDiscovery::restore(cursor, &store, &ids)?;
         assert!(restarted.read(&store, &work.event.event_id).await.is_err());
-        assert!(matches!(
-            repo.discover(GitHubDiscoveryRequest {
+        let Err(rejection) = repo
+            .discover(GitHubDiscoveryRequest {
                 location: work.placed.location(),
-                discovery: &mut restarted
+                discovery: &mut restarted,
             })
-            .await,
-            Err(NookError::GitHubTokenRejected)
-        ));
+            .await
+        else {
+            anyhow::bail!("expected a rejected request")
+        };
+        assert_eq!(
+            NookFailure::from(&rejection),
+            NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GitHub(Operation::DefaultBranch),
+                cause: ProviderFailureCause::Answered(StatusCode::UNAUTHORIZED.into()),
+            })
+        );
         assert!(matches!(restarted.revision(), ResumeEvidence::Cold));
         let current = repo
             .discover(GitHubDiscoveryRequest {

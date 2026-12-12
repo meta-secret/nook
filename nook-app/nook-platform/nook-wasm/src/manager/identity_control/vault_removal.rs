@@ -6,7 +6,7 @@ use nook_core::{
     EventLogLocation, IdentityControlOperation, StorageMode, StoreId, VaultDeletionPlan,
     VaultDeletionRequest,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::storage::local_folder::LocalFolderHandles;
@@ -18,7 +18,10 @@ impl NookVaultManager {
     /// recorded in the identity log, which replicates it; this browser drops
     /// its copy at once. The vault open in this session is refused.
     #[wasm_bindgen]
-    pub async fn delete_vault_everywhere(&mut self, store_id: String) -> Result<(), JsError> {
+    pub async fn delete_vault_everywhere(
+        &mut self,
+        store_id: String,
+    ) -> Result<(), crate::NookRejection> {
         let store_id = StoreId::parse(&store_id)?;
         let state = self.current_identity_state().await?;
         let open_store_id = StoreId::parse(self.vault.store_id.trim()).ok();
@@ -55,7 +58,7 @@ impl NookVaultManager {
         &mut self,
         store_id: String,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         let store_id = StoreId::parse(&store_id)?;
         let state = self.current_identity_state().await?;
@@ -86,7 +89,7 @@ impl NookVaultManager {
         &mut self,
         store_id: String,
         handle_id: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let store_id = StoreId::parse(&store_id)?;
         let state = self.current_identity_state().await?;
         if !state.removed_vaults.contains(&store_id) {

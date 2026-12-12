@@ -4,11 +4,12 @@
 //! identity log, the directory entry under the original id, and the
 //! passkey-protected keyring entry are written in one transaction.
 
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{AddedIdentitySelection, IdentityId, ProviderIdentityLogEvents};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::NookDatabase;
 use crate::manager::NookVaultManager;
@@ -39,12 +40,14 @@ impl NookVaultManager {
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
         rp_id: &str,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, crate::NookRejection> {
         self.clear_keyring_passkey_check();
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let passkey = CheckedPasskey { rp_id }.derive().await?;
-        self.add_passkey_member(&source, identity_id, passkey).await
+        self.add_passkey_member(&source, identity_id, passkey)
+            .await
+            .map_err(Into::into)
     }
 
     /// Open with the passkey checked on the current recovery list. Re-read
@@ -53,11 +56,13 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let passkey = self.take_checked_keyring(&source, &identity_id)?;
-        self.add_passkey_member(&source, identity_id, passkey).await
+        self.add_passkey_member(&source, identity_id, passkey)
+            .await
+            .map_err(Into::into)
     }
 }
 
@@ -67,7 +72,7 @@ impl NookVaultManager {
         source: &NookProviderSource,
         identity_id: IdentityId,
         passkey: DerivedPasskey,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, NookError> {
         let events = self
             .identity_source(source)
             .await?
@@ -103,6 +108,7 @@ mod browser_tests {
     use super::*;
     use crate::public_api::NookRemoteSource;
     use crate::storage::local_folder::LocalFolderHandles;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::{
         DeviceIdentity, DeviceKeyProtectionSetup, PasskeyDeviceIdentityMaterial,
         PasskeyMemberSigner, PasskeyRecoveryInput, PasskeyRecoveryRequest, SigningIdentity,
@@ -114,10 +120,6 @@ mod browser_tests {
 
     const CREDENTIAL_ID: [u8; 32] = [7; 32];
     const PRF_OUTPUT: [u8; 32] = [21; 32];
-
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     /// What the same passkey re-derives on another browser.
     fn recovered(
@@ -148,7 +150,8 @@ mod browser_tests {
             signer: signer.clone(),
         };
         let contents = manager.provider_source_contents(source).await?;
-        let report = js(manager.check_keyring_with(source.clone(), contents, key))?.decode()?;
+        let report =
+            WasmFixture::js(manager.check_keyring_with(source.clone(), contents, key))?.decode()?;
         assert!(
             report
                 .identities
@@ -201,17 +204,19 @@ mod browser_tests {
     async fn a_passkey_identity_is_added_on_another_browser_and_signs_as_its_member()
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let setup = DeviceKeyProtectionSetup::generate()?;
-        js(manager
-            .finish_device_protection(
-                CREDENTIAL_ID.to_vec(),
-                setup.user_handle().as_ref().to_vec(),
-                setup.prf_input().as_ref().to_vec(),
-                PRF_OUTPUT.to_vec(),
-            )
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(
+            manager
+                .finish_device_protection(
+                    CREDENTIAL_ID.to_vec(),
+                    setup.user_handle().as_ref().to_vec(),
+                    setup.prf_input().as_ref().to_vec(),
+                    PRF_OUTPUT.to_vec(),
+                )
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let material = recovered(&setup)?;
         let PasskeyMemberSigner::Derived(signer) = material.signer().clone() else {
             anyhow::bail!("a passkey-derived app key derives its signer");
@@ -242,12 +247,14 @@ mod browser_tests {
             AddedIdentitySelection::InUse,
             AddedIdentitySelection::BesideIdentityInUse,
         ] {
-            js(manager.delete_local_browser_data().await)?;
+            WasmFixture::js(manager.delete_local_browser_data().await)?;
             handles.register_private_folder(&folder).await?;
             if expected == AddedIdentitySelection::BesideIdentityInUse {
-                js(manager
-                    .finish_pin_device_protection("other browser pin".to_owned())
-                    .await)?;
+                WasmFixture::js(
+                    manager
+                        .finish_pin_device_protection("other browser pin".to_owned())
+                        .await,
+                )?;
             }
             let current = manager.device_id();
 
@@ -255,9 +262,11 @@ mod browser_tests {
                 verify_checked_key_scope(&mut manager, &source, &material, &family).await?;
             }
             check_member(&mut manager, &source, &material, &family).await?;
-            let added = js(manager
-                .open_keyring_with_checked_passkey(&source.encode()?, family.to_string())
-                .await)?
+            let added = WasmFixture::js(
+                manager
+                    .open_keyring_with_checked_passkey(&source.encode()?, family.to_string())
+                    .await,
+            )?
             .decode()?;
             assert_eq!(added.selection, expected);
             assert!(!NookDatabase::load_identity_log(&family).await?.is_empty());
@@ -269,19 +278,19 @@ mod browser_tests {
             );
             if expected == AddedIdentitySelection::BesideIdentityInUse {
                 assert_eq!(manager.device_id(), current);
-                js(manager.activate_local_identity(family.to_string()).await)?;
-                js(manager.unlock_device_identity(PRF_OUTPUT.to_vec()).await)?;
+                WasmFixture::js(manager.activate_local_identity(family.to_string()).await)?;
+                WasmFixture::js(manager.unlock_device_identity(PRF_OUTPUT.to_vec()).await)?;
             }
             assert_eq!(
                 manager.ensure_signing_identity().await?.public_key(),
                 derived
             );
             assert_eq!(
-                js(manager.device_protection_status().await)?,
+                WasmFixture::js(manager.device_protection_status().await)?,
                 nook_core::DeviceProtectionStatus::Unlocked
             );
         }
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

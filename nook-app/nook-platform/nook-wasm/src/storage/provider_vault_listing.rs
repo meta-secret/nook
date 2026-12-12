@@ -17,6 +17,7 @@
 mod manifest;
 pub(crate) use manifest::DirectLog;
 
+use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
     BrowserIdentityVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents, DeviceId,
     DriveEventParent, EventError, EventId, EventLogLocation, EventLogNamespaceKind,
@@ -26,6 +27,7 @@ use nook_core::{
     ProviderVaultListingRequest, ProviderVaultObservation, ProviderVaultStanding,
     ProviderVaultTime, StoreId,
 };
+use nook_core::{DriveRequest, EnginePrecondition, ProtocolViolation};
 use nook_core::{IdentityDirectoryRejection, ProviderSecretText};
 
 use futures_util::future::try_join;
@@ -131,8 +133,8 @@ pub(crate) trait ProviderLocation {
             .into_iter()
             .filter(|vault| &vault.store_id == store_id);
         let Some(vault) = matches.next() else {
-            return Err(NookError::Database(
-                "This vault is not at its sync provider yet.".to_owned(),
+            return Err(NookError::Precondition(
+                EnginePrecondition::VaultNotAtProvider,
             ));
         };
         if matches.next().is_some() {
@@ -409,13 +411,12 @@ impl ProviderLocation for DriveVaultListing<'_> {
             .collect::<Vec<_>>();
         match (folders.pop(), folders.is_empty()) {
             (Some(folder), true) => Ok(folder),
-            (Some(_), false) => Err(NookError::Drive(
-                "Google Drive contains ambiguous namespace folders; sync stopped before choosing one."
-                    .to_owned(),
-            )),
-            (None, _) => Err(NookError::Drive(
-                "The identity is not in this Nook folder.".to_owned(),
-            )),
+            (Some(_), false) => {
+                Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace))
+            }
+            (None, _) => {
+                Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::MissingNamespace))
+            }
         }
     }
 
@@ -467,9 +468,9 @@ impl crate::DriveStorageClient<'_> {
             nook_core::DriveVaultFolderSelection::Existing(folder_id) => {
                 Ok(DriveEventParent::shared_folder_id(folder_id.as_str()))
             }
-            nook_core::DriveVaultFolderSelection::Create => Err(NookError::Drive(
-                "The account has no Nook folder.".to_owned(),
-            )),
+            nook_core::DriveVaultFolderSelection::Create => {
+                Err(DriveRequest::VaultFolderList.protocol(ProtocolViolation::MissingNamespace))
+            }
         }
     }
 }
@@ -501,13 +502,12 @@ impl DriveVaultListing<'_> {
                 .collect::<Vec<_>>();
         match (folders.pop(), folders.is_empty()) {
             (Some(folder), true) => Ok(folder),
-            (Some(_), false) => Err(NookError::Drive(
-                "Google Drive contains ambiguous namespace folders; sync stopped before choosing one."
-                    .to_owned(),
-            )),
-            (None, _) => Err(NookError::Drive(
-                "The vault is not in this Nook folder.".to_owned(),
-            )),
+            (Some(_), false) => {
+                Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace))
+            }
+            (None, _) => {
+                Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::MissingNamespace))
+            }
         }
     }
 
@@ -520,9 +520,7 @@ impl DriveVaultListing<'_> {
         approved: &BTreeSet<EventId>,
     ) -> Result<(), NookError> {
         let EventLogLocation::Vault(store_id) = event.location() else {
-            return Err(NookError::Drive(
-                "Only a vault's events go into a vault folder.".to_owned(),
-            ));
+            return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::InvalidTarget));
         };
         let folder = self.vault_folder(store_id).await?;
         self.put_event(NamespaceWrite {

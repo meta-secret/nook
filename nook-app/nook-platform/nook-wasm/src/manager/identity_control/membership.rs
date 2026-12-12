@@ -6,7 +6,7 @@ use nook_core::{
     IdentityMountCapability, IdentityVaultDekLookup, MemberLabel, ProviderRows, StorageProvider,
     VaultKeys,
 };
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::{NookDatabase, NookError};
@@ -31,10 +31,9 @@ impl NookVaultManager {
                         members_key: app_key.decrypt_envelope(&dek.members_key_ciphertext)?,
                     },
                 )),
-                IdentityVaultDekLookup::NotGranted => Err(NookError::Database(format!(
-                    "This installation cannot open vault {} to share it.",
-                    vault.store_id
-                ))),
+                IdentityVaultDekLookup::NotGranted => Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::VaultKeyNotGranted,
+                )),
             })
             .collect()
     }
@@ -44,8 +43,8 @@ impl NookVaultManager {
         let identity_id = Self::current_identity_id(&app_key).await?;
         let log = NookDatabase::load_identity_log(&identity_id).await?;
         if log.is_empty() {
-            return Err(NookError::Database(
-                "This identity has no replicated control log yet.".to_owned(),
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::IdentityLogMissing,
             ));
         }
         IdentityControlState::project(&log).map_err(Into::into)
@@ -57,7 +56,10 @@ impl NookVaultManager {
     /// Revoke an app key from the identity. The open vault rotates now; every
     /// other owned vault rotates before its next write.
     #[wasm_bindgen]
-    pub async fn revoke_identity_member(&mut self, app_id: String) -> Result<(), JsError> {
+    pub async fn revoke_identity_member(
+        &mut self,
+        app_id: String,
+    ) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let revocation = self
             .current_identity_state()
@@ -75,11 +77,13 @@ impl NookVaultManager {
         &mut self,
         app_id: String,
         label: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let state = self.current_identity_state().await?;
         if state.member(&app_id).is_none() {
-            return Err(JsError::new("App key is not an active identity member."));
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into(),
+            );
         }
         self.append_identity_operations(vec![IdentityControlOperation::MemberRenamed {
             app_id,
@@ -95,7 +99,7 @@ impl NookVaultManager {
     pub async fn record_identity_provider_mounts(
         &mut self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<bool, JsError> {
+    ) -> Result<bool, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let state = self.current_identity_state().await?;
         let mounts = ProviderRows {
@@ -120,7 +124,7 @@ impl NookVaultManager {
     pub async fn remove_identity_provider_mount(
         &mut self,
         provider: &tsify::Ts<StorageProvider>,
-    ) -> Result<bool, JsError> {
+    ) -> Result<bool, crate::NookRejection> {
         let provider = provider.decode()?;
         let IdentityMountCapability::Mountable(target) = provider.identity_mount_capability()
         else {
@@ -147,7 +151,7 @@ impl NookVaultManager {
     pub async fn identity_replication_providers(
         &self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<tsify::Ts<AuthProvidersSnapshot>, JsError> {
+    ) -> Result<tsify::Ts<AuthProvidersSnapshot>, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;

@@ -1,53 +1,28 @@
 //! Input validation and prefixed vault identifier errors.
 
 use nook_i18n::keys;
+use serde::{Deserialize, Serialize};
+use strum::EnumDiscriminants;
 use thiserror::Error;
+use tsify::Tsify;
 
 pub type ValidationResult<T> = Result<T, ValidationError>;
 
-const ERRORS_VALIDATION_UNKNOWN_DEVICE_MODE: &str = "errors.validation.unknown_device_mode";
-const ERRORS_VALIDATION_UNKNOWN_VAULT_TYPE: &str = "errors.validation.unknown_vault_type";
-const ERRORS_VALIDATION_UNKNOWN_REPLICATION_TYPE: &str =
-    "errors.validation.unknown_replication_type";
-const ERRORS_VALIDATION_UNSUPPORTED_PROVIDER_REPLICATION: &str =
-    "errors.validation.unsupported_provider_replication";
-const ERRORS_VALIDATION_SIMPLE_VAULT_HAS_SENTINEL_POLICY: &str =
-    "errors.validation.simple_vault_has_sentinel_policy";
-const ERRORS_VALIDATION_INVALID_SENTINEL_POLICY: &str = "errors.validation.invalid_sentinel_policy";
-const ERRORS_VALIDATION_SECRET_ID_INVALID: &str = "errors.validation.secret_id_invalid";
-const ERRORS_VALIDATION_STORE_ID_INVALID: &str = "errors.validation.store_id_invalid";
-const ERRORS_VALIDATION_STORE_ID_RESERVED: &str = "errors.validation.store_id_reserved";
-const ERRORS_VALIDATION_AUTH_KEY_ID_INVALID: &str = "errors.validation.auth_key_id_invalid";
-const ERRORS_VALIDATION_DEVICE_ID_INVALID: &str = "errors.validation.device_id_invalid";
-const ERRORS_VALIDATION_SYMMETRIC_KEY_INVALID: &str = "errors.validation.symmetric_key_invalid";
-const ERRORS_VALIDATION_IDENTITY_INVITE_ID_INVALID: &str =
-    "errors.validation.identity_invite_id_invalid";
-const ERRORS_VALIDATION_SECRET_FINGERPRINT_KEY_INVALID: &str =
-    "errors.validation.secret_fingerprint_key_invalid";
-const ERRORS_VALIDATION_AGE_ARMORED_INVALID: &str = "errors.validation.age_armored_invalid";
-const ERRORS_VALIDATION_DEVICE_PUBLIC_KEY_INVALID: &str =
-    "errors.validation.device_public_key_invalid";
-const ERRORS_VALIDATION_DEVICE_IDENTITY_SECRET_INVALID: &str =
-    "errors.validation.device_identity_secret_invalid";
-const ERRORS_VALIDATION_SHA256_HEX_INVALID: &str = "errors.validation.sha256_hex_invalid";
-const ERRORS_VALIDATION_IDENTITY_VAULT_EVENT_ID_INVALID: &str =
-    "errors.validation.identity_vault_event_id_invalid";
-const ERRORS_VALIDATION_DEVICE_SIGNING_PUBLIC_KEY_INVALID: &str =
-    "errors.validation.device_signing_public_key_invalid";
-const ERRORS_VALIDATION_ISO_TIMESTAMP_INVALID: &str = "errors.validation.iso_timestamp_invalid";
-const ERRORS_VALIDATION_SIGNING_SEED_INVALID: &str = "errors.validation.signing_seed_invalid";
-const ERRORS_VALIDATION_LOCAL_FOLDER_HANDLE_INVALID: &str =
-    "errors.validation.local_folder_handle_invalid";
-
-#[derive(Debug, Error, PartialEq, Eq)]
+/// Why an input was rejected. [`ValidationKind`] names the same reason
+/// without the rejected text, so it can cross the WASM boundary and be logged.
+#[derive(Debug, Error, PartialEq, Eq, EnumDiscriminants)]
+#[strum_discriminants(name(ValidationKind))]
+#[strum_discriminants(derive(Serialize, Deserialize, Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why an input was rejected, without the rejected text.")]
 pub enum ValidationError {
     #[error("{}:{mode}", keys::ErrorsKey::ValidationUnknownStorageMode)]
     UnknownStorageMode { mode: String },
 
-    #[error("{}:{mode}", ERRORS_VALIDATION_UNKNOWN_DEVICE_MODE)]
+    #[error("{}:{mode}", keys::ErrorsKey::ValidationUnknownDeviceMode)]
     UnknownDeviceMode { mode: String },
 
-    #[error("{}:{vault_type}", ERRORS_VALIDATION_UNKNOWN_VAULT_TYPE)]
+    #[error("{}:{vault_type}", keys::ErrorsKey::ValidationUnknownVaultType)]
     UnknownVaultType { vault_type: String },
 
     #[error("{}:{application}", keys::ErrorsKey::ValidationUnknownVaultApplication)]
@@ -71,23 +46,26 @@ pub enum ValidationError {
     )]
     ExtensionApprovalApplicationForbidden { application: String },
 
-    #[error("{}:{replication_type}", ERRORS_VALIDATION_UNKNOWN_REPLICATION_TYPE)]
+    #[error(
+        "{}:{replication_type}",
+        keys::ErrorsKey::ValidationUnknownReplicationType
+    )]
     UnknownReplicationType { replication_type: String },
 
     /// The provider is a kind label: `github`, `google-drive`, `s3`, and so on.
     #[error(
         "{}:{provider}:{replication_type}",
-        ERRORS_VALIDATION_UNSUPPORTED_PROVIDER_REPLICATION
+        keys::ErrorsKey::ValidationUnsupportedProviderReplication
     )]
     UnsupportedProviderReplication {
         provider: String,
         replication_type: String,
     },
 
-    #[error("{}", ERRORS_VALIDATION_SIMPLE_VAULT_HAS_SENTINEL_POLICY)]
+    #[error("{}", keys::ErrorsKey::ValidationSimpleVaultHasSentinelPolicy)]
     SimpleVaultHasSentinelPolicy,
 
-    #[error("{}", ERRORS_VALIDATION_INVALID_SENTINEL_POLICY)]
+    #[error("{}", keys::ErrorsKey::ValidationInvalidSentinelPolicy)]
     InvalidSentinelPolicy,
 
     #[error("{}", keys::ErrorsKey::ValidationSentinelVaultHasFullKeyEnvelopes)]
@@ -210,7 +188,7 @@ pub enum ValidationError {
     EnrollmentCredentialMismatch,
 
     /// A stored local-folder row names no folder handle: damaged data.
-    #[error("{}", ERRORS_VALIDATION_LOCAL_FOLDER_HANDLE_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationLocalFolderHandleInvalid)]
     LocalFolderHandleInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationSecretDataRequired)]
@@ -219,22 +197,22 @@ pub enum ValidationError {
     #[error("{}", keys::ErrorsKey::ValidationSecretIdRequired)]
     SecretIdRequired,
 
-    #[error("{}", ERRORS_VALIDATION_SECRET_ID_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSecretIdInvalid)]
     SecretIdInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationSecretIdReserved)]
     SecretIdReserved,
 
-    #[error("{}", ERRORS_VALIDATION_STORE_ID_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationStoreIdInvalid)]
     StoreIdInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_STORE_ID_RESERVED)]
+    #[error("{}", keys::ErrorsKey::ValidationStoreIdReserved)]
     StoreIdReserved,
 
-    #[error("{}", ERRORS_VALIDATION_AUTH_KEY_ID_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthKeyIdInvalid)]
     AuthKeyIdInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_DEVICE_ID_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationDeviceIdInvalid)]
     DeviceIdInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationBip39Empty)]
@@ -327,36 +305,264 @@ pub enum ValidationError {
     #[error("{}", keys::ErrorsKey::ValidationRoutingNumberInvalid)]
     RoutingNumberInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_SYMMETRIC_KEY_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSymmetricKeyInvalid)]
     SymmetricKeyInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_IDENTITY_INVITE_ID_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationIdentityInviteIdInvalid)]
     IdentityInviteIdInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_SECRET_FINGERPRINT_KEY_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSecretFingerprintKeyInvalid)]
     SecretFingerprintKeyInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_AGE_ARMORED_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationAgeArmoredInvalid)]
     AgeArmoredInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_DEVICE_PUBLIC_KEY_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationDevicePublicKeyInvalid)]
     DevicePublicKeyInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_DEVICE_IDENTITY_SECRET_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationDeviceIdentitySecretInvalid)]
     DeviceIdentitySecretInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_SHA256_HEX_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSha256HexInvalid)]
     Sha256HexInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_IDENTITY_VAULT_EVENT_ID_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationIdentityVaultEventIdInvalid)]
     IdentityVaultEventIdInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_DEVICE_SIGNING_PUBLIC_KEY_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationDeviceSigningPublicKeyInvalid)]
     DeviceSigningPublicKeyInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_ISO_TIMESTAMP_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationIsoTimestampInvalid)]
     IsoTimestampInvalid,
 
-    #[error("{}", ERRORS_VALIDATION_SIGNING_SEED_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSigningSeedInvalid)]
     SigningSeedInvalid,
+}
+
+impl ValidationError {
+    /// The catalog message that names what to fix.
+    #[must_use]
+    pub fn translation_key(&self) -> keys::ErrorsKey {
+        ValidationKind::from(self).translation_key()
+    }
+}
+
+impl ValidationKind {
+    /// The catalog message that names what to fix.
+    #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per validation reason keeps the table exhaustive"
+    )]
+    pub const fn translation_key(self) -> keys::ErrorsKey {
+        match self {
+            Self::UnknownStorageMode => keys::ErrorsKey::ValidationUnknownStorageMode,
+            Self::UnknownDeviceMode => keys::ErrorsKey::ValidationUnknownDeviceMode,
+            Self::UnknownVaultType => keys::ErrorsKey::ValidationUnknownVaultType,
+            Self::UnknownVaultApplication => keys::ErrorsKey::ValidationUnknownVaultApplication,
+            Self::VaultApplicationTypeMismatch => {
+                keys::ErrorsKey::ValidationVaultApplicationTypeMismatch
+            }
+            Self::SentinelExtensionForbidden => {
+                keys::ErrorsKey::ValidationSentinelExtensionForbidden
+            }
+            Self::ExtensionApprovalApplicationForbidden => {
+                keys::ErrorsKey::ValidationExtensionApprovalApplicationForbidden
+            }
+            Self::UnknownReplicationType => keys::ErrorsKey::ValidationUnknownReplicationType,
+            Self::UnsupportedProviderReplication => {
+                keys::ErrorsKey::ValidationUnsupportedProviderReplication
+            }
+            Self::SimpleVaultHasSentinelPolicy => {
+                keys::ErrorsKey::ValidationSimpleVaultHasSentinelPolicy
+            }
+            Self::InvalidSentinelPolicy => keys::ErrorsKey::ValidationInvalidSentinelPolicy,
+            Self::SentinelVaultHasFullKeyEnvelopes => {
+                keys::ErrorsKey::ValidationSentinelVaultHasFullKeyEnvelopes
+            }
+            Self::SimpleVaultHasSentinelShares => {
+                keys::ErrorsKey::ValidationSimpleVaultHasSentinelShares
+            }
+            Self::InvalidSentinelShareSet => keys::ErrorsKey::ValidationInvalidSentinelShareSet,
+            Self::GithubPatEmpty => keys::ErrorsKey::ValidationGithubPatEmpty,
+            Self::GithubRepoLength => keys::ErrorsKey::ValidationGithubRepoLength,
+            Self::GithubRepoInvalid => keys::ErrorsKey::ValidationGithubRepoInvalid,
+            Self::GithubRepoChars => keys::ErrorsKey::ValidationGithubRepoChars,
+            Self::OauthAccessTokenEmpty => keys::ErrorsKey::ValidationOauthAccessTokenEmpty,
+            Self::SharedJoinerIdentityRequired => {
+                keys::ErrorsKey::ValidationSharedJoinerIdentityRequired
+            }
+            Self::SharedJoinerIdentityInvalid => {
+                keys::ErrorsKey::ValidationSharedJoinerIdentityInvalid
+            }
+            Self::SharedStorageTargetRequired => {
+                keys::ErrorsKey::ValidationSharedStorageTargetRequired
+            }
+            Self::SharedStorageTargetInvalid => {
+                keys::ErrorsKey::ValidationSharedStorageTargetInvalid
+            }
+            Self::AuthorizedAccountMissing => keys::ErrorsKey::ValidationAuthorizedAccountMissing,
+            Self::AuthorizedAccountReadOnly => keys::ErrorsKey::ValidationAuthorizedAccountReadOnly,
+            Self::AuthorizedAccountExists => keys::ErrorsKey::ValidationAuthorizedAccountExists,
+            Self::AuthorizedAccountOwner => keys::ErrorsKey::ValidationAuthorizedAccountOwner,
+            Self::GoogleDriveVaultFolderAmbiguous => {
+                keys::ErrorsKey::ValidationGoogleDriveVaultFolderAmbiguous
+            }
+            Self::JoinerAccountMismatch => keys::ErrorsKey::ValidationJoinerAccountMismatch,
+            Self::S3EndpointRequired => keys::ErrorsKey::ValidationS3EndpointRequired,
+            Self::S3EndpointInvalid => keys::ErrorsKey::ValidationS3EndpointInvalid,
+            Self::S3EndpointInsecure => keys::ErrorsKey::ValidationS3EndpointInsecure,
+            Self::S3RegionRequired => keys::ErrorsKey::ValidationS3RegionRequired,
+            Self::S3RegionInvalid => keys::ErrorsKey::ValidationS3RegionInvalid,
+            Self::S3BucketRequired => keys::ErrorsKey::ValidationS3BucketRequired,
+            Self::S3BucketInvalid => keys::ErrorsKey::ValidationS3BucketInvalid,
+            Self::S3KeyPrefixInvalid => keys::ErrorsKey::ValidationS3KeyPrefixInvalid,
+            Self::S3AccessKeyIdRequired => keys::ErrorsKey::ValidationS3AccessKeyIdRequired,
+            Self::S3AccessKeyIdDuplicate => keys::ErrorsKey::ValidationS3AccessKeyIdDuplicate,
+            Self::S3AccessKeyNotSaved => keys::ErrorsKey::ValidationS3AccessKeyNotSaved,
+            Self::S3AccessKeyIdInvalid => keys::ErrorsKey::ValidationS3AccessKeyIdInvalid,
+            Self::S3SecretAccessKeyRequired => keys::ErrorsKey::ValidationS3SecretAccessKeyRequired,
+            Self::S3StorageTargetInvalid => keys::ErrorsKey::ValidationS3StorageTargetInvalid,
+            Self::ProviderSecretRequired => keys::ErrorsKey::ValidationProviderSecretRequired,
+            Self::ProviderCredentialSealed => keys::ErrorsKey::ValidationProviderCredentialSealed,
+            Self::EnrollmentCredentialMismatch => {
+                keys::ErrorsKey::ValidationEnrollmentCredentialMismatch
+            }
+            Self::LocalFolderHandleInvalid => keys::ErrorsKey::ValidationLocalFolderHandleInvalid,
+            Self::SecretDataRequired => keys::ErrorsKey::ValidationSecretDataRequired,
+            Self::SecretIdRequired => keys::ErrorsKey::ValidationSecretIdRequired,
+            Self::SecretIdInvalid => keys::ErrorsKey::ValidationSecretIdInvalid,
+            Self::SecretIdReserved => keys::ErrorsKey::ValidationSecretIdReserved,
+            Self::StoreIdInvalid => keys::ErrorsKey::ValidationStoreIdInvalid,
+            Self::StoreIdReserved => keys::ErrorsKey::ValidationStoreIdReserved,
+            Self::AuthKeyIdInvalid => keys::ErrorsKey::ValidationAuthKeyIdInvalid,
+            Self::DeviceIdInvalid => keys::ErrorsKey::ValidationDeviceIdInvalid,
+            Self::Bip39Empty => keys::ErrorsKey::ValidationBip39Empty,
+            Self::Bip39Invalid => keys::ErrorsKey::ValidationBip39Invalid,
+            Self::AuthenticatorIssuerRequired => {
+                keys::ErrorsKey::ValidationAuthenticatorIssuerRequired
+            }
+            Self::AuthenticatorSecretInvalid => {
+                keys::ErrorsKey::ValidationAuthenticatorSecretInvalid
+            }
+            Self::AuthenticatorIssuerCatalogInvalid => {
+                keys::ErrorsKey::ValidationAuthenticatorIssuerCatalogInvalid
+            }
+            Self::AuthenticatorDigitsInvalid => {
+                keys::ErrorsKey::ValidationAuthenticatorDigitsInvalid
+            }
+            Self::AuthenticatorPeriodInvalid => {
+                keys::ErrorsKey::ValidationAuthenticatorPeriodInvalid
+            }
+            Self::AuthenticatorUriInvalid => keys::ErrorsKey::ValidationAuthenticatorUriInvalid,
+            Self::AuthenticatorBackupCodesInvalid => {
+                keys::ErrorsKey::ValidationAuthenticatorBackupCodesInvalid
+            }
+            Self::CreditCardTitleRequired => keys::ErrorsKey::ValidationCreditCardTitleRequired,
+            Self::CreditCardNumberInvalid => keys::ErrorsKey::ValidationCreditCardNumberInvalid,
+            Self::CreditCardExpirationInvalid => {
+                keys::ErrorsKey::ValidationCreditCardExpirationInvalid
+            }
+            Self::CreditCardCvvInvalid => keys::ErrorsKey::ValidationCreditCardCvvInvalid,
+            Self::PersonalDataTextInvalid => keys::ErrorsKey::ValidationPersonalDataTextInvalid,
+            Self::PersonNameRequired => keys::ErrorsKey::ValidationPersonNameRequired,
+            Self::PersonBirthDateInvalid => keys::ErrorsKey::ValidationPersonBirthDateInvalid,
+            Self::PersonEmailInvalid => keys::ErrorsKey::ValidationPersonEmailInvalid,
+            Self::PersonPhoneInvalid => keys::ErrorsKey::ValidationPersonPhoneInvalid,
+            Self::AddressLine1Required => keys::ErrorsKey::ValidationAddressLine1Required,
+            Self::IdentityDocumentNumberRequired => {
+                keys::ErrorsKey::ValidationIdentityDocumentNumberRequired
+            }
+            Self::IdentityDocumentDateInvalid => {
+                keys::ErrorsKey::ValidationIdentityDocumentDateInvalid
+            }
+            Self::IdentityDocumentSsnInvalid => {
+                keys::ErrorsKey::ValidationIdentityDocumentSsnInvalid
+            }
+            Self::IdentityDocumentExpiryBeforeIssue => {
+                keys::ErrorsKey::ValidationIdentityDocumentExpiryBeforeIssue
+            }
+            Self::InternationalAccountIbanRequired => {
+                keys::ErrorsKey::ValidationInternationalAccountIbanRequired
+            }
+            Self::InternationalAccountIbanInvalid => {
+                keys::ErrorsKey::ValidationInternationalAccountIbanInvalid
+            }
+            Self::SwiftBicInvalid => keys::ErrorsKey::ValidationSwiftBicInvalid,
+            Self::DomesticAccountNumberRequired => {
+                keys::ErrorsKey::ValidationDomesticAccountNumberRequired
+            }
+            Self::DomesticAccountNumberInvalid => {
+                keys::ErrorsKey::ValidationDomesticAccountNumberInvalid
+            }
+            Self::RoutingNumberRequired => keys::ErrorsKey::ValidationRoutingNumberRequired,
+            Self::RoutingNumberInvalid => keys::ErrorsKey::ValidationRoutingNumberInvalid,
+            Self::SymmetricKeyInvalid => keys::ErrorsKey::ValidationSymmetricKeyInvalid,
+            Self::IdentityInviteIdInvalid => keys::ErrorsKey::ValidationIdentityInviteIdInvalid,
+            Self::SecretFingerprintKeyInvalid => {
+                keys::ErrorsKey::ValidationSecretFingerprintKeyInvalid
+            }
+            Self::AgeArmoredInvalid => keys::ErrorsKey::ValidationAgeArmoredInvalid,
+            Self::DevicePublicKeyInvalid => keys::ErrorsKey::ValidationDevicePublicKeyInvalid,
+            Self::DeviceIdentitySecretInvalid => {
+                keys::ErrorsKey::ValidationDeviceIdentitySecretInvalid
+            }
+            Self::Sha256HexInvalid => keys::ErrorsKey::ValidationSha256HexInvalid,
+            Self::IdentityVaultEventIdInvalid => {
+                keys::ErrorsKey::ValidationIdentityVaultEventIdInvalid
+            }
+            Self::DeviceSigningPublicKeyInvalid => {
+                keys::ErrorsKey::ValidationDeviceSigningPublicKeyInvalid
+            }
+            Self::IsoTimestampInvalid => keys::ErrorsKey::ValidationIsoTimestampInvalid,
+            Self::SigningSeedInvalid => keys::ErrorsKey::ValidationSigningSeedInvalid,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rejection_names_its_message_without_the_rejected_text() -> anyhow::Result<()> {
+        for (error, kind, key) in [
+            (
+                ValidationError::UnknownVaultApplication {
+                    application: "private-app".to_owned(),
+                },
+                ValidationKind::UnknownVaultApplication,
+                keys::ErrorsKey::ValidationUnknownVaultApplication,
+            ),
+            (
+                ValidationError::UnsupportedProviderReplication {
+                    provider: "github".to_owned(),
+                    replication_type: "private-mode".to_owned(),
+                },
+                ValidationKind::UnsupportedProviderReplication,
+                keys::ErrorsKey::ValidationUnsupportedProviderReplication,
+            ),
+            (
+                ValidationError::LocalFolderHandleInvalid,
+                ValidationKind::LocalFolderHandleInvalid,
+                keys::ErrorsKey::ValidationLocalFolderHandleInvalid,
+            ),
+            (
+                ValidationError::GithubPatEmpty,
+                ValidationKind::GithubPatEmpty,
+                keys::ErrorsKey::ValidationGithubPatEmpty,
+            ),
+        ] {
+            assert_eq!(ValidationKind::from(&error), kind);
+            assert_eq!(error.translation_key(), key);
+            let wire = serde_json::to_string(&kind)?;
+            assert!(!wire.contains("private"), "{wire}");
+            assert_eq!(serde_json::from_str::<ValidationKind>(&wire)?, kind);
+        }
+        assert_eq!(
+            serde_json::to_value(ValidationKind::S3AccessKeyIdRequired)?,
+            serde_json::json!("s3AccessKeyIdRequired")
+        );
+        Ok(())
+    }
 }

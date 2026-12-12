@@ -1,6 +1,9 @@
+import { OperationFailure } from '$lib/runtime/storage-failure'
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { beforeAll, describe, expect, test } from 'vitest'
 import initNookWasm, {
   DeviceMode,
+  type NookFailure,
   NookVaultArchitecture,
   OnboardingType,
   ReplicationType,
@@ -52,6 +55,21 @@ function sharedICloudProvider(): StorageProvider {
 }
 
 describe('vault architecture adapter', () => {
+  test('a vault from the other application keeps its specific validation message', () => {
+    const cause: NookFailure = {
+      kind: 'validation',
+      detail: 'vaultApplicationTypeMismatch',
+    }
+    const rejected = new NookFailureFixture(cause)
+    const report = OperationFailure.caught(rejected).report(
+      I18N_KEYS.ErrorsVaultConnectionFailed,
+    )
+    expect(report.failure).toEqual(rejected.cause)
+    expect(report.messageKey).toBe(
+      I18N_KEYS.ErrorsValidationVaultApplicationTypeMismatch,
+    )
+  })
+
   test('defaults select the simple personal standard vault', () => {
     const architecture = default_vault_architecture()
     expect({
@@ -81,7 +99,9 @@ describe('vault architecture adapter', () => {
     )
     try {
       expect(() => simple.sentinel_threshold).toThrow(
-        'errors.validation.invalid_sentinel_policy',
+        expect.objectContaining(
+          NookFailureFixture.validation('invalidSentinelPolicy'),
+        ),
       )
       expect(simple.replication_type).toBe(ReplicationType.Shared)
       expect(sentinel.sentinel_threshold).toBe(2)
@@ -186,7 +206,9 @@ describe('vault architecture adapter', () => {
     expect(() =>
       validate_provider_replication(githubProvider(), ReplicationType.Shared),
     ).toThrow(
-      /errors\.validation\.unsupported_provider_replication:github:shared/,
+      expect.objectContaining(
+        NookFailureFixture.validation('unsupportedProviderReplication'),
+      ),
     )
   })
 

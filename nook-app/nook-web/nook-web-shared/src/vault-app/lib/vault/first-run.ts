@@ -1,9 +1,11 @@
+import { browserLogRuntime } from "$lib/runtime/log";
+import { OperationFailure } from "$lib/runtime/storage-failure";
 import { FirstRunKeyring } from "./first-run-keyring.svelte";
 import { err, ok, type Result } from "neverthrow";
 import {
   list_s3_vaults,
   provider_draft_credential_readiness,
-  provider_failure_translation_key,
+  type FailureReport,
   type NookProviderSource,
   type NookRemoteSource,
   type S3Connection,
@@ -107,6 +109,33 @@ export type FirstRunConnection =
       readonly kind: FirstRunConnectionKind.Connected;
       readonly source: FirstRunProviderSource;
     };
+
+export enum ProviderInventoryAction {
+  List = "list",
+  CreateRepository = "createRepository",
+}
+
+interface ProviderInventoryWarning {
+  readonly provider: NookRemoteSource["kind"];
+  readonly action: ProviderInventoryAction;
+  readonly report: FailureReport;
+}
+
+/** Share only the provider kind with the log. The source itself contains credentials. */
+export class ProviderInventoryDiagnostics {
+  private static readonly log =
+    browserLogRuntime.createLogger("provider-inventory");
+
+  static record(warning: ProviderInventoryWarning): void {
+    const request: Parameters<
+      typeof ProviderInventoryDiagnostics.log.warnWithContext
+    >[0] = {
+      message: "provider inventory failed",
+      serializedContext: JSON.stringify(warning),
+    };
+    ProviderInventoryDiagnostics.log.warnWithContext(request);
+  }
+}
 
 export enum FirstRunInventoryKind {
   Loading = "loading",
@@ -483,11 +512,21 @@ export class FirstRunActions {
         const listed = await new VaultOAuthActions(
           vault,
         ).listGoogleDriveVaults();
-        if (listed.isErr())
+        if (listed.isErr()) {
+          const report = listed.error.report(
+            I18N_KEYS.ProviderSetupGoogleVaultsListFailed,
+          );
+          const warning: ProviderInventoryWarning = {
+            provider: source.kind,
+            action: ProviderInventoryAction.List,
+            report,
+          };
+          ProviderInventoryDiagnostics.record(warning);
           return {
             kind: FirstRunInventoryKind.Failed,
-            failure: listed.error.translationKey,
+            failure: report.messageKey,
           };
+        }
         return {
           kind: FirstRunInventoryKind.Loaded,
           listing: listedVaults(listed.value),
@@ -501,15 +540,18 @@ export class FirstRunActions {
           );
           return { kind: FirstRunInventoryKind.Loaded, listing };
         } catch (cause) {
-          const keyRequest: Parameters<
-            typeof provider_failure_translation_key
-          >[0] = {
-            message: cause instanceof Error ? cause.message : String(cause),
-            operationFailedKey: I18N_KEYS.ProviderSetupS3ListFailed,
+          const report = OperationFailure.caught(cause).report(
+            I18N_KEYS.ProviderSetupS3ListFailed,
+          );
+          const warning: ProviderInventoryWarning = {
+            provider: source.kind,
+            action: ProviderInventoryAction.List,
+            report,
           };
+          ProviderInventoryDiagnostics.record(warning);
           return {
             kind: FirstRunInventoryKind.Failed,
-            failure: provider_failure_translation_key(keyRequest),
+            failure: report.messageKey,
           };
         }
     }

@@ -6,10 +6,17 @@
 //! Proton Pass ZIP/JSON admission into typed plaintext secrets.
 mod archive;
 mod items;
+mod passkey_skips;
 mod protected;
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
+pub use passkey_skips::{
+    ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve,
+    ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion, ProtonPassPasskeyKeyParameter,
+    ProtonPassPasskeyKeyType, ProtonPassPasskeyMember, ProtonPassPasskeySkip,
+    ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
+};
 use protected::PreparedExport;
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
 use std::{fmt, str};
@@ -37,8 +44,9 @@ pub enum ProtonPassImportError {
 pub struct ProtonPassImportPlan {
     pub items: Vec<SecretValue>,
     pub source_count: crate::SecretImportSourceRecordCount,
-    /// Subset of unsupported records that were nested passkeys.
-    pub skipped_passkeys: crate::SecretImportUnsupportedRecordCount,
+    /// Skipped nested passkeys per reason. Their total is a subset of
+    /// `skipped_unsupported`.
+    pub passkey_skips: ProtonPassPasskeySkips,
     pub skipped_unsupported: crate::SecretImportUnsupportedRecordCount,
 }
 
@@ -145,7 +153,8 @@ pub(super) mod tests {
 
     use super::archive::DATA_FILE;
     use super::{MAX_ARCHIVE_BYTES, ProtonPassImportError, ProtonPassImportInput};
-    use crate::{LoginSecret, SecretValue, SecureNoteSecret};
+    use crate::{LoginSecret, ProtonPassImportRefusal, SecretValue, SecureNoteSecret};
+    use nook_i18n::keys::PasswordImportKey;
     use std::io::Cursor;
 
     pub(super) struct ProtonPassZipFixture<'a> {
@@ -232,7 +241,7 @@ pub(super) mod tests {
         .plan()?;
         assert_eq!(usize::from(plan.source_count), 3);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
-        assert_eq!(usize::from(plan.skipped_passkeys), 1);
+        assert_eq!(usize::from(plan.passkey_skips.total()), 1);
         assert_eq!(plan.items.len(), 3);
         assert_eq!(
             *plan
@@ -337,6 +346,43 @@ pub(super) mod tests {
             ProtonPassImportInput::from_bytes(&oversized).plan(),
             Err(ProtonPassImportError::ExportTooLarge)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn every_malformed_export_shape_is_refused_as_invalid_data() -> anyhow::Result<()> {
+        let item = |data: &str| format!(r#"{{"vaults":{{"v":{{"items":[{data}]}}}}}}"#);
+        let cases = [
+            "not json".to_owned(),
+            String::new(),
+            "[]".to_owned(),
+            "{}".to_owned(),
+            r#"{"vaults":[]}"#.to_owned(),
+            r#"{"vaults":{"v":{"items":{}}}}"#.to_owned(),
+            r#"{"vaults":{"v":{"name":7}}}"#.to_owned(),
+            item("{}"),
+            item(r#"{"data":{}}"#),
+            item(r#"{"data":{"type":1}}"#),
+            item(r#"{"data":{"type":"login"},"state":256}"#),
+            item(r#"{"data":{"type":"login","content":{"password":false}}}"#),
+            r#"{"vaults":{}} trailing"#.to_owned(),
+        ];
+        for json in cases {
+            let error = ProtonPassImportInput::from_bytes(json.as_bytes())
+                .plan()
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("{json} was accepted"))?;
+            assert!(
+                matches!(error, ProtonPassImportError::InvalidData(_)),
+                "{json}: {error:?}"
+            );
+            assert_eq!(
+                ProtonPassImportRefusal::from(&error),
+                ProtonPassImportRefusal::InvalidData,
+                "{json}"
+            );
+            assert_eq!(error.translation_key(), PasswordImportKey::InvalidExport);
+        }
         Ok(())
     }
 }

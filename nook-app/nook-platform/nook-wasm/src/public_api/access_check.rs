@@ -21,7 +21,6 @@ use nook_core::{
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use tsify::Tsify;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
@@ -70,7 +69,7 @@ impl SourceContents {
     pub(crate) async fn check_passkey(
         self,
         rp_id: &str,
-    ) -> Result<tsify::Ts<CredentialCheckReport>, JsError> {
+    ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
         let passkey = CheckedPasskey { rp_id }.derive().await?;
         Ok(self.report_for(&passkey)?.encode()?)
     }
@@ -137,7 +136,7 @@ impl NookRemoteSource {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_remote_vaults(
     source: &tsify::Ts<NookRemoteSource>,
     session_app_id: &str,
-) -> Result<tsify::Ts<nook_core::ProviderVaultListing>, JsError> {
+) -> Result<tsify::Ts<nook_core::ProviderVaultListing>, crate::NookRejection> {
     let source = source.decode()?;
     Ok(source.open().await?.listing(session_app_id).await?.encode()?)
 }
@@ -198,7 +197,7 @@ pub(crate) struct DerivedPasskey {
 impl CheckedPasskey<'_> {
     /// Ask for one passkey and re-derive this device's app key and its
     /// member signer from its PRF output, in memory only.
-    pub(crate) async fn derive(&self) -> Result<DerivedPasskey, JsError> {
+    pub(crate) async fn derive(&self) -> Result<DerivedPasskey, NookError> {
         let request_options = BrowserPasskeyClient::recovery_options(self.rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let raw_credential_id = BrowserPasskeyClient::credential_id(&credential)?;
@@ -216,7 +215,7 @@ impl CheckedPasskey<'_> {
             prf_output: &typed_prf_output?,
         })?;
         let PasskeyMemberSigner::Derived(signer) = material.signer() else {
-            return Err(JsError::new(
+            return Err(NookError::invariant(
                 "A passkey-derived app key must derive its member signer.",
             ));
         };
@@ -235,9 +234,9 @@ impl CheckedPasskey<'_> {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn check_passkey_access(
     source: &tsify::Ts<NookAccessCheckSource>,
     rp_id: &str,
-) -> Result<tsify::Ts<CredentialCheckReport>, JsError> {
+) -> Result<tsify::Ts<CredentialCheckReport>, crate::NookRejection> {
     let source = source.decode()?;
-    source.contents().await?.check_passkey(rp_id).await
+    source.contents().await?.check_passkey(rp_id).await.map_err(Into::into)
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -250,10 +249,6 @@ mod browser_tests {
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     #[wasm_bindgen_test]
     #[cfg_attr(
@@ -307,39 +302,34 @@ mod browser_tests {
             repo: "chosen".to_owned(),
         }
         .encode()?;
-        use nook_core::ProviderFailureCode;
-        use wasm_bindgen::JsCast;
+        use nook_core::GitHubRepositoryOutcome;
         for (failure, expected) in [
             (
                 vec![FetchRoute::failing("GET", REPO, 404)],
-                ProviderFailureCode::GitHubRepositoryNotFound,
+                GitHubRepositoryOutcome::NotFound,
             ),
             (
                 vec![FetchRoute::failing("GET", REPO, 403)],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
             (
                 vec![FetchRoute::failing("GET", TREE, 404), repo(), repo()],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
             (
                 vec![FetchRoute::failing("GET", TREE, 403), repo(), repo()],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
             (
                 vec![FetchRoute::failing("GET", TREE, 409), repo(), repo()],
-                ProviderFailureCode::Unclassified,
+                GitHubRepositoryOutcome::Other,
             ),
         ] {
             let stub = FetchStub::install(std::iter::once(user()).chain(failure).collect())?;
             let Err(error) = list_remote_vaults(&source, "").await else {
                 anyhow::bail!("an unreadable repository or tree cannot be reported empty");
             };
-            let message = js_sys::Error::unchecked_from_js(error.into()).message();
-            assert_eq!(
-                ProviderFailureCode::classify(&String::from(message)),
-                expected
-            );
+            assert_eq!(error.failure().github_repository(), expected);
             assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         }
         let mut routes = vec![user()];
@@ -355,7 +345,7 @@ mod browser_tests {
             routes.push(repo());
         }
         let stub = FetchStub::install(routes)?;
-        let listing = js(list_remote_vaults(&source, "").await)?.decode()?;
+        let listing = WasmFixture::js(list_remote_vaults(&source, "").await)?.decode()?;
         assert!(listing.vaults.is_empty() && listing.identities.is_empty());
         assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         Ok(())
@@ -413,7 +403,7 @@ mod browser_tests {
                 .map(|_| FetchRoute::ok("POST", QUERY, r#"{"records":[]}"#))
                 .collect(),
         )?;
-        let listing = js(list_remote_vaults(&source, "").await)?.decode()?;
+        let listing = WasmFixture::js(list_remote_vaults(&source, "").await)?.decode()?;
         assert!(listing.vaults.is_empty() && listing.identities.is_empty());
         assert!(!stub.calls().is_empty());
         assert!(
@@ -445,11 +435,13 @@ mod browser_tests {
     async fn a_source_that_keeps_only_an_identity_log_holds_no_vault() -> anyhow::Result<()> {
         let folder = format!("check-{}", IdentityId::generate()?.as_str());
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("access check pin".to_owned())
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("access check pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let identity_id = NookDatabase::load_identity_directory()
             .await?
             .selected()?
@@ -481,7 +473,7 @@ mod browser_tests {
                     .any(|log| log.identity_id == identity_id)
             );
         }
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

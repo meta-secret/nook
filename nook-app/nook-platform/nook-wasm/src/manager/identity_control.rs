@@ -29,10 +29,9 @@ use nook_core::{
     IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
     MemberLabel, MemberLabelState, StorageConnection, StorageMode,
 };
-use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
 use crate::storage::identity_log::IdentityLogWrite;
@@ -51,10 +50,8 @@ impl NookVaultManager {
     /// The unlocked app key, or the localized authorization-required error.
     pub(in crate::manager) fn unlocked_app_key(&self) -> Result<AppKey, NookError> {
         if self.device.identity_private_key.is_empty() {
-            return Err(NookError::Decryption(
-                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
-                    .as_str()
-                    .to_owned(),
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
             ));
         }
         self.device_identity()
@@ -71,8 +68,8 @@ impl NookVaultManager {
             .map_err(NookDatabase::map_domain_error)?
         {
             AppKeyIdentityMembership::Enrolled(identity_id) => Ok(identity_id),
-            AppKeyIdentityMembership::Unenrolled => Err(NookError::Database(
-                "This app key has no local identity.".to_owned(),
+            AppKeyIdentityMembership::Unenrolled => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::ProtectedIdentityMissing,
             )),
         }
     }
@@ -129,10 +126,9 @@ impl NookVaultManager {
         let bytes = event.serialize_storage_yaml()?;
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
         if inserted.status != IdentityEventInsertStatus::Applied {
-            return Err(NookError::Database(format!(
-                "Identity event did not apply: {:?}",
-                inserted.status
-            )));
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::IdentityEventNotApplied,
+            ));
         }
         NookDatabase::save_identity_events(IdentityLogWrite {
             identity_id: &identity_id,
@@ -167,7 +163,7 @@ impl NookVaultManager {
     pub async fn sync_identity_log_with_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, crate::NookRejection> {
         let connection = connection.decode()?;
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
@@ -197,7 +193,7 @@ impl NookVaultManager {
     pub async fn identity_control_snapshot(
         &mut self,
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
-    ) -> Result<tsify::Ts<IdentityControlSnapshot>, JsError> {
+    ) -> Result<tsify::Ts<IdentityControlSnapshot>, crate::NookRejection> {
         let providers = snapshot.decode()?.providers;
         let snapshot = self.current_identity_snapshot(&providers).await?;
         Ok(snapshot.encode()?)
@@ -244,10 +240,15 @@ mod browser_tests {
         ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
         StorageProvider, StoredProvider,
     };
+    use nook_core::{InviteGrant, MessageKey};
+    use nook_i18n::keys;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
+    const LOCAL_GRANT: InviteGrant = InviteGrant::ProviderKey {
+        provider: StorageMode::Local,
+    };
     const INVITE_PASSPHRASE: &str = "invite passphrase";
 
     /// An installation that is not yet part of the founder's identity.
@@ -271,13 +272,13 @@ mod browser_tests {
                 .await?
                 .storage_bytes()?;
             let mut manager = NookVaultManager::new();
-            Founder::js(manager.delete_local_browser_data().await)?;
-            Founder::js(
+            WasmFixture::js(manager.delete_local_browser_data().await)?;
+            WasmFixture::js(
                 manager
                     .finish_pin_device_protection("joiner pin".to_owned())
                     .await,
             )?;
-            Founder::js(
+            WasmFixture::js(
                 manager
                     .bind_local_identity_to_invitation(
                         identity_id.as_str().to_owned(),
@@ -338,18 +339,14 @@ mod browser_tests {
     impl Founder {
         async fn new(pin: &str) -> anyhow::Result<Self> {
             let mut manager = NookVaultManager::new();
-            Founder::js(manager.delete_local_browser_data().await)?;
-            Founder::js(manager.finish_pin_device_protection(pin.to_owned()).await)?;
-            Founder::js(
+            WasmFixture::js(manager.delete_local_browser_data().await)?;
+            WasmFixture::js(manager.finish_pin_device_protection(pin.to_owned()).await)?;
+            WasmFixture::js(
                 manager
                     .connect_fresh(&StorageConnection::Local.encode()?)
                     .await,
             )?;
             Ok(Self { manager })
-        }
-
-        fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-            result.map_err(|error| anyhow::anyhow!("{error:?}"))
         }
 
         fn store_id(&self) -> String {
@@ -367,7 +364,7 @@ mod browser_tests {
         }
 
         fn issue_input(identity_id: &IdentityId) -> anyhow::Result<NookEnrollmentIssueInput> {
-            Founder::js(NookEnrollmentIssueInput::for_identity(
+            WasmFixture::js(NookEnrollmentIssueInput::for_identity(
                 vec![NookEnrollmentProvider::local()],
                 identity_id.as_str().to_owned(),
                 "Work".to_owned(),
@@ -378,7 +375,7 @@ mod browser_tests {
 
         async fn issue_code(&mut self, identity_id: &IdentityId) -> anyhow::Result<String> {
             let input = Self::issue_input(identity_id)?;
-            Founder::js(
+            WasmFixture::js(
                 self.manager
                     .issue_identity_invite_code(&input, INVITE_PASSPHRASE.to_owned())
                     .await,
@@ -422,7 +419,10 @@ mod browser_tests {
 
         async fn snapshot(&mut self) -> anyhow::Result<IdentityControlSnapshot> {
             let providers = Self::providers()?;
-            Ok(Founder::js(self.manager.identity_control_snapshot(&providers).await)?.decode()?)
+            Ok(
+                WasmFixture::js(self.manager.identity_control_snapshot(&providers).await)?
+                    .decode()?,
+            )
         }
     }
 
@@ -433,8 +433,8 @@ mod browser_tests {
         use nook_core::{PlacedNamespace, StoreId, VaultEvent};
 
         let mut founder = Founder::new("listed founder").await?;
-        Founder::js(founder.manager.ensure_identity_control_log().await)?;
-        Founder::js(
+        WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(
             founder
                 .manager
                 .reconcile_open_vault_with_identity_log()
@@ -458,12 +458,13 @@ mod browser_tests {
             .collect::<anyhow::Result<Vec<_>>>()?;
         let invite = founder.issue_code(&id).await?;
         let mut joining = Joiner::fresh_manager_at(&id).await?;
-        Founder::js(
+        WasmFixture::js(
             joining
                 .join_identity_with_invite(
                     invite,
                     INVITE_PASSPHRASE.to_owned(),
                     &StorageConnection::Local.encode()?,
+                    &LOCAL_GRANT.encode()?,
                 )
                 .await,
         )?;
@@ -518,7 +519,7 @@ mod browser_tests {
                     .storage_bytes()?,
             )
             .await?;
-        Founder::js(
+        WasmFixture::js(
             joining
                 .open_listed_vault(&source, store_id.as_str(), 20)
                 .await,
@@ -547,22 +548,23 @@ mod browser_tests {
     )]
     async fn founder_replicates_its_identity_and_manages_member_apps() -> anyhow::Result<()> {
         let mut founder = Founder::new("identity founder pin").await?;
-        let created = Founder::js(founder.manager.ensure_identity_control_log().await)?.decode()?;
+        let created =
+            WasmFixture::js(founder.manager.ensure_identity_control_log().await)?.decode()?;
         assert_eq!(created, NookIdentityLogEnsureOutcome::Created);
         let existing =
-            Founder::js(founder.manager.ensure_identity_control_log().await)?.decode()?;
+            WasmFixture::js(founder.manager.ensure_identity_control_log().await)?.decode()?;
         assert_eq!(existing, NookIdentityLogEnsureOutcome::Existing);
 
         // The new log lists only its founder; the open vault joins it when
         // reconciled, and a second reconcile has nothing left to record.
         assert!(founder.snapshot().await?.vaults.is_empty());
-        assert!(Founder::js(
+        assert!(WasmFixture::js(
             founder
                 .manager
                 .reconcile_open_vault_with_identity_log()
                 .await
         )?);
-        assert!(!Founder::js(
+        assert!(!WasmFixture::js(
             founder
                 .manager
                 .reconcile_open_vault_with_identity_log()
@@ -579,13 +581,13 @@ mod browser_tests {
 
         // The remote provider becomes a recorded mount once.
         let providers = Founder::providers()?;
-        assert!(Founder::js(
+        assert!(WasmFixture::js(
             founder
                 .manager
                 .record_identity_provider_mounts(&providers)
                 .await
         )?);
-        assert!(!Founder::js(
+        assert!(!WasmFixture::js(
             founder
                 .manager
                 .record_identity_provider_mounts(&providers)
@@ -596,7 +598,7 @@ mod browser_tests {
             anyhow::bail!("one mount is recorded");
         };
         assert!(mount.connected_here);
-        let replicating = Founder::js(
+        let replicating = WasmFixture::js(
             founder
                 .manager
                 .identity_replication_providers(&providers)
@@ -604,7 +606,7 @@ mod browser_tests {
         )?
         .decode()?;
         assert_eq!(replicating.providers.len(), 1);
-        let vault_row = Founder::js(
+        let vault_row = WasmFixture::js(
             founder
                 .manager
                 .identity_vault_provider(&providers, &founder.store_id()),
@@ -624,7 +626,7 @@ mod browser_tests {
             active_vault_store_id: ActiveVaultScope::Unselected,
         }
         .encode()?;
-        assert!(!Founder::js(
+        assert!(!WasmFixture::js(
             founder
                 .manager
                 .record_identity_provider_mounts(&empty)
@@ -636,7 +638,7 @@ mod browser_tests {
             ..vault_row.clone()
         }
         .encode()?;
-        assert!(!Founder::js(
+        assert!(!WasmFixture::js(
             founder
                 .manager
                 .remove_identity_provider_mount(&local_row)
@@ -670,7 +672,7 @@ mod browser_tests {
                 .iter()
                 .all(|vault| vault.members_missing_dek.is_empty())
         );
-        Founder::js(
+        WasmFixture::js(
             founder
                 .manager
                 .rename_identity_member(phone_id.clone(), "Phone".to_owned())
@@ -688,7 +690,7 @@ mod browser_tests {
         // still held the vault's DEK, so revoking it rotates the open vault.
         let before_revocation = founder.manager.current_identity_state().await?;
         let epoch_before = founder.manager.event_log.key_epoch.clone();
-        Founder::js(founder.manager.revoke_identity_member(phone_id).await)?;
+        WasmFixture::js(founder.manager.revoke_identity_member(phone_id).await)?;
         assert_eq!(founder.snapshot().await?.members.len(), 1);
         let epoch_after = founder.manager.event_log.key_epoch.clone();
         assert_ne!(epoch_after, epoch_before);
@@ -726,7 +728,7 @@ mod browser_tests {
         assert_eq!(founder.snapshot().await?.members.len(), 2);
 
         // The browser-local cache has no remote namespace to union with.
-        Founder::js(
+        WasmFixture::js(
             founder
                 .manager
                 .sync_identity_log_with_provider(&StorageConnection::Local.encode()?)
@@ -753,24 +755,25 @@ mod browser_tests {
             .next()
             .ok_or_else(|| anyhow::anyhow!("fixture row"))?;
         let row = row.encode()?;
-        assert!(Founder::js(
+        assert!(WasmFixture::js(
             founder.manager.remove_identity_provider_mount(&row).await
         )?);
         assert!(founder.snapshot().await?.mounts.is_empty());
 
         // A member joining with an invite is already satisfied.
         let code = founder.issue_code(&identity_id).await?;
-        Founder::js(
+        WasmFixture::js(
             founder
                 .manager
                 .join_identity_with_invite(
                     code,
                     INVITE_PASSPHRASE.to_owned(),
                     &StorageConnection::Local.encode()?,
+                    &LOCAL_GRANT.encode()?,
                 )
                 .await,
         )?;
-        Founder::js(founder.manager.delete_local_browser_data().await)?;
+        WasmFixture::js(founder.manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -785,41 +788,53 @@ mod browser_tests {
     async fn invite_redemption_reports_expiry_and_only_allows_replay_on_the_joined_device()
     -> anyhow::Result<()> {
         let mut founder = Founder::new("founder pin").await?;
-        Founder::js(founder.manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
         let identity_id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
         let code = founder.issue_code(&identity_id).await?;
+        let grant = LOCAL_GRANT.encode()?;
         let expired = founder.expired_code(&identity_id).await?;
         let local = StorageConnection::Local.encode()?;
         let mut first = Joiner::fresh_manager_at(&identity_id).await?;
         let Err(expiry) = first
-            .join_identity_with_invite(expired, INVITE_PASSPHRASE.to_owned(), &local)
+            .join_identity_with_invite(expired, INVITE_PASSPHRASE.to_owned(), &local, &grant)
             .await
         else {
             anyhow::bail!("an expired link cannot enroll a device");
         };
+        let report = expiry
+            .failure()
+            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
-            js_sys::Error::from(wasm_bindgen::JsValue::from(expiry)).message(),
-            keys::JoinKey::InviteExpired.as_str()
+            report.message_key,
+            MessageKey::of(keys::JoinKey::InviteExpired)
         );
         for _ in 0..2 {
-            Founder::js(
+            WasmFixture::js(
                 first
-                    .join_identity_with_invite(code.clone(), INVITE_PASSPHRASE.to_owned(), &local)
+                    .join_identity_with_invite(
+                        code.clone(),
+                        INVITE_PASSPHRASE.to_owned(),
+                        &local,
+                        &grant,
+                    )
                     .await,
             )?;
         }
         let mut second = Joiner::fresh_manager_at(&identity_id).await?;
         let Err(consumed) = second
-            .join_identity_with_invite(code, INVITE_PASSPHRASE.to_owned(), &local)
+            .join_identity_with_invite(code, INVITE_PASSPHRASE.to_owned(), &local, &grant)
             .await
         else {
             anyhow::bail!("another installation needs a fresh link");
         };
+        let report = consumed
+            .failure()
+            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
-            js_sys::Error::from(wasm_bindgen::JsValue::from(consumed)).message(),
-            keys::JoinKey::InviteAlreadyUsed.as_str()
+            report.message_key,
+            MessageKey::of(keys::JoinKey::InviteAlreadyUsed)
         );
-        Founder::js(second.delete_local_browser_data().await)?;
+        WasmFixture::js(second.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -833,20 +848,20 @@ mod browser_tests {
     )]
     async fn a_fresh_app_binds_its_local_identity_to_an_invitation() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        Founder::js(manager.delete_local_browser_data().await)?;
-        Founder::js(
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
             manager
                 .finish_pin_device_protection("identity joiner pin".to_owned())
                 .await,
         )?;
         let invited = IdentityId::generate()?;
-        Founder::js(
+        WasmFixture::js(
             manager
                 .bind_local_identity_to_invitation(invited.as_str().to_owned(), "Family".to_owned())
                 .await,
         )?;
         // Binding again to the same identity is a no-op.
-        Founder::js(
+        WasmFixture::js(
             manager
                 .bind_local_identity_to_invitation(invited.as_str().to_owned(), "Family".to_owned())
                 .await,
@@ -861,12 +876,13 @@ mod browser_tests {
             active_vault_store_id: ActiveVaultScope::Unselected,
         }
         .encode()?;
-        let snapshot = Founder::js(manager.identity_control_snapshot(&empty).await)?.decode()?;
+        let snapshot =
+            WasmFixture::js(manager.identity_control_snapshot(&empty).await)?.decode()?;
         assert_eq!(snapshot.identity_id, invited.as_str());
         // The local identity takes the name the invitation carried.
         assert_eq!(snapshot.identity_label, "Family");
         assert!(snapshot.members.is_empty());
-        Founder::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -882,7 +898,7 @@ mod browser_tests {
         let mut founder = Founder::new("vault name pin").await?;
         let store_id = founder.store_id();
         assert!(founder.manager.set_vault_name(" ").await.is_err());
-        Founder::js(founder.manager.set_vault_name("  Family  ").await)?;
+        WasmFixture::js(founder.manager.set_vault_name("  Family  ").await)?;
 
         // A device that joined the identity holds the vault keys and events
         // but no name of its own, and lists the vault under its id.
@@ -911,7 +927,74 @@ mod browser_tests {
             .find(|entry| entry.store_id == store_id)
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
         assert_eq!(listed.label, "Family");
-        Founder::js(founder.manager.delete_local_browser_data().await)?;
+        WasmFixture::js(founder.manager.delete_local_browser_data().await)?;
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn expired_drive_sign_in_does_not_consume_an_invite_or_switch_the_outbox()
+    -> anyhow::Result<()> {
+        use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use nook_core::{
+            FlowFailure, InviteJoinStep, NookFailure, ProviderJoinStep, ProviderSwitchBack,
+            TokenSource,
+        };
+        let mut founder = Founder::new("founder pin").await?;
+        WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
+        let id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
+        let code = founder.issue_code(&id).await?;
+        let mut joining = Joiner::fresh_manager_at(&id).await?;
+        let connection = StorageConnection::GoogleDrive {
+            token: WasmFixture::secret("test-only-expired-token")?,
+            folder_id: nook_core::GoogleDriveFolderId::parse("folder-1")?,
+        }
+        .encode()?;
+        let grant = InviteGrant::SharedSignIn {
+            provider: StorageMode::GoogleDrive,
+            token: TokenSource::SavedProvider,
+        };
+        let stub = FetchStub::install(vec![FetchRoute::failing("GET", "/about?fields=user", 401)])?;
+        let error = joining
+            .join_identity_with_invite(
+                code,
+                INVITE_PASSPHRASE.to_owned(),
+                &connection,
+                &grant.encode()?,
+            )
+            .await
+            .expect_err("expired sign in");
+        let failure = error.failure();
+        let NookFailure::Flow(FlowFailure::InviteJoin(join)) = &failure else {
+            anyhow::bail!("missing invite step")
+        };
+        assert_eq!(join.grant, grant);
+        assert_eq!(
+            join.step,
+            InviteJoinStep::Provider(ProviderJoinStep::TokenValidation)
+        );
+        assert_eq!(join.switch_back, ProviderSwitchBack::NotRequired);
+        assert_eq!(
+            failure.invite_continuation(),
+            nook_core::InviteContinuation::Retryable
+        );
+        let report = failure.report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        assert_eq!(
+            report.message_key,
+            MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+        );
+        assert_eq!(stub.calls().len(), 1);
+        assert_eq!(joining.storage.mode(), StorageMode::Local);
+        assert!(matches!(
+            joining.sync_outbox,
+            crate::manager::SyncOutbox::Unbound
+        ));
+        WasmFixture::js(joining.delete_local_browser_data().await)?;
         Ok(())
     }
 }

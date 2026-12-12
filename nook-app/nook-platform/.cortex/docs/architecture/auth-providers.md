@@ -258,11 +258,13 @@ The provider-save policy owns:
 - local-provider row seeding; and
 - OAuth configuration merging.
 
-TypeScript owns browser integration:
+TypeScript handles browser integration.
 
-- supplying generated IDs and timestamps;
-- mapping typed failures to translated messages; and
-- persisting the resulting snapshot.
+- It supplies generated IDs and timestamps.
+- It renders the translated message Rust selects for a failure.
+- It passes the resulting snapshot to WASM for persistence.
+
+**Credential protection**
 
 - **Credential storage:** Seal secret fields at rest with the device key.
   - Secret fields are `provider.token`,
@@ -301,6 +303,27 @@ TypeScript owns browser integration:
 - **Provider switch:** Changing the active saved provider calls
   `reset_vault_session` in WASM, so no previous provider's in-memory session
   survives the switch.
+
+### Provider failures
+
+The [provider failure model](../../../nook-core/src/errors/failure/provider.rs)
+identifies the request that failed. A rejected HTTP response carries its
+status and meaning. A transport failure has no HTTP answer. A malformed
+response remains distinct from a protocol violation.
+
+Rust selects the message for a credential refusal by provider.
+
+- **Google Drive `401`**
+  - The message key is `auth_storage.google_drive_sign_in_expired`.
+- **GitHub `401`**
+  - The message key is `auth_storage.github_token_rejected`.
+- **S3 `403`**
+  - The message key is `errors.s3_key_access_denied`.
+
+The [vault bridge](../spec/rust-wasm.md#vault-failures) preserves the
+request even when several requests share a message. For example, only
+`201` confirms GitHub repository creation. A `422` response leaves the
+repository unverified and records a `RepositoryCreate` failure.
 
 ### Google Drive Nook root
 
@@ -672,7 +695,7 @@ defines object keys, immutable writes and conditional manifest updates.
     that invalidates the publisher listing on credential changes. The
     secret appears in no URL, header, log line, error or `Debug` output.
     The logger drops the signer’s `aws_sigv4` trace events at every level.
-  - Any failure other than the key refusal below keeps its category and status.
+  - Each rejected request retains its operation and HTTP status.
     An error body is never read, because its message can name keys.
 
 **Prohibited:** presign each request as a query string so the browser can fetch
@@ -689,16 +712,9 @@ reports copy it.
     vault with it.
   - **Invite code:** a device invite carries the inviter's connection and key
     inside its passphrase-encrypted code, as it carries a GitHub token.
-- **Refused key:** any `403` is one typed failure, whatever its code. A refused
-  key, an unknown key, a wrong secret, and a missing permission look alike.
-  - Every export rejects with a message that holds the
-    `errors.s3_key_access_denied` translation key. `provider_failure_code`
-    classifies it as `s3-key-access-denied`, so the web never matches message
-    text.
-  - A rejected GitHub token's message is its own translation key, which
-    `provider_failure_code` classifies as `github-token-rejected`.
-  - The web shows the translated message beside the action that failed: under
-    the S3 form or under the first-run list.
+- **Refused key.** S3 can return `403` for an unknown key, a wrong secret
+  or a missing permission. The status alone cannot distinguish those cases.
+  The web shows the translated refusal beside the action that failed.
 
 ### S3 setup and invites
 

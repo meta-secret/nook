@@ -7,6 +7,7 @@ pub(crate) mod identity_control_snapshot;
 pub(crate) mod identity_join;
 pub(crate) mod identity_vault_pairing;
 pub(crate) mod identity_words;
+pub(crate) mod invite_binding;
 pub(crate) mod multi_device;
 pub(crate) mod opened_identity_vaults;
 pub(crate) mod recovery_passphrase;

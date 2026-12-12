@@ -5,12 +5,13 @@ use super::{
     BrowserCredentialRequestOptions, BrowserPasskeyClient, BrowserPasskeyPrfExtension,
     PrfCredentialSelection, RelyingPartySelection,
 };
+use crate::NookError;
 use nook_core::WebAuthnPrfInput;
 use passkey_types::webauthn::{
     AttestationConveyancePreference, CredentialRequestOptions as PasskeyRequestOptions,
     PublicKeyCredentialRequestOptions, UserVerificationRequirement,
 };
-use wasm_bindgen::{JsCast, JsError};
+use wasm_bindgen::JsCast;
 
 /// Named values required by `BrowserPasskeyClient::recovery_options_struct`.
 #[derive(Clone, Copy)]
@@ -22,7 +23,7 @@ pub(super) struct BrowserPasskeyRecoveryOptionsStruct<'a> {
 impl BrowserPasskeyClient {
     pub(crate) fn recovery_options(
         rp_id: &str,
-    ) -> Result<BrowserCredentialRequestOptions, JsError> {
+    ) -> Result<BrowserCredentialRequestOptions, NookError> {
         let prf_input = WebAuthnPrfInput::deterministic();
         let options =
             BrowserPasskeyClient::recovery_options_struct(BrowserPasskeyRecoveryOptionsStruct {
@@ -32,7 +33,7 @@ impl BrowserPasskeyClient {
         BrowserPasskeyClient::to_browser_object(&options)
             .map(JsCast::unchecked_into)
             .map_err(|error| {
-                JsError::new(&format!(
+                NookError::invariant(&format!(
                     "Failed to build passkey recovery options: {error}"
                 ))
             })
@@ -42,7 +43,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     pub(super) fn recovery_options_struct(
         request: BrowserPasskeyRecoveryOptionsStruct<'_>,
-    ) -> Result<PasskeyRequestOptions, JsError> {
+    ) -> Result<PasskeyRequestOptions, NookError> {
         let BrowserPasskeyRecoveryOptionsStruct { rp_id, prf_input } = request;
         Ok(PasskeyRequestOptions {
             public_key: PublicKeyCredentialRequestOptions {
@@ -75,7 +76,8 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn recovery_options_use_discoverable_credentials_and_global_prf_input() -> Result<(), JsError> {
+    fn recovery_options_use_discoverable_credentials_and_global_prf_input() -> Result<(), NookError>
+    {
         let value =
             BrowserPasskeyClient::recovery_options_struct(BrowserPasskeyRecoveryOptionsStruct {
                 rp_id: "localhost",
@@ -93,15 +95,15 @@ mod tests {
         let extensions = public_key
             .extensions
             .as_ref()
-            .ok_or_else(|| JsError::new("Recovery extensions are required"))?;
+            .ok_or_else(|| NookError::invariant("Recovery extensions are required"))?;
         let prf = extensions
             .prf
             .as_ref()
-            .ok_or_else(|| JsError::new("Recovery PRF extension is required"))?;
+            .ok_or_else(|| NookError::invariant("Recovery PRF extension is required"))?;
         let eval = prf
             .eval
             .as_ref()
-            .ok_or_else(|| JsError::new("Recovery PRF input is required"))?;
+            .ok_or_else(|| NookError::invariant("Recovery PRF input is required"))?;
         assert_eq!(eval.first.len(), 32);
         Ok(())
     }
@@ -115,8 +117,7 @@ mod wasm_tests {
     use wasm_bindgen_test::*;
 
     #[wasm_bindgen_test]
-    fn recovery_options_serialize_webauthn_bytes_as_uint8_arrays()
-    -> Result<(), wasm_bindgen::JsError> {
+    fn recovery_options_serialize_webauthn_bytes_as_uint8_arrays() -> Result<(), crate::NookError> {
         let options = BrowserPasskeyClient::recovery_options("localhost")?;
         let public_key = get(&options, "publicKey")?;
         let extensions = get(&public_key, "extensions")?;
@@ -129,14 +130,13 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn picker_recovery_options_never_ask_for_an_immediate_prompt()
-    -> Result<(), wasm_bindgen::JsError> {
+    fn picker_recovery_options_never_ask_for_an_immediate_prompt() -> Result<(), crate::NookError> {
         // Brave quits on an immediate (uiMode) request from an extension page.
         let options = BrowserPasskeyClient::recovery_options("localhost")?;
         for field in ["mediation", "uiMode"] {
             assert!(
                 Reflect::get(&options, &JsString::from(field))
-                    .map_err(|_| JsError::new("failed to inspect prompt mode"))?
+                    .map_err(|_| NookError::invariant("failed to inspect prompt mode"))?
                     .is_undefined()
             );
         }

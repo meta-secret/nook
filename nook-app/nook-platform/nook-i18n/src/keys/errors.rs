@@ -22,6 +22,8 @@ pub enum ErrorsKey {
     SharedProviderAccessRequired,
     SharedProviderOauthRequired,
     ValidationAddressLine1Required,
+    ValidationAgeArmoredInvalid,
+    ValidationAuthKeyIdInvalid,
     ValidationAuthenticatorBackupCodesInvalid,
     ValidationAuthenticatorDigitsInvalid,
     ValidationAuthenticatorIssuerCatalogInvalid,
@@ -39,6 +41,10 @@ pub enum ErrorsKey {
     ValidationCreditCardExpirationInvalid,
     ValidationCreditCardNumberInvalid,
     ValidationCreditCardTitleRequired,
+    ValidationDeviceIdInvalid,
+    ValidationDeviceIdentitySecretInvalid,
+    ValidationDevicePublicKeyInvalid,
+    ValidationDeviceSigningPublicKeyInvalid,
     ValidationDomesticAccountNumberInvalid,
     ValidationDomesticAccountNumberRequired,
     ValidationEnrollmentCredentialMismatch,
@@ -52,11 +58,16 @@ pub enum ErrorsKey {
     ValidationIdentityDocumentExpiryBeforeIssue,
     ValidationIdentityDocumentNumberRequired,
     ValidationIdentityDocumentSsnInvalid,
+    ValidationIdentityInviteIdInvalid,
+    ValidationIdentityVaultEventIdInvalid,
     ValidationInternationalAccountIbanInvalid,
     ValidationInternationalAccountIbanRequired,
+    ValidationInvalidSentinelPolicy,
     ValidationInvalidSentinelShareSet,
+    ValidationIsoTimestampInvalid,
     ValidationJoinerAccountMismatch,
     ValidationLocalDataChangedInAnotherTab,
+    ValidationLocalFolderHandleInvalid,
     ValidationOauthAccessTokenEmpty,
     ValidationPersonBirthDateInvalid,
     ValidationPersonEmailInvalid,
@@ -82,18 +93,30 @@ pub enum ErrorsKey {
     ValidationS3SecretAccessKeyRequired,
     ValidationS3StorageTargetInvalid,
     ValidationSecretDataRequired,
+    ValidationSecretFingerprintKeyInvalid,
+    ValidationSecretIdInvalid,
     ValidationSecretIdRequired,
     ValidationSecretIdReserved,
     ValidationSentinelExtensionForbidden,
     ValidationSentinelVaultHasFullKeyEnvelopes,
+    ValidationSha256HexInvalid,
     ValidationSharedJoinerIdentityInvalid,
     ValidationSharedJoinerIdentityRequired,
     ValidationSharedStorageTargetInvalid,
     ValidationSharedStorageTargetRequired,
+    ValidationSigningSeedInvalid,
+    ValidationSimpleVaultHasSentinelPolicy,
     ValidationSimpleVaultHasSentinelShares,
+    ValidationStoreIdInvalid,
+    ValidationStoreIdReserved,
     ValidationSwiftBicInvalid,
+    ValidationSymmetricKeyInvalid,
+    ValidationUnknownDeviceMode,
+    ValidationUnknownReplicationType,
     ValidationUnknownStorageMode,
     ValidationUnknownVaultApplication,
+    ValidationUnknownVaultType,
+    ValidationUnsupportedProviderReplication,
     ValidationVaultApplicationTypeMismatch,
     VaultConnectionFailed,
     VaultDecryptionFailed,
@@ -130,6 +153,8 @@ impl ErrorsKey {
             Self::SharedProviderAccessRequired => "errors.shared_provider_access_required",
             Self::SharedProviderOauthRequired => "errors.shared_provider_oauth_required",
             Self::ValidationAddressLine1Required => "errors.validation.address_line1_required",
+            Self::ValidationAgeArmoredInvalid => "errors.validation.age_armored_invalid",
+            Self::ValidationAuthKeyIdInvalid => "errors.validation.auth_key_id_invalid",
             Self::ValidationAuthenticatorBackupCodesInvalid => {
                 "errors.validation.authenticator_backup_codes_invalid"
             }
@@ -173,6 +198,14 @@ impl ErrorsKey {
             Self::ValidationCreditCardTitleRequired => {
                 "errors.validation.credit_card_title_required"
             }
+            Self::ValidationDeviceIdInvalid => "errors.validation.device_id_invalid",
+            Self::ValidationDeviceIdentitySecretInvalid => {
+                "errors.validation.device_identity_secret_invalid"
+            }
+            Self::ValidationDevicePublicKeyInvalid => "errors.validation.device_public_key_invalid",
+            Self::ValidationDeviceSigningPublicKeyInvalid => {
+                "errors.validation.device_signing_public_key_invalid"
+            }
             Self::ValidationDomesticAccountNumberInvalid => {
                 "errors.validation.domestic_account_number_invalid"
             }
@@ -204,18 +237,29 @@ impl ErrorsKey {
             Self::ValidationIdentityDocumentSsnInvalid => {
                 "errors.validation.identity_document_ssn_invalid"
             }
+            Self::ValidationIdentityInviteIdInvalid => {
+                "errors.validation.identity_invite_id_invalid"
+            }
+            Self::ValidationIdentityVaultEventIdInvalid => {
+                "errors.validation.identity_vault_event_id_invalid"
+            }
             Self::ValidationInternationalAccountIbanInvalid => {
                 "errors.validation.international_account_iban_invalid"
             }
             Self::ValidationInternationalAccountIbanRequired => {
                 "errors.validation.international_account_iban_required"
             }
+            Self::ValidationInvalidSentinelPolicy => "errors.validation.invalid_sentinel_policy",
             Self::ValidationInvalidSentinelShareSet => {
                 "errors.validation.invalid_sentinel_share_set"
             }
+            Self::ValidationIsoTimestampInvalid => "errors.validation.iso_timestamp_invalid",
             Self::ValidationJoinerAccountMismatch => "errors.validation.joiner_account_mismatch",
             Self::ValidationLocalDataChangedInAnotherTab => {
                 "errors.validation.local_data_changed_in_another_tab"
+            }
+            Self::ValidationLocalFolderHandleInvalid => {
+                "errors.validation.local_folder_handle_invalid"
             }
             Self::ValidationOauthAccessTokenEmpty => "errors.validation.oauth_access_token_empty",
             Self::ValidationPersonBirthDateInvalid => "errors.validation.person_birth_date_invalid",
@@ -250,6 +294,10 @@ impl ErrorsKey {
             }
             Self::ValidationS3StorageTargetInvalid => "errors.validation.s3_storage_target_invalid",
             Self::ValidationSecretDataRequired => "errors.validation.secret_data_required",
+            Self::ValidationSecretFingerprintKeyInvalid => {
+                "errors.validation.secret_fingerprint_key_invalid"
+            }
+            Self::ValidationSecretIdInvalid => "errors.validation.secret_id_invalid",
             Self::ValidationSecretIdRequired => "errors.validation.secret_id_required",
             Self::ValidationSecretIdReserved => "errors.validation.secret_id_reserved",
             Self::ValidationSentinelExtensionForbidden => {
@@ -258,6 +306,7 @@ impl ErrorsKey {
             Self::ValidationSentinelVaultHasFullKeyEnvelopes => {
                 "errors.validation.sentinel_vault_has_full_key_envelopes"
             }
+            Self::ValidationSha256HexInvalid => "errors.validation.sha256_hex_invalid",
             Self::ValidationSharedJoinerIdentityInvalid => {
                 "errors.validation.shared_joiner_identity_invalid"
             }
@@ -270,13 +319,26 @@ impl ErrorsKey {
             Self::ValidationSharedStorageTargetRequired => {
                 "errors.validation.shared_storage_target_required"
             }
+            Self::ValidationSigningSeedInvalid => "errors.validation.signing_seed_invalid",
+            Self::ValidationSimpleVaultHasSentinelPolicy => {
+                "errors.validation.simple_vault_has_sentinel_policy"
+            }
             Self::ValidationSimpleVaultHasSentinelShares => {
                 "errors.validation.simple_vault_has_sentinel_shares"
             }
+            Self::ValidationStoreIdInvalid => "errors.validation.store_id_invalid",
+            Self::ValidationStoreIdReserved => "errors.validation.store_id_reserved",
             Self::ValidationSwiftBicInvalid => "errors.validation.swift_bic_invalid",
+            Self::ValidationSymmetricKeyInvalid => "errors.validation.symmetric_key_invalid",
+            Self::ValidationUnknownDeviceMode => "errors.validation.unknown_device_mode",
+            Self::ValidationUnknownReplicationType => "errors.validation.unknown_replication_type",
             Self::ValidationUnknownStorageMode => "errors.validation.unknown_storage_mode",
             Self::ValidationUnknownVaultApplication => {
                 "errors.validation.unknown_vault_application"
+            }
+            Self::ValidationUnknownVaultType => "errors.validation.unknown_vault_type",
+            Self::ValidationUnsupportedProviderReplication => {
+                "errors.validation.unsupported_provider_replication"
             }
             Self::ValidationVaultApplicationTypeMismatch => {
                 "errors.validation.vault_application_type_mismatch"

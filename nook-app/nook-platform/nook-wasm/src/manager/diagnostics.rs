@@ -5,10 +5,11 @@ use crate::NookDatabase;
 use nook_core::LocalEventBytes;
 use nook_core::VaultProjection;
 
+#[cfg(all(test, feature = "browser-wasm-tests"))]
+use crate::NookError;
 use crate::types::NookVaultAccessReport;
 use nook_core::VaultEvent;
 use nook_core::{ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 enum DiagnosticProjection {
@@ -19,7 +20,9 @@ enum DiagnosticProjection {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn vault_access_diagnostics(&mut self) -> Result<NookVaultAccessReport, JsError> {
+    pub async fn vault_access_diagnostics(
+        &mut self,
+    ) -> Result<NookVaultAccessReport, crate::NookRejection> {
         let identity = self.ensure_device_identity()?;
         let records = self.stored_records_snapshot();
         let mut events = Vec::new();
@@ -84,7 +87,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn diagnostics_reject_malformed_staged_store_ids() -> Result<(), JsError> {
+    async fn diagnostics_reject_malformed_staged_store_ids() -> Result<(), NookError> {
         let identity = DeviceIdentity::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner();

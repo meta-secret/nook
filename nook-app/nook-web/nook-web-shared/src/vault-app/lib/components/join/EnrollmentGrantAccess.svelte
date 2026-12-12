@@ -3,7 +3,8 @@
   import type { GoogleDriveAccess } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { googleOAuthSession } from '$lib/auth/google/oauth'
-  import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
+  import { InviteJoinDiagnostics } from '$lib/vault/invite-join-diagnostics'
+  import { OperationFailure } from '$lib/runtime/storage-failure'
   import { ReceiverConnectionPhase } from './receiver-stage'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -108,7 +109,7 @@
     let active = true
     void googleOAuthSession.initGoogleSharedDriveAuth().then((result) => {
       if (!active) return
-      if (result.isErr()) errorKey = result.error.translationKey
+      if (result.isErr()) errorKey = InviteJoinDiagnostics.driveSignIn(result.error)
       else prepared = true
     })
     return () => {
@@ -146,8 +147,10 @@
       await onContinue(access)
       if (current() && vault.errorMsg !== previousError)
         lastJoinError = vault.errorMsg
-    } catch {
-      if (current()) errorKey = I18N_KEYS.ProviderIdentitiesFinishJoinFailed
+    } catch (failure) {
+      const attempt = new InviteJoinDiagnostics()
+      attempt.step = { kind: 'inviteFollow' }
+      if (current()) errorKey = attempt.record(OperationFailure.caught(failure))
     } finally {
       if (mounted) phase = ReceiverConnectionPhase.Idle
     }
@@ -172,21 +175,10 @@
       const result = await EnrollmentGrantAccounts.authorizeDrive(request)
       if (!current()) return
       if (result.isErr()) {
-        const failure = result.error
-        if (
-          failure instanceof OAuthFailure &&
-          failure.kind === OAuthFailureKind.GooglePopupBlocked
-        )
-          errorKey = I18N_KEYS.JoinGooglePopupBlocked
-        else if (
-          failure instanceof OAuthFailure &&
-          failure.kind === OAuthFailureKind.GoogleCancelled
-        )
-          errorKey = I18N_KEYS.JoinGoogleCancelled
-        else errorKey = failure.translationKey
+        errorKey = InviteJoinDiagnostics.driveSignIn(result.error)
       } else await connect(result.value)
-    } catch {
-      if (current()) errorKey = I18N_KEYS.ProviderSetupGoogleSignInRetry
+    } catch (failure) {
+      if (current()) errorKey = InviteJoinDiagnostics.driveSignIn(OperationFailure.caught(failure))
     } finally {
       if (mounted) phase = ReceiverConnectionPhase.Idle
     }

@@ -1,3 +1,4 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
 import { NookVaultManager } from '$app-wasm'
@@ -32,8 +33,7 @@ class FailingCheck {
 
 describe('a check the connected provider refused', () => {
   test('a refused S3 key says what to check instead of a bare failure', async () => {
-    // Every export but the assessment rejects with the key in its message.
-    const check = new FailingCheck(new Error(I18N_KEYS.ErrorsS3KeyAccessDenied))
+    const check = new FailingCheck(NookFailureFixture.s3Denied())
 
     const checked = await check.run()
 

@@ -21,6 +21,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{
     ProviderSecretText, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, S3KeyPrefix,
+    ValidationKind,
 };
 
 /// One device's validated connection: where the objects live, the key it
@@ -142,11 +143,12 @@ pub enum S3DraftField {
     SecretAccessKey,
 }
 
-/// A field the form must correct, and the translation key saying why.
+/// A field the form must correct, with its typed cause and catalog key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct S3DraftFieldError {
     pub field: S3DraftField,
+    pub failure: ValidationKind,
     pub error_key: String,
 }
 
@@ -167,14 +169,19 @@ enum S3DraftFieldCheck {
 }
 
 impl S3DraftField {
+    pub(crate) fn rejection(self, failure: ValidationKind) -> S3DraftFieldError {
+        S3DraftFieldError {
+            field: self,
+            failure,
+            error_key: failure.translation_key().to_string(),
+        }
+    }
+
     /// This field's check of its validated value.
     fn check<T>(self, validated: ValidationResult<T>) -> S3DraftFieldCheck {
         match validated {
             Ok(_) => S3DraftFieldCheck::Valid,
-            Err(error) => S3DraftFieldCheck::Invalid(S3DraftFieldError {
-                field: self,
-                error_key: error.to_string(),
-            }),
+            Err(error) => S3DraftFieldCheck::Invalid(self.rejection(ValidationKind::from(&error))),
         }
     }
 }
@@ -454,8 +461,8 @@ mod tests {
         S3Connection, S3ConnectionDraft, S3DraftField, S3DraftFieldError, S3DraftValidation,
         S3KeyDraft, S3Location,
     };
-    use crate::S3KeyPrefix;
     use crate::errors::ValidationError;
+    use crate::{S3KeyPrefix, ValidationKind};
     use serde_json::json;
 
     const SECRET: &str = "TEST-ONLY-device-a-secret-not-real";
@@ -647,6 +654,7 @@ mod tests {
         let invalid = draft.validate();
         let field = |field, error: ValidationError| S3DraftFieldError {
             field,
+            failure: ValidationKind::from(&error),
             error_key: error.to_string(),
         };
         assert_eq!(
@@ -667,6 +675,7 @@ mod tests {
             serde_json::to_value(&invalid)?.pointer("/fields/2"),
             Some(&json!({
                 "field": "keyPrefix",
+                "failure": "s3KeyPrefixInvalid",
                 "errorKey": ValidationError::S3KeyPrefixInvalid.to_string(),
             }))
         );
@@ -709,10 +718,12 @@ mod tests {
                 fields: vec![
                     S3DraftFieldError {
                         field: S3DraftField::AccessKeyId,
+                        failure: ValidationKind::S3AccessKeyIdRequired,
                         error_key: ValidationError::S3AccessKeyIdRequired.to_string(),
                     },
                     S3DraftFieldError {
                         field: S3DraftField::SecretAccessKey,
+                        failure: ValidationKind::S3SecretAccessKeyRequired,
                         error_key: ValidationError::S3SecretAccessKeyRequired.to_string(),
                     },
                 ]

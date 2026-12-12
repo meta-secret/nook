@@ -7,6 +7,19 @@ import {
   DeviceProtectionStatus,
   type ExtensionSessionDeviceWire,
 } from '../lib/nook-wasm'
+import {
+  failure_report,
+  passkey_failure_report,
+  type FailureReportRequest,
+  type MessageKey,
+  type NookFailure,
+  type PasskeyAction,
+  type PasskeyFailureRequest,
+} from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
+import {
+  SessionOperationFailure,
+  SessionOperationFailureKind,
+} from '../lib/session-operation-queue'
 import { DeviceActionFollowUp } from './popup-app-state'
 
 /**
@@ -222,18 +235,6 @@ export class DeviceProtectionCopy {
   }
 }
 
-/** A recognised reason in the text of a failed ceremony step. */
-enum DeviceProtectionFailureMarker {
-  PasskeyUnavailable = 'PASSKEY_UNAVAILABLE',
-  PrfUnavailable = 'PASSKEY_PRF_UNAVAILABLE',
-  /** WebAuthn reports cancel, timeout and refusal alike; it never proves
-   * that no passkey exists. */
-  CeremonyNotAllowed = 'PASSKEY_CEREMONY_NOT_ALLOWED',
-  SessionExpired = 'EXTENSION_SESSION_REQUEST_EXPIRED',
-  SessionLocked = 'EXTENSION_SESSION_LOCKED',
-  Unrecognized = 'unrecognized',
-}
-
 export enum DeviceProtectionFailureKind {
   /** Passkeys cannot protect this browser: offer the PIN instead. */
   PinFallback = 'pin-fallback',
@@ -247,13 +248,13 @@ export enum DeviceProtectionFailureKind {
 export type DeviceProtectionFailure =
   | {
       readonly kind: DeviceProtectionFailureKind.PinFallback
-      readonly notice: I18nKey
+      readonly notice: MessageKey
     }
   | {
       readonly kind:
         | DeviceProtectionFailureKind.Message
         | DeviceProtectionFailureKind.NotAllowed
-      readonly message: I18nKey
+      readonly message: MessageKey
     }
 
 /** What a passkey step does when the browser did not let it finish. */
@@ -316,7 +317,10 @@ export enum DeviceProtectionNoticeKind {
 /** The one message under the ceremony's controls. */
 export type DeviceProtectionNotice =
   | { readonly kind: DeviceProtectionNoticeKind.None }
-  | { readonly kind: DeviceProtectionNoticeKind.Shown; readonly key: I18nKey }
+  | {
+      readonly kind: DeviceProtectionNoticeKind.Shown
+      readonly key: MessageKey
+    }
 
 /** One try at a ceremony step. A failed try starts the next one, which
  * returns focus to the stage's first control; a running try leaves focus
@@ -351,69 +355,92 @@ export enum DeviceProtectionNoticePlace {
   AfterControls = 'after-controls',
 }
 
-export type DeviceProtectionFailureRequest = {
-  /** What the runtime reported, as text; never shown. */
-  readonly reported: string
-  /** The step's own message for an unrecognised failure. */
-  readonly fallbackKey: I18nKey
+export enum PinProtectionOperation {
+  Setup = 'pinSetup',
+  Unlock = 'pinUnlock',
 }
 
-/** What the ceremony says after a step failed. */
+export type DeviceProtectionFailureRequest = {
+  readonly reported: NookFailure | SessionOperationFailure
+  readonly operation: PasskeyAction | PinProtectionOperation
+}
+
+/** The UI owns its step. Only Rust decides which passkey failures offer a PIN. */
 export class DeviceProtectionFailureMap {
   private constructor() {}
 
-  static from(
-    request: DeviceProtectionFailureRequest,
-  ): DeviceProtectionFailure {
-    const { reported, fallbackKey } = request
-    switch (DeviceProtectionFailureMap.marker(reported)) {
-      case DeviceProtectionFailureMarker.PasskeyUnavailable:
-        return {
-          kind: DeviceProtectionFailureKind.PinFallback,
-          notice: I18N_KEYS.DeviceProtectionPasskeyUnavailablePinFallbackReady,
-        }
-      case DeviceProtectionFailureMarker.PrfUnavailable:
-        return {
-          kind: DeviceProtectionFailureKind.PinFallback,
-          notice: I18N_KEYS.DeviceProtectionPinFallbackReady,
-        }
-      case DeviceProtectionFailureMarker.SessionExpired:
-      case DeviceProtectionFailureMarker.SessionLocked:
-        return {
-          kind: DeviceProtectionFailureKind.Message,
-          message: I18N_KEYS.ExtensionSetupSessionBusyRetry,
-        }
-      case DeviceProtectionFailureMarker.CeremonyNotAllowed:
-        return {
-          kind: DeviceProtectionFailureKind.NotAllowed,
-          message: fallbackKey,
-        }
-      case DeviceProtectionFailureMarker.Unrecognized:
-        return {
-          kind: DeviceProtectionFailureKind.Message,
-          message: fallbackKey,
-        }
+  static from({
+    reported,
+    operation,
+  }: DeviceProtectionFailureRequest): DeviceProtectionFailure {
+    let failure: NookFailure = {
+      kind: 'foreign',
+      detail: { class: 'nonError' },
     }
-  }
-
-  /** Recognised reasons, in the order the Nook tab always checked them. */
-  private static readonly MARKERS: readonly DeviceProtectionFailureMarker[] = [
-    DeviceProtectionFailureMarker.PasskeyUnavailable,
-    DeviceProtectionFailureMarker.PrfUnavailable,
-    DeviceProtectionFailureMarker.CeremonyNotAllowed,
-    DeviceProtectionFailureMarker.SessionExpired,
-    DeviceProtectionFailureMarker.SessionLocked,
-  ]
-
-  private static marker(reported: string): DeviceProtectionFailureMarker {
-    for (const marker of DeviceProtectionFailureMap.MARKERS) {
-      switch (reported.includes(marker)) {
-        case true:
-          return marker
-        case false:
-          break
+    switch (true) {
+      case reported instanceof SessionOperationFailure:
+        switch (reported.kind) {
+          case SessionOperationFailureKind.Expired:
+          case SessionOperationFailureKind.Locked:
+            return {
+              kind: DeviceProtectionFailureKind.Message,
+              message: I18N_KEYS.ExtensionSetupSessionBusyRetry,
+            }
+          case SessionOperationFailureKind.Failed:
+          case SessionOperationFailureKind.Closed:
+          case SessionOperationFailureKind.InvalidRequest:
+          case SessionOperationFailureKind.Verification:
+            break
+        }
+        break
+      case true:
+        failure = reported
+    }
+    switch (operation) {
+      case PinProtectionOperation.Setup:
+      case PinProtectionOperation.Unlock: {
+        const keys = {
+          [PinProtectionOperation.Setup]:
+            I18N_KEYS.DeviceProtectionPinSetupFailed,
+          [PinProtectionOperation.Unlock]:
+            I18N_KEYS.DeviceProtectionPinUnlockFailed,
+        }
+        const request: FailureReportRequest = {
+          operation: keys[operation],
+          failure,
+        }
+        return {
+          kind: DeviceProtectionFailureKind.Message,
+          message: failure_report(request).messageKey,
+        }
+      }
+      case 'create':
+      case 'recover':
+      case 'unlock': {
+        const request: PasskeyFailureRequest = {
+          action: operation,
+          hostname: new URL(import.meta.url).hostname,
+          failure,
+        }
+        const report = passkey_failure_report(request)
+        switch (report.disposition) {
+          case 'offerPin':
+            return {
+              kind: DeviceProtectionFailureKind.PinFallback,
+              notice: report.messageKey,
+            }
+          case 'notAllowed':
+            return {
+              kind: DeviceProtectionFailureKind.NotAllowed,
+              message: report.messageKey,
+            }
+          case 'unchanged':
+            return {
+              kind: DeviceProtectionFailureKind.Message,
+              message: report.messageKey,
+            }
+        }
       }
     }
-    return DeviceProtectionFailureMarker.Unrecognized
   }
 }

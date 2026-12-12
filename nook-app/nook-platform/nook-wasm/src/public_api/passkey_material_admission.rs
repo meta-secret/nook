@@ -1,4 +1,5 @@
 //! Unknown extension messages enter typed passkey schemas at this JS boundary.
+use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
     PasskeyByteMaterial, PasskeySetupAvailability, PasskeySetupMaterial,
@@ -7,7 +8,7 @@ use nook_companion_core::{
 };
 use serde::Deserialize;
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Typed admission boundary for an untrusted Chrome setup response.
 #[derive(Deserialize, Tsify)]
@@ -36,13 +37,13 @@ pub struct ExtensionSessionOperationAdmission(
 )]
 pub fn decode_passkey_setup_material_response(
     value: &tsify::Ts<PasskeySetupMaterialAdmission>,
-) -> Result<tsify::Ts<PasskeySetupMaterial>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<PasskeySetupMaterial>, crate::NookRejection> {
     let value = value.decode()?;
 
     let PasskeySetupMaterialAdmission(value) = value;
     let result = match value.setup {
         PasskeySetupAvailability::Available(material) => Ok(material),
-        PasskeySetupAvailability::Unavailable => Err(JsError::new(
+        PasskeySetupAvailability::Unavailable => Err(NookError::invariant(
             "Extension session returned a malformed setup response.",
         )),
     }?;
@@ -55,13 +56,13 @@ pub fn decode_passkey_setup_material_response(
 )]
 pub fn decode_passkey_unlock_material_response(
     value: &tsify::Ts<PasskeyUnlockMaterialAdmission>,
-) -> Result<tsify::Ts<PasskeyUnlockMaterial>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<PasskeyUnlockMaterial>, crate::NookRejection> {
     let value = value.decode()?;
 
     let PasskeyUnlockMaterialAdmission(value) = value;
     let result = match value.material {
         PasskeyUnlockAvailability::Available(material) => Ok(material),
-        PasskeyUnlockAvailability::Unavailable => Err(JsError::new(
+        PasskeyUnlockAvailability::Unavailable => Err(NookError::invariant(
             "Extension session returned a malformed unlock response.",
         )),
     }?;
@@ -74,7 +75,7 @@ pub fn decode_passkey_unlock_material_response(
 )]
 pub fn admit_passkey_byte_material(
     value: &tsify::Ts<PasskeyByteMaterial>,
-) -> Result<tsify::Ts<PasskeyByteMaterial>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<PasskeyByteMaterial>, crate::NookRejection> {
     let value = value.decode()?;
     let result = { value };
     Ok(result.encode()?)
@@ -88,11 +89,13 @@ pub fn admit_passkey_byte_material(
 )]
 pub fn decode_extension_session_device_response(
     value: &tsify::Ts<ExtensionSessionOperationAdmission>,
-) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionDeviceResponse>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionDeviceResponse>, crate::NookRejection> {
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_device().map_err(|error| JsError::new(&error))?;
+    let result = value
+        .into_device()
+        .map_err(|error| NookError::invariant(&error))?;
     Ok(result.encode()?)
 }
 #[wasm_bindgen]
@@ -102,11 +105,13 @@ pub fn decode_extension_session_device_response(
 )]
 pub fn decode_extension_session_status_details(
     value: &tsify::Ts<ExtensionSessionOperationAdmission>,
-) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionStatus>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionStatus>, crate::NookRejection> {
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_status().map_err(|error| JsError::new(&error))?;
+    let result = value
+        .into_status()
+        .map_err(|error| NookError::invariant(&error))?;
     Ok(result.encode()?)
 }
 
@@ -118,7 +123,7 @@ pub fn decode_extension_session_status_details(
 )]
 pub fn admit_extension_storage_providers(
     value: Vec<tsify::Ts<nook_core::StorageProvider>>,
-) -> Result<Vec<tsify::Ts<nook_core::StorageProvider>>, wasm_bindgen::JsError> {
+) -> Result<Vec<tsify::Ts<nook_core::StorageProvider>>, crate::NookRejection> {
     let value = value
         .into_iter()
         .map(|value| value.decode())
@@ -134,7 +139,6 @@ pub fn admit_extension_storage_providers(
 mod tests {
     use super::*;
     use anyhow::Error;
-    #[cfg(test)]
     #[cfg(test)]
     use nook_companion_core::ExtensionSessionStatus;
 

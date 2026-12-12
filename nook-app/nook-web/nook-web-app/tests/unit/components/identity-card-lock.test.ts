@@ -17,10 +17,7 @@ import {
 } from '$lib/components/identities/identity-card-model'
 import { err, ok } from 'neverthrow'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
-import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { en, ru } from '../../fixtures/locales'
@@ -366,7 +363,7 @@ describe('a vault of the unlocked keyring that is not on this browser', () => {
   test('a failed open says why', async () => {
     const { vault, view } = renderAway(IdentityCardStatus.Unlocked)
     vi.spyOn(vault.identityControl, 'openVault').mockResolvedValue(
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     vi.spyOn(vault, 'openSection').mockReturnValue()
 

@@ -1,6 +1,7 @@
 //! Side-effect-free preparation of an inert companion pairing activation.
 
 use super::NookPrevalidatedCompanionPairingApproval;
+use crate::NookError;
 use crate::manager::NookExternalEventLogRecords;
 use nook_core::DeviceAuthorization;
 use nook_core::VaultEvent;
@@ -12,7 +13,7 @@ use nook_core::{
 #[cfg(test)]
 use nook_core::{CreateSentinelShareRecordsRequest, SentinelShareEnvelope};
 use std::collections::BTreeSet;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 mod candidate;
 pub use candidate::{
@@ -64,7 +65,7 @@ enum CompanionPairingPreparationFailure {
 }
 
 impl CompanionPairingPreparationFailure {
-    fn js_error(&self) -> JsError {
+    fn js_error(&self) -> NookError {
         let message = match self {
             Self::RecordInvalid
             | Self::IdentifierInvalid
@@ -78,7 +79,7 @@ impl CompanionPairingPreparationFailure {
             | Self::UnsupportedVaultArchitecture
             | Self::RecipientAuthorizationMismatch => "pairing event authorization rejected",
         };
-        JsError::new(message)
+        NookError::invariant(message)
     }
 }
 
@@ -194,9 +195,10 @@ impl NookPrevalidatedCompanionPairingApproval {
     pub fn with_event_log(
         self,
         records: NookExternalEventLogRecords,
-    ) -> Result<NookPreparedCompanionPairingActivation, JsError> {
+    ) -> Result<NookPreparedCompanionPairingActivation, crate::NookRejection> {
         self.prepare_with_event_log(records)
             .map_err(|error| error.js_error())
+            .map_err(Into::into)
     }
 }
 

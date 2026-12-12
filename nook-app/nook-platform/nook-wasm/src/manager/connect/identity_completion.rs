@@ -24,10 +24,6 @@ impl NookVaultManager {
     }
 
     /// Persist a first-class Identity after connect, synthesizing from vault auth when needed.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "connect completion remains one ordered persistence transaction"
-    )]
     pub(in crate::manager) async fn ensure_identity_after_connect(
         &mut self,
         identity: &nook_core::DeviceIdentity,
@@ -46,8 +42,7 @@ impl NookVaultManager {
             .await?;
             return Ok(());
         }
-        let store_id = StoreId::parse(&self.vault.store_id)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let store_id = StoreId::parse(&self.vault.store_id)?;
         let (key_epoch, committed_event_ids, checkpoint_ancestors, verified_previous_key_epoch) =
             if self.event_log.enabled {
                 let key_epoch = self.ensure_key_epoch().await?;
@@ -55,11 +50,9 @@ impl NookVaultManager {
                 let event_store =
                     NookDatabase::load_local_event_store(&self.vault.store_id).await?;
                 let graph = event_store.load_graph(&self.vault.store_id)?;
-                let checkpoint_event_id = EventId::parse(&checkpoint)
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                let checkpoint_event_id = EventId::parse(&checkpoint)?;
                 let ordered_event_ids = graph.topological_order()?;
-                let key_epoch_event_id = EventId::parse(&key_epoch)
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                let key_epoch_event_id = EventId::parse(&key_epoch)?;
                 let verified_previous_key_epoch = match graph.get(&key_epoch_event_id) {
                     nook_core::EventLookup::UnknownEvent => None,
                     nook_core::EventLookup::Recorded(event)
@@ -67,28 +60,23 @@ impl NookVaultManager {
                     {
                         None
                     }
-                    nook_core::EventLookup::Recorded(event) => Some(
-                        IdentityVaultEventId::parse(event.body.key_epoch.as_str())
-                            .map_err(|error| NookError::Database(error.to_string()))?,
-                    ),
+                    nook_core::EventLookup::Recorded(event) => {
+                        Some(IdentityVaultEventId::parse(event.body.key_epoch.as_str())?)
+                    }
                 };
                 let committed_event_ids = ordered_event_ids
                     .iter()
                     .map(|event_id| IdentityVaultEventId::parse(event_id.as_str()))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                    .collect::<Result<Vec<_>, _>>()?;
                 let checkpoint_ancestors = ordered_event_ids
                     .iter()
                     .filter(|event_id| graph.is_ancestor(event_id, &checkpoint_event_id))
                     .map(|event_id| IdentityVaultEventId::parse(event_id.as_str()))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                    .collect::<Result<Vec<_>, _>>()?;
                 (
                     IdentityVaultDekEpoch::Known {
-                        key_epoch: IdentityVaultEventId::parse(&key_epoch)
-                            .map_err(|error| NookError::Database(error.to_string()))?,
-                        checkpoint: IdentityVaultEventId::parse(&checkpoint)
-                            .map_err(|error| NookError::Database(error.to_string()))?,
+                        key_epoch: IdentityVaultEventId::parse(&key_epoch)?,
+                        checkpoint: IdentityVaultEventId::parse(&checkpoint)?,
                     },
                     committed_event_ids,
                     checkpoint_ancestors,

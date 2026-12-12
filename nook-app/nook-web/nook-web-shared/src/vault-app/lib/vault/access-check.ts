@@ -1,7 +1,7 @@
+import { OperationFailure } from "$lib/runtime/storage-failure";
 import { err, ok, type Result } from "neverthrow";
 import {
   check_passkey_access,
-  provider_failure_translation_key,
   type CredentialCheckReport,
   type IdentityCheck,
   type NookAccessCheckSource,
@@ -23,13 +23,7 @@ export class AccessCheckFailure {
    * stopped it: a refused GitHub token or S3 key names what to fix, and any
    * other failure keeps the check's own message. */
   refusedBy<NativeCause>(refusal: NativeCause): AccessCheckFailure {
-    const message =
-      refusal instanceof Error ? refusal.message : String(refusal);
-    const keyRequest: Parameters<typeof provider_failure_translation_key>[0] = {
-      message,
-      operationFailedKey: this.translationKey,
-    };
-    return new AccessCheckRefusal(provider_failure_translation_key(keyRequest));
+    return new AccessCheckRefusal(OperationFailure.caught(refusal));
   }
 
   get translationKey(): string {
@@ -39,15 +33,12 @@ export class AccessCheckFailure {
 
 /** A check a provider refused, with Rust's message for the refusal. */
 class AccessCheckRefusal extends AccessCheckFailure {
-  private readonly refusalKey: string;
-
-  constructor(translationKey: string) {
+  constructor(readonly source: OperationFailure) {
     super();
-    this.refusalKey = translationKey;
   }
 
   override get translationKey(): string {
-    return this.refusalKey;
+    return this.source.report(super.translationKey).messageKey;
   }
 }
 

@@ -2,7 +2,11 @@
 
 use thiserror::Error;
 
-#[derive(Debug, Error)]
+#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(AgeCryptoErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Which age operation failed, without its library message.")]
 pub enum AgeCryptoError {
     #[error("Age encryption setup error: {0}")]
     EncryptSetup(String),

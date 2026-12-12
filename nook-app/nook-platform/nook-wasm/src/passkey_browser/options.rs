@@ -4,6 +4,7 @@ use crate::BrowserPasskeyClient;
 use crate::BrowserPasskeyGetOptionalArray;
 use crate::BrowserPasskeyGetOptionalObject;
 use crate::BrowserPasskeyGetRequiredObject;
+use crate::NookError;
 use coset::iana;
 use getrandom::fill;
 use iana::Algorithm;
@@ -27,7 +28,7 @@ use passkey_types::{
 use serde::Serialize;
 use serde_wasm_bindgen::{Error, Serializer};
 use std::collections::HashMap;
-use wasm_bindgen::{JsCast, JsError, prelude::wasm_bindgen};
+use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions};
 
 mod recovery;
@@ -118,7 +119,7 @@ pub(crate) struct BrowserPasskeyPrfExtension<'a> {
 impl BrowserPasskeyClient {
     pub(crate) fn creation_options(
         request: BrowserPasskeyCreationOptions<'_>,
-    ) -> Result<BrowserCredentialCreationOptions, JsError> {
+    ) -> Result<BrowserCredentialCreationOptions, NookError> {
         let BrowserPasskeyCreationOptions {
             rp_id,
             rp_name,
@@ -126,12 +127,11 @@ impl BrowserPasskeyClient {
             user_handle,
             prf_input,
         } = request;
-        let user_handle = WebAuthnUserHandle::try_from(user_handle.to_vec())
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec())
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let setup = DeviceKeyProtectionSetup::new(user_handle, prf_input)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let user_handle =
+            WebAuthnUserHandle::try_from(user_handle.to_vec()).map_err(NookError::from)?;
+        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
+        let setup =
+            DeviceKeyProtectionSetup::new(user_handle, prf_input).map_err(NookError::from)?;
         let passkey_label = BrowserPasskeyClient::passkey_label_with_passkey_handle(
             BrowserPasskeyPasskeyLabelWithPasskeyHandle {
                 passkey_label,
@@ -149,7 +149,7 @@ impl BrowserPasskeyClient {
         BrowserPasskeyClient::to_browser_object(&options)
             .map(JsCast::unchecked_into)
             .map_err(|error| {
-                JsError::new(&format!(
+                NookError::invariant(&format!(
                     "Failed to build passkey creation options: {error}"
                 ))
             })
@@ -159,16 +159,15 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     pub(crate) fn request_options(
         request: BrowserPasskeyRequestOptions<'_>,
-    ) -> Result<BrowserCredentialRequestOptions, JsError> {
+    ) -> Result<BrowserCredentialRequestOptions, NookError> {
         let BrowserPasskeyRequestOptions {
             rp_id,
             credential_id,
             prf_input,
         } = request;
-        let credential_id = WebAuthnCredentialId::try_from(credential_id.to_vec())
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec())
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let credential_id =
+            WebAuthnCredentialId::try_from(credential_id.to_vec()).map_err(NookError::from)?;
+        let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
         let request = PasskeyAssertionRequest::new(credential_id, prf_input);
         let options =
             BrowserPasskeyClient::request_options_struct(BrowserPasskeyRequestOptionsStruct {
@@ -179,7 +178,7 @@ impl BrowserPasskeyClient {
         BrowserPasskeyClient::to_browser_object(&options)
             .map(JsCast::unchecked_into)
             .map_err(|error| {
-                JsError::new(&format!("Failed to build passkey request options: {error}"))
+                NookError::invariant(&format!("Failed to build passkey request options: {error}"))
             })
     }
 }
@@ -197,7 +196,7 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn normalize_webauthn_binary_fields(value: &js_sys::Object) -> Result<(), JsError> {
+    fn normalize_webauthn_binary_fields(value: &js_sys::Object) -> Result<(), NookError> {
         let public_key =
             BrowserPasskeyClient::get_required_object(BrowserPasskeyGetRequiredObject {
                 target: value,
@@ -214,7 +213,7 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn normalize_creation_binary_fields(public_key: &js_sys::Object) -> Result<(), JsError> {
+    fn normalize_creation_binary_fields(public_key: &js_sys::Object) -> Result<(), NookError> {
         if let BrowserObjectProperty::Reported(user) =
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
                 target: public_key,
@@ -231,7 +230,7 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn normalize_request_binary_fields(public_key: &js_sys::Object) -> Result<(), JsError> {
+    fn normalize_request_binary_fields(public_key: &js_sys::Object) -> Result<(), NookError> {
         let BrowserArrayProperty::Reported(allow_credentials) =
             BrowserPasskeyClient::get_optional_array(BrowserPasskeyGetOptionalArray {
                 target: public_key,
@@ -253,7 +252,7 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn normalize_prf_binary_fields(public_key: &js_sys::Object) -> Result<(), JsError> {
+    fn normalize_prf_binary_fields(public_key: &js_sys::Object) -> Result<(), NookError> {
         let BrowserObjectProperty::Reported(extensions) =
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
                 target: public_key,
@@ -287,11 +286,11 @@ impl BrowserPasskeyClient {
             })?
         {
             let keys = Reflect::own_keys(&eval_by_credential).map_err(|_| {
-                JsError::new("Failed to inspect passkey PRF evalByCredential entries")
+                NookError::invariant("Failed to inspect passkey PRF evalByCredential entries")
             })?;
             for key in keys.iter() {
                 let values = Reflect::get(&eval_by_credential, &key).map_err(|_| {
-                    JsError::new("Failed to read passkey PRF evalByCredential entry")
+                    NookError::invariant("Failed to read passkey PRF evalByCredential entry")
                 })?;
                 let values: js_sys::Object = values.unchecked_into();
                 BrowserPasskeyClient::set_prf_value_fields(&values)?;
@@ -302,7 +301,7 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn set_prf_value_fields(values: &js_sys::Object) -> Result<(), JsError> {
+    fn set_prf_value_fields(values: &js_sys::Object) -> Result<(), NookError> {
         BrowserPasskeyClient::set_uint8_array_field(BrowserPasskeySetUint8ArrayField {
             target: values,
             field: "first",
@@ -315,7 +314,9 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn set_uint8_array_field(request: BrowserPasskeySetUint8ArrayField<'_>) -> Result<(), JsError> {
+    fn set_uint8_array_field(
+        request: BrowserPasskeySetUint8ArrayField<'_>,
+    ) -> Result<(), NookError> {
         let BrowserPasskeySetUint8ArrayField { target, field } = request;
         let BrowserObjectProperty::Reported(bytes) =
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
@@ -327,7 +328,7 @@ impl BrowserPasskeyClient {
         };
         let typed_array = Uint8Array::new(&bytes);
         Reflect::set(target, &JsString::from(field), typed_array.as_ref()).map_err(|_| {
-            JsError::new(&format!("Failed to normalize passkey binary field {field}"))
+            NookError::invariant(&format!("Failed to normalize passkey binary field {field}"))
         })?;
         Ok(())
     }
@@ -336,7 +337,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn creation_options_struct(
         request: BrowserPasskeyCreationOptionsStruct<'_>,
-    ) -> Result<PasskeyCreationOptions, JsError> {
+    ) -> Result<PasskeyCreationOptions, NookError> {
         let BrowserPasskeyCreationOptionsStruct {
             rp_id,
             rp_name,
@@ -458,7 +459,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn request_options_struct(
         request: BrowserPasskeyRequestOptionsStruct<'_>,
-    ) -> Result<PasskeyRequestOptions, JsError> {
+    ) -> Result<PasskeyRequestOptions, NookError> {
         let BrowserPasskeyRequestOptionsStruct {
             rp_id,
             credential_id,
@@ -527,10 +528,10 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    fn random_challenge() -> Result<[u8; CHALLENGE_LEN], JsError> {
+    fn random_challenge() -> Result<[u8; CHALLENGE_LEN], NookError> {
         let mut challenge = [0u8; CHALLENGE_LEN];
         fill(&mut challenge).map_err(|error| {
-            JsError::new(&format!("Failed to generate passkey challenge: {error}"))
+            NookError::invariant(&format!("Failed to generate passkey challenge: {error}"))
         })?;
         Ok(challenge)
     }
@@ -561,22 +562,22 @@ mod tests {
         );
     }
 
-    pub(super) fn through_json<T>(value: &T) -> Result<T, JsError>
+    pub(super) fn through_json<T>(value: &T) -> Result<T, NookError>
     where
         T: serde::Serialize + DeserializeOwned,
     {
         let json = serde_json::to_vec(value).map_err(|error| {
-            JsError::new(&format!("Passkey fixture serialization failed: {error}"))
+            NookError::invariant(&format!("Passkey fixture serialization failed: {error}"))
         })?;
         serde_json::from_slice(&json).map_err(|error| {
-            JsError::new(&format!(
+            NookError::invariant(&format!(
                 "Passkey fixture typed deserialization failed: {error}"
             ))
         })
     }
 
     #[wasm_bindgen_test]
-    fn creation_options_use_passkey_prf_types() -> Result<(), JsError> {
+    fn creation_options_use_passkey_prf_types() -> Result<(), NookError> {
         let value =
             BrowserPasskeyClient::creation_options_struct(BrowserPasskeyCreationOptionsStruct {
                 rp_id: "localhost",
@@ -602,7 +603,7 @@ mod tests {
         let authenticator_selection = public_key
             .authenticator_selection
             .as_ref()
-            .ok_or_else(|| JsError::new("Passkey authenticator selection is required"))?;
+            .ok_or_else(|| NookError::invariant("Passkey authenticator selection is required"))?;
         assert_eq!(
             authenticator_selection.resident_key,
             Some(ResidentKeyRequirement::Required)
@@ -619,21 +620,21 @@ mod tests {
         let extensions = public_key
             .extensions
             .as_ref()
-            .ok_or_else(|| JsError::new("Passkey extensions are required"))?;
+            .ok_or_else(|| NookError::invariant("Passkey extensions are required"))?;
         let prf = extensions
             .prf
             .as_ref()
-            .ok_or_else(|| JsError::new("Passkey PRF extension is required"))?;
+            .ok_or_else(|| NookError::invariant("Passkey PRF extension is required"))?;
         let eval = prf
             .eval
             .as_ref()
-            .ok_or_else(|| JsError::new("Passkey PRF input is required"))?;
+            .ok_or_else(|| NookError::invariant("Passkey PRF input is required"))?;
         assert_eq!(eval.first.len(), 32);
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn blank_rp_id_uses_browser_origin_default() -> Result<(), JsError> {
+    fn blank_rp_id_uses_browser_origin_default() -> Result<(), NookError> {
         let creation =
             BrowserPasskeyClient::creation_options_struct(BrowserPasskeyCreationOptionsStruct {
                 rp_id: "",
@@ -665,7 +666,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn request_options_key_prf_input_by_credential_id() -> Result<(), JsError> {
+    fn request_options_key_prf_input_by_credential_id() -> Result<(), NookError> {
         let credential_id = [7u8; 32];
         let value =
             BrowserPasskeyClient::request_options_struct(BrowserPasskeyRequestOptionsStruct {
@@ -681,26 +682,26 @@ mod tests {
         let allowed_credentials = public_key
             .allow_credentials
             .as_ref()
-            .ok_or_else(|| JsError::new("Allowed passkey credential is required"))?;
-        let allowed_credential = allowed_credentials
-            .first()
-            .ok_or_else(|| JsError::new("Allowed passkey credential list must not be empty"))?;
+            .ok_or_else(|| NookError::invariant("Allowed passkey credential is required"))?;
+        let allowed_credential = allowed_credentials.first().ok_or_else(|| {
+            NookError::invariant("Allowed passkey credential list must not be empty")
+        })?;
         assert_eq!(allowed_credential.id.len(), 32);
         let extensions = public_key
             .extensions
             .as_ref()
-            .ok_or_else(|| JsError::new("Passkey extensions are required"))?;
+            .ok_or_else(|| NookError::invariant("Passkey extensions are required"))?;
         let prf = extensions
             .prf
             .as_ref()
-            .ok_or_else(|| JsError::new("Passkey PRF extension is required"))?;
+            .ok_or_else(|| NookError::invariant("Passkey PRF extension is required"))?;
         let eval_by_credential = prf
             .eval_by_credential
             .as_ref()
-            .ok_or_else(|| JsError::new("Credential-specific PRF inputs are required"))?;
+            .ok_or_else(|| NookError::invariant("Credential-specific PRF inputs are required"))?;
         let credential_prf = eval_by_credential
             .get(&key)
-            .ok_or_else(|| JsError::new("Allowed credential PRF input is required"))?;
+            .ok_or_else(|| NookError::invariant("Allowed credential PRF input is required"))?;
         assert_eq!(credential_prf.first.len(), 32);
         Ok(())
     }
@@ -715,17 +716,17 @@ mod wasm_tests {
     pub(super) fn get(
         target: &js_sys::Object,
         field: &str,
-    ) -> Result<js_sys::Object, wasm_bindgen::JsError> {
+    ) -> Result<js_sys::Object, crate::NookError> {
         Ok(Reflect::get(target, &JsString::from(field))
-            .map_err(|_| JsError::new("failed to read reflected field"))?
+            .map_err(|_| NookError::invariant("failed to read reflected field"))?
             .unchecked_into())
     }
 
-    fn get_string(target: &js_sys::Object, field: &str) -> Result<String, wasm_bindgen::JsError> {
+    fn get_string(target: &js_sys::Object, field: &str) -> Result<String, crate::NookError> {
         Reflect::get(target, &JsString::from(field))
-            .map_err(|_| JsError::new("failed to read reflected string field"))?
+            .map_err(|_| NookError::invariant("failed to read reflected string field"))?
             .as_string()
-            .ok_or_else(|| JsError::new("field is not a string"))
+            .ok_or_else(|| NookError::invariant("field is not a string"))
     }
 
     pub(super) fn assert_uint8_array(value: &js_sys::Object, expected_len: u32) {
@@ -735,8 +736,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn creation_options_serialize_webauthn_bytes_as_uint8_arrays()
-    -> Result<(), wasm_bindgen::JsError> {
+    fn creation_options_serialize_webauthn_bytes_as_uint8_arrays() -> Result<(), crate::NookError> {
         let options = BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
             rp_id: "localhost",
             rp_name: "Nook",
@@ -761,8 +761,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn request_options_serialize_webauthn_bytes_as_uint8_arrays()
-    -> Result<(), wasm_bindgen::JsError> {
+    fn request_options_serialize_webauthn_bytes_as_uint8_arrays() -> Result<(), crate::NookError> {
         let credential_id = [7u8; 32];
         let options = BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
             rp_id: "localhost",
@@ -787,31 +786,30 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn normalization_keeps_optional_binary_sections_optional() -> Result<(), wasm_bindgen::JsError>
-    {
+    fn normalization_keeps_optional_binary_sections_optional() -> Result<(), crate::NookError> {
         let value = js_sys::Object::new();
         let public_key = js_sys::Object::new();
         Reflect::set(&value, &JsString::from("publicKey"), public_key.as_ref())
-            .map_err(|_| JsError::new("failed to build optional-section fixture"))?;
+            .map_err(|_| NookError::invariant("failed to build optional-section fixture"))?;
         BrowserPasskeyClient::normalize_webauthn_binary_fields(&value)?;
         assert!(
             Reflect::get(&public_key, &JsString::from("challenge"))
-                .map_err(|_| JsError::new("failed to inspect challenge"))?
+                .map_err(|_| NookError::invariant("failed to inspect challenge"))?
                 .is_undefined()
         );
         assert!(
             Reflect::get(&public_key, &JsString::from("user"))
-                .map_err(|_| JsError::new("failed to inspect user"))?
+                .map_err(|_| NookError::invariant("failed to inspect user"))?
                 .is_undefined()
         );
         assert!(
             Reflect::get(&public_key, &JsString::from("allowCredentials"))
-                .map_err(|_| JsError::new("failed to inspect credentials"))?
+                .map_err(|_| NookError::invariant("failed to inspect credentials"))?
                 .is_undefined()
         );
         assert!(
             Reflect::get(&public_key, &JsString::from("extensions"))
-                .map_err(|_| JsError::new("failed to inspect extensions"))?
+                .map_err(|_| NookError::invariant("failed to inspect extensions"))?
                 .is_undefined()
         );
         Ok(())
@@ -835,7 +833,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn normalization_handles_multiple_credential_specific_prf_entries()
-    -> Result<(), wasm_bindgen::JsError> {
+    -> Result<(), crate::NookError> {
         let options =
             BrowserPasskeyClient::request_options_struct(BrowserPasskeyRequestOptionsStruct {
                 rp_id: "localhost",
@@ -844,34 +842,34 @@ mod wasm_tests {
             })?;
         let value = options
             .serialize(&Serializer::new().serialize_maps_as_objects(true))
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(NookError::from)?;
         let value: js_sys::Object = value.unchecked_into();
         let public_key = get(&value, "publicKey")?;
         let extensions = get(&public_key, "extensions")?;
         let prf = get(&extensions, "prf")?;
         let eval_by_credential = get(&prf, "evalByCredential")?;
         let keys = Reflect::own_keys(&eval_by_credential)
-            .map_err(|_| JsError::new("failed to inspect serialized PRF entries"))?;
+            .map_err(|_| NookError::invariant("failed to inspect serialized PRF entries"))?;
         let source_key = keys.get(0);
         if source_key.is_undefined() {
-            return Err(JsError::new("serialized PRF entry is missing"));
+            return Err(NookError::invariant("serialized PRF entry is missing"));
         }
         let source = Reflect::get(&eval_by_credential, &source_key)
-            .map_err(|_| JsError::new("failed to read serialized PRF entry"))?;
+            .map_err(|_| NookError::invariant("failed to read serialized PRF entry"))?;
         Reflect::set(
             &eval_by_credential,
             &JsString::from("credential-second"),
             &source,
         )
-        .map_err(|_| JsError::new("failed to add serialized PRF entry"))?;
+        .map_err(|_| NookError::invariant("failed to add serialized PRF entry"))?;
 
         BrowserPasskeyClient::normalize_webauthn_binary_fields(&value)?;
         let first_entry: js_sys::Object = Reflect::get(&eval_by_credential, &source_key)
-            .map_err(|_| JsError::new("failed to read first credential PRF"))?
+            .map_err(|_| NookError::invariant("failed to read first credential PRF"))?
             .unchecked_into();
         let second_entry: js_sys::Object =
             Reflect::get(&eval_by_credential, &JsString::from("credential-second"))
-                .map_err(|_| JsError::new("failed to read second credential PRF"))?
+                .map_err(|_| NookError::invariant("failed to read second credential PRF"))?
                 .unchecked_into();
         assert_uint8_array(&get(&first_entry, "first")?, 32);
         assert_uint8_array(&get(&second_entry, "first")?, 32);

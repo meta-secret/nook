@@ -125,7 +125,9 @@ impl AppPasskeyCreation<'_> {
                 (
                     DeviceAccessProfileUpdateIntent::Interactive,
                     StringUpdateResult::GuardRejected,
-                ) => Err(NookError::PasskeyMetadataGuardRejected),
+                ) => Err(NookError::AppProtection(
+                    nook_core::AppProtectionFailure::PasskeyMetadataChanged,
+                )),
                 (DeviceAccessProfileUpdateIntent::Interactive, StringUpdateResult::Applied)
                 | (
                     DeviceAccessProfileUpdateIntent::BestEffort,

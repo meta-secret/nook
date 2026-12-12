@@ -4,7 +4,7 @@
 
 use crate::TypedOutput;
 use nook_core::{EventStorageBytes, IdentityControlState, PlacedNamespace};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookIdentityLogSyncOutcome;
 use crate::manager::NookVaultManager;
@@ -21,7 +21,7 @@ impl NookVaultManager {
     pub async fn sync_identity_log_with_local_folder(
         &mut self,
         handle_id: String,
-    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityLogSyncOutcome>, crate::NookRejection> {
         let app_key = self.unlocked_app_key()?;
         let identity_id = Self::current_identity_id(&app_key).await?;
         let folder = LocalFolderHandles::current()
@@ -77,33 +77,34 @@ impl NookVaultManager {
 mod browser_tests {
     use super::*;
     use crate::TypedInput;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::IdentityId;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
-
     async fn sync(
         manager: &mut NookVaultManager,
         handle_id: &str,
     ) -> anyhow::Result<NookIdentityLogSyncOutcome> {
-        let outcome = js(manager
-            .sync_identity_log_with_local_folder(handle_id.to_owned())
-            .await)?;
+        let outcome = WasmFixture::js(
+            manager
+                .sync_identity_log_with_local_folder(handle_id.to_owned())
+                .await,
+        )?;
         Ok(outcome.decode()?)
     }
 
     #[wasm_bindgen_test]
     async fn the_identity_log_reaches_a_local_folder_mount_once() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("folder pin".to_owned())
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("folder pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let handle_id = format!("identity-log-{}", IdentityId::generate()?.as_str());
         LocalFolderHandles::current()
             .register_private_folder(&handle_id)
@@ -131,7 +132,7 @@ mod browser_tests {
         let second = sync(&mut manager, &handle_id).await?;
         assert!(!second.pushed_new_events);
         assert!(!second.pulled_new_events);
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

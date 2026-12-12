@@ -4,10 +4,7 @@ import type { ComponentProps } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { NookDriveRootOrigin, s3_provider_draft } from '$app-wasm'
-import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { FirstRunActions } from '$lib/vault/first-run'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
 import { VaultOAuthActions } from '$lib/vault/oauth'
@@ -45,7 +42,7 @@ describe('the first-run Connect step on S3', () => {
     const sync = vi
       .spyOn(vault.identityControl, 'syncWithMounts')
       .mockResolvedValueOnce(
-        err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+        err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
       )
       .mockResolvedValueOnce(ok(IdentityActionOutcome.Completed))
     vi.spyOn(vault.identityControl, 'grantedVaultElsewhere').mockReturnValue(

@@ -6,7 +6,7 @@ use crate::TypedInput;
 use crate::types::{NookFocusedLoginFillCredential, NookFocusedLoginFillRequest};
 use crate::types::{NookLoginAccount, NookLoginFillCredential};
 use nook_core::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretValue};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 struct RevealLoginRequest<'a> {
     secret_id: &'a str,
@@ -30,7 +30,16 @@ impl NookVaultManager {
         }
         .reveal()
         .map(NookFocusedLoginFillCredential::from)
-        .map_err(|error| NookError::Decryption(error.to_string()))
+        .map_err(|error| {
+            NookError::Precondition(match error {
+                nook_core::FocusedLoginFillError::NotLogin => {
+                    nook_core::EnginePrecondition::LoginExpected
+                }
+                nook_core::FocusedLoginFillError::OriginMismatch => {
+                    nook_core::EnginePrecondition::LoginOriginMismatch
+                }
+            })
+        })
     }
 
     fn ensure_login_fill_extension_capability(&self) -> Result<(), NookError> {
@@ -71,12 +80,12 @@ impl NookVaultManager {
                     login.username.clone(),
                     login.password.clone(),
                 )),
-                LoginHostMatch::Unmatched => Err(NookError::Decryption(
-                    "Login does not match the requesting website origin.".to_owned(),
+                LoginHostMatch::Unmatched => Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::LoginOriginMismatch,
                 )),
             },
-            _ => Err(NookError::Decryption(
-                "Selected secret is not a login credential.".to_owned(),
+            _ => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::LoginExpected,
             )),
         };
         record.zeroize_plaintext();
@@ -514,8 +523,9 @@ mod tests {
             assert!(
                 matches!(
                     &rejected,
-                    Err(NookError::Decryption(reason))
-                        if reason == "Selected secret is not a login credential."
+                    Err(NookError::Precondition(
+                        nook_core::EnginePrecondition::LoginExpected
+                    ))
                 ),
                 "{secret_id}"
             );
@@ -595,7 +605,7 @@ impl NookVaultManager {
     pub async fn reveal_website_login_for_focused_fill(
         &mut self,
         request: tsify::Ts<NookFocusedLoginFillRequest>,
-    ) -> Result<NookFocusedLoginFillCredential, JsError> {
+    ) -> Result<NookFocusedLoginFillCredential, crate::NookRejection> {
         let request = request.decode()?;
         self.ensure_login_fill_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
@@ -607,7 +617,7 @@ impl NookVaultManager {
     pub async fn list_website_login_accounts(
         &mut self,
         origin: &str,
-    ) -> Result<Vec<NookLoginAccount>, JsError> {
+    ) -> Result<Vec<NookLoginAccount>, crate::NookRejection> {
         self.ensure_login_fill_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.prepare_secret_search_catalog().await?;
@@ -620,7 +630,7 @@ impl NookVaultManager {
         &mut self,
         secret_id: &str,
         origin: &str,
-    ) -> Result<NookLoginFillCredential, JsError> {
+    ) -> Result<NookLoginFillCredential, crate::NookRejection> {
         self.ensure_login_fill_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.reveal_matching_login_for_fill(&RevealLoginRequest { secret_id, origin })

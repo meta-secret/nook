@@ -26,7 +26,7 @@ use nook_core::{
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 use super::connection::NookIdentityConnectionStart;
@@ -89,7 +89,7 @@ impl NookVaultManager {
     ) -> Result<OpenedLocation<'a>, NookError> {
         match (source, &self.storage.provider) {
             (NookProviderSource::CurrentProvider, PreparedProvider::ThisBrowser) => Err(
-                NookError::Database("Connect a sync provider to reach this identity.".to_owned()),
+                NookError::Precondition(nook_core::EnginePrecondition::ProviderRequired),
             ),
             (NookProviderSource::CurrentProvider, PreparedProvider::Remote(remote)) => {
                 Ok(remote.location())
@@ -165,7 +165,7 @@ impl NookVaultManager {
         &mut self,
         identity_id: String,
         label: &str,
-    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityConnectionStart>, crate::NookRejection> {
         let invited = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let local_log = Self::local_identity_log(&app_key).await?;
@@ -196,7 +196,7 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookIdentityJoinRequested>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityJoinRequested>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
@@ -210,10 +210,9 @@ impl NookVaultManager {
             })
             .map_err(NookDatabase::map_domain_error)?;
         if binding == IdentityInvitationBinding::AlreadyBound {
-            return Err(NookError::Database(
-                "This browser already belongs to the identity.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),
+            );
         }
         let member = self.own_identity_member_keys(&app_key).await?;
         let signing = self.ensure_signing_identity().await?;
@@ -268,7 +267,7 @@ impl NookVaultManager {
         &mut self,
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
-    ) -> Result<tsify::Ts<NookIdentityJoinCompletion>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityJoinCompletion>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
@@ -278,10 +277,9 @@ impl NookVaultManager {
             .identity_events(&identity_id)
             .await?;
         if events.is_empty() {
-            return Err(NookError::Database(
-                "No identity log was found at this provider.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::IdentityLogMissing).into(),
+            );
         }
         let completion = self
             .complete_join_from_log(IdentityJoinLog {
@@ -305,7 +303,7 @@ impl NookVaultManager {
         identity_id: String,
         member_label: String,
         events: Vec<String>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let identity_id = IdentityId::parse(&identity_id)?;
         let app_key = self.unlocked_app_key()?;
         let events = events
@@ -314,7 +312,7 @@ impl NookVaultManager {
             .collect::<Vec<_>>();
         if events.is_empty() {
             return Err(
-                NookError::Database("The web app handed over no identity log.".to_owned()).into(),
+                NookError::Precondition(nook_core::EnginePrecondition::IdentityLogMissing).into(),
             );
         }
         NookDatabase::ensure_local_identity_for_app_key(IdentityDbEnsureLocalIdentityForAppKey {
@@ -333,10 +331,7 @@ impl NookVaultManager {
         {
             NookIdentityJoinCompletion::Approved => Ok(()),
             NookIdentityJoinCompletion::Pending | NookIdentityJoinCompletion::Denied => {
-                Err(NookError::Database(
-                    "The web app has not added this app to the keyring.".to_owned(),
-                )
-                .into())
+                Err(NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into())
             }
         }
     }
@@ -354,7 +349,7 @@ impl NookVaultManager {
         source: &tsify::Ts<NookProviderSource>,
         identity_id: String,
         rp_id: &str,
-    ) -> Result<tsify::Ts<NookIdentityAdded>, JsError> {
+    ) -> Result<tsify::Ts<NookIdentityAdded>, crate::NookRejection> {
         let source = source.decode()?;
         let identity_id = IdentityId::parse(&identity_id)?;
         let key_in_use = self.unlocked_app_key()?;
@@ -371,10 +366,9 @@ impl NookVaultManager {
         let StoredIdentityProtection::Protected(entry) =
             NookDatabase::load_entry_for_app_id(key_in_use.app_id()).await?
         else {
-            return Err(NookError::Database(
-                "The key in use here has no passkey to protect another keyring.".to_owned(),
-            )
-            .into());
+            return Err(
+                NookError::Precondition(nook_core::EnginePrecondition::PasskeyRequired).into(),
+            );
         };
         let credential_id = entry.wrapped_app_key().credential_id()?;
         let user_handle = entry.wrapped_app_key().user_handle()?;
@@ -451,7 +445,10 @@ impl NookVaultManager {
     /// with every vault's current DEK wrapped to it. Fails when this
     /// installation cannot open one of the identity's vaults.
     #[wasm_bindgen]
-    pub async fn approve_identity_join(&mut self, app_id: String) -> Result<(), JsError> {
+    pub async fn approve_identity_join(
+        &mut self,
+        app_id: String,
+    ) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let state = self.current_identity_state().await?;
         let app_key = self.unlocked_app_key()?;
@@ -467,7 +464,7 @@ impl NookVaultManager {
 
     /// Deny a device asking to join this identity.
     #[wasm_bindgen]
-    pub async fn deny_identity_join(&mut self, app_id: String) -> Result<(), JsError> {
+    pub async fn deny_identity_join(&mut self, app_id: String) -> Result<(), crate::NookRejection> {
         let app_id = AppId::parse(&app_id)?;
         let state = self.current_identity_state().await?;
         let app_key = self.unlocked_app_key()?;
@@ -487,15 +484,12 @@ mod browser_tests {
     use super::*;
     use crate::public_api::NookRemoteSource;
     use crate::storage::local_folder::LocalFolderHandles;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::LocalFolderHandleId;
     use nook_core::{AppKey, EventId, IdentityMemberKeys, MemberLabel, SigningIdentity};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     fn folder_source(handle_id: &str) -> anyhow::Result<tsify::Ts<NookProviderSource>> {
         let source = NookProviderSource::Remote(NookRemoteSource::LocalFolder {
@@ -569,16 +563,20 @@ mod browser_tests {
             MemberVaultDek, StoreId,
         };
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("original pin".to_owned())
-            .await)?;
-        js(manager.name_fresh_identity("Original".to_owned()).await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("original pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.name_fresh_identity("Original".to_owned()).await)?;
         let (original, original_events) = identity_in_use().await?;
-        js(manager.begin_local_identity_creation("Joining").await)?;
-        js(manager
-            .finish_pin_device_protection("second pin".to_owned())
-            .await)?;
+        WasmFixture::js(manager.begin_local_identity_creation("Joining").await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("second pin".to_owned())
+                .await,
+        )?;
         let app_key = manager.unlocked_app_key()?;
         let founder = manager.own_identity_member_keys(&app_key).await?;
         let signer = manager.ensure_signing_identity().await?;
@@ -675,7 +673,7 @@ mod browser_tests {
                 valid.storage_bytes()?
             );
         }
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -692,11 +690,13 @@ mod browser_tests {
         let folder = format!("join-{}", IdentityId::generate()?.as_str());
         let mut manager = NookVaultManager::new();
         // The identity's founder keeps its control log in the folder.
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("join founder pin".to_owned())
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("join founder pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let (family, events) = identity_in_use().await?;
         let handles = LocalFolderHandles::current();
         handles.register_private_folder(&folder).await?;
@@ -705,26 +705,34 @@ mod browser_tests {
             .await?;
 
         // Another browser, with a fresh key, finds it there and asks to join.
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("join asker pin".to_owned())
-            .await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("join asker pin".to_owned())
+                .await,
+        )?;
         handles.register_private_folder(&folder).await?;
-        let start = js(manager
-            .begin_identity_join(family.as_str().to_owned(), "Family")
-            .await)?
+        let start = WasmFixture::js(
+            manager
+                .begin_identity_join(family.as_str().to_owned(), "Family")
+                .await,
+        )?
         .decode()?;
         assert_eq!(start, NookIdentityConnectionStart::CurrentKey);
         let source = folder_source(&folder)?;
-        let requested = js(manager
-            .request_identity_join(&source, family.as_str().to_owned())
-            .await)?
+        let requested = WasmFixture::js(
+            manager
+                .request_identity_join(&source, family.as_str().to_owned())
+                .await,
+        )?
         .decode()?;
         assert_eq!(requested.identity_id, family.as_str());
         // Asking again reports the first request instead of writing another.
-        let again = js(manager
-            .request_identity_join(&source, family.as_str().to_owned())
-            .await)?
+        let again = WasmFixture::js(
+            manager
+                .request_identity_join(&source, family.as_str().to_owned())
+                .await,
+        )?
         .decode()?;
         assert_eq!(again, requested);
 
@@ -775,20 +783,24 @@ mod browser_tests {
         );
         assert!(manager.ensure_identity_control_log().await.is_err());
         let mut manager = NookVaultManager::new();
-        js(manager
-            .unlock_pin_device_identity("join asker pin".to_owned())
-            .await)?;
+        WasmFixture::js(
+            manager
+                .unlock_pin_device_identity("join asker pin".to_owned())
+                .await,
+        )?;
         for _ in 0..2 {
-            assert_eq!(js(manager.prepare_first_run_identity("Mine").await)?,
+            assert_eq!(WasmFixture::js(manager.prepare_first_run_identity("Mine").await)?,
                 crate::manager::local_identity::independent::NookFirstRunIdentityPreparation::ProtectSeparatePin);
             manager.cancel_local_identity_creation();
             assert_eq!(NookDatabase::load_identity_directory().await?, directory);
         }
-        js(manager.prepare_first_run_identity("Mine").await)?;
-        js(manager
-            .finish_pin_device_protection("another pin".to_owned())
-            .await)?;
-        js(manager.name_fresh_identity("Mine".to_owned()).await)?;
+        WasmFixture::js(manager.prepare_first_run_identity("Mine").await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("another pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.name_fresh_identity("Mine".to_owned()).await)?;
         let (mine, _) = identity_in_use().await?;
         assert_ne!(mine, applicant_id);
         assert_ne!(manager.unlocked_app_key()?.app_id(), applicant.app_id());
@@ -800,12 +812,16 @@ mod browser_tests {
             2
         );
         let mut manager = NookVaultManager::new();
-        js(manager
-            .activate_local_identity(applicant_id.to_string())
-            .await)?;
-        js(manager
-            .unlock_pin_device_identity("join asker pin".to_owned())
-            .await)?;
+        WasmFixture::js(
+            manager
+                .activate_local_identity(applicant_id.to_string())
+                .await,
+        )?;
+        WasmFixture::js(
+            manager
+                .unlock_pin_device_identity("join asker pin".to_owned())
+                .await,
+        )?;
         assert_eq!(manager.unlocked_app_key()?.app_id(), applicant.app_id());
         assert!(
             NookDatabase::load_identity_log(&applicant_id)
@@ -815,9 +831,11 @@ mod browser_tests {
         assert!(!NookDatabase::load_identity_log(&mine).await?.is_empty());
 
         // No device answered yet: completing changes nothing.
-        let completion = js(manager
-            .complete_identity_join(&source, family.as_str().to_owned())
-            .await)?
+        let completion = WasmFixture::js(
+            manager
+                .complete_identity_join(&source, family.as_str().to_owned())
+                .await,
+        )?
         .decode()?;
         assert_eq!(completion, NookIdentityJoinCompletion::Pending);
         // An identity the folder holds no log for cannot be completed.
@@ -827,7 +845,7 @@ mod browser_tests {
                 .await
                 .is_err()
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -842,19 +860,23 @@ mod browser_tests {
     async fn a_device_of_the_identity_approves_one_asking_app_and_denies_another()
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
-        js(manager
-            .finish_pin_device_protection("join approver pin".to_owned())
-            .await)?;
-        js(manager.ensure_identity_control_log().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(
+            manager
+                .finish_pin_device_protection("join approver pin".to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let (family, _) = identity_in_use().await?;
         let approved = asking_app(&family).await?;
         let denied = asking_app(&family).await?;
 
-        js(manager
-            .approve_identity_join(approved.as_str().to_owned())
-            .await)?;
-        js(manager.deny_identity_join(denied.as_str().to_owned()).await)?;
+        WasmFixture::js(
+            manager
+                .approve_identity_join(approved.as_str().to_owned())
+                .await,
+        )?;
+        WasmFixture::js(manager.deny_identity_join(denied.as_str().to_owned()).await)?;
 
         let state =
             IdentityControlState::project(&NookDatabase::load_identity_log(&family).await?)?;
@@ -862,7 +884,7 @@ mod browser_tests {
         assert!(state.pending_join(&approved).is_none());
         assert!(state.member(&denied).is_none());
         assert!(state.denied_joins.contains(&denied));
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

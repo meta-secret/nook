@@ -12,7 +12,7 @@ use nook_core::{
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
 use super::NookVaultManager;
@@ -294,7 +294,7 @@ impl NookVaultManager {
     pub async fn export_extension_search_catalog_hint_js(
         &self,
         expected_store_id: &str,
-    ) -> Result<tsify::Ts<NookEncryptedSearchCatalogHint>, JsError> {
+    ) -> Result<tsify::Ts<NookEncryptedSearchCatalogHint>, crate::NookRejection> {
         let store_id = StoreId::parse(expected_store_id)?;
         let hint = self
             .current_extension_search_catalog_hint(&store_id)

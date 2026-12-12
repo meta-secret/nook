@@ -1,7 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 //! Browser display projection for known or unavailable access metadata.
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use crate::NookError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,10 +42,10 @@ impl NookDeviceAccessText {
         }
     }
 
-    pub fn value(&self) -> Result<String, wasm_bindgen::JsError> {
+    pub fn value(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             NookDeviceAccessTextValue::Unknown => {
-                Err(JsError::new("Device access value is unknown"))
+                Err(NookError::invariant("Device access value is unknown").into())
             }
             NookDeviceAccessTextValue::Known(value) => Ok(value.clone()),
         }

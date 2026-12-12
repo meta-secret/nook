@@ -33,7 +33,6 @@ use nook_core::{
     LocalIdentityKeyringEntry, SigningSeedHex, WrappedDeviceIdentity,
 };
 use nook_core::{DirectoryMemberSigningUpdate, IdentityCreation, IdentityMemberSigningUpdate};
-use nook_i18n::keys;
 use rexie::Store;
 
 mod admission;
@@ -129,10 +128,8 @@ impl<'a> ProtectedIdentityPublication<'a> {
         if matches!(scope, NewIdentityScope::FirstInvitedDevice)
             && (!self.directory.identities().is_empty() || !keyring.entries().is_empty())
         {
-            return Err(NookError::Decryption(
-                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
-                    .as_str()
-                    .to_owned(),
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
             ));
         }
         let created = self

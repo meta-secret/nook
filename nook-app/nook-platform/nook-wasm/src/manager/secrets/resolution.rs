@@ -3,7 +3,7 @@
 use super::NookVaultManager;
 use crate::NookError;
 use nook_core::{SecretId, VaultOperation};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl NookVaultManager {
@@ -12,7 +12,7 @@ impl NookVaultManager {
         &mut self,
         observed: crate::NookReplacementConflict,
         chosen_secret_id: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let chosen_id = SecretId::parse(&chosen_secret_id)?;
         // The opaque snapshot binds the exact event-to-secret map and the heads
         // observed by the user. Never infer rejection of a newly arrived branch.

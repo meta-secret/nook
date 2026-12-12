@@ -15,85 +15,25 @@ use nook_core::{
 };
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
 use nook_core::{SecretImportUnsupportedRecordCount, SymmetricKey, VaultOperation, VaultType};
+#[cfg(all(test, feature = "browser-wasm-tests"))]
 use nook_i18n::keys;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 mod preparation;
 mod proton_crypto;
+mod source;
 use preparation::{
     CoalescedSecretImport, ImportPreparation, ImportSearchCatalog, PreparedSecretImport,
 };
 use proton_crypto::ProtonPassCrypto;
-
-#[derive(Clone, Copy)]
-pub(super) enum SecretImportSource {
-    ApplePasswords,
-    Bitwarden,
-    ChromePasswords,
-    Dashlane,
-    GoogleAuthenticator,
-    KeePassXc,
-    Keeper,
-    LastPass,
-    OnePassword,
-    ProtonPass,
-}
-
-impl SecretImportSource {
-    const fn status(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "IMPORT_APPLE_PASSWORDS_START",
-            Self::Bitwarden => "IMPORT_BITWARDEN_START",
-            Self::ChromePasswords => "IMPORT_CHROME_PASSWORDS_START",
-            Self::Dashlane => "IMPORT_DASHLANE_START",
-            Self::GoogleAuthenticator => "IMPORT_GOOGLE_AUTHENTICATOR_START",
-            Self::KeePassXc => "IMPORT_KEEPASSXC_START",
-            Self::Keeper => "IMPORT_KEEPER_START",
-            Self::LastPass => "IMPORT_LASTPASS_START",
-            Self::OnePassword => "IMPORT_ONEPASSWORD_START",
-            Self::ProtonPass => "IMPORT_PROTON_PASS_START",
-        }
-    }
-
-    const fn action(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "import-apple-passwords",
-            Self::Bitwarden => "import-bitwarden",
-            Self::ChromePasswords => "import-chrome-passwords",
-            Self::Dashlane => "import-dashlane",
-            Self::GoogleAuthenticator => "import-google-authenticator",
-            Self::KeePassXc => "import-keepassxc",
-            Self::Keeper => "import-keeper",
-            Self::LastPass => "import-lastpass",
-            Self::OnePassword => "import-onepassword",
-            Self::ProtonPass => "import-proton-pass",
-        }
-    }
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "Safari / Apple Passwords",
-            Self::Bitwarden => "Bitwarden",
-            Self::ChromePasswords => "Chrome passwords",
-            Self::Dashlane => "Dashlane",
-            Self::GoogleAuthenticator => "Google Authenticator",
-            Self::KeePassXc => "KeePassXC",
-            Self::Keeper => "Keeper",
-            Self::LastPass => "LastPass",
-            Self::OnePassword => "1Password",
-            Self::ProtonPass => "Proton Pass",
-        }
-    }
-}
+use source::SecretImportSource;
 
 impl NookVaultManager {
     // An integer WASM parameter would wrap File.size at 4 GiB before Rust
     // could reject the file. Decode a safe integer without truncation.
-    fn checked_export_length(size: f64) -> Result<usize, JsError> {
+    fn checked_export_length(size: f64) -> Result<usize, serde_wasm_bindgen::Error> {
         serde_wasm_bindgen::from_value(size.into())
-            .map_err(|_| JsError::new(keys::PasswordImportKey::ExportTooLarge.as_str()))
     }
 
     async fn import_csv_or_kdbx(
@@ -101,14 +41,13 @@ impl NookVaultManager {
         source: PasswordManagerSource,
         export: Zeroizing<Vec<u8>>,
         password: Zeroizing<String>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let plan = PasswordManagerExport {
             source,
             bytes: export.as_slice(),
             password: password.as_str(),
         }
-        .plan()
-        .map_err(|error| JsError::new(error.translation_key().as_str()))?;
+        .plan()?;
         drop(password);
         drop(export);
         let source = match source {
@@ -119,12 +58,12 @@ impl NookVaultManager {
             .await
     }
 
-    pub(super) async fn commit_secret_import(
+    async fn commit_secret_import(
         &mut self,
         items: Vec<nook_core::SecretValue>,
         skipped_unsupported: SecretImportUnsupportedRecordCount,
         source: SecretImportSource,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         drop(self.status.tx.send(source.status().to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -134,8 +73,7 @@ impl NookVaultManager {
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret import.".to_owned(),
-            )
-            .into());
+            ));
         }
 
         let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
@@ -166,7 +104,7 @@ impl PreparedSecretImport {
         manager: &mut NookVaultManager,
         source: SecretImportSource,
         skipped_unsupported: SecretImportUnsupportedRecordCount,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, NookError> {
         let Self {
             operations,
             catalog,
@@ -227,9 +165,12 @@ impl NookVaultManager {
             reason = "FFI boundary: checks the browser File.size Number before reading an export"
         )
     )]
-    pub fn check_proton_pass_size(size: f64) -> Result<(), JsError> {
-        ProtonPassImportInput::check_file_size(Self::checked_export_length(size)?)
-            .map_err(|error| JsError::new(error.translation_key().as_str()))
+    pub fn check_proton_pass_size(size: f64) -> Result<(), crate::NookRejection> {
+        ProtonPassImportInput::check_file_size(
+            Self::checked_export_length(size)
+                .map_err(|_| nook_core::ProtonPassImportError::ExportTooLarge)?,
+        )
+        .map_err(Into::into)
     }
 
     /// Bytes needed to distinguish KDBX from CSV.
@@ -255,10 +196,17 @@ impl NookVaultManager {
             reason = "FFI boundary: consumes a browser Uint8Array prefix and File.size Number"
         )
     )]
-    pub fn check_password_manager_size(prefix: Vec<u8>, size: f64) -> Result<(), JsError> {
+    pub fn check_password_manager_size(
+        prefix: Vec<u8>,
+        size: f64,
+    ) -> Result<(), crate::NookRejection> {
         let prefix = Zeroizing::new(prefix);
-        PasswordManagerExport::check_file_size(&prefix, Self::checked_export_length(size)?)
-            .map_err(|error| JsError::new(error.translation_key().as_str()))
+        PasswordManagerExport::check_file_size(
+            &prefix,
+            Self::checked_export_length(size)
+                .map_err(|_| nook_core::PasswordManagerImportError::CsvTooLarge)?,
+        )
+        .map_err(Into::into)
     }
 
     /// Import supported entries from a plaintext or password-protected encrypted
@@ -269,7 +217,7 @@ impl NookVaultManager {
         &mut self,
         json: String,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let json = Zeroizing::new(json);
         let password = Zeroizing::new(password);
         let plan = nook_core::BitwardenExport {
@@ -287,6 +235,7 @@ impl NookVaultManager {
         )
         .await
         .map(|result| result.with_skipped_passkeys(plan.skipped_passkeys))
+        .map_err(Into::into)
     }
 
     /// Import a `KeePassXC` CSV or password-protected KDBX file in one signed event.
@@ -302,20 +251,24 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         self.import_csv_or_kdbx(
             PasswordManagerSource::KeePassXc,
             Zeroizing::new(export),
             Zeroizing::new(password),
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import logins and secure notes from a plaintext `LastPass` generic CSV
     /// export in one signed event. The CSV is parsed in memory and never
     /// persisted.
     #[wasm_bindgen]
-    pub async fn import_lastpass_csv(&mut self, csv: String) -> Result<NookImportResult, JsError> {
+    pub async fn import_lastpass_csv(
+        &mut self,
+        csv: String,
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
         let plan = LastPassCsvInput::new(csv.as_str())
             .plan()
@@ -327,6 +280,7 @@ impl NookVaultManager {
             SecretImportSource::LastPass,
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import a Keeper CSV or password-protected KDBX file in one signed event.
@@ -342,13 +296,14 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         self.import_csv_or_kdbx(
             PasswordManagerSource::Keeper,
             Zeroizing::new(export),
             Zeroizing::new(password),
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import supported entries from an unencrypted 1Password 1PUX archive in
@@ -364,7 +319,7 @@ impl NookVaultManager {
     pub async fn import_onepassword_pux(
         &mut self,
         archive: Vec<u8>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let archive = Zeroizing::new(archive);
         let plan = OnePasswordExport::from_bytes(archive.as_slice())
             .plan()
@@ -376,6 +331,7 @@ impl NookVaultManager {
             SecretImportSource::OnePassword,
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import passwords and verification codes from an Apple Passwords CSV or
@@ -392,7 +348,7 @@ impl NookVaultManager {
     pub async fn import_apple_passwords_export(
         &mut self,
         export: Vec<u8>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let plan = ApplePasswordsExportInput::from_bytes(export.as_slice())
             .plan()
@@ -404,6 +360,7 @@ impl NookVaultManager {
             SecretImportSource::ApplePasswords,
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import logins from a Chrome-family CSV export in one signed event. The
@@ -412,7 +369,7 @@ impl NookVaultManager {
     pub async fn import_chrome_passwords_csv(
         &mut self,
         csv: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
         let plan = ChromePasswordsCsvInput::new(csv.as_str())
             .plan()
@@ -424,6 +381,7 @@ impl NookVaultManager {
             SecretImportSource::ChromePasswords,
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import supported items from an unencrypted Dashlane CSV or CSV ZIP export
@@ -439,7 +397,7 @@ impl NookVaultManager {
     pub async fn import_dashlane_export(
         &mut self,
         export: Vec<u8>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let plan = DashlaneExport::from_bytes(export.as_slice())
             .plan()
@@ -451,6 +409,7 @@ impl NookVaultManager {
             SecretImportSource::Dashlane,
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import TOTP accounts from one complete Google Authenticator migration
@@ -459,7 +418,7 @@ impl NookVaultManager {
     pub async fn import_google_authenticator_migration(
         &mut self,
         migration_uris: Vec<String>,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let migration_uris = Zeroizing::new(migration_uris);
         let plan = GoogleAuthenticatorMigrationInput::from_uris(migration_uris.as_slice())
             .plan()
@@ -471,6 +430,7 @@ impl NookVaultManager {
             SecretImportSource::GoogleAuthenticator,
         )
         .await
+        .map_err(Into::into)
     }
 
     /// Import a Proton Pass ZIP, PGP or JSON export in one signed event.
@@ -486,13 +446,12 @@ impl NookVaultManager {
         &mut self,
         export: Vec<u8>,
         password: String,
-    ) -> Result<NookImportResult, JsError> {
+    ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let password = Zeroizing::new(password);
         let plan = ProtonPassImportInput::from_bytes(export.as_slice())
             .plan_with_password(password.as_str(), &ProtonPassCrypto)
-            .await
-            .map_err(|error| JsError::new(error.translation_key().as_str()))?;
+            .await?;
         drop(password);
         drop(export);
         self.commit_secret_import(
@@ -501,92 +460,8 @@ impl NookVaultManager {
             SecretImportSource::ProtonPass,
         )
         .await
-        .map(|result| result.with_skipped_passkeys(plan.skipped_passkeys))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn import_sources_keep_status_actions_and_labels_aligned() {
-        let cases = [
-            (
-                SecretImportSource::ApplePasswords,
-                "IMPORT_APPLE_PASSWORDS_START",
-                "import-apple-passwords",
-                "Safari / Apple Passwords",
-            ),
-            (
-                SecretImportSource::Bitwarden,
-                "IMPORT_BITWARDEN_START",
-                "import-bitwarden",
-                "Bitwarden",
-            ),
-            (
-                SecretImportSource::ChromePasswords,
-                "IMPORT_CHROME_PASSWORDS_START",
-                "import-chrome-passwords",
-                "Chrome passwords",
-            ),
-            (
-                SecretImportSource::Dashlane,
-                "IMPORT_DASHLANE_START",
-                "import-dashlane",
-                "Dashlane",
-            ),
-            (
-                SecretImportSource::GoogleAuthenticator,
-                "IMPORT_GOOGLE_AUTHENTICATOR_START",
-                "import-google-authenticator",
-                "Google Authenticator",
-            ),
-            (
-                SecretImportSource::KeePassXc,
-                "IMPORT_KEEPASSXC_START",
-                "import-keepassxc",
-                "KeePassXC",
-            ),
-            (
-                SecretImportSource::Keeper,
-                "IMPORT_KEEPER_START",
-                "import-keeper",
-                "Keeper",
-            ),
-            (
-                SecretImportSource::LastPass,
-                "IMPORT_LASTPASS_START",
-                "import-lastpass",
-                "LastPass",
-            ),
-            (
-                SecretImportSource::OnePassword,
-                "IMPORT_ONEPASSWORD_START",
-                "import-onepassword",
-                "1Password",
-            ),
-            (
-                SecretImportSource::ProtonPass,
-                "IMPORT_PROTON_PASS_START",
-                "import-proton-pass",
-                "Proton Pass",
-            ),
-        ];
-
-        for (source, status, action, label) in cases {
-            assert_eq!(source.status(), status);
-            assert_eq!(source.action(), action);
-            assert_eq!(source.label(), label);
-        }
+        .map(|result| result.with_proton_passkey_skips(&plan.passkey_skips))
+        .map_err(Into::into)
     }
 }
 
@@ -606,13 +481,14 @@ mod prepared_page_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn default_page_restores_crypto_from_the_cached_projection() -> Result<(), JsError> {
+    async fn default_page_restores_crypto_from_the_cached_projection()
+    -> Result<(), crate::NookRejection> {
         let identity = DeviceIdentity::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(NookError::from)?
             .to_string();
         manager.vault.last_synced_content = manager.serialize_current_projection_yaml()?;
         manager.vault.secrets_key.clear();
@@ -632,18 +508,15 @@ mod prepared_page_tests {
 mod secret_import_browser_tests {
     use super::*;
     use crate::NookDatabase;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::{DeviceIdentity, SecretValue};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
-
     async fn ready_manager() -> anyhow::Result<NookVaultManager> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
@@ -661,7 +534,8 @@ mod secret_import_browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn import_size_checks_reject_unrepresentable_browser_lengths() -> Result<(), JsError> {
+    fn import_size_checks_reject_unrepresentable_browser_lengths()
+    -> Result<(), crate::NookRejection> {
         let prefix = b"Titl".to_vec();
         assert_eq!(
             NookVaultManager::password_manager_prefix_length(),
@@ -669,9 +543,27 @@ mod secret_import_browser_tests {
         );
         NookVaultManager::check_password_manager_size(prefix.clone(), 100.0)?;
         NookVaultManager::check_proton_pass_size(100.0)?;
-        for size in [-1.0, 1.5, f64::NAN, f64::INFINITY, 4_294_967_300.0] {
-            assert!(NookVaultManager::check_proton_pass_size(size).is_err());
-            assert!(NookVaultManager::check_password_manager_size(prefix.clone(), size).is_err());
+        for size in [
+            -1.0,
+            1.5,
+            f64::NAN,
+            f64::INFINITY,
+            4_294_967_296.0,
+            4_294_967_300.0,
+        ] {
+            for result in [
+                NookVaultManager::check_proton_pass_size(size),
+                NookVaultManager::check_password_manager_size(prefix.clone(), size),
+            ] {
+                let error = result.expect_err("size cannot be represented by WASM");
+                let report = error
+                    .failure()
+                    .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
+                assert_eq!(
+                    report.message_key,
+                    nook_core::MessageKey::of(keys::PasswordImportKey::ExportTooLarge)
+                );
+            }
         }
         Ok(())
     }
@@ -679,8 +571,6 @@ mod secret_import_browser_tests {
     #[wasm_bindgen_test]
     async fn import_rejections_hide_parser_details_and_never_start_a_commit() -> anyhow::Result<()>
     {
-        use wasm_bindgen::convert::TryFromJsValue;
-
         let mut manager = ready_manager().await?;
         let malformed = b"fixture title".to_vec();
         for (result, expected) in [
@@ -712,9 +602,11 @@ mod secret_import_browser_tests {
             let Err(error) = result else {
                 anyhow::bail!("unexpected import of a malformed export");
             };
-            let error = js_sys::Error::try_from_js_value(error.into())
-                .map_err(|_| anyhow::anyhow!("expected a browser error"))?;
-            assert_eq!(error.message(), expected);
+            let report = error
+                .failure()
+                .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
+            assert_eq!(report.message_key.as_str(), expected);
+            assert!(!String::from(error.message()).contains("fixture"));
         }
         assert!(manager.drain_status_log().is_empty());
         Ok(())
@@ -725,9 +617,11 @@ mod secret_import_browser_tests {
         let mut manager = ready_manager().await?;
 
         let bitwarden = r#"{"items":[{"type":1,"name":"Bitwarden","notes":"recovery","login":{"username":"alice","password":"bitwarden-secret","uris":[{"uri":"https://bitwarden.example"}],"fido2Credentials":[{}]}}]}"#;
-        let result = js(manager
-            .import_bitwarden_json(bitwarden.to_owned(), String::new())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_bitwarden_json(bitwarden.to_owned(), String::new())
+                .await,
+        )?;
         assert_eq!(result.imported(), 1);
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(result.skipped_passkeys(), 1);
@@ -735,60 +629,86 @@ mod secret_import_browser_tests {
         assert_status(&manager, "IMPORT_BITWARDEN");
 
         let chrome = "name,url,username,password,note\nChrome,https://chrome.example,alice,chrome-secret,notes\n";
-        let result = js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
+        let result = WasmFixture::js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
         assert_eq!(result.imported(), 1);
         assert_eq!(result.skipped_passkeys(), 0);
         assert_status(&manager, "IMPORT_CHROME_PASSWORDS");
-        let result = js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
+        let result = WasmFixture::js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
         assert_eq!(result.imported(), 0);
         assert_eq!(result.skipped_duplicates(), 1);
         assert_status(&manager, "IMPORT_CHROME_PASSWORDS");
 
         let lastpass = "url,username,password,extra,name,grouping,fav\nhttps://lastpass.example,alice,lastpass-secret,Recovery,LastPass,Personal,1\n";
-        let result = js(manager.import_lastpass_csv(lastpass.to_owned()).await)?;
+        let result = WasmFixture::js(manager.import_lastpass_csv(lastpass.to_owned()).await)?;
         assert_eq!(result.imported(), 1);
         assert_status(&manager, "IMPORT_LASTPASS");
 
         let keepassxc = "Group,Title,Username,Password,URL,Notes\n,Keepass,alice,keepass-secret,https://keepass.example,offline\n";
-        let result = js(manager
-            .import_keepassxc(keepassxc.as_bytes().to_vec(), String::new())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_keepassxc(keepassxc.as_bytes().to_vec(), String::new())
+                .await,
+        )?;
         assert_eq!(result.imported(), 1);
         assert_status(&manager, "IMPORT_KEEPASSXC");
 
         let keeper = "Title,Login,Password,Website Address,Notes\nKeeper,alice,keeper-secret,https://keeper.example,offline\n";
-        let result = js(manager
-            .import_keeper(keeper.as_bytes().to_vec(), String::new())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_keeper(keeper.as_bytes().to_vec(), String::new())
+                .await,
+        )?;
         assert_eq!(result.imported(), 1);
         assert_status(&manager, "IMPORT_KEEPER");
 
         let apple = "Title,URL,Username,Password\nApple,https://apple.example,alice,apple-secret\n";
-        let result = js(manager
-            .import_apple_passwords_export(apple.as_bytes().to_vec())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_apple_passwords_export(apple.as_bytes().to_vec())
+                .await,
+        )?;
         assert_eq!(result.imported(), 1);
         assert_status(&manager, "IMPORT_APPLE_PASSWORDS");
 
         let dashlane = "username,title,password,note,url,category,otpSecret\nalice,Dashlane,dashlane-secret,offline,https://dashlane.example,Personal,\n";
-        let result = js(manager
-            .import_dashlane_export(dashlane.as_bytes().to_vec())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_dashlane_export(dashlane.as_bytes().to_vec())
+                .await,
+        )?;
         assert_eq!(result.imported(), 1);
         assert_status(&manager, "IMPORT_DASHLANE");
 
         let proton = br#"{"vaults":{"test":{"items":[{"data":{"type":"login","metadata":{"name":"Example"},"content":{"itemUsername":"alice","password":"fixture","passkeys":[{},{}]}}}]}}}"#;
-        let result = js(manager
-            .import_proton_pass(proton.to_vec(), String::new())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_proton_pass(proton.to_vec(), String::new())
+                .await,
+        )?;
         assert_eq!(result.imported(), 1);
         assert_eq!(result.skipped_passkeys(), 2);
         assert_eq!(result.skipped_unsupported(), 2);
+        let [reason] = result
+            .passkey_skips()
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("expected one reason"))?;
+        assert_eq!(
+            reason.translation_key(),
+            keys::ImportFeedbackKey::PasskeyMalformedEntry.as_str()
+        );
+        assert_eq!(
+            WasmFixture::js(reason.message(nook_core::AppLocale::get_translation_catalog("en")))?,
+            "Unreadable passkey entries: 2."
+        );
+        assert!(reason.message("{}").is_err());
+        assert_eq!(WasmFixture::js(reason.count())?, 2);
         assert_status(&manager, "IMPORT_PROTON_PASS");
 
-        let result = js(manager
-            .import_proton_pass(br#"{"vaults":{}}"#.to_vec(), String::new())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_proton_pass(br#"{"vaults":{}}"#.to_vec(), String::new())
+                .await,
+        )?;
         assert_eq!(result.imported(), 0);
         assert_status(&manager, "IMPORT_PROTON_PASS");
 
@@ -800,7 +720,7 @@ mod secret_import_browser_tests {
         );
         assert!(manager.import_onepassword_pux(Vec::new()).await.is_err());
 
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
@@ -819,22 +739,26 @@ mod secret_import_browser_tests {
             "address1":"12 Analytical Row","city":"London","passportNumber":"X1234567",
             "licenseNumber":"D1234567"}},
           {"type":4,"name":"Bad","identity":{"firstName":"Ada","email":"not-an-email"}}]}"#;
-        let result = js(manager
-            .import_bitwarden_json(bitwarden.to_owned(), String::new())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_bitwarden_json(bitwarden.to_owned(), String::new())
+                .await,
+        )?;
         assert_eq!(result.imported(), 4);
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(result.skipped_duplicates(), 0);
         assert_status(&manager, "IMPORT_BITWARDEN");
 
-        let result = js(manager
-            .import_bitwarden_json(bitwarden.to_owned(), String::new())
-            .await)?;
+        let result = WasmFixture::js(
+            manager
+                .import_bitwarden_json(bitwarden.to_owned(), String::new())
+                .await,
+        )?;
         assert_eq!(result.imported(), 0);
         assert_eq!(result.skipped_duplicates(), 4);
         assert_status(&manager, "IMPORT_BITWARDEN");
 
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
     #[wasm_bindgen_test]
@@ -898,32 +822,36 @@ mod secret_import_browser_tests {
                 }
             }
         };
-        let result = js(prepared
-            .commit(
-                &mut manager,
-                SecretImportSource::Bitwarden,
-                SecretImportUnsupportedRecordCount::default(),
-            )
-            .await)?;
+        let result = WasmFixture::js(
+            prepared
+                .commit(
+                    &mut manager,
+                    SecretImportSource::Bitwarden,
+                    SecretImportUnsupportedRecordCount::default(),
+                )
+                .await,
+        )?;
         assert_eq!(result.imported(), 33);
         let after = NookDatabase::load_local_event_store(&store_id)
             .await?
             .event_ids();
         assert_eq!(after.len(), before.len() + 1);
-        let duplicate = js(manager
-            .commit_secret_import(
-                (0..33)
-                    .map(|index| {
-                        SecretValue::SecureNote(nook_core::SecureNoteSecret {
-                            title: format!("Batch note {index}"),
-                            note: format!("Batch content {index}"),
+        let duplicate = WasmFixture::js(
+            manager
+                .commit_secret_import(
+                    (0..33)
+                        .map(|index| {
+                            SecretValue::SecureNote(nook_core::SecureNoteSecret {
+                                title: format!("Batch note {index}"),
+                                note: format!("Batch content {index}"),
+                            })
                         })
-                    })
-                    .collect(),
-                SecretImportUnsupportedRecordCount::default(),
-                SecretImportSource::Bitwarden,
-            )
-            .await)?;
+                        .collect(),
+                    SecretImportUnsupportedRecordCount::default(),
+                    SecretImportSource::Bitwarden,
+                )
+                .await,
+        )?;
         assert_eq!(duplicate.imported(), 0);
         assert_eq!(duplicate.skipped_duplicates(), 33);
         assert_eq!(
@@ -932,7 +860,7 @@ mod secret_import_browser_tests {
                 .event_ids(),
             after
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }

@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 )]
 pub fn provider_wasm_args(
     provider: &tsify::Ts<nook_core::StorageProvider>,
-) -> Result<tsify::Ts<NookStorageConnection>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<NookStorageConnection>, crate::NookRejection> {
     let provider = provider.decode()?;
 
     Ok(provider.storage_connection().encode()?)
@@ -28,7 +28,7 @@ pub fn provider_wasm_args(
 pub fn active_vault_providers(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     scope: &NookManagerStoreScope,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let mut snapshot = snapshot.decode()?;
 
     let active_store_id = match scope.as_core() {
@@ -40,7 +40,7 @@ pub fn active_vault_providers(
     }
     .for_vault(&active_store_id)
     .active();
-    let result = Ok::<_, wasm_bindgen::JsError>(snapshot)?;
+    let result = Ok::<_, crate::NookError>(snapshot)?;
     Ok(result.encode()?)
 }
 
@@ -53,7 +53,7 @@ pub fn active_vault_providers(
 pub fn sync_providers_for_active_vault(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     scope: &NookManagerStoreScope,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let mut snapshot = snapshot.decode()?;
 
     let active_store_id = match scope.as_core() {
@@ -65,7 +65,7 @@ pub fn sync_providers_for_active_vault(
     }
     .for_vault(&active_store_id)
     .sync();
-    let result = Ok::<_, wasm_bindgen::JsError>(snapshot)?;
+    let result = Ok::<_, crate::NookError>(snapshot)?;
     Ok(result.encode()?)
 }
 
@@ -78,7 +78,7 @@ pub fn sync_providers_for_active_vault(
 pub fn local_provider_for_active_vault(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     scope: &NookManagerStoreScope,
-) -> Result<NookProviderSelection, wasm_bindgen::JsError> {
+) -> Result<NookProviderSelection, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
 
     let active_store_id = match scope.as_core() {
@@ -109,7 +109,7 @@ pub fn local_provider_for_active_vault(
 pub fn provider_label_by_id(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     provider_id: &str,
-) -> Result<String, wasm_bindgen::JsError> {
+) -> Result<String, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
 
     Ok(ProviderRows {
@@ -126,7 +126,7 @@ pub fn provider_label_by_id(
 )]
 pub fn providers_visible_while_device_locked(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
-) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, wasm_bindgen::JsError> {
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let mut snapshot = snapshot.decode()?;
     let result = {
         snapshot.providers = ProviderRows {
@@ -145,7 +145,7 @@ pub fn providers_visible_while_device_locked(
 )]
 pub fn select_remote_event_flush_providers(
     request: &tsify::Ts<nook_core::RemoteEventFlushProviderRequest>,
-) -> Result<Vec<tsify::Ts<nook_core::StorageProvider>>, wasm_bindgen::JsError> {
+) -> Result<Vec<tsify::Ts<nook_core::StorageProvider>>, crate::NookRejection> {
     let request = request.decode()?;
     let result = { request.select() };
     Ok(result

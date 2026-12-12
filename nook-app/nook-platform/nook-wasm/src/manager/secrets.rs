@@ -8,7 +8,6 @@ use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode
 use nook_core::{
     SecretId, SecretValue, StorageConnection, StorageMode, SymmetricKey, VaultOperation,
 };
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod event_log;
@@ -18,6 +17,12 @@ mod provider_vault_request;
 mod resolution;
 mod secret_history;
 mod secret_import;
+
+pub(super) struct SecretAdditionInput {
+    pub(super) id: String,
+    pub(super) secret_type: nook_core::SecretType,
+    pub(super) data: String,
+}
 
 pub(super) struct SecretReplacementInput {
     pub old_id: String,
@@ -40,7 +45,7 @@ impl NookVaultManager {
     pub(super) async fn replace_secret_with_projection_verification(
         &mut self,
         input: SecretReplacementInput,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), NookError> {
         drop(self.status.tx.send("REPLACE_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -50,8 +55,7 @@ impl NookVaultManager {
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret creation.".to_owned(),
-            )
-            .into());
+            ));
         }
         let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
         let mut typed_value = SecretValue::from_yaml_str(input.secret_type, &input.data)?;
@@ -127,14 +131,17 @@ impl NookVaultManager {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-    pub fn filter_secrets(&self, query: &str) -> Result<Vec<NookSecretRecord>, JsError> {
+    pub fn filter_secrets(
+        &self,
+        query: &str,
+    ) -> Result<Vec<NookSecretRecord>, crate::NookRejection> {
         let mut records = self.get_records()?;
         records.retain(|record| record.matches_search(query));
         Ok(records)
     }
 
     #[wasm_bindgen]
-    pub async fn prepare_secret_search_js(&mut self) -> Result<(), JsError> {
+    pub async fn prepare_secret_search_js(&mut self) -> Result<(), crate::NookRejection> {
         self.prepare_secret_search_catalog()
             .await
             .map_err(Into::into)
@@ -155,7 +162,7 @@ impl NookVaultManager {
         secret_type_filter: NookSecretTypeFilter,
         offset: u32,
         limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         // The default vault view uses an empty query, but it still decrypts
         // records below. Restore the session key before either the default or
         // search path reads the page after a provider/session transition.
@@ -181,7 +188,7 @@ impl NookVaultManager {
         secret_type_filter: NookSecretTypeFilter,
         offset: u32,
         limit: u32,
-    ) -> Result<NookSecretPage, JsError> {
+    ) -> Result<NookSecretPage, crate::NookRejection> {
         Ok(NookSecretPage::from_core(self.query_secret_page(
             query,
             secret_type_filter.to_core(),
@@ -192,7 +199,7 @@ impl NookVaultManager {
 
     /// Decrypt one full record only after an explicit reveal or secret-value copy.
     #[wasm_bindgen]
-    pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, JsError> {
+    pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
         let id = SecretId::from_vault_record(id);
         let record =
@@ -218,7 +225,7 @@ impl NookVaultManager {
         &self,
         id: &str,
         unix_seconds: u32,
-    ) -> Result<NookTotpCode, JsError> {
+    ) -> Result<NookTotpCode, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
         let id = SecretId::from_vault_record(id);
         let mut record =
@@ -237,23 +244,20 @@ impl NookVaultManager {
     }
 
     /// Prefixed secret item id (`secret_{token}`).
-    pub fn generate_secret_id(&self) -> Result<String, JsError> {
+    pub fn generate_secret_id(&self) -> Result<String, crate::NookRejection> {
         Ok(nook_core::SecretId::generate()?.to_string())
     }
 
     /// Compact random token (11 chars, base64url) without a type prefix.
-    pub fn generate_id(&self) -> Result<String, JsError> {
+    pub fn generate_id(&self) -> Result<String, crate::NookRejection> {
         Ok(nook_core::CompactToken::generate()?.to_string())
     }
 
     // Expose status channel stream to Svelte client
-    pub async fn next_status(&self) -> Result<String, JsError> {
-        let msg = self
-            .status
-            .rx
-            .recv_async()
-            .await
-            .map_err(|e| NookError::Channel(format!("Receive error: {}", e)))?;
+    pub async fn next_status(&self) -> Result<String, crate::NookRejection> {
+        let msg = self.status.rx.recv_async().await.map_err(|_| {
+            NookError::Precondition(nook_core::EnginePrecondition::StatusChannelClosed)
+        })?;
         Ok(msg)
     }
 
@@ -278,7 +282,27 @@ impl NookVaultManager {
         id: String,
         secret_type: nook_core::SecretType,
         data: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
+        self.add_secret_inner(SecretAdditionInput {
+            id,
+            secret_type,
+            data,
+        })
+        .await
+        .map_err(Into::into)
+    }
+}
+
+impl NookVaultManager {
+    pub(super) async fn add_secret_inner(
+        &mut self,
+        input: SecretAdditionInput,
+    ) -> Result<(), NookError> {
+        let SecretAdditionInput {
+            id,
+            secret_type,
+            data,
+        } = input;
         drop(self.status.tx.send("ADD_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -288,8 +312,7 @@ impl NookVaultManager {
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret creation.".to_owned(),
-            )
-            .into());
+            ));
         }
         let id = nook_core::SecretId::parse(&id)?;
         SecretValue::validate_secret_data(&data)?;
@@ -321,7 +344,10 @@ impl NookVaultManager {
         );
         Ok(())
     }
+}
 
+#[wasm_bindgen]
+impl NookVaultManager {
     // Replace a secret (new id + payload, single save)
     pub async fn replace_secret(
         &mut self,
@@ -329,7 +355,7 @@ impl NookVaultManager {
         new_id: String,
         secret_type: nook_core::SecretType,
         data: String,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         self.replace_secret_with_projection_verification(SecretReplacementInput {
             old_id,
             new_id,
@@ -338,13 +364,14 @@ impl NookVaultManager {
             verification: SecretProjectionVerification::None,
         })
         .await
+        .map_err(Into::into)
     }
 
     #[wasm_bindgen]
     pub async fn merge_remote_joins_from_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<Vec<crate::NookJoinRequest>, JsError> {
+    ) -> Result<Vec<crate::NookJoinRequest>, crate::NookRejection> {
         let connection = connection.decode()?;
         let restore_local = self.storage.mode() == StorageMode::Local;
         self.prepare_storage_preserving_vault_metadata(&connection)
@@ -361,7 +388,7 @@ impl NookVaultManager {
     pub async fn flush_event_outbox_for_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         let restore_local = self.storage.mode() == StorageMode::Local;
         let flush_result = async {
@@ -372,13 +399,14 @@ impl NookVaultManager {
         .await;
         self.finish_event_outbox_provider_flush(flush_result, restore_local)
             .await
+            .map_err(Into::into)
     }
 
     #[wasm_bindgen]
     pub async fn sync_event_log_for_provider(
         &mut self,
         connection: &tsify::Ts<crate::NookStorageConnection>,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
@@ -391,7 +419,7 @@ impl NookVaultManager {
     pub async fn sync_local_folder_provider_js(
         &mut self,
         handle_id: &str,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, crate::NookRejection> {
         self.sync_local_folder_provider(handle_id)
             .await
             .map_err(Into::into)
@@ -402,10 +430,10 @@ impl NookVaultManager {
     pub async fn sync_local_folder_provider_row_js(
         &mut self,
         provider: &tsify::Ts<nook_core::StorageProvider>,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, crate::NookRejection> {
         let provider = provider.decode()?;
         let nook_core::StoredProvider::LocalFolder(folder) = &provider.provider else {
-            return Err(JsError::new("The provider is not a local folder."));
+            return Err(NookError::invariant("The provider is not a local folder.").into());
         };
         self.sync_local_folder_provider(folder.handle_id.as_str())
             .await
@@ -413,7 +441,7 @@ impl NookVaultManager {
     }
 
     // Delete a secret
-    pub async fn delete_secret(&mut self, id: String) -> Result<(), JsError> {
+    pub async fn delete_secret(&mut self, id: String) -> Result<(), crate::NookRejection> {
         drop(self.status.tx.send("DELETE_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         let id = nook_core::SecretId::parse(&id)?;
@@ -438,12 +466,10 @@ impl NookVaultManager {
         &mut self,
         flush_result: Result<(), NookError>,
         restore_local: bool,
-    ) -> Result<(), JsError> {
-        let flush_result = flush_result.map_err(|error| JsError::new(&error.to_string()));
+    ) -> Result<(), NookError> {
         let restore_result = if restore_local {
             self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
                 .await
-                .map_err(|error| JsError::new(&error.to_string()))
         } else {
             Ok(())
         };
@@ -657,14 +683,11 @@ mod wasm_tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod projection_tests {
     use super::*;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::{AuthenticatorSecret, DeviceIdentity, LoginSecret, SecretType, SecretValue};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
-        result.map_err(|error| anyhow::anyhow!("{error:?}"))
-    }
 
     #[wasm_bindgen_test]
     fn empty_secret_session_exposes_safe_helpers() {
@@ -698,7 +721,7 @@ mod projection_tests {
     #[wasm_bindgen_test]
     async fn secret_crud_projection_and_status_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
@@ -706,7 +729,7 @@ mod projection_tests {
         manager.bootstrap_event_log_genesis().await?;
         manager.drain_status_log();
 
-        let original_id = js(manager.generate_secret_id())?;
+        let original_id = WasmFixture::js(manager.generate_secret_id())?;
         let original_data = SecretValue::Login(LoginSecret {
             website_url: "https://example.com/login".to_owned(),
             username: "alice".to_owned(),
@@ -715,9 +738,11 @@ mod projection_tests {
         })
         .to_yaml()?
         .into_inner();
-        js(manager
-            .add_secret(original_id.clone(), SecretType::Login, original_data)
-            .await)?;
+        WasmFixture::js(
+            manager
+                .add_secret(original_id.clone(), SecretType::Login, original_data)
+                .await,
+        )?;
         assert!(
             manager
                 .vault
@@ -731,10 +756,10 @@ mod projection_tests {
             vec!["ADD_SECRET_START".to_owned(), "READY".to_owned()]
         );
 
-        let filtered = js(manager.filter_secrets("alice"))?;
+        let filtered = WasmFixture::js(manager.filter_secrets("alice"))?;
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].username(), "alice");
-        let decrypted = js(manager.decrypt_secret_js(&original_id))?;
+        let decrypted = WasmFixture::js(manager.decrypt_secret_js(&original_id))?;
         assert_eq!(decrypted.password(), "first-password");
         assert_eq!(decrypted.notes(), "coverage fixture");
         assert!(
@@ -743,7 +768,8 @@ mod projection_tests {
                 .is_err()
         );
 
-        let mut page = js(manager.query_secret_page_js("", NookSecretTypeFilter::Login, 0, 10))?;
+        let mut page =
+            WasmFixture::js(manager.query_secret_page_js("", NookSecretTypeFilter::Login, 0, 10))?;
         assert_eq!(page.total(), 1);
         assert_eq!(page.offset(), 0);
         assert_eq!(page.limit(), 10);
@@ -751,7 +777,7 @@ mod projection_tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id(), original_id);
 
-        let replacement_id = js(manager.generate_secret_id())?;
+        let replacement_id = WasmFixture::js(manager.generate_secret_id())?;
         let replacement_data = SecretValue::Login(LoginSecret {
             website_url: "https://example.com/replaced".to_owned(),
             username: "alice".to_owned(),
@@ -760,20 +786,22 @@ mod projection_tests {
         })
         .to_yaml()?
         .into_inner();
-        js(manager
-            .replace_secret(
-                original_id.clone(),
-                replacement_id.clone(),
-                SecretType::Login,
-                replacement_data,
-            )
-            .await)?;
+        WasmFixture::js(
+            manager
+                .replace_secret(
+                    original_id.clone(),
+                    replacement_id.clone(),
+                    SecretType::Login,
+                    replacement_data,
+                )
+                .await,
+        )?;
         assert!(manager.decrypt_secret_js(&original_id).is_err());
         assert_eq!(
-            js(manager.decrypt_secret_js(&replacement_id))?.password(),
+            WasmFixture::js(manager.decrypt_secret_js(&replacement_id))?.password(),
             "second-password"
         );
-        js(manager.delete_secret(replacement_id.clone()).await)?;
+        WasmFixture::js(manager.delete_secret(replacement_id.clone()).await)?;
         assert!(manager.decrypt_secret_js(&replacement_id).is_err());
         assert_eq!(
             manager.drain_status_log(),
@@ -784,14 +812,14 @@ mod projection_tests {
                 "READY".to_owned(),
             ]
         );
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn authenticator_projection_search_and_totp_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
         manager.device.identity_private_key = identity.secret_string().into_inner();
         manager.initialize_genesis_vault(&identity)?;
@@ -799,16 +827,18 @@ mod projection_tests {
         manager.bootstrap_event_log_genesis().await?;
         manager.drain_status_log();
 
-        let secret_id = js(manager.generate_secret_id())?;
+        let secret_id = WasmFixture::js(manager.generate_secret_id())?;
         let authenticator = AuthenticatorSecret::from_otpauth_uri(
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
         let data = SecretValue::Authenticator(authenticator)
             .to_yaml()?
             .into_inner();
-        js(manager
-            .add_secret(secret_id.clone(), SecretType::Authenticator, data)
-            .await)?;
+        WasmFixture::js(
+            manager
+                .add_secret(secret_id.clone(), SecretType::Authenticator, data)
+                .await,
+        )?;
         assert!(
             manager
                 .vault
@@ -818,31 +848,37 @@ mod projection_tests {
                 .any(|id| id.to_string() == secret_id)
         );
 
-        let code = js(manager.current_authenticator_code(&secret_id, 1_750_000_000))?;
+        let code = WasmFixture::js(manager.current_authenticator_code(&secret_id, 1_750_000_000))?;
         assert_eq!(code.code().len(), 6);
         assert_eq!(code.period(), 30);
         assert!(code.seconds_remaining() <= code.period());
         assert!(code.expires_at_unix_seconds() > 1_750_000_000.0);
 
-        let mut prepared = js(manager
-            .query_prepared_secret_page_js(
-                "alice@example.com",
-                NookSecretTypeFilter::Authenticator,
-                0,
-                1,
-            )
-            .await)?;
+        let mut prepared = WasmFixture::js(
+            manager
+                .query_prepared_secret_page_js(
+                    "alice@example.com",
+                    NookSecretTypeFilter::Authenticator,
+                    0,
+                    1,
+                )
+                .await,
+        )?;
         assert_eq!(prepared.total(), 1);
         assert_eq!(prepared.offset(), 0);
         assert_eq!(prepared.limit(), 1);
         assert_eq!(prepared.take_items().len(), 1);
 
-        let mut filtered =
-            js(manager.query_secret_page_js("missing", NookSecretTypeFilter::All, 0, 10))?;
+        let mut filtered = WasmFixture::js(manager.query_secret_page_js(
+            "missing",
+            NookSecretTypeFilter::All,
+            0,
+            10,
+        ))?;
         assert_eq!(filtered.total(), 0);
         assert!(filtered.take_items().is_empty());
 
-        js(manager.delete_local_browser_data().await)?;
+        WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 }
@@ -861,14 +897,9 @@ mod outbox_browser_tests {
         let mut manager = NookVaultManager::new();
         manager.storage.provider =
             PreparedProvider::github_fixture("TEST-ONLY-token", "owner/repo")?;
-        let forbidden = crate::GitHubStorageClient::github_api_failure(
-            reqwest::StatusCode::FORBIDDEN,
-            "GitHub event write failed with status 403 Forbidden".to_owned(),
-        );
-        assert!(matches!(
-            &forbidden,
-            NookError::GitHub(message) if message.contains("403 Forbidden")
-        ));
+        use crate::storage::provider_request::ProviderRequestExt;
+        let forbidden =
+            nook_core::GitHubRequest::FileWrite.answered(reqwest::StatusCode::FORBIDDEN);
 
         let result = manager
             .finish_event_outbox_provider_flush(Err(forbidden), true)

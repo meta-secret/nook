@@ -1,12 +1,13 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use crate::ConfiguredVaultApplication;
+use crate::NookError;
 use crate::VaultSnapshotLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;
 use crate::{ImportVaultBlobRequest, NookDatabase, SetLocalVaultLabelRequest};
 use nook_core::ActiveVaultScope;
 use nook_core::{VaultApplication, VaultConnectIntent, VaultType};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
@@ -91,22 +92,22 @@ mod application_url_tests {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_connect_intent_permits_empty_remote_genesis(
     intent_name: &str,
-) -> Result<bool, JsError> {
-    let intent = VaultConnectIntent::parse(intent_name).map_err(|error| JsError::new(&error))?;
+) -> Result<bool, crate::NookRejection> {
+    let intent = VaultConnectIntent::parse(intent_name).map_err(|error| NookError::invariant(&error))?;
     Ok(intent.permits_empty_remote_genesis())
 }
 
 /// Fail before persistence/session creation when encrypted vault content does
 /// not belong to this artifact's compile-time application capability.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_vault_content_for_application(content: &str) -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_vault_content_for_application(content: &str) -> Result<(), crate::NookRejection> {
     ConfiguredVaultApplication::validate_configured_application_for_content(content)
         .map_err(Into::into)
 }
 
 /// Validate extension pairing metadata through the Rust capability matrix.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_extension_pairing_vault_type(vault_type: &str) -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_extension_pairing_vault_type(vault_type: &str) -> Result<(), crate::NookRejection> {
     let vault_type = VaultType::parse(vault_type)?;
     let application = ConfiguredVaultApplication::configured_vault_application();
     if application == VaultApplication::Extension {
@@ -132,7 +133,7 @@ impl ConfiguredVaultApplication {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn has_local_vault() -> Result<bool, JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn has_local_vault() -> Result<bool, crate::NookRejection> {
     for entry in NookDatabase::list_vault_registry_entries().await? {
         if ConfiguredVaultApplication::local_vault_matches_compiled_application(&entry.store_id)
             .await?
@@ -144,7 +145,7 @@ impl ConfiguredVaultApplication {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn has_active_local_vault() -> Result<bool, JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn has_active_local_vault() -> Result<bool, crate::NookRejection> {
     let ActiveVaultScope::StoreId(store_id) = NookDatabase::get_active_vault_id().await? else {
         return Ok(false);
     };
@@ -198,18 +199,18 @@ impl NookLocalVaultEntry {
     }
 
     #[wasm_bindgen(getter, js_name = lastUnlockedAt)]
-    pub fn last_unlocked_at(&self) -> Result<String, JsError> {
+    pub fn last_unlocked_at(&self) -> Result<String, crate::NookRejection> {
         match &self.last_unlocked_at {
             VaultUnlockHistory::Unlocked(timestamp) => Ok(timestamp.to_string()),
             VaultUnlockHistory::NeverUnlocked => {
-                Err(JsError::new("local vault has never been unlocked"))
+                Err(NookError::invariant("local vault has never been unlocked").into())
             }
         }
     }
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_local_vaults() -> Result<Vec<NookLocalVaultEntry>, JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_local_vaults() -> Result<Vec<NookLocalVaultEntry>, crate::NookRejection> {
     let mut matching = Vec::new();
     for entry in NookDatabase::list_vault_registry_entries().await? {
         if ConfiguredVaultApplication::local_vault_matches_compiled_application(&entry.store_id)
@@ -247,16 +248,18 @@ impl NookActiveVaultSelection {
     }
 
     #[wasm_bindgen(getter, js_name = storeId)]
-    pub fn store_id(&self) -> Result<String, JsError> {
+    pub fn store_id(&self) -> Result<String, crate::NookRejection> {
         match &self.0 {
             ActiveVaultScope::StoreId(store_id) => Ok(store_id.clone()),
-            ActiveVaultScope::Unselected => Err(JsError::new("no active local vault is selected")),
+            ActiveVaultScope::Unselected => {
+                Err(NookError::invariant("no active local vault is selected").into())
+            }
         }
     }
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn get_active_vault_selection() -> Result<NookActiveVaultSelection, JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn get_active_vault_selection() -> Result<NookActiveVaultSelection, crate::NookRejection> {
     let ActiveVaultScope::StoreId(store_id) = NookDatabase::get_active_vault_id().await? else {
         return Ok(NookActiveVaultSelection(ActiveVaultScope::Unselected));
     };
@@ -270,7 +273,7 @@ impl NookActiveVaultSelection {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn set_active_vault(store_id: String) -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn set_active_vault(store_id: String) -> Result<(), crate::NookRejection> {
     let content = match NookDatabase::load_vault_blob(&store_id).await? {
         VaultSnapshotLookup::Stored(content) => content,
         VaultSnapshotLookup::NotStored => {
@@ -284,7 +287,7 @@ impl NookActiveVaultSelection {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn set_local_vault_label(store_id: String, label: String) -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn set_local_vault_label(store_id: String, label: String) -> Result<(), crate::NookRejection> {
     NookDatabase::set_local_vault_label(SetLocalVaultLabelRequest {
         store_id: &store_id,
         label: &label,
@@ -296,21 +299,21 @@ impl NookActiveVaultSelection {
 /// Remove a vault from this browser only. Its copies on sync providers and
 /// other devices stay. The active vault is refused.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn remove_local_vault(store_id: String) -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn remove_local_vault(store_id: String) -> Result<(), crate::NookRejection> {
     NookDatabase::remove_local_vault(&store_id)
         .await
         .map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn prepare_new_local_vault_slot() -> Result<(), JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn prepare_new_local_vault_slot() -> Result<(), crate::NookRejection> {
     NookDatabase::prepare_new_local_vault_slot()
         .await
         .map_err(Into::into)
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn import_local_vault_blob(content: String) -> Result<String, JsError> {
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn import_local_vault_blob(content: String) -> Result<String, crate::NookRejection> {
     ConfiguredVaultApplication::validate_configured_application_for_content(&content)?;
     NookDatabase::import_vault_blob(ImportVaultBlobRequest {
         content: &content,

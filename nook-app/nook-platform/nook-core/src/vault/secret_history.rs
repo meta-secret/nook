@@ -14,7 +14,11 @@ use std::collections::BTreeMap;
 
 /// Why a secret history cannot be derived. Each case is a real inconsistency
 /// between the projection and the event log; callers surface it as an error.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, strum::EnumDiscriminants)]
+#[strum_discriminants(name(SecretHistoryErrorKind))]
+#[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
+#[strum_discriminants(serde(rename_all = "camelCase"))]
+#[strum_discriminants(doc = "Why a secret history could not be derived.")]
 pub enum SecretHistoryError {
     #[error("the vault item is not part of the vault projection")]
     UnknownSecret,

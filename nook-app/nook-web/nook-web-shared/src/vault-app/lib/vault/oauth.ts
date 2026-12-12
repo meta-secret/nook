@@ -116,12 +116,6 @@ interface SignInRefresh {
   readonly refreshed: Result<ProviderDraft, OAuthFailure>;
 }
 
-/** A failed Drive root request: its message and the failure it otherwise is. */
-interface DriveRootFailureReport {
-  readonly message: string;
-  readonly kind: OAuthFailureKind;
-}
-
 interface GoogleProviderTokenAdoption {
   /** The saved Google Drive provider the tokens were granted for. */
   readonly drive: GoogleDriveProvider;
@@ -431,8 +425,10 @@ export class VaultOAuthActions {
         shareTarget: target.value.storageTargetId,
       };
       state.stageProviderDraft(bind_icloud_share(binding));
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.InvalidConfiguration));
+    } catch (cause) {
+      return err(
+        new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause),
+      );
     }
     return ok(OAuthOperationOutcome.ICloudSharedProviderCreated);
   }
@@ -456,11 +452,11 @@ export class VaultOAuthActions {
         access.value.authorization.accessToken,
       );
     } catch (failure) {
-      const report: DriveRootFailureReport = {
-        message: failure instanceof Error ? failure.message : String(failure),
-        kind: OAuthFailureKind.GoogleSharedCreation,
-      };
-      return err(this.driveRootFailure(report));
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleSharedCreation).because(
+          failure,
+        ),
+      );
     }
     try {
       if (
@@ -474,8 +470,12 @@ export class VaultOAuthActions {
         folderId: folder.id,
       };
       state.stageProviderDraft(bind_google_drive_folder(binding));
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration));
+    } catch (cause) {
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(
+          cause,
+        ),
+      );
     }
     const connection: GoogleVaultFolderConnection = {
       name: folder.name,
@@ -517,26 +517,10 @@ export class VaultOAuthActions {
         ),
       );
     } catch (failure) {
-      const report: DriveRootFailureReport = {
-        message: failure instanceof Error ? failure.message : String(failure),
-        kind: OAuthFailureKind.GoogleVaultListing,
-      };
-      return err(this.driveRootFailure(report));
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleVaultListing).because(failure),
+      );
     }
-  }
-
-  /** A duplicated Nook root keeps its own message; anything else is `kind`. */
-  private driveRootFailure({
-    message,
-    kind,
-  }: DriveRootFailureReport): OAuthFailure {
-    return new OAuthFailure(
-      message.includes(
-        I18N_KEYS.ErrorsValidationGoogleDriveVaultFolderAmbiguous,
-      )
-        ? OAuthFailureKind.GoogleVaultFolderAmbiguous
-        : kind,
-    );
   }
 
   /**
@@ -563,8 +547,12 @@ export class VaultOAuthActions {
         folderId: drive.folderId,
       };
       granted = bind_google_drive_folder(binding);
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration));
+    } catch (cause) {
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(
+          cause,
+        ),
+      );
     }
     const saved = await this.putSignInOnSavedRows(granted);
     if (saved.isErr()) return err(saved.error);
@@ -701,8 +689,10 @@ export class VaultOAuthActions {
         access: iCloudOAuthSession.iCloudAccess(tokens),
       };
       next = apply_icloud_sign_in(signIn);
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.InvalidConfiguration));
+    } catch (cause) {
+      return err(
+        new OAuthFailure(OAuthFailureKind.InvalidConfiguration).because(cause),
+      );
     }
     state.activateLoginSetup(ProviderSetupKinds.ICLOUD);
     state.stageProviderDraft(next);
@@ -756,8 +746,12 @@ export class VaultOAuthActions {
         access,
       };
       next = apply_google_drive_sign_in(signIn);
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration));
+    } catch (cause) {
+      return err(
+        new OAuthFailure(OAuthFailureKind.GoogleInvalidConfiguration).because(
+          cause,
+        ),
+      );
     }
     state.activateLoginSetup(ProviderSetupKinds.GOOGLE_DRIVE);
     state.stageProviderDraft(next);

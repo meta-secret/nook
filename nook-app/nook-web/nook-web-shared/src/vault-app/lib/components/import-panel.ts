@@ -1,7 +1,4 @@
-import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
-} from "$lib/runtime/storage-failure";
+import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
 import type {
   SecretOperationResult,
   SecretOperationFailure,
@@ -55,10 +52,10 @@ export class TextVaultFileImport {
     let content: string;
     try {
       content = await file.text();
-    } catch {
+    } catch (cause) {
       return {
         kind: ImportAttemptKind.Failed,
-        error: new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        error: new NativeVaultStorageFailure(cause),
       };
     }
 
@@ -66,10 +63,10 @@ export class TextVaultFileImport {
     let result: Awaited<ReturnType<typeof onImport>>;
     try {
       result = await onImport(content);
-    } catch {
+    } catch (cause) {
       return {
         kind: ImportAttemptKind.Failed,
-        error: new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        error: new NativeVaultStorageFailure(cause),
       };
     }
     return result.isOk()
@@ -85,10 +82,10 @@ export class BinaryVaultFileImport {
     let content: Uint8Array;
     try {
       content = new Uint8Array(await file.arrayBuffer());
-    } catch {
+    } catch (cause) {
       return {
         kind: ImportAttemptKind.Failed,
-        error: new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        error: new NativeVaultStorageFailure(cause),
       };
     }
     try {
@@ -96,12 +93,10 @@ export class BinaryVaultFileImport {
       let result: Awaited<ReturnType<typeof onImport>>;
       try {
         result = await onImport(content);
-      } catch {
+      } catch (cause) {
         return {
           kind: ImportAttemptKind.Failed,
-          error: new VaultStorageFailure(
-            VaultStorageFailureKind.OperationFailed,
-          ),
+          error: new NativeVaultStorageFailure(cause),
         };
       }
       return result.isOk()
