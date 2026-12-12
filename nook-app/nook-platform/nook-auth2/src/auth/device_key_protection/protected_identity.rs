@@ -16,7 +16,9 @@ use super::{
     WebAuthnPrfOutput, WebAuthnUserHandle, Zeroize, Zeroizing,
 };
 use crate::DeviceKeyDerivationIterations;
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use serde::de::Error as DecodeError;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -59,7 +61,7 @@ impl VersionFamily for WrappedDeviceIdentityVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -110,6 +112,46 @@ pub struct PinWrappedDeviceIdentity {
 }
 
 impl WrappedDeviceIdentityV1 {
+    /// Check the stored protection discriminator before a keyring rewrite.
+    /// This does not derive a key, decrypt a record or authenticate its owner.
+    pub(crate) fn validate_protection_metadata(&self) -> DeviceKeyProtectionResult<()> {
+        match self {
+            Self::PasskeyDerived(record) => {
+                if record.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
+                    return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
+                }
+                if record.protection != "passkey-derived" || record.kdf != KDF_NAME {
+                    return Err(DeviceKeyProtectionError::UnsupportedParameters);
+                }
+            }
+            Self::PasskeyWrappedLocal(record) => {
+                if record.version != PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION {
+                    return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
+                }
+                if record.protection != "passkey-wrapped-local"
+                    || record.device_mode != PasskeyDeviceProtectionMode::AntiHacker.as_str()
+                    || record.kdf != KDF_NAME
+                    || record.cipher != CIPHER_NAME
+                {
+                    return Err(DeviceKeyProtectionError::UnsupportedParameters);
+                }
+            }
+            Self::Pin(record) => {
+                if record.version != PIN_DEVICE_KEY_PROTECTION_VERSION {
+                    return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
+                }
+                if record.protection != "pin"
+                    || record.kdf != PIN_KDF_NAME
+                    || record.cipher != CIPHER_NAME
+                    || u32::from(record.iterations) == 0
+                {
+                    return Err(DeviceKeyProtectionError::UnsupportedParameters);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn credential_id(&self) -> DeviceKeyProtectionResult<WebAuthnCredentialId> {
         let bytes = match self {
             Self::PasskeyDerived(record) => (ProtectionField {

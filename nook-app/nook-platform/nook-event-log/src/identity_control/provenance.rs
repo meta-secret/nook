@@ -4,6 +4,7 @@
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
     Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::{Deserialize, Serialize};
@@ -172,7 +173,7 @@ impl VersionFamily for CreationRpIdVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -259,8 +260,8 @@ impl VersionFamily for IdentityProvenanceVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
-            Self::V2(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -280,7 +281,7 @@ impl VersionFamily for IdentityProvenanceVersions {
         {
             evidence = IdentityProvenanceV2::Recorded {
                 origin,
-                rp_id: Nested::new(CreationRpIdVersions::V1(rp_id.curr()?)),
+                rp_id: Nested::new(rp_id.curr()?.into()),
                 recipients,
                 signature,
             };
@@ -291,7 +292,7 @@ impl VersionFamily for IdentityProvenanceVersions {
 
 impl IdentityProvenanceVersions {
     pub(super) fn missing() -> Nested<Self> {
-        Nested::new(Self::V2(IdentityProvenanceV2::Unrecorded))
+        Nested::new(Self::from(IdentityProvenance::Unrecorded))
     }
 
     pub(super) fn unrecorded(evidence: &Nested<Self>) -> bool {
@@ -401,10 +402,10 @@ impl IdentityEventV2 {
             recipients: &recipients,
         };
         let signature = Ed25519Signature::sign(&message.canonical_bytes()?, signer.signing_key());
-        self.provenance = Nested::new(IdentityProvenanceVersions::V2(
-            IdentityProvenanceV2::Recorded {
+        self.provenance = Nested::new(IdentityProvenanceVersions::from(
+            IdentityProvenance::Recorded {
                 origin,
-                rp_id: Nested::new(CreationRpIdVersions::V1(rp_id)),
+                rp_id: Nested::new(rp_id.into()),
                 recipients,
                 signature,
             },
@@ -611,10 +612,13 @@ mod tests {
         let old = author.legacy_evidence(&mixed)?;
         mixed.provenance = Nested::new(IdentityProvenanceVersions::V1(old.clone()));
         let stored = mixed.serialize_storage_yaml()?;
-        assert_eq!(mixed.version(), 2);
+        assert_eq!(VersionedObject::version_of(&mixed), 2);
         assert_eq!(mixed.provenance.as_family().version(), 1);
         let current = IdentityEvent::parse_storage_bytes(&stored)?;
-        assert_eq!(current.version(), mixed.version());
+        assert_eq!(
+            VersionedObject::version_of(&current),
+            VersionedObject::version_of(&mixed)
+        );
         assert_eq!(current.provenance.as_family().version(), 2);
         assert_eq!(
             current.body.to_canonical_bytes()?,
@@ -690,6 +694,17 @@ mod tests {
                 bare.id()?
             );
             assert_ne!(current.serialize_storage_yaml()?, bytes);
+            if provenance.is_some() {
+                let json = serde_json::to_string(&draft)?;
+                for invalid in ["", r#""version":2,"#] {
+                    let altered = json.replacen(r#""version":"2.0.0","#, invalid, 1);
+                    assert_ne!(altered, json);
+                    assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
+                    assert!(
+                        IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err()
+                    );
+                }
+            }
         }
         Ok(())
     }

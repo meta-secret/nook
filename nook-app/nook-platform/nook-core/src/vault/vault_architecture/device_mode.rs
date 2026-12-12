@@ -1,7 +1,9 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize};
 
 #[wasm_bindgen(js_name = DeviceMode)]
@@ -48,7 +50,7 @@ impl VersionFamily for DeviceModeVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 

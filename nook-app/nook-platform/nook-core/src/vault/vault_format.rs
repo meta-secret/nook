@@ -17,7 +17,9 @@ pub use model::*;
 use nook_app_common::{Current, MigrationError, Nested, VersionFamily, Versioned};
 use serde::Deserialize;
 use serde::de::Error as DecodeError;
-use vault_yaml::{StoredVaultYamlV1, StoredVaultYamlV2, StoredVaultYamlVersions};
+use vault_yaml::{
+    StoredVaultYamlV1, StoredVaultYamlV2, StoredVaultYamlVersions, ValidatedProjection,
+};
 
 pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
 
@@ -89,7 +91,7 @@ impl<'a> VaultFormatDocument<'a> {
     fn read_projection(
         &self,
         parse_error: fn(serde_yaml::Error) -> VaultFormatError,
-    ) -> VaultFormatResult<StoredVaultYaml> {
+    ) -> VaultFormatResult<ValidatedProjection> {
         let stored = self.stored.trim();
         let header = serde_yaml::from_str::<ProjectionHeader>(stored).map_err(parse_error)?;
         let family = match header.schema_version {
@@ -106,9 +108,7 @@ impl<'a> VaultFormatDocument<'a> {
                 });
             }
         };
-        let vault = family.curr()?;
-        vault.architecture.clone().curr()?.validate()?;
-        Ok(vault)
+        family.curr()?.admit()
     }
 
     /// Inspect the writer discriminator even for an unsupported projection.
@@ -131,7 +131,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseName)?;
-        Ok(match vault.name.curr()? {
+        Ok(match vault.name {
             VaultName::Named(name) => VaultName::from_named(&name),
             VaultName::Unnamed => VaultName::Unnamed,
         })
@@ -144,11 +144,20 @@ impl<'a> VaultFormatDocument<'a> {
             return Err(VaultFormatError::YamlMissingSections);
         }
         self.detect()?;
-        let mut vault = self.read_projection(VaultFormatError::YamlParseName)?;
-        vault.name = Nested::new(VaultName::from_named(name).into());
-        serde_yaml::to_string(&vault)
-            .map(VaultYamlBlob::from_trusted)
-            .map_err(VaultFormatError::YamlSerialize)
+        let vault = self.read_projection(VaultFormatError::YamlParseName)?;
+        let store_id = match &vault.store_id {
+            VaultStoreIdentity::Assigned(id) => VaultStoreIdentityRef::Assigned(id),
+            VaultStoreIdentity::Unassigned => VaultStoreIdentityRef::Unassigned,
+        };
+        VaultRecordSet {
+            records: vault.records,
+        }
+        .write_yaml_with_name_architecture(
+            store_id,
+            VaultNameRef::Named(name),
+            VaultVersionWrite::Version(vault.vault_version.into()),
+            &vault.architecture,
+        )
     }
 
     /// Read the monotonic revision counter from on-disk YAML.
@@ -170,7 +179,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseStoreId)?;
-        match vault.store_id.curr()? {
+        match vault.store_id {
             VaultStoreIdentity::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
                 crate::StoreId::parse(&id)?.to_string(),
             )),
@@ -186,7 +195,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseArchitecture)?;
-        Ok(vault.architecture.curr()?)
+        Ok(vault.architecture)
     }
 
     /// Deserialize records using the selected persisted format.
@@ -204,7 +213,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
 
         let vault = self.read_projection(|_| VaultFormatError::YamlMissingSections)?;
-        vault.into_stored_records()
+        Ok(vault.records)
     }
 }
 
