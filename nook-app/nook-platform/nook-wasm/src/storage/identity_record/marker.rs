@@ -50,20 +50,8 @@ struct StateObject;
 
 impl<'de> Deserialize<'de> for StateObject {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_map(Self)
-    }
-}
-
-impl<'de> Visitor<'de> for StateObject {
-    type Value = Self;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("an identity transaction state object")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
         // Skip signed events and sealed envelopes without copying them.
-        IgnoredAny::deserialize(MapAccessDeserializer::new(map))?;
-        Ok(self)
+        deserializer.deserialize_map(IgnoredAny)?;
+        Ok(Self)
     }
 }
