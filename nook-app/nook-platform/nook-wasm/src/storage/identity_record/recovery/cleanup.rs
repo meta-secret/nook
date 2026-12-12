@@ -12,6 +12,7 @@ use nook_app_common::{
 };
 use rexie::TransactionMode;
 
+use super::super::marker::MarkerObject;
 use super::RetiredInstallation;
 use serde::{Deserialize, Serialize};
 
@@ -61,7 +62,7 @@ impl VersionFamily for LocalIdentityRecoveryVersions {
 
 impl LocalIdentityRecoveryV1 {
     fn decode(raw: &str) -> Result<LocalIdentityRecovery, NookError> {
-        let stored: Self = serde_json::from_str(raw)
+        let MarkerObject(stored) = serde_json::from_str::<MarkerObject<Self>>(raw)
             .map_err(|_| NookError::IndexedDb("Recovery cleanup decode error.".to_owned()))?;
         LocalIdentityRecoveryVersions::V1(stored)
             .curr()
@@ -181,10 +182,14 @@ mod tests {
             LocalIdentityRecovery::decode(r#"{"has_remaining_local_identities":true}"#)?,
             marker
         );
-        assert!(
-            LocalIdentityRecovery::decode(r#"{"version":2,"has_remaining_local_identities":true}"#)
-                .is_err()
-        );
+        for invalid in [
+            "[null,false]",
+            r#"{"version":2,"has_remaining_local_identities":true}"#,
+            r#"{"has_remaining_local_identities":true,"has_remaining_local_identities":false}"#,
+            r#"{"has_remaining_local_identities":false}{}"#,
+        ] {
+            assert!(LocalIdentityRecovery::decode(invalid).is_err());
+        }
         Ok(())
     }
 

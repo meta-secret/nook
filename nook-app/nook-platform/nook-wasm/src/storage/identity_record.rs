@@ -24,6 +24,7 @@ use rexie::TransactionMode;
 mod join_reservation;
 pub(crate) use join_reservation::JoinReservation;
 mod lookup;
+mod marker;
 mod pending_genesis_store;
 mod transition_context;
 pub(crate) use lookup::{

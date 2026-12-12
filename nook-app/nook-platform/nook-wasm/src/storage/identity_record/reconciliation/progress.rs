@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Serialized marker progression, separate from runtime continuations.
+use super::super::marker::MarkerObject;
 use super::NookError;
 use nook_app_common::{
     Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
@@ -62,13 +63,21 @@ pub(super) enum PendingIdentityReconciliationProgress {
     },
 }
 
+#[derive(serde::Deserialize)]
+struct ReconciliationFields {
+    #[serde(rename = "progress")]
+    _progress: MarkerObject<serde::de::IgnoredAny>,
+}
+
 impl PendingIdentityReconciliationV2 {
     pub(super) fn decode(raw: &str) -> Result<PendingIdentityReconciliation, NookError> {
-        let stored: Self = serde_json::from_str(raw).map_err(|_| {
-            NookError::IndexedDb(
-                "Identity reconciliation marker decode error: invalid record.".to_owned(),
-            )
-        })?;
+        let stored = serde_json::from_str::<MarkerObject<ReconciliationFields>>(raw)
+            .and_then(|_| serde_json::from_str::<Self>(raw))
+            .map_err(|_| {
+                NookError::IndexedDb(
+                    "Identity reconciliation marker decode error: invalid record.".to_owned(),
+                )
+            })?;
         PendingIdentityReconciliationVersions::V2(stored)
             .curr()
             .map_err(nook_core::MultiDeviceError::from)
@@ -199,6 +208,20 @@ mod tests {
         let read = PendingIdentityReconciliation::decode(&encoded)?;
         assert_eq!(read, marker);
         assert_eq!(read.encode()?, encoded);
+        let positional = serde_json::to_string(&(
+            &marker.store_id,
+            &marker.previous_key_epoch,
+            &marker.previous_checkpoint,
+            &marker.progress,
+        ))?;
+        assert!(PendingIdentityReconciliation::decode(&positional).is_err());
+        let array_progress = r#"{
+            "storeId":"store_abcdefghijk",
+            "previousKeyEpoch":"sha256u:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "previousCheckpoint":"sha256u:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "progress":["committed","sha256u:ccccccccccccccccccccccccccccccccccccccccccc","sha256u:ddddddddddddddddddddddddddddddddddddddddddd"]
+        }"#;
+        assert!(PendingIdentityReconciliation::decode(array_progress).is_err());
         Ok(())
     }
 
