@@ -12,7 +12,7 @@ use nook_core::{EventGraph, EventLookup, VaultMetaState, VaultStoreIdentityRef};
 /// this device has an envelope to reconcile.
 enum ConnectedIdentityEvidence<'a> {
     Legacy(&'a VaultMetaState),
-    Events(EventEvidence),
+    Events(Box<EventEvidence>),
 }
 
 struct EventEvidence {
@@ -87,14 +87,14 @@ impl NookVaultManager {
                 .filter(|event_id| graph.is_ancestor(event_id, &checkpoint_event_id))
                 .map(|event_id| IdentityVaultEventId::parse(event_id.as_str()))
                 .collect::<Result<Vec<_>, _>>()?;
-            ConnectedIdentityEvidence::Events(EventEvidence {
+            ConnectedIdentityEvidence::Events(Box::new(EventEvidence {
                 graph,
                 key_epoch: IdentityVaultEventId::parse(&key_epoch)?,
                 checkpoint: IdentityVaultEventId::parse(&checkpoint)?,
                 committed_event_ids,
                 checkpoint_ancestors,
                 verified_previous_key_epoch,
-            })
+            }))
         } else {
             ConnectedIdentityEvidence::Legacy(&self.vault.meta)
         };
