@@ -542,11 +542,11 @@ secrets:
             anyhow::bail!("expected two test rows");
         };
         assert_eq!(
-            old.secret_type.as_family().version(),
+            old.secret_type.as_ref().version(),
             RecordTypeDeclarationV1::VERSION
         );
         assert_eq!(
-            sibling.secret_type.as_family().version(),
+            sibling.secret_type.as_ref().version(),
             RecordTypeDeclarationVersions::CURRENT
         );
         let normalized = StoredVaultYamlVersions::V2(mixed.clone()).curr();
@@ -566,7 +566,7 @@ secrets:
         assert_eq!(upgraded.key, old.key);
         assert_eq!(upgraded.value, old.value);
         assert_eq!(
-            upgraded.secret_type.as_family().version(),
+            upgraded.secret_type.as_ref().version(),
             RecordTypeDeclarationVersions::CURRENT
         );
         assert_eq!(preserved, sibling);

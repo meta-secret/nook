@@ -407,7 +407,7 @@ mod browser_tests {
                 .map_err(|_| anyhow::anyhow!("missing test origin"))?
         );
         assert_eq!(
-            rp_id.as_family().signed(),
+            rp_id.as_ref().signed(),
             &nook_core::CreationRpId::Unrecorded
         );
         assert_eq!(

@@ -354,7 +354,7 @@ impl IdentityProvenanceVersions {
 
     pub(super) fn unrecorded(evidence: &Nested<Self>) -> bool {
         matches!(
-            evidence.as_family(),
+            evidence.as_ref(),
             Self::V1(IdentityProvenanceV1::Unrecorded) | Self::V2(IdentityProvenanceV2::Unrecorded)
         )
     }
@@ -399,7 +399,7 @@ pub enum EventCopyComparison {
 impl IdentityEventV2 {
     /// Storage readers resolve historical evidence before returning an event.
     pub fn provenance(&self) -> EventResult<&IdentityProvenance> {
-        match self.provenance.as_family() {
+        match self.provenance.as_ref() {
             IdentityProvenanceVersions::V2(evidence) => Ok(evidence),
             IdentityProvenanceVersions::V1(_) => Err(EventError::IdentityControlInvalid(
                 "historical evidence requires migration".to_owned(),
@@ -484,7 +484,7 @@ impl IdentityEventV2 {
             purpose: SignaturePurpose::IdentityProvenanceV1,
             event_id: self.provenance_id()?,
             origin,
-            rp_id: rp_id.as_family().signed(),
+            rp_id: rp_id.as_ref().signed(),
             recipients,
         };
         signature.verify(&message.canonical_bytes()?, key)
@@ -678,7 +678,7 @@ mod tests {
             IdentityEventV2::VERSION
         );
         assert_eq!(
-            mixed.provenance.as_family().version(),
+            mixed.provenance.as_ref().version(),
             IdentityProvenanceV1::VERSION
         );
         let current = IdentityEvent::parse_storage_bytes(&stored)?;
@@ -688,7 +688,7 @@ mod tests {
             VersionedObject::version_of(&mixed)
         );
         assert_eq!(
-            current.provenance.as_family().version(),
+            current.provenance.as_ref().version(),
             IdentityProvenanceV2::VERSION
         );
         assert_eq!(
@@ -714,8 +714,8 @@ mod tests {
         else {
             anyhow::bail!("missing migrated evidence");
         };
-        assert_eq!(rp_id.as_family().version(), CreationRpIdV1::VERSION);
-        assert_eq!(rp_id.as_family().signed(), &old_rp);
+        assert_eq!(rp_id.as_ref().version(), CreationRpIdV1::VERSION);
+        assert_eq!(rp_id.as_ref().signed(), &old_rp);
         assert_eq!(signature, &old_signature);
         assert_eq!(IdentityEventVersions::V2(mixed).curr(), current);
         assert_eq!(

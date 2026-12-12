@@ -18,17 +18,18 @@ impl<F: VersionFamily> Nested<F> {
         Self(family)
     }
 
-    #[must_use]
-    pub const fn as_family(&self) -> &F {
-        let Self(family) = self;
-        family
-    }
-
     /// Resolve this child and its descendants to their current payloads.
     #[must_use]
     pub fn curr(self) -> Current<F> {
         let Self(family) = self;
         family.curr()
+    }
+}
+
+impl<F: VersionFamily> AsRef<F> for Nested<F> {
+    fn as_ref(&self) -> &F {
+        let Self(family) = self;
+        family
     }
 }
 
@@ -51,7 +52,7 @@ impl<'a, F: VersionFamily> From<&'a F> for NestedWire<'a, F> {
 // Serde's `into` attribute clones the source and cannot borrow this view.
 impl<F: VersionFamily + Serialize> Serialize for Nested<F> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        NestedWire::from(self.as_family()).serialize(serializer)
+        NestedWire::from(self.as_ref()).serialize(serializer)
     }
 }
 
