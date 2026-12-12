@@ -3,7 +3,8 @@
 use std::{fmt, mem};
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
@@ -13,21 +14,14 @@ use crate::{DeviceSigningPublicKeyVersions, MultiDeviceResult};
 
 impl Versioned for IdentityDirectoryV1 {
     type Family = IdentityDirectoryVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 impl VersionFamily for IdentityDirectoryVersions {
     type History = Initial<IdentityDirectoryV1>;
     const ID: ObjectId = ObjectId::IdentityDirectory;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(directory) => VersionedObject::version_of(directory),
         }
