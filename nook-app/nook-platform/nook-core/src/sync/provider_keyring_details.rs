@@ -10,7 +10,7 @@ use nook_auth2::MemberLabel;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use crate::errors::{EventError, VaultResult};
+use crate::errors::{EventError, ValidationError, VaultResult};
 use crate::{
     AppId, AppKey, CreationOrigin, CreationRpId, CreatorDevice, CreatorDeviceRequest,
     CredentialCheckReport, FilingIdentity, IdentityControlLog, IdentityControlOperation,
@@ -237,7 +237,7 @@ impl<'a> VerifiedKeyring<'a> {
 }
 
 impl TryFrom<&IdentityEvent> for ProviderVaultTime {
-    type Error = crate::errors::ValidationError;
+    type Error = ValidationError;
 
     fn try_from(event: &IdentityEvent) -> Result<Self, Self::Error> {
         Ok(Self::Reported {
