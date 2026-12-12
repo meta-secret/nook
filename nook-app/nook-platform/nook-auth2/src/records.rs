@@ -218,15 +218,6 @@ impl VersionFamily for RecordTypeDeclarationVersions {
 }
 
 impl RecordTypeDeclarationV1 {
-    pub(crate) fn projection_versioned_types() -> Vec<nook_app_common::VersionedObject> {
-        use crate::multi_device_api::VaultMetaRecord;
-        vec![
-            Self::descriptor(),
-            SecretType::descriptor(),
-            VaultMetaRecord::descriptor(),
-        ]
-    }
-
     pub fn is_undeclared(&self) -> bool {
         matches!(self, Self::Undeclared)
     }
