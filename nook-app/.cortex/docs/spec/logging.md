@@ -38,7 +38,7 @@ See [Agent rule: use app logs](#agent-rule-use-app-logs-for-playwright-debug-and
   - Responsibility: `tracing` subscriber + reloadable level filter, `IndexedDbLayer` persistence (rexie), dump/flush/clear
 - **Web shim / console authority**
   - File: [`runtime/log.ts`](../../../nook-web/nook-web-shared/src/vault-app/lib/runtime/log.ts)
-  - Responsibility: `createLogger(scope)`, `console.*` capture, `window.__nookConsole.echo`, initial level, flush loop, `window.__nookLog`
+  - Responsibility: `createLogger(scope)`, `console.*` capture, `window.__nookConsole.echo`, initial level, write deadline, `window.__nookLog`
 - **Viewer**
   - File: [`LogsPage.svelte`](../../../nook-web/nook-web-shared/src/vault-app/lib/components/LogsPage.svelte)
   - Responsibility: `/logs` page: filter, pagination, copy, clear
@@ -62,6 +62,12 @@ See [Agent rule: use app logs](#agent-rule-use-app-logs-for-playwright-debug-and
   prefer `createLogger(scope)` in app code, but stray console calls are not lost.
 - **Storage:** IndexedDB database `nook_logs`, store `logs` (auto-increment ring
   buffer, newest ~5000 entries kept). Separate from the vault DB (`nook_db`).
+- **Write deadline** — the first pending record arms one 250 ms timer. JavaScript
+  records, the pre-init backlog and Rust tracing echoes share that deadline.
+  Later records do not postpone it. The viewer flushes pending records when
+  reading pages or counts. Those reads, clear requests and flushes share one
+  writer. Suspension retires queued viewer requests and waits for active
+  operations and the trailing batch before local data cleanup.
 - **Entry shape:** `{ ts, level, scope, message, data? }`.
 - **Bindings:** `log_record` (message-only persist), `log_record_with_data`
   (serialized context persist), `log_init`, `log_set_level`, `log_get_level`,
@@ -169,8 +175,9 @@ serves `/logs` and `/app-logs`. A Simple preview mounted at `/simple/` serves
   e.g. `tracing::debug!(scope = "vault-sync", action = %label, "reconciled")`.
   Never log secrets/keys/passwords. Prefer instrumenting spots already covered by
   tests so the `nook-core` coverage floor holds.
-- **Rust status channel:** the manager `status_tx` channel is still drained by
-  `$lib/nook` into the `wasm` scope at `debug`.
+- **Rust status channel:** `$lib/nook` awaits batches from a detached receiver
+  and logs them in the `wasm` scope at `debug`. Waiting holds no manager borrow.
+  Closing the last sender wakes the consumer and releases the receiver.
 
 ## e2e integration (per-test log attachment)
 
