@@ -14,9 +14,8 @@ mod model;
 mod vault_yaml;
 
 pub use model::*;
-use nook_app_common::{Current, MigrationError, Nested, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{Current, Nested, ObjectVersion, VersionFamily, Versioned};
 use serde::Deserialize;
-use serde::de::Error as DecodeError;
 use vault_yaml::{
     StoredVaultYamlV1, StoredVaultYamlV2, StoredVaultYamlVersions, ValidatedProjection,
 };
@@ -39,12 +38,6 @@ pub struct VaultLabelUpdate<'a> {
 #[derive(Deserialize)]
 struct ProjectionHeader {
     schema_version: ObjectVersion,
-}
-
-impl From<MigrationError> for VaultFormatError {
-    fn from(error: MigrationError) -> Self {
-        Self::YamlParseVersion(DecodeError::custom(error))
-    }
 }
 
 /// Borrowed persisted vault content with owned format transitions.
@@ -121,7 +114,7 @@ impl<'a> VaultFormatDocument<'a> {
                 });
             }
         };
-        family.curr()?.admit()
+        family.curr().admit()
     }
 
     /// Inspect the writer discriminator even for an unsupported projection.

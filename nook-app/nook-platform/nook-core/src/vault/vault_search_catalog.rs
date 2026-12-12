@@ -19,7 +19,7 @@ use crate::{
 };
 use hmac::{Hmac, KeyInit, Mac};
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -219,9 +219,9 @@ impl VersionFamily for SecretSearchCatalogBucketVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -347,9 +347,7 @@ impl SecretSearchCatalog {
                 .into());
             }
         };
-        let mut bucket = source
-            .curr()
-            .map_err(|error| SessionError::SearchCatalogInvalid(error.to_string()))?;
+        let mut bucket = source.curr();
         if bucket.bucket != u8::from(expected_bucket) {
             return Err(SessionError::SearchCatalogInvalid(
                 "catalog bucket header does not match its storage key".to_owned(),

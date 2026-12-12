@@ -15,7 +15,7 @@ use crate::vault_wire::SecretPayloadYaml;
 use crate::{AuthenticatorSecret, CreditCardSecret, SecretId};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -304,9 +304,9 @@ impl VersionFamily for PasskeySecretVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(value) = self;
-        Ok(value)
+        value
     }
 }
 
@@ -585,11 +585,7 @@ impl SecretValue {
             SecretType::Passkey => {
                 let stored =
                     serde_yaml::from_str(yaml).map_err(SecretPayloadError::InvalidPasskeyYaml)?;
-                let passkey = PasskeySecretVersions::V1(stored).curr().map_err(|error| {
-                    SecretPayloadError::InvalidPasskey {
-                        reason: error.to_string(),
-                    }
-                })?;
+                let passkey = PasskeySecretVersions::V1(stored).curr();
                 passkey.validate()?;
                 Ok(Self::Passkey(passkey))
             }
