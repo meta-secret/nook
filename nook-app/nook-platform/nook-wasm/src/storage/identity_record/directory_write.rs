@@ -1,12 +1,13 @@
 //! Ownership returned by a successful identity-directory persistence operation.
+use nook_auth2::IdentityDirectoryV1;
 use nook_core::IdentityDirectory;
 
 pub(crate) struct IdentityDirectoryWrite<T> {
     pub(crate) directory: IdentityDirectory,
     pub(crate) value: T,
 }
-impl From<IdentityDirectory> for IdentityDirectoryWrite<()> {
-    fn from(directory: IdentityDirectory) -> Self {
+impl From<IdentityDirectoryV1> for IdentityDirectoryWrite<()> {
+    fn from(directory: IdentityDirectoryV1) -> Self {
         Self {
             directory,
             value: (),
