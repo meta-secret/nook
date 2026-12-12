@@ -71,8 +71,12 @@ export async function openStoreId(page: Page): Promise<string> {
  * recovery, which opens no vault by itself. */
 async function openStoreIdOrNone(device: Page): Promise<string> {
   const yaml = await readLocalVaultYamlFromIdb(device)
-  const storeId = yaml.match(/^store_id:\s*(\S+)/m)?.[1]
-  return storeId ? storeId : ''
+  switch (yaml) {
+    case '':
+      return ''
+    default:
+      return storeIdOfVaultYaml(yaml)
+  }
 }
 
 /** Save this signed backup grant, or open its already-held, verified local copy. */
