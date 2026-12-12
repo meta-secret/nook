@@ -5,7 +5,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use nook_auth2::OpaqueCiphertext;
 use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
@@ -21,11 +24,11 @@ pub enum EpochVaultNameV1 {
     Named(OpaqueCiphertext),
 }
 
-pub use self::EpochVaultNameV1 as EpochVaultName;
+pub type EpochVaultName = Current<EpochVaultNameVersions>;
 
 impl Versioned for EpochVaultNameV1 {
-    const ID: ObjectId = ObjectId::EpochVaultName;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = EpochVaultNameVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum EpochVaultNameVersions {
@@ -33,27 +36,28 @@ pub enum EpochVaultNameVersions {
 }
 
 impl VersionFamily for EpochVaultNameVersions {
-    type Current = EpochVaultName;
+    const ID: ObjectId = ObjectId::EpochVaultName;
+    type History = Initial<EpochVaultNameV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => EpochVaultNameV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
 }
 
-impl From<OpaqueCiphertext> for EpochVaultName {
+impl From<OpaqueCiphertext> for EpochVaultNameV1 {
     fn from(name: OpaqueCiphertext) -> Self {
         Self::Named(name)
     }
 }
 
-impl EpochVaultName {
+impl EpochVaultNameV1 {
     pub(crate) fn is_unnamed(&self) -> bool {
         matches!(self, Self::Unnamed)
     }

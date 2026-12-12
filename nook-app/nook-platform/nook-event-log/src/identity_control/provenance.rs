@@ -2,14 +2,17 @@
 //! original event without changing its content address or its control signature.
 
 use ed25519_dalek::VerifyingKey;
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
 use crate::{
     CanonicalEventBodyBytes, Ed25519Signature, EventError, EventId, EventResult,
-    IdentityControlOperation, IdentityEvent, SigningIdentity,
+    IdentityControlOperation, IdentityEventV2, SigningIdentity,
 };
 
 /// A browser's canonical HTTP(S) origin. Exactly one origin, never a page URL.
@@ -113,12 +116,12 @@ pub enum IdentityProvenanceV1 {
     },
 }
 
-pub use self::CreationRpIdV1 as CreationRpId;
-pub use self::IdentityProvenanceV1 as IdentityProvenance;
+pub type CreationRpId = Current<CreationRpIdVersions>;
+pub type IdentityProvenance = Current<IdentityProvenanceVersions>;
 
 impl Versioned for CreationRpIdV1 {
-    const ID: ObjectId = ObjectId::CreationRpId;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = CreationRpIdVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum CreationRpIdVersions {
@@ -126,23 +129,24 @@ pub enum CreationRpIdVersions {
 }
 
 impl VersionFamily for CreationRpIdVersions {
-    type Current = CreationRpId;
+    const ID: ObjectId = ObjectId::CreationRpId;
+    type History = Initial<CreationRpIdV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => CreationRpIdV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(rp_id) = self;
         Ok(rp_id)
     }
 }
 
 impl Versioned for IdentityProvenanceV1 {
-    const ID: ObjectId = ObjectId::IdentityProvenance;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = IdentityProvenanceVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum IdentityProvenanceVersions {
@@ -150,15 +154,16 @@ pub enum IdentityProvenanceVersions {
 }
 
 impl VersionFamily for IdentityProvenanceVersions {
-    type Current = IdentityProvenance;
+    const ID: ObjectId = ObjectId::IdentityProvenance;
+    type History = Initial<IdentityProvenanceV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => IdentityProvenanceV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(provenance) = self;
         match provenance {
             IdentityProvenanceV1::Unrecorded => Ok(IdentityProvenance::Unrecorded),
@@ -169,7 +174,7 @@ impl VersionFamily for IdentityProvenanceVersions {
                 signature,
             } => Ok(IdentityProvenance::Recorded {
                 origin,
-                rp_id: CreationRpIdVersions::V1(rp_id).into_current()?,
+                rp_id: CreationRpIdVersions::V1(rp_id).curr()?,
                 recipients,
                 signature,
             }),
@@ -177,7 +182,7 @@ impl VersionFamily for IdentityProvenanceVersions {
     }
 }
 
-impl IdentityProvenance {
+impl IdentityProvenanceV1 {
     // Serde's skip_serializing_if callback requires a boolean. Omitting this
     // field preserves the previous storage form for existing records.
     pub(super) fn unrecorded(&self) -> bool {
@@ -221,7 +226,7 @@ pub enum EventCopyComparison {
     Diverged,
 }
 
-impl IdentityEvent {
+impl IdentityEventV2 {
     #[must_use]
     pub fn compare_copy(&self, other: &Self) -> EventCopyComparison {
         match (&self.provenance, &other.provenance) {
@@ -307,12 +312,12 @@ impl IdentityEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::IdentityEventVersions;
     use crate::identity_control::test_fixtures::{
         AppKey, IdentityControlLog, IdentityEventBody, IdentityEventInsertStatus,
         IdentityEventSigning, IdentityGenesisRequest, IdentityId, IdentityMemberKeys, IsoTimestamp,
         MemberLabel,
     };
+    use crate::{IdentityEvent, IdentityEventV1, IdentityEventVersions};
     use nook_app_common::Migration;
 
     #[test]
@@ -415,16 +420,16 @@ mod tests {
         let storage = annotated.serialize_storage_yaml()?;
         assert_eq!(IdentityEvent::parse_storage_bytes(&storage)?, annotated);
         let downgrade = Migration {
-            from: ObjectVersion::V2_0_0,
-            to: ObjectVersion::V1_0_0,
+            from: IdentityEventV2::VERSION,
+            to: IdentityEventV1::VERSION,
         };
         let source = IdentityEventVersions::V2(annotated.clone());
         assert!(
-            matches!(source.migrate(downgrade), Err(MigrationError::Unsupported(path)) if path == downgrade)
+            matches!(source.migrate(downgrade.clone()), Err(MigrationError::Unsupported(path)) if path == downgrade)
         );
         let legacy: LegacyIdentityEvent = serde_yaml::from_slice(storage.as_ref())?;
         let legacy_copy = serde_yaml::to_string(&legacy)?.into_bytes().into();
-        assert_eq!(bare.serialize_storage_yaml()?, legacy_copy);
+        assert_ne!(bare.serialize_storage_yaml()?, legacy_copy);
         let stripped = IdentityEvent::parse_storage_bytes(&legacy_copy)?;
         assert_eq!(stripped, bare);
         let id = &bare.body.identity_id;
@@ -450,6 +455,32 @@ mod tests {
                 merged.log.storage_bytes()?,
                 vec![(annotated.id()?, storage.clone())]
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn signed_evidence_requires_one_explicit_current_version() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let annotated = author
+            .genesis()?
+            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
+        let json = serde_json::to_string(&annotated)?;
+        let version = format!(r#""version":"{}","#, IdentityEventV2::VERSION);
+        assert!(json.contains(&version));
+        assert_eq!(serde_json::from_str::<IdentityEventV2>(&json)?, annotated);
+        assert!(serde_json::from_str::<IdentityEventV1>(&json).is_err());
+        for replacement in [
+            String::new(),
+            format!(r#""version":"{}","#, IdentityEventV1::VERSION),
+            format!("{version}{version}"),
+            r#""version":null,"#.to_owned(),
+            r#""version":"99.0.0","#.to_owned(),
+        ] {
+            let altered = json.replacen(&version, &replacement, 1);
+            assert!(serde_json::from_str::<IdentityEventV1>(&altered).is_err());
+            assert!(serde_json::from_str::<IdentityEventV2>(&altered).is_err());
+            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
         }
         Ok(())
     }

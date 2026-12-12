@@ -1,6 +1,9 @@
 //! Vault event envelope, typed domain operations, and signing helpers.
 
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
+};
 use nook_auth2::RecordTypeDeclaration;
 use std::{fmt, str};
 
@@ -17,7 +20,6 @@ use nook_auth2::{
     SentinelParticipantCount, SentinelShareIndex, SentinelThreshold, Sha256Hex, StoreId,
     StoredRecordPayload, StoredSecretRecord,
 };
-use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(test)]
@@ -209,11 +211,11 @@ pub enum VaultOperationV1 {
     },
 }
 
-pub use self::VaultOperationV1 as VaultOperation;
+pub type VaultOperation = Current<VaultOperationVersions>;
 
 impl Versioned for VaultOperationV1 {
-    const ID: ObjectId = ObjectId::VaultOperation;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultOperationVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum VaultOperationVersions {
@@ -221,21 +223,22 @@ pub enum VaultOperationVersions {
 }
 
 impl VersionFamily for VaultOperationVersions {
-    type Current = VaultOperation;
+    const ID: ObjectId = ObjectId::VaultOperation;
+    type History = Initial<VaultOperationV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultOperationV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(operation) = self;
         operation.migrate_children()
     }
 }
 
-impl VaultOperation {
+impl VaultOperationV1 {
     /// Whether immutable operation history proves Sentinel architecture.
     pub(crate) fn is_sentinel_architecture_evidence(&self) -> bool {
         match self {
@@ -363,11 +366,11 @@ pub struct VaultEventV1 {
     pub signature: Ed25519Signature,
 }
 
-pub use self::VaultEventV1 as VaultEvent;
+pub type VaultEvent = Current<VaultEventVersions>;
 
 impl Versioned for VaultEventV1 {
-    const ID: ObjectId = ObjectId::VaultEvent;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultEventVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum VaultEventVersions {
@@ -375,25 +378,25 @@ pub enum VaultEventVersions {
 }
 
 impl VersionFamily for VaultEventVersions {
-    type Current = VaultEvent;
+    const ID: ObjectId = ObjectId::VaultEvent;
+    type History = Initial<VaultEventV1>;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultEventV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(mut event) = self;
         event.body.actor_signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key)
-                .into_current()?;
+            DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key).curr()?;
         event.body.operations = event
             .body
             .operations
             .into_iter()
             .map(VaultOperationVersions::V1)
-            .map(VersionFamily::into_current)
+            .map(VersionFamily::curr)
             .collect::<Result<_, _>>()?;
         Ok(event)
     }
@@ -409,7 +412,7 @@ pub struct GenesisImportRequest<'a> {
     pub signing_key: &'a SigningKey,
 }
 
-impl VaultEvent {
+impl VaultEventV1 {
     pub fn id(&self) -> EventResult<EventId> {
         self.body.event_id()
     }
@@ -485,7 +488,7 @@ impl VaultEvent {
 ///
 /// Event ids and signatures still use canonical compact JSON body bytes. The
 /// persisted event envelope is pretty YAML so humans can inspect provider files.
-impl VaultEvent {
+impl VaultEventV1 {
     pub fn serialize_event_storage_yaml(event: &VaultEvent) -> EventResult<EventStorageBytes> {
         let mut yaml =
             serde_yaml::to_string(event).map_err(|e| EventError::EventSerialize(e.to_string()))?;
@@ -497,7 +500,7 @@ impl VaultEvent {
 }
 
 /// Parse a stored event from YAML bytes.
-impl VaultEvent {
+impl VaultEventV1 {
     pub fn parse_event_storage_bytes(bytes: &EventStorageBytes) -> EventResult<VaultEvent> {
         let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("event storage bytes are not UTF-8: {e}"))
@@ -506,13 +509,13 @@ impl VaultEvent {
             .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
         stored.body.schema_version.require_supported()?;
         VaultEventVersions::V1(stored)
-            .into_current()
+            .curr()
             .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
     }
 }
 
 /// Parse a remote event and classify errors for provider sync.
-impl VaultEvent {
+impl VaultEventV1 {
     pub fn parse_remote_event_storage_bytes(bytes: &EventStorageBytes) -> EventResult<VaultEvent> {
         VaultEvent::parse_event_storage_bytes(bytes).map_err(|error| match error {
             EventError::ParseStoredEvent(message) => EventError::ParseRemoteEvent(message),
@@ -527,7 +530,7 @@ pub struct GenesisImportPayload {
     pub secrets: Vec<EncryptedSecretPayload>,
 }
 
-impl VaultEvent {
+impl VaultEventV1 {
     pub fn build_genesis_import_event(
         request: GenesisImportRequest<'_>,
     ) -> EventResult<VaultEvent> {
@@ -645,12 +648,12 @@ mod tests {
     fn an_operation_cannot_migrate_to_an_unimplemented_object_revision() {
         use nook_app_common::Migration;
         let requested = Migration {
-            from: ObjectVersion::V1_0_0,
-            to: ObjectVersion::V2_0_0,
+            from: VaultOperationV1::VERSION,
+            to: Version::new(2, 0, 0),
         };
         let operation = VaultOperationVersions::V1(VaultOperationV1::VaultCleared);
         assert!(matches!(
-            operation.migrate(requested),
+            operation.migrate(requested.clone()),
             Err(MigrationError::Unsupported(route)) if route == requested
         ));
     }
