@@ -710,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_wire_preserves_each_variant_without_cloning_or_upgrading() -> anyhow::Result<()> {
+    fn nested_pairs_preserve_exact_bytes_for_each_variant() -> anyhow::Result<()> {
         for (family, wire) in [
             (ModeVersions::V1(ModeV1), "[1,null]"),
             (ModeVersions::V2(ModeV2::Online), r#"[2,"Online"]"#),

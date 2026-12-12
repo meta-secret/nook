@@ -486,7 +486,7 @@ pub mod versioned {
     }
     pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation }
     pub mod nested {
-        pub struct Nested<F>(pub F);
+        pub struct Nested<F>(super::ObjectVersion, F);
         pub struct Reader;
         impl Reader {
             pub fn variant<F, V>(&self, _: fn(V) -> F) -> Result<(), ()> { Ok(()) }

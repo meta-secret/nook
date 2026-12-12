@@ -4,55 +4,38 @@
 
 use super::{Current, ObjectVersion, VersionFamily, Versioned};
 use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{cmp::Ordering, fmt};
 
-/// Stored as `[version, payload]`. The family serializes its payload untagged.
-/// Each concrete payload deserializes separately using the version on the wire.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Nested<F: VersionFamily>(F);
+/// Stored as `[version, payload]`. Only the family supplies its version.
+/// The family serializes its payload untagged.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+pub struct Nested<F: VersionFamily>(ObjectVersion, F);
 
 impl<F: VersionFamily> Nested<F> {
     #[must_use]
-    pub const fn new(family: F) -> Self {
-        Self(family)
+    pub fn new(family: F) -> Self {
+        Self::from(family)
     }
 
     /// Resolve this child and its descendants to their current payloads.
     #[must_use]
     pub fn curr(self) -> Current<F> {
-        let Self(family) = self;
+        let Self(_, family) = self;
         family.curr()
     }
 }
 
 impl<F: VersionFamily> AsRef<F> for Nested<F> {
     fn as_ref(&self) -> &F {
-        let Self(family) = self;
+        let Self(_, family) = self;
         family
     }
 }
 
 impl<F: VersionFamily> From<F> for Nested<F> {
     fn from(family: F) -> Self {
-        Self::new(family)
-    }
-}
-
-/// The stored tag always comes from the borrowed payload's variant.
-#[derive(Serialize)]
-struct NestedWire<'a, F: VersionFamily>(ObjectVersion, &'a F);
-
-impl<'a, F: VersionFamily> From<&'a F> for NestedWire<'a, F> {
-    fn from(family: &'a F) -> Self {
         Self(family.version(), family)
-    }
-}
-
-// Serde's `into` attribute clones the source and cannot borrow this view.
-impl<F: VersionFamily + Serialize> Serialize for Nested<F> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        NestedWire::from(self.as_ref()).serialize(serializer)
     }
 }
 
@@ -155,7 +138,9 @@ where
                 "unsupported nested object version {version}"
             )));
         };
-        match family.version().cmp(&version) {
+        let nested = Nested::from(family);
+        let Nested(actual, _) = &nested;
+        match actual.cmp(&version) {
             Ordering::Equal => {}
             Ordering::Less | Ordering::Greater => {
                 return Err(A::Error::custom(
@@ -165,7 +150,7 @@ where
         }
         match pair.next_element::<IgnoredAny>()? {
             Some(_) => Err(A::Error::invalid_length(3, &self)),
-            None => Ok(Nested::new(family)),
+            None => Ok(nested),
         }
     }
 }
