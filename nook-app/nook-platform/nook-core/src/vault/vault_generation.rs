@@ -12,7 +12,9 @@ mod fingerprint;
 mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -61,7 +63,7 @@ impl VersionFamily for VaultGenerationFormatVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -213,7 +215,7 @@ impl VersionFamily for VaultGenerationStoreVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -286,7 +288,7 @@ impl VersionFamily for VaultGenerationValueVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 

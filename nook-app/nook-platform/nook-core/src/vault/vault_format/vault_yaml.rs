@@ -13,6 +13,7 @@ use crate::{
 };
 use nook_app_common::{
     Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationVersions;
 use serde::{Deserialize, Serialize};
@@ -97,10 +98,10 @@ pub(super) struct ProjectionArchitecture {
 impl From<VaultArchitecture> for ProjectionArchitecture {
     fn from(value: VaultArchitecture) -> Self {
         Self {
-            device_mode: Nested::new(DeviceModeVersions::V1(value.device_mode)),
-            vault_type: Nested::new(VaultTypeVersions::V1(value.vault_type)),
-            replication_type: Nested::new(ReplicationTypeVersions::V1(value.replication_type)),
-            sentinel: Nested::new(SentinelConfigurationVersions::V1(value.sentinel)),
+            device_mode: Nested::new(value.device_mode.into()),
+            vault_type: Nested::new(value.vault_type.into()),
+            replication_type: Nested::new(value.replication_type.into()),
+            sentinel: Nested::new(value.sentinel.into()),
         }
     }
 }
@@ -221,8 +222,8 @@ impl VersionFamily for StoredVaultYamlVersions {
 
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
-            Self::V2(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
@@ -252,6 +253,14 @@ impl StoredVaultYamlVersions {
     }
 }
 
+pub(super) struct ValidatedProjection {
+    pub(super) records: Vec<StoredSecretRecord>,
+    pub(super) architecture: VaultArchitecture,
+    pub(super) name: super::VaultName,
+    pub(super) store_id: super::VaultStoreIdentity,
+    pub(super) vault_version: u64,
+}
+
 impl StoredVaultYamlV2 {
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         // The signed-row partitioner also rejects browser-local credentials.
@@ -259,7 +268,8 @@ impl StoredVaultYamlV2 {
         Ok(StoredVaultYamlVersions::V1(partition).curr()?)
     }
 
-    pub(super) fn into_stored_records(self) -> VaultFormatResult<Vec<StoredSecretRecord>> {
+    /// Validate every section before exposing even a label or authorizing a rewrite.
+    pub(super) fn admit(self) -> VaultFormatResult<ValidatedProjection> {
         let mut records = self
             .secrets
             .into_iter()
@@ -289,7 +299,23 @@ impl StoredVaultYamlV2 {
                 .map(ProjectionRecord::into_stored)
                 .collect::<VaultFormatResult<Vec<_>>>()?,
         );
-        Ok(records)
+        if records
+            .iter()
+            .any(|record| StoredVaultYamlV1::is_local_device_wrapper(record.value.as_str()))
+        {
+            return Err(VaultFormatError::InvalidAuthRecord(
+                "browser-local device wrapper in vault projection".to_owned(),
+            ));
+        }
+        let architecture = self.architecture.curr()?;
+        architecture.validate_records(&records)?;
+        Ok(ValidatedProjection {
+            records,
+            architecture,
+            name: self.name.curr()?,
+            store_id: self.store_id.curr()?,
+            vault_version: self.vault_version,
+        })
     }
 }
 
@@ -306,16 +332,14 @@ impl AuthYamlRecord {
     }
 
     pub(super) fn into_stored_record(self) -> VaultFormatResult<StoredSecretRecord> {
-        let pk_id = crate::AuthKeyId::parse(&self.pk_id)
-            .map(|id| id.to_string())
-            .unwrap_or(self.pk_id);
+        let pk_id = AuthKeyId::parse(&self.pk_id)?;
         Ok(StoredSecretRecord {
-            key: SecretId::from_vault_record(&pk_id),
+            key: SecretId::from_vault_record(pk_id.as_str()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 serde_json::to_string(&AuthEnvelopes {
-                    secrets_key: AgeArmoredCiphertext::from_trusted_armored(self.secrets_key),
-                    members_key: AgeArmoredCiphertext::from_trusted_armored(self.members_key),
+                    secrets_key: AgeArmoredCiphertext::try_from(self.secrets_key)?,
+                    members_key: AgeArmoredCiphertext::try_from(self.members_key)?,
                 })
                 .map_err(VaultFormatError::JsonSerialize)?,
             ),
@@ -325,13 +349,13 @@ impl AuthYamlRecord {
 
 impl MembersYamlRecord {
     pub(super) fn into_stored_record(self) -> VaultFormatResult<StoredSecretRecord> {
-        let pk_id = crate::AuthKeyId::parse(&self.pk_id)
-            .map(|id| id.to_string())
-            .unwrap_or(self.pk_id);
+        let pk_id = AuthKeyId::parse(&self.pk_id)?;
         Ok(StoredSecretRecord {
-            key: SecretId::from_vault_record(&AuthKeyId::parse(&pk_id)?.member_record_key()),
+            key: SecretId::from_vault_record(&pk_id.member_record_key()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(self.ciphertext),
+            value: StoredRecordPayload::from_age_armored(AgeArmoredCiphertext::try_from(
+                self.ciphertext,
+            )?),
         })
     }
 }

@@ -5,7 +5,9 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 //! Where an S3 location's objects start in its bucket.
 
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{ValidationError, ValidationResult};
@@ -49,7 +51,7 @@ impl VersionFamily for S3KeyPrefixVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.version(),
+            Self::V1(value) => VersionedObject::version_of(value),
         }
     }
 
