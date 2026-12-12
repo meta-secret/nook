@@ -455,6 +455,7 @@ impl Default for LocalIdentityKeyring {
 #[cfg(test)]
 mod tests {
     use crate::WrappedAppKeyReplacement;
+    use std::cmp::Ordering;
 
     use super::*;
     use crate::ValidationError;
@@ -575,7 +576,9 @@ mod tests {
         let decoded = LocalIdentityKeyring::decode(&encoded)?;
 
         decoded.validate()?;
-        assert!(serde_json::to_string(&decoded)? == encoded);
+        // Report only the comparison result, never the protected envelope.
+        let wire_comparison = serde_json::to_string(&decoded)?.cmp(&encoded);
+        assert_eq!(wire_comparison, Ordering::Equal);
         assert!(!encoded.contains(app_key.secret_string().as_str()));
         assert_eq!(
             decoded
