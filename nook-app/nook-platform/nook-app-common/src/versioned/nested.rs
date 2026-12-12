@@ -1,13 +1,11 @@
 //! A child carries its original version until the owner explicitly selects current.
 //! Serde derive cannot select the type of the second tuple element from the
-//! first. A seed walks the typed history before decoding that element once.
+//! first. The family's reader selects the concrete payload before decoding it once.
 
-use super::{
-    Current, History, Initial, MigrationError, Next, ObjectVersion, VersionFamily, Versioned,
-};
-use serde::de::{DeserializeSeed, Error, IgnoredAny, SeqAccess, Visitor};
+use super::{Current, MigrationError, ObjectVersion, VersionFamily, Versioned};
+use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::{cmp::Ordering, fmt, marker::PhantomData};
+use std::{cmp::Ordering, fmt};
 
 /// Stored as `[version, payload]`. The family serializes its payload untagged.
 /// Each concrete payload deserializes separately using the version on the wire.
@@ -47,28 +45,74 @@ impl<F: VersionFamily> From<F> for Nested<F> {
 
 impl<F: VersionFamily + Serialize> Serialize for Nested<F> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        const { F::History::CHECK }
         let family = self.as_family();
         (family.version(), family).serialize(serializer)
     }
 }
 
-impl<'de, F: VersionFamily> Deserialize<'de> for Nested<F>
-where
-    Payload<F::History>: DeserializeSeed<'de, Value = F>,
-{
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        const { F::History::CHECK }
-        deserializer.deserialize_tuple(2, NestedVisitor::<F>(PhantomData))
+/// Implemented by each enum stored as a nested value.
+pub trait ReadNested: VersionFamily {
+    /// Select the concrete payload using its explicit wire version.
+    ///
+    /// # Errors
+    /// Reject an unknown version or malformed payload.
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error>;
+}
+
+/// The version has been read. The next sequence element is its payload.
+pub struct NestedPayload<A> {
+    pub version: ObjectVersion,
+    pair: A,
+}
+
+impl<A> NestedPayload<A> {
+    /// Read exactly one concrete payload, checking its tag before deserializing.
+    ///
+    /// # Errors
+    /// Reject a mismatched tag or missing or invalid payload.
+    pub fn read<'de, T>(mut self) -> Result<T, A::Error>
+    where
+        A: SeqAccess<'de>,
+        T: Versioned + Deserialize<'de>,
+    {
+        match self.version.cmp(&T::VERSION) {
+            Ordering::Equal => self
+                .pair
+                .next_element()?
+                .ok_or_else(|| A::Error::custom("missing nested payload")),
+            Ordering::Less | Ordering::Greater => Err(self.unsupported()),
+        }
+    }
+
+    /// Reject an unknown tag without consuming its payload.
+    #[must_use]
+    pub fn unsupported<'de>(self) -> A::Error
+    where
+        A: SeqAccess<'de>,
+    {
+        A::Error::custom(format_args!(
+            "unsupported nested object version {}",
+            self.version
+        ))
     }
 }
 
-struct NestedVisitor<F>(PhantomData<F>);
+impl<'de, F: ReadNested> Deserialize<'de> for Nested<F> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_tuple(
+            2,
+            NestedVisitor {
+                version: F::version,
+            },
+        )
+    }
+}
 
-impl<'de, F: VersionFamily> Visitor<'de> for NestedVisitor<F>
-where
-    Payload<F::History>: DeserializeSeed<'de, Value = F>,
-{
+struct NestedVisitor<F> {
+    version: fn(&F) -> ObjectVersion,
+}
+
+impl<'de, F: ReadNested> Visitor<'de> for NestedVisitor<F> {
     type Value = Nested<F>;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -79,10 +123,11 @@ where
         let version = pair
             .next_element::<ObjectVersion>()?
             .ok_or_else(|| A::Error::invalid_length(0, &self))?;
-        let family = pair
-            .next_element_seed(Payload::<F::History>::new(version))?
-            .ok_or_else(|| A::Error::invalid_length(1, &self))?;
-        match family.version().cmp(&version) {
+        let family = F::read_nested(NestedPayload {
+            version,
+            pair: &mut pair,
+        })?;
+        match (self.version)(&family).cmp(&version) {
             Ordering::Equal => {}
             Ordering::Less | Ordering::Greater => {
                 return Err(A::Error::custom(
@@ -93,55 +138,6 @@ where
         match pair.next_element::<IgnoredAny>()? {
             Some(_) => Err(A::Error::invalid_length(3, &self)),
             None => Ok(Nested::new(family)),
-        }
-    }
-}
-
-struct Payload<H> {
-    version: ObjectVersion,
-    history: PhantomData<H>,
-}
-
-impl<H> Payload<H> {
-    fn new(version: ObjectVersion) -> Self {
-        Self {
-            version,
-            history: PhantomData,
-        }
-    }
-}
-
-impl<'de, T> DeserializeSeed<'de> for Payload<Initial<T>>
-where
-    T: Versioned + Deserialize<'de>,
-    T::Family: From<T>,
-{
-    type Value = T::Family;
-
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        match self.version.cmp(&T::VERSION) {
-            Ordering::Equal => T::deserialize(deserializer).map(Into::into),
-            Ordering::Less | Ordering::Greater => {
-                Err(D::Error::custom("unsupported nested object version"))
-            }
-        }
-    }
-}
-
-impl<'de, H, T> DeserializeSeed<'de> for Payload<Next<H, T>>
-where
-    H: History,
-    T: Versioned<Family = H::Family> + Deserialize<'de>,
-    H::Family: From<T>,
-    Payload<H>: DeserializeSeed<'de, Value = H::Family>,
-{
-    type Value = H::Family;
-
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        match self.version.cmp(&T::VERSION) {
-            Ordering::Equal => T::deserialize(deserializer).map(Into::into),
-            Ordering::Less => Payload::<H>::new(self.version).deserialize(deserializer),
-            Ordering::Greater => Err(D::Error::custom("unsupported nested object version")),
         }
     }
 }

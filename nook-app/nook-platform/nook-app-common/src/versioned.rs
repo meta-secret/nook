@@ -1,13 +1,12 @@
 //! Typed migrations and release-registry identities for persisted structs and enums.
 
 mod nested;
-pub use nested::Nested;
+pub use nested::{Nested, NestedPayload, ReadNested};
 
 use serde::{Deserialize, Serialize};
 use std::any::{TypeId, type_name};
 use std::cmp::Ordering;
 use std::fmt;
-use std::marker::PhantomData;
 use std::num::{NonZeroU32, TryFromIntError};
 use strum::EnumString;
 use thiserror::Error;
@@ -171,45 +170,8 @@ impl fmt::Display for ObjectVersion {
     }
 }
 
-/// First payload in an object's history.
-pub struct Initial<T>(PhantomData<T>);
-
-/// Append a payload with an infallible conversion from its predecessor.
-pub struct Next<H, T>(PhantomData<H>, PhantomData<T>);
-
-/// The only current type is the tail of this family's typed history.
-pub type Current<F> = <<F as VersionFamily>::History as History>::Latest;
-
-/// The private routing bound restricts histories to `Initial` and `Next`.
-pub trait History: Routing<Self::Family> {
-    type Family: VersionFamily;
-    type Latest: Versioned<Family = Self::Family>;
-    const CHECK: ();
-}
-
-impl<T: Versioned> History for Initial<T> {
-    type Family = T::Family;
-    type Latest = T;
-    const CHECK: () = ();
-}
-
-impl<H, T> History for Next<H, T>
-where
-    H: History,
-    H::Latest: TryFrom<H::Family, Error = MigrationError>,
-    H::Family: From<T>,
-    T: Versioned<Family = H::Family> + From<H::Latest>,
-{
-    type Family = H::Family;
-    type Latest = T;
-    const CHECK: () = {
-        let () = H::CHECK;
-        assert!(
-            T::VERSION.get() > H::Latest::VERSION.get(),
-            "object versions must strictly increase"
-        );
-    };
-}
+/// The owning enum selects its current concrete payload.
+pub type Current<F> = <F as VersionFamily>::Current;
 
 /// Both versions refer to the same object's history.
 ///
@@ -239,74 +201,21 @@ pub enum MigrationError {
     },
 }
 
-// Internal to this module. Owners supply adjacent typed conversions only.
-pub trait Routing<F> {
-    fn route(input: Destination<F>) -> Result<F, MigrationError>;
-}
-
-pub struct Destination<F> {
-    value: F,
-    to: ObjectVersion,
-}
-
-impl<F: VersionFamily> Destination<F> {
-    fn via<H: History<Family = F>>(self) -> Result<F, MigrationError> {
-        let from = self.value.version();
-        match from.cmp(&self.to) {
-            Ordering::Equal => Ok(self.value),
-            Ordering::Greater => Err(MigrationError::Unsupported(Migration { from, to: self.to })),
-            Ordering::Less => H::route(self),
-        }
-    }
-
-    fn unsupported(self) -> MigrationError {
-        MigrationError::Unsupported(Migration {
-            from: self.value.version(),
-            to: self.to,
-        })
-    }
-}
-
-impl<T: Versioned> Routing<T::Family> for Initial<T> {
-    fn route(input: Destination<T::Family>) -> Result<T::Family, MigrationError> {
-        Err(input.unsupported())
-    }
-}
-
-impl<H, T> Routing<H::Family> for Next<H, T>
-where
-    H: History,
-    H::Latest: TryFrom<H::Family, Error = MigrationError>,
-    H::Family: From<T>,
-    T: Versioned<Family = H::Family> + From<H::Latest>,
-{
-    fn route(input: Destination<H::Family>) -> Result<H::Family, MigrationError> {
-        match input.to.cmp(&T::VERSION) {
-            Ordering::Less => input.via::<H>(),
-            Ordering::Greater => Err(input.unsupported()),
-            Ordering::Equal => {
-                let predecessor = Destination {
-                    value: input.value,
-                    to: H::Latest::VERSION,
-                }
-                .via::<H>()?;
-                let payload = H::Latest::try_from(predecessor)?;
-                Ok(T::from(payload).into())
-            }
-        }
-    }
-}
-
 /// Implemented by each object's enum of supported payloads. The storage
 /// adapter decodes a concrete source variant before calling `migrate`.
 pub trait VersionFamily: Sized {
     const ID: ObjectId;
-    type History: History<Family = Self>;
-    const CHECK: () = Self::History::CHECK;
+    type Current: Versioned<Family = Self>;
     const CURRENT: ObjectVersion = Current::<Self>::VERSION;
 
     #[must_use]
     fn version(&self) -> ObjectVersion;
+
+    /// Move one step forward. Families with a single version are already current.
+    #[must_use]
+    fn advance(self) -> Self {
+        self
+    }
 
     /// Extract the current payload, resolving independently versioned children.
     ///
@@ -317,8 +226,7 @@ pub trait VersionFamily: Sized {
     /// # Errors
     /// Reject a mismatched source, unsupported path or wrong destination.
     fn migrate(self, migration: Migration) -> Result<Self, MigrationError> {
-        const { Self::History::CHECK }
-        let actual = self.version();
+        let mut actual = self.version();
         match actual.cmp(&migration.from) {
             Ordering::Equal => {}
             Ordering::Less | Ordering::Greater => {
@@ -328,18 +236,29 @@ pub trait VersionFamily: Sized {
                 });
             }
         }
-        let converted = Destination {
-            value: self,
-            to: migration.to,
+        match migration.to.cmp(&Current::<Self>::VERSION) {
+            Ordering::Greater => return Err(MigrationError::Unsupported(migration)),
+            Ordering::Less | Ordering::Equal => {}
         }
-        .via::<Self::History>()?;
-        let actual = converted.version();
-        match actual.cmp(&migration.to) {
-            Ordering::Equal => Ok(converted),
-            Ordering::Less | Ordering::Greater => Err(MigrationError::TargetMismatch {
-                requested: migration.to,
-                actual,
-            }),
+        let mut value = self;
+        loop {
+            match actual.cmp(&migration.to) {
+                Ordering::Equal => return Ok(value),
+                Ordering::Greater => return Err(MigrationError::Unsupported(migration)),
+                Ordering::Less => {}
+            }
+            let previous = actual;
+            value = value.advance();
+            actual = value.version();
+            match actual.cmp(&previous) {
+                Ordering::Greater => {}
+                Ordering::Less | Ordering::Equal => {
+                    return Err(MigrationError::TargetMismatch {
+                        requested: migration.to,
+                        actual,
+                    });
+                }
+            }
         }
     }
 
@@ -389,12 +308,26 @@ pub trait Versioned: Sized + 'static {
     const VERSION: ObjectVersion;
     type Family: VersionFamily;
 
+    /// Convert to a strictly newer concrete payload of the same family.
+    #[must_use]
+    fn upgrade<T>(self) -> T
+    where
+        T: Versioned<Family = Self::Family> + From<Self>,
+    {
+        const {
+            assert!(
+                T::VERSION.get() > Self::VERSION.get(),
+                "object versions must strictly increase"
+            )
+        }
+        T::from(self)
+    }
+
     #[must_use]
     fn descriptor() -> VersionedObject
     where
-        Self::Family: VersionFamily<History: History<Latest = Self>>,
+        Self::Family: VersionFamily<Current = Self>,
     {
-        const { <Self::Family as VersionFamily>::History::CHECK }
         VersionedObject {
             id: Self::Family::ID,
             version: Self::VERSION,
@@ -417,7 +350,12 @@ impl VersionedObject {
     /// Read the discriminator from the exact payload type in a family variant.
     #[must_use]
     pub const fn version_of<T: Versioned>(_: &T) -> ObjectVersion {
-        let () = <T::Family as VersionFamily>::History::CHECK;
+        const {
+            assert!(
+                T::VERSION.get() <= Current::<T::Family>::VERSION.get(),
+                "current payload is older than a supported version"
+            )
+        }
         T::VERSION
     }
 
@@ -441,6 +379,7 @@ impl VersionedObject {
 mod tests {
     use super::*;
 
+    use serde::de::SeqAccess;
     use std::collections::BTreeSet;
     use strum::IntoEnumIterator;
 
@@ -514,15 +453,17 @@ mod tests {
         type Family = LabelVersions;
     }
 
-    impl From<LabelV1> for LabelVersions {
-        fn from(label: LabelV1) -> Self {
-            Self::V1(label)
+    impl ReadNested for LabelVersions {
+        fn read_nested<'de, A: SeqAccess<'de>>(
+            payload: NestedPayload<A>,
+        ) -> Result<Self, A::Error> {
+            payload.read().map(Self::V1)
         }
     }
 
     impl VersionFamily for LabelVersions {
         const ID: ObjectId = ObjectId::EpochVaultName;
-        type History = Initial<LabelV1>;
+        type Current = LabelV1;
 
         fn version(&self) -> ObjectVersion {
             match self {
@@ -547,15 +488,17 @@ mod tests {
         type Family = ProfileVersions;
     }
 
-    impl From<ProfileV1> for ProfileVersions {
-        fn from(profile: ProfileV1) -> Self {
-            Self::V1(profile)
+    impl ReadNested for ProfileVersions {
+        fn read_nested<'de, A: SeqAccess<'de>>(
+            payload: NestedPayload<A>,
+        ) -> Result<Self, A::Error> {
+            payload.read().map(Self::V1)
         }
     }
 
     impl VersionFamily for ProfileVersions {
         const ID: ObjectId = ObjectId::StoredVaultYaml;
-        type History = Initial<ProfileV1>;
+        type Current = ProfileV1;
 
         fn version(&self) -> ObjectVersion {
             match self {
@@ -633,43 +576,16 @@ mod tests {
         V4(ModeV4),
     }
 
-    impl TryFrom<ModeVersions> for ModeV1 {
-        type Error = MigrationError;
-
-        fn try_from(mode: ModeVersions) -> Result<Self, Self::Error> {
-            match mode {
-                ModeVersions::V1(value) => Ok(value),
-                ModeVersions::V2(_) | ModeVersions::V4(_) => Err(MigrationError::TargetMismatch {
-                    requested: Self::VERSION,
-                    actual: mode.version(),
-                }),
+    impl ReadNested for ModeVersions {
+        fn read_nested<'de, A: SeqAccess<'de>>(
+            payload: NestedPayload<A>,
+        ) -> Result<Self, A::Error> {
+            match payload.version {
+                ModeV1::VERSION => payload.read().map(Self::V1),
+                ModeV2::VERSION => payload.read().map(Self::V2),
+                ModeV4::VERSION => payload.read::<ModeV4>().map(Self::from),
+                _ => Err(payload.unsupported()),
             }
-        }
-    }
-
-    impl TryFrom<ModeVersions> for ModeV2 {
-        type Error = MigrationError;
-
-        fn try_from(mode: ModeVersions) -> Result<Self, Self::Error> {
-            match mode {
-                ModeVersions::V2(value) => Ok(value),
-                ModeVersions::V1(_) | ModeVersions::V4(_) => Err(MigrationError::TargetMismatch {
-                    requested: Self::VERSION,
-                    actual: mode.version(),
-                }),
-            }
-        }
-    }
-
-    impl From<ModeV1> for ModeVersions {
-        fn from(value: ModeV1) -> Self {
-            Self::V1(value)
-        }
-    }
-
-    impl From<ModeV2> for ModeVersions {
-        fn from(value: ModeV2) -> Self {
-            Self::V2(value)
         }
     }
 
@@ -685,7 +601,15 @@ mod tests {
 
     impl VersionFamily for ModeVersions {
         const ID: ObjectId = ObjectId::DeviceMode;
-        type History = Next<Next<Initial<ModeV1>, ModeV2>, ModeV4>;
+        type Current = ModeV4;
+
+        fn advance(self) -> Self {
+            match self {
+                Self::V1(value) => Self::V2(value.upgrade()),
+                Self::V2(value) => Self::from(value.upgrade::<ModeV4>()),
+                current @ Self::V4(_) => current,
+            }
+        }
 
         fn version(&self) -> ObjectVersion {
             match self {
