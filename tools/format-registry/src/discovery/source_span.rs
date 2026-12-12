@@ -1,5 +1,6 @@
-//! Rustdoc hides constructor expressions behind "_". Read only the exact
-//! associated constant selected by the compiler for this Versioned impl.
+//! Rustdoc hides constructor expressions and method bodies. Read only the
+//! exact member selected by the compiler inside its owning implementation.
+use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
@@ -18,15 +19,19 @@ pub(super) struct SourceSpan {
 
 impl SourceSpan {
     pub(super) fn revision(&self, source: (&Path, Self)) -> Result<ObjectVersion> {
-        let (workspace, member) = source;
-        if member.filename != self.filename || member.begin < self.begin || member.end > self.end {
-            return Err(err("VERSION span outside its Versioned impl"));
-        }
-        member.read(workspace)
+        self.read(source, Self::parse)
     }
 
-    fn read(&self, workspace: &Path) -> Result<ObjectVersion> {
-        let path = workspace.join(&self.filename);
+    pub(super) fn historical(&self, source: (&Path, Self)) -> Result<BTreeSet<String>> {
+        self.read(source, historical_variants)
+    }
+
+    fn read<T>(&self, source: (&Path, Self), parse: fn(&str) -> Result<T>) -> Result<T> {
+        let (workspace, member) = source;
+        if member.filename != self.filename || member.begin < self.begin || member.end > self.end {
+            return Err(err("member span outside its impl"));
+        }
+        let path = workspace.join(&member.filename);
         let source = std::fs::read_to_string(&path)
             .map_err(|error| err(format!("{}: {error}", path.display())))?;
         // Rustdoc reports one-based character positions and an exclusive end.
@@ -35,20 +40,20 @@ impl SourceSpan {
             let start: usize = lines.by_ref().take(line.get() - 1).map(str::len).sum();
             let text = lines
                 .next()
-                .ok_or_else(|| err("VERSION line outside source"))?;
+                .ok_or_else(|| err("member line outside source"))?;
             let column = text
                 .char_indices()
                 .map(|(byte, _)| byte)
                 .chain([text.len()])
                 .nth(column.get() - 1)
-                .ok_or_else(|| err("VERSION column outside source"))?;
+                .ok_or_else(|| err("member column outside source"))?;
             Ok(start + column)
         };
         let declaration = source
-            .get(offset(self.begin)?..offset(self.end)?)
-            .ok_or_else(|| err("invalid VERSION span"))?;
-        Self::parse(declaration)
-            .map_err(|error| err(format!("{}:{}: {error}", path.display(), self.begin.0)))
+            .get(offset(member.begin)?..offset(member.end)?)
+            .ok_or_else(|| err("invalid member span"))?;
+        parse(declaration)
+            .map_err(|error| err(format!("{}:{}: {error}", path.display(), member.begin.0)))
     }
 
     fn parse(source: &str) -> Result<ObjectVersion> {
@@ -79,10 +84,86 @@ impl SourceSpan {
     }
 }
 
+fn historical_variants(source: &str) -> Result<BTreeSet<String>> {
+    use syn::{Expr, FnArg, Pat, Stmt};
+
+    let invalid = || err("expected direct reader.variant(Self::Vn) calls in read_older");
+    let method = syn::parse_str::<syn::ImplItemFn>(source).map_err(|_| invalid())?;
+    if method.sig.ident != "read_older" || method.sig.inputs.len() != 1 {
+        return Err(invalid());
+    }
+    let Some(FnArg::Typed(input)) = method.sig.inputs.first() else {
+        return Err(invalid());
+    };
+    let Pat::Ident(reader) = input.pat.as_ref() else {
+        return Err(invalid());
+    };
+    let Some((Stmt::Expr(last, None), prior)) = method.block.stmts.split_last() else {
+        return Err(invalid());
+    };
+    let mut variants = BTreeSet::new();
+    let calls = prior.iter().map(|stmt| match stmt {
+        Stmt::Expr(Expr::Try(step), Some(_)) if step.attrs.is_empty() => Ok(step.expr.as_ref()),
+        _ => Err(invalid()),
+    });
+    for expr in calls.chain([Ok(last)]) {
+        let Expr::MethodCall(call) = expr? else {
+            return Err(invalid());
+        };
+        let (Expr::Path(receiver), Some(Expr::Path(argument))) =
+            (call.receiver.as_ref(), call.args.first())
+        else {
+            return Err(invalid());
+        };
+        let path = &argument.path;
+        if !call.attrs.is_empty()
+            || !receiver.path.is_ident(&reader.ident)
+            || call.method != "variant"
+            || call.turbofish.is_some()
+            || call.args.len() != 1
+            || argument.qself.is_some()
+            || path.segments.len() != 2
+            || path.segments[0].ident != "Self"
+        {
+            return Err(invalid());
+        }
+        let variant = path.segments[1].ident.to_string();
+        if !variants.insert(variant.clone()) {
+            return Err(err(format!(
+                "duplicate historical constructor Self::{variant}"
+            )));
+        }
+    }
+    Ok(variants)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn historical_constructors_propagate_every_reader_result() -> Result<()> {
+        let parse = |body: &str| {
+            historical_variants(&format!(
+                "fn read_older(reader: &mut Reader) -> Result<(), Error> {{ {body} }}"
+            ))
+        };
+        assert_eq!(
+            parse("reader.variant(Self::V1)?; reader.variant(Self::V4)")?,
+            BTreeSet::from(["V1".to_owned(), "V4".to_owned()])
+        );
+        for invalid in [
+            "reader.variant(Self::V1); reader.variant(Self::V4)",
+            "reader.variant(Self::V1)?; Ok(())",
+            "reader.variant(Other::V1)",
+            "other.variant(Self::V1)",
+            "reader.variant(Self::V1)?; reader.variant(Self::V1)",
+        ] {
+            assert!(parse(invalid).is_err(), "accepted {invalid}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn span_selects_only_the_compiler_owned_const_in_unicode_source() -> Result<()> {

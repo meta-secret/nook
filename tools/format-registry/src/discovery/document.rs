@@ -46,17 +46,12 @@ pub(super) struct Graph {
     pub versions: BTreeMap<String, Declaration>,
     pub families: BTreeMap<String, Family>,
     pub conversions_from: BTreeSet<(String, String)>,
-    pub nested_readers: BTreeMap<String, NestedReader>,
+    pub nested_readers: BTreeMap<String, BTreeSet<String>>,
     pub handwritten: BTreeSet<String>,
     pub derived_writers: BTreeSet<String>,
     pub serializers: BTreeSet<String>,
     pub deserializers: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
-}
-
-pub(super) enum NestedReader {
-    CurrentOnly,
-    WithHistorical,
 }
 
 impl Graph {
@@ -456,14 +451,16 @@ impl Doc<'_> {
         match path.as_str() {
             "nook_app_common::versioned::nested::ReadNested" => {
                 member("CURRENT_VARIANT")?;
-                let reader = if members.iter().any(|item| {
-                    item["name"] == "read_older" && item["inner"]["function"]["has_body"] == true
-                }) {
-                    NestedReader::WithHistorical
-                } else {
-                    NestedReader::CurrentOnly
+                let variants = match members.iter().find(|entry| entry["name"] == "read_older") {
+                    Some(method) => {
+                        let implementation: super::source_span::SourceSpan =
+                            serde_json::from_value(item["span"].clone())?;
+                        let span = serde_json::from_value(method["span"].clone())?;
+                        implementation.historical((self.1, span))?
+                    }
+                    None => BTreeSet::new(),
                 };
-                graph.nested_readers.insert(owner, reader);
+                graph.nested_readers.insert(owner, variants);
             }
             "nook_app_common::versioned::VersionFamily" => {
                 if members.iter().any(|item| item["name"] == "CURRENT") {

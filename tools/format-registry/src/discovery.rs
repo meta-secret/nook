@@ -487,9 +487,13 @@ pub mod versioned {
     pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation }
     pub mod nested {
         pub struct Nested<F>(pub F);
+        pub struct Reader;
+        impl Reader {
+            pub fn variant<F, V>(&self, _: fn(V) -> F) -> Result<(), ()> { Ok(()) }
+        }
         pub trait ReadNested: super::VersionFamily {
             const CURRENT_VARIANT: fn(Self::Current) -> Self;
-            fn read_older() {}
+            fn read_older(_: &mut Reader) -> Result<(), ()> { Ok(()) }
         }
     }
     pub type Current<T> = <T as VersionFamily>::Current;
@@ -563,9 +567,10 @@ struct Foreign;
                 .collect())
         };
         let before = discover(source)?;
+        let reader = "fn read_older(reader: &mut nested::Reader) -> Result<(), ()> { reader.variant(Self::V1) }";
         let upgraded = source
             .replace("V1(ChildV1)", "V1(ChildV1), V2(ChildV2)")
-            .replace("= Self::V1;", "= Self::V2; fn read_older() {}")
+            .replace("= Self::V1;", &format!("= Self::V2; {reader}"))
             .replace(
                 "type Current = ChildV1;",
                 r#"type Current = ChildV2;
@@ -623,7 +628,19 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
                     .replace("= Self::V2;", "= Self::V1;"),
                 "final variant",
             ),
-            (upgraded.replace("fn read_older() {}", ""), "requires read_older"),
+            (upgraded.replace(reader, ""), "requires read_older"),
+            (
+                upgraded.replace("reader.variant(Self::V1)", "reader.variant(Self::V2)"),
+                "requires read_older",
+            ),
+            (
+                upgraded.replace("reader.variant(Self::V1)", "reader.variant(Self::V1)?; reader.variant(Self::V1)"),
+                "duplicate historical",
+            ),
+            (
+                upgraded.replace("reader.variant(Self::V1)", "reader.variant(Self::V1)?; reader.variant(Self::V2)"),
+                "requires read_older",
+            ),
             (
                 upgraded.replace(
                     "type Current = ChildV2;",
