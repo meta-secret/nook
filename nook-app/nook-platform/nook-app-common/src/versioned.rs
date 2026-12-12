@@ -1,7 +1,7 @@
 //! Typed migrations and release-registry identities for persisted structs and enums.
 
 mod nested;
-pub use nested::{Nested, NestedReader, ReadNested};
+pub use nested::Nested;
 
 use serde::{Deserialize, Serialize};
 use std::any::{TypeId, type_name};
@@ -291,7 +291,8 @@ impl RustType {
 /// let _ = Transient::descriptor();
 /// ```
 pub trait Versioned: Sized + 'static {
-    /// Positive, strictly increasing integer written alongside this payload.
+    /// Positive, strictly increasing revision within this payload's family.
+    /// Nested objects use the corresponding enum variant name on the wire.
     const VERSION: ObjectVersion;
     type Family: VersionFamily;
 
@@ -406,7 +407,6 @@ impl VersionedObject {
 mod tests {
     use super::*;
 
-    use serde::de::SeqAccess;
     use std::collections::BTreeSet;
     use strum::IntoEnumIterator;
 
@@ -469,8 +469,8 @@ mod tests {
         Shared,
     }
 
-    #[derive(Debug, Eq, PartialEq, Serialize)]
-    #[serde(untagged)]
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[serde(tag = "version", content = "data", deny_unknown_fields)]
     enum LabelVersions {
         V1(LabelV1),
     }
@@ -478,10 +478,6 @@ mod tests {
     impl Versioned for LabelV1 {
         const VERSION: ObjectVersion = ObjectVersion::new(1);
         type Family = LabelVersions;
-    }
-
-    impl ReadNested for LabelVersions {
-        const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
     }
 
     impl VersionFamily for LabelVersions {
@@ -500,8 +496,8 @@ mod tests {
         }
     }
 
-    #[derive(Debug, Eq, PartialEq, Serialize)]
-    #[serde(untagged)]
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[serde(tag = "version", content = "data", deny_unknown_fields)]
     enum ProfileVersions {
         V1(ProfileV1),
     }
@@ -509,10 +505,6 @@ mod tests {
     impl Versioned for ProfileV1 {
         const VERSION: ObjectVersion = ObjectVersion::new(1);
         type Family = ProfileVersions;
-    }
-
-    impl ReadNested for ProfileVersions {
-        const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
     }
 
     impl VersionFamily for ProfileVersions {
@@ -546,7 +538,6 @@ mod tests {
         Offline,
         Online,
         Stalled,
-        Substituted,
     }
 
     impl Versioned for ModeV2 {
@@ -582,33 +573,19 @@ mod tests {
             let location = match mode {
                 ModeV2::Offline => Location::Local,
                 ModeV2::Online => Location::Cloud,
-                ModeV2::Stalled | ModeV2::Substituted => Location::Stalled,
+                ModeV2::Stalled => Location::Stalled,
             };
             Self { location }
         }
     }
 
-    #[derive(Debug, Eq, PartialEq, Serialize)]
-    #[serde(untagged)]
+    #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+    #[serde(tag = "version", content = "data", deny_unknown_fields)]
     enum ModeVersions {
+        // Deliberately out of order: names, never variant indexes, select the payload.
+        V4(ModeV4),
         V1(ModeV1),
         V2(ModeV2),
-        V4(ModeV4),
-    }
-
-    impl ReadNested for ModeVersions {
-        const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V4;
-
-        fn read_older<'de, A: SeqAccess<'de>>(
-            reader: &mut NestedReader<A, Self>,
-        ) -> Result<(), A::Error> {
-            reader.variant(Self::V1)?;
-            reader.variant(|value| match value {
-                // A faulty historical reader must not substitute a different version.
-                ModeV2::Substituted => Self::V1(ModeV1),
-                ModeV2::Offline | ModeV2::Online | ModeV2::Stalled => Self::V2(value),
-            })
-        }
     }
 
     impl From<ModeV4> for ModeVersions {
@@ -684,7 +661,7 @@ mod tests {
 
     #[test]
     fn only_the_nested_mode_changes_when_reading_a_v1_profile() -> anyhow::Result<()> {
-        let stored = r#"[1,{"mode":[2,"Offline"],"label":[1,"Shared"]}]"#;
+        let stored = r#"{"version":"V1","data":{"mode":{"version":"V2","data":"Offline"},"label":{"version":"V1","data":"Shared"}}}"#;
         let decoded: Nested<ProfileVersions> = serde_json::from_str(stored)?;
         assert_eq!(serde_json::to_string(&decoded)?, stored);
 
@@ -700,7 +677,7 @@ mod tests {
         let rewritten = serde_json::to_string(&Nested::from(ProfileVersions::V1(current)))?;
         assert_eq!(
             rewritten,
-            r#"[1,{"mode":[4,{"location":"Local"}],"label":[1,"Shared"]}]"#
+            r#"{"version":"V1","data":{"mode":{"version":"V4","data":{"location":"Local"}},"label":{"version":"V1","data":"Shared"}}}"#
         );
         let reloaded: Nested<ProfileVersions> = serde_json::from_str(&rewritten)?;
         assert_eq!(reloaded.as_ref().version(), ProfileV1::VERSION);
@@ -710,22 +687,35 @@ mod tests {
     }
 
     #[test]
-    fn nested_pairs_preserve_exact_bytes_for_each_variant() -> anyhow::Result<()> {
-        for (family, wire) in [
-            (ModeVersions::V1(ModeV1), "[1,null]"),
-            (ModeVersions::V2(ModeV2::Online), r#"[2,"Online"]"#),
+    fn legacy_pairs_and_both_named_field_orders_select_the_same_payload() -> anyhow::Result<()> {
+        for (family, legacy, named, data_first) in [
+            (
+                ModeVersions::V1(ModeV1),
+                "[1,null]",
+                r#"{"version":"V1","data":null}"#,
+                r#"{"data":null,"version":"V1"}"#,
+            ),
+            (
+                ModeVersions::V2(ModeV2::Online),
+                r#"[2,"Online"]"#,
+                r#"{"version":"V2","data":"Online"}"#,
+                r#"{"data":"Online","version":"V2"}"#,
+            ),
             (
                 ModeVersions::V4(ModeV4 {
                     location: Location::Cloud,
                 }),
                 r#"[4,{"location":"Cloud"}]"#,
+                r#"{"version":"V4","data":{"location":"Cloud"}}"#,
+                r#"{"data":{"location":"Cloud"},"version":"V4"}"#,
             ),
         ] {
             let child = Nested::new(family);
-            let bytes = serde_json::to_vec(&child)?;
-            assert_eq!(bytes, wire.as_bytes());
-            let decoded: Nested<ModeVersions> = serde_json::from_slice(&bytes)?;
-            assert_eq!(decoded, child);
+            for wire in [legacy, named, data_first] {
+                let decoded: Nested<ModeVersions> = serde_json::from_str(wire)?;
+                assert_eq!(decoded, child);
+                assert_eq!(serde_json::to_vec(&decoded)?, named.as_bytes());
+            }
         }
         Ok(())
     }
@@ -743,10 +733,12 @@ mod tests {
     #[test]
     fn rejects_invalid_nested_headers_shapes_and_misrouted_payloads() {
         for invalid in [
+            r#"["V2","Online"]"#,
             r#"[0,"Online"]"#,
             r#"[-1,"Online"]"#,
             r#"[4294967296,"Online"]"#,
             r#"["2","Online"]"#,
+            r#"[2.0,"Online"]"#,
             r#"[3,"Online"]"#,
             r#"[5,{"location":"Cloud"}]"#,
             r#"[4,"Online"]"#,
@@ -766,11 +758,7 @@ mod tests {
     fn rejects_unknown_versions_before_reading_malformed_payloads() {
         for wire in ["[3,!", "[5,!"] {
             let result = serde_json::from_str::<Nested<ModeVersions>>(wire);
-            assert!(result.is_err_and(|error| {
-                error
-                    .to_string()
-                    .starts_with("unsupported nested object version")
-            }));
+            assert!(result.is_err_and(|error| error.to_string().starts_with("unknown variant")));
         }
     }
 
@@ -780,8 +768,45 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_reader_that_substitutes_another_version() {
-        assert!(serde_json::from_str::<Nested<ModeVersions>>(r#"[2,"Substituted"]"#).is_err());
+    fn named_fields_reject_indexes_non_string_tags_and_ambiguous_objects() {
+        for invalid in [
+            r#"{"version":0,"data":{"location":"Local"}}"#,
+            r#"{"data":null,"version":1}"#,
+            r#"{"version":2,"data":"Online"}"#,
+            r#"{"version":{"V2":null},"data":"Online"}"#,
+            r#"{"data":"Online","version":{"V2":null}}"#,
+            r#"{"version":null,"data":"Online"}"#,
+            r#"{"version":"2","data":"Online"}"#,
+            r#"{"version":"V0","data":null}"#,
+            r#"{"version":"V3","data":"Online"}"#,
+            r#"{"data":"Online","version":"V5"}"#,
+            r#"{"version":"V2","data":{"location":"Cloud"}}"#,
+            r#"{"version":"V1"}"#,
+            r#"{"data":null}"#,
+            r#"{"version":"V2","version":"V2","data":"Online"}"#,
+            r#"{"data":"Online","version":"V2","version":"V2"}"#,
+            r#"{"data":"Online","data":"Offline","version":"V2"}"#,
+            r#"{"version":"V2","data":"Online","data":"Offline"}"#,
+            r#"{"data":"Online","version":"V2","extra":null}"#,
+            "{}",
+        ] {
+            assert!(
+                serde_json::from_str::<Nested<ModeVersions>>(invalid).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn mixed_children_keep_their_original_variant_names() -> anyhow::Result<()> {
+        let mixed = r#"{"data":{"mode":[2,"Online"],"label":{"version":"V1","data":"Personal"}},"version":"V1"}"#;
+        let profile: Nested<ProfileVersions> = serde_json::from_str(mixed)?;
+        assert_eq!(
+            serde_json::to_string(&profile)?,
+            r#"{"version":"V1","data":{"mode":{"version":"V2","data":"Online"},"label":{"version":"V1","data":"Personal"}}}"#
+        );
+        assert_eq!(profile.curr().mode.curr().location, Location::Cloud);
+        Ok(())
     }
 
     #[test]
