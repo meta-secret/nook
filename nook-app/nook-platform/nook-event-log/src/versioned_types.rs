@@ -34,8 +34,8 @@ impl VersionedTypes {
 }
 
 impl EncryptedSecretPayload {
-    fn into_current(mut self) -> Result<Self, MigrationError> {
-        self.secret_type = SecretTypeVersions::V1(self.secret_type).into_current()?;
+    fn curr(mut self) -> Result<Self, MigrationError> {
+        self.secret_type = SecretTypeVersions::V1(self.secret_type).curr()?;
         Ok(self)
     }
 }
@@ -50,15 +50,15 @@ impl VaultOperationV1 {
                 source_content_hash,
                 secrets: secrets
                     .into_iter()
-                    .map(EncryptedSecretPayload::into_current)
+                    .map(EncryptedSecretPayload::curr)
                     .collect::<Result<_, _>>()?,
             }),
             Self::SecretCreated { secret } => Ok(Self::SecretCreated {
-                secret: secret.into_current()?,
+                secret: secret.curr()?,
             }),
             Self::SecretReplaced { old_id, new_secret } => Ok(Self::SecretReplaced {
                 old_id,
-                new_secret: new_secret.into_current()?,
+                new_secret: new_secret.curr()?,
             }),
             Self::JoinRequested {
                 device_id,
@@ -69,7 +69,7 @@ impl VaultOperationV1 {
                 device_id,
                 encryption_public_key,
                 signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key)
-                    .into_current()?,
+                    .curr()?,
                 label,
             }),
             Self::JoinApproved {
@@ -83,7 +83,7 @@ impl VaultOperationV1 {
                 device_id,
                 encryption_public_key,
                 signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key)
-                    .into_current()?,
+                    .curr()?,
                 label,
                 secrets_key_ciphertext,
                 members_key_ciphertext,
@@ -97,7 +97,7 @@ impl VaultOperationV1 {
                 device_id,
                 encryption_public_key,
                 signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key)
-                    .into_current()?,
+                    .curr()?,
                 label,
             }),
             Self::EpochCheckpoint {
@@ -108,12 +108,12 @@ impl VaultOperationV1 {
             } => Ok(Self::EpochCheckpoint {
                 secrets: secrets
                     .into_iter()
-                    .map(EncryptedSecretPayload::into_current)
+                    .map(EncryptedSecretPayload::curr)
                     .collect::<Result<_, _>>()?,
                 members_checkpoint_hash,
                 rotated_meta_records: EpochMetadataStateVersions::V1(rotated_meta_records)
-                    .into_current()?,
-                vault_name: EpochVaultNameVersions::V1(vault_name).into_current()?,
+                    .curr()?,
+                vault_name: EpochVaultNameVersions::V1(vault_name).curr()?,
             }),
             Self::SecretDeleted { .. }
             | Self::SecretConflictResolved { .. }
@@ -128,9 +128,9 @@ impl VaultOperationV1 {
 }
 
 impl IdentityMemberKeys {
-    fn into_current(mut self) -> Result<Self, MigrationError> {
+    fn curr(mut self) -> Result<Self, MigrationError> {
         self.signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).into_current()?;
+            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr()?;
         Ok(self)
     }
 }
@@ -139,23 +139,23 @@ impl IdentityControlOperationV1 {
     pub(crate) fn migrate_children(self) -> Result<Self, MigrationError> {
         match self {
             Self::IdentityCreated { founder } => Ok(Self::IdentityCreated {
-                founder: founder.into_current()?,
+                founder: founder.curr()?,
             }),
             Self::MemberJoinRequested { member } => Ok(Self::MemberJoinRequested {
-                member: member.into_current()?,
+                member: member.curr()?,
             }),
             Self::MemberApproved {
                 member,
                 vault_deks,
                 device,
             } => Ok(Self::MemberApproved {
-                member: member.into_current()?,
+                member: member.curr()?,
                 vault_deks,
-                device: MemberDeviceVersions::V1(device).into_current()?,
+                device: MemberDeviceVersions::V1(device).curr()?,
             }),
             Self::MemberInvited { mut invite } => {
                 invite.signing_public_key =
-                    DeviceSigningPublicKeyVersions::V1(invite.signing_public_key).into_current()?;
+                    DeviceSigningPublicKeyVersions::V1(invite.signing_public_key).curr()?;
                 Ok(Self::MemberInvited { invite })
             }
             Self::MemberJoinedByInvite {
@@ -165,7 +165,7 @@ impl IdentityControlOperationV1 {
                 vault_deks,
             } => Ok(Self::MemberJoinedByInvite {
                 invite_id,
-                member: member.into_current()?,
+                member: member.curr()?,
                 invite_signature,
                 vault_deks,
             }),
@@ -174,12 +174,12 @@ impl IdentityControlOperationV1 {
                 sealed_secret,
                 strength,
             } => Ok(Self::RecoveryKeyAdded {
-                member: member.into_current()?,
+                member: member.curr()?,
                 sealed_secret,
-                strength: RecoveryStrengthVersions::V1(strength).into_current()?,
+                strength: RecoveryStrengthVersions::V1(strength).curr()?,
             }),
             Self::ProviderMounted { mut mount } => {
-                mount.target = IdentityMountTargetVersions::V1(mount.target).into_current()?;
+                mount.target = IdentityMountTargetVersions::V1(mount.target).curr()?;
                 Ok(Self::ProviderMounted { mount })
             }
             Self::MemberJoinDenied { .. }
