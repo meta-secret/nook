@@ -6,31 +6,6 @@ use crate::{
 };
 use nook_app_common::{Versioned, VersionedObject};
 
-impl Versioned for LocalIdentityKeyring {
-    const ID: &'static str = "local-identity-keyring";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for WrappedDeviceIdentity {
-    const ID: &'static str = "wrapped-device-identity";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for DeviceSigningPublicKey {
-    const ID: &'static str = "device-signing-public-key";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for RecoveryStrength {
-    const ID: &'static str = "recovery-strength";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for S3KeyPrefix {
-    const ID: &'static str = "s3-key-prefix";
-    const VERSION: &'static str = "1.0.0";
-}
-
 pub struct VersionedTypes;
 
 impl VersionedTypes {

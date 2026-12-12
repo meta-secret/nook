@@ -2,6 +2,7 @@
 //! original event without changing its content address or its control signature.
 
 use ed25519_dalek::VerifyingKey;
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
@@ -84,7 +85,7 @@ impl ObservedRpId {
 /// Earlier records and sessions with no passkey ceremony have no RP evidence.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "id", deny_unknown_fields)]
-pub enum CreationRpId {
+pub enum CreationRpIdV1 {
     #[default]
     Unrecorded,
     Observed(ObservedRpId),
@@ -101,15 +102,79 @@ pub struct MemberSealedPlatform {
 /// operation, select a credential or imply a match to the current browser.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", deny_unknown_fields)]
-pub enum IdentityProvenance {
+pub enum IdentityProvenanceV1 {
     #[default]
     Unrecorded,
     Recorded {
         origin: CreationOrigin,
-        rp_id: CreationRpId,
+        rp_id: CreationRpIdV1,
         recipients: Vec<MemberSealedPlatform>,
         signature: Ed25519Signature,
     },
+}
+
+pub use self::CreationRpIdV1 as CreationRpId;
+pub use self::IdentityProvenanceV1 as IdentityProvenance;
+
+impl Versioned for CreationRpIdV1 {
+    const ID: ObjectId = ObjectId::CreationRpId;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum CreationRpIdVersions {
+    V1(CreationRpIdV1),
+}
+
+impl VersionFamily for CreationRpIdVersions {
+    type Current = CreationRpId;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => CreationRpIdV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(rp_id) = self;
+        Ok(rp_id)
+    }
+}
+
+impl Versioned for IdentityProvenanceV1 {
+    const ID: ObjectId = ObjectId::IdentityProvenance;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum IdentityProvenanceVersions {
+    V1(IdentityProvenanceV1),
+}
+
+impl VersionFamily for IdentityProvenanceVersions {
+    type Current = IdentityProvenance;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => IdentityProvenanceV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(provenance) = self;
+        match provenance {
+            IdentityProvenanceV1::Unrecorded => Ok(IdentityProvenance::Unrecorded),
+            IdentityProvenanceV1::Recorded {
+                origin,
+                rp_id,
+                recipients,
+                signature,
+            } => Ok(IdentityProvenance::Recorded {
+                origin,
+                rp_id: CreationRpIdVersions::V1(rp_id).into_current()?,
+                recipients,
+                signature,
+            }),
+        }
+    }
 }
 
 impl IdentityProvenance {

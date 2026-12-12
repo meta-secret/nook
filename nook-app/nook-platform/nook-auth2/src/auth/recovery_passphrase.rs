@@ -15,6 +15,7 @@
 mod seal;
 mod words;
 
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -31,12 +32,39 @@ pub use words::{
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
 )]
+#[tsify(rename = "RecoveryStrength")]
 #[serde(rename_all = "kebab-case")]
-pub enum RecoveryStrength {
+pub enum RecoveryStrengthV1 {
     /// Four words, about 56 bits. The default.
     Standard,
     /// Five words, about 70 bits.
     High,
+}
+
+pub use self::RecoveryStrengthV1 as RecoveryStrength;
+
+impl Versioned for RecoveryStrengthV1 {
+    const ID: ObjectId = ObjectId::RecoveryStrength;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum RecoveryStrengthVersions {
+    V1(RecoveryStrengthV1),
+}
+
+impl VersionFamily for RecoveryStrengthVersions {
+    type Current = RecoveryStrengthV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => RecoveryStrengthV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl RecoveryStrength {

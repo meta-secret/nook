@@ -75,8 +75,8 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(1.into());
         }
         self.detect()?;
-        let vault: StoredVaultYaml =
-            serde_yaml::from_str(trimmed).map_err(VaultFormatError::YamlParseVersion)?;
+        let vault =
+            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseVersion)?;
         Ok(vault.schema_version.into())
     }
 
@@ -87,8 +87,8 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(VaultName::Unnamed);
         }
         self.detect()?;
-        let vault: StoredVaultYaml =
-            serde_yaml::from_str(trimmed).map_err(VaultFormatError::YamlParseName)?;
+        let vault =
+            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseName)?;
         VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
         Ok(match vault.name {
             VaultName::Named(name) => VaultName::from_named(&name),
@@ -103,8 +103,8 @@ impl<'a> VaultFormatDocument<'a> {
             return Err(VaultFormatError::YamlMissingSections);
         }
         self.detect()?;
-        let mut vault: StoredVaultYaml =
-            serde_yaml::from_str(trimmed).map_err(VaultFormatError::YamlParseName)?;
+        let mut vault =
+            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseName)?;
         VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
         vault.name = VaultName::from_named(name);
         serde_yaml::to_string(&vault)
@@ -119,8 +119,8 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(0.into());
         }
         self.detect()?;
-        let vault: StoredVaultYaml =
-            serde_yaml::from_str(trimmed).map_err(VaultFormatError::YamlParseVersion)?;
+        let vault =
+            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseVersion)?;
         VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
         Ok(vault.vault_version.into())
     }
@@ -132,8 +132,8 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(VaultStoreIdentity::Unassigned);
         }
         self.detect()?;
-        let vault: StoredVaultYaml =
-            serde_yaml::from_str(trimmed).map_err(VaultFormatError::YamlParseStoreId)?;
+        let vault =
+            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseStoreId)?;
         VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
         match vault.store_id {
             VaultStoreIdentity::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
@@ -150,8 +150,8 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(VaultArchitecture::default());
         }
         self.detect()?;
-        let vault: StoredVaultYaml =
-            serde_yaml::from_str(trimmed).map_err(VaultFormatError::YamlParseArchitecture)?;
+        let vault =
+            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseArchitecture)?;
         VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
         vault.architecture.validate()?;
         Ok(vault.architecture)
@@ -171,8 +171,8 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(Vec::new());
         }
 
-        let vault: StoredVaultYaml =
-            serde_yaml::from_str(trimmed).map_err(|_| VaultFormatError::YamlMissingSections)?;
+        let vault =
+            StoredVaultYaml::decode(trimmed).map_err(|_| VaultFormatError::YamlMissingSections)?;
         VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
         vault.into_stored_records()
     }

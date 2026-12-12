@@ -12,6 +12,7 @@ mod fingerprint;
 mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -30,14 +31,36 @@ use crate::{
 /// targeting the isolated layout needs a new generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub enum VaultGenerationFormat {
+#[tsify(rename = "VaultGenerationFormat")]
+pub enum VaultGenerationFormatV1 {
     Baseline,
     Isolated,
 }
 
-impl nook_app_common::Versioned for VaultGenerationFormat {
-    const ID: &'static str = "vault-generation-format";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for VaultGenerationFormatV1 {
+    const ID: ObjectId = ObjectId::VaultGenerationFormat;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::VaultGenerationFormatV1 as VaultGenerationFormat;
+
+pub enum VaultGenerationFormatVersions {
+    V1(VaultGenerationFormatV1),
+}
+
+impl VersionFamily for VaultGenerationFormatVersions {
+    type Current = VaultGenerationFormatV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => VaultGenerationFormatV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,8 +144,19 @@ impl VaultGenerationFormat {
 /// Oldest through native writer target, inclusive. Serialized as an array so
 /// old consumers can safely skip unfamiliar or incomplete migration histories.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(transparent)]
+#[serde(try_from = "Vec<VaultGenerationFormatV1>")]
 pub struct VaultGenerationLineage(Vec<VaultGenerationFormat>);
+
+impl TryFrom<Vec<VaultGenerationFormatV1>> for VaultGenerationLineage {
+    type Error = MigrationError;
+
+    fn try_from(formats: Vec<VaultGenerationFormatV1>) -> Result<Self, Self::Error> {
+        formats.into_iter()
+            .map(|format| VaultGenerationFormatVersions::V1(format).into_current())
+            .collect::<Result<_, _>>()
+            .map(Self)
+    }
+}
 
 impl VaultGenerationLineage {
     #[must_use]
@@ -138,7 +172,7 @@ impl VaultGenerationLineage {
 
 /// Object stores in the v3.0.1 baseline browser vault layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum VaultGenerationStore {
+pub enum VaultGenerationStoreV1 {
     Vault,
     Events,
     Projections,
@@ -146,9 +180,30 @@ pub enum VaultGenerationStore {
     Outbox,
 }
 
-impl nook_app_common::Versioned for VaultGenerationStore {
-    const ID: &'static str = "vault-generation-store";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for VaultGenerationStoreV1 {
+    const ID: ObjectId = ObjectId::VaultGenerationStore;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::VaultGenerationStoreV1 as VaultGenerationStore;
+
+pub enum VaultGenerationStoreVersions {
+    V1(VaultGenerationStoreV1),
+}
+
+impl VersionFamily for VaultGenerationStoreVersions {
+    type Current = VaultGenerationStoreV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => VaultGenerationStoreV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl VaultGenerationStore {
@@ -175,7 +230,7 @@ impl VaultGenerationStore {
 /// Keep the structured-clone type. In particular an array of strings can be
 /// an S3 publisher floor, while a byte array can be an encrypted checkpoint.
 #[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
-pub enum VaultGenerationValue {
+pub enum VaultGenerationValueV1 {
     Text(String),
     Bytes(
         #[cfg_attr(
@@ -190,9 +245,30 @@ pub enum VaultGenerationValue {
     TextList(Vec<String>),
 }
 
-impl nook_app_common::Versioned for VaultGenerationValue {
-    const ID: &'static str = "vault-generation-value";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for VaultGenerationValueV1 {
+    const ID: ObjectId = ObjectId::VaultGenerationValue;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub use self::VaultGenerationValueV1 as VaultGenerationValue;
+
+pub enum VaultGenerationValueVersions {
+    V1(VaultGenerationValueV1),
+}
+
+impl VersionFamily for VaultGenerationValueVersions {
+    type Current = VaultGenerationValueV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => VaultGenerationValueV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl VaultGenerationValue {
@@ -255,7 +331,7 @@ pub struct VaultGenerationImage {
 
 impl VaultGenerationImage {
     pub fn from_stores(
-        scanned: BTreeMap<VaultGenerationStore, Vec<(String, VaultGenerationValue)>>,
+        scanned: BTreeMap<VaultGenerationStoreV1, Vec<(String, VaultGenerationValueV1)>>,
     ) -> Result<Self, VaultGenerationMigrationError> {
         if !VaultGenerationStore::ALL
             .iter()
@@ -265,8 +341,14 @@ impl VaultGenerationImage {
         }
         let mut stores = BTreeMap::new();
         for (store, rows) in scanned {
+            let store = VaultGenerationStoreVersions::V1(store)
+                .into_current()
+                .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
             let mut records = RecordMap::new();
             for (key, value) in rows {
+                let value = VaultGenerationValueVersions::V1(value)
+                    .into_current()
+                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
                 if records.insert(key, value).is_some() {
                     return Err(VaultGenerationMigrationError::DuplicateKey);
                 }
@@ -347,8 +429,7 @@ impl VaultGenerationImage {
             None => IdentityDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
-            let keyring: LocalIdentityKeyring =
-                serde_json::from_str(value.text()?).map_err(|_| invalid)?;
+            let keyring = LocalIdentityKeyring::decode(value.text()?).map_err(|_| invalid)?;
             keyring.validate().map_err(|_| invalid)?;
             for entry in keyring.entries() {
                 if !directory.identities().iter().any(|identity| {
@@ -672,7 +753,7 @@ mod tests {
             .rows(VaultGenerationStore::Vault)
             .find(|(key, _)| *key == "local_identity_keyring_v1")
             .ok_or(anyhow::anyhow!("keyring missing"))?;
-        let keyring: LocalIdentityKeyring = serde_json::from_str(value.text()?)?;
+        let keyring = LocalIdentityKeyring::decode(value.text()?)?;
         let entry = keyring
             .entries()
             .first()

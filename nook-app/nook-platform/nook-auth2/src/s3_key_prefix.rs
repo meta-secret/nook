@@ -5,6 +5,7 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 //! Where an S3 location's objects start in its bucket.
 
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{ValidationError, ValidationResult};
@@ -12,15 +13,42 @@ use crate::errors::{ValidationError, ValidationResult};
 /// Where an S3 location's objects start: at the bucket root, or below a
 /// prefix of one or more key segments.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
+#[tsify(rename = "S3KeyPrefix")]
 #[serde(
     tag = "state",
     content = "value",
     rename_all = "camelCase",
     deny_unknown_fields
 )]
-pub enum S3KeyPrefix {
+pub enum S3KeyPrefixV1 {
     BucketRoot,
     Prefix(S3KeyPrefixPath),
+}
+
+pub use self::S3KeyPrefixV1 as S3KeyPrefix;
+
+impl Versioned for S3KeyPrefixV1 {
+    const ID: ObjectId = ObjectId::S3KeyPrefix;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum S3KeyPrefixVersions {
+    V1(S3KeyPrefixV1),
+}
+
+impl VersionFamily for S3KeyPrefixVersions {
+    type Current = S3KeyPrefixV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => S3KeyPrefixV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 /// A prefix's segments joined by `/`, with no slash around them. No segment is

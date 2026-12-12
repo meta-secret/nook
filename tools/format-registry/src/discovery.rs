@@ -116,7 +116,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
     }
     let mut descriptions = BTreeMap::new();
     let mut types = Vec::new();
-    for (path, (id, version)) in &graph.versions {
+    for (path, declaration) in &graph.versions {
         let shape = graph.shape(path)?;
         let type_kind = match shape.kind.as_str() {
             "enum" => TypeKind::Enum,
@@ -125,11 +125,12 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
         };
         let mut definitions = BTreeMap::new();
         for dependency in graph.closure(path, true)? {
-            if dependency != *path
-                && let Some((child, _)) = graph.versions.get(&dependency)
-            {
-                definitions.insert(dependency, json!({"versioned":child}));
-                continue;
+            match graph.versions.get(&dependency) {
+                Some(child) if dependency != *path => {
+                    definitions.insert(dependency, json!({"versioned":child.id.wire_id()}));
+                    continue;
+                }
+                Some(_) | None => {}
             }
             let value = if let Some(value) = descriptions.get(&dependency) {
                 value
@@ -154,8 +155,8 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
         let wire = json!({"root":path,"definitions":definitions});
         let formats = families.get(path).into_iter().flatten().cloned().collect();
         types.push(DiscoveredType {
-            id: id.clone(),
-            version: version.clone(),
+            id: declaration.id,
+            version: declaration.version,
             rust_type: path.clone(),
             type_kind,
             formats,
@@ -243,13 +244,14 @@ fn reconcile_targets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nook_app_common::{ObjectId, ObjectVersion};
     use std::process::Command;
 
     #[test]
     fn shared_models_must_have_the_same_native_and_wasm_contract() -> Result<()> {
         let model = |rust_type: &str, wire: &str| DiscoveredType {
-            id: rust_type.into(),
-            version: semver::Version::new(1, 0, 0),
+            id: ObjectId::VaultEvent,
+            version: ObjectVersion::V1_0_0,
             type_kind: TypeKind::Struct,
             rust_type: rust_type.into(),
             formats: vec![],
@@ -317,7 +319,13 @@ mod tests {
         write(
             root,
             "common/src/lib.rs",
-            "pub mod versioned { pub trait Versioned {const ID:&'static str;const VERSION:&'static str;} }",
+            r#"
+pub mod versioned {
+    pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation }
+    pub enum ObjectVersion { V1_0_0 }
+    pub trait Versioned { const ID: ObjectId; const VERSION: ObjectVersion; }
+}
+"#,
         )?;
         write(
             root,
@@ -328,13 +336,13 @@ mod tests {
             root,
             "models/src/lib.rs",
             r#"
-use nook_app_common::versioned::Versioned;
+use nook_app_common::versioned::{ObjectId, ObjectVersion, Versioned};
 #[doc(hidden)] struct Private;
-impl Versioned for Private {const ID:&'static str="hidden";const VERSION:&'static str="1.0.0";}
+impl Versioned for Private {const ID: ObjectId = ObjectId::VaultMetaRecord; const VERSION: ObjectVersion = ObjectVersion::V1_0_0;}
 #[cfg(not(target_arch="wasm32"))] struct HostOnly;
-#[cfg(not(target_arch="wasm32"))] impl Versioned for HostOnly {const ID:&'static str="host";const VERSION:&'static str="1.0.0";}
+#[cfg(not(target_arch="wasm32"))] impl Versioned for HostOnly {const ID: ObjectId = ObjectId::DeviceMode; const VERSION: ObjectVersion = ObjectVersion::V1_0_0;}
 enum Unused { A }
-impl Versioned for Unused {const ID:&'static str="unused";const VERSION:&'static str="1.0.0";}
+impl Versioned for Unused {const ID: ObjectId = ObjectId::VaultName; const VERSION: ObjectVersion = ObjectVersion::V1_0_0;}
 pub enum Unregistered { A }
 pub type Nested = Option<Vec<Unregistered>>;
 #[derive(serde::Serialize,serde::Deserialize)] enum OnlyOnWire { Tag }
@@ -360,12 +368,14 @@ pub mod unrelated {pub trait Versioned {} impl Versioned for super::Unregistered
         write(
             root,
             "orphan/src/lib.rs",
-            r#"struct OtherwiseUnlinked; impl nook_app_common::versioned::Versioned for OtherwiseUnlinked {const ID:&'static str="unlinked"; const VERSION:&'static str="1.0.0";}"#,
+            r#"use nook_app_common::versioned::{ObjectId, ObjectVersion, Versioned};
+struct OtherwiseUnlinked; impl Versioned for OtherwiseUnlinked {const ID: ObjectId = ObjectId::VaultType; const VERSION: ObjectVersion = ObjectVersion::V1_0_0;}"#,
         )?;
         let app = r#"
+use nook_app_common::versioned::{ObjectId, ObjectVersion, Versioned};
 struct Root(models::Nested);
-impl nook_app_common::versioned::Versioned for Root {
-    const ID:&'static str="root";const VERSION:&'static str="1.0.0";
+impl Versioned for Root {
+    const ID: ObjectId = ObjectId::VaultEvent; const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
 }
 "#;
         write(root, "app/src/lib.rs", app)?;
@@ -432,7 +442,7 @@ impl nook_app_common::versioned::Versioned for Root {
         );
         let models = fs::read_to_string(root.join("models/src/lib.rs"))?;
         let fixed = format!(
-            "{models}\nimpl Versioned for Unregistered {{const ID:&'static str=\"added\";const VERSION:&'static str=\"1.0.0\";}}"
+            "{models}\nimpl Versioned for Unregistered {{const ID: ObjectId = ObjectId::VaultOperation; const VERSION: ObjectVersion = ObjectVersion::V1_0_0;}}"
         );
         write(root, "models/src/lib.rs", &fixed)?;
         let baseline = inventory(root, &compiler_graph(root, compiler::WEB_TARGET)?, &roots)?;
@@ -455,8 +465,15 @@ impl nook_app_common::versioned::Versioned for Root {
             &compiler_graph(root, compiler::WEB_TARGET)?,
             &roots,
         )?);
-        assert_ne!(before["added"], after["added"]);
-        assert_eq!(before["root"], after["root"]);
+        assert_ne!(
+            before[&ObjectId::VaultOperation],
+            after[&ObjectId::VaultOperation]
+        );
+        assert_eq!(before[&ObjectId::VaultEvent], after[&ObjectId::VaultEvent]);
+        assert_eq!(
+            before[&ObjectId::VaultEvent]["definitions"]["models::Unregistered"]["versioned"],
+            "vault-operation"
+        );
         Ok(())
     }
 }

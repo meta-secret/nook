@@ -5,6 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use nook_auth2::OpaqueCiphertext;
 use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
@@ -14,10 +15,36 @@ use serde::{Deserialize, Serialize};
 /// retired key is unreadable after the rotation.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "OpaqueCiphertext")]
-pub enum EpochVaultName {
+pub enum EpochVaultNameV1 {
     #[default]
     Unnamed,
     Named(OpaqueCiphertext),
+}
+
+pub use self::EpochVaultNameV1 as EpochVaultName;
+
+impl Versioned for EpochVaultNameV1 {
+    const ID: ObjectId = ObjectId::EpochVaultName;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub enum EpochVaultNameVersions {
+    V1(EpochVaultNameV1),
+}
+
+impl VersionFamily for EpochVaultNameVersions {
+    type Current = EpochVaultNameV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => EpochVaultNameV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
 }
 
 impl From<OpaqueCiphertext> for EpochVaultName {

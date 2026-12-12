@@ -1,3 +1,4 @@
+use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
 use super::{VaultName, VaultStoreIdentity};
 use crate::RecordTypeDeclaration;
 use crate::errors::{VaultFormatError, VaultFormatResult};
@@ -5,6 +6,7 @@ use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
 };
+use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -22,7 +24,7 @@ pub(super) struct MembersYamlRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-pub(crate) struct StoredVaultYaml {
+pub(crate) struct StoredVaultYamlV1 {
     /// Explicit projection-cache schema.
     pub(super) schema_version: u32,
     /// Monotonic revision counter — incremented on every save.
@@ -30,10 +32,10 @@ pub(crate) struct StoredVaultYaml {
     pub(super) vault_version: u64,
     /// Logical secret-store identity — same id on every provider replica of this vault.
     #[serde(default, skip_serializing_if = "VaultStoreIdentity::is_unassigned")]
-    pub(super) store_id: VaultStoreIdentity,
+    pub(super) store_id: VaultStoreIdentityV1,
     /// Human-readable vault label.
     #[serde(default, skip_serializing_if = "VaultName::is_unnamed")]
-    pub(super) name: VaultName,
+    pub(super) name: VaultNameV1,
     /// Grouped vault architecture modes.
     #[serde(default, skip_serializing_if = "VaultArchitecture::is_default")]
     pub(super) architecture: VaultArchitecture,
@@ -49,9 +51,43 @@ pub(crate) struct StoredVaultYaml {
     pub(super) sentinel_shares: Vec<StoredSecretRecord>,
 }
 
-impl nook_app_common::Versioned for StoredVaultYaml {
-    const ID: &'static str = "stored-vault-yaml";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for StoredVaultYamlV1 {
+    const ID: ObjectId = ObjectId::StoredVaultYaml;
+    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+}
+
+pub(crate) use self::StoredVaultYamlV1 as StoredVaultYaml;
+
+pub(crate) enum StoredVaultYamlVersions {
+    V1(StoredVaultYamlV1),
+}
+
+impl VersionFamily for StoredVaultYamlVersions {
+    type Current = StoredVaultYamlV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(_) => StoredVaultYamlV1::VERSION,
+        }
+    }
+
+    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+        let Self::V1(mut vault) = self;
+        vault.name = VaultNameVersions::V1(vault.name).into_current()?;
+        vault.store_id = VaultStoreIdentityVersions::V1(vault.store_id).into_current()?;
+        vault.secrets = Self::current_records(vault.secrets)?;
+        vault.joins = Self::current_records(vault.joins)?;
+        vault.sentinel_shares = Self::current_records(vault.sentinel_shares)?;
+        Ok(vault)
+    }
+}
+
+impl StoredVaultYamlVersions {
+    fn current_records(
+        records: Vec<StoredSecretRecord>,
+    ) -> Result<Vec<StoredSecretRecord>, MigrationError> {
+        records.into_iter().map(StoredSecretRecord::into_current).collect()
+    }
 }
 
 impl AuthYamlRecord {
@@ -98,6 +134,14 @@ impl MembersYamlRecord {
 }
 
 impl StoredVaultYaml {
+    /// Projection schema 1 stores the V1 object directly, without an enum tag.
+    pub(super) fn decode(stored: &str) -> serde_yaml::Result<Self> {
+        let projection = serde_yaml::from_str::<StoredVaultYamlV1>(stored)?;
+        StoredVaultYamlVersions::V1(projection)
+            .into_current()
+            .map_err(serde::de::Error::custom)
+    }
+
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         let mut vault = Self::default();
         for record in records {
