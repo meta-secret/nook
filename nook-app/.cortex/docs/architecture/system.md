@@ -231,9 +231,9 @@ when a change crosses crates.
 - **Local identity keyring**
   - **Format:** Wrapped hybrid age app keys (ML-KEM-768 + X25519) and sealed signer seeds
   - **Location:** IndexedDB `local_identity_keyring_v1`
-- **Identity directory**
-  - **Format:** Public membership and local selection
-  - **Location:** IndexedDB `identity_directory_v1`
+- **[Identity directory](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#local-directory-phase)**
+  - Public membership and local selection use the V1 JSON format.
+    The IndexedDB key `identity_directory_v1` identifies the version.
 - **Replication-provider connections**
   - **Format:** App-key-sealed JSON snapshots
   - **Location:** IndexedDB `nook_auth` → app-scoped providers
