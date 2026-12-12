@@ -1,6 +1,6 @@
 import { ok } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { isSeq, parseDocument } from 'yaml'
+import { isCollection, parseDocument, YAMLMap, YAMLSeq } from 'yaml'
 import {
   githubBlobSha,
   githubCommitRepository,
@@ -48,20 +48,33 @@ export function storeIdOfVaultYaml(yaml: string): string {
   const projection = parseDocument(yaml)
   ok(projection.errors.length === 0, 'Invalid local vault YAML')
   const field = projection.get('store_id')
+  let id: unknown
   switch (projection.get('schema_version')) {
     case 1:
-      ok(typeof field === 'string' && field.length > 0, 'Missing store ID')
-      return field
-    case 2: {
-      ok(isSeq(field) && field.items.length === 2, 'Invalid store ID tuple')
-      ok(field.get(0) === 1, 'Unsupported store ID version')
-      const id = field.get(1)
-      ok(typeof id === 'string' && id.length > 0, 'Missing store ID')
-      return id
-    }
+      id = field
+      break
+    case 2:
+      ok(isCollection(field), 'Invalid versioned store ID')
+      switch (field.constructor) {
+        case YAMLMap:
+          ok(field.items.length === 2, 'Invalid store ID mapping')
+          ok(field.get('version') === 'V1', 'Unsupported store ID version')
+          id = field.get('data')
+          break
+        case YAMLSeq:
+          ok(field.items.length === 2, 'Invalid store ID tuple')
+          ok(field.get(0) === 1, 'Unsupported store ID version')
+          id = field.get(1)
+          break
+        default:
+          throw new Error('Invalid versioned store ID')
+      }
+      break
     default:
       throw new Error('Unsupported local vault projection version')
   }
+  ok(typeof id === 'string' && id.trim().length > 0, 'Missing store ID')
+  return id
 }
 
 /** Read canonical local vault YAML bytes stored in IndexedDB (active vault). */

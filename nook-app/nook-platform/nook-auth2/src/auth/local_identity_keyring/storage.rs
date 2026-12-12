@@ -66,6 +66,18 @@ impl<'de> Visitor<'de> for OriginalEntry {
     }
 }
 
+// Serde accepts both a named struct and its positional representation. Here
+// those are precisely the named child and its historical pair. Check the key
+// object in either layout, leaving tag validation to Nested on the original input.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaggedProtection {
+    #[serde(rename = "version")]
+    _version: IgnoredAny,
+    #[serde(rename = "data")]
+    _data: ProtectionObject,
+}
+
 struct TaggedEntry;
 
 impl<'de> Deserialize<'de> for TaggedEntry {
@@ -82,14 +94,13 @@ impl<'de> Visitor<'de> for TaggedEntry {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        EntryShape::<(ObjectVersion, ProtectionObject)>::deserialize(MapAccessDeserializer::new(
-            map,
-        ))?;
+        EntryShape::<TaggedProtection>::deserialize(MapAccessDeserializer::new(map))?;
         Ok(self)
     }
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 #[serde(deny_unknown_fields)]
 pub(super) struct StoredKeyring<Entry> {
     pub(super) version: ObjectVersion,
@@ -120,5 +131,58 @@ impl LocalIdentityKeyringV2 {
             .validate()
             .map_err(|_| serde_json::Error::custom("invalid local identity keyring"))?;
         Ok(current)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::LocalIdentityKeyring;
+
+    #[test]
+    fn wrapped_key_shape_rejects_duplicate_and_extra_fields_in_both_orders() {
+        for invalid in [
+            r#"{"version":"V1","version":"V1","data":{}}"#,
+            r#"{"data":{},"data":{},"version":"V1"}"#,
+            r#"{"version":"V1","data":{},"extra":true}"#,
+            r#"{"data":{},"extra":true,"version":"V1"}"#,
+            r#"{"data":[],"version":"V1"}"#,
+            r#"[1,[]]"#,
+        ] {
+            assert!(serde_json::from_str::<TaggedProtection>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn keyring_versions_keep_their_original_numeric_wire_tags() -> serde_json::Result<()> {
+        let historical = LocalIdentityKeyringV1 {
+            version: LocalIdentityKeyringV1::VERSION,
+            entries: Vec::new(),
+        };
+        let v1 = serde_json::to_string(&historical)?;
+        assert_eq!(v1, r#"{"version":1,"entries":[]}"#);
+        let current = LocalIdentityKeyring::decode(&v1)?;
+        assert_eq!(
+            serde_json::to_string(&current)?,
+            r#"{"version":2,"entries":[]}"#
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn keyring_decode_rejects_an_unknown_envelope_before_migration() {
+        assert!(LocalIdentityKeyring::decode(r#"{"version":99,"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":0,"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":-1,"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":4294967296,"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":"2","entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":1,"version":2,"entries":[]}"#).is_err());
+        assert!(
+            LocalIdentityKeyring::decode(r#"{"version":2,"entries":[],"entries":[]}"#).is_err()
+        );
+        assert!(LocalIdentityKeyring::decode(r#"{"version":1,"entries":[],"extra":0}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"version":2,"entries":[]} {}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"{"entries":[]}"#).is_err());
+        assert!(LocalIdentityKeyring::decode(r#"[2,[]]"#).is_err());
     }
 }

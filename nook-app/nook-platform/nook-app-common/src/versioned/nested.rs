@@ -1,16 +1,18 @@
-//! A child carries its original version until the owner explicitly selects current.
-//! Serde derive cannot select the type of the second tuple element from the
-//! first. The family's reader selects the concrete payload before decoding it once.
+//! Nested objects use the family's Serde variant names. Only the legacy reader
+//! translates a positive integer into a name, without inspecting the payload.
 
-use super::{Current, ObjectVersion, VersionFamily, Versioned};
-use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
+use super::{Current, ObjectVersion, VersionFamily};
+use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+use serde::de::{
+    DeserializeSeed, Error, IgnoredAny, IntoDeserializer, MapAccess, SeqAccess, Visitor,
+};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::{cmp::Ordering, fmt};
+use std::fmt;
 
-/// Stored as `[version, payload]`. Only the family supplies its version.
-/// The family serializes its payload untagged.
+/// Serializes directly as the family's tagged `{ "version": "Vn", "data": ... }` object.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
-pub struct Nested<F: VersionFamily>(ObjectVersion, F);
+#[serde(transparent)]
+pub struct Nested<F: VersionFamily>(F);
 
 impl<F: VersionFamily> Nested<F> {
     #[must_use]
@@ -21,136 +23,151 @@ impl<F: VersionFamily> Nested<F> {
     /// Resolve this child and its descendants to their current payloads.
     #[must_use]
     pub fn curr(self) -> Current<F> {
-        let Self(_, family) = self;
+        let Self(family) = self;
         family.curr()
     }
 }
 
 impl<F: VersionFamily> AsRef<F> for Nested<F> {
     fn as_ref(&self) -> &F {
-        let Self(_, family) = self;
+        let Self(family) = self;
         family
     }
 }
 
 impl<F: VersionFamily> From<F> for Nested<F> {
     fn from(family: F) -> Self {
-        Self(family.version(), family)
+        Self(family)
     }
 }
 
-/// Implemented by each enum stored as a nested value.
-pub trait ReadNested: VersionFamily {
-    /// The enum variant that wraps the current concrete payload.
-    const CURRENT_VARIANT: fn(Self::Current) -> Self;
-
-    /// Supply the constructors for supported historical variants.
-    ///
-    /// # Errors
-    /// Propagate errors from the selected payload's decoder.
-    fn read_older<'de, A: SeqAccess<'de>>(
-        _reader: &mut NestedReader<A, Self>,
-    ) -> Result<(), A::Error> {
-        Ok(())
-    }
-}
-
-/// Reads one payload from Serde's sequence using the matching variant constructor.
-pub struct NestedReader<A, F: VersionFamily> {
-    pair: A,
-    state: ReadState<F>,
-}
-
-enum ReadState<F> {
-    Pending(ObjectVersion),
-    Decoded(F),
-}
-
-impl<A, F: VersionFamily> NestedReader<A, F> {
-    /// Only the matching variant consumes the payload through `SeqAccess::next_element`.
-    ///
-    /// # Errors
-    /// Reject a missing or malformed payload.
-    pub fn variant<'de, T>(&mut self, wrap: fn(T) -> F) -> Result<(), A::Error>
-    where
-        A: SeqAccess<'de>,
-        T: Versioned<Family = F> + Deserialize<'de>,
-    {
-        let ReadState::Pending(version) = self.state else {
-            return Ok(());
-        };
-        match version.cmp(&T::VERSION) {
-            Ordering::Less | Ordering::Greater => return Ok(()),
-            Ordering::Equal => {}
-        }
-        let payload = self
-            .pair
-            .next_element()?
-            .ok_or_else(|| A::Error::custom("missing nested payload"))?;
-        self.state = ReadState::Decoded(wrap(payload));
-        Ok(())
-    }
-}
-
-impl<'de, F: ReadNested> Deserialize<'de> for Nested<F>
-where
-    F::Current: Deserialize<'de>,
-{
+impl<'de, F: VersionFamily + Deserialize<'de>> Deserialize<'de> for Nested<F> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_tuple(
-            2,
-            NestedVisitor {
-                current: F::CURRENT_VARIANT,
-            },
-        )
+        deserializer.deserialize_any(NestedVisitor(Self::new))
     }
 }
 
-struct NestedVisitor<F: VersionFamily> {
-    current: fn(F::Current) -> F,
-}
+struct NestedVisitor<F: VersionFamily>(fn(F) -> Nested<F>);
 
-impl<'de, F: ReadNested> Visitor<'de> for NestedVisitor<F>
-where
-    F::Current: Deserialize<'de>,
-{
+impl<'de, F: VersionFamily + Deserialize<'de>> Visitor<'de> for NestedVisitor<F> {
     type Value = Nested<F>;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a pair of object version and payload")
+        formatter.write_str("a named version and data object or a legacy integer pair")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        let Self(wrap) = self;
+        let named = NamedObject {
+            map,
+            next: Field::Data,
+            data: Data::Missing,
+        };
+        F::deserialize(MapAccessDeserializer::new(named)).map(wrap)
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut pair: A) -> Result<Self::Value, A::Error> {
         let version = pair
             .next_element::<ObjectVersion>()?
             .ok_or_else(|| A::Error::invalid_length(0, &self))?;
-        let mut reader = NestedReader {
+        let legacy = LegacyPair {
             pair: &mut pair,
-            state: ReadState::Pending(version),
+            next: LegacyElement::Version(version),
         };
-        match version.cmp(&F::Current::VERSION) {
-            Ordering::Equal => reader.variant(self.current)?,
-            Ordering::Less => F::read_older(&mut reader)?,
-            Ordering::Greater => {}
-        }
-        let ReadState::Decoded(family) = reader.state else {
-            return Err(A::Error::custom(format_args!(
-                "unsupported nested object version {version}"
-            )));
-        };
-        let nested = Nested::from(family);
-        let Nested(actual, _) = &nested;
-        match actual.cmp(&version) {
-            Ordering::Equal => {}
-            Ordering::Less | Ordering::Greater => {
-                return Err(A::Error::custom(
-                    "nested payload changed version during decoding",
-                ));
-            }
-        }
+        let family = F::deserialize(SeqAccessDeserializer::new(legacy))?;
         match pair.next_element::<IgnoredAny>()? {
             Some(_) => Err(A::Error::invalid_length(3, &self)),
-            None => Ok(nested),
+            None => {
+                let Self(wrap) = self;
+                Ok(wrap(family))
+            }
+        }
+    }
+}
+
+// Serde's adjacent enum decoder also accepts numeric variant indexes and
+// externally tagged maps. Only string names are valid in the version field.
+struct NamedObject<A> {
+    map: A,
+    next: Field,
+    data: Data,
+}
+
+enum Field {
+    Version,
+    Data,
+}
+
+enum Data {
+    Missing,
+    Present,
+}
+
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for NamedObject<A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, Self::Error> {
+        let Some(key) = self.map.next_key::<String>()? else {
+            // Even a nullable payload requires an explicit data field.
+            return match self.data {
+                Data::Missing => Err(A::Error::missing_field("data")),
+                Data::Present => Ok(None),
+            };
+        };
+        self.next = match key.as_str() {
+            "version" => Field::Version,
+            "data" => Field::Data,
+            other => return Err(A::Error::unknown_field(other, &["version", "data"])),
+        };
+        seed.deserialize(key.into_deserializer()).map(Some)
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(
+        &mut self,
+        seed: V,
+    ) -> Result<V::Value, Self::Error> {
+        match self.next {
+            Field::Version => {
+                let name = self.map.next_value::<String>()?;
+                seed.deserialize(name.into_deserializer())
+            }
+            Field::Data => {
+                self.data = Data::Present;
+                self.map.next_value_seed(seed)
+            }
+        }
+    }
+}
+
+// Feed the generated adjacent enum decoder its name first, then pass the
+// original sequence directly to its selected concrete payload decoder.
+struct LegacyPair<A> {
+    pair: A,
+    next: LegacyElement,
+}
+
+enum LegacyElement {
+    Version(ObjectVersion),
+    Payload,
+}
+
+impl<'de, A: SeqAccess<'de>> SeqAccess<'de> for LegacyPair<A> {
+    type Error = A::Error;
+
+    fn next_element_seed<T: DeserializeSeed<'de>>(
+        &mut self,
+        seed: T,
+    ) -> Result<Option<T::Value>, Self::Error> {
+        match self.next {
+            LegacyElement::Version(version) => {
+                self.next = LegacyElement::Payload;
+                seed.deserialize(format!("V{version}").into_deserializer())
+                    .map(Some)
+            }
+            LegacyElement::Payload => self.pair.next_element_seed(seed),
         }
     }
 }

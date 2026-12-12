@@ -67,9 +67,19 @@ class PlaywrightCollectorProbe {
 test('vault selectors use the stored ID across projection versions', () => {
   const storeId = 'store_SMypl8K0w9Y'
   const historical = { schema_version: 1, store_id: storeId }
-  const current = { schema_version: 2, store_id: [1, storeId] }
+  const tuple = { schema_version: 2, store_id: [1, storeId] }
+  const current = {
+    schema_version: 2,
+    store_id: { version: 'V1', data: storeId },
+  }
+  const reversed = {
+    schema_version: 2,
+    store_id: { data: storeId, version: 'V1' },
+  }
   expect(storeIdOfVaultYaml(stringify(historical))).toBe(storeId)
+  expect(storeIdOfVaultYaml(stringify(tuple))).toBe(storeId)
   expect(storeIdOfVaultYaml(stringify(current))).toBe(storeId)
+  expect(storeIdOfVaultYaml(stringify(reversed))).toBe(storeId)
 })
 
 test('vault selectors reject unsupported or malformed store IDs', () => {
@@ -81,6 +91,20 @@ test('vault selectors reject unsupported or malformed store IDs', () => {
   expect(() => storeIdOfVaultYaml(stringify(missing))).toThrow(
     'Invalid store ID tuple',
   )
+})
+
+test.each([
+  { version: 'V2', data: 'store_SMypl8K0w9Y' },
+  { version: 1, data: 'store_SMypl8K0w9Y' },
+  { version: 'V1' },
+  { data: 'store_SMypl8K0w9Y' },
+  { version: 'V1', data: 'store_SMypl8K0w9Y', extra: true },
+  { version: 'V1', data: '' },
+  { version: 'V1', data: ' ' },
+  { version: 'V1', data: 42 },
+])('vault selectors reject malformed store ID mapping %#', (storeId) => {
+  const projection = { schema_version: 2, store_id: storeId }
+  expect(() => storeIdOfVaultYaml(stringify(projection))).toThrow()
 })
 
 describe('Playwright collection imports', () => {
