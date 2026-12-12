@@ -31,6 +31,9 @@
 
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Check } from '@lucide/svelte'
+  import { Button } from '$lib/components/ui/button'
+  import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import type { VaultState } from '$lib/vault.svelte'
   import {
     ChecksumStatusKind,
@@ -295,39 +298,44 @@
 <div class="space-y-3" data-testid="seed-phrase-grid">
   {#if !readonly}
     <div class="flex flex-wrap items-center gap-2">
-      <button
+      <Button
+        variant="chip"
         type="button"
-        class="nk-chip"
         aria-pressed={wordCount === 12}
         data-testid="seed-word-count-12"
         onclick={() => setWordCount(12)}
       >
         {vault.t(I18N_KEYS.AddSecretSeedWordCount12)}
-      </button>
-      <button
+      </Button>
+      <Button
+        variant="chip"
         type="button"
-        class="nk-chip"
         aria-pressed={wordCount === 24}
         data-testid="seed-word-count-24"
         onclick={() => setWordCount(24)}
       >
         {vault.t(I18N_KEYS.AddSecretSeedWordCount24)}
-      </button>
-      <button
+      </Button>
+      <Button
+        variant="chip"
         type="button"
-        class="nk-chip ml-auto disabled:pointer-events-none disabled:opacity-40"
+        class="ml-auto disabled:pointer-events-none disabled:opacity-40"
         data-testid="seed-phrase-clear-btn"
         disabled={!hasPhraseContent}
         onclick={clearPhrase}
       >
         {vault.t(I18N_KEYS.AddSecretSeedPhraseClear)}
-      </button>
+      </Button>
     </div>
   {/if}
 
   <div class="grid gap-2 {gridCols}">
     {#each activeCells as word, index (index)}
-      <label class="relative block" data-testid="seed-word-cell-{index + 1}">
+      <Label
+        variant="plain"
+        class="relative block"
+        data-testid="seed-word-cell-{index + 1}"
+      >
         <span
           class="pointer-events-none absolute left-2 top-1.5 z-10 font-mono text-[10px] font-medium tracking-wider text-muted-foreground"
         >
@@ -349,8 +357,10 @@
           </div>
         {:else}
           <span class="relative block">
-            <input
-              bind:this={inputRefs[index]}
+            <Input
+              variant="plain"
+              ownership={InputOwnership.DOM}
+              bind:ref={inputRefs[index]}
               type="text"
               value={word}
               autocomplete="off"
@@ -431,7 +441,8 @@
               >
                 {#each suggestions as suggestion, suggestionIdx (suggestion)}
                   <li role="presentation">
-                    <button
+                    <Button
+                      variant="plain"
                       type="button"
                       role="option"
                       aria-selected={suggestionIdx === suggestionIndex}
@@ -450,7 +461,7 @@
                         })()}
                     >
                       {suggestion}
-                    </button>
+                    </Button>
                   </li>
                 {/each}
               </ul>
@@ -465,7 +476,7 @@
             </span>
           {/if}
         {/if}
-      </label>
+      </Label>
     {/each}
   </div>
 

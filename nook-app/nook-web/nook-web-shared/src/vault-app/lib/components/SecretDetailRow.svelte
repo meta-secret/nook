@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from "$lib/components/ui/button";
   import type { SecretOperationResult } from "$lib/vault/secret-operation-failure";
   import type { SecretMutationOutcome } from "$lib/vault/secrets";
   import type { NookSecretListItem } from "$lib/nook";
@@ -77,10 +78,11 @@
 
 <div class="contents" data-testid="vault-group-{item.typeName}">
   <div class="contents" data-testid="secret-row">
-    <button
+    <Button
+      variant="plain"
       type="button"
       class="nk-vault-item"
-      style:grid-row={String(row)}
+      style="grid-row: {row}"
       data-edge={first ? "first" : "inner"}
       aria-expanded={expanded}
       data-testid="secret-row-toggle"
@@ -119,7 +121,7 @@
           </span>
         {/if}
       </span>
-    </button>
+    </Button>
     {#if expanded}
       <SecretDetail
         {item}

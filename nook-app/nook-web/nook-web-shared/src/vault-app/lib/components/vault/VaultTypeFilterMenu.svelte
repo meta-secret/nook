@@ -4,6 +4,7 @@ chosen type, opening the section's types as a list beneath it. An in-app list,
 never an OS dropdown; arrows move through it and Escape closes it.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { tick } from 'svelte'
   import { Check, ChevronDown } from '@lucide/svelte'
   import type { NookSecretTypeFilter } from '$app-wasm'
@@ -122,8 +123,9 @@ never an OS dropdown; arrows move through it and Escape closes it.
       open = false
   }}
 >
-  <button
-    bind:this={trigger}
+  <Button
+    variant="plain"
+    bind:ref={trigger}
     type="button"
     class="nk-type-menu-trigger"
     aria-haspopup="listbox"
@@ -143,7 +145,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
   >
     <span class="min-w-0 truncate">{chosen ? chosen.label : ''}</span>
     <ChevronDown class="size-4 flex-none" aria-hidden="true" />
-  </button>
+  </Button>
   {#if open}
     <ul
       role="listbox"
@@ -153,10 +155,11 @@ never an OS dropdown; arrows move through it and Escape closes it.
     >
       {#each options as option (option.filter)}
         <li role="presentation">
-          <button
+          <Button
+            variant="plain"
             type="button"
             role="option"
-            tabindex="-1"
+            tabindex={-1}
             class="nk-type-menu-option"
             aria-selected={option.filter === vault.secretTypeFilter}
             data-testid={option.testId}
@@ -167,7 +170,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
             {#if option.filter === vault.secretTypeFilter}
               <Check class="size-3.5 flex-none" aria-hidden="true" />
             {/if}
-          </button>
+          </Button>
         </li>
       {/each}
     </ul>

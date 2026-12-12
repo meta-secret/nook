@@ -4,6 +4,9 @@ words for the word being typed; a suggestion completes it. What Rust refused
 shows under the field, naming the words it refused.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -49,16 +52,15 @@ shows under the field, naming the words it refused.
     const completion: RecoveryWordCompletion = { typed: value, word }
     value = RecoveryWordSuggestions.complete(completion)
     onedit()
-    const field = document.getElementById(id)
-    if (field instanceof HTMLInputElement) field.focus()
   }
 </script>
 
-<div class="grid gap-2">
-  <label class="nk-label" for={id}>
+<div class="grid gap-2" data-recovery-words>
+  <Label variant="plain" class="nk-label" for={id}>
     {vault.t(I18N_KEYS.RecoveryPassphraseWordsLabel)}
-  </label>
-  <input
+  </Label>
+  <Input
+    variant="plain"
     {id}
     class="h-10 w-full border bg-card px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 {refused
       ? 'border-destructive'
@@ -82,16 +84,23 @@ shows under the field, naming the words it refused.
       data-testid="{testId}-suggestions"
     >
       {#each suggested as word (word)}
-        <button
+        <Button
+          variant="plain"
           type="button"
           class="inline-flex h-8 items-center border border-dashed border-border px-2.5 font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
           data-testid="{testId}-suggestion"
           data-word={word}
           {disabled}
-          onclick={() => complete(word)}
+          onclick={(event) => {
+            complete(word)
+            event.currentTarget
+              .closest('[data-recovery-words]')
+              ?.querySelector('input')
+              ?.focus()
+          }}
         >
           {word}
-        </button>
+        </Button>
       {/each}
     </div>
   {/if}
