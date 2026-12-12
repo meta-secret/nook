@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import GuidedCloudInventory from './provider-vaults/GuidedCloudInventory.svelte'
   import { untrack } from 'svelte'
@@ -147,7 +147,7 @@
             type="text"
             ownership={InputOwnership.DOM}
             value={repositoryText}
-            oninput={(event) => {
+            oninput={(event: InputEditEvent) => {
               repositoryText = event.currentTarget.value
               stageForm()
             }}
@@ -177,7 +177,7 @@
             type="password"
             ownership={InputOwnership.DOM}
             value={tokenText}
-            oninput={(event) => {
+            oninput={(event: InputEditEvent) => {
               tokenText = event.currentTarget.value
               stageForm()
             }}

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Label } from '$lib/components/ui/label'
   import { onMount, tick, type Snippet } from 'svelte'
+  import type { MouseEventHandler } from 'svelte/elements'
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
   import InviteRow from './InviteRow.svelte'
   import {
@@ -21,6 +23,8 @@
     IssuedEnrollment,
     IssuedEnrollmentAccount,
   } from '$lib/vault/state/session.svelte'
+
+  type InviteLinkClick = Parameters<MouseEventHandler<HTMLInputElement>>[0]
 
   let {
     vault,
@@ -57,7 +61,7 @@
   let revealLink = $state(false)
   let copied = $state(CopiedInviteField.None)
   let copyRevision = 0
-  let field: HTMLInputElement
+  const field = new FormControlFocus<HTMLInputElement>()
   let phrase = $state<HTMLSpanElement>()
 
   let handoff: HTMLDivElement
@@ -110,7 +114,7 @@
   async function copyLink() {
     const revision = ++copyRevision
     copied = CopiedInviteField.None
-    const current = () => field?.isConnected && revision === copyRevision
+    const current = () => field.ref?.isConnected && revision === copyRevision
     try {
       await navigator.clipboard.writeText(enrollmentLink)
       if (current()) copied = CopiedInviteField.Link
@@ -120,7 +124,7 @@
       await tick()
       if (!current()) return
       field.focus()
-      field.select()
+      field.ref?.select()
     }
   }
 
@@ -282,14 +286,14 @@
         <Input
           variant="setup"
           id="issued-join-url"
-          bind:ref={field}
+          bind:ref={field.ref}
           type="text"
           readonly
           ownership={InputOwnership.DOM}
           value={enrollmentLink}
           data-testid="onboarding-link-url"
           class="w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
-          onclick={(event) => event.currentTarget.select()}
+          onclick={(event: InviteLinkClick) => event.currentTarget.select()}
         />
         <p class="text-xs text-muted-foreground">{manualJoin}</p>
       </div>

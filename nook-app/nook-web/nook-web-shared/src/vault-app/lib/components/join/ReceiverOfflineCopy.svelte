@@ -1,7 +1,7 @@
 <script lang="ts">
   import DeviceChoiceRow from '$lib/components/add-device/DeviceChoiceRow.svelte'
   import { Button } from '$lib/components/ui/button'
-  import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { VaultCountMessage, vault_count_message_key } from "$app-wasm"
   import { onMount, tick, untrack } from 'svelte'
@@ -434,7 +434,8 @@
                   ownership={InputOwnership.DOM}
                   value={deviceName}
                   placeholder={vault.t(I18N_KEYS.JoinThisDevice)}
-                  oninput={(event) => (editedName = event.currentTarget.value)}
+                  oninput={(event: InputEditEvent) =>
+                    (editedName = event.currentTarget.value)}
                   disabled={working}
                   data-testid="receiver-device-name"
                 />

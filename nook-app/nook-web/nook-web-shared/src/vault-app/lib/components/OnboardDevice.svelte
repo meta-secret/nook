@@ -18,6 +18,7 @@
   import type { EnrollmentCredentialChoice } from '$app-wasm'
 
   import { tick, untrack, type Snippet } from 'svelte'
+  import type { KeyboardEventHandler } from 'svelte/elements'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     Ban,
@@ -52,6 +53,8 @@
   } from '$lib/vault/shared-joiner-selection'
   import type { VaultState } from '$lib/vault.svelte'
   import { VaultType } from '$lib/vault/architecture-model'
+
+  type PhraseKeyEvent = Parameters<KeyboardEventHandler<HTMLTextAreaElement>>[0]
 
   let {
     vault,
@@ -708,7 +711,7 @@
                         rows={3}
                         wrap="soft"
                         autocapitalize="none"
-                        onkeydown={(event) => {
+                        onkeydown={(event: PhraseKeyEvent) => {
                           if (event.key === 'Enter' && !event.isComposing) {
                             event.preventDefault()
                             event.currentTarget.form?.requestSubmit()
