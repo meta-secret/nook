@@ -1,3 +1,5 @@
+import { I18N_KEYS } from "../../../../generated/i18n-keys";
+import type { CatalogTranslationRequest } from "$lib/vault/translation";
 import type { WorkspaceLocation } from "$lib/app/workspace-route";
 import {
   NookIdentityNextStep,
@@ -35,6 +37,17 @@ export function offersBrowserExtension(health: NookIdentityHealth): boolean {
   return health.checklist.some(
     (step) => step.task === NookIdentityProtectionTask.BrowserExtension,
   );
+}
+
+/** Keep the card's count and the checklist's accessible progress in sync. */
+export function protectionProgress(
+  health: NookIdentityHealth,
+): CatalogTranslationRequest {
+  const { done, total } = health.progress;
+  return {
+    key: I18N_KEYS.IdentityProtectionRowProgress,
+    replacements: { done: String(done), total: String(total) },
+  };
 }
 
 export type ProtectionStepPage =

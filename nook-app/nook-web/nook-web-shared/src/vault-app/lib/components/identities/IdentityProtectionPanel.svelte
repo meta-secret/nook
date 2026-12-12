@@ -14,7 +14,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import ExtensionCapabilitiesGuide from './ExtensionCapabilitiesGuide.svelte'
-  import { JourneyPlace, offersBrowserExtension } from './protection-step'
+  import { JourneyPlace, offersBrowserExtension, protectionProgress } from './protection-step'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -63,13 +63,7 @@
   const finished = $derived(health.isComplete)
   const offersExtension = $derived(offersBrowserExtension(health))
 
-  const progressText = $derived.by(() => {
-    const progressRequest: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.IdentityProtectionRowProgress,
-      replacements: { done: String(progress.done), total: String(progress.total) },
-    }
-    return vault.t(progressRequest)
-  })
+  const progressText = $derived(vault.t(protectionProgress(health)))
 
   /** The loss the identity is open to now: the first protection not done.
    * The browser extension protects nothing, so it names no risk. */

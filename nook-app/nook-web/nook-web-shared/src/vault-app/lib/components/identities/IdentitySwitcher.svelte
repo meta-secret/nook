@@ -4,10 +4,8 @@
   import { Check, ChevronDown } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import {
-    IdentityCardStatus,
-    type IdentityCardView,
-  } from './identity-card-model'
+  import type { IdentityCardView } from './identity-card-model'
+  import { statusLabels } from './identity-card-labels'
 
   let {
     vault,
@@ -30,12 +28,6 @@
   const listId = $props.id()
   let trigger: HTMLButtonElement
   let expanded = $state(false)
-  const statuses = {
-    [IdentityCardStatus.Locked]: I18N_KEYS.WorkspaceStatusLocked,
-    [IdentityCardStatus.Unlocked]: I18N_KEYS.WorkspaceStatusUnlocked,
-    [IdentityCardStatus.Inactive]: I18N_KEYS.WorkspaceStatusInactive,
-    [IdentityCardStatus.Elsewhere]: I18N_KEYS.WorkspaceStatusElsewhere,
-  } satisfies Record<IdentityCardStatus, string>
 
   function dismiss(): void {
     expanded = false
@@ -146,7 +138,7 @@
                   {/if}
                 </span>
                 <span class="text-xs text-muted-foreground"
-                  >{vault.t(statuses[card.status])}</span
+                  >{vault.t(statusLabels[card.status])}</span
                 >
               </span>
             </Button>

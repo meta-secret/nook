@@ -506,6 +506,61 @@ describe('setup guide on the active keyring', () => {
     expect(view.getByTestId('identity-card-protection')).toBeTruthy()
   })
 
+  test('a vault temporarily covering the guide clears its import chooser', async () => {
+    const base = guide()
+    const props: Props = {
+      ...base,
+      card: {
+        ...base.card,
+        vaults: [
+          ...base.card.vaults,
+          {
+            storeId: 'store-two',
+            label: 'Work',
+            state: IdentityVaultRowState.Available,
+          },
+        ],
+      },
+    }
+    const view = render(IdentityCard, props)
+    const toggle = view.getByTestId('identity-protection-toggle')
+    const importAction = view.getByTestId('identity-protection-import')
+    await fireEvent.click(importAction)
+    await tick()
+    expect(importAction.getAttribute('aria-expanded')).toBe('true')
+    expect(importAction.getAttribute('aria-controls')).toBe(document.activeElement?.id)
+
+    props.vault.vaultPanelStoreId = 'store-qwe'
+    await tick()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryAllByTestId('identity-import-target')).toHaveLength(0)
+    expect(view.getByTestId('identity-card-vault')).toBeTruthy()
+
+    await fireEvent.click(view.getByTestId('vault-panel-close'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      view.getByTestId('identity-protection-import').getAttribute('aria-expanded'),
+    ).toBe('false')
+    expect(view.queryAllByTestId('identity-import-target')).toHaveLength(0)
+    expect(props.onManageVault).not.toHaveBeenCalled()
+  })
+
+  test('a pending overview suppresses guidance without leaving an empty panel', async () => {
+    const props = guide()
+    const view = render(IdentityCard, props)
+    const cardView = view.getByTestId('identity-card')
+    const toggle = view.getByTestId('identity-protection-toggle')
+    expect(cardView.dataset.spread).toBe('true')
+    await view.rerender({ overviewOpen: true })
+    expect(cardView.dataset.spread).toBe('false')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryAllByTestId('identity-card-protection')).toHaveLength(0)
+    await view.rerender({ overviewOpen: false })
+    expect(cardView.dataset.spread).toBe('true')
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByTestId('identity-card-protection')).toBeTruthy()
+  })
+
   test('a checklist action that stays on the dashboard keeps the guide visible', async () => {
     const props = guide()
     const view = render(IdentityCard, props)

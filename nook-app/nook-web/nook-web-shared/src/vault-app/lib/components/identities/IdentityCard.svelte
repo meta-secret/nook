@@ -7,49 +7,35 @@ panel sits inside the card, which then spans the full row.
 -->
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import type { Snippet } from 'svelte'
-  import {
-    offersBrowserExtension,
-    type ProtectionSelection,
-  } from './protection-step'
-  import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
-  import {
-    localizeProviderLabel,
-    localizedProviderStorageDetail,
-  } from '$lib/auth/providers'
+  import { CardPanel, type IdentityCardPanel } from './identity-card-panel'
+  import type { ProtectionSelection } from './protection-step'
+  import IdentityProtectionToggle from './IdentityProtectionToggle.svelte'
+  import IdentityProtectionGuide from './IdentityProtectionGuide.svelte'
   import LockedIdentityPanel from './LockedIdentityPanel.svelte'
   import { focusAfterRender } from '../login/focus-after-render'
   import VaultPanel from './VaultPanel.svelte'
-  import VaultActivityStatus from './VaultActivityStatus.svelte'
+  import IdentityCardHeader from './IdentityCardHeader.svelte'
   import {
     DeviceProtectionStatus,
     NookIdentitySetupState,
-    NookIdentityNudge,
     type NookIdentityHealth,
     type NookIdentityNextStep,
   } from '$app-wasm'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import {
-    Asterisk,
     ChevronRight,
-    Fingerprint,
     FolderKey,
     Lock,
     LayoutDashboard,
     LockOpen,
     Plus,
     RefreshCw,
-    ShieldAlert,
     UserRoundCheck,
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { CipherStrip } from '$lib/components/ui/cipher'
-  import {
-    StatusMark,
-    StatusTag,
-    StatusTone,
-  } from '$lib/components/ui/status-tag'
+  import { StatusTag, StatusTone } from '$lib/components/ui/status-tag'
   import type { VaultState } from '$lib/vault.svelte'
   import {
     IdentityCardStatus,
@@ -140,27 +126,6 @@ panel sits inside the card, which then spans the full row.
   } = $props()
 
   const live = $derived(card.status === IdentityCardStatus.Unlocked)
-  /** Where the open keyring syncs, named on its done sync step. */
-  const syncSummary = $derived(
-    live
-      ? vault.identityControl.mounts
-          .map((mount) => {
-            const title: Parameters<typeof localizeProviderLabel>[0] = {
-              label: mount.label,
-              t: vault.t,
-            }
-            const detail: Parameters<typeof localizedProviderStorageDetail>[0] =
-              { provider: mount, t: vault.t }
-            return [
-              localizeProviderLabel(title),
-              localizedProviderStorageDetail(detail),
-            ]
-              .filter(Boolean)
-              .join(' · ')
-          })
-          .join(', ')
-      : '',
-  )
   /** Unlock the identity alone. With a
    * vault's panel open beside the card, that vault then opens in place, as a
    * click on its row would, so the panel offers its actions. */
@@ -185,13 +150,11 @@ panel sits inside the card, which then spans the full row.
       vault.firstRun = FirstRunStage.Discover
   }
   let guideDismissed = $state(false)
-  let choosingImport = $state(false)
-  const chooserId = $props.id()
+  const toggleId = $props.id()
   // A dismissal belongs to this unlock. The hub keys each card by identity.
   $effect(() => {
     if (!live || !card.current) {
       guideDismissed = false
-      choosingImport = false
     }
   })
   /** The checklist row shows while the unlocked identity has a step left,
@@ -207,43 +170,16 @@ panel sits inside the card, which then spans the full row.
       ? health
       : false,
   )
-  const protectionProgress = $derived.by(() => {
-    if (protection === false) return ''
-    const progress = protection.progress
-    const progressRequest: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.IdentityProtectionRowProgress,
-      replacements: {
-        done: String(progress.done),
-        total: String(progress.total),
-      },
-    }
-    return vault.t(progressRequest)
-  })
-  /** What finishing setup gives: autologin only when the extension is offered. */
-  const protectionBenefit = $derived(
-    protection === false
-      ? ''
-      : vault.t(
-          offersBrowserExtension(protection)
-            ? I18N_KEYS.IdentityProtectionRowBenefitExtension
-            : I18N_KEYS.IdentityProtectionRowBenefit,
-        ),
-  )
-
-  function dismissGuide(): void {
-    guideDismissed = true
-    choosingImport = false
-  }
 
   function closeGuide(): void {
-    dismissGuide()
-    void focusAfterRender(`${chooserId}-toggle`)
+    guideDismissed = true
+    void focusAfterRender(toggleId)
   }
 
   /** One panel beside the card at a time: opening one closes the rest,
    * including what the page opened there (New vault, an import). */
   function closeOthers(): void {
-    if (live) dismissGuide()
+    guideDismissed = live
     vault.vaultPanelStoreId = ''
     if (overviewOpen) onManageSection?.(WorkspaceSection.Identities)
     onClosePanels()
@@ -256,9 +192,9 @@ panel sits inside the card, which then spans the full row.
   }
 
   function toggleProtection(): void {
-    const opening = !protectionOpen
+    const wasOpen = protectionOpen
     closeOthers()
-    guideDismissed = !opening
+    guideDismissed = wasOpen
   }
 
   const setupTargets = $derived.by(() => {
@@ -294,19 +230,8 @@ panel sits inside the card, which then spans the full row.
     onProtect?.(selection)
   }
 
-  function importLabel(row: IdentityVaultRow): string {
-    const name = row.label.trim() || vault.t(I18N_KEYS.LoginVaultPickerUnnamed)
-    const duplicate = card.vaults.some(
-      (other) =>
-        other.storeId !== row.storeId &&
-        other.label.trim() === row.label.trim(),
-    )
-    return duplicate ? `${name} · ${row.storeId}` : name
-  }
-
   async function importInto(row: IdentityVaultRow): Promise<void> {
     if (busy || !protectionOpen || !importTargets.includes(row)) return
-    choosingImport = false
     if (
       row.state === IdentityVaultRowState.Unavailable &&
       !(await openAwayVault(row.storeId))
@@ -318,14 +243,6 @@ panel sits inside the card, which then spans the full row.
       section: WorkspaceSection.Import,
     }
     onManageVault?.(target)
-  }
-
-  function beginImport(): void {
-    const first = importTargets[0]
-    if (!first || busy) return
-    if (importTargets.length === 1) return void importInto(first)
-    choosingImport = !choosingImport
-    if (choosingImport) void focusAfterRender(chooserId)
   }
 
   function openNewVault(): void {
@@ -346,34 +263,28 @@ panel sits inside the card, which then spans the full row.
         row.state !== IdentityVaultRowState.Unavailable,
     ),
   )
-  const idle = $derived(
-    !versionsPanel &&
-    !unlockPanel &&
-      !overviewOpen &&
-      !overviewPanel &&
-      !requestPanel &&
-      !vaultOpenRow,
-  )
-  const protectionOpen = $derived(Boolean(protection) && !guideDismissed && idle)
-  const lockedOpen = $derived(
-    idle &&
-      !preview &&
+  // Page panels take priority over automatic guidance. Keep a selected vault
+  // in vault state across unlock, even when a page temporarily covers it.
+  const panel = $derived<IdentityCardPanel>(
+    (versionsPanel && { kind: CardPanel.Versions, content: versionsPanel }) ||
+    (unlockPanel && { kind: CardPanel.Unlock, content: unlockPanel }) ||
+    (vaultOpenRow && { kind: CardPanel.Vault, row: vaultOpenRow }) ||
+    (overviewPanel && { kind: CardPanel.Overview, content: overviewPanel }) ||
+    (requestPanel && { kind: CardPanel.Request, content: requestPanel }) ||
+    (overviewOpen && { kind: CardPanel.None }) ||
+    (protection && !guideDismissed && {
+      kind: CardPanel.Protection,
+      health: protection,
+    }) ||
+    (!preview &&
       card.current &&
       card.status === IdentityCardStatus.Locked &&
-      vault.deviceProtectionStatus !== DeviceProtectionStatus.Error,
+      vault.deviceProtectionStatus !== DeviceProtectionStatus.Error &&
+      { kind: CardPanel.Locked }) ||
+    { kind: CardPanel.None },
   )
-  /** A panel beside the card: the card spreads across its whole row. */
-  const spread = $derived(
-    Boolean(
-      versionsPanel ||
-      lockedOpen ||
-      unlockPanel ||
-      overviewPanel ||
-      requestPanel ||
-      (protection && protectionOpen) ||
-      vaultOpenRow,
-    ),
-  )
+  const protectionOpen = $derived(panel.kind === CardPanel.Protection)
+  const spread = $derived(panel.kind !== CardPanel.None)
 
   function toggleVault(storeId: string): void {
     if (!versionsPanel && vaultOpenId === storeId) {
@@ -395,40 +306,6 @@ panel sits inside the card, which then spans the full row.
       onUnlockVault(storeId)
     else onSelectVault?.(storeId)
   }
-
-  const kindKey = $derived(
-    card.keyKind === IdentityKeyKind.Passkey
-      ? I18N_KEYS.WorkspaceKeyKindPasskey
-      : card.keyKind === IdentityKeyKind.Pin
-        ? I18N_KEYS.WorkspaceKeyKindPin
-        : card.keyKind === IdentityKeyKind.Mixed
-          ? I18N_KEYS.WorkspaceKeyKindMixed
-          : I18N_KEYS.WorkspaceKeyKindNone,
-  )
-  const keysLine = $derived.by(() => {
-    const countRequest: Parameters<typeof vault.t>[0] = {
-      key: vault_count_message_key(VaultCountMessage.KeyringKeys, card.keyCount),
-      replacements: { count: String(card.keyCount) },
-    }
-    const summary: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.WorkspaceKeyKindSummary,
-      replacements: { kind: vault.t(kindKey), quantity: vault.t(countRequest) },
-    }
-    return vault.t(summary)
-  })
-
-  const statusLabel = $derived.by(() => {
-    switch (card.status) {
-      case IdentityCardStatus.Unlocked:
-        return vault.t(I18N_KEYS.WorkspaceStatusUnlocked)
-      case IdentityCardStatus.Locked:
-        return vault.t(I18N_KEYS.WorkspaceStatusLocked)
-      case IdentityCardStatus.Inactive:
-        return vault.t(I18N_KEYS.WorkspaceStatusInactive)
-      case IdentityCardStatus.Elsewhere:
-        return vault.t(I18N_KEYS.WorkspaceStatusElsewhere)
-    }
-  })
 
   /** A vault this browser does not hold opens only on the unlocked
    * identity, from its sync provider. */
@@ -485,15 +362,6 @@ panel sits inside the card, which then spans the full row.
 {/snippet}
 
 {#snippet overviewIcon()}<LayoutDashboard class="size-4" />{/snippet}
-{#snippet unlockedStatus()}
-  <StatusTag
-    tone={StatusTone.Success}
-    label={statusLabel}
-    title={vault.t(I18N_KEYS.WorkspaceStatusUnlockedTitle)}
-    testId="identity-card-status"
-  />
-{/snippet}
-
 <!-- Large workspaces put details beside the active card. Narrow views stack them. -->
 <article
   class="min-w-0 {spread
@@ -522,119 +390,19 @@ panel sits inside the card, which then spans the full row.
         data-testid="identity-card-fold"
       ></span>
     {/if}
-    <!-- Name and state on one line; the badge says how the identity unlocks
-         (its key count in its title), and its ID, three words, tells keyrings
-         apart: every device of a keyring shows the same ones. -->
-    <header
-      class="@container relative flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5"
-    >
-      <span class="relative inline-flex flex-none" title={keysLine}>
-        <span class="nk-monogram" aria-hidden="true">
-          {card.monogram}
-        </span>
-        <span class="nk-key-badge" aria-hidden="true">
-          {#if card.keyKind === IdentityKeyKind.Pin}
-            <Asterisk class="size-3" />
-          {:else}
-            <Fingerprint class="size-3" />
-          {/if}
-        </span>
-      </span>
-      <div class="min-w-0 flex-1 pr-1">
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h3
-            class="min-w-0 truncate text-base font-semibold tracking-tight text-foreground"
-            data-testid="identity-card-label"
-          >
-            {card.label || vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
-          </h3>
-          <span class="sr-only" data-testid="identity-card-keys"
-            >{keysLine}</span
-          >
-          <span class="flex flex-none items-center">
-            {#if live && !preview}
-              <VaultActivityStatus {vault} idle={unlockedStatus} />
-            {:else if live}
-              {@render unlockedStatus()}
-            {:else}
-              <StatusTag
-                mark={StatusMark.Icon}
-                label={statusLabel}
-                testId="identity-card-status"
-              >
-                {#snippet icon()}
-                  <Lock class="size-3" aria-hidden="true" />
-                {/snippet}
-              </StatusTag>
-            {/if}
-          </span>
-        </div>
-        {#if card.fingerprint.length > 0}
-          <p
-            class="nk-fingerprint mt-1 flex items-center gap-1.5"
-            title={vault.t(I18N_KEYS.WorkspaceFingerprintTitle)}
-            data-testid="identity-card-words"
-          >
-            <span class="nk-fingerprint-label"
-              >{vault.t(I18N_KEYS.WorkspaceFingerprintLabel)}</span
-            >
-            <span class="truncate">{card.fingerprint.join('-')}</span>
-          </p>
-        {/if}
-      </div>
+    <IdentityCardHeader {vault} {card} {preview}>
       {@render switcher?.()}
-    </header>
+    </IdentityCardHeader>
 
     {#if protection}
-      <section class="border-t border-border px-2 py-2">
-        <Button
-          variant="vault-row"
-          class={protection.nudge === NookIdentityNudge.Urge
-            ? 'bg-destructive/5'
-            : 'setup-row'}
-          id={`${chooserId}-toggle`}
-          data-testid="identity-protection-toggle"
-          data-nudge={protection.nudge === NookIdentityNudge.Urge
-            ? 'urge'
-            : protection.nudge === NookIdentityNudge.Suggest
-              ? 'suggest'
-              : 'quiet'}
-          aria-expanded={protectionOpen}
-          {...protectionOpen ? { 'aria-current': 'true' } : {}}
-          disabled={busy || Boolean(requestPanel)}
-          onclick={toggleProtection}
-        >
-          <!-- Orange while a protection is missing; red once many items
-               live only in this browser. -->
-          <span
-            class="nk-vault-icon {protection.nudge === NookIdentityNudge.Urge
-              ? 'border-destructive/40 text-destructive'
-              : 'setup-shield'}"
-            aria-hidden="true"
-          >
-            <ShieldAlert class="size-4" />
-          </span>
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span
-              class="wrap-anywhere whitespace-normal text-[0.9375rem] font-medium"
-              >{vault.t(I18N_KEYS.IdentityProtectionRowTitle)}</span
-            >
-            <span
-              class="wrap-anywhere whitespace-normal text-xs {protection.nudge ===
-              NookIdentityNudge.Urge
-                ? 'text-destructive'
-                : 'setup-progress'}"
-              data-testid="identity-protection-row-detail"
-              >{protectionProgress} <span aria-hidden="true">·</span>
-              {protectionBenefit}</span
-            >
-          </span>
-          <ChevronRight
-            class="size-4 flex-none text-muted-foreground"
-            aria-hidden="true"
-          />
-        </Button>
-      </section>
+      <IdentityProtectionToggle
+        {vault}
+        health={protection}
+        id={toggleId}
+        open={protectionOpen}
+        disabled={busy || Boolean(requestPanel)}
+        onclick={toggleProtection}
+      />
     {/if}
 
     <section
@@ -843,28 +611,29 @@ panel sits inside the card, which then spans the full row.
       </div>
     {/if}
   </div>
-  {#if versionsPanel}
+  {#if panel.kind === CardPanel.Versions}
     <div class="nk-identity-card-panel nk-frame-tab min-w-0 p-3 sm:p-5">
-      {@render versionsPanel()}
+      {@render panel.content()}
     </div>
-  {:else if unlockPanel}
+  {:else if panel.kind === CardPanel.Unlock}
     <div
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-unlock"
     >
-      {@render unlockPanel()}
+      {@render panel.content()}
     </div>
-  {:else if vaultOpenRow}
+  {:else if panel.kind === CardPanel.Vault}
+    {@const row = panel.row}
     <div
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-vault"
     >
-      {#if vaultImport && vaultOpenRow.state === IdentityVaultRowState.Open}
+      {#if vaultImport && row.state === IdentityVaultRowState.Open}
         {@render vaultImport()}
       {:else}
         <VaultPanel
           {vault}
-          row={vaultOpenRow}
+          {row}
           identityName={card.label}
           unlockLabel={card.keyKind === IdentityKeyKind.Pin
             ? vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPin)
@@ -872,13 +641,13 @@ panel sits inside the card, which then spans the full row.
           identityOpen={live}
           {busy}
           {...vaultExtension ? { extension: vaultExtension } : {}}
-          onOpen={() => onOpenVault(vaultOpenRow.storeId)}
-          onUnlock={() => onUnlockVault?.(vaultOpenRow.storeId)}
+          onOpen={() => onOpenVault(row.storeId)}
+          onUnlock={() => onUnlockVault?.(row.storeId)}
           onUseIdentity={() => onUseIdentity(card.identityId)}
           onManage={(section: WorkspaceSection) => {
             const target: IdentitySectionTarget = {
               identityId: card.identityId,
-              storeId: vaultOpenRow.storeId,
+              storeId: row.storeId,
               section,
             }
             onManageVault?.(target)
@@ -887,100 +656,38 @@ panel sits inside the card, which then spans the full row.
         />
       {/if}
     </div>
-  {:else if protection && protectionOpen}
+  {:else if panel.kind === CardPanel.Protection}
     <div
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-protection"
     >
-      <IdentityProtectionPanel
+      <IdentityProtectionGuide
         {vault}
-        health={protection}
-        identityName={card.label ||
-          vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
+        {card}
+        health={panel.health}
         {busy}
-        {syncSummary}
+        canImport={Boolean(onManageVault)}
+        {importTargets}
         onAction={protect}
+        onImport={importInto}
         onClose={closeGuide}
-        {...onManageVault && importTargets.length
-          ? { onImport: beginImport }
-          : {}}
-        {...importTargets.length === 1 && importTargets[0]
-          ? { importVaultName: importLabel(importTargets[0]) }
-          : {}}
-        {...importTargets.length > 1
-          ? { importChooser: { id: chooserId, expanded: choosingImport } }
-          : {}}
       />
-      {#if choosingImport && importTargets.length > 1}
-        <div
-          id={chooserId}
-          tabindex="-1"
-          class="mt-3 grid min-w-0 gap-2"
-          role="group"
-          aria-labelledby={`${chooserId}-heading`}
-        >
-          <h3 id={`${chooserId}-heading`} class="text-sm font-medium">
-            {vault.t(I18N_KEYS.ReceiverChooseVault)}
-          </h3>
-          {#each importTargets as row (row.storeId)}
-            <Button
-              variant="vault-row"
-              data-testid="identity-import-target"
-              data-store-id={row.storeId}
-              class="min-w-0 text-start"
-              disabled={busy}
-              onclick={() => void importInto(row)}
-            >
-              <FolderKey class="size-4 shrink-0" aria-hidden="true" />
-              <span class="min-w-0 flex-1 wrap-anywhere">
-                {importLabel(row)}
-              </span>
-              <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
-            </Button>
-          {/each}
-        </div>
-      {/if}
     </div>
-  {:else if overviewPanel}
+  {:else if panel.kind === CardPanel.Overview}
     <div
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-overview"
     >
-      {@render overviewPanel(setupStoreId)}
+      {@render panel.content(setupStoreId)}
     </div>
-  {:else if requestPanel}
+  {:else if panel.kind === CardPanel.Request}
     <div
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-request"
     >
-      {@render requestPanel(card)}
+      {@render panel.content(card)}
     </div>
-  {:else if lockedOpen}
+  {:else if panel.kind === CardPanel.Locked}
     <LockedIdentityPanel {vault} />
   {/if}
 </article>
-
-<style>
-  section > :global(.setup-row) {
-    --setup-orange: #e75f00;
-    --setup-progress: #ad4100;
-    background: color-mix(in srgb, var(--setup-orange) 6%, var(--card));
-  }
-  :global(.dark) section > :global(.setup-row) {
-    --setup-orange: #ff7800;
-    --setup-progress: #ff9c48;
-  }
-  section > :global(.setup-row[aria-expanded='true']),
-  section > :global(.setup-row:hover:enabled) {
-    background: color-mix(in srgb, var(--setup-orange) 12%, var(--card));
-  }
-  section > :global(.setup-row[aria-expanded='true']) {
-    box-shadow: inset 2px 0 var(--setup-orange);
-  }
-  .setup-shield {
-    color: var(--setup-orange);
-  }
-  .setup-progress {
-    color: var(--setup-progress);
-  }
-</style>
