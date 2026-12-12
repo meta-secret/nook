@@ -12,10 +12,10 @@ use crate::{SecretFingerprint, SentinelShareVersion};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_auth2::{
     AgeArmoredCiphertext, AuthKeyId, DeviceId, DevicePublicKey, DeviceSigningPublicKey,
-    DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp, MemberLabel,
-    OpaqueCiphertext, SENTINEL_SHARE_RECORD_PREFIX, SecretId, SecretType, SecretTypeV1,
-    SentinelParticipantCount, SentinelShareIndex, SentinelThreshold, Sha256Hex, StoreId,
-    StoredRecordPayload, StoredSecretRecord,
+    DeviceSigningPublicKeyV1, IsoTimestamp, MemberLabel, OpaqueCiphertext,
+    SENTINEL_SHARE_RECORD_PREFIX, SecretId, SecretType, SecretTypeV1, SentinelParticipantCount,
+    SentinelShareIndex, SentinelThreshold, Sha256Hex, StoreId, StoredRecordPayload,
+    StoredSecretRecord,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -224,9 +224,16 @@ impl VersionFamily for VaultOperationVersions {
     const ID: ObjectId = ObjectId::VaultOperation;
     type History = Initial<VaultOperationV1>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultOperationV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -379,23 +386,22 @@ impl VersionFamily for VaultEventVersions {
     const ID: ObjectId = ObjectId::VaultEvent;
     type History = Initial<VaultEventV1>;
 
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultEventV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(mut event) = self;
-        event.body.actor_signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(event.body.actor_signing_public_key).curr()?;
-        event.body.operations = event
-            .body
-            .operations
-            .into_iter()
-            .map(VaultOperationVersions::V1)
-            .map(VersionFamily::curr)
-            .collect::<Result<_, _>>()?;
+        event.body = event.body.resolve_signed_fields()?;
         Ok(event)
     }
 }
