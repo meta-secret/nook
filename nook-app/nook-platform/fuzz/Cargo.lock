@@ -970,6 +970,7 @@ dependencies = [
 name = "nook-app-common"
 version = "1.0.0"
 dependencies = [
+ "semver",
  "strum",
  "thiserror 2.0.21",
 ]
