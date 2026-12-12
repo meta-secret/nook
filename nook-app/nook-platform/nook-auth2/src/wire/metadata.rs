@@ -3,7 +3,8 @@
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
@@ -135,7 +136,7 @@ pub type DeviceSigningPublicKey = Current<DeviceSigningPublicKeyVersions>;
 
 impl Versioned for DeviceSigningPublicKeyV1 {
     type Family = DeviceSigningPublicKeyVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub enum DeviceSigningPublicKeyVersions {
@@ -146,14 +147,7 @@ impl VersionFamily for DeviceSigningPublicKeyVersions {
     type History = Initial<DeviceSigningPublicKeyV1>;
     const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

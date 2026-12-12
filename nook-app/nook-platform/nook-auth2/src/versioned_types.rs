@@ -31,18 +31,18 @@ use nook_app_common::{Versioned, VersionedObject};
 ///
 /// ```compile_fail,E0080
 /// use nook_app_common::{
-///     Current, Initial, MigrationError, Next, ObjectId, VersionFamily, Versioned,
+///     Current, Initial, MigrationError, Next, ObjectId, ObjectVersion, VersionFamily, Versioned,
 /// };
 /// struct First;
 /// struct Later;
 /// enum Family { First(First), Later(Later) }
 /// impl Versioned for First {
 ///     type Family = Family;
-///     const VERSION: u32 = 2;
+///     const VERSION: ObjectVersion = ObjectVersion::new(2);
 /// }
 /// impl Versioned for Later {
 ///     type Family = Family;
-///     const VERSION: u32 = 1;
+///     const VERSION: ObjectVersion = ObjectVersion::new(1);
 /// }
 /// impl From<First> for Later {
 ///     fn from(_: First) -> Self { Later }
@@ -64,7 +64,7 @@ use nook_app_common::{Versioned, VersionedObject};
 /// impl VersionFamily for Family {
 ///     const ID: ObjectId = ObjectId::SecretType;
 ///     type History = Next<Initial<First>, Later>;
-///     fn version(&self) -> u32 {
+///     fn version(&self) -> ObjectVersion {
 ///         match self {
 ///             Self::First(_) => First::VERSION,
 ///             Self::Later(_) => Later::VERSION,

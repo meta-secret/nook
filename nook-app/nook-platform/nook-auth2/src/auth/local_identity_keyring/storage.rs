@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer};
 
 use super::{
     LocalIdentityKeyringEntry, LocalIdentityKeyringEntryV2, LocalIdentityKeyringV1,
-    LocalIdentityKeyringV2, LocalIdentityKeyringVersions, VersionFamily, Versioned,
+    LocalIdentityKeyringV2, LocalIdentityKeyringVersions, ObjectVersion, VersionFamily, Versioned,
 };
 
 // Derive also accepts positional records. Require maps for the envelope,
@@ -34,7 +34,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
 
 #[derive(Deserialize)]
 struct KeyringHeader {
-    version: u32,
+    version: ObjectVersion,
 }
 
 #[derive(Deserialize)]
@@ -46,7 +46,7 @@ struct EntryShape<WrappedKey> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StoredKeyring<Entry> {
-    pub(super) version: u32,
+    pub(super) version: ObjectVersion,
     pub(super) entries: Vec<Entry>,
 }
 
@@ -75,7 +75,7 @@ impl LocalIdentityKeyringV2 {
             Self::VERSION => {
                 let StoredKeyring { version, entries } = StoredKeyring::<
                     LocalIdentityKeyringEntryV2,
-                >::read::<(u32, Object<IgnoredAny>)>(
+                >::read::<(ObjectVersion, Object<IgnoredAny>)>(
                     raw
                 )?;
                 LocalIdentityKeyringVersions::V2(Self { version, entries })

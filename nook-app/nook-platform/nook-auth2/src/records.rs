@@ -12,8 +12,8 @@ use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
+    Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -43,7 +43,7 @@ pub type SecretType = Current<SecretTypeVersions>;
 
 impl Versioned for SecretTypeV1 {
     type Family = SecretTypeVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -62,14 +62,7 @@ impl VersionFamily for SecretTypeVersions {
     type History = Initial<SecretTypeV1>;
     const ID: ObjectId = ObjectId::SecretType;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -204,7 +197,7 @@ pub enum RecordTypeDeclarationV1 {
 
 impl Versioned for RecordTypeDeclarationV1 {
     type Family = RecordTypeDeclarationVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 /// Extensible projections encode the secret kind with its own version.
@@ -222,7 +215,7 @@ pub enum RecordTypeDeclarationV2 {
 
 impl Versioned for RecordTypeDeclarationV2 {
     type Family = RecordTypeDeclarationVersions;
-    const VERSION: u32 = 2;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationV2 {
@@ -285,14 +278,7 @@ impl VersionFamily for RecordTypeDeclarationVersions {
     type History = Next<Initial<RecordTypeDeclarationV1>, RecordTypeDeclarationV2>;
     const ID: ObjectId = ObjectId::RecordTypeDeclaration;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
@@ -358,19 +344,19 @@ mod tests {
     fn record_declaration_rejects_unknown_migrations() -> anyhow::Result<()> {
         let declaration = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
         let wrong_source = Migration {
-            from: 2,
+            from: RecordTypeDeclarationV2::VERSION,
             to: RecordTypeDeclarationV1::VERSION,
         };
         assert!(matches!(
             RecordTypeDeclarationVersions::V1(declaration).migrate(wrong_source),
             Err(MigrationError::SourceMismatch {
-                declared: 2,
-                actual: 1
+                declared: RecordTypeDeclarationV2::VERSION,
+                actual: RecordTypeDeclarationV1::VERSION
             })
         ));
         let unknown_target = Migration {
             from: RecordTypeDeclarationV1::VERSION,
-            to: 3,
+            to: ObjectVersion::new(3),
         };
         assert!(matches!(
             RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target),
