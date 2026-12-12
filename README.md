@@ -198,11 +198,13 @@ It cannot list the passkeys stored on other devices.
 
 ### Devices & access
 
-Unlock your keyring and open **Overview**. Where available, it shows
-which installation started the log and which apps registered the vaults. **Devices**
-lists the apps that belong to the keyring now. **Keys** shows what Nook
-knows about the passkey protecting this browser. You can manage a
-keyring even before it has any vaults. See
+Unlock your keyring and open **Overview** to check which installation
+started the log. Select a vault on the identity card to see which app
+registered it. Nook shows these details when available.
+
+**Devices** lists the apps that belong to the keyring now.
+**Keys** shows what Nook knows about the passkey protecting this
+browser. You can manage a keyring even before it has any vaults. See
 [Devices and access](nook-app/.cortex/docs/spec/devices-and-access.md).
 
 ### When you add another device

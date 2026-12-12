@@ -273,7 +273,6 @@ its own enrollment form and can cancel back to its passkey choices.
   security strip links Keys.
   - An unlocked member can inspect the keyring’s creation details,
     including the founding installation and its platform when available.
-    Each vault has its own registration details.
 - **Vaults** creates, renames, and switches the identity's vaults.
 - **Sync** mounts providers on the identity. The provider list shows each
   provider once; mounts recorded on the identity but not connected here are
@@ -310,6 +309,9 @@ its own enrollment form and can cancel back to its passkey choices.
   identity with a verified access record for it (the current identity first
   when several claim it), and local vaults no identity has opened yet under
   the current identity.
+  - Selecting a vault on the unlocked identity card opens its panel.
+    The panel shows when and where the vault was registered and which
+    app registered it, when known.
 - Back on a management page returns to the page management was entered from
   (the vault or the hub).
 - Locking from the header keeps the current route so unlocking resumes it.
