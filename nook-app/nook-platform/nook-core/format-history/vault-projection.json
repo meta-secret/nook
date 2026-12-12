@@ -1,5 +1,20 @@
 [
   {
+    "version": "2.0.0",
+    "summary": "Projection schema 2 records numeric versions for the store identity, vault name, architecture settings and record types. RecordTypeDeclaration.Secret also versions its secret kind. Current readers upgrade schema 1 in memory. Schema 1 readers cannot read the new projection.",
+    "enumChanges": [
+      {
+        "operation": "changed",
+        "enumType": "RecordTypeDeclaration",
+        "variants": [
+          "Secret"
+        ],
+        "before": "A declared secret kind was stored directly.",
+        "after": "The declaration carries the secret kind as a pair of its numeric version and payload."
+      }
+    ]
+  },
+  {
     "version": "1.0.0",
     "summary": "The YAML projection stores encrypted records and vault architecture settings.",
     "enumChanges": [

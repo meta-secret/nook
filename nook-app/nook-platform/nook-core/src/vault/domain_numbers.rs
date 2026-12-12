@@ -1,5 +1,7 @@
 //! Numeric domains owned by vault storage, policy, paging, and synchronization.
 
+use crate::vault::vault_format::StoredVaultYaml;
+use nook_app_common::Versioned;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -242,9 +244,9 @@ impl VaultSchemaVersion {
         include_str!("../../format-history/vault-projection.json");
 
     /// Independently declared semantic version of the current writer contract.
-    pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+    pub const SCHEMA_SEMVER: Version = Version::new(2, 0, 0);
 
-    pub const CURRENT: Self = Self(1);
+    pub const CURRENT: Self = Self(StoredVaultYaml::VERSION);
 }
 
 impl From<u32> for VaultSchemaVersion {
