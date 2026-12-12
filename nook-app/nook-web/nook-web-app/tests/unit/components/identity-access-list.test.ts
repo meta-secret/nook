@@ -26,6 +26,7 @@ import {
   IdentityKeyInventoryRowKind,
 } from '../../../../nook-web-shared/src/vault-app/lib/components/devices-access/identity-key-inventory'
 import { PasskeyCardSummaryKind } from '../../../../nook-web-shared/src/vault-app/lib/components/devices-access/passkey-card'
+import { CurrentDeviceName } from '$lib/components/settings/current-device-name'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 const known = (value: string): DashboardText => new KnownDashboardText(value)
@@ -284,6 +285,59 @@ describe('identity key inventory', () => {
       'app_peer_12345678',
       'app_peer_87654321',
     ])
+  })
+
+  test('an unnamed app describes this browser locally only when it has a vault', () => {
+    const identity: IdentityDirectoryEntry = {
+      identityId: 'identity_home',
+      words: [],
+      label: 'Home',
+      setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
+      localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
+      members: [
+        {
+          appId: 'device_5678',
+          label: unknownText,
+          currentBrowser: true,
+          localProtection: DeviceAccessProtectionKind.PasskeyStandard,
+        },
+      ],
+      vaults: [],
+    }
+    const request: ConstructorParameters<typeof IdentityKeyInventory>[0] = {
+      identity,
+      view: passkeyView(),
+      vault,
+    }
+    const empty = new IdentityKeyInventory(request)
+    expect(empty.rows[0]?.apps[0]?.title).toBe(
+      I18N_KEYS.DevicesAccessThisBrowserAppKey,
+    )
+
+    const active: typeof request = {
+      ...request,
+      identity: {
+        ...identity,
+        vaults: [
+          {
+            storeId: 'store_personal',
+            label: 'Personal',
+            verified: true,
+            verifiedAt: unknownText,
+            lastLocalUpdateAt: unknownText,
+          },
+        ],
+      },
+    }
+    const inventory = new IdentityKeyInventory(active)
+    const nameRequest: ConstructorParameters<typeof CurrentDeviceName>[0] = {
+      t: vault.t,
+    }
+    expect(inventory.rows[0]?.apps[0]?.title).toBe(
+      new CurrentDeviceName(nameRequest).text,
+    )
+    expect(identity.members[0]?.label).toBe(unknownText)
   })
 
   test('labels the live companion member as companion-owned', () => {

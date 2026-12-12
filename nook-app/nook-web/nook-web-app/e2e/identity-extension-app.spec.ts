@@ -157,8 +157,8 @@ class VaultAppsInventoryScenario {
     }
   }
 
-  /** An open vault names this browser after its browser and OS, "Chrome on
-   * Linux"; a keyring with no vault keeps the generic name. */
+  /** This browser displays its own name and OS locally when it has a vault.
+   * A keyring with no vault keeps the generic name. */
   private get browserAppName(): RegExp {
     switch (this.request.keyring) {
       case KeyringSetup.WithVault:
