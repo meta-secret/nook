@@ -14,7 +14,7 @@
     clippy::uninlined_format_args
 )]
 
-/// Native descriptors owned by the projection writer and browser storage model.
+/// Native descriptors owned by the vault and browser storage model.
 pub struct VersionedTypes;
 
 impl VersionedTypes {
@@ -33,6 +33,9 @@ impl VersionedTypes {
             VaultGenerationFormat::descriptor(),
             VaultGenerationStore::descriptor(),
             VaultGenerationValue::descriptor(),
+            DeviceAccessProfile::descriptor(),
+            PasskeySecret::descriptor(),
+            vault_search_catalog::SecretSearchCatalogBucket::descriptor(),
         ]
     }
 }
@@ -53,14 +56,15 @@ pub use device_access::{
     DEVICE_ACCESS_PROFILE_VERSION, DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS,
     DeviceAccessCredentialKind, DeviceAccessIdentityObservation, DeviceAccessIdentityState,
     DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileTransitionError,
-    DeviceAccessProfileVersion, DeviceAccessProtectionKind, DeviceAccessProviderLabelError,
-    DeviceCredentialProfile, DiscardedClientEnvironment, IdentityAppInventory,
-    IdentityAppInventoryError, IdentityAppInventoryErrorKind, IdentityVaultAppGrant,
-    IdentityVaultAppGrantKind, IdentityVaultAppInventoryRequest, IdentityVaultLinks,
-    IdentityVaultLinksRequest, PasskeyAccessProfile, PasskeyAuthenticatorAttachment,
-    PasskeyBackupState, PasskeyBrowserObservation, PasskeyCreatedAtEvidence,
-    PasskeyCreationCeremony, PasskeyKeeperKind, PasskeyLastUsedAtEvidence,
-    PasskeyMetadataUnrecorded, PasskeyObservedBrowser, PasskeyObservedPlatform, PasskeyTransport,
+    DeviceAccessProfileV1, DeviceAccessProfileVersion, DeviceAccessProfileVersions,
+    DeviceAccessProtectionKind, DeviceAccessProviderLabelError, DeviceCredentialProfile,
+    DiscardedClientEnvironment, IdentityAppInventory, IdentityAppInventoryError,
+    IdentityAppInventoryErrorKind, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
+    IdentityVaultAppInventoryRequest, IdentityVaultLinks, IdentityVaultLinksRequest,
+    PasskeyAccessProfile, PasskeyAuthenticatorAttachment, PasskeyBackupState,
+    PasskeyBrowserObservation, PasskeyCreatedAtEvidence, PasskeyCreationCeremony,
+    PasskeyKeeperKind, PasskeyLastUsedAtEvidence, PasskeyMetadataUnrecorded,
+    PasskeyObservedBrowser, PasskeyObservedPlatform, PasskeyTransport,
     PersistedDeviceIdentityState, VerifiedVaultAccess,
 };
 pub use nook_auth2::MemberLabelState;
@@ -262,9 +266,9 @@ pub use proton_pass_import::{
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,
     LoginSecret, PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8,
-    PasskeyPublicKeyCose, PasskeyRecordField, PasskeySecret, PasskeySecretVersion,
-    PasskeySignatureCount, SecretRecord, SecretType, SecretValue, SecureNoteSecret,
-    SeedPhraseSecret, StoredRecordPayload, StoredSecretRecord,
+    PasskeyPublicKeyCose, PasskeyRecordField, PasskeySecret, PasskeySecretV1, PasskeySecretVersion,
+    PasskeySecretVersions, PasskeySignatureCount, SecretRecord, SecretType, SecretValue,
+    SecureNoteSecret, SeedPhraseSecret, StoredRecordPayload, StoredSecretRecord,
 };
 pub use secret_view::{
     AddressListItem, AddressSecretForm, AddressView, DomesticAccountListItem,

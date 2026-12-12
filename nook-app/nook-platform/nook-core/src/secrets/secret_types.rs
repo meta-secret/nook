@@ -14,6 +14,9 @@ use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::vault_wire::SecretPayloadYaml;
 use crate::{AuthenticatorSecret, CreditCardSecret, SecretId};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use zeroize::{Zeroize, Zeroizing};
@@ -61,7 +64,7 @@ pub struct SecureNoteSecret {
 pub struct PasskeySecretVersion(u32);
 
 impl PasskeySecretVersion {
-    pub const CURRENT: Self = Self(1);
+    pub const CURRENT: Self = Self(PasskeySecret::VERSION);
 }
 
 impl From<PasskeySecretVersion> for u32 {
@@ -81,7 +84,7 @@ impl TryFrom<u32> for PasskeySecretVersion {
     )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
-            1 => Ok(Self::CURRENT),
+            PasskeySecretV1::VERSION => Ok(Self(value)),
             _ => Err("unsupported passkey payload version".to_owned()),
         }
     }
@@ -271,7 +274,7 @@ impl PasskeyCredentialKey {
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct PasskeySecret {
+pub struct PasskeySecretV1 {
     pub version: PasskeySecretVersion,
     pub rp_id: String,
     pub rp_name: String,
@@ -286,7 +289,41 @@ pub struct PasskeySecret {
     pub backup_state: bool,
 }
 
-impl fmt::Debug for PasskeySecret {
+impl Versioned for PasskeySecretV1 {
+    type Family = PasskeySecretVersions;
+    const VERSION: u32 = 1;
+}
+
+pub type PasskeySecret = Current<PasskeySecretVersions>;
+
+pub enum PasskeySecretVersions {
+    V1(PasskeySecretV1),
+}
+
+impl VersionFamily for PasskeySecretVersions {
+    type History = Initial<PasskeySecretV1>;
+    const ID: ObjectId = ObjectId::PasskeySecret;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
+impl fmt::Debug for PasskeySecretV1 {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("PasskeySecret")
@@ -351,7 +388,7 @@ pub(crate) struct PasskeyRecordRejection {
     error: SecretPayloadError,
 }
 
-impl PasskeySecret {
+impl PasskeySecretV1 {
     pub fn validate(&self) -> SecretPayloadResult<()> {
         self.check().map_err(|rejection| rejection.error)
     }
@@ -423,13 +460,13 @@ impl PasskeySecret {
     }
 }
 
-impl Zeroize for PasskeySecret {
+impl Zeroize for PasskeySecretV1 {
     fn zeroize(&mut self) {
         self.zeroize_plaintext();
     }
 }
 
-impl PasskeySecret {
+impl PasskeySecretV1 {
     fn invalid_passkey<T>(reason: impl Into<String>) -> SecretPayloadResult<T> {
         Err(SecretPayloadError::InvalidPasskey {
             reason: reason.into(),
@@ -437,7 +474,7 @@ impl PasskeySecret {
     }
 }
 
-impl PasskeySecret {
+impl PasskeySecretV1 {
     fn validate_text_field(request: PasskeyTextField<'_>) -> SecretPayloadResult<()> {
         let PasskeyTextField {
             name,
@@ -458,7 +495,7 @@ impl PasskeySecret {
     }
 }
 
-impl PasskeySecret {
+impl PasskeySecretV1 {
     fn validate_base64url_field(request: PasskeyEncodedField<'_>) -> SecretPayloadResult<()> {
         let PasskeyEncodedField {
             name,
@@ -482,7 +519,7 @@ impl PasskeySecret {
     }
 }
 
-impl PasskeySecret {
+impl PasskeySecretV1 {
     fn validate_rp_id(rp_id: &str) -> SecretPayloadResult<()> {
         PasskeySecret::validate_text_field(PasskeyTextField {
             name: "RP id",
@@ -559,8 +596,13 @@ impl SecretValue {
                 .map(Self::SecureNote)
                 .map_err(SecretPayloadError::InvalidSecureNote),
             SecretType::Passkey => {
-                let passkey: PasskeySecret =
+                let stored =
                     serde_yaml::from_str(yaml).map_err(SecretPayloadError::InvalidPasskeyYaml)?;
+                let passkey = PasskeySecretVersions::V1(stored).curr().map_err(|error| {
+                    SecretPayloadError::InvalidPasskey {
+                        reason: error.to_string(),
+                    }
+                })?;
                 passkey.validate()?;
                 Ok(Self::Passkey(passkey))
             }
@@ -756,9 +798,22 @@ mod tests {
         let decoded = SecretValue::from_yaml(SecretType::Passkey, &yaml)?;
 
         assert_eq!(decoded, value);
+        assert!(decoded.to_yaml()?.as_str() == yaml.as_str());
         assert!(yaml.as_str().contains("version: 1"));
         assert!(yaml.as_str().contains("signatureCount: 4"));
         assert!(yaml.as_str().contains("rpId: accounts.example.com"));
+        Ok(())
+    }
+
+    #[test]
+    fn passkey_yaml_rejects_unknown_versions_before_use() -> anyhow::Result<()> {
+        let mut credential = passkey()?;
+        credential.version = PasskeySecretVersion(2);
+        let yaml = Zeroizing::new(serde_yaml::to_string(&credential)?);
+        assert!(matches!(
+            SecretValue::from_yaml_str(SecretType::Passkey, &yaml),
+            Err(SecretPayloadError::InvalidPasskeyYaml(_))
+        ));
         Ok(())
     }
 
