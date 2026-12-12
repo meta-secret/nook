@@ -5,6 +5,7 @@
 )]
 //! Crash-safe Simple-vault genesis marker lifecycle.
 
+use super::marker::MarkerObject;
 use crate::BrowserTimestamp;
 use crate::IdentityDbEnsureLocalIdentityForAppKey;
 use crate::StoredStringRecord;
@@ -102,9 +103,18 @@ impl SimpleGenesisProgress {
     }
 }
 
+// Internally tagged event readers also accept arrays. Check both maps
+// without materializing the signed event or seed envelope a second time.
+#[derive(Deserialize)]
+struct GenesisFields {
+    #[serde(rename = "eventState")]
+    _event_state: MarkerObject<serde::de::IgnoredAny>,
+}
+
 impl PendingSimpleGenesisV1 {
     pub(super) fn decode(raw: &str) -> Result<PendingSimpleGenesis, NookError> {
-        let stored: Self = serde_json::from_str(raw)
+        let stored = serde_json::from_str::<MarkerObject<GenesisFields>>(raw)
+            .and_then(|_| serde_json::from_str::<Self>(raw))
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis decode error.".to_owned()))?;
         PendingSimpleGenesisVersions::V1(stored)
             .curr()
@@ -223,6 +233,8 @@ mod tests {
         );
         assert_eq!(PendingSimpleGenesis::decode(&encoded)?.encode()?, encoded);
         for invalid in [
+            r#"["store_abcdefghijk","idn_abcdefghijk","2000-01-01T00:00:00Z",{"kind":"awaiting-event"}]"#,
+            r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":["awaiting-event"]}"#,
             r#"{"version":2,"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event"}}"#,
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event","unexpected":true}}"#,
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"unknown-state"}}"#,

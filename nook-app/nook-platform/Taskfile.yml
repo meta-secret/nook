@@ -104,6 +104,11 @@ tasks:
     cmds:
       - task: _rust:test:run
 
+  _rust:test:identity-records:
+    desc: Run the nook-wasm identity record tests locally on the host.
+    cmds:
+      - cd "{{.PLATFORM_ROOT}}" && cargo test --locked -p nook-wasm --lib storage::identity_record::
+
   _rust:test:run:
     internal: true
     desc: Run portable Rust crate tests via cargo-nextest (ci profile, no coverage gate).
