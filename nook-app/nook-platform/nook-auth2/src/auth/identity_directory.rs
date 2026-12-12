@@ -3,6 +3,7 @@ mod invitation;
 mod public_name;
 mod recovery;
 mod replication;
+mod storage;
 pub use crate::MemberLabelState;
 pub use invitation::{
     FreshIdentityNaming, IdentityConnectionKey, IdentityConnectionKeyRequest,
@@ -24,16 +25,16 @@ pub enum AppKeyIdentityMembership {
     Unenrolled,
 }
 
-use std::{collections::HashSet, mem};
+use std::collections::HashSet;
 
-use nook_app_common::VersionFamily;
+use nook_app_common::Current;
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{
-    AppKey, DeviceSigningPublicKey, DeviceSigningPublicKeyVersions, IdentityId,
-    IdentityLegacyVaultImport, IdentityLegacyVaultReconciliation, IdentityMember, IdentityRecord,
-    IdentityVaultKeyOpening, StoreId,
+    AppKey, DeviceSigningPublicKey, IdentityId, IdentityLegacyVaultImport,
+    IdentityLegacyVaultReconciliation, IdentityMember, IdentityRecord, IdentityVaultKeyOpening,
+    StoreId,
 };
 
 mod transition;
@@ -54,12 +55,19 @@ pub enum IdentitySelection {
 
 /// Browser-independent collection of identities available to one installation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct IdentityDirectory {
+#[serde(deny_unknown_fields)]
+pub struct IdentityDirectoryV1 {
     identities: Vec<IdentityRecord>,
     selection: IdentitySelection,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retired_app_ids: Vec<crate::AppId>,
 }
+
+pub enum IdentityDirectoryVersions {
+    V1(IdentityDirectoryV1),
+}
+
+pub type IdentityDirectory = Current<IdentityDirectoryVersions>;
 
 enum LegacyImportDestination {
     VaultOwner(IdentityId),
@@ -67,7 +75,7 @@ enum LegacyImportDestination {
     NewIdentity,
 }
 
-impl IdentityDirectory {
+impl IdentityDirectoryV1 {
     #[must_use]
     pub fn empty() -> Self {
         Self {
@@ -88,19 +96,6 @@ impl IdentityDirectory {
         };
         directory.validate()?;
         Ok(directory)
-    }
-
-    /// Interpret the directory's untagged member keys using their stored V1
-    /// schema, then check the complete directory before exposing it to callers.
-    pub fn into_validated(mut self) -> MultiDeviceResult<Self> {
-        for record in &mut self.identities {
-            for member in &mut record.members {
-                let key = mem::take(&mut member.signing_public_key);
-                member.signing_public_key = DeviceSigningPublicKeyVersions::V1(key).curr()?;
-            }
-        }
-        self.validate()?;
-        Ok(self)
     }
 
     pub fn validate(&self) -> MultiDeviceResult<()> {
@@ -606,7 +601,7 @@ impl IdentityDirectory {
     }
 }
 
-impl Default for IdentityDirectory {
+impl Default for IdentityDirectoryV1 {
     fn default() -> Self {
         Self::empty()
     }
@@ -698,11 +693,11 @@ mod tests {
         for identity in [record, signed] {
             let selected = IdentitySelection::Selected(identity.identity_id.clone());
             let directory = IdentityDirectory::from_records(vec![identity], selected)?;
-            let stored = serde_json::to_vec(&directory)?;
-            let read: IdentityDirectory = serde_json::from_slice(&stored)?;
+            let stored = serde_json::to_string(&directory)?;
+            let read = IdentityDirectoryV1::decode(&stored)?;
             let current = read.into_validated()?;
             assert_eq!(current, directory);
-            assert_eq!(serde_json::to_vec(&current)?, stored);
+            assert_eq!(IdentityDirectoryV1::encode(&current)?, stored);
         }
         Ok(())
     }
@@ -712,12 +707,12 @@ mod tests {
         let app_key = AppKey::generate()?;
         let record =
             IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let invalid = IdentityDirectory {
+        let invalid = IdentityDirectoryV1 {
             identities: vec![record.clone(), record.clone()],
             ..IdentityDirectory::empty()
         };
         assert!(matches!(
-            invalid.into_validated(),
+            IdentityDirectoryV1::decode(&serde_json::to_string(&invalid)?)?.into_validated(),
             Err(MultiDeviceError::DuplicateIdentity { .. })
         ));
         let duplicate = record.clone();

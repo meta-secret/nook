@@ -15,6 +15,7 @@ pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 use nook_app_common::{
     Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
 };
+use nook_auth2::IdentityDirectoryV1;
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -446,17 +447,15 @@ impl VaultGenerationImage {
 
     fn validate_identity(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
-        let directory = match vault.get("identity_directory_v1") {
-            Some(value) => {
-                let directory: IdentityDirectory =
-                    serde_json::from_str(value.text()?).map_err(|_| invalid)?;
-                directory.into_validated().map_err(|_| invalid)?
-            }
+        let directory = match vault.get(IdentityDirectoryV1::STORAGE_KEY) {
+            Some(value) => IdentityDirectoryV1::decode(value.text()?)
+                .map_err(|_| invalid)?
+                .into_validated()
+                .map_err(|_| invalid)?,
             None => IdentityDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
             let keyring = LocalIdentityKeyring::decode(value.text()?).map_err(|_| invalid)?;
-            keyring.validate().map_err(|_| invalid)?;
             for entry in keyring.entries() {
                 if !directory.identities().iter().any(|identity| {
                     &identity.identity_id == entry.identity_id()
