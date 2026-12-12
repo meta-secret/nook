@@ -619,10 +619,10 @@
   .guide :global(.row-action) :global(.row-chevron) {
     color: var(--muted-foreground);
   }
-  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) .marker {
+  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) :global(.marker) {
     background: var(--accent);
   }
-  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) .marker,
+  .guide :global(.row-action:enabled:is(:hover, :focus-visible)) :global(.marker),
   .guide :global(.row-action:enabled:is(:hover, :focus-visible)) :global(.row-chevron) {
     color: var(--foreground);
     border-color: currentColor;

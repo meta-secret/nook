@@ -46,8 +46,15 @@ export type SentinelDashboardSurfaceProps = {
 
 export type SentinelDashboardView = Pick<
   SentinelDashboardSurfaceProps,
-  "vault" | "name" | "participantCount" | "threshold" | "status" |
-  "request" | "participants" | "isBusy" | "onBack"
+  | "vault"
+  | "name"
+  | "participantCount"
+  | "threshold"
+  | "status"
+  | "request"
+  | "participants"
+  | "isBusy"
+  | "onBack"
 > & {
   actionBusy: boolean;
   memberDeliveries: NookSentinelGenesisDelivery[];
@@ -56,7 +63,9 @@ export type SentinelDashboardView = Pick<
   policyValid: boolean;
   canFinalize: boolean;
   onStart: () => Promise<void>;
-  onAddParticipant: NonNullable<SentinelDashboardSurfaceProps["onAddParticipant"]>;
+  onAddParticipant: NonNullable<
+    SentinelDashboardSurfaceProps["onAddParticipant"]
+  >;
   onFinalize: () => Promise<void>;
   onCompleteDelivery: () => Promise<void>;
 };

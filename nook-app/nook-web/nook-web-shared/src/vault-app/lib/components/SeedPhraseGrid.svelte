@@ -32,7 +32,7 @@
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Check } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
-  import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -386,7 +386,7 @@
               )
                 ? 'border-destructive focus:ring-destructive/40'
                 : 'border-border/45'}"
-              oninput={(event) =>
+              oninput={(event: InputEditEvent) =>
                 (() => {
                   const onCellInputArgs: Parameters<typeof onCellInput>[0] = {
                     index,
@@ -394,7 +394,7 @@
                   }
                   return onCellInput(onCellInputArgs)
                 })()}
-              onpaste={(event) =>
+              onpaste={(event: ClipboardEvent) =>
                 (() => {
                   const onCellPasteArgs: Parameters<typeof onCellPaste>[0] = {
                     index,
@@ -422,7 +422,7 @@
                     focusedIndex = { kind: FocusedWordKind.None }
                 })
               }}
-              onkeydown={(event) =>
+              onkeydown={(event: KeyboardEvent) =>
                 (() => {
                   const onCellKeyDownArgs: Parameters<typeof onCellKeyDown>[0] =
                     {
@@ -451,7 +451,7 @@
                       suggestionIndex
                         ? 'bg-accent text-accent-foreground'
                         : 'text-foreground hover:bg-accent/60'}"
-                      onmousedown={(event) => event.preventDefault()}
+                      onmousedown={(event: MouseEvent) => event.preventDefault()}
                       onclick={() =>
                         (() => {
                           const selectSuggestionArgs3: Parameters<

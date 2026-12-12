@@ -816,16 +816,16 @@
     border-color: var(--muted-foreground);
     background: var(--accent);
   }
-  .passkey-choices :global(.existing-card) .choice-icon {
+  .passkey-choices :global(.existing-card) :global(.choice-icon) {
     width: 2.25rem;
     height: 2.25rem;
     background: var(--muted);
     color: var(--foreground);
   }
-  .passkey-choices :global(.existing-card) .choice-text strong {
+  .passkey-choices :global(.existing-card) :global(.choice-text strong) {
     font-size: 0.9375rem;
   }
-  .passkey-choices :global(.existing-card) .choice-text {
+  .passkey-choices :global(.existing-card) :global(.choice-text) {
     font-size: 0.75rem;
   }
 </style>

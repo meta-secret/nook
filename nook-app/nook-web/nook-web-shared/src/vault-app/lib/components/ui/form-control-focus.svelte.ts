@@ -5,20 +5,20 @@ enum ControlMount {
 
 type FocusTarget<Control extends HTMLElement> =
   | { readonly kind: ControlMount.Detached }
-  | { readonly kind: ControlMount.Mounted; readonly element: Control }
+  | { readonly kind: ControlMount.Mounted; readonly element: Control };
 
-/** Receive Svelte's native ref lifecycle and fail a focus request made outside it. */
+/** Focus a mounted control, including after a tick that may have closed its panel. */
 export class FormControlFocus<Control extends HTMLElement> {
   private target = $state.raw<FocusTarget<Control>>({
     kind: ControlMount.Detached,
-  })
+  });
 
   get ref(): ReturnType<typeof $state<Control>> {
     switch (this.target.kind) {
       case ControlMount.Detached:
-        return
+        return;
       case ControlMount.Mounted:
-        return this.target.element
+        return this.target.element;
     }
   }
 
@@ -26,19 +26,19 @@ export class FormControlFocus<Control extends HTMLElement> {
     // Svelte clears a bound ref at teardown, so decode the browser value here.
     switch (true) {
       case element instanceof HTMLElement:
-        this.target = { kind: ControlMount.Mounted, element }
-        return
+        this.target = { kind: ControlMount.Mounted, element };
+        return;
       case true:
-        this.target = { kind: ControlMount.Detached }
+        this.target = { kind: ControlMount.Detached };
     }
   }
 
   focus(): void {
     switch (this.target.kind) {
       case ControlMount.Detached:
-        throw new Error('Cannot focus a detached form control')
+        return;
       case ControlMount.Mounted:
-        this.target.element.focus()
+        this.target.element.focus();
     }
   }
 }

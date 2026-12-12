@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { Snippet } from 'svelte'
   import { Check, ChevronDown } from '@lucide/svelte'
@@ -27,7 +28,7 @@
 
   const labels = $derived(new IdentityCardLabels(vault))
   const listId = $props.id()
-  let trigger: HTMLButtonElement
+  const trigger = new FormControlFocus<HTMLButtonElement>()
   let expanded = $state(false)
 
   function dismiss(): void {
@@ -39,7 +40,7 @@
     if (
       expanded &&
       event.key === 'Escape' &&
-      trigger.parentElement?.contains(document.activeElement)
+      trigger.ref?.parentElement?.contains(document.activeElement)
     ) {
       event.stopPropagation()
       dismiss()
@@ -84,7 +85,7 @@
   title={vault.t(I18N_KEYS.WorkspaceSwitchIdentity)}
   id={switcherId}
   data-testid="identity-switcher"
-  bind:ref={trigger}
+  bind:ref={trigger.ref}
   disabled={busy}
   aria-expanded={expanded}
   aria-controls={listId}

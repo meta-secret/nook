@@ -546,7 +546,9 @@ describe('setup guide on the active keyring', () => {
     await fireEvent.click(view.getByTestId('vault-panel-close'))
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(
-      view.getByTestId('identity-protection-import').getAttribute('aria-expanded'),
+      view
+        .getByTestId('identity-protection-import')
+        .getAttribute('aria-expanded'),
     ).toBe('false')
     expect(view.queryAllByTestId('identity-import-target')).toHaveLength(0)
     expect(props.onManageVault).not.toHaveBeenCalled()

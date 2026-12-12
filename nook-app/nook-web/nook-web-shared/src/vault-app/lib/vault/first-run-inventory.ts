@@ -83,9 +83,11 @@ export class FirstRunInventoryReader {
         const listed = await new VaultOAuthActions(
           this.vault,
         ).listGoogleDriveVaults();
-        return listed.map(listedVaults).mapErr((failure) =>
-          failure.report(I18N_KEYS.ProviderSetupGoogleVaultsListFailed),
-        );
+        return listed
+          .map(listedVaults)
+          .mapErr((failure) =>
+            failure.report(I18N_KEYS.ProviderSetupGoogleVaultsListFailed),
+          );
       }
       case "s3":
         try {

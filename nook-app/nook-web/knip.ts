@@ -94,9 +94,14 @@ export default {
     svelte(text: string): string {
       const options: ModernSvelteOptions = { modern: true };
       const { module, instance, fragment } = parse(text, options);
-      const scripts = [module, instance]
-        .filter((script) => script?.type === "Script")
-        .map((script) => print(script.content).code);
+      const scripts = [module, instance].flatMap((script) => {
+        switch (true) {
+          case script?.type === "Script":
+            return [print(script.content).code];
+          case true:
+            return [];
+        }
+      });
       const markup = print(fragment).code.replace(/<!--[\s\S]*?-->/g, " ");
       const member = /(?<![\w$.])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+/g;
       const accesses = [...markup.matchAll(member)].map((match) => `${match[0]};`);

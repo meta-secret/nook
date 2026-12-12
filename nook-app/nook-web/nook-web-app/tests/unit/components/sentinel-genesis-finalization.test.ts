@@ -327,9 +327,13 @@ describe('Sentinel genesis finalization projection', () => {
       view.getByTestId('sentinel-genesis-name-input'),
     )
     expect(name.value).toBe('')
-    await fireEvent.click(view.getByTestId('sentinel-genesis-participant-count'))
+    await fireEvent.click(
+      view.getByTestId('sentinel-genesis-participant-count'),
+    )
     await fireEvent.click(view.getByTestId('sentinel-genesis-threshold'))
-    const begin = requireButtonElement(view.getByTestId('sentinel-genesis-start'))
+    const begin = requireButtonElement(
+      view.getByTestId('sentinel-genesis-start'),
+    )
     expect(begin.disabled).toBe(true)
     const blank: FieldInput = { target: { value: '   ' } }
     await fireEvent.input(name, blank)
@@ -366,7 +370,9 @@ describe('Sentinel genesis finalization projection', () => {
     })
     fixture.start.mockReturnValueOnce(start)
     const view = render(SentinelDashboardSurface, props)
-    await fireEvent.click(view.getByTestId('sentinel-onboarding-continue-policy'))
+    await fireEvent.click(
+      view.getByTestId('sentinel-onboarding-continue-policy'),
+    )
     const begin = requireButtonElement(
       view.getByTestId('sentinel-onboarding-continue-devices'),
     )

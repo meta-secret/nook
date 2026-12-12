@@ -280,16 +280,16 @@
     border: 1px solid var(--input);
     background: var(--setup-canvas);
   }
-  .services > :global(.service:enabled:not([aria-disabled='true']):is(:hover, :focus-visible)) .mark,
-  .services > :global(.service[aria-current]) .mark,
-  .services > :global(.service[aria-expanded='true']) .mark {
+  .services > :global(.service:enabled:not([aria-disabled='true']):is(:hover, :focus-visible)) :global(.mark),
+  .services > :global(.service[aria-current]) :global(.mark),
+  .services > :global(.service[aria-expanded='true']) :global(.mark) {
     border-color: var(--setup-quiet);
     background: var(--setup-action);
   }
   .services > :global(.service:focus-visible) {
     outline: 0;
   }
-  .services > :global(.service:focus-visible) .mark {
+  .services > :global(.service:focus-visible) :global(.mark) {
     outline: 1px dashed var(--setup-ink);
     outline-offset: 3px;
   }

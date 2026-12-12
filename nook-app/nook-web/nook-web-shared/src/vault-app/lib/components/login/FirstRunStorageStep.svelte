@@ -295,7 +295,7 @@ install it, then choose where the keyring is kept. -->
     background: var(--muted);
     color: var(--foreground);
   }
-  .storage-choices > :global(.lead) .storage-icon {
+  .storage-choices > :global(.lead) :global(.storage-icon) {
     background: var(--primary);
     color: var(--primary-foreground);
   }
@@ -316,14 +316,14 @@ install it, then choose where the keyring is kept. -->
     gap: 0.75rem;
     padding: 0.625rem 1rem;
   }
-  .storage-choices > :global(.alt) .storage-icon {
+  .storage-choices > :global(.alt) :global(.storage-icon) {
     width: 2.25rem;
     height: 2.25rem;
   }
-  .storage-choices > :global(.alt) .storage-text {
+  .storage-choices > :global(.alt) :global(.storage-text) {
     font-size: 0.75rem;
   }
-  .storage-choices > :global(.alt) .storage-text strong {
+  .storage-choices > :global(.alt) :global(.storage-text strong) {
     font-size: 0.9375rem;
   }
   .storage-choices > :global(.storage-card) :global(.storage-chevron) {

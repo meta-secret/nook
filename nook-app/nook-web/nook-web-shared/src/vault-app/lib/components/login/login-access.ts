@@ -26,8 +26,7 @@ export type LoginAccessSheet =
     };
 
 export type LoginAccess =
-  | { readonly kind: LoginAccessKind.Closed }
-  | LoginAccessSheet;
+  { readonly kind: LoginAccessKind.Closed } | LoginAccessSheet;
 
 export enum GuidedBackupStep {
   Inactive = "inactive",
@@ -38,4 +37,7 @@ export enum GuidedBackupStep {
 export type GuidedBackup =
   | { readonly kind: GuidedBackupStep.Inactive }
   | { readonly kind: GuidedBackupStep.ChooseProvider }
-  | { readonly kind: GuidedBackupStep.Restore; readonly restore: BackupRestore };
+  | {
+      readonly kind: GuidedBackupStep.Restore;
+      readonly restore: BackupRestore;
+    };

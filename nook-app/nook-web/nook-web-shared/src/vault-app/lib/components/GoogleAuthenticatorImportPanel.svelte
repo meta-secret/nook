@@ -223,7 +223,7 @@
             multiple
             data-testid="google-authenticator-qr-image"
             disabled={isSaving}
-            onchange={(event) => void scanImages(event)}
+            onchange={(event: Event) => void scanImages(event)}
             class="sr-only"
           />
         </Label>

@@ -4,6 +4,7 @@ chosen type, opening the section's types as a list beneath it. An in-app list,
 never an OS dropdown; arrows move through it and Escape closes it.
 -->
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { tick } from 'svelte'
   import { Check, ChevronDown } from '@lucide/svelte'
@@ -50,7 +51,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
 
   let open = $state(false)
   let root: HTMLDivElement
-  let trigger: HTMLButtonElement
+  const trigger = new FormControlFocus<HTMLButtonElement>()
 
   async function showOptions(): Promise<void> {
     open = true
@@ -125,7 +126,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
 >
   <Button
     variant="plain"
-    bind:ref={trigger}
+    bind:ref={trigger.ref}
     type="button"
     class="nk-type-menu-trigger"
     aria-haspopup="listbox"
@@ -136,7 +137,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
       if (open) dismiss()
       else void showOptions()
     }}
-    onkeydown={(event) => {
+    onkeydown={(event: KeyboardEvent) => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
         void showOptions()

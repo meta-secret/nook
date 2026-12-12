@@ -9,6 +9,7 @@ import {
 } from '$lib/nook'
 import { TranslationMessage } from '$lib/vault/translation'
 import { requireInputElement } from '../test-dom-helpers'
+import type { VaultState } from '$lib/vault.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import AddSecretForm from '$lib/components/AddSecretForm.svelte'
 import { SecretTypeSelectionKind } from '$lib/components/secret-form-state'
@@ -18,7 +19,7 @@ import { ok } from 'neverthrow'
 import { SecretComponentTestFixture } from './secret-component-test-fixture'
 
 type FormProps = ComponentProps<typeof AddSecretForm>
-type ReplaceSecret = NonNullable<FormProps['onReplaceSecret']>
+type ReplaceSecret = VaultState['handleReplaceSecret']
 
 interface FieldEdit {
   readonly target: Pick<HTMLInputElement, 'value'>
@@ -103,7 +104,9 @@ describe('AddSecretForm file attachment picker', () => {
   test('rejects an empty file and accepts a replacement', async () => {
     const view = new SecretFormFixture().renderNewSecret()
     await fireEvent.click(view.getByTestId('item-type-file-attachment'))
-    const picker = requireInputElement(view.getByTestId('file-attachment-input'))
+    const picker = requireInputElement(
+      view.getByTestId('file-attachment-input'),
+    )
     const noContent: BlobPart[] = []
     const empty: AttachmentSelection = {
       target: { files: [new File(noContent, 'empty.txt')] },
@@ -136,7 +139,8 @@ describe('AddSecretForm password generation', () => {
     await fireEvent.click(view.getByTestId('password-generator-toggle'))
     await fireEvent.click(view.getByTestId('generate-password-btn'))
 
-    const defaults: PasswordGenerationOptions = default_password_generation_options()
+    const defaults: PasswordGenerationOptions =
+      default_password_generation_options()
     expect(fixture.onGeneratePassword).toHaveBeenCalledWith(defaults)
     const secretValue = requireInputElement(view.getByTestId('secret-value'))
     expect(secretValue.value).toBe('rust-generated-password')
@@ -229,7 +233,9 @@ describe('AddSecretForm authenticator editing', () => {
     await fireEvent.input(setupKey, edit)
     await fireEvent.click(view.getByTestId('save-secret-btn'))
 
-    await waitFor(() => expect(fixture.onReplaceSecret).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(fixture.onReplaceSecret).toHaveBeenCalledTimes(1),
+    )
     const [call] = fixture.onReplaceSecret.mock.calls
     if (!call) expect.fail('editing must replace the authenticator secret')
     const [request] = call
@@ -250,7 +256,9 @@ describe('AddSecretForm authenticator editing', () => {
     await fireEvent.input(setupKey, edit)
     await fireEvent.click(view.getByTestId('save-secret-btn'))
 
-    await waitFor(() => expect(fixture.onReplaceSecret).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(fixture.onReplaceSecret).toHaveBeenCalledTimes(1),
+    )
     const [call] = fixture.onReplaceSecret.mock.calls
     if (!call) expect.fail('editing must replace the authenticator secret')
     const [request] = call

@@ -21,7 +21,10 @@ export type IdentityCardPanel =
   | { readonly kind: CardPanel.Unlock; readonly content: Snippet }
   | { readonly kind: CardPanel.Vault; readonly row: IdentityVaultRow }
   | { readonly kind: CardPanel.Overview; readonly content: Snippet<[string]> }
-  | { readonly kind: CardPanel.Request; readonly content: Snippet<[IdentityCardView]> }
+  | {
+      readonly kind: CardPanel.Request;
+      readonly content: Snippet<[IdentityCardView]>;
+    }
   | { readonly kind: CardPanel.Protection; readonly health: NookIdentityHealth }
   | { readonly kind: CardPanel.Locked };
 
