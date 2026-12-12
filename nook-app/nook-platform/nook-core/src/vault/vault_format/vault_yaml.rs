@@ -425,12 +425,18 @@ impl StoredVaultYamlV1 {
         let Ok(payload) = serde_json::from_str::<serde_json::Value>(value) else {
             return false;
         };
-        // A versioned keyring contains [version, wrapper]. Even a bad
-        // discriminator must not let browser-local key material through.
+        // Even a malformed tag must not let browser-local key material through.
         let candidate = match payload.as_array().map(Vec::as_slice) {
             Some([_, wrapper]) => wrapper,
             _ => &payload,
         };
+        Self::has_device_wrapper_markers(candidate)
+            || payload
+                .get("data")
+                .is_some_and(Self::has_device_wrapper_markers)
+    }
+
+    fn has_device_wrapper_markers(candidate: &serde_json::Value) -> bool {
         if let Some([_, protection, ..]) = candidate.as_array().map(Vec::as_slice) {
             return matches!(
                 protection.as_str(),
@@ -553,6 +559,7 @@ secrets:
         let doc = VaultFormatDocument::new(VaultYamlTestData::MIXED);
         let records = doc.deserialize_yaml()?;
         let rewritten = doc.rename("Team")?;
+        assert!(rewritten.as_str().contains("version: V2"));
         let current: StoredVaultYamlV2 = serde_yaml::from_str(rewritten.as_str())?;
         assert_eq!(normalized, current);
         let [upgraded, preserved] = current.secrets.as_slice() else {
@@ -617,6 +624,8 @@ secrets:
         for (field, malformed) in [
             ("schema_version: 2", "schema_version: 1"),
             ("[1, Team]", "Team"),
+            ("[1, Team]", "{version: V9, data: Team}"),
+            ("[1, api-key]", "{data: api-key, version: V9}"),
             ("[1, Team]", "[9, Team]"),
             ("[1, store_SMypl8K0w9Y]", "[9, store_SMypl8K0w9Y]"),
             ("[1, store_SMypl8K0w9Y]", "[1, invalid]"),
@@ -633,6 +642,10 @@ secrets:
             (
                 "second-ciphertext",
                 r#"'[1,{"credentialId":"id","userHandle":"user","prfInput":"input","kdf":"local"}]'"#,
+            ),
+            (
+                "second-ciphertext",
+                r#"'{"data":{"credentialId":"id","userHandle":"user","prfInput":"input","kdf":"local"},"version":"V9"}'"#,
             ),
         ] {
             VaultYamlTestData::assert_rejected(&VaultYamlTestData::MIXED.replace(field, malformed));
@@ -812,6 +825,7 @@ secrets:
 
     #[test]
     fn local_device_wrapper_is_excluded_from_yaml_partition() -> anyhow::Result<()> {
+        use nook_auth2::WrappedDeviceIdentityVersions;
         let credential_id = crate::WebAuthnCredentialId::try_from(vec![7u8; 48])?;
         let user_handle = crate::WebAuthnUserHandle::try_from(vec![8u8; 32])?;
         let prf_input = WebAuthnPrfInput::deterministic();
@@ -850,6 +864,7 @@ secrets:
             Err(VaultFormatError::InvalidAuthRecord(_))
         ));
         let nested = format!("[1,{local_record}]");
+        let named = Nested::<WrappedDeviceIdentityVersions>::new(material.record().clone().into());
         let unknown_nested = format!("[99,{local_record}]");
         let positional = r#"[1,[2,"passkey-derived","id","user","prf","hkdf-sha256"]]"#.to_owned();
         let records = [
@@ -859,6 +874,7 @@ secrets:
             missing,
             numeric,
             nested,
+            serde_json::to_string(&named)?,
             unknown_nested,
             positional,
         ]

@@ -1,5 +1,5 @@
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -24,8 +24,8 @@ impl Versioned for VaultStoreIdentityV1 {
 
 pub type VaultStoreIdentity = Current<VaultStoreIdentityVersions>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum VaultStoreIdentityVersions {
     V1(VaultStoreIdentityV1),
 }
@@ -34,10 +34,6 @@ impl From<VaultStoreIdentityV1> for VaultStoreIdentityVersions {
     fn from(value: VaultStoreIdentityV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for VaultStoreIdentityVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for VaultStoreIdentityVersions {
@@ -77,8 +73,8 @@ impl Versioned for VaultNameV1 {
 
 pub type VaultName = Current<VaultNameVersions>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum VaultNameVersions {
     V1(VaultNameV1),
 }
@@ -87,10 +83,6 @@ impl From<VaultNameV1> for VaultNameVersions {
     fn from(value: VaultNameV1) -> Self {
         Self::V1(value)
     }
-}
-
-impl ReadNested for VaultNameVersions {
-    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for VaultNameVersions {
@@ -132,7 +124,36 @@ impl VaultFormat {
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
+    use nook_app_common::Nested;
+
     use super::*;
+
+    #[test]
+    fn nested_names_accept_both_field_orders_and_rewrite_legacy_pairs() -> anyhow::Result<()> {
+        let expected = Nested::new(VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned())));
+        let encoded = serde_yaml::to_string(&expected)?;
+        assert_eq!(encoded, "version: V1\ndata: Team\n");
+        for input in [encoded.as_str(), "{data: Team, version: V1}", "[1, Team]"] {
+            let nested: Nested<VaultNameVersions> = serde_yaml::from_str(input)?;
+            assert_eq!(nested, expected);
+            assert_eq!(serde_yaml::to_string(&nested)?, encoded);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn nested_names_reject_incomplete_ambiguous_and_unknown_tags() {
+        for input in [
+            "{version: V1}",
+            "{data: Team}",
+            "{data: Team, version: V2}",
+            "{version: 1, data: Team}",
+            "{version: V1, version: V1, data: Team}",
+            "{version: V1, data: Team, other: 0}",
+        ] {
+            assert!(serde_yaml::from_str::<Nested<VaultNameVersions>>(input).is_err());
+        }
+    }
 
     #[test]
     fn format_from_path() {
