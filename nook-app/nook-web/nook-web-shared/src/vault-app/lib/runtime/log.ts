@@ -773,7 +773,7 @@ class BrowserLogRuntime {
   logCount(): Promise<number> {
     const request: LogStorageRequest<number> = {
       unavailable: () => 0,
-      run: log_count,
+      run: () => log_count(),
     };
     return this.accessLogStorage(request);
   }
