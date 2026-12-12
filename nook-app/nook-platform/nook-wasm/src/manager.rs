@@ -10,7 +10,8 @@
 //! - [`multi_device`] — `init_device`, `list_pending_joins`,
 //!   `list_vault_members`, request/approve/enroll flows.
 //! - [`secrets`] — `add_secret` / `delete_secret`, search, password & id
-//!   generation, `next_status`.
+//!   generation.
+//! - [`status`] — direct and detached status channel reads.
 //!
 //! Cross-cutting plumbing (`prepare_storage`, `fetch_vault_content`,
 //! `ensure_event_log_ready`, device-identity helpers, vault-key application) stays
@@ -59,6 +60,7 @@ mod self_enrollment;
 mod sentinel;
 mod session;
 mod site_secret_listing;
+mod status;
 mod sync;
 mod verified_access;
 
@@ -74,6 +76,7 @@ pub use secrets::{
 };
 pub use sentinel::NookSentinelStoredDeliveriesRequest;
 pub use session::{NookVaultManager, NookVaultNameState};
+pub use status::{NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver};
 mod grant_authority;
 
 #[cfg(test)]

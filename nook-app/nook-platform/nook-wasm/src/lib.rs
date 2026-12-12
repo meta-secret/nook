@@ -161,7 +161,8 @@ pub use manager::{
     NookExtensionEventLogImportStatus, NookExternalEventLogRecords,
     NookPreparedCompanionPairingActivation, NookPrevalidatedCompanionPairingApproval,
     NookSentinelStoredDeliveriesRequest, NookStoredCompanionPairingActivationCandidate,
-    NookVaultManager, NookVaultNameState,
+    NookVaultManager, NookVaultNameState, NookVaultStatusBatch, NookVaultStatusMessage,
+    NookVaultStatusReceiver,
 };
 pub use storage::indexed_db::DeviceProtectionDeviceModeState;
 pub use storage::local_folder::NookLocalFolderConfig;
