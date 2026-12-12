@@ -1,7 +1,9 @@
-//! Stable release-registry identity for a persisted Rust struct or enum.
+//! Typed migrations and release-registry identities for persisted structs and enums.
 
 use std::any::{TypeId, type_name};
+use std::cmp::Ordering;
 use strum::EnumString;
+use thiserror::Error;
 
 /// Persistent identity in the format registry, independent of the owning Rust type's name.
 #[derive(Clone, Copy, Debug, EnumString, Eq, Ord, PartialEq, PartialOrd)]
@@ -74,9 +76,99 @@ impl ObjectId {
 
 /// An individual persisted type's revision, independent of the enclosing writer
 /// schema's wire discriminator, the package version and the application release.
-#[derive(Clone, Copy, Debug, EnumString, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, EnumString, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ObjectVersion {
     V1_0_0,
+    V2_0_0,
+}
+
+/// Both numbers refer to the same object's history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Migration {
+    pub from: ObjectVersion,
+    pub to: ObjectVersion,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
+pub enum MigrationError {
+    #[error("declared source {declared:?} differs from the decoded version {actual:?}")]
+    SourceMismatch {
+        declared: ObjectVersion,
+        actual: ObjectVersion,
+    },
+    #[error("unsupported object migration {0:?}")]
+    Unsupported(Migration),
+    #[error("migration returned {actual:?} instead of {requested:?}")]
+    TargetMismatch {
+        requested: ObjectVersion,
+        actual: ObjectVersion,
+    },
+}
+
+/// Implemented by each object's enum of concrete, supported payloads.
+/// The storage adapter decodes the source variant before calling `migrate`.
+/// Only the object owner decides which other versions it can produce.
+pub trait VersionFamily: Sized {
+    type Current: Versioned;
+    const CURRENT: ObjectVersion = Self::Current::VERSION;
+
+    #[must_use]
+    fn version(&self) -> ObjectVersion;
+
+    /// Extract the current payload, resolving independently versioned children.
+    ///
+    /// # Errors
+    /// Reject an unconverted historical variant or an unsupported nested migration.
+    fn into_payload(self) -> Result<Self::Current, MigrationError>;
+
+    /// Define the supported conversions on the object's own variants.
+    ///
+    /// # Errors
+    /// A family without a conversion for this destination rejects the request.
+    fn convert(self, to: ObjectVersion) -> Result<Self, MigrationError> {
+        Err(MigrationError::Unsupported(Migration {
+            from: self.version(),
+            to,
+        }))
+    }
+
+    /// # Errors
+    /// Reject a mismatched source, unsupported path or wrong destination.
+    fn migrate(self, migration: Migration) -> Result<Self, MigrationError> {
+        let actual = self.version();
+        match actual.cmp(&migration.from) {
+            Ordering::Equal => {}
+            Ordering::Less | Ordering::Greater => {
+                return Err(MigrationError::SourceMismatch {
+                    declared: migration.from,
+                    actual,
+                });
+            }
+        }
+        let converted = match actual.cmp(&migration.to) {
+            Ordering::Equal => return Ok(self),
+            Ordering::Less | Ordering::Greater => self.convert(migration.to)?,
+        };
+        let actual = converted.version();
+        match actual.cmp(&migration.to) {
+            Ordering::Equal => Ok(converted),
+            Ordering::Less | Ordering::Greater => Err(MigrationError::TargetMismatch {
+                requested: migration.to,
+                actual,
+            }),
+        }
+    }
+
+    /// # Errors
+    /// Propagate this object's migration failure or that of a nested object.
+    fn into_current(self) -> Result<Self::Current, MigrationError> {
+        let from = self.version();
+        self.migrate(Migration {
+            from,
+            to: Self::CURRENT,
+        })?
+        .into_payload()
+    }
 }
 
 /// Native identity is used for duplicate detection. Only the compiler path is
