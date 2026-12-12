@@ -1,7 +1,7 @@
 //! Vault event envelope, typed domain operations, and signing helpers.
 
 use nook_app_common::{
-    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationV1;
 use std::{fmt, str};
@@ -232,7 +232,7 @@ impl VersionFamily for VaultOperationVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(operation) = self;
         operation.migrate_children()
     }
@@ -387,10 +387,10 @@ impl VersionFamily for VaultEventVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(mut event) = self;
-        event.body = event.body.resolve_signed_fields()?;
-        Ok(event)
+        event.body = event.body.resolve_signed_fields();
+        event
     }
 }
 
@@ -500,9 +500,7 @@ impl VaultEventV1 {
         let stored = serde_yaml::from_str::<VaultEventV1>(text)
             .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
         stored.body.schema_version.require_supported()?;
-        VaultEventVersions::V1(stored)
-            .curr()
-            .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
+        Ok(VaultEventVersions::V1(stored).curr())
     }
 }
 
@@ -638,7 +636,7 @@ mod tests {
 
     #[test]
     fn an_operation_cannot_migrate_to_an_unimplemented_object_revision() {
-        use nook_app_common::Migration;
+        use nook_app_common::{Migration, MigrationError};
         let requested = Migration {
             from: VaultOperationV1::VERSION,
             to: ObjectVersion::new(2),

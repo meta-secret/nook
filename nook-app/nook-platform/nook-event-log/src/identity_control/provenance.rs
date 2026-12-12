@@ -5,8 +5,8 @@ mod input;
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, MigrationError, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested,
-    VersionFamily, Versioned, VersionedObject,
+    Current, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::de::{MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer};
@@ -243,9 +243,9 @@ impl VersionFamily for CreationRpIdVersions {
         }
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+    fn curr(self) -> Current<Self> {
         let Self::V1(rp_id) = self;
-        Ok(rp_id)
+        rp_id
     }
 }
 
@@ -319,38 +319,35 @@ impl VersionFamily for IdentityProvenanceVersions {
     }
 
     fn advance(self) -> Self {
-        match self {
-            Self::V1(value) => Self::V2(value.upgrade()),
-            current @ Self::V2(_) => current,
-        }
+        Self::V2(self.into_v2())
     }
 
-    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        let Self::V2(mut evidence) = self else {
-            return Err(MigrationError::TargetMismatch {
-                requested: Self::CURRENT,
-                actual: self.version(),
-            });
-        };
-        if let IdentityProvenanceV2::Recorded {
-            origin,
-            rp_id,
-            recipients,
-            signature,
-        } = evidence
-        {
-            evidence = IdentityProvenanceV2::Recorded {
+    fn curr(self) -> Current<Self> {
+        match self.into_v2() {
+            IdentityProvenanceV2::Unrecorded => IdentityProvenanceV2::Unrecorded,
+            IdentityProvenanceV2::Recorded {
                 origin,
-                rp_id: Nested::new(rp_id.curr()?.into()),
+                rp_id,
                 recipients,
                 signature,
-            };
+            } => IdentityProvenanceV2::Recorded {
+                origin,
+                rp_id: Nested::new(rp_id.curr().into()),
+                recipients,
+                signature,
+            },
         }
-        Ok(evidence)
     }
 }
 
 impl IdentityProvenanceVersions {
+    fn into_v2(self) -> IdentityProvenanceV2 {
+        match self {
+            Self::V1(value) => value.upgrade(),
+            Self::V2(value) => value,
+        }
+    }
+
     pub(super) fn missing() -> Nested<Self> {
         Nested::new(Self::from(IdentityProvenance::Unrecorded))
     }
@@ -503,7 +500,7 @@ mod tests {
         MemberLabel,
     };
     use crate::{IdentityEvent, IdentityEventV1, IdentityEventVersions};
-    use nook_app_common::Migration;
+    use nook_app_common::{Migration, MigrationError};
 
     #[test]
     fn only_canonical_site_origins_and_bare_rp_hosts_are_recordable() -> anyhow::Result<()> {
@@ -685,6 +682,7 @@ mod tests {
             IdentityProvenanceV1::VERSION
         );
         let current = IdentityEvent::parse_storage_bytes(&stored)?;
+        assert_eq!(mixed.provenance.clone().curr(), *current.provenance()?);
         assert_eq!(
             VersionedObject::version_of(&current),
             VersionedObject::version_of(&mixed)
@@ -719,7 +717,7 @@ mod tests {
         assert_eq!(rp_id.as_family().version(), CreationRpIdV1::VERSION);
         assert_eq!(rp_id.as_family().signed(), &old_rp);
         assert_eq!(signature, &old_signature);
-        assert_eq!(IdentityEventVersions::V2(mixed).curr()?, current);
+        assert_eq!(IdentityEventVersions::V2(mixed).curr(), current);
         assert_eq!(
             serde_yaml::from_slice::<IdentityEventV2>(stored.as_ref())?,
             current
@@ -844,7 +842,7 @@ mod tests {
         let legacy_json = serde_json::to_string(&draft)?;
         event.provenance = Nested::new(IdentityProvenanceVersions::V1(old));
         let mixed_json = serde_json::to_string(&event)?;
-        let current = IdentityEventVersions::V2(event).curr()?;
+        let current = IdentityEventVersions::V2(event).curr();
         let current_json = serde_json::to_string(&current)?;
         for json in [legacy_json, mixed_json, current_json] {
             for malformed in [
@@ -961,7 +959,7 @@ mod tests {
             EventCopyComparison::Diverged
         );
         let mut tampered = annotated;
-        let mut evidence = tampered.provenance.curr()?;
+        let mut evidence = tampered.provenance.curr();
         let IdentityProvenance::Recorded { rp_id, .. } = &mut evidence else {
             anyhow::bail!("missing signed evidence");
         };
