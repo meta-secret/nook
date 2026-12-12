@@ -13,6 +13,23 @@ use crate::{
 use nook_app_common::{MigrationError, VersionFamily, Versioned, VersionedObject};
 use nook_auth2::{DeviceSigningPublicKeyVersions, RecoveryStrengthVersions, SecretTypeVersions};
 
+/// Only the latest revision can appear in the current writer inventory.
+///
+/// ```compile_fail,E0271
+/// use nook_app_common::Versioned;
+/// use nook_event_log::IdentityEventV1;
+/// let _ = IdentityEventV1::descriptor();
+/// ```
+///
+/// Asking for the current payload of a V1 event returns the upgraded type.
+///
+/// ```compile_fail,E0308
+/// use nook_app_common::{MigrationError, VersionFamily};
+/// use nook_event_log::{IdentityEventV1, IdentityEventVersions};
+/// fn stale(event: IdentityEventV1) -> Result<IdentityEventV1, MigrationError> {
+///     IdentityEventVersions::V1(event).curr()
+/// }
+/// ```
 pub struct VersionedTypes;
 
 impl VersionedTypes {
