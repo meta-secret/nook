@@ -2,13 +2,19 @@
 use self::StoredVaultYamlV1 as StoredVaultYaml;
 use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
 use super::{VaultNameV1 as VaultName, VaultStoreIdentityV1 as VaultStoreIdentity};
-use crate::RecordTypeDeclarationV1;
 use crate::errors::{VaultFormatError, VaultFormatResult};
 use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
 };
-use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+use crate::{
+    DeviceModeVersions, RecordTypeDeclarationV1, ReplicationTypeVersions,
+    SentinelConfigurationVersions, VaultTypeVersions,
+};
+use nook_app_common::{
+    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
+};
+use nook_auth2::RecordTypeDeclarationVersions;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,24 +64,179 @@ impl Versioned for StoredVaultYamlV1 {
     const VERSION: u32 = 1;
 }
 
-pub(crate) enum StoredVaultYamlVersions {
-    V1(StoredVaultYamlV1),
+/// A projection has an explicit writer schema. Each child then routes by
+/// its own version, including every declaration in the three row sections.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredVaultYamlV2 {
+    schema_version: u32,
+    pub(super) vault_version: u64,
+    pub(super) store_id: Nested<VaultStoreIdentityVersions>,
+    pub(super) name: Nested<VaultNameVersions>,
+    pub(super) architecture: ProjectionArchitecture,
+    secrets: Vec<ProjectionRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    auth: Vec<AuthYamlRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    joins: Vec<ProjectionRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    members: Vec<MembersYamlRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sentinel_shares: Vec<ProjectionRecord>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProjectionArchitecture {
+    device_mode: Nested<DeviceModeVersions>,
+    vault_type: Nested<VaultTypeVersions>,
+    replication_type: Nested<ReplicationTypeVersions>,
+    sentinel: Nested<SentinelConfigurationVersions>,
+}
+
+impl From<VaultArchitecture> for ProjectionArchitecture {
+    fn from(value: VaultArchitecture) -> Self {
+        Self {
+            device_mode: Nested::new(DeviceModeVersions::V1(value.device_mode)),
+            vault_type: Nested::new(VaultTypeVersions::V1(value.vault_type)),
+            replication_type: Nested::new(ReplicationTypeVersions::V1(value.replication_type)),
+            sentinel: Nested::new(SentinelConfigurationVersions::V1(value.sentinel)),
+        }
+    }
+}
+
+impl ProjectionArchitecture {
+    pub(super) fn curr(self) -> Result<VaultArchitecture, MigrationError> {
+        Ok(VaultArchitecture {
+            device_mode: self.device_mode.curr()?,
+            vault_type: self.vault_type.curr()?,
+            replication_type: self.replication_type.curr()?,
+            sentinel: self.sentinel.curr()?,
+        })
+    }
+}
+
+/// Signed rows retain their scalar declaration. Only the projection wraps
+/// that declaration, leaving the opaque payload and identifier untouched.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct ProjectionRecord {
+    #[serde(rename = "id")]
+    key: SecretId,
+    #[serde(rename = "type")]
+    secret_type: Nested<RecordTypeDeclarationVersions>,
+    #[serde(rename = "data")]
+    value: StoredRecordPayload,
+}
+
+impl From<StoredSecretRecord> for ProjectionRecord {
+    fn from(row: StoredSecretRecord) -> Self {
+        Self {
+            key: row.key,
+            secret_type: Nested::new(RecordTypeDeclarationVersions::V1(row.secret_type)),
+            value: row.value,
+        }
+    }
+}
+
+impl ProjectionRecord {
+    fn curr(mut self) -> Result<Self, MigrationError> {
+        self.secret_type = Nested::new(self.secret_type.curr()?.into());
+        Ok(self)
+    }
+
+    fn into_stored(self) -> VaultFormatResult<StoredSecretRecord> {
+        Ok(StoredSecretRecord {
+            key: self.key,
+            secret_type: self.secret_type.curr()?.into_stored()?,
+            value: self.value,
+        })
+    }
+}
+
+impl Versioned for StoredVaultYamlV2 {
+    type Family = StoredVaultYamlVersions;
+    const VERSION: u32 = 2;
+}
+
+impl From<StoredVaultYamlV1> for StoredVaultYamlV2 {
+    fn from(value: StoredVaultYamlV1) -> Self {
+        Self {
+            schema_version: Self::VERSION,
+            vault_version: value.vault_version,
+            store_id: Nested::new(VaultStoreIdentityVersions::V1(value.store_id)),
+            name: Nested::new(VaultNameVersions::V1(value.name)),
+            architecture: value.architecture.into(),
+            secrets: value
+                .secrets
+                .into_iter()
+                .map(ProjectionRecord::from)
+                .collect(),
+            auth: value.auth,
+            joins: value
+                .joins
+                .into_iter()
+                .map(ProjectionRecord::from)
+                .collect(),
+            members: value.members,
+            sentinel_shares: value
+                .sentinel_shares
+                .into_iter()
+                .map(ProjectionRecord::from)
+                .collect(),
+        }
+    }
+}
+
+pub(crate) enum StoredVaultYamlVersions {
+    V1(StoredVaultYamlV1),
+    V2(StoredVaultYamlV2),
+}
+
+impl From<StoredVaultYamlV2> for StoredVaultYamlVersions {
+    fn from(value: StoredVaultYamlV2) -> Self {
+        Self::V2(value)
+    }
+}
+
+impl TryFrom<StoredVaultYamlVersions> for StoredVaultYamlV1 {
+    type Error = MigrationError;
+
+    fn try_from(value: StoredVaultYamlVersions) -> Result<Self, Self::Error> {
+        match value {
+            StoredVaultYamlVersions::V1(value) => Ok(value),
+            StoredVaultYamlVersions::V2(_) => Err(MigrationError::TargetMismatch {
+                requested: Self::VERSION,
+                actual: StoredVaultYamlV2::VERSION,
+            }),
+        }
+    }
+}
+
+const _: () = StoredVaultYamlVersions::CHECK;
+
 impl VersionFamily for StoredVaultYamlVersions {
-    type History = Initial<StoredVaultYamlV1>;
+    type History = Next<Initial<StoredVaultYamlV1>, StoredVaultYamlV2>;
     const ID: ObjectId = ObjectId::StoredVaultYaml;
 
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => StoredVaultYamlV1::VERSION,
+            Self::V1(value) => value.version(),
+            Self::V2(value) => value.version(),
         }
     }
 
     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        let Self::V1(mut vault) = self;
-        vault.name = VaultNameVersions::V1(vault.name).curr()?;
-        vault.store_id = VaultStoreIdentityVersions::V1(vault.store_id).curr()?;
+        let Self::V2(mut vault) = self else {
+            return Err(MigrationError::TargetMismatch {
+                requested: Self::CURRENT,
+                actual: StoredVaultYamlV1::VERSION,
+            });
+        };
+        // This pass runs even when the parent is already V2.
+        vault.name = Nested::new(vault.name.curr()?.into());
+        vault.store_id = Nested::new(vault.store_id.curr()?.into());
+        vault.architecture = vault.architecture.curr()?.into();
         vault.secrets = Self::current_records(vault.secrets)?;
         vault.joins = Self::current_records(vault.joins)?;
         vault.sentinel_shares = Self::current_records(vault.sentinel_shares)?;
@@ -85,9 +246,50 @@ impl VersionFamily for StoredVaultYamlVersions {
 
 impl StoredVaultYamlVersions {
     fn current_records(
-        records: Vec<StoredSecretRecord>,
-    ) -> Result<Vec<StoredSecretRecord>, MigrationError> {
-        records.into_iter().map(StoredSecretRecord::curr).collect()
+        records: Vec<ProjectionRecord>,
+    ) -> Result<Vec<ProjectionRecord>, MigrationError> {
+        records.into_iter().map(ProjectionRecord::curr).collect()
+    }
+}
+
+impl StoredVaultYamlV2 {
+    pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
+        // The signed-row partitioner also rejects browser-local credentials.
+        let partition = StoredVaultYamlV1::from_records(records)?;
+        Ok(StoredVaultYamlVersions::V1(partition).curr()?)
+    }
+
+    pub(super) fn into_stored_records(self) -> VaultFormatResult<Vec<StoredSecretRecord>> {
+        let mut records = self
+            .secrets
+            .into_iter()
+            .map(ProjectionRecord::into_stored)
+            .collect::<VaultFormatResult<Vec<_>>>()?;
+        records.extend(
+            self.auth
+                .into_iter()
+                .map(AuthYamlRecord::into_stored_record)
+                .collect::<VaultFormatResult<Vec<_>>>()?,
+        );
+        records.extend(
+            self.joins
+                .into_iter()
+                .map(ProjectionRecord::into_stored)
+                .collect::<VaultFormatResult<Vec<_>>>()?,
+        );
+        records.extend(
+            self.members
+                .into_iter()
+                .map(MembersYamlRecord::into_stored_record)
+                .collect::<VaultFormatResult<Vec<_>>>()?,
+        );
+        records.extend(
+            self.sentinel_shares
+                .into_iter()
+                .map(ProjectionRecord::into_stored)
+                .collect::<VaultFormatResult<Vec<_>>>()?,
+        );
+        Ok(records)
     }
 }
 
@@ -136,7 +338,10 @@ impl MembersYamlRecord {
 
 impl StoredVaultYamlV1 {
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
-        let mut vault = Self::default();
+        let mut vault = Self {
+            schema_version: Self::VERSION,
+            ..Self::default()
+        };
         for record in records {
             // Device-protection wrappers are browser-local state. Keep this final
             // serialization boundary defensive even if a caller accidentally
@@ -171,25 +376,6 @@ impl StoredVaultYamlV1 {
             }
         }
         Ok(vault)
-    }
-
-    pub(super) fn into_stored_records(self) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-        let mut records = self.secrets;
-        records.extend(
-            self.auth
-                .into_iter()
-                .map(AuthYamlRecord::into_stored_record)
-                .collect::<VaultFormatResult<Vec<_>>>()?,
-        );
-        records.extend(self.joins);
-        records.extend(
-            self.members
-                .into_iter()
-                .map(MembersYamlRecord::into_stored_record)
-                .collect::<VaultFormatResult<Vec<_>>>()?,
-        );
-        records.extend(self.sentinel_shares);
-        Ok(records)
     }
 
     #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -272,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn projection_migration_preserves_nested_values_and_untagged_wire() -> anyhow::Result<()> {
+    fn projection_migration_preserves_nested_values_and_opaque_rows() -> anyhow::Result<()> {
         use nook_app_common::Migration;
 
         let record = StoredSecretRecord {
@@ -460,7 +646,8 @@ mod tests {
             &architecture,
         )?;
         let stored = yaml.as_str();
-        assert!(stored.contains("device_mode: anti-hacker"));
+        assert!(stored.contains("device_mode:"));
+        assert!(stored.contains("anti-hacker"));
         assert!(stored.contains("secrets: []"));
         assert!(!stored.contains("passkey-wrapped-local"));
         assert!(!stored.contains("future-local-wrapper"));

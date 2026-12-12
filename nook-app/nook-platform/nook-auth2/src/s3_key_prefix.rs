@@ -49,7 +49,7 @@ impl VersionFamily for S3KeyPrefixVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => S3KeyPrefixV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 

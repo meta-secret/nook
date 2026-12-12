@@ -103,7 +103,7 @@ impl VersionFamily for VaultMetaRecordVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultMetaRecordV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 

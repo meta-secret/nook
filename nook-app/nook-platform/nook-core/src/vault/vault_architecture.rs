@@ -75,7 +75,7 @@ impl VersionFamily for VaultTypeVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultTypeV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -156,7 +156,7 @@ impl VersionFamily for ReplicationTypeVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => ReplicationTypeV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -267,7 +267,7 @@ impl VersionFamily for SentinelConfigurationVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => SentinelConfigurationV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 

@@ -70,7 +70,7 @@ impl VersionFamily for SecretTypeVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => SecretTypeV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -293,8 +293,8 @@ impl VersionFamily for RecordTypeDeclarationVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => RecordTypeDeclarationV1::VERSION,
-            Self::V2(_) => RecordTypeDeclarationV2::VERSION,
+            Self::V1(value) => value.version(),
+            Self::V2(value) => value.version(),
         }
     }
 

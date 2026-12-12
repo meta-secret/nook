@@ -14,7 +14,7 @@ impl VersionFamily for GenerationStateVersions {
 
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => GenerationStateV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
