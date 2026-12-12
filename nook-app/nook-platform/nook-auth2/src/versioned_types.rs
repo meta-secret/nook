@@ -1,8 +1,9 @@
 //! Explicit inventory of independently versioned persisted objects owned by this crate.
 
+use crate::multi_device_api::VaultMetaRecord;
 use crate::{
     DeviceSigningPublicKey, LocalIdentityKeyring, RecordTypeDeclaration, RecoveryStrength,
-    S3KeyPrefix, WrappedDeviceIdentity,
+    S3KeyPrefix, SecretType, WrappedDeviceIdentity,
 };
 use nook_app_common::{Versioned, VersionedObject};
 
@@ -74,22 +75,22 @@ pub struct VersionedTypes;
 impl VersionedTypes {
     #[must_use]
     pub fn all() -> Vec<VersionedObject> {
-        let mut objects = RecordTypeDeclaration::projection_versioned_types();
-        objects.extend([
+        vec![
+            RecordTypeDeclaration::descriptor(),
+            SecretType::descriptor(),
+            VaultMetaRecord::descriptor(),
             LocalIdentityKeyring::descriptor(),
             WrappedDeviceIdentity::descriptor(),
             DeviceSigningPublicKey::descriptor(),
             RecoveryStrength::descriptor(),
             S3KeyPrefix::descriptor(),
-        ]);
-        objects
+        ]
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SecretType;
     use tsify::Tsify;
 
     #[test]
