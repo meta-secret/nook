@@ -64,8 +64,11 @@ band, the scrolling page and the status line.
   import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
   import PageBar from '$lib/components/workspace/PageBar.svelte'
   import {
-    ManageNavEntryKind,
-    ManageNavLookup,
+    WorkspacePageScope,
+    ManagementEntry,
+    type ManagementOrigin,
+    WorkspaceBack,
+    WorkspaceNavigation,
   } from '$lib/components/workspace/manage-nav'
   import { StatusTag, StatusTone } from '$lib/components/ui/status-tag'
   import { generate_password, SecretType } from '$lib/nook'
@@ -80,9 +83,7 @@ band, the scrolling page and the status line.
   } from '$lib/vault/state/provider.svelte'
   import {
     FirstRunStage,
-    ManageSectionScope,
     WorkspaceSection,
-    WorkspaceSectionScope,
     NewIdentityStage,
   } from '$lib/vault/state/ui.svelte'
   import {
@@ -156,8 +157,7 @@ band, the scrolling page and the status line.
   })
   let secretsEditorResetKey = $state(0)
   /** The page management was entered from; Back returns there. */
-  let manageOrigin = $state(WorkspaceSection.Vault)
-  let manageOriginRecorded = $state(false)
+  let manageOrigin = $state.raw<ManagementOrigin>({ kind: ManagementEntry.Direct })
   const secretsNoteEditorOpen = $derived(
     secretsAddOpen &&
       secretsAddFormType.kind === SecretEditorModeKind.Adding &&
@@ -165,9 +165,12 @@ band, the scrolling page and the status line.
   )
 
   const section = $derived(vault.workspaceSection)
-  const scope = $derived(new WorkspaceSectionScope(section).scope)
-  const managing = $derived(scope !== ManageSectionScope.None)
-  const navEntry = $derived(new ManageNavLookup(section).entry)
+  const workspace = $derived(new WorkspaceNavigation(section))
+  const page = $derived(workspace.page)
+  const scope = $derived(page.scope)
+  const managing = $derived(
+    scope === WorkspacePageScope.Identity || scope === WorkspacePageScope.Vault,
+  )
 
   const directory = new IdentityDirectoryLoader(untrack(() => vault))
   $effect(() => {
@@ -238,8 +241,6 @@ band, the scrolling page and the status line.
     identityLabel || vault.t(I18N_KEYS.WorkspaceIdentityFallback),
   )
   const barEyebrow = $derived.by(() => {
-    if (section !== WorkspaceSection.Vault && scope !== ManageSectionScope.Vault)
-      return vault.t(I18N_KEYS.WorkspaceManageIdentity)
     const breadcrumb: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.WorkspaceScopeBreadcrumb,
       replacements: { identity: identityName, scope: section === WorkspaceSection.Vault ? vault.t(I18N_KEYS.WorkspaceVaultEyebrow) : vaultLabel },
@@ -253,15 +254,21 @@ band, the scrolling page and the status line.
       (vault.addProviderOpen ||
         vault.loginSetup.kind === LoginSetupKind.Active),
   )
-  const barTitle = $derived(
-    section === WorkspaceSection.Vault
-      ? vaultLabel
-      : addingProvider
-        ? vault.t(I18N_KEYS.SettingsAddSyncProvider)
-        : navEntry.kind === ManageNavEntryKind.Listed
-          ? vault.t(navEntry.item.labelKey)
-          : vaultLabel,
-  )
+  const barTitle = $derived.by(() => {
+    switch (page.scope) {
+      case WorkspacePageScope.Main:
+      case WorkspacePageScope.Invitation:
+        return vaultLabel
+      case WorkspacePageScope.Identity:
+      case WorkspacePageScope.Vault:
+        switch (addingProvider) {
+          case true:
+            return vault.t(I18N_KEYS.SettingsAddSyncProvider)
+          case false:
+            return vault.t(page.titleKey)
+        }
+    }
+  })
 
   function setAddMode({ open, selection }: SecretAddModeChange) {
     secretsAddOpen = open
@@ -285,44 +292,34 @@ band, the scrolling page and the status line.
   function openSection(next: WorkspaceSection): void {
     if (next === WorkspaceSection.AddDevice && section === WorkspaceSection.Overview)
       return openRoute(WorkspaceLocation.overviewAddDevice)
-    const nextManaging =
-      new WorkspaceSectionScope(next).scope !== ManageSectionScope.None
-    // Adding a device is a detour: leaving it keeps the way back the
-    // control page had before.
-    if (nextManaging && !managing && section !== WorkspaceSection.AddDevice) {
-      manageOrigin = section
-      manageOriginRecorded = true
+    switch (new WorkspaceNavigation(next).page.scope) {
+      case WorkspacePageScope.Identity:
+      case WorkspacePageScope.Vault:
+        manageOrigin = workspace.enteringManagement(manageOrigin)
+        break
+      case WorkspacePageScope.Main:
+      case WorkspacePageScope.Invitation:
+        break
     }
     if (next !== WorkspaceSection.Vault) leaveSecretsEditor()
     vault.openSection(next)
   }
 
-  const backDestination = $derived.by(() => {
-    if (section === WorkspaceSection.AddDevice)
-      return WorkspaceLocation.current(WorkspaceRoute.AddDevice).fromOverview
-        ? WorkspaceSection.Overview
-        : WorkspaceSection.Identities
-    if (!managing) return WorkspaceSection.Identities
-    if (section === WorkspaceSection.Import && WorkspaceLocation.current(WorkspaceRoute.Import).fromKeyring)
-      return WorkspaceSection.Identities
-    if (manageOriginRecorded) return manageOrigin
-    return scope === ManageSectionScope.Vault
-      ? WorkspaceSection.Vault
-      : WorkspaceSection.Identities
-  })
+  const backDestination = $derived(workspace.back(manageOrigin))
 
   /** Adding a secret is a step inside the vault: Back returns to its list. */
   const addingSecret = $derived(
     section === WorkspaceSection.Vault && secretsAddOpen,
   )
 
-  const backLabel = $derived(
-    vault.t(addingSecret || backDestination === WorkspaceSection.Vault
-      ? I18N_KEYS.WorkspaceBackToVault
-      : backDestination === WorkspaceSection.Identities
-        ? I18N_KEYS.WorkspaceBackToIdentities
-        : I18N_KEYS.CommonBack),
-  )
+  const backLabel = $derived.by(() => {
+    switch (addingSecret) {
+      case true:
+        return vault.t(WorkspaceBack.VAULT.labelKey)
+      case false:
+        return vault.t(backDestination.labelKey)
+    }
+  })
 
   /** Back leaves management for the page it was entered from. */
   function goBack(): void {
@@ -336,8 +333,8 @@ band, the scrolling page and the status line.
   }
 
   function leaveManagement(): void {
-    const destination = backDestination
-    manageOriginRecorded = false
+    const destination = backDestination.section
+    manageOrigin = { kind: ManagementEntry.Direct }
     openSection(destination)
   }
 
@@ -390,15 +387,7 @@ band, the scrolling page and the status line.
 
   function openRoute(location: WorkspaceLocation): void {
     leaveSecretsEditor()
-    const navigation = location.navigate()
-    if (navigation.isErr()) {
-      vault.errorMsg = vault.t(navigation.error.translationKey)
-      return
-    }
-    const routeRequest: Parameters<
-      VaultWorkspaceActions['applyWorkspaceRoute']
-    >[0] = { route: location.route }
-    new VaultWorkspaceActions(vault).applyWorkspaceRoute(routeRequest)
+    new VaultWorkspaceActions(vault).openLocation(location)
   }
 
   /** "Use identity" on another identity's card: this browser switches to
@@ -715,7 +704,7 @@ band, the scrolling page and the status line.
     {@render hub()}
     {@render quietStatus()}
   </div>
-{:else if scope === ManageSectionScope.Identity}
+{:else if scope === WorkspacePageScope.Identity}
   <IdentityPageFrame
     identityName={section === WorkspaceSection.Settings ? '' : identityName}
     title={barTitle}
@@ -744,7 +733,7 @@ band, the scrolling page and the status line.
     {identityName}
     {...simpleVault ? { vaultName: vaultLabel } : {}}
     {backLabel}
-    onBack={() => openSection(backDestination)}
+    onBack={() => openSection(backDestination.section)}
     onOpenSync={addSyncProvider}
     onManageAccounts={() => openSection(WorkspaceSection.Sync)}
   />

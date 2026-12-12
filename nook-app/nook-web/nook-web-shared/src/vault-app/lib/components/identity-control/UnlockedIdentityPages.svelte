@@ -13,8 +13,9 @@ Back returns to the overview.
   import BrowserSettingsPanel from '$lib/components/settings/BrowserSettingsPanel.svelte'
   import ManageSection from '$lib/components/settings/ManageSection.svelte'
   import {
-    ManageNavEntryKind,
-    ManageNavLookup,
+    WorkspacePageScope,
+    WorkspaceBack,
+    WorkspaceNavigation,
   } from '$lib/components/workspace/manage-nav'
   import type { VaultState } from '$lib/vault.svelte'
   import { IdentityPages } from '$lib/vault/identity-pages'
@@ -45,10 +46,15 @@ Back returns to the overview.
   const title = $derived.by(() => {
     if (section === WorkspaceSection.Sync && adding)
       return vault.t(I18N_KEYS.SettingsAddSyncProvider)
-    const entry = new ManageNavLookup(section).entry
-    return entry.kind === ManageNavEntryKind.Listed
-      ? vault.t(entry.item.labelKey)
-      : identityName
+    const page = new WorkspaceNavigation(section).page
+    switch (page.scope) {
+      case WorkspacePageScope.Main:
+      case WorkspacePageScope.Invitation:
+        return identityName
+      case WorkspacePageScope.Identity:
+      case WorkspacePageScope.Vault:
+        return vault.t(page.titleKey)
+    }
   })
 </script>
 
@@ -56,9 +62,7 @@ Back returns to the overview.
   <AddDeviceFlow
     {vault}
     {identityName}
-    backLabel={vault.t(vault.deviceInviteOrigin === WorkspaceSection.Identities
-      ? I18N_KEYS.WorkspaceBackToIdentities
-      : I18N_KEYS.CommonBack)}
+    backLabel={vault.t(new WorkspaceBack(vault.deviceInviteOrigin).labelKey)}
     onBack={() => pages.back()}
     onOpenSync={() => pages.addSyncProvider()}
     onManageAccounts={() => pages.show(WorkspaceSection.Sync)}
