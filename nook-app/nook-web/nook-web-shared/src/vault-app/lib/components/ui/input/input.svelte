@@ -24,11 +24,12 @@
   const classes = $derived(cn(FieldVariants.input[variant], className))
 </script>
 
-{#if type === NativeInputType.File}
-  <!-- File selections must stay outside reactive state. -->
+{#if type === NativeInputType.File || ownership === InputOwnership.DOM}
+  <!-- Only the browser owns file selections and import passwords. -->
   <input {type} class={classes} {...restProps} />
-{:else if ownership === InputOwnership.DOM}
-  <input {type} class={classes} {...restProps} {defaultValue} {value} />
+{:else if ownership === InputOwnership.Controlled}
+  <!-- defaultValue would mirror a value attribute onto the live field. -->
+  <input {type} class={classes} {...restProps} {value} />
 {:else}
   <input {type} class={classes} {...restProps} {defaultValue} bind:value />
 {/if}

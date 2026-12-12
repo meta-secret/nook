@@ -77,13 +77,17 @@ describe('shared native form controls', () => {
     expect(action.type).toBe('button')
     expect(action.className).toBe('custom')
     expect(secret.autocomplete).toBe('new-password')
+    expect(secret.hasAttribute('value')).toBe(false)
     const edit: FieldEdit = { target: { value: 'temporary' } }
     await fireEvent.input(secret, edit)
+    expect(secret.value).toBe('temporary')
+    expect(secret.hasAttribute('value')).toBe(false)
     expect(document.activeElement).toBe(action)
     secret.value = ''
     await fireEvent.click(view.getByRole('checkbox'))
     expect(secret.disabled).toBe(true)
     expect(secret.value).toBe('')
+    expect(secret.hasAttribute('value')).toBe(false)
     await fireEvent.click(action)
     expect(document.activeElement).toBe(view.getByLabelText('Title'))
     const files = requireInputElement(view.getByLabelText('Files'))

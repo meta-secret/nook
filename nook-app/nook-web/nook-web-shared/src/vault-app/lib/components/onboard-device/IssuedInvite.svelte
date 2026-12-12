@@ -289,7 +289,7 @@
           {@attach field.attach}
           type="text"
           readonly
-          ownership={InputOwnership.DOM}
+          ownership={InputOwnership.Controlled}
           value={enrollmentLink}
           data-testid="onboarding-link-url"
           class="w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"

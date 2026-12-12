@@ -275,7 +275,7 @@ belong to another identity stored here stay on that identity's card.
               {#if isEditing}
                 <Input
                   variant="default"
-                  ownership={InputOwnership.DOM}
+                  ownership={InputOwnership.Controlled}
                   class="rounded-md text-foreground transition-colors placeholder:text-muted-foreground focus:border-primary"
                   aria-label={vault.t(I18N_KEYS.VaultManagerNameLabel)}
                   data-testid="vault-admin-name-input"

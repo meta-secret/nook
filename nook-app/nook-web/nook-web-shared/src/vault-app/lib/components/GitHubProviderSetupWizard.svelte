@@ -145,7 +145,7 @@
             variant="setup"
             id="{uid}-github-repo"
             type="text"
-            ownership={InputOwnership.DOM}
+            ownership={InputOwnership.Controlled}
             value={repositoryText}
             oninput={(event: InputEditEvent) => {
               repositoryText = event.currentTarget.value
@@ -175,7 +175,7 @@
             variant="setup"
             id="{uid}-github-pat"
             type="password"
-            ownership={InputOwnership.DOM}
+            ownership={InputOwnership.Controlled}
             value={tokenText}
             oninput={(event: InputEditEvent) => {
               tokenText = event.currentTarget.value

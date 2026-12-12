@@ -212,6 +212,8 @@ describe('AddSecretForm seed phrase editing', () => {
     await fireEvent.input(first, words)
     expect(first).toHaveProperty('value', 'abandon')
     expect(second).toHaveProperty('value', 'about')
+    expect(first.hasAttribute('value')).toBe(false)
+    expect(second.hasAttribute('value')).toBe(false)
     expect(document.activeElement).toBe(view.getByTestId('seed-word-3'))
 
     const clear = view.getByTestId('seed-phrase-clear-btn')

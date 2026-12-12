@@ -360,7 +360,7 @@
           <span class="relative block">
             <Input
               variant="plain"
-              ownership={InputOwnership.DOM}
+              ownership={InputOwnership.Controlled}
               {@attach inputRefs[index]?.attach}
               type="text"
               value={word}

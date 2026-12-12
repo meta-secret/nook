@@ -432,7 +432,7 @@
                 >{vault.t(I18N_KEYS.ReceiverDeviceName)}
                 <Input
                   variant="setup"
-                  ownership={InputOwnership.DOM}
+                  ownership={InputOwnership.Controlled}
                   value={deviceName}
                   placeholder={vault.t(I18N_KEYS.JoinThisDevice)}
                   oninput={(event: InputEditEvent) =>
