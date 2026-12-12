@@ -3,9 +3,12 @@
 mod nested;
 pub use nested::Nested;
 
+use serde::{Deserialize, Serialize};
 use std::any::{TypeId, type_name};
 use std::cmp::Ordering;
+use std::fmt;
 use std::marker::PhantomData;
+use std::num::{NonZeroU32, TryFromIntError};
 use strum::EnumString;
 use thiserror::Error;
 
@@ -98,30 +101,77 @@ impl ObjectId {
     }
 }
 
-/// First payload in an object's history. Version zero is never valid.
+/// Positive discriminator for a persisted payload. The owning family decides
+/// which positive versions it supports.
 ///
 /// ```compile_fail,E0080
-/// use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject};
-/// struct Payload;
-/// impl Versioned for Payload {
-///     const VERSION: u32 = 0;
-///     type Family = Family;
-/// }
-/// enum Family { V1(Payload) }
-/// impl VersionFamily for Family {
-///     const ID: ObjectId = ObjectId::DeviceMode;
-///     type History = Initial<Payload>;
-///     fn version(&self) -> u32 {
-///         let Self::V1(value) = self;
-///         VersionedObject::version_of(value)
-///     }
-///     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-///         let Self::V1(value) = self;
-///         Ok(value)
-///     }
-/// }
-/// const _: () = Family::CHECK;
+/// use nook_app_common::ObjectVersion;
+/// const INVALID: ObjectVersion = ObjectVersion::new(0);
 /// ```
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[repr(transparent)]
+#[serde(transparent)]
+pub struct ObjectVersion(NonZeroU32);
+
+impl ObjectVersion {
+    /// Declare a known version in a payload's `VERSION` constant.
+    /// For runtime input use `TryFrom<u32>` or deserialize the version directly.
+    ///
+    /// # Panics
+    /// A zero declaration fails during constant evaluation.
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: declare a positive wire discriminator"
+        )
+    )]
+    pub const fn new(value: u32) -> Self {
+        let Some(version) = NonZeroU32::new(value) else {
+            panic!("object versions must be positive");
+        };
+        Self(version)
+    }
+
+    /// Read the wire number for an integer-only format or constant comparison.
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: export a validated wire discriminator"
+        )
+    )]
+    pub const fn get(self) -> u32 {
+        let Self(version) = self;
+        version.get()
+    }
+}
+
+impl TryFrom<u32> for ObjectVersion {
+    type Error = TryFromIntError;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: reject zero from a raw wire discriminator"
+        )
+    )]
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        NonZeroU32::try_from(value).map(Self)
+    }
+}
+
+impl fmt::Display for ObjectVersion {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(version) = self;
+        fmt::Display::fmt(version, formatter)
+    }
+}
+
+/// First payload in an object's history.
 pub struct Initial<T>(PhantomData<T>);
 
 /// Append a payload with an infallible conversion from its predecessor.
@@ -140,7 +190,7 @@ pub trait History: Routing<Self::Family> {
 impl<T: Versioned> History for Initial<T> {
     type Family = T::Family;
     type Latest = T;
-    const CHECK: () = assert!(T::VERSION > 0, "object versions must be positive");
+    const CHECK: () = ();
 }
 
 impl<H, T> History for Next<H, T>
@@ -155,74 +205,37 @@ where
     const CHECK: () = {
         let () = H::CHECK;
         assert!(
-            T::VERSION > H::Latest::VERSION,
+            T::VERSION.get() > H::Latest::VERSION.get(),
             "object versions must strictly increase"
         );
     };
 }
 
-/// Both numbers refer to the same object's history.
+/// Both versions refer to the same object's history.
+///
+/// ```compile_fail,E0308
+/// use nook_app_common::{Migration, ObjectVersion};
+/// let _ = Migration { from: 1_u32, to: ObjectVersion::new(2) };
+/// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Migration {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    pub from: u32,
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    pub to: u32,
+    pub from: ObjectVersion,
+    pub to: ObjectVersion,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
 pub enum MigrationError {
     #[error("declared source {declared} differs from the decoded version {actual}")]
     SourceMismatch {
-        #[cfg_attr(
-            dylint_lib = "nook_domain_api",
-            expect(
-                raw_numeric_public_api,
-                reason = "serialization boundary: integer version of the persisted payload"
-            )
-        )]
-        declared: u32,
-        #[cfg_attr(
-            dylint_lib = "nook_domain_api",
-            expect(
-                raw_numeric_public_api,
-                reason = "serialization boundary: integer version of the persisted payload"
-            )
-        )]
-        actual: u32,
+        declared: ObjectVersion,
+        actual: ObjectVersion,
     },
     #[error("unsupported object migration {0:?}")]
     Unsupported(Migration),
     #[error("migration returned {actual} instead of {requested}")]
     TargetMismatch {
-        #[cfg_attr(
-            dylint_lib = "nook_domain_api",
-            expect(
-                raw_numeric_public_api,
-                reason = "serialization boundary: integer version of the persisted payload"
-            )
-        )]
-        requested: u32,
-        #[cfg_attr(
-            dylint_lib = "nook_domain_api",
-            expect(
-                raw_numeric_public_api,
-                reason = "serialization boundary: integer version of the persisted payload"
-            )
-        )]
-        actual: u32,
+        requested: ObjectVersion,
+        actual: ObjectVersion,
     },
 }
 
@@ -233,7 +246,7 @@ pub trait Routing<F> {
 
 pub struct Destination<F> {
     value: F,
-    to: u32,
+    to: ObjectVersion,
 }
 
 impl<F: VersionFamily> Destination<F> {
@@ -290,17 +303,10 @@ pub trait VersionFamily: Sized {
     const ID: ObjectId;
     type History: History<Family = Self>;
     const CHECK: () = Self::History::CHECK;
-    const CURRENT: u32 = Current::<Self>::VERSION;
+    const CURRENT: ObjectVersion = Current::<Self>::VERSION;
 
     #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32;
+    fn version(&self) -> ObjectVersion;
 
     /// Extract the current payload, resolving independently versioned children.
     ///
@@ -380,7 +386,7 @@ impl RustType {
 /// ```
 pub trait Versioned: Sized + 'static {
     /// Positive, strictly increasing integer written alongside this payload.
-    const VERSION: u32;
+    const VERSION: ObjectVersion;
     type Family: VersionFamily;
 
     #[must_use]
@@ -403,21 +409,14 @@ pub trait Versioned: Sized + 'static {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct VersionedObject {
     id: ObjectId,
-    version: u32,
+    version: ObjectVersion,
     rust_type: RustType,
 }
 
 impl VersionedObject {
     /// Read the discriminator from the exact payload type in a family variant.
     #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    pub const fn version_of<T: Versioned>(_: &T) -> u32 {
+    pub const fn version_of<T: Versioned>(_: &T) -> ObjectVersion {
         let () = <T::Family as VersionFamily>::History::CHECK;
         T::VERSION
     }
@@ -428,14 +427,7 @@ impl VersionedObject {
     }
 
     #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    pub const fn version(&self) -> u32 {
+    pub const fn version(&self) -> ObjectVersion {
         self.version
     }
 
@@ -449,9 +441,32 @@ impl VersionedObject {
 mod tests {
     use super::*;
 
-    use serde::{Deserialize, Serialize};
     use std::collections::BTreeSet;
     use strum::IntoEnumIterator;
+
+    #[test]
+    fn validated_versions_keep_the_integer_wire_format() -> anyhow::Result<()> {
+        for number in [1_u32, 2, u32::MAX] {
+            let version = ObjectVersion::try_from(number)?;
+            assert_eq!(version.get(), number);
+            assert_eq!(version.to_string(), number.to_string());
+            let wire = serde_json::to_string(&version)?;
+            assert_eq!(wire, number.to_string());
+            assert_eq!(serde_json::from_str::<ObjectVersion>(&wire)?, version);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_versions_at_the_boundary() {
+        assert!(ObjectVersion::try_from(0_u32).is_err());
+        for wire in ["0", "-1", "1.5", "4294967296", r#""1""#] {
+            assert!(
+                serde_json::from_str::<ObjectVersion>(wire).is_err(),
+                "{wire}"
+            );
+        }
+    }
 
     #[test]
     fn every_registered_object_has_a_distinct_history_key() {
@@ -469,7 +484,7 @@ mod tests {
         let descriptor = ProfileV1::descriptor();
         assert_eq!(descriptor.id(), ObjectId::StoredVaultYaml);
         assert_eq!(descriptor.id().wire_id(), "stored-vault-yaml");
-        assert_eq!(descriptor.version(), 1);
+        assert_eq!(descriptor.version(), ProfileV1::VERSION);
         assert_eq!(descriptor.rust_type().id(), TypeId::of::<ProfileV1>());
         assert_eq!(descriptor.rust_type().name(), type_name::<ProfileV1>());
     }
@@ -495,7 +510,7 @@ mod tests {
     }
 
     impl Versioned for LabelV1 {
-        const VERSION: u32 = 1;
+        const VERSION: ObjectVersion = ObjectVersion::new(1);
         type Family = LabelVersions;
     }
 
@@ -509,7 +524,7 @@ mod tests {
         const ID: ObjectId = ObjectId::EpochVaultName;
         type History = Initial<LabelV1>;
 
-        fn version(&self) -> u32 {
+        fn version(&self) -> ObjectVersion {
             match self {
                 Self::V1(label) => VersionedObject::version_of(label),
             }
@@ -528,7 +543,7 @@ mod tests {
     }
 
     impl Versioned for ProfileV1 {
-        const VERSION: u32 = 1;
+        const VERSION: ObjectVersion = ObjectVersion::new(1);
         type Family = ProfileVersions;
     }
 
@@ -542,7 +557,7 @@ mod tests {
         const ID: ObjectId = ObjectId::StoredVaultYaml;
         type History = Initial<ProfileV1>;
 
-        fn version(&self) -> u32 {
+        fn version(&self) -> ObjectVersion {
             match self {
                 Self::V1(value) => VersionedObject::version_of(value),
             }
@@ -560,7 +575,7 @@ mod tests {
     struct ModeV1;
 
     impl Versioned for ModeV1 {
-        const VERSION: u32 = 1;
+        const VERSION: ObjectVersion = ObjectVersion::new(1);
         type Family = ModeVersions;
     }
 
@@ -572,7 +587,7 @@ mod tests {
     }
 
     impl Versioned for ModeV2 {
-        const VERSION: u32 = 2;
+        const VERSION: ObjectVersion = ObjectVersion::new(2);
         type Family = ModeVersions;
     }
 
@@ -595,7 +610,7 @@ mod tests {
     }
 
     impl Versioned for ModeV4 {
-        const VERSION: u32 = 4;
+        const VERSION: ObjectVersion = ObjectVersion::new(4);
         type Family = ModeVersions;
     }
 
@@ -672,7 +687,7 @@ mod tests {
         const ID: ObjectId = ObjectId::DeviceMode;
         type History = Next<Next<Initial<ModeV1>, ModeV2>, ModeV4>;
 
-        fn version(&self) -> u32 {
+        fn version(&self) -> ObjectVersion {
             match self {
                 Self::V1(value) => VersionedObject::version_of(value),
                 Self::V2(value) => VersionedObject::version_of(value),
@@ -702,7 +717,7 @@ mod tests {
         assert_eq!(at_v2, ModeVersions::V2(ModeV2::Offline));
         let mode: ModeV4 = ModeVersions::V1(ModeV1).curr()?;
         assert_eq!(mode.location, Location::Local);
-        assert_eq!(ModeVersions::CURRENT, 4);
+        assert_eq!(ModeVersions::CURRENT, ModeV4::VERSION);
         Ok(())
     }
 
@@ -710,7 +725,7 @@ mod tests {
     fn rejects_a_gap_in_the_version_history() {
         let migration = Migration {
             from: ModeV2::VERSION,
-            to: 3,
+            to: ObjectVersion::new(3),
         };
         assert_eq!(
             ModeVersions::V2(ModeV2::Offline).migrate(migration),

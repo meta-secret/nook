@@ -2,7 +2,9 @@
 //! Serde derive cannot select the type of the second tuple element from the
 //! first. A seed walks the typed history before decoding that element once.
 
-use super::{Current, History, Initial, MigrationError, Next, VersionFamily, Versioned};
+use super::{
+    Current, History, Initial, MigrationError, Next, ObjectVersion, VersionFamily, Versioned,
+};
 use serde::de::{DeserializeSeed, Error, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{cmp::Ordering, fmt, marker::PhantomData};
@@ -75,7 +77,7 @@ where
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut pair: A) -> Result<Self::Value, A::Error> {
         let version = pair
-            .next_element::<u32>()?
+            .next_element::<ObjectVersion>()?
             .ok_or_else(|| A::Error::invalid_length(0, &self))?;
         let family = pair
             .next_element_seed(Payload::<F::History>::new(version))?
@@ -96,12 +98,12 @@ where
 }
 
 struct Payload<H> {
-    version: u32,
+    version: ObjectVersion,
     history: PhantomData<H>,
 }
 
 impl<H> Payload<H> {
-    fn new(version: u32) -> Self {
+    fn new(version: ObjectVersion) -> Self {
         Self {
             version,
             history: PhantomData,
