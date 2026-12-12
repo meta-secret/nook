@@ -14,8 +14,8 @@ use super::graph::IdentityControlLog;
 use super::projection::{IdentityControlState, IdentityMemberKind};
 use super::wire::{
     IdentityControlOperation, IdentityEvent, IdentityEventBody, IdentityEventSchemaVersion,
-    IdentityInvite, IdentityInviteProof, IdentityMemberKeys, IdentityVaultDekGrant, MemberDevice,
-    MemberSealedName, MemberVaultDek,
+    IdentityEventV2, IdentityInvite, IdentityInviteProof, IdentityMemberKeys,
+    IdentityVaultDekGrant, MemberDevice, MemberSealedName, MemberVaultDek,
 };
 use crate::signing::SigningIdentity;
 use crate::{EventError, EventId, EventResult};
@@ -71,7 +71,7 @@ pub struct IdentityVaultRegistration<'a> {
     pub dek: OpenedVaultDek<'a>,
 }
 
-impl IdentityEvent {
+impl IdentityEventV2 {
     fn signed(
         identity_id: &IdentityId,
         parents: Vec<EventId>,

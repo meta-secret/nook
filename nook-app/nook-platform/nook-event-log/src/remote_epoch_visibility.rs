@@ -11,10 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     EventGraphRejection, EventId, EventResult, EventStorageBytes, LocalEventStore, VaultEvent,
-    VaultOperation,
+    VaultEventV1, VaultOperation,
 };
 
-impl VaultEvent {
+impl VaultEventV1 {
     pub(crate) fn starts_security_epoch(&self) -> bool {
         self.body
             .operations
@@ -28,7 +28,7 @@ enum CheckpointCommit<'a> {
     Commits(&'a EventId),
 }
 
-impl VaultEvent {
+impl VaultEventV1 {
     fn committed_epoch_parent(&self) -> CheckpointCommit<'_> {
         let is_checkpoint = self
             .body
@@ -294,7 +294,7 @@ impl LocalEventStore {
     }
 }
 
-impl VaultEvent {
+impl VaultEventV1 {
     fn publish_priority(&self) -> u8 {
         if matches!(self.committed_epoch_parent(), CheckpointCommit::Commits(_)) {
             0
