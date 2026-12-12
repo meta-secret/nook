@@ -34,9 +34,15 @@ impl VersionedTypes {
         use nook_app_common::Versioned;
         use storage::generation::GenerationState;
         use storage::github_events::GitHubCheckpoint;
+        use storage::identity_record::{
+            LocalIdentityRecovery, PendingIdentityReconciliation, PendingSimpleGenesis,
+        };
         vec![
             GenerationState::descriptor(),
             GitHubCheckpoint::descriptor(),
+            PendingSimpleGenesis::descriptor(),
+            PendingIdentityReconciliation::descriptor(),
+            LocalIdentityRecovery::descriptor(),
         ]
     }
 }

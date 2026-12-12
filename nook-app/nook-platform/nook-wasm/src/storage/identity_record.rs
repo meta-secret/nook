@@ -134,7 +134,8 @@ pub(crate) struct IdentityDbGenerateVaultDekForIdentity<'a> {
 }
 
 pub(crate) use reconciliation::{
-    IdentityReconciliationStore, PendingIdentityRotation, ReconciliationIntent,
+    IdentityReconciliationStore, PendingIdentityReconciliation, PendingIdentityRotation,
+    ReconciliationIntent,
 };
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use recovery::PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY;
