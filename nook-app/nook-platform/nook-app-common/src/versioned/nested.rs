@@ -24,16 +24,11 @@ impl<F: VersionFamily> Nested<F> {
         family
     }
 
-    #[must_use]
-    pub fn into_family(self) -> F {
-        let Self(family) = self;
-        family
-    }
-
     /// # Errors
     /// Propagate migration failures for this child or any of its descendants.
     pub fn curr(self) -> Result<Current<F>, MigrationError> {
-        self.into_family().curr()
+        let Self(family) = self;
+        family.curr()
     }
 }
 
@@ -65,55 +60,55 @@ pub trait ReadNested: VersionFamily {
     /// The enum variant that wraps the current concrete payload.
     const CURRENT_VARIANT: fn(Self::Current) -> Self;
 
-    /// Select a historical payload using its explicit wire version.
+    /// Supply the constructors for supported historical variants.
     ///
     /// # Errors
-    /// Reject an unknown version or malformed payload.
-    fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        Err(payload.unsupported())
+    /// Propagate errors from the selected payload's decoder.
+    fn read_older<'de, A: SeqAccess<'de>>(
+        _reader: &mut NestedReader<A, Self>,
+    ) -> Result<(), A::Error> {
+        Ok(())
     }
 }
 
-/// The version has been read. The next sequence element is its payload.
-pub struct NestedPayload<A> {
+/// Reads one payload from Serde's sequence using the matching variant constructor.
+pub struct NestedReader<A, F: VersionFamily> {
     version: ObjectVersion,
     pair: A,
+    state: ReadState<F>,
 }
 
-impl<A> NestedPayload<A> {
-    #[must_use]
-    pub const fn version(&self) -> ObjectVersion {
-        self.version
-    }
+enum ReadState<F> {
+    Pending,
+    Decoded(F),
+}
 
-    /// Read exactly one concrete payload, checking its tag before deserializing.
+impl<A, F: VersionFamily> NestedReader<A, F> {
+    /// Only the matching variant consumes the payload through `SeqAccess::next_element`.
     ///
     /// # Errors
-    /// Reject a mismatched tag or missing or invalid payload.
-    pub fn read<'de, T>(mut self) -> Result<T, A::Error>
+    /// Reject duplicate matching constructors and missing or malformed payloads.
+    pub fn variant<'de, T>(&mut self, wrap: fn(T) -> F) -> Result<(), A::Error>
     where
         A: SeqAccess<'de>,
-        T: Versioned + Deserialize<'de>,
+        T: Versioned<Family = F> + Deserialize<'de>,
     {
         match self.version.cmp(&T::VERSION) {
-            Ordering::Equal => self
-                .pair
-                .next_element()?
-                .ok_or_else(|| A::Error::custom("missing nested payload")),
-            Ordering::Less | Ordering::Greater => Err(self.unsupported()),
+            Ordering::Less | Ordering::Greater => return Ok(()),
+            Ordering::Equal => {}
         }
-    }
-
-    /// Reject an unknown tag without consuming its payload.
-    #[must_use]
-    pub fn unsupported<'de>(self) -> A::Error
-    where
-        A: SeqAccess<'de>,
-    {
-        A::Error::custom(format_args!(
-            "unsupported nested object version {}",
-            self.version
-        ))
+        match self.state {
+            ReadState::Pending => {}
+            ReadState::Decoded(_) => {
+                return Err(A::Error::custom("duplicate nested object version"));
+            }
+        }
+        let payload = self
+            .pair
+            .next_element()?
+            .ok_or_else(|| A::Error::custom("missing nested payload"))?;
+        self.state = ReadState::Decoded(wrap(payload));
+        Ok(())
     }
 }
 
@@ -149,14 +144,20 @@ where
         let version = pair
             .next_element::<ObjectVersion>()?
             .ok_or_else(|| A::Error::invalid_length(0, &self))?;
-        let payload = NestedPayload {
+        let mut reader = NestedReader {
             version,
             pair: &mut pair,
+            state: ReadState::Pending,
         };
-        let family = match version.cmp(&F::Current::VERSION) {
-            Ordering::Equal => (self.current)(payload.read()?),
-            Ordering::Less => F::read_older(payload)?,
-            Ordering::Greater => return Err(payload.unsupported()),
+        match version.cmp(&F::Current::VERSION) {
+            Ordering::Equal => reader.variant(self.current)?,
+            Ordering::Less => F::read_older(&mut reader)?,
+            Ordering::Greater => {}
+        }
+        let ReadState::Decoded(family) = reader.state else {
+            return Err(A::Error::custom(format_args!(
+                "unsupported nested object version {version}"
+            )));
         };
         match family.version().cmp(&version) {
             Ordering::Equal => {}
