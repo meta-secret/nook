@@ -1,5 +1,5 @@
 //! Owned keyring transitions preserve the prior usable owner on rejection.
-use super::{LocalIdentityKeyring, LocalIdentityKeyringEntry};
+use super::{LocalIdentityKeyring, LocalIdentityKeyringEntryV2};
 use crate::{AppId, MultiDeviceError, WrappedDeviceIdentity};
 
 pub struct WrappedAppKeyReplacement<'a> {
@@ -10,7 +10,7 @@ pub struct WrappedAppKeyReplacement<'a> {
 #[derive(Debug, thiserror::Error)]
 #[error("{cause}")]
 pub struct KeyringEntryRejection {
-    pub entry: LocalIdentityKeyringEntry,
+    pub entry: LocalIdentityKeyringEntryV2,
     #[source]
     pub cause: MultiDeviceError,
 }
@@ -38,5 +38,5 @@ impl KeyringRejection {
 #[derive(Debug)]
 pub struct RemovedLocalIdentityKey {
     pub keyring: LocalIdentityKeyring,
-    pub entry: LocalIdentityKeyringEntry,
+    pub entry: LocalIdentityKeyringEntryV2,
 }
