@@ -9,7 +9,7 @@
     "version": "2.0.0",
     "previousVersion": "1.0.0",
     "operation": "changed",
-    "summary": "IdentityEvent optionally carries signed IdentityProvenance outside the original event body. Older writers can verify the event but omit provenance when copying it.",
+    "summary": "Every V2 envelope carries its semantic version outside the signed event body, even without optional signed provenance. The reader upgrades untagged V1 events without changing their signed body or signature.",
     "details": []
   }
 ]

@@ -1,4 +1,4 @@
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::ObjectId;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -27,6 +27,9 @@ pub struct TypeRecord {
     pub version: Version,
     pub wire: Value,
     pub changes: Vec<TypeChange>,
+    /// Compiler evidence, never deserialized from a proposed release manifest.
+    #[serde(skip)]
+    pub historical: Vec<HistoricalPayload>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +73,15 @@ pub struct DiscoveredType {
     pub archive_path: String,
     pub type_kind: TypeKind,
     pub formats: Vec<String>,
-    pub version: ObjectVersion,
+    pub version: Version,
+    pub historical: Vec<HistoricalPayload>,
+    pub wire: Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoricalPayload {
+    pub archive_path: String,
+    pub type_kind: TypeKind,
+    pub version: Version,
     pub wire: Value,
 }

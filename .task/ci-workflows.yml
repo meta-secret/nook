@@ -63,6 +63,12 @@ tasks:
       - node .github/scripts/format-registry-base.ts update
       - node .github/scripts/release-inventory.ts write
 
+  release:manifest:test:
+    desc: Test registry discovery, wire contracts and archive validation locally.
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - cargo test --locked --manifest-path tools/format-registry/Cargo.toml
+
   release:manifest:check:
     desc: Compare the checkout inventory with the package managers and current Rust writers.
     dir: "{{.ROOT_DIR}}"
