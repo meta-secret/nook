@@ -120,9 +120,10 @@ current selection rules and cost tiers.
 ### Persisted data at the browser boundary
 
 Apply the [persisted type rules](../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
-before exposing a durable type through WASM. Let the owning Rust reader
-decode each stored version and migrate its children. Return typed values
-or a typed failure. Never select a storage version in JavaScript.
+before exposing a durable type through WASM. The owning Rust reader
+validates each stored tag and migrates its children. Keep
+`ObjectVersion` in Rust migration requests and errors. Its serialized
+form stays a positive integer. Never select a storage version in JavaScript.
 
 ## 4. Typed WASM boundary (`nook-app/nook-platform/nook-wasm/src/types.rs`)
 

@@ -102,10 +102,14 @@ Do not duplicate validation in TypeScript.
 
 ### Persisted version numbers
 
-The [persisted type rules](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
-govern integer tags at the serialization boundary. Each concrete payload
-owns its `VERSION`. Pass the typed family or current payload into domain
-code. Keep the existing numeric lint requirements on public APIs.
+Use [`nook_app_common::ObjectVersion`](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#validating-an-object-version)
+for persisted payload versions. It wraps `NonZeroU32` and serializes as
+a positive integer. Keep the type in migration requests, descriptors
+and errors. The owning family checks membership in its history.
+
+Use `ObjectVersion::try_from(raw)` for a runtime `u32`. Reserve `.get()`
+for a boundary that needs the primitive. Schema discriminators, protocol
+tags and save counters keep their own types.
 
 ### Legitimately raw (for now)
 
