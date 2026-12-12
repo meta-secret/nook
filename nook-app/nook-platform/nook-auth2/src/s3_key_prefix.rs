@@ -6,8 +6,7 @@
 //! Where an S3 location's objects start in its bucket.
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +39,7 @@ pub enum S3KeyPrefixVersions {
 }
 
 impl VersionFamily for S3KeyPrefixVersions {
-    type History = Initial<S3KeyPrefixV1>;
+    type Current = S3KeyPrefixV1;
     const ID: ObjectId = ObjectId::S3KeyPrefix;
 
     fn version(&self) -> ObjectVersion {
