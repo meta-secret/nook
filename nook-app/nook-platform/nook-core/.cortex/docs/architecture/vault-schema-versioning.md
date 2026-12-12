@@ -15,11 +15,10 @@ This vault-specific contract follows the repository-wide
 
 ## Version axes
 
-The Nook product, each versioned package and each independently persisted
-or transmitted schema have separate SemVer numbers. The Rust owner of a
-schema declares its semantic version alongside the identifier used by
-readers to select the correct decoding rules. Existing records keep their
-stored identifiers and signed bytes.
+The product, each package and each writer format have separate
+semantic versions. Each registered struct or enum uses its own
+positive integer. Compare that integer with the target for the
+same object to decide whether it needs migration.
 
 - **App semver**
   - **Current value:** Release tag
@@ -35,78 +34,145 @@ stored identifiers and signed bytes.
   - **Owned by:** `nook-core` defines the format and transition, and
     `nook-wasm` stages and activates it in IndexedDB.
 - **Projection `schema_version`**
-  - **Current value:** `1`
-  - **Owned by:** `nook-core` `vault_format.rs`
+  - `nook-core` writes version `2` and reads versions `1` and `2`.
+    A schema-1 reader cannot open the new projection.
 - **Vault event `schema_version`**
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
-- **Identity event and local identity keyring**
-  - Both wire discriminators remain `1`. Each writer has its own SemVer.
-    The `IdentityEvent` writer uses `2.0.0` for the
-    [signed site hints](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
-    The `LocalIdentityKeyring` writer stays at `1.0.0`.
-- **Persisted object revision**
-  - Each registered struct or enum belongs to a family with a stable
-    `ObjectId`. Each concrete type declares its own SemVer. For example,
-    `VaultOperationV1` represents revision `1.0.0` of `vault-operation`
-    in both supported vault event schemas.
+- **Identity event**
+  - The signed body keeps `schema_version: 1`. The enclosing event
+    has `version: 2` for the [signed site hints](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
+- **Local identity keyring**
+  - Version `2` stores each `wrappedAppKey` with its own integer
+    version. The reader also accepts version `1` with untagged keys.
+    Version-1 readers reject version 2. Browsing releases leaves
+    the stored envelope untouched.
+- **Persisted object version**
+  - The `vault-operation` family owns a stable `ObjectId`.
+    Its concrete enum `VaultOperationV1` has version `1` in both
+    supported vault event schemas.
 
-Current builds write event schema `3` and read schemas `2` and `3`. Schema `3`
-adds checkpoint replacement fields, so schema-2 readers reject those events
-before persistence. Other unsupported versions fail with an actionable error.
+Current builds write vault event schema `3` and read schemas `2` and
+`3`. Schema `3` adds checkpoint replacement fields, so schema-2
+readers reject those events before persistence. Other unsupported
+versions fail with an actionable error.
 These readers verify each signature over the canonical event body under its
 recorded schema.
 
 ## Migrating one persisted object
 
-Compare each decoded object with its own target. The enclosing schema
-cannot tell a reader which children need migration. For example, both
-vault event schemas use `VaultOperationVersions::V1(VaultOperationV1)`.
+Each persisted struct or enum that can evolve independently must own
+its version. Compare the stored value with the target of its own family.
+A current parent can hold older children. Upgrading one child leaves
+siblings at their own versions.
 
-- Each concrete struct or enum declares its SemVer once through
-  `Versioned::Revision`. The shared `Revisioned` trait derives `VERSION`.
-  No global version enum needs updating.
-- Each family owns one stable `ObjectId` and a Rust enum carrying the
-  supported payloads. The storage adapter selects a variant from the
-  format's discriminator or the field's declared type.
-- `.curr()?` returns the last concrete type in the family's ordered
-  history. It resolves children through `into_payload` even if the
-  parent already has its target revision.
+### Rules for persisted types
 
-The [migration tests](../../../../nook-app-common/src/versioned.rs)
-use a `ProfileV1` that accepts a `ModeVersions` child alongside a
-`LabelV1` sibling. Only the mode advances to V2. A field that accepts
-only V1 must keep its concrete V1 type. Using the child's current type
-there would change the old decoder when the child advances.
+Apply these rules to independently stored objects, including private
+types, encrypted records, caches and provider checkpoints. Follow
+[package ownership](../../../../../.cortex/docs/architecture/packages.md#persisted-type-ownership)
+to the Rust crate that reads and writes each type.
+
+1. **Declare the version once.** Give each payload a concrete name
+   such as `FooV1`. Implement `Versioned` with a positive
+   `const VERSION: u32` and its `Family`. The `FooVersions` enum owns
+   one stable ID and one variant for each supported payload.
+2. **Let the history select current.** Start with `Initial<FooV1>`.
+   Append each higher version with `Next` and a typed conversion from
+   its immediate predecessor. Keep those conversions beside the types.
+   Use `Current<FooVersions>` for application code. Never maintain a
+   separate latest-version number or a manual alias to `FooV2`.
+3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
+   parent fields, including inside collections. The serializer writes
+   `[version, payload]`. The reader uses the integer to select exactly
+   one concrete decoder. Reject unknown numbers and malformed pairs.
+   Never try successive payload shapes to guess a version.
+4. **Resolve every stored value on read.** Call `.curr()` on the decoded
+   union. The shared code runs the necessary steps in order. The owner
+   resolves nested children in `into_payload()` even when the parent
+   already has its target version. A child failure fails the read.
+5. **Keep frozen encodings explicit.** Never pin a new independent field
+   to `FooV1` or the moving `Current<FooVersions>` alias. Use a concrete
+   type directly only where a frozen wire contract fixes its shape.
+   Isolate that codec, document which bytes must survive and test it
+   against stored fixtures.
+6. **Register the family.** Add its stable ID, current descriptor and
+   [history](#auditing-versioned-structs-and-enums) at the first version.
+   Exercise real storage reads and writes. Test mixed versions when
+   children can advance independently. Verify unaffected values, invalid
+   tags, source mismatches and unsupported destinations.
+
+### Distinguishing storage from protocol fields
+
+- **Local records.** Register the persisted object. For example,
+  `SecretSearchCatalog` groups entries in memory. The encrypted
+  `SecretSearchCatalogBucket` is the persisted unit.
+- **Existing encodings.** Map the original wire tag to the concrete
+  type's integer version. V1 search buckets keep their `u8` field.
+  The sealed GitHub discovery checkpoint keeps its string tag `"V1"`.
+  Registering these families requires no rewrite.
+- **Shared protocols.** The S3 placement record in `S3PlacementClaim`,
+  the inventory `Pointer` and `SegmentWire` use their protocol's wire
+  versions. Sentinel exchanges also use their own protocol rules.
+  Handle changes under the corresponding protocol contract.
+- **Signed bytes.** Preserve canonical event bodies and
+  `SearchCatalogHintBody` under the original signing codec. Migrate a
+  separately versioned envelope without changing the signed bytes.
+- **Cryptographic choices.** A share algorithm tag or key protection
+  selector chooses a cryptographic operation. Never use that choice
+  as a migration version.
+
+### Which fields migrate independently?
+
+In the [migration tests](../../../../nook-app-common/src/versioned.rs),
+a V1 profile keeps its V1 label while its mode moves from V2 to V4.
+The mode history contains V1, V2 and V4. Adjacent means consecutive
+entries. V1 reaches V4 through V2. A request for V3 fails.
+
+Adding a version tag to a previously untagged field changes the parent
+format. Once a parent accepts a tagged child, the child can advance
+independently.
+
+- **[Projection](../../../src/vault/vault_format/vault_yaml.rs).**
+  `StoredVaultYamlV2` tags `VaultName`, `VaultStoreIdentity`, `DeviceMode`,
+  `VaultType`, `ReplicationType` and `SentinelConfiguration`. Rows in
+  `secrets`, `joins` and `sentinel_shares` carry a versioned
+  `RecordTypeDeclaration`. Its V2 `Secret` variant tags `SecretType`.
+- **[Keyring](../../../../nook-auth2/src/auth/local_identity_keyring.rs).**
+  Each `LocalIdentityKeyringV2` entry tags its own `WrappedDeviceIdentity`.
+  The upgrade preserves the wrapped key without decrypting it.
+- **[Identity event](../../../../nook-event-log/src/identity_control/wire.rs).**
+  `IdentityEventV2` tags `IdentityProvenance` when present.
+  `IdentityProvenanceV2` tags `CreationRpId` in recorded evidence.
+
+Keep historical decoders and signed event bodies bound to their original
+types. Classification also uses the original record shape.
+`VaultMetaRecordV1::Secret` still carries `SecretTypeV1`.
 
 ### Reading an identity event
 
-Of the 29 registered families, only `identity-event` moves from
-`1.0.0` to `2.0.0` for site hints. The new enums `IdentityProvenanceV1`
-and `CreationRpIdV1` each start at `1.0.0`. The signed body keeps
-`schema_version: 1` in both envelopes.
-
 The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#reading-an-identity-event-envelope)
-accepts the original untagged V1 or an explicit `version: 2.0.0`.
-It rejects untagged records with `provenance`. A V2 event can lack
-hints, so hints alone cannot distinguish the revisions. The serializer
-takes the version from the payload type on every V2 write.
+can read an `IdentityEventV2` containing `IdentityProvenanceV1`.
+The event stays at version `2`. Only provenance upgrades to V2.
+Its relying party ID remains at V1. Neither signature needs replacing.
 
-Use `.curr()` for the latest payload. To request a specific variant,
-pass both semantic versions to `.migrate()`. Here `event` is the
-decoded `IdentityEventVersions` value.
+The storage reader calls `.curr()` to return the latest payload.
+To target one version explicitly, use `.migrate()` with two integers.
+Here `event` is the V2 event with V1 evidence from the
+[mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs).
 
 ```rust
-use nook_app_common::{Migration, Revisioned, VersionFamily};
+use nook_app_common::{Migration, VersionFamily, Versioned};
 
-// Prohibited. Guessing from the signed body misidentifies V2.
-// let from = Version::new(1, 0, 0);
+// Prohibited. The parent version can differ from the child's.
+// let from = IdentityEventV2::VERSION;
 
-// Required. Read the source from the decoded variant.
-let from = event.version();
-let upgraded = event.migrate(Migration {
+// Required. Use the decoded child's version.
+let evidence = event.provenance.into_family();
+let from = evidence.version();
+let upgraded = evidence.migrate(Migration {
     from,
-    to: IdentityEventV2::VERSION,
+    to: IdentityProvenanceV2::VERSION,
 })?;
 ```
 
@@ -114,47 +180,53 @@ A source that disagrees with the variant fails with `SourceMismatch`.
 Equal versions preserve the variant. A downgrade or unknown destination
 fails with `Unsupported`. A wrong result fails with `TargetMismatch`.
 
-### Adding a revision
+### Adding a version to a nested enum
 
-Follow the [identity envelope upgrade](../../../../nook-event-log/src/identity_control/wire.rs)
-to add the next revision of a family.
+The [provenance upgrade](../../../../nook-event-log/src/identity_control/provenance.rs)
+changes one enum inside `IdentityEventV2`. Its field stays
+`Nested<IdentityProvenanceVersions>`.
 
-1. Keep the original `IdentityEventV1` shape. Add `IdentityEventV2`
-   with a version marker, the original body and signature, plus
-   provenance. Declare its revision and extend the family's union.
+1. Keep `IdentityProvenanceV1` with the original `CreationRpIdV1`.
+   In `IdentityProvenanceV2::Recorded`, give `rp_id` the type
+   `Nested<CreationRpIdVersions>`. Extend the family union.
 
    ```rust
-   use nook_app_common::{Revision, Versioned};
+   use nook_app_common::Versioned;
+   use serde::Serialize;
 
-   impl Versioned for IdentityEventV2 {
-       type Family = IdentityEventVersions;
-       type Revision = Revision<2, 0, 0>;
+   impl Versioned for IdentityProvenanceV2 {
+       type Family = IdentityProvenanceVersions;
+       const VERSION: u32 = 2;
    }
 
-   pub enum IdentityEventVersions {
-       V1(IdentityEventV1),
-       V2(IdentityEventV2),
+   #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+   #[serde(untagged)]
+   pub enum IdentityProvenanceVersions {
+       V1(IdentityProvenanceV1),
+       V2(IdentityProvenanceV2),
    }
    ```
 
-2. In `impl VersionFamily`, extend `type History` from
-   `Initial<IdentityEventV1>` to `Next<Initial<IdentityEventV1>, IdentityEventV2>`.
-   Match both variants in `version()`. Return the V2 payload from
-   `into_payload()`. The alias `IdentityEvent = Current<IdentityEventVersions>`
-   follows the history automatically.
-3. Implement `From<IdentityEventV1> for IdentityEventV2`. Move the body
-   and signature unchanged. Set provenance to `Unrecorded`. Provide
-   `TryFrom<IdentityEventVersions> for IdentityEventV1` to extract V1
-   and `From<IdentityEventV2> for IdentityEventVersions` to wrap V2.
-   For a later V3, append V3 to this history and convert V2 into V3.
-   A V1 input will pass through V2 automatically.
-4. Keep `const _: () = IdentityEventVersions::CHECK;` at module scope.
-   Rust rejects repeated or decreasing revisions, a payload from another
-   family, a missing adjacent conversion or registration of a stale type.
-   Register `IdentityEvent::descriptor()` once for the family.
-5. Update the storage adapter and affected histories. Round-trip both
-   inputs. Verify the canonical body bytes, event ID and signature stay
-   unchanged even when the outer YAML gains its version field.
+2. Derive `Deserialize` on the concrete types. The union serializes
+   only its payload because `Nested` supplies the version. Implement
+   `From` for each payload into the union.
+3. In `impl VersionFamily`, set `type History` to
+   `Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>`.
+   Read each variant's number from its payload in `version()`. Resolve
+   the nested `rp_id` in `into_payload()`. The application type
+   `Current<IdentityProvenanceVersions>` follows the last entry automatically.
+4. Extract V1 with `TryFrom<IdentityProvenanceVersions>`. Implement
+   `From<IdentityProvenanceV1> for IdentityProvenanceV2` beside the
+   types. Wrap the existing relying party ID. Preserve the origin,
+   recipients and signature. Keep `Unrecorded` unchanged. A future V3
+   needs only a V2-to-V3 step. V1 inputs will pass through V2.
+5. Keep `const _: () = IdentityProvenanceVersions::CHECK;` at module
+   scope. Rust rejects zero, repeated or decreasing versions, a payload
+   from another family, a missing adjacent conversion or registration
+   of a stale type.
+6. Register `IdentityProvenance::descriptor()` once for the family.
+   Update its history. Round-trip both inputs and verify both signatures,
+   the event ID and the unchanged parent version.
 
 ## Choosing a schema version
 
@@ -173,7 +245,7 @@ durable representation. Use the highest bump required by that change.
 
 The owner declares each association explicitly. An integer discriminator
 or named browser layout may stay fixed while its semantic version advances.
-Never calculate a semantic version from the discriminator, generation
+Never calculate the writer's SemVer from its discriminator, generation
 order, product tag, package version or manifest envelope version.
 
 ## Storage contract
@@ -207,10 +279,10 @@ whether local data needs conversion by comparing its format to the target
 supported by the selected build.
 
 Simple `v3.0.1` and `v3.1.0` both target the original browser vault
-format. Their catalog entries both report `["baseline"]`. A populated
-baseline vault opens in either release without conversion. The release
-picker uses lineage from the shipped WASM and the pinned baseline record
-to identify format transitions. See [Simple Vault release compatibility](../../../../../.cortex/docs/spec/simple-vault-migration.md).
+format. Their catalog entries both report `["baseline"]`. Both readers
+support keyring envelope V1. A V2 keyring rules out both releases even
+on that layout. The release picker checks the observed keyring version
+alongside the layout. See [Simple Vault release compatibility](../../../../../.cortex/docs/spec/simple-vault-migration.md).
 
 Release tags are immutable. A rollback deploys the chosen commit under a
 new release tag.
@@ -226,11 +298,12 @@ and migration preconditions remain part of the owning format contract.
 - **Vault event.** `schemas.vaultEvent` initially pairs wire discriminator
   `3` with contract version `3.0.0`. The current reader also accepts wire
   discriminator `2`.
-- **Identity event.** `schemas.identityEvent` retains discriminator `1`
-  as the contract advances from `1.0.0` to `2.0.0`.
+- **Identity event.** `schemas.identityEvent` reports the signed body's
+  discriminator `1`. The writer contract is `2.0.0` and the enclosing
+  event carries integer version `2`.
 - **Projection and keyring.** `schemas.vaultProjection` and
-  `schemas.localIdentityKeyring` each pair discriminator `1` with
-  contract version `1.0.0`. Each contract can advance independently.
+  `schemas.localIdentityKeyring` each pair discriminator `2` with
+  contract version `2.0.0`. Each retains a reader for discriminator `1`.
 - **Browser layout.** The tagged build reports its compiled target in
   `simple.vaultSchema`. Its initial declared associations are format
   `baseline` with version `1.0.0` and format `isolated` with version
@@ -279,32 +352,43 @@ alone cannot establish an earlier semantic version or its change summary.
 
 ### Auditing versioned structs and enums
 
-Implement `nook_app_common::Versioned` on each concrete revision.
+Implement `nook_app_common::Versioned` on each concrete type.
 Register the current payload once per family through the owning
 crate's `VersionedTypes::all()`. Listing a type without a version
 declaration fails Rust compilation.
 
 The registry compares the compiled descriptor with the declarations
 Rustdoc finds, including private types the application never constructs.
-Each history entry needs exactly one matching variant. Use `V2` for
-`2.0.0`. Include all components when the minor or patch is nonzero,
-as in `V2_1_0(ExampleV2_1_0)` for `2.1.0`. An omitted family,
+Each history entry needs one matching variant, such as
+`V2(IdentityEventV2)` for version `2`. An omitted family,
 an extra registration or a duplicate ID fails the check.
 
-The separate coverage check follows durable types reachable from
-the four writer schemas and the browser layout. It requires
-registration for persisted enums in that scope.
-Ordinary transient structs acquire no automatic version. Wire descriptors
+The separate coverage check follows types reachable from the
+[durable roots](../../../../../../tools/format-registry/src/discovery.rs).
+Include the writer schemas, browser layout and independently stored
+records such as device access profiles, passkey payloads, encrypted
+search buckets and GitHub discovery checkpoints. Register each new
+durable root even when another format cannot reach it. Wire descriptors
 reflect Serde structure or an explicit adapter for a custom encoding.
 
-- Supply the authored chronological change history at
-  `tools/format-registry/history/<id>.json`. Pair its current entry with
-  the current payload's derived SemVer. The aggregate
-  `tools/format-registry/history.json` contains `schemaVersion: 1` and
-  `objects` sorted by stable ID. An object’s revisions run oldest first.
-  They record the kind, Rust type, affected formats, semantic version,
-  wire descriptor, predecessor and reason for the change. The release
-  manifest embeds the complete snapshot under `formatRegistry`.
+- A nested field refers to the child's stable ID and its
+  `[version, payload]` encoding, including inside a container.
+  The parent descriptor stays fixed as child versions advance.
+- The registry checks the exact parent and child versions allowed in
+  `tools/format-registry/src/discovery/frozen.rs`.
+  An exception never carries over to a new parent version. Pre-existing
+  components without independent tags remain part of the V1 owner's
+  descriptor. Give independently evolving children their own families.
+- Supply the chronological change history at
+  `tools/format-registry/history/<id>.json`. The archive renders object
+  version `2` as `2.0.0` to preserve its established history format.
+  Migration code uses the integer directly. Choose the writer's SemVer
+  separately.
+- The aggregate `tools/format-registry/history.json` contains
+  `schemaVersion: 1` and `objects` sorted by stable ID. Each object's
+  history lists the kind, Rust type, affected formats, version, wire
+  descriptor, predecessor and reason for each change in order.
+  The release manifest embeds the snapshot under `formatRegistry`.
 - Discovery checks concrete Rust paths such as
   `nook_event_log::event::VaultOperationV1`. For a verified family
   member at `1.0.0`, the archive keeps the original unsuffixed name
@@ -360,7 +444,7 @@ reflect Serde structure or an explicit adapter for a custom encoding.
 
 To inspect a packaged object’s full revisions offline, query its stable
 ID in the unpacked Simple distribution. The initial `vault-operation`
-type declaration is `1.0.0`. Its baseline notes cite the earlier checkpoint
+type declares version `1`. Its archive entry `1.0.0` cites the checkpoint
 change in the enclosing vault-event schema, whose contract is `3.0.0`.
 
 ```sh
@@ -428,8 +512,9 @@ Version an independently persisted or transmitted representation at its
 owning Rust boundary. Browser storage layout, keyring records, projection
 documents, signed events and provider messages can have distinct contracts.
 Keep a component on its current format while its supported readers and
-writers preserve the contract. Ordinary UI state and private Rust types
-need no durable version of their own.
+writers preserve the contract. Private types that cross a storage
+boundary follow the same rules. Transient UI state needs no durable
+version of its own.
 
 1. Identify the supported readers and writers, including deployed older
    versions. For an added optional field, check that new readers accept its

@@ -781,6 +781,41 @@ mod tests {
     }
 
     #[test]
+    fn a_versioned_evidence_payload_requires_named_fields() -> anyhow::Result<()> {
+        let author = Author::new()?;
+        let mut event = author.genesis()?;
+        let old = author.legacy_evidence(&event)?;
+        let IdentityProvenanceV1::Recorded {
+            origin,
+            rp_id,
+            recipients,
+            signature,
+        } = &old
+        else {
+            anyhow::bail!("missing signed evidence");
+        };
+        let positional =
+            serde_json::to_string(&("Recorded", origin, rp_id, recipients, signature))?;
+        let named = serde_json::to_string(&old)?;
+        let draft = DraftEnvelope {
+            version: semver::Version::new(2, 0, 0),
+            body: &event.body,
+            signature: &event.signature,
+            provenance: Some(&old),
+        };
+        let legacy_json = serde_json::to_string(&draft)?;
+        event.provenance = Nested::new(IdentityProvenanceVersions::V1(old));
+        let mixed_json = serde_json::to_string(&event)?;
+        for json in [legacy_json, mixed_json] {
+            let altered = json.replacen(&named, &positional, 1);
+            assert_ne!(altered, json);
+            assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
+            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn an_rp_observation_always_requires_named_fields() -> anyhow::Result<()> {
         let author = Author::new()?;
         let mut event = author.genesis()?;

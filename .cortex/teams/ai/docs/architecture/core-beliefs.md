@@ -69,6 +69,12 @@ trait LogApi {
   malformed event IDs and actual storage failures at the boundary. Run
   affected consumer contract tests when observable behavior changes.
 
+- For durable Rust types, follow the
+  [persisted type rules](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types).
+  Check each independently versioned child and its storage adapter.
+  Verify mixed-version reads where supported. Document the reason
+  for any frozen encoding.
+
 ## 4. Centralize Tooling behind a Single Command Surface
 
 - **Task runner as the API:** We use Taskfile as the single interface for all development tasks.
