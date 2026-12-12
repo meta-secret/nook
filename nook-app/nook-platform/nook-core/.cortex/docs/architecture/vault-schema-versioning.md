@@ -88,15 +88,15 @@ to the Rust crate that reads and writes each type.
    with one variant uses the default `advance()`. Never duplicate the
    list in marker types.
 3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
-   parent fields, including inside collections. In memory, `Nested<F>`
-   holds only the family enum. Its `Serialize` implementation delegates
-   to the private `NestedWire` pair. The pair borrows the enum and
-   computes the positive `ObjectVersion` from its active variant.
-   The pair's derived `Serialize` writes `[version, payload]` without
-   cloning the payload.
+   parent fields, including inside collections. `Nested<F>` stores
+   `ObjectVersion` and the family enum in two private tuple fields.
+   `From<F>` computes the tag with `family.version()` so callers cannot
+   supply a mismatched tag. `Nested::new` delegates to `From<F>` to
+   help Rust infer the type. The derived `Serialize` preserves the
+   `[version, payload]` wire format.
 
    A derived `Deserialize` cannot use the first element to choose the
-   second element's type. The [reader](../../../../nook-app-common/src/versioned/nested.rs)
+   second element's type. The [custom reader](../../../../nook-app-common/src/versioned/nested.rs)
    requires exactly two elements. It uses `ReadNested::CURRENT_VARIANT`
    for the current version and the constructors in `read_older()` for
    older versions. The shared reader rejects unknown tags, including
