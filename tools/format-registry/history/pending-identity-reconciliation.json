@@ -1,0 +1,8 @@
+[
+  {
+    "version": "2.0.0",
+    "operation": "added",
+    "summary": "Register the active per-store reconciliation marker at pending_identity_reconciliation_v2. The obsolete V1 prefix identifies cleanup targets only.",
+    "details": []
+  }
+]
