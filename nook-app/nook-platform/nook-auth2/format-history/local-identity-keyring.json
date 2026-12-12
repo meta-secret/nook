@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.0.0",
+    "summary": "Each wrapped app key now carries its own numeric version. Reading the original keyring preserves the wrapped keys and encrypted signing seeds.",
+    "enumChanges": [
+      {
+        "operation": "changed",
+        "enumType": "WrappedDeviceIdentity",
+        "variants": [
+          "PasskeyWrappedLocal",
+          "PasskeyDerived",
+          "Pin"
+        ],
+        "before": "The keyring stored the protection record directly.",
+        "after": "The keyring stores a pair containing the wrapped identity version and its unchanged protection record."
+      }
+    ]
+  },
+  {
     "version": "1.0.0",
     "summary": "Each identity and app entry holds a wrapped app key and an encrypted signing seed.",
     "enumChanges": [
