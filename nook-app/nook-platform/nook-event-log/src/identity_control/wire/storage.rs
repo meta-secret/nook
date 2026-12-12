@@ -8,7 +8,7 @@ use super::{
     IdentityProvenanceVersions, IsoTimestamp,
 };
 use crate::{CanonicalEventBodyBytes, IdentityProvenanceV1};
-use nook_app_common::{Nested, VersionFamily, Versioned};
+use nook_app_common::{Nested, ObjectVersion, VersionFamily, Versioned};
 use semver::Version;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -22,7 +22,7 @@ pub(super) struct IdentityEnvelopeVersion;
 
 impl From<IdentityEnvelopeVersion> for u32 {
     fn from(_: IdentityEnvelopeVersion) -> Self {
-        IdentityEventV2::VERSION
+        IdentityEventV2::VERSION.get()
     }
 }
 
@@ -31,7 +31,7 @@ impl From<IdentityEnvelopeVersion> for u32 {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum VersionInput {
-    Integer(u32),
+    Integer(ObjectVersion),
     Draft(Version),
 }
 
@@ -43,16 +43,17 @@ impl TryFrom<VersionInput> for EnvelopeRevision {
     type Error = EventError;
 
     fn try_from(version: VersionInput) -> EventResult<Self> {
-        let supported = match &version {
-            VersionInput::Integer(value) => *value == IdentityEventV2::VERSION,
-            VersionInput::Draft(value) => *value == Version::new(2, 0, 0),
-        };
-        if !supported {
-            return Err(EventError::ParseStoredEvent(
+        match &version {
+            VersionInput::Integer(value) if *value == IdentityEventV2::VERSION => {
+                Ok(Self(Some(version)))
+            }
+            VersionInput::Draft(value) if *value == Version::new(2, 0, 0) => {
+                Ok(Self(Some(version)))
+            }
+            VersionInput::Integer(_) | VersionInput::Draft(_) => Err(EventError::ParseStoredEvent(
                 "unsupported identity envelope version".to_owned(),
-            ));
+            )),
         }
-        Ok(Self(Some(version)))
     }
 }
 
@@ -345,7 +346,9 @@ mod tests {
             "version: null",
             "version: []",
             "version: {}",
+            "version: -1",
             "version: 0",
+            "version: 4294967296",
             "version: 1",
             "version: 3",
             "version: 2.0",

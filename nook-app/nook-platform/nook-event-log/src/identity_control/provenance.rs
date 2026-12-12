@@ -5,8 +5,8 @@ mod input;
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
-    VersionedObject,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
+    Versioned, VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
@@ -205,7 +205,7 @@ pub type IdentityProvenance = Current<IdentityProvenanceVersions>;
 
 impl Versioned for CreationRpIdV1 {
     type Family = CreationRpIdVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -233,14 +233,7 @@ impl VersionFamily for CreationRpIdVersions {
     const ID: ObjectId = ObjectId::CreationRpId;
     type History = Initial<CreationRpIdV1>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -254,12 +247,12 @@ impl VersionFamily for CreationRpIdVersions {
 
 impl Versioned for IdentityProvenanceV1 {
     type Family = IdentityProvenanceVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 impl Versioned for IdentityProvenanceV2 {
     type Family = IdentityProvenanceVersions;
-    const VERSION: u32 = 2;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -320,14 +313,7 @@ impl VersionFamily for IdentityProvenanceVersions {
     const ID: ObjectId = ObjectId::IdentityProvenance;
     type History = Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
@@ -685,14 +671,23 @@ mod tests {
         let old = author.legacy_evidence(&mixed)?;
         mixed.provenance = Nested::new(IdentityProvenanceVersions::V1(old.clone()));
         let stored = mixed.serialize_storage_yaml()?;
-        assert_eq!(VersionedObject::version_of(&mixed), 2);
-        assert_eq!(mixed.provenance.as_family().version(), 1);
+        assert_eq!(
+            VersionedObject::version_of(&mixed),
+            IdentityEventV2::VERSION
+        );
+        assert_eq!(
+            mixed.provenance.as_family().version(),
+            IdentityProvenanceV1::VERSION
+        );
         let current = IdentityEvent::parse_storage_bytes(&stored)?;
         assert_eq!(
             VersionedObject::version_of(&current),
             VersionedObject::version_of(&mixed)
         );
-        assert_eq!(current.provenance.as_family().version(), 2);
+        assert_eq!(
+            current.provenance.as_family().version(),
+            IdentityProvenanceV2::VERSION
+        );
         assert_eq!(
             current.body.to_canonical_bytes()?,
             mixed.body.to_canonical_bytes()?
@@ -716,7 +711,7 @@ mod tests {
         else {
             anyhow::bail!("missing migrated evidence");
         };
-        assert_eq!(rp_id.as_family().version(), 1);
+        assert_eq!(rp_id.as_family().version(), CreationRpIdV1::VERSION);
         assert_eq!(rp_id.as_family().signed(), &old_rp);
         assert_eq!(signature, &old_signature);
         assert_eq!(IdentityEventVersions::V2(mixed).curr()?, current);
@@ -874,9 +869,11 @@ mod tests {
         let json = serde_json::to_string(&annotated)?;
         for (source, invalid) in [
             (r#""version":2"#, r#""version":"2.0.0""#),
+            (r#""provenance":[2,"#, r#""provenance":[0,"#),
             (r#""provenance":[2,"#, r#""provenance":[1,"#),
             (r#""provenance":[2,"#, r#""provenance":[3,"#),
             (r#""provenance":[2,"#, r#""provenance":[null,"#),
+            (r#""rp_id":[1,"#, r#""rp_id":[0,"#),
             (r#""rp_id":[1,"#, r#""rp_id":[2,"#),
             (r#""rp_id":[1,"#, r#""rp_id":["1","#),
         ] {

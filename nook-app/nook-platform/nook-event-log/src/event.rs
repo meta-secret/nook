@@ -1,7 +1,8 @@
 //! Vault event envelope, typed domain operations, and signing helpers.
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationV1;
 use std::{fmt, str};
@@ -215,7 +216,7 @@ pub type VaultOperation = Current<VaultOperationVersions>;
 
 impl Versioned for VaultOperationV1 {
     type Family = VaultOperationVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub enum VaultOperationVersions {
@@ -226,14 +227,7 @@ impl VersionFamily for VaultOperationVersions {
     const ID: ObjectId = ObjectId::VaultOperation;
     type History = Initial<VaultOperationV1>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -377,7 +371,7 @@ pub type VaultEvent = Current<VaultEventVersions>;
 
 impl Versioned for VaultEventV1 {
     type Family = VaultEventVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub enum VaultEventVersions {
@@ -388,14 +382,7 @@ impl VersionFamily for VaultEventVersions {
     const ID: ObjectId = ObjectId::VaultEvent;
     type History = Initial<VaultEventV1>;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -655,7 +642,7 @@ mod tests {
         use nook_app_common::Migration;
         let requested = Migration {
             from: VaultOperationV1::VERSION,
-            to: 2,
+            to: ObjectVersion::new(2),
         };
         let operation = VaultOperationVersions::V1(VaultOperationV1::VaultCleared);
         assert!(matches!(
