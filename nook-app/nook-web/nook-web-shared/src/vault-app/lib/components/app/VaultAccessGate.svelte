@@ -45,11 +45,12 @@
   const APP_KIND = configured_vault_application()
 
   // A pending prompt must follow the active focus scope, including on Back.
-  let passkeyTarget = $state.raw<HTMLElement>()
+  const bodyTarget = (): HTMLElement => document.body
+  let passkeyTarget = $state.raw(bodyTarget)
   setContext<Attachment<HTMLElement>>(PasskeyAuthOverlay, (target) => {
-    passkeyTarget = target
+    passkeyTarget = () => target
     return () => {
-      passkeyTarget = document.body
+      passkeyTarget = bodyTarget
     }
   })
 
@@ -308,7 +309,7 @@
     {#if showPasskeyOverlay && !firstRunProtectionRequested}
       <PasskeyAuthOverlay
         {vault}
-        getTarget={() => passkeyTarget ?? document.body}
+        getTarget={passkeyTarget}
         onDismiss={onDismissPasskey}
       />
     {/if}
