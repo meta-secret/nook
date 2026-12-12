@@ -28,10 +28,12 @@ pub use projection::{
 };
 pub use recovery::{IdentityRecoveryAddition, IdentityRecoveryApproval};
 pub use wire::{
-    IdentityControlOperation, IdentityEvent, IdentityEventBody, IdentityEventSchemaVersion,
-    IdentityInvite, IdentityInviteProof, IdentityMemberKeys, IdentityMountTarget,
-    IdentityProviderMount, IdentityVaultDekGrant, MemberDevice, MemberSealedName, MemberVaultDek,
-    ProviderMountId, S3MountTarget,
+    IdentityControlOperation, IdentityControlOperationV1, IdentityControlOperationVersions,
+    IdentityEvent, IdentityEventBody, IdentityEventSchemaVersion, IdentityEventV1,
+    IdentityEventVersions, IdentityInvite, IdentityInviteProof, IdentityMemberKeys,
+    IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions, IdentityProviderMount,
+    IdentityVaultDekGrant, MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName,
+    MemberVaultDek, ProviderMountId, S3MountTarget,
 };
 
 #[cfg(test)]
