@@ -436,6 +436,43 @@ mod tests {
         );
     }
 
+    #[derive(Debug, Eq, PartialEq)]
+    struct StalledConversion(ModeVersions);
+
+    impl VersionFamily for StalledConversion {
+        type Current = ModeV2;
+
+        fn version(&self) -> ObjectVersion {
+            let Self(mode) = self;
+            mode.version()
+        }
+
+        fn convert(self, _to: ObjectVersion) -> Result<Self, MigrationError> {
+            // Simulate a converter that reports success without changing the payload.
+            Ok(self)
+        }
+
+        fn into_payload(self) -> Result<Self::Current, MigrationError> {
+            let Self(mode) = self;
+            mode.into_payload()
+        }
+    }
+
+    #[test]
+    fn rejects_a_converter_returning_v1_for_a_v2_request() {
+        let source = StalledConversion(ModeVersions::V1(ModeV1::Offline));
+        assert_eq!(
+            source.migrate(Migration {
+                from: ObjectVersion::V1_0_0,
+                to: ObjectVersion::V2_0_0,
+            }),
+            Err(MigrationError::TargetMismatch {
+                requested: ObjectVersion::V2_0_0,
+                actual: ObjectVersion::V1_0_0,
+            }),
+        );
+    }
+
     #[test]
     fn only_the_mode_supports_a_v2_destination_and_it_cannot_downgrade() {
         let profile = ProfileVersions::V1(ProfileV1 {

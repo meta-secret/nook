@@ -80,7 +80,7 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         }
         "nook_auth2::auth::multi_device::state::VaultMetaRecord" => {
             let yaml = read(YAML)?;
-            let names = serialized_fields(&yaml, "StoredVaultYaml")?;
+            let names = serialized_fields(&yaml, "StoredVaultYamlV1")?;
             let mut sections = BTreeMap::new();
             for arm in writer(&yaml, "StoredVaultYaml", "from_records", "VaultMetaRecord")? {
                 let Expr::MethodCall(push) = single_expression(&arm.body)? else {

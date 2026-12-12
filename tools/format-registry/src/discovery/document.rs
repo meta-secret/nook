@@ -49,8 +49,70 @@ impl Declaration {
 pub(super) struct Graph {
     pub shapes: BTreeMap<String, Result<Shape>>,
     pub versions: BTreeMap<String, Declaration>,
+    current: BTreeMap<String, String>,
     pub handwritten: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
+}
+
+impl Graph {
+    pub(super) fn current_payload(&self, family: &str) -> Result<&str> {
+        self.current
+            .get(family)
+            .map(String::as_str)
+            .ok_or_else(|| err(format!("missing current payload for {family}")))
+    }
+
+    pub(super) fn check_families(&self) -> Result<()> {
+        for (family, payload) in &self.current {
+            let declaration = self.versions.get(payload).ok_or_else(|| {
+                err(format!("unregistered current payload {payload} in {family}"))
+            })?;
+            let suffix = match declaration.version {
+                ObjectVersion::V1_0_0 => "V1",
+                ObjectVersion::V2_0_0 => "V2",
+            };
+            match payload.strip_suffix(suffix) {
+                Some(name) if name == family => {}
+                _ => return Err(err(format!("wrong current payload {payload} for {family}"))),
+            }
+        }
+        let active: BTreeSet<_> = self.current.values().collect();
+        if let Some(path) = self.versions.keys().find(|path| !active.contains(path)) {
+            return Err(err(format!("no version family selects {path} as current")));
+        }
+        Ok(())
+    }
+
+    // The original V1 archive predates the explicit payload suffix. Keep its
+    // qualified family name only when the compiler links FooVersions::Current
+    // to this exact FooV1 and its independent version is still 1.0.0.
+    pub(super) fn archive_path<'a>(&self, path: &'a str) -> &'a str {
+        match path.strip_suffix("V1") {
+            Some(name) if self.current.get(name).is_some_and(|owner| owner == path) => name,
+            _ => path,
+        }
+    }
+
+    // A Rustdoc field type can contain paths inside generic arguments.
+    // Leave field names, Serde attributes, variants and codec samples alone.
+    pub(super) fn archive_references(&self, ty: &mut Value) {
+        match ty {
+            Value::Object(fields) => {
+                if let Some(Value::String(path)) = fields.get_mut("path") {
+                    *path = self.archive_path(path).to_owned();
+                }
+                for child in fields.values_mut() {
+                    self.archive_references(child);
+                }
+            }
+            Value::Array(children) => {
+                for child in children {
+                    self.archive_references(child);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 struct Doc<'a>(&'a Value);
@@ -219,6 +281,22 @@ impl Doc<'_> {
             }
             return Ok(());
         }
+        if let "nook_app_common::versioned::VersionFamily" = path.as_str() {
+            let family = self.path(&imp["for"]["resolved_path"]["id"])?;
+            let payload = self.current_payload(imp)?;
+            let name = family
+                .rsplit("::")
+                .next()
+                .and_then(|s| s.strip_suffix("Versions"))
+                .ok_or_else(|| err(format!("expected a named version family at {family}")))?;
+            let (module, _) = payload
+                .rsplit_once("::")
+                .ok_or_else(|| err(format!("missing payload module for {family}")))?;
+            if let Some(other) = graph.current.insert(format!("{module}::{name}"), payload) {
+                return Err(err(format!("duplicate family {family} for {other}")));
+            }
+            return Ok(());
+        }
         if path != "nook_app_common::versioned::Versioned" {
             return Ok(());
         }
@@ -240,6 +318,16 @@ impl Doc<'_> {
                 "duplicate Versioned implementation for {owner}"
             ))),
         }
+    }
+
+    fn current_payload(&self, implementation: &Value) -> Result<String> {
+        for member in array(&implementation["items"])? {
+            let item = self.index(member)?;
+            if let Some("Current") = item["name"].as_str() {
+                return self.path(&item["inner"]["assoc_type"]["type"]["resolved_path"]["id"]);
+            }
+        }
+        Err(err("missing VersionFamily::Current"))
     }
 }
 
