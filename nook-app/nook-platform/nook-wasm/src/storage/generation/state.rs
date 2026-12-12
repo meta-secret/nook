@@ -9,7 +9,7 @@ pub(crate) enum GenerationStateVersions {
 }
 
 impl VersionFamily for GenerationStateVersions {
-    type Current = GenerationStateV1;
+    type Current = GenerationState;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -31,7 +31,9 @@ impl GenerationState {
             "staged" => GenerationStateV1::Staged,
             "retained" => GenerationStateV1::Retained(None),
             sealed => {
-                let digest = sealed.strip_prefix("retained:").ok_or_else(SimpleGeneration::failure)?;
+                let digest = sealed
+                    .strip_prefix("retained:")
+                    .ok_or_else(SimpleGeneration::failure)?;
                 let seal = Sha256Hex::parse(digest).map_err(|_| SimpleGeneration::failure())?;
                 GenerationStateV1::Retained(Some(seal))
             }
@@ -39,5 +41,24 @@ impl GenerationState {
         GenerationStateVersions::V1(state)
             .into_current()
             .map_err(|_| SimpleGeneration::failure())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_known_control_rows_are_admitted() -> anyhow::Result<()> {
+        for marker in ["staged", "active", "retained", "retired"] {
+            assert_eq!(
+                GenerationState::decode(marker)?.stored().as_deref(),
+                Some(marker)
+            );
+        }
+        for invalid in ["", "empty", "future", "retained:", "retained:malformed"] {
+            assert!(GenerationState::decode(invalid).is_err());
+        }
+        Ok(())
     }
 }

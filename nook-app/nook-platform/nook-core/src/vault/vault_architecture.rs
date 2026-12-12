@@ -55,7 +55,7 @@ pub enum VaultTypeVersions {
 }
 
 impl VersionFamily for VaultTypeVersions {
-    type Current = VaultTypeV1;
+    type Current = VaultType;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -120,7 +120,7 @@ pub enum ReplicationTypeVersions {
 }
 
 impl VersionFamily for ReplicationTypeVersions {
-    type Current = ReplicationTypeV1;
+    type Current = ReplicationType;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -215,7 +215,7 @@ pub enum SentinelConfigurationVersions {
 }
 
 impl VersionFamily for SentinelConfigurationVersions {
-    type Current = SentinelConfigurationV1;
+    type Current = SentinelConfiguration;
 
     fn version(&self) -> ObjectVersion {
         match self {

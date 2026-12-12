@@ -14,7 +14,9 @@ mod model;
 mod vault_yaml;
 
 pub use model::*;
+use nook_app_common::VersionFamily;
 pub(crate) use vault_yaml::StoredVaultYaml;
+use vault_yaml::{StoredVaultYamlV1, StoredVaultYamlVersions};
 
 /// Borrowed persisted vault content with owned format transitions.
 pub struct VaultFormatDocument<'a> {
@@ -68,16 +70,31 @@ impl<'a> VaultFormatDocument<'a> {
         VaultSchemaVersion::CURRENT
     }
 
-    /// Cheap parse of top-level `schema_version` (missing → `1`).
+    /// Projection schema 1 stores a V1 object directly, with no extra enum tag.
+    /// Check the writer discriminator before selecting its object family.
+    fn read_projection(
+        &self,
+        parse_error: fn(serde_yaml::Error) -> VaultFormatError,
+    ) -> VaultFormatResult<StoredVaultYaml> {
+        let projection =
+            serde_yaml::from_str::<StoredVaultYamlV1>(self.stored.trim()).map_err(parse_error)?;
+        VaultSchemaVersion::from(projection.schema_version).ensure_supported()?;
+        StoredVaultYamlVersions::V1(projection)
+            .into_current()
+            .map_err(serde::de::Error::custom)
+            .map_err(parse_error)
+    }
+
+    /// Inspect the writer discriminator even for an unsupported projection.
     pub fn schema_version(&self) -> VaultFormatResult<VaultSchemaVersion> {
         let trimmed = self.stored.trim();
         if trimmed.is_empty() {
             return Ok(1.into());
         }
         self.detect()?;
-        let vault =
-            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseVersion)?;
-        Ok(vault.schema_version.into())
+        let projection = serde_yaml::from_str::<StoredVaultYamlV1>(trimmed)
+            .map_err(VaultFormatError::YamlParseVersion)?;
+        Ok(projection.schema_version.into())
     }
 
     /// Read the human-readable vault label from on-disk YAML.
@@ -87,9 +104,7 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(VaultName::Unnamed);
         }
         self.detect()?;
-        let vault =
-            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseName)?;
-        VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
+        let vault = self.read_projection(VaultFormatError::YamlParseName)?;
         Ok(match vault.name {
             VaultName::Named(name) => VaultName::from_named(&name),
             VaultName::Unnamed => VaultName::Unnamed,
@@ -103,9 +118,7 @@ impl<'a> VaultFormatDocument<'a> {
             return Err(VaultFormatError::YamlMissingSections);
         }
         self.detect()?;
-        let mut vault =
-            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseName)?;
-        VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
+        let mut vault = self.read_projection(VaultFormatError::YamlParseName)?;
         vault.name = VaultName::from_named(name);
         serde_yaml::to_string(&vault)
             .map(VaultYamlBlob::from_trusted)
@@ -119,9 +132,7 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(0.into());
         }
         self.detect()?;
-        let vault =
-            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseVersion)?;
-        VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
+        let vault = self.read_projection(VaultFormatError::YamlParseVersion)?;
         Ok(vault.vault_version.into())
     }
 
@@ -132,9 +143,7 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(VaultStoreIdentity::Unassigned);
         }
         self.detect()?;
-        let vault =
-            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseStoreId)?;
-        VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
+        let vault = self.read_projection(VaultFormatError::YamlParseStoreId)?;
         match vault.store_id {
             VaultStoreIdentity::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
                 crate::StoreId::parse(&id)?.to_string(),
@@ -150,9 +159,7 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(VaultArchitecture::default());
         }
         self.detect()?;
-        let vault =
-            StoredVaultYaml::decode(trimmed).map_err(VaultFormatError::YamlParseArchitecture)?;
-        VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
+        let vault = self.read_projection(VaultFormatError::YamlParseArchitecture)?;
         vault.architecture.validate()?;
         Ok(vault.architecture)
     }
@@ -171,9 +178,7 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(Vec::new());
         }
 
-        let vault =
-            StoredVaultYaml::decode(trimmed).map_err(|_| VaultFormatError::YamlMissingSections)?;
-        VaultSchemaVersion::from(vault.schema_version).ensure_supported()?;
+        let vault = self.read_projection(|_| VaultFormatError::YamlMissingSections)?;
         vault.into_stored_records()
     }
 }
@@ -742,6 +747,12 @@ mod tests {
     #[test]
     fn unsupported_schema_version_is_rejected() -> TestResult {
         let future = "schema_version: 99\nsecrets: []\n";
+        let doc = VaultFormatDocument::new(future);
+        assert_eq!(u32::from(doc.schema_version()?), 99);
+        assert!(matches!(
+            doc.rename("Team"),
+            Err(VaultFormatError::UnsupportedSchemaVersion { .. })
+        ));
         let err = VaultFormatTestData::deserialize_stored_yaml(future)
             .err()
             .ok_or_else(|| io::Error::other("vault format test should reject invalid input"))?;
