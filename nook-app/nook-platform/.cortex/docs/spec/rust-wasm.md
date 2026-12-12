@@ -117,6 +117,13 @@ current selection rules and cost tiers.
 - `nook-wasm` may own durable browser storage/provider adapters and typed
   manager state; `nook-web` owns presentation and browser orchestration.
 
+### Persisted data at the browser boundary
+
+Apply the [persisted type rules](../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
+before exposing a durable type through WASM. Let the owning Rust reader
+decode each stored version and migrate its children. Return typed values
+or a typed failure. Never select a storage version in JavaScript.
+
 ## 4. Typed WASM boundary (`nook-app/nook-platform/nook-wasm/src/types.rs`)
 
 **Use Rust-derived ABI types instead of authored raw `JsValue` for application
@@ -210,9 +217,9 @@ distinguish wasm-bindgen's generated ABI code from authored code.
 
 ## 5. Vault secrets at the JS boundary
 
-- **Canonical schema:**
-  `nook-app/nook-platform/nook-core/src/secrets/secret_types.rs` owns
-  `SecretType`, payload structs, `SecretValue`, and `SecretRecord`.
+- **Stored record type.** [`nook-auth2`](../../../nook-auth2/src/records.rs)
+  owns `SecretType` and the opaque stored row. [`nook-core`](../../../nook-core/src/secrets/secret_types.rs)
+  re-exports the type and owns payload structs, `SecretValue` and `SecretRecord`.
 - **Typed domain strings:** Prefer newtypes over raw `String` or `u32` in
   `nook-core`.
 
@@ -283,7 +290,9 @@ ends.
 
 ### Adding a new secret type
 
-1. **`nook-app/nook-platform/nook-core/src/secrets/secret_types.rs`** — new `SecretType` variant, payload struct, `SecretValue` arms in `from_yaml` / `to_yaml`.
+1. Change the `SecretType` family in `nook-auth2`. Preserve existing
+   signed record encodings. Add the payload and `SecretValue` conversion
+   arms in `nook-core/src/secrets/secret_types.rs`.
 2. **`nook-app/nook-platform/nook-core/src/secrets/secret_view.rs`** — update `display_title`, `group_key`, `summary`, `matches_search`, and `build_secret_yaml` arms.
 3. **`nook-app/nook-platform/nook-wasm/src/secret_api/secret_record.rs`** — add typed getters on `NookSecretRecord` for the new fields.
 4. **`nook-app/nook-platform/nook-core` tests** — round-trip and validation tests (authority for payload behavior).

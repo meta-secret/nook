@@ -179,12 +179,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseStoreId)?;
-        match vault.store_id {
-            VaultStoreIdentity::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
-                crate::StoreId::parse(&id)?.to_string(),
-            )),
-            VaultStoreIdentity::Unassigned => Ok(VaultStoreIdentity::Unassigned),
-        }
+        Ok(vault.store_id)
     }
 
     /// Read grouped architecture metadata from on-disk YAML.

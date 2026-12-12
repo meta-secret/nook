@@ -128,10 +128,11 @@ The inspector distinguishes the records that establish each observation.
   have independent schema versions that this check does not read.
 - The protected local keyring occupies the fixed `local_identity_keyring_v1`
   record in the same object store. Its top-level `version` is the envelope’s
-  integer discriminator. For the supported value `1`, the keyring owner
-  declares storage format `1.0.0`. A readable future discriminator can be
-  reported even when its semantic version is unknown. An unreadable envelope
-  leaves its version undetermined.
+  integer discriminator. The reader recognizes `1` as format `1.0.0`
+  and `2` as format `2.0.0`. Version 2 tags each wrapped app key with
+  its own version. The inspector skips each entry without decoding it.
+  A readable future discriminator can be reported even when its semantic
+  version is unknown. An unreadable envelope leaves its version undetermined.
 - Keyring control records use `identity_event:` keys in the `events` store.
   Their presence supplies evidence of local keyring data even when the
   protected envelope is absent. In that case the check has no envelope version
@@ -154,6 +155,11 @@ digest. The profile identifies which layout the build opens directly and
 which predecessors it can migrate. The verified v3.0.1 and v3.1.0
 originals open the baseline `nook_db` v2 layout with keyring envelope
 v1. Both profiles have an empty list of migration sources.
+
+The `simple-browser-keyring-v1` reader rejects version 2 of the protected
+envelope even when it recognizes the database layout. The
+`simple-browser-keyring-v2` reader supports both versions. Neither browsing
+releases nor checking this device rewrites an older keyring.
 
 The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates identities
@@ -287,6 +293,11 @@ Its event ID, parents, signature, and encrypted payload retain their values.
 Readers apply the event's original schema and signature checks.
 The same equality preserves the wrapped device identity used by the unlock
 path. Passkey availability still depends on the browser and authenticator.
+
+Copy the original envelope during a layout change. Reading an older
+[keyring or event](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#migrating-one-persisted-object)
+can produce the current Rust type in memory. Only a separate write
+uses the current encoding.
 
 ### Publication
 

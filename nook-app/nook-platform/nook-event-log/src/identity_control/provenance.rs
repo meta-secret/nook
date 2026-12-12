@@ -7,7 +7,9 @@ use nook_app_common::{
     VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
-use serde::{Deserialize, Serialize};
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
 use url::{Host, Url};
 
 use crate::{
@@ -88,10 +90,75 @@ impl ObservedRpId {
 /// Earlier records and sessions with no passkey ceremony have no RP evidence.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "id", deny_unknown_fields)]
+#[serde(try_from = "StoredRpId")]
 pub enum CreationRpIdV1 {
     #[default]
     Unrecorded,
     Observed(ObservedRpId),
+}
+
+// Serde's adjacent tag reader also accepts [variant_index, content]. Such
+// sequences could masquerade as a versioned RP inside old evidence. Require
+// the signed mapping shape, and distinguish an absent ID from explicit null.
+struct StoredRpId(RpFields);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RpFields {
+    state: RpState,
+    #[serde(default)]
+    id: RpIdField,
+}
+
+#[derive(Deserialize)]
+enum RpState {
+    Unrecorded,
+    Observed,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(from = "ObservedRpId")]
+struct RpIdField(Option<ObservedRpId>);
+
+impl From<ObservedRpId> for RpIdField {
+    fn from(id: ObservedRpId) -> Self {
+        Self(Some(id))
+    }
+}
+
+struct RpMap;
+
+impl<'de> Visitor<'de> for RpMap {
+    type Value = StoredRpId;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a relying party observation mapping")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        RpFields::deserialize(MapAccessDeserializer::new(map)).map(StoredRpId)
+    }
+}
+
+impl<'de> Deserialize<'de> for StoredRpId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(RpMap)
+    }
+}
+
+impl TryFrom<StoredRpId> for CreationRpIdV1 {
+    type Error = EventError;
+
+    fn try_from(StoredRpId(fields): StoredRpId) -> EventResult<Self> {
+        let RpIdField(id) = fields.id;
+        match (fields.state, id) {
+            (RpState::Unrecorded, None) => Ok(Self::Unrecorded),
+            (RpState::Observed, Some(id)) => Ok(Self::Observed(id)),
+            (RpState::Unrecorded, Some(_)) | (RpState::Observed, None) => Err(
+                EventError::ParseStoredEvent("inconsistent relying party observation".to_owned()),
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -450,6 +517,10 @@ mod tests {
         for malformed in [
             "{state: Unrecorded, origin: 'https://nokey.sh'}",
             "{state: Unrecorded, id: nokey.sh}",
+            "{state: Unrecorded, id: null}",
+            "{state: Observed}",
+            "[1, nokey.sh]",
+            "[0, null]",
             "{state: Observed, id: 'https://nokey.sh'}",
         ] {
             assert!(serde_yaml::from_str::<CreationRpIdV1>(malformed).is_err());
