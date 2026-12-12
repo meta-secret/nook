@@ -82,7 +82,10 @@ impl Graph {
         }
         let variants = match path {
             "nook_event_log::identity_control::wire::storage::VersionInput" => [
-                ("Integer", json!({"primitive": "u32"})),
+                (
+                    "Integer",
+                    json!({"path":super::document::OBJECT_VERSION,"args":null}),
+                ),
                 ("Draft", json!({"path":"semver::Version","args":null})),
             ],
             "nook_event_log::identity_control::wire::storage::ProvenanceInput" => [

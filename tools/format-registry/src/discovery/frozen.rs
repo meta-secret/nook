@@ -79,7 +79,7 @@ impl Graph {
             .ok_or_else(|| err(format!("no payload {child}")))?;
         let outer = self.family(&parent.family)?.id;
         let inner = self.family(&payload.family)?.id;
-        let fixed = match (outer, parent.version) {
+        let fixed = match (outer, parent.version.get()) {
             // The original signed event inputs never change in place.
             (VaultEvent, 1) => matches!(inner, DeviceSigningPublicKey | VaultOperation),
             (VaultOperation, 1) => matches!(
@@ -104,7 +104,7 @@ impl Graph {
                         "nook_event_log::identity_control::wire::IdentityEventBody"
                         | "nook_event_log::identity_control::wire::storage::TypedFields")
                 // Only the V2 draft reader still accepts unwrapped evidence.
-                || (parent.version == 2 && inner == IdentityProvenance
+                || (parent.version.get() == 2 && inner == IdentityProvenance
                     && carrier == "nook_event_log::identity_control::wire::storage::ProvenanceInput")
             }
             // Legacy readers and the projection's original partitioner.
@@ -124,7 +124,7 @@ impl Graph {
             (VaultMetaRecord, 1) => matches!(inner, SecretType | DeviceSigningPublicKey),
             _ => false,
         };
-        match (fixed, payload.version) {
+        match (fixed, payload.version.get()) {
             (true, 1) => Ok(()),
             _ => Err(err(format!(
                 "{owner} directly embeds {child}; use Nested with the registered child family"
@@ -225,7 +225,7 @@ fn identity_exceptions_do_not_authorize_new_fields_outside_signed_and_draft_carr
             name.into(),
             Declaration {
                 family: name.into(),
-                version,
+                version: nook_app_common::ObjectVersion::new(version),
             },
         );
     }

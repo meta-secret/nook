@@ -620,7 +620,7 @@ mod tests {
             .push(nook_format_registry::HistoricalPayload {
                 archive_path: original.rust_type,
                 type_kind: original.type_kind,
-                version: 1,
+                version: nook_app_common::ObjectVersion::new(1),
                 wire: original.wire,
             });
         let updated = compare(vec![current.clone()], &base, Some(&base))?;

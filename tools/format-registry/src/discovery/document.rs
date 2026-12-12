@@ -1,9 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_app_common::ObjectId;
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde_json::{Value, json};
+use std::path::Path;
 
 use super::{Result, err};
+
+pub(super) const OBJECT_VERSION: &str = "nook_app_common::versioned::ObjectVersion";
 
 pub(super) struct Shape {
     pub kind: String,
@@ -19,7 +22,7 @@ pub(super) enum Link {
 
 pub(super) struct Declaration {
     pub family: String,
-    pub version: u32,
+    pub version: ObjectVersion,
 }
 
 pub(super) struct Family {
@@ -56,6 +59,30 @@ pub(super) struct Graph {
 }
 
 impl Graph {
+    // The original archive records the wire scalar. Normalize only the
+    // compiler-resolved domain type and only after checking its representation.
+    pub(super) fn check_object_version_wire(&self) -> Result<()> {
+        let shape = self.shape(OBJECT_VERSION)?;
+        let definition = &shape.definition;
+        let [field] = array(&definition["body"]["fields"])?.as_slice() else {
+            return Err(err("expected one ObjectVersion field"));
+        };
+        if shape.kind != "struct"
+            || definition["attrs"] != json!(["#[serde(transparent)]"])
+            || definition["body"]["style"] != "tuple"
+            || !array(&field["attrs"])?.is_empty()
+            || field["ty"] != json!({"path":"core::num::nonzero::NonZeroU32","args":null})
+            || !self.derived_writers.contains(OBJECT_VERSION)
+            || !self.deserializers.contains(OBJECT_VERSION)
+            || self.handwritten.contains(OBJECT_VERSION)
+        {
+            return Err(err(format!(
+                "expected transparent NonZeroU32 ObjectVersion, found {definition}"
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) fn family(&self, path: &str) -> Result<&Family> {
         self.families
             .get(path)
@@ -138,7 +165,7 @@ impl Graph {
     // the qualified name of a checked family member at that exact revision.
     pub(super) fn archive_path<'a>(&self, path: &'a str) -> &'a str {
         match self.versions.get(path) {
-            Some(payload) if payload.version == 1 => path.strip_suffix("V1").unwrap_or(path),
+            Some(payload) if payload.version.get() == 1 => path.strip_suffix("V1").unwrap_or(path),
             _ => path,
         }
     }
@@ -154,6 +181,13 @@ impl Graph {
                     return Ok(());
                 }
                 if let Some(Value::String(path)) = fields.get_mut("path") {
+                    if path == OBJECT_VERSION {
+                        if fields.len() != 2 || fields.get("args") != Some(&Value::Null) {
+                            return Err(err("unexpected ObjectVersion arguments"));
+                        }
+                        *ty = json!({"primitive":"u32"});
+                        return Ok(());
+                    }
                     *path = self.archive_path(path).to_owned();
                 }
                 for child in fields.values_mut() {
@@ -171,7 +205,7 @@ impl Graph {
     }
 }
 
-struct Doc<'a>(&'a Value);
+struct Doc<'a>(&'a Value, &'a Path);
 impl Doc<'_> {
     fn index(&self, id: &Value) -> Result<&Value> {
         self.0["index"]
@@ -377,13 +411,14 @@ impl Doc<'_> {
             members
                 .iter()
                 .find(|item| item["name"] == name)
-                .map(|item| &item["inner"])
+                .copied()
                 .ok_or_else(|| err(format!("missing {name} on {owner}")))
         };
         match path.as_str() {
             "nook_app_common::versioned::VersionFamily" => {
-                let id = Family::identity(string(&member("ID")?["assoc_const"]["value"])?)?;
-                let history = self.history(&member("History")?["assoc_type"]["type"])?;
+                let id =
+                    Family::identity(string(&member("ID")?["inner"]["assoc_const"]["value"])?)?;
+                let history = self.history(&member("History")?["inner"]["assoc_type"]["type"])?;
                 if graph
                     .families
                     .insert(owner.clone(), Family { id, history })
@@ -393,9 +428,10 @@ impl Doc<'_> {
                 }
             }
             _ => {
-                let family =
-                    self.path(&member("Family")?["assoc_type"]["type"]["resolved_path"]["id"])?;
-                let version = Declaration::version(&member("VERSION")?["assoc_const"])?;
+                let family = self.path(
+                    &member("Family")?["inner"]["assoc_type"]["type"]["resolved_path"]["id"],
+                )?;
+                let version = self.version((item, member("VERSION")?))?;
                 let declaration = Declaration { family, version };
                 if graph.versions.insert(owner.clone(), declaration).is_some() {
                     return Err(err(format!(
@@ -427,23 +463,29 @@ impl Doc<'_> {
     }
 }
 
-impl Declaration {
-    fn version(constant: &Value) -> Result<u32> {
-        let literal = string(&constant["value"])?;
-        match literal.parse::<u32>() {
-            Ok(number) if number > 0 && constant["type"]["primitive"] == "u32" => Ok(number),
-            _ => Err(err(format!(
-                "expected a positive u32 VERSION literal, got {literal}"
-            ))),
+impl Doc<'_> {
+    fn version(&self, membership: (&Value, &Value)) -> Result<ObjectVersion> {
+        let (owner, item) = membership;
+        let reference = &item["inner"]["assoc_const"]["type"]["resolved_path"];
+        if !reference.is_object()
+            || self.path(&reference["id"])? != OBJECT_VERSION
+            || !reference["args"].is_null()
+        {
+            return Err(err("VERSION must use nook_app_common::ObjectVersion"));
         }
+        let implementation: super::source_span::SourceSpan =
+            serde_json::from_value(owner["span"].clone())?;
+        let member = serde_json::from_value(item["span"].clone())?;
+        implementation.revision((self.1, member))
     }
 }
 
-pub(super) fn add_document(graph: &mut Graph, value: &Value) -> Result<()> {
+pub(super) fn add_document(graph: &mut Graph, input: (&Value, &Path)) -> Result<()> {
+    let (value, workspace) = input;
     if value["format_version"] != 61 || value["includes_private"] != true {
         return Err(err("expected format 61 rustdoc JSON with private items"));
     }
-    let doc = Doc(value);
+    let doc = Doc(value, workspace);
     for item in value["index"]
         .as_object()
         .ok_or_else(|| err("missing rustdoc index"))?
@@ -499,15 +541,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_transparent_version_scalar_keeps_its_archived_integer_shape() -> Result<()> {
+        let graph = Graph::default();
+        let mut wire = json!([{"path":OBJECT_VERSION,"args":null},{"path":"foreign::ObjectVersion","args":null}]);
+        graph.archive_references(&mut wire)?;
+        assert_eq!(wire[0], json!({"primitive":"u32"}));
+        assert_eq!(wire[1]["path"], "foreign::ObjectVersion");
+        let mut generic = json!({"path":OBJECT_VERSION,"args":{"angle_bracketed":[] }});
+        assert!(graph.archive_references(&mut generic).is_err());
+        for revision in [ObjectVersion::new(1), ObjectVersion::new(u32::MAX)] {
+            let encoded = serde_json::to_value(revision)?;
+            assert_eq!(encoded, json!(revision.get()));
+            assert_eq!(serde_json::from_value::<ObjectVersion>(encoded)?, revision);
+        }
+        assert!(serde_json::from_value::<ObjectVersion>(json!(0)).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn a_concrete_positive_integer_and_known_family_id_are_required() -> Result<()> {
-        let mut item = json!({"type":{"primitive":"u32"},"value":"12"});
-        assert_eq!(Declaration::version(&item)?, 12);
-        item["type"]["primitive"] = "u64".into();
-        assert!(Declaration::version(&item).is_err());
-        item["type"]["primitive"] = "u32".into();
-        for value in ["0", "_", "VERSION", "1.0.0", "4294967296", "-1"] {
-            item["value"] = value.into();
-            assert!(Declaration::version(&item).is_err());
+        let facts = json!({"paths":{
+            "1":{"path":["nook_app_common","versioned","ObjectVersion"]},
+            "2":{"path":["other","versioned","ObjectVersion"]}
+        }});
+        let doc = Doc(&facts, Path::new("."));
+        for ty in [
+            json!({"primitive":"u32"}),
+            json!({"resolved_path":{"id":2,"args":null}}),
+        ] {
+            let item = json!({"inner":{"assoc_const":{"type":ty,"value":"_"}}});
+            let error = doc
+                .version((&Value::Null, &item))
+                .expect_err("foreign type");
+            assert!(error.to_string().contains("nook_app_common::ObjectVersion"));
         }
         for value in ["ObjectId::Unknown", "Other::VaultEvent", "vault-event"] {
             assert!(Family::identity(value).is_err());
@@ -518,8 +584,8 @@ mod tests {
     #[test]
     fn incomplete_or_unknown_compiler_facts_block_inventory() {
         let raw = json!({"format_version":61,"includes_private":false});
-        assert!(add_document(&mut Graph::default(), &raw).is_err());
-        let doc = Doc(&raw);
+        assert!(add_document(&mut Graph::default(), (&raw, Path::new("."))).is_err());
+        let doc = Doc(&raw, Path::new("."));
         let mut links = BTreeSet::new();
         assert!(
             doc.fields(

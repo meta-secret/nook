@@ -1,4 +1,4 @@
-use nook_app_common::ObjectId;
+use nook_app_common::{ObjectId, ObjectVersion};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -73,7 +73,7 @@ pub struct DiscoveredType {
     pub archive_path: String,
     pub type_kind: TypeKind,
     pub formats: Vec<String>,
-    pub version: u32,
+    pub version: ObjectVersion,
     pub historical: Vec<HistoricalPayload>,
     pub wire: Value,
 }
@@ -82,15 +82,15 @@ pub struct DiscoveredType {
 pub struct HistoricalPayload {
     pub archive_path: String,
     pub type_kind: TypeKind,
-    pub version: u32,
+    pub version: ObjectVersion,
     pub wire: Value,
 }
 
 // The release archive predates numbered payloads. Preserve its exact
 // descriptor spelling and digest without introducing SemVer into migrations.
 impl TypeRecord {
-    pub(crate) fn archive_version(number: u32) -> Version {
-        Version::new(number.into(), 0, 0)
+    pub(crate) fn archive_version(number: ObjectVersion) -> Version {
+        Version::new(number.get().into(), 0, 0)
     }
 }
 

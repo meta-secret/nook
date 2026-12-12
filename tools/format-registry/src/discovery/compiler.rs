@@ -12,10 +12,16 @@ pub(super) const WEB_TARGET: &str = "wasm32-unknown-unknown";
 
 #[derive(Deserialize)]
 struct Metadata {
+    workspace_root: PathBuf,
     packages: Vec<Package>,
     workspace_members: Vec<String>,
     resolve: Resolve,
     target_directory: PathBuf,
+}
+
+pub(super) struct Document {
+    pub workspace: PathBuf,
+    pub file: PathBuf,
 }
 #[derive(Deserialize)]
 struct Package {
@@ -67,7 +73,7 @@ pub(super) fn documents(
     target: &str,
     documented: &mut BTreeSet<String>,
     cache_root: Option<&Path>,
-) -> Result<Vec<PathBuf>> {
+) -> Result<Vec<Document>> {
     let directory = manifest
         .parent()
         .ok_or_else(|| DiscoveryError("manifest has no parent".into()))?;
@@ -179,11 +185,12 @@ pub(super) fn documents(
     documented.extend(libs.values().map(|id| (*id).to_owned()));
     Ok(libs
         .into_keys()
-        .map(|name| {
-            target_dir
+        .map(|name| Document {
+            workspace: metadata.workspace_root.clone(),
+            file: target_dir
                 .join(target)
                 .join("doc")
-                .join(format!("{name}.json"))
+                .join(format!("{name}.json")),
         })
         .collect())
 }

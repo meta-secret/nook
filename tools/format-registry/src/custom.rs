@@ -3,7 +3,7 @@
 //! unrecognized writer expression requires an explicit new adapter.
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
-use nook_app_common::Versioned;
+use nook_app_common::{ObjectVersion, Versioned};
 use nook_event_log::IdentityEventV2;
 use quote::ToTokens;
 use serde_json::{Value, json};
@@ -22,7 +22,7 @@ const MODE: &str = "nook-core/src/vault/vault_architecture/device_mode.rs";
 pub(crate) struct RecordNamespace<'a>(pub(crate) &'a Path);
 
 impl RecordNamespace<'_> {
-    pub(crate) fn describe(&self, payload: (&str, u32)) -> Result<Option<Value>> {
+    pub(crate) fn describe(&self, payload: (&str, ObjectVersion)) -> Result<Option<Value>> {
         let (path, revision) = payload;
         let read = |file: &str, name: &str| -> Result<String> {
             let directory = self
@@ -225,8 +225,12 @@ impl EnvelopeWriter {
                 return Err("expected the envelope revision conversion".into());
             };
             match method.block.stmts.as_slice() {
-                [Stmt::Expr(Expr::Path(path), None)]
-                    if path.path.to_token_stream().to_string() == "IdentityEventV2 :: VERSION" =>
+                [Stmt::Expr(Expr::MethodCall(call), None)]
+                    if call.method == "get"
+                        && call.args.is_empty()
+                        && call.turbofish.is_none()
+                        && call.receiver.to_token_stream().to_string()
+                            == "IdentityEventV2 :: VERSION" =>
                 {
                     return Ok(json!({"version": IdentityEventV2::VERSION}));
                 }
@@ -537,8 +541,15 @@ mod tests {
                 json!({"recordKeyPrefix":"pending_identity_reconciliation_v2:"}),
             ),
         ] {
-            assert_eq!(namespace.describe((path, revision))?, Some(envelope));
-            assert!(namespace.describe((path, 3 - revision)).is_err());
+            assert_eq!(
+                namespace.describe((path, ObjectVersion::new(revision)))?,
+                Some(envelope)
+            );
+            assert!(
+                namespace
+                    .describe((path, ObjectVersion::new(3 - revision)))
+                    .is_err()
+            );
         }
         Ok(())
     }
@@ -551,7 +562,7 @@ mod tests {
         )?;
         let derived = EnvelopeWriter::describe(&syn::parse_file(&source)?)?;
         assert_eq!(derived["version"], json!(IdentityEventV2::VERSION));
-        let duplicate = source.replace("IdentityEventV2::VERSION", "2");
+        let duplicate = source.replace("IdentityEventV2::VERSION.get()", "2");
         assert!(EnvelopeWriter::describe(&syn::parse_file(&duplicate)?).is_err());
         Ok(())
     }
