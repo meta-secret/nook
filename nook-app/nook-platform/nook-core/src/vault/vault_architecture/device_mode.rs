@@ -2,7 +2,8 @@
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +21,7 @@ pub enum DeviceModeV1 {
 
 impl Versioned for DeviceModeV1 {
     type Family = DeviceModeVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type DeviceMode = Current<DeviceModeVersions>;
@@ -41,14 +42,7 @@ impl VersionFamily for DeviceModeVersions {
     type History = Initial<DeviceModeV1>;
     const ID: ObjectId = ObjectId::DeviceMode;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

@@ -1,6 +1,6 @@
 //! Independent evidence for the local vault snapshot layout and protected keyring envelope.
 use crate::{LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring, VaultGenerationFormat};
-use nook_app_common::Versioned;
+use nook_app_common::{ObjectVersion, Versioned};
 use nook_auth2::{LocalIdentityKeyringV1, LocalIdentityKeyringV2};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -62,7 +62,8 @@ pub struct SimpleLocalGeneration {
 /// Persisted integer discriminator on the protected local keyring envelope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
-pub struct KeyringEnvelopeVersion(u32);
+#[tsify(type = "number")]
+pub struct KeyringEnvelopeVersion(ObjectVersion);
 
 impl KeyringEnvelopeVersion {
     pub(super) const V1: Self = Self(LocalIdentityKeyringV1::VERSION);
@@ -79,8 +80,8 @@ impl From<KeyringEnvelopeVersion> for SimpleKeyringHeader {
     }
 }
 
-impl From<u32> for KeyringEnvelopeVersion {
-    fn from(version: u32) -> Self {
+impl From<ObjectVersion> for KeyringEnvelopeVersion {
+    fn from(version: ObjectVersion) -> Self {
         Self(version)
     }
 }
@@ -199,7 +200,8 @@ mod tests {
             SimpleKeyringHeader::from(KeyringEnvelopeVersion::V1),
             SimpleKeyringHeader::V1
         );
-        let future = KeyringEnvelopeVersion::from(3);
+        assert!(serde_json::from_str::<KeyringEnvelopeVersion>("0").is_err());
+        let future = KeyringEnvelopeVersion::from(ObjectVersion::new(3));
         assert_eq!(
             SimpleKeyringHeader::from(future),
             SimpleKeyringHeader::Other(future)

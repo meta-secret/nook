@@ -19,7 +19,8 @@ use crate::{
 };
 use hmac::{Hmac, KeyInit, Mac};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -200,7 +201,7 @@ pub(crate) struct SecretSearchCatalogBucketV1 {
 
 impl Versioned for SecretSearchCatalogBucketV1 {
     type Family = SecretSearchCatalogBucketVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub(crate) type SecretSearchCatalogBucket = Current<SecretSearchCatalogBucketVersions>;
@@ -213,7 +214,7 @@ impl VersionFamily for SecretSearchCatalogBucketVersions {
     type History = Initial<SecretSearchCatalogBucketV1>;
     const ID: ObjectId = ObjectId::SecretSearchCatalogBucket;
 
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -335,9 +336,12 @@ impl SecretSearchCatalog {
         }
         let stored: SecretSearchCatalogBucketV1 = serde_json::from_str(json)
             .map_err(|error| SessionError::SearchCatalogInvalid(error.to_string()))?;
-        let source = match u32::from(stored.version) {
-            SecretSearchCatalogBucketV1::VERSION => SecretSearchCatalogBucketVersions::V1(stored),
-            _ => {
+        // The original encrypted bucket uses a single byte as its discriminator.
+        let source = match ObjectVersion::try_from(u32::from(stored.version)) {
+            Ok(SecretSearchCatalogBucketV1::VERSION) => {
+                SecretSearchCatalogBucketVersions::V1(stored)
+            }
+            Ok(_) | Err(_) => {
                 return Err(SessionError::SearchCatalogInvalid(
                     "unsupported search catalog bucket version".to_owned(),
                 )
@@ -394,7 +398,7 @@ impl SecretSearchCatalog {
             return Ok(SearchCatalogBucketPayload::Empty);
         }
         serde_json::to_string(&SecretSearchCatalogBucket {
-            version: u8::try_from(SecretSearchCatalogBucket::VERSION)
+            version: u8::try_from(SecretSearchCatalogBucket::VERSION.get())
                 .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()))?,
             bucket: u8::from(bucket),
             entries,

@@ -13,7 +13,8 @@
 )]
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::{error, fmt};
@@ -43,7 +44,7 @@ pub const DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS: usize = 80;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(try_from = "u32")]
-pub struct DeviceAccessProfileVersion(u32);
+pub struct DeviceAccessProfileVersion(ObjectVersion);
 
 impl TryFrom<u32> for DeviceAccessProfileVersion {
     type Error = &'static str;
@@ -56,22 +57,23 @@ impl TryFrom<u32> for DeviceAccessProfileVersion {
         )
     )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-        match value {
-            DeviceAccessProfileV1::VERSION => Ok(Self(value)),
-            _ => Err("unsupported device access profile version"),
+        match ObjectVersion::try_from(value) {
+            Ok(DeviceAccessProfileV1::VERSION) => Ok(Self(DeviceAccessProfileV1::VERSION)),
+            Ok(_) | Err(_) => Err("unsupported device access profile version"),
         }
     }
 }
 
 impl DeviceAccessProfileVersion {
     #[must_use]
-    pub const fn is_current(self) -> bool {
-        self.0 == DEVICE_ACCESS_PROFILE_VERSION.0
+    pub fn is_current(self) -> bool {
+        self == DEVICE_ACCESS_PROFILE_VERSION
     }
 
     #[must_use]
-    pub const fn is_future(self) -> bool {
-        self.0 > DEVICE_ACCESS_PROFILE_VERSION.0
+    pub fn is_future(self) -> bool {
+        let Self(version) = self;
+        version > DeviceAccessProfileVersions::CURRENT
     }
 }
 
@@ -224,7 +226,7 @@ pub struct DeviceAccessProfileV1 {
 
 impl Versioned for DeviceAccessProfileV1 {
     type Family = DeviceAccessProfileVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type DeviceAccessProfile = Current<DeviceAccessProfileVersions>;
@@ -237,14 +239,7 @@ impl VersionFamily for DeviceAccessProfileVersions {
     type History = Initial<DeviceAccessProfileV1>;
     const ID: ObjectId = ObjectId::DeviceAccessProfile;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -266,7 +261,7 @@ pub enum DeviceAccessProfileDecodeResult {
 #[derive(Deserialize)]
 struct DeviceAccessProfileVersionEnvelope {
     // Preserve unknown markers long enough to distinguish future profiles from corrupt ones.
-    version: u32,
+    version: ObjectVersion,
 }
 
 impl Default for DeviceAccessProfileV1 {

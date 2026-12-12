@@ -15,7 +15,8 @@ use crate::vault_wire::SecretPayloadYaml;
 use crate::{AuthenticatorSecret, CreditCardSecret, SecretId};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+    VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -61,16 +62,10 @@ pub struct SecureNoteSecret {
 /// Version of the persisted website-passkey secret payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u32")]
-pub struct PasskeySecretVersion(u32);
+pub struct PasskeySecretVersion(ObjectVersion);
 
 impl PasskeySecretVersion {
     pub const CURRENT: Self = Self(PasskeySecret::VERSION);
-}
-
-impl From<PasskeySecretVersion> for u32 {
-    fn from(value: PasskeySecretVersion) -> Self {
-        value.0
-    }
 }
 
 impl TryFrom<u32> for PasskeySecretVersion {
@@ -83,9 +78,9 @@ impl TryFrom<u32> for PasskeySecretVersion {
         )
     )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-        match value {
-            PasskeySecretV1::VERSION => Ok(Self(value)),
-            _ => Err("unsupported passkey payload version".to_owned()),
+        match ObjectVersion::try_from(value) {
+            Ok(PasskeySecretV1::VERSION) => Ok(Self(PasskeySecretV1::VERSION)),
+            Ok(_) | Err(_) => Err("unsupported passkey payload version".to_owned()),
         }
     }
 }
@@ -291,7 +286,7 @@ pub struct PasskeySecretV1 {
 
 impl Versioned for PasskeySecretV1 {
     type Family = PasskeySecretVersions;
-    const VERSION: u32 = 1;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 pub type PasskeySecret = Current<PasskeySecretVersions>;
@@ -304,14 +299,7 @@ impl VersionFamily for PasskeySecretVersions {
     type History = Initial<PasskeySecretV1>;
     const ID: ObjectId = ObjectId::PasskeySecret;
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of this persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -809,7 +797,7 @@ mod tests {
     #[test]
     fn passkey_yaml_rejects_unknown_versions_before_use() -> anyhow::Result<()> {
         let mut credential = passkey()?;
-        credential.version = PasskeySecretVersion(2);
+        credential.version = PasskeySecretVersion(ObjectVersion::new(2));
         let yaml = Zeroizing::new(serde_yaml::to_string(&credential)?);
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Passkey, &yaml),
