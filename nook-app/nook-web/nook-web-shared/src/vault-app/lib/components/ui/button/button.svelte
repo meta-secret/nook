@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { buttonVariants, type ButtonSize, type ButtonVariant } from './button-variants'
+  import buttonVariants, { type ButtonSize, type ButtonVariant } from './button-variants'
   import type { HTMLButtonAttributes } from 'svelte/elements'
   import { cn } from '../../../utils'
 
@@ -9,6 +9,7 @@
     size?: ButtonSize
   }
 
+  // Svelte owns the native ref during mount and clears it on teardown.
   let {
     ref = $bindable(),
     class: className,

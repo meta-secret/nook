@@ -4,13 +4,14 @@
   import { Input, InputOwnership } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { Textarea } from '$lib/components/ui/textarea'
+  import { FormControlFocus } from './form-control-focus.svelte'
 
   let title = $state('start')
   let notes = $state('')
   let enabled = $state(false)
   let changes = $state(0)
-  let titleField = $state<HTMLInputElement>()
-  let action = $state<HTMLButtonElement>()
+  const titleField = new FormControlFocus<HTMLInputElement>()
+  const action = new FormControlFocus<HTMLButtonElement>()
   let show = $state(false)
 </script>
 
@@ -21,7 +22,7 @@
     name="title"
     required
     class="h-11"
-    bind:ref={titleField}
+    bind:ref={titleField.ref}
     bind:value={title}
   />
   <Textarea name="notes" aria-label="Notes" rows={3} bind:value={notes} />
@@ -41,14 +42,14 @@
     aria-label="Secret"
     autocomplete="new-password"
     disabled={enabled}
-    oninput={() => action?.focus()}
+    oninput={() => action.focus()}
   />
   <Input type="file" multiple aria-label="Files" />
   <Button
     variant="plain"
     class="custom"
-    bind:ref={action}
-    onclick={() => titleField?.focus()}>Focus</Button
+    bind:ref={action.ref}
+    onclick={() => titleField.focus()}>Focus</Button
   >
   <Button
     variant="icon-action"

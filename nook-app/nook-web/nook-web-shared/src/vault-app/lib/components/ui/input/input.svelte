@@ -1,16 +1,17 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from 'svelte/elements'
   import { cn } from '../../../utils'
-  import { inputVariants } from './field-variants'
+  import { FieldVariants } from './field-variants'
   import { InputOwnership } from './input-ownership'
 
   type InputProps = Omit<HTMLInputAttributes, 'value'> & {
     ref?: ReturnType<typeof $state<HTMLInputElement>>
     value?: string | number
-    variant?: keyof typeof inputVariants
+    variant?: keyof typeof FieldVariants.input
     ownership?: InputOwnership
   }
 
+  // Preserve Svelte’s unmounted ref and native form defaults until the caller binds a value.
   let {
     ref = $bindable(),
     value = $bindable(),
@@ -21,7 +22,7 @@
     ...restProps
   }: InputProps = $props()
 
-  const classes = $derived(cn(inputVariants[variant], className))
+  const classes = $derived(cn(FieldVariants.input[variant], className))
 </script>
 
 {#if type === 'file'}

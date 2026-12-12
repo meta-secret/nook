@@ -6,6 +6,7 @@
     checked?: boolean
   }
 
+  // Preserve Svelte’s unmounted ref and native form defaults until the caller binds a value.
   let { ref = $bindable(), checked = $bindable(), ...restProps }: CheckboxProps = $props()
 </script>
 
