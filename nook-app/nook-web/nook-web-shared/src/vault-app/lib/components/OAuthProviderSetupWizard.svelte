@@ -128,8 +128,7 @@
   /** The signed-in Drive access: listing its Nook folder needs its token. */
   const driveSignIn = $derived(ProviderDraftReads.driveSignIn(draft));
 
-  // Sign-in controls are plain elements for the providers' SDKs, so they
-  // take the primary Button's classes rather than the component.
+  // CloudKit owns the sign-in overlay, so its backdrop uses Button styles.
   const signInButtonVariant: Parameters<typeof buttonVariants>[0] = {
     variant: "default",
     size: "sm",
@@ -139,7 +138,6 @@
     signInButtonClass,
     "absolute inset-0 w-full sm:w-auto",
   );
-  const googleSignInButtonClass = cn(signInButtonClass, "device-setup-primary w-full sm:w-auto");
 
   /**
    * Every Drive provider syncs under the account's one Nook root folder (an
@@ -385,14 +383,14 @@
           >{vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}</span
         >
       {/if}
-      <button
-        type="button"
-        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      <Button
+        variant="muted-link"
+        class="ml-auto"
         data-testid="cancel-provider-setup"
         onclick={onCancelSetup}
       >
         {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-      </button>
+      </Button>
     </div>
   {/if}
 
@@ -417,9 +415,9 @@
         {#if isICloud}
           {@render appleSignIn()}
         {:else}
-          <button
-            type="button"
-            class={googleSignInButtonClass}
+          <Button
+            size="sm"
+            class="device-setup-primary w-full sm:w-auto"
             data-testid="google-sign-in-btn"
             disabled={oauthBusy || oauthOriginUnsupported}
             onclick={() =>
@@ -430,7 +428,7 @@
             {:else}
               {vault.t(I18N_KEYS.ProviderSetupSignInWithGoogle)}
             {/if}
-          </button>
+          </Button>
         {/if}
 
         {#if oauthOriginUnsupported}

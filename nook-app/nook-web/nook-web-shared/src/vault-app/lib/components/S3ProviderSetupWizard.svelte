@@ -5,6 +5,7 @@ becomes the S3 draft, then the host connects it; a failure the host reports
 stays beside the form, where the user acted.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import GuidedCloudInventory from './provider-vaults/GuidedCloudInventory.svelte'
   import { Archive, ShieldCheck } from '@lucide/svelte'
   import {
@@ -80,15 +81,15 @@ stays beside the form, where the user acted.
       <span class="font-medium text-foreground"
         >{vault.t(I18N_KEYS.ProviderPickerS3)}</span
       >
-      <button
-        type="button"
-        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-60"
+      <Button
+        variant="muted-link"
+        class="ml-auto"
         data-testid="cancel-provider-setup"
         disabled={busy}
         onclick={onCancelSetup}
       >
         {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-      </button>
+      </Button>
     </div>
   {/if}
   <SetupWizardStep

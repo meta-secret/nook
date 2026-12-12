@@ -6,6 +6,8 @@ inputs with no reveal and no name. Rust validates what is typed when the
 join goes on.
 -->
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { Archive, KeyRound } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -58,7 +60,7 @@ join goes on.
   })
 
   const fieldClass =
-    'device-setup-input h-10 w-full border border-border bg-card px-3 font-mono text-xs text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
+    'h-10 w-full border border-border bg-card px-3 font-mono text-xs text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
 </script>
 
 {#if needKey}
@@ -96,9 +98,10 @@ join goes on.
             >
           </p>
           {#if entry.kind === InviteKeyKind.S3}
-            <label class="grid gap-1 text-xs text-muted-foreground">
+            <Label variant="plain" class="grid gap-1 text-xs text-muted-foreground">
               {vault.t(I18N_KEYS.ProviderSetupS3AccessKeyIdLabel)}
-              <input
+              <Input
+                variant="setup"
                 type="text"
                 class={fieldClass}
                 autocomplete="off"
@@ -108,10 +111,11 @@ join goes on.
                 data-testid="join-s3-access-key-id-input"
                 bind:value={entry.accessKeyId}
               />
-            </label>
-            <label class="grid gap-1 text-xs text-muted-foreground">
+            </Label>
+            <Label variant="plain" class="grid gap-1 text-xs text-muted-foreground">
               {vault.t(I18N_KEYS.ProviderSetupS3SecretAccessKeyLabel)}
-              <input
+              <Input
+                variant="setup"
                 type="password"
                 class={fieldClass}
                 autocomplete="off"
@@ -121,11 +125,12 @@ join goes on.
                 data-testid="join-s3-secret-access-key-input"
                 bind:value={entry.secretAccessKey}
               />
-            </label>
+            </Label>
           {:else}
-            <label class="grid gap-1 text-xs text-muted-foreground">
+            <Label variant="plain" class="grid gap-1 text-xs text-muted-foreground">
               {vault.t(I18N_KEYS.ProviderSetupPatLabel)}
-              <input
+              <Input
+                variant="setup"
                 type="password"
                 class={fieldClass}
                 autocomplete="off"
@@ -135,7 +140,7 @@ join goes on.
                 data-testid="join-github-token-input"
                 bind:value={entry.token}
               />
-            </label>
+            </Label>
           {/if}
         </div>
       {/if}

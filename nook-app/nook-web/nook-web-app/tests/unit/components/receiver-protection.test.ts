@@ -16,6 +16,7 @@ import {
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
+import { requireInputElement } from '../test-dom-helpers'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { en, ru } from '../../fixtures/locales'
 
@@ -161,6 +162,21 @@ test('cancelled protection holds no invitation phrase or authorization to replay
   expect(use).not.toHaveBeenCalled()
 })
 
+test('Back releases an unsubmitted phrase without decrypting the invitation', async () => {
+  const { vault, view, decrypt, use } = receiving()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  await tick()
+  const input = requireInputElement(
+    view.getByTestId('enrollment-password-input'),
+  )
+  input.value = 'unsubmitted fixture phrase'
+  await fireEvent.input(input)
+  await fireEvent.click(view.getByTestId('join-back'))
+  expect(input.value.length).toBe(0)
+  expect(decrypt).not.toHaveBeenCalled()
+  expect(use).not.toHaveBeenCalled()
+})
+
 test('protected receiver decrypts only after entering the phrase and submits only from the cloud action', async () => {
   const { vault, view, decrypt, use } = receiving()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -178,6 +194,10 @@ test('protected receiver decrypts only after entering the phrase and submits onl
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
   expect(await view.findByTestId('vault-error')).toBeTruthy()
   expect(document.activeElement).toBe(field)
+  expect(requireInputElement(field).value.length).toBe(0)
+  expect(
+    view.getByTestId('submit-enrollment-code-btn').matches(':disabled'),
+  ).toBe(true)
   expect(use).not.toHaveBeenCalled()
   await fireEvent.input(field, { target: { value: 'separate phrase' } })
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
@@ -249,12 +269,14 @@ test.each(['wrong', 'correct', 'replaced'])(
     if (outcome === 'wrong') {
       expect(view.getByRole('alert')).toBeTruthy()
       expect(document.activeElement).toBe(field)
-      expect(view.getByDisplayValue('fixture words')).toBe(field)
+      expect(requireInputElement(field).value.length).toBe(0)
       expect(field.getAttribute('aria-invalid')).toBe('true')
     } else if (outcome === 'correct') {
       expect(document.activeElement).toBe(
         view.getByTestId('receiver-connect-cloud'),
       )
+    } else {
+      expect(requireInputElement(field).value.length).toBe(0)
     }
     expect(decrypt).toHaveBeenCalledTimes(outcome === 'replaced' ? 0 : 1)
     expect(use).not.toHaveBeenCalled()

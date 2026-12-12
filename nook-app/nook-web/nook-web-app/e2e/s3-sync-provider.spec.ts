@@ -731,8 +731,16 @@ test.describe('S3-compatible storage as the sync provider', () => {
     })
     await expect(page.getByTestId('guided-inventory-backup')).toHaveCount(0)
     await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
+    const secret = page.getByTestId('s3-secret-access-key-input')
+    await expect(secret).toBeHidden()
+    expect((await secret.inputValue()).length).toBe(0)
     await page.getByTestId('guided-inventory-edit').click()
     await expect(page.getByTestId('guided-inventory-read')).toBeEnabled()
+    await expect(page.getByTestId('s3-endpoint-input')).toHaveValue(
+      LOCAL_S3_ENDPOINT,
+    )
+    await expect(secret).toBeVisible()
+    expect((await secret.inputValue()).length).toBe(0)
   })
 
   test('S3 added later from the protection checklist stays listed after a reload and unlock', async ({
