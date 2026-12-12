@@ -1,11 +1,14 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { unselectedVaultScope } from '$lib/auth/providers'
-import { ok } from 'neverthrow'
+import { err, ok } from 'neverthrow'
+import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
+import { OperationFailure } from '$lib/runtime/storage-failure'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookDriveRootOrigin,
   NookFirstRunIdentityPreparation,
   NookVaultManager,
+  list_s3_vaults,
   s3_provider_draft,
   type NookIdentityJoinCompletion,
   type NookIdentityJoinRequested,
@@ -17,7 +20,11 @@ import type { DeviceIdentityInitializationSnapshot } from '$lib/vault/action-con
 import {
   FirstRunActions,
   FirstRunIdentityAction,
+  FirstRunInventoryKind,
   ProviderFolderBinding,
+  ProviderInventoryAction,
+  ProviderInventoryDiagnostics,
+  type FirstRunProviderSource,
   type RecoveredBackup,
   type FirstRunIdentityRun,
 } from '$lib/vault/first-run'
@@ -60,6 +67,7 @@ import { en as enLocale } from '../../fixtures/locales'
 vi.mock('$app-wasm', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$app-wasm')>()),
   set_vault_session_locked: vi.fn(),
+  list_s3_vaults: vi.fn(),
 }))
 
 beforeAll(async () => {
@@ -615,6 +623,72 @@ describe('first-run setup settles the identity before any vault', () => {
     await new FirstRunActions(setup.vault).createFirstVault('Travel')
 
     expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
+  })
+})
+
+describe('first-run provider inventory', () => {
+  test('an absent Drive folder is empty while a failed listing stays an error', async () => {
+    const vault = VaultStateTestFixture.create()
+    const actions = new FirstRunActions(vault)
+    const source: FirstRunProviderSource = {
+      kind: 'googleDrive',
+      accessToken: ProviderFixtureCredentials.DRIVE_TOKEN,
+    }
+    const failure = new OAuthFailure(OAuthFailureKind.GoogleVaultListing)
+    const report = failure.report(I18N_KEYS.ProviderSetupGoogleVaultsListFailed)
+    vi.spyOn(VaultOAuthActions.prototype, 'listGoogleDriveVaults')
+      .mockResolvedValueOnce(ok({ root: 'absent' }))
+      .mockResolvedValueOnce(err(failure))
+    const record = vi
+      .spyOn(ProviderInventoryDiagnostics, 'record')
+      .mockImplementation(() => {})
+    const save = vi.spyOn(vault, 'ensureProviderSaved')
+
+    expect(await actions.listVaults(source)).toEqual({
+      kind: FirstRunInventoryKind.Loaded,
+      listing: { identities: [], vaults: [] },
+    })
+    expect(record).not.toHaveBeenCalled()
+    expect(await actions.listVaults(source)).toEqual({
+      kind: FirstRunInventoryKind.Failed,
+      failure: report.messageKey,
+    })
+    expect(record).toHaveBeenCalledExactlyOnceWith({
+      provider: source.kind,
+      action: ProviderInventoryAction.List,
+      report,
+    })
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  test('S3 reads the selected location and reports failure without its credentials', async () => {
+    const vault = VaultStateTestFixture.create()
+    const source: FirstRunProviderSource = {
+      kind: 's3',
+      configuration: S3ConnectionFixture.configuration(),
+    }
+    const cause = new Error(S3ConnectionFixture.SECRET)
+    const report = OperationFailure.caught(cause).report(
+      I18N_KEYS.ProviderSetupS3ListFailed,
+    )
+    const record = vi
+      .spyOn(ProviderInventoryDiagnostics, 'record')
+      .mockImplementation(() => {})
+    const list = vi.mocked(list_s3_vaults).mockRejectedValueOnce(cause)
+
+    expect(await new FirstRunActions(vault).listVaults(source)).toEqual({
+      kind: FirstRunInventoryKind.Failed,
+      failure: report.messageKey,
+    })
+    expect(list).toHaveBeenCalledWith(source.configuration, vault.deviceId)
+    expect(record).toHaveBeenCalledExactlyOnceWith({
+      provider: source.kind,
+      action: ProviderInventoryAction.List,
+      report,
+    })
+    expect(JSON.stringify(record.mock.calls)).not.toContain(
+      S3ConnectionFixture.SECRET,
+    )
   })
 })
 
