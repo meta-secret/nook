@@ -345,6 +345,18 @@ pub trait Versioned: Sized + 'static {
     type Family: VersionFamily;
 
     #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
+        Self::VERSION
+    }
+
+    #[must_use]
     fn descriptor() -> VersionedObject
     where
         Self::Family: VersionFamily<History: History<Latest = Self>>,
@@ -451,7 +463,7 @@ mod tests {
 
         fn version(&self) -> u32 {
             match self {
-                Self::V1(_) => ProfileV1::VERSION,
+                Self::V1(value) => value.version(),
             }
         }
 
@@ -580,9 +592,9 @@ mod tests {
 
         fn version(&self) -> u32 {
             match self {
-                Self::V1(_) => ModeV1::VERSION,
-                Self::V2(_) => ModeV2::VERSION,
-                Self::V4(_) => ModeV4::VERSION,
+                Self::V1(value) => value.version(),
+                Self::V2(value) => value.version(),
+                Self::V4(value) => value.version(),
             }
         }
 
