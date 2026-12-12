@@ -130,6 +130,57 @@ describe('submitted login DOM snapshot', () => {
     expect(leafQueries).not.toHaveBeenCalled()
   })
 
+  test('a repeatedly moved nested password is remembered while detached', () => {
+    const fixture = new LoginSubmissionDomFixture()
+    const observer = new MutationObserver(() => {})
+    const options: MutationObserverInit = { childList: true, subtree: true }
+    observer.observe(document.body, options)
+    const section = document.createElement('section')
+    document.body.append(section)
+    const form = document.createElement('form')
+    section.append(form)
+    form.innerHTML =
+      '<input autocomplete="username"><input id="password" type="password">'
+    const password = form.querySelector('#password')
+    if (!(password instanceof HTMLInputElement))
+      throw new Error('Missing password')
+    for (let index = 0; index < 50; index++) {
+      section.remove()
+      document.body.append(section)
+    }
+    section.remove()
+    const queries = vi.spyOn(Element.prototype, 'querySelectorAll')
+    fixture.rememberPasswordMutations(observer.takeRecords())
+    observer.disconnect()
+    expect(queries).toHaveBeenCalledTimes(1)
+    password.type = 'text'
+    document.body.append(section)
+    fixture.expectRememberedPassword()
+  })
+
+  test('preserves a prior password type revealed during its insertion delivery', () => {
+    const fixture = new LoginSubmissionDomFixture()
+    const observer = new MutationObserver(() => {})
+    const options: MutationObserverInit = {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeOldValue: true,
+    }
+    observer.observe(document.body, options)
+    const form = document.createElement('form')
+    document.body.append(form)
+    form.innerHTML =
+      '<input autocomplete="username"><input id="password" type="password">'
+    const password = form.querySelector('#password')
+    if (!(password instanceof HTMLInputElement))
+      throw new Error('Missing password')
+    password.type = 'text'
+    fixture.rememberPasswordMutations(observer.takeRecords())
+    observer.disconnect()
+    fixture.expectRememberedPassword()
+  })
+
   test('remembers a dynamic password field under its latest password identity', () => {
     const fixture = new LoginSubmissionDomFixture()
     const observer = new MutationObserver(() => {})

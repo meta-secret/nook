@@ -1,3 +1,4 @@
+import { outermostElements } from './mutation-roots'
 import { semanticSubmitControlSelector } from '../../../../nook-web-shared/src/extension/authentication-control-selectors'
 import type { AuthenticationMutationBatch } from '../../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import {
@@ -490,6 +491,7 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
   }
 
   rememberPasswordMutations(mutations: AuthenticationMutationBatch): void {
+    const additions = new Set<Element>()
     for (const mutation of mutations) {
       switch (mutation.type) {
         case 'attributes':
@@ -497,30 +499,27 @@ export class LoginSubmissionDomSensor extends AuthenticationInputSurface {
           break
         case 'childList':
           for (const node of mutation.addedNodes) {
-            this.rememberAddedPasswordFields(node)
+            if (node instanceof Element) additions.add(node)
           }
           break
         case 'characterData':
           break
       }
     }
+    // A type change can carry password history even after the field is revealed.
+    // Only coalesce the live subtree reads, including detached additions.
+    for (const root of outermostElements(additions))
+      this.rememberAddedPasswordFields(root)
   }
 
-  private rememberAddedPasswordFields(node: Node): void {
-    switch (true) {
-      case node instanceof HTMLInputElement:
-        this.rememberCurrentPasswordField(node)
-        return
-      case node instanceof Element && node.childElementCount > 0:
-        for (const field of node.querySelectorAll<HTMLInputElement>(
-          'input[type="password"]',
-        )) {
-          this.passwordIdentities.set(field, this.fieldIdentity(field))
-        }
-        break
-      case true:
-      default:
-        break
+  private rememberAddedPasswordFields(node: Element): void {
+    if (node instanceof HTMLInputElement)
+      this.rememberCurrentPasswordField(node)
+    if (!node.childElementCount) return
+    for (const field of node.querySelectorAll<HTMLInputElement>(
+      'input[type="password"]',
+    )) {
+      this.passwordIdentities.set(field, this.fieldIdentity(field))
     }
   }
 

@@ -1,3 +1,4 @@
+import { outermostElements } from './mutation-roots'
 import type { AuthenticationMutationBatch } from '../../../../nook-web-shared/src/extension/authentication-fact-attributes'
 
 // Password, identifier and OTP discovery consumes editable inputs. Player
@@ -38,21 +39,46 @@ export function idleDiscoveryChanges(
   })
 }
 
-function containsField(node: Node): boolean {
+function containsField(node: Element): boolean {
   return (
-    node instanceof Element &&
-    (node.matches(editControl) ||
-      (node.childElementCount > 0 && Boolean(node.querySelector(editControl))))
+    (node.localName === 'input' && node.matches(editControl)) ||
+    (node.childElementCount > 0 && Boolean(node.querySelector(editControl)))
   )
 }
 
-type RemovedControl = {
-  readonly node: Element
-  readonly previousParent: Element
+function* controlsAt(node: Element): Iterable<Element> {
+  if (node.matches(formControl)) yield node
+  if (node.childElementCount) yield* node.querySelectorAll(formControl)
 }
 
-function associatedRoot(node: Element): Element | false {
-  const control = node.closest(formControl)
+enum FieldChange {
+  Text,
+  Owner,
+  Control,
+}
+
+type FieldDependency = {
+  readonly target: Element
+  readonly change: FieldChange
+  readonly checkedForms: Set<HTMLFormElement>
+}
+
+type ControlTree = {
+  readonly node: Element
+  readonly changes: Map<Element, FieldChange>
+}
+
+type RemovedControl = ControlTree & {
+  readonly previousParents: ReadonlyMap<Element, Set<Element>>
+  readonly additions: ReadonlySet<Element>
+}
+
+type Association = {
+  readonly node: Element
+  readonly control: Element | false
+}
+
+function associatedRoot({ node, control }: Association): Element | false {
   if (
     control instanceof HTMLLabelElement &&
     control.control?.matches(editControl)
@@ -89,6 +115,7 @@ export class IdleAuthenticationFields {
 
   observe(records: AuthenticationMutationBatch): boolean {
     if (this.armed) return this.changed(records)
+    const added = new Set<Element>()
     for (const record of records) {
       if (
         record.type === 'attributes' &&
@@ -101,10 +128,13 @@ export class IdleAuthenticationFields {
       }
       if (record.type !== 'childList') continue
       for (const node of record.addedNodes) {
-        if (node.isConnected && containsField(node)) {
-          this.armed = true
-          return true
-        }
+        if (node instanceof Element && node.isConnected) added.add(node)
+      }
+    }
+    for (const node of outermostElements(added)) {
+      if (containsField(node)) {
+        this.armed = true
+        return true
       }
     }
     return false
@@ -144,18 +174,29 @@ export class IdleAuthenticationFields {
     return this.scopes
   }
 
-  private fieldDependsOn(target: Element): boolean {
+  private fieldDependsOn({
+    target,
+    change,
+    checkedForms,
+  }: FieldDependency): boolean {
+    const control =
+      change === FieldChange.Control
+        ? target
+        : target.closest(formControl) || false
+    if (change === FieldChange.Text && !control) return false
     const scopes = this.fieldScopes()
     if (scopes.ancestors.has(target)) return true
-    const root = associatedRoot(target)
-    if (root instanceof HTMLFormElement) {
-      for (const control of root.elements) {
-        if (editableField(control)) return true
-      }
-    }
+    const association: Association = { node: target, control }
+    const root = associatedRoot(association)
     if (root && (scopes.ancestors.has(root) || scopes.forms.has(root)))
       return true
-    if (!target.closest(formControl)) return false
+    if (root instanceof HTMLFormElement && !checkedForms.has(root)) {
+      checkedForms.add(root)
+      for (const item of root.elements) {
+        if (editableField(item)) return true
+      }
+    }
+    if (!control) return false
     for (
       let parent = target.parentElement;
       parent;
@@ -166,26 +207,60 @@ export class IdleAuthenticationFields {
     return false
   }
 
-  private removedControl({ node, previousParent }: RemovedControl): boolean {
-    const control = node.matches(formControl)
-      ? node
-      : node.querySelector(formControl)
-    if (!control) return false
-    if (
-      previousParent !== this.document.body &&
-      previousParent !== this.document.documentElement &&
-      this.fieldDependsOn(previousParent)
-    )
-      return true
-    const external = '[form]'
+  private changedControl({ node, changes }: ControlTree): boolean {
+    // The control selector includes every input. Search each subtree once.
+    for (const control of controlsAt(node)) {
+      if (control.localName === 'input' && control.matches(editControl))
+        return true
+      changes.set(control, FieldChange.Control)
+    }
+    return false
+  }
+
+  private removedControl({
+    node,
+    previousParents,
+    additions,
+    changes,
+  }: RemovedControl): boolean {
+    // A control may have moved through several parents before ending up
+    // under a different removed root. Preserve every prior relationship.
+    const visited = new Set<Element>()
+    const moved = additions.has(node)
+    for (const control of controlsAt(node)) {
+      if (control.localName === 'input' && control.matches(editControl))
+        return true
+      if (moved) changes.set(control, FieldChange.Control)
+      for (
+        let ancestor: Element | false = control;
+        ancestor && !visited.has(ancestor);
+        ancestor = ancestor.parentElement || false
+      ) {
+        visited.add(ancestor)
+        const parents = previousParents.get(ancestor)
+        if (parents) {
+          for (const parent of parents) {
+            if (
+              parent !== this.document.body &&
+              parent !== this.document.documentElement
+            )
+              changes.set(parent, FieldChange.Owner)
+          }
+        }
+        if (ancestor === node) break
+      }
+    }
+    if (!visited.size) return false
     const controls = node.hasAttribute('form') ? [node] : []
     if (node.childElementCount)
-      controls.push(...node.querySelectorAll(external))
-    return controls.some((item) => {
+      controls.push(...node.querySelectorAll('[form]'))
+    for (const item of controls) {
       const id = item.getAttribute('form')
       const owner = id && this.document.getElementById(id)
-      return owner instanceof HTMLFormElement && this.fieldDependsOn(owner)
-    })
+      if (owner instanceof HTMLFormElement)
+        changes.set(owner, FieldChange.Owner)
+    }
+    return false
   }
 
   changed(records: AuthenticationMutationBatch): boolean {
@@ -195,6 +270,9 @@ export class IdleAuthenticationFields {
   }
 
   private touchesFields(records: AuthenticationMutationBatch): boolean {
+    const changes = new Map<Element, FieldChange>()
+    const added = new Set<Element>()
+    const previousParents = new Map<Element, Set<Element>>()
     for (const record of records) {
       const target =
         record.target instanceof Element
@@ -213,37 +291,44 @@ export class IdleAuthenticationFields {
           ['type', 'form'].includes(record.attributeName || '')
         )
           return true
-        if (this.fieldDependsOn(target)) return true
+        changes.set(target, FieldChange.Owner)
         continue
       }
       if (record.type === 'childList') {
         for (const node of record.addedNodes) {
-          if (
-            containsField(node) ||
-            (node instanceof Element && this.changedControl(node))
-          )
-            return true
+          if (node instanceof Element) added.add(node)
         }
         for (const node of record.removedNodes) {
-          if (containsField(node)) return true
-          if (node instanceof Element) {
-            const removed: RemovedControl = { node, previousParent: target }
-            if (this.removedControl(removed)) return true
-          }
+          if (!(node instanceof Element)) continue
+          const parents = previousParents.get(node)
+          if (parents) parents.add(target)
+          else previousParents.set(node, new Set([target]))
         }
       }
       // Text inside a field's label or advance control can change its workflow.
-      if (target.closest(formControl) && this.fieldDependsOn(target))
-        return true
+      if (!changes.has(target)) changes.set(target, FieldChange.Text)
     }
-    return false
-  }
-
-  private changedControl(node: Element): boolean {
-    if (node.matches(formControl) && this.fieldDependsOn(node)) return true
-    if (!node.childElementCount) return false
-    for (const control of node.querySelectorAll(formControl)) {
-      if (this.fieldDependsOn(control)) return true
+    const additions = outermostElements(added)
+    const removals = outermostElements(new Set(previousParents.keys()))
+    for (const node of additions) {
+      // A moved subtree needs both owner checks but only one control search.
+      if (removals.has(node)) continue
+      const inserted: ControlTree = { node, changes }
+      if (this.changedControl(inserted)) return true
+    }
+    for (const node of removals) {
+      const removed: RemovedControl = {
+        node,
+        previousParents,
+        additions,
+        changes,
+      }
+      if (this.removedControl(removed)) return true
+    }
+    const checkedForms = new Set<HTMLFormElement>()
+    for (const [target, change] of changes) {
+      const dependency: FieldDependency = { target, change, checkedForms }
+      if (this.fieldDependsOn(dependency)) return true
     }
     return false
   }

@@ -21,6 +21,7 @@ function start(markup: string): void {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   observer.disconnect()
   document.body.replaceChildren()
 })
@@ -128,4 +129,122 @@ test('field dependencies sleep until an editable input appears and retire after 
     '<form><input autocomplete="one-time-code"></form>',
   )
   expect(owner.observe(observer.takeRecords())).toBe(true)
+})
+
+test('nested and repeated additions search only one current subtree alongside search', () => {
+  start('<form><input type="search"></form><main></main>')
+  const main = document.querySelector('main')
+  assert(main)
+  const owner = new IdleAuthenticationFields(document)
+  const wrapper = document.createElement('section')
+  main.append(wrapper)
+  for (let index = 0; index < 50; index++) {
+    const article = document.createElement('article')
+    wrapper.append(article)
+    const button = document.createElement('button')
+    article.append(button)
+    button.append('Reply')
+  }
+  const records = observer.takeRecords()
+  const queries = vi.spyOn(Element.prototype, 'querySelectorAll')
+  const single = vi.spyOn(Element.prototype, 'querySelector')
+  expect(owner.observe(records)).toBe(false)
+  expect(queries).toHaveBeenCalledTimes(1)
+  expect(single).not.toHaveBeenCalled()
+
+  for (let index = 0; index < 50; index++) {
+    wrapper.remove()
+    main.append(wrapper)
+  }
+  queries.mockClear()
+  expect(owner.observe(observer.takeRecords())).toBe(false)
+  // One control search shared by addition and removal, plus external form links.
+  expect(queries).toHaveBeenCalledTimes(2)
+  expect(single).not.toHaveBeenCalled()
+})
+
+test('a moved submitter still wakes a previous owner when nested in another removed root', () => {
+  start(
+    '<form><input type="password"><button>Next</button></form><main></main><footer></footer>',
+  )
+  const owner = new IdleAuthenticationFields(document)
+  const button = document.querySelector('button')
+  const main = document.querySelector('main')
+  const footer = document.querySelector('footer')
+  assert(button && main && footer)
+  button.remove()
+  footer.append(button)
+  button.remove()
+  main.append(button)
+  main.remove()
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  footer.append(main)
+  expect(owner.observe(observer.takeRecords())).toBe(false)
+})
+
+test('repeated moves into a form and external form links observe current ownership', () => {
+  start(
+    '<form id="login"><input autocomplete="one-time-code"></form><main><button>Continue</button></main>',
+  )
+  const owner = new IdleAuthenticationFields(document)
+  const button = document.querySelector('button')
+  const form = document.querySelector('form')
+  const main = document.querySelector('main')
+  assert(button && form && main)
+  button.remove()
+  form.append(button)
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+
+  button.remove()
+  main.append(button)
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  button.textContent = 'Reply'
+  expect(owner.observe(observer.takeRecords())).toBe(false)
+  button.setAttribute('form', 'login')
+  button.textContent = 'Next'
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  main.remove()
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+})
+
+test('a changed input owner, label text and visibility survive simultaneous target edits', () => {
+  start(
+    '<form id="first"></form><form id="second"></form><section hidden><input id="otp" form="first" autocomplete="one-time-code"></section><label for="otp"><span>Value</span></label>',
+  )
+  const owner = new IdleAuthenticationFields(document)
+  const otp = document.querySelector('input')
+  const label = document.querySelector('span')
+  const section = document.querySelector('section')
+  assert(otp && label && section)
+  otp.setAttribute('id', 'otp')
+  otp.setAttribute('form', 'second')
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  label.textContent = 'Code'
+  label.textContent = 'Verification code'
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  section.append('Visible')
+  section.removeAttribute('hidden')
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+})
+
+test('dormant discovery skips detached additions but inspects reattached nested OTP fields', () => {
+  start('<main></main>')
+  const owner = new IdleAuthenticationFields(document)
+  owner.reconcile()
+  const section = document.createElement('section')
+  document.body.append(section)
+  const form = document.createElement('form')
+  section.append(form)
+  form.insertAdjacentHTML('beforeend', '<input autocomplete="one-time-code">')
+  section.remove()
+  expect(owner.observe(observer.takeRecords())).toBe(false)
+
+  document.body.append(section)
+  form.remove()
+  section.append(form)
+  const query = vi.spyOn(section, 'querySelector')
+  const nested = vi.spyOn(form, 'querySelector')
+  expect(owner.observe(observer.takeRecords())).toBe(true)
+  expect(query).toHaveBeenCalledTimes(1)
+  expect(nested).not.toHaveBeenCalled()
 })
