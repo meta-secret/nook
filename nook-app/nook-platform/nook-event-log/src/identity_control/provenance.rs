@@ -230,9 +230,7 @@ impl CreationRpIdVersions {
 }
 
 impl ReadNested for CreationRpIdVersions {
-    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        payload.read().map(Self::V1)
-    }
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1;
 }
 
 impl VersionFamily for CreationRpIdVersions {
@@ -281,12 +279,10 @@ impl From<IdentityProvenanceV2> for IdentityProvenanceVersions {
 }
 
 impl ReadNested for IdentityProvenanceVersions {
-    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        match payload.version {
-            IdentityProvenanceV1::VERSION => payload.read().map(Self::V1),
-            IdentityProvenanceV2::VERSION => payload.read().map(Self::V2),
-            _ => Err(payload.unsupported()),
-        }
+    const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
+
+    fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
     }
 }
 
