@@ -100,6 +100,13 @@ primitive only through an explicit edge getter when JavaScript must consume it.
 that representation. Parse it into a newtype inside Rust before calling core.
 Do not duplicate validation in TypeScript.
 
+### Persisted version numbers
+
+The [persisted type rules](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
+govern integer tags at the serialization boundary. Each concrete payload
+owns its `VERSION`. Pass the typed family or current payload into domain
+code. Keep the existing numeric lint requirements on public APIs.
+
 ### Legitimately raw (for now)
 
 - **`SecretValue` inner fields (`website_url`, `password`, …)**

@@ -63,26 +63,34 @@ by later events. The envelope therefore carries the hints separately.
   The reader wraps the result in `IdentityEventVersions::V1`.
   Calling `.curr()` preserves the body and signature. It sets provenance
   to `Unrecorded` without rewriting the stored event.
-- **Tagged V2.** The serializer always writes `version: 2.0.0` alongside
-  the body and signature. It takes the version from `IdentityEventV2`.
-  Omitting `provenance` means the site is unknown. A present field must
-  carry `Recorded` evidence. Reject null, malformed data or an explicit
-  `Unrecorded` field.
+- **Integer V2.** The serializer writes `version: 2` from
+  `IdentityEventV2::VERSION` even when the site is unknown.
+  A present `provenance` field stores `[version, payload]` and requires
+  `Recorded` evidence. Evidence V1 has a plain relying party ID state.
+  Evidence V2 wraps that state in `[1, payload]`. The event stays at V2
+  when a reader upgrades its evidence.
+- **Earlier draft.** The exact version string `2.0.0` selects the
+  draft decoder. It accepts the old untagged evidence or its absence.
+  A later write uses integer tags and preserves the signed evidence.
 - **Invalid envelopes.** The [reader](../../../src/identity_control/wire/storage.rs)
-  rejects unknown or duplicate envelope fields. It rejects every
-  explicit version except `2.0.0`, including `1.0.0`. Untagged
-  development records with `provenance` fail too. Never drop a hint
-  to make an event fit V1 or infer V2 from a hint.
+  requires a map. It rejects unsupported versions, unknown or duplicate
+  envelope fields and evidence in the wrong format. Omit `provenance`
+  for an unknown site. Null, explicit `Unrecorded` evidence and untagged
+  events carrying evidence all fail.
 
 The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-an-identity-event)
-advances to `2.0.0` because an earlier writer can verify the unchanged
-body yet discard the new fields on a later write.
+advances to `2.0.0`. Original V1 readers can verify the body while
+ignoring extra envelope fields. A later write by one of those readers
+can drop the hints. The draft reader expects the string `2.0.0` on
+tagged events and rejects the new integer tag.
 
 ### Site hints on identity events
 
 For `Recorded` provenance the actor supplies a second Ed25519 signature.
 It covers the purpose, event ID, origin, relying party ID state and
-encrypted platform reports. Readers verify it before using the hints.
+encrypted platform reports. The signature uses the original canonical
+relying party ID representation. Its storage tag stays outside the
+signed bytes. Readers verify the signature before using the hints.
 The signature authenticates the actor’s report. It cannot attest to
 the hardware or grant access.
 
@@ -408,6 +416,10 @@ Behavior-focused Rust tests cover the log in
   ([storage tests](../../../src/identity_control/wire/storage.rs))
   - `signed_v1_migrates_without_rewriting_the_signed_body`
   - `malformed_and_unsupported_envelopes_have_no_fallback`
+- **Nested evidence and draft records**
+  ([provenance tests](../../../src/identity_control/provenance.rs))
+  - `only_the_evidence_upgrades_inside_a_current_envelope`
+  - `draft_copies_retain_both_signatures_when_reencoded`
 - **Founder genesis, approval with DEK wrapping, member actions**
   - `approval_wraps_every_owned_vault_dek_to_the_joiner`
 - **Outsider writes, impersonated requests, self-approval**

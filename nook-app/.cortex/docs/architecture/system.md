@@ -50,6 +50,8 @@ flowchart TD
         Core --> Common["nook-app-common<br/>(versioned types)"]
         Core --> I18n["nook-i18n<br/>(catalogs and translation)"]
         Wasm --> I18n
+        Wasm --> Common
+        EventLog --> Common
         EventLog --> Auth2["nook-auth2<br/>(identity and vault authorization)"]
         EventLog --> Replication["nook-replication<br/>(causal DAG mechanics)"]
         Auth2 --> I18n
@@ -142,7 +144,7 @@ Detailed package design, module breakdowns, and service boundaries live in
 
 ### Rust Platform Tier
 
-- **`nook-app-common` (Shared Leaf Primitives):** Owns descriptors for independently versioned persisted types.
+- **`nook-app-common`** owns version histories, typed migration and nested field encoding.
 - **`nook-i18n` (Localization):** Owns the translation runtime and assembles locale bundles from feature-owned messages.
 - **`nook-auth2` (Identity & Authorization):** Owns logical identities, app-key derivation, passkey PRF wrapping, and per-vault DEK authorization envelopes.
 - **`nook-replication` (Replication Mechanics):** Owns causal DAG index calculations, topological event ordering, and provider-agnostic replica repair.
@@ -191,6 +193,13 @@ Nook operates on three primary data flows: multi-device vault unlock, incrementa
 ---
 
 ## 4. Storage & Cryptographic Specs
+
+Apply the [persisted type rules](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
+to every durable format. The Rust owner declares each payload's version
+and conversions. Parents store independently evolving children with
+their own tags. Keep historical signed bytes verifiable under the
+original encoding. See [package ownership](packages.md#persisted-type-ownership)
+when a change crosses crates.
 
 - **Session (plaintext user secrets)**
   - **Format:** Typed `Database` records
