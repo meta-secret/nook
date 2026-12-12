@@ -42,17 +42,15 @@ impl From<&IdentityProvenance> for ProviderSiteHint {
     fn from(provenance: &IdentityProvenance) -> Self {
         match provenance {
             IdentityProvenance::Unrecorded => Self::Unrecorded,
-            IdentityProvenance::Recorded { origin, rp_id, .. } => {
-                match rp_id.as_family().signed() {
-                    CreationRpId::Unrecorded => Self::Recorded {
-                        origin: origin.clone(),
-                    },
-                    CreationRpId::Observed(id) => Self::RecordedWithPasskey {
-                        origin: origin.clone(),
-                        rp_id: id.clone(),
-                    },
-                }
-            }
+            IdentityProvenance::Recorded { origin, rp_id, .. } => match rp_id.as_ref().signed() {
+                CreationRpId::Unrecorded => Self::Recorded {
+                    origin: origin.clone(),
+                },
+                CreationRpId::Observed(id) => Self::RecordedWithPasskey {
+                    origin: origin.clone(),
+                    rp_id: id.clone(),
+                },
+            },
         }
     }
 }

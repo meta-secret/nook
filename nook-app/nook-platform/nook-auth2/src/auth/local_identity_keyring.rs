@@ -124,7 +124,7 @@ impl LocalIdentityKeyringEntryV2 {
 
     #[must_use]
     pub fn wrapped_app_key(&self) -> &WrappedDeviceIdentity {
-        match self.wrapped_app_key.as_family() {
+        match self.wrapped_app_key.as_ref() {
             WrappedDeviceIdentityVersions::V1(value) => value,
         }
     }

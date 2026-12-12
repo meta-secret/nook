@@ -689,12 +689,9 @@ mod tests {
         assert_eq!(serde_json::to_string(&decoded)?, stored);
 
         let current: ProfileV1 = decoded.curr();
+        assert_eq!(current.label.as_ref(), &LabelVersions::V1(LabelV1::Shared));
         assert_eq!(
-            current.label.as_family(),
-            &LabelVersions::V1(LabelV1::Shared)
-        );
-        assert_eq!(
-            current.mode.as_family(),
+            current.mode.as_ref(),
             &ModeVersions::V4(ModeV4 {
                 location: Location::Local
             })
@@ -706,7 +703,7 @@ mod tests {
             r#"[1,{"mode":[4,{"location":"Local"}],"label":[1,"Shared"]}]"#
         );
         let reloaded: Nested<ProfileVersions> = serde_json::from_str(&rewritten)?;
-        assert_eq!(reloaded.as_family().version(), ProfileV1::VERSION);
+        assert_eq!(reloaded.as_ref().version(), ProfileV1::VERSION);
         let unchanged = Nested::new(ProfileVersions::V1(reloaded.curr()));
         assert_eq!(serde_json::to_string(&unchanged)?, rewritten);
         Ok(())
@@ -736,10 +733,10 @@ mod tests {
     #[test]
     fn nested_payloads_dispatch_by_version_before_migration() -> anyhow::Result<()> {
         let mode: Nested<ModeVersions> = serde_json::from_str("[1,null]")?;
-        assert_eq!(mode.as_family(), &ModeVersions::V1(ModeV1));
+        assert_eq!(mode.as_ref(), &ModeVersions::V1(ModeV1));
         assert_eq!(mode.curr().location, Location::Local);
         let mode: Nested<ModeVersions> = serde_json::from_str(r#"[2,"Online"]"#)?;
-        assert_eq!(mode.as_family(), &ModeVersions::V2(ModeV2::Online));
+        assert_eq!(mode.as_ref(), &ModeVersions::V2(ModeV2::Online));
         Ok(())
     }
 
