@@ -1,9 +1,10 @@
 //! Inspect opaque rows for browser-local credentials without decoding a vault version.
 
 use serde::de::value::SeqAccessDeserializer;
-use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value};
+use serde_json::Value;
+use std::collections::BTreeSet;
 use std::fmt;
 
 pub(super) struct DeviceWrapper;
@@ -24,9 +25,12 @@ impl DeviceWrapper {
         let Some(fields) = candidate.as_object() else {
             return false;
         };
+        Self::has_wrapper_fields(|field| fields.contains_key(field))
+    }
+
+    fn has_wrapper_fields(contains: impl Fn(&str) -> bool) -> bool {
         // Corrupt or future wrappers may lack a recognizable protection mode.
-        let has_fields =
-            |required: &[&str]| required.iter().all(|field| fields.contains_key(*field));
+        let has_fields = |required: &[&str]| required.iter().copied().all(&contains);
         has_fields(&["credentialId", "userHandle", "prfInput", "kdf"])
             || has_fields(&["kdf", "iterations", "salt", "cipher", "nonce", "ciphertext"])
     }
@@ -40,17 +44,18 @@ impl<'de> Visitor<'de> for DeviceWrapper {
     }
 
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<bool, M::Error> {
-        let mut direct = Map::new();
+        let mut direct = BTreeSet::new();
         let mut named = false;
-        while let Some((key, value)) = map.next_entry::<String, Value>()? {
+        while let Some(key) = map.next_key::<String>()? {
             // Inspect every occurrence before a duplicate key can hide an earlier wrapper.
             if key == "data" {
-                named |= Self::has_markers(&value);
+                named |= Self::has_markers(&map.next_value::<Value>()?);
             } else {
-                direct.insert(key, value);
+                map.next_value::<IgnoredAny>()?;
+                direct.insert(key);
             }
         }
-        Ok(named || Self::has_markers(&Value::Object(direct)))
+        Ok(named || Self::has_wrapper_fields(|field| direct.contains(field)))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<bool, A::Error> {
