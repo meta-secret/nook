@@ -73,13 +73,12 @@ pub trait ReadNested: VersionFamily {
 
 /// Reads one payload from Serde's sequence using the matching variant constructor.
 pub struct NestedReader<A, F: VersionFamily> {
-    version: ObjectVersion,
     pair: A,
     state: ReadState<F>,
 }
 
 enum ReadState<F> {
-    Pending,
+    Pending(ObjectVersion),
     Decoded(F),
 }
 
@@ -87,21 +86,18 @@ impl<A, F: VersionFamily> NestedReader<A, F> {
     /// Only the matching variant consumes the payload through `SeqAccess::next_element`.
     ///
     /// # Errors
-    /// Reject duplicate matching constructors and missing or malformed payloads.
+    /// Reject a missing or malformed payload.
     pub fn variant<'de, T>(&mut self, wrap: fn(T) -> F) -> Result<(), A::Error>
     where
         A: SeqAccess<'de>,
         T: Versioned<Family = F> + Deserialize<'de>,
     {
-        match self.version.cmp(&T::VERSION) {
+        let ReadState::Pending(version) = self.state else {
+            return Ok(());
+        };
+        match version.cmp(&T::VERSION) {
             Ordering::Less | Ordering::Greater => return Ok(()),
             Ordering::Equal => {}
-        }
-        match self.state {
-            ReadState::Pending => {}
-            ReadState::Decoded(_) => {
-                return Err(A::Error::custom("duplicate nested object version"));
-            }
         }
         let payload = self
             .pair
@@ -145,9 +141,8 @@ where
             .next_element::<ObjectVersion>()?
             .ok_or_else(|| A::Error::invalid_length(0, &self))?;
         let mut reader = NestedReader {
-            version,
             pair: &mut pair,
-            state: ReadState::Pending,
+            state: ReadState::Pending(version),
         };
         match version.cmp(&F::Current::VERSION) {
             Ordering::Equal => reader.variant(self.current)?,
