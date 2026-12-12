@@ -351,12 +351,18 @@ pub use nook_auth2::{
     ReplicatedVaultGrant, SentinelShareEnvelope, VaultMember,
 };
 
+pub use auth::creation_evidence::{
+    CreatorDevice, CreatorDeviceRequest, IdentityCreationEvidence, VaultRegistrationEvidence,
+};
 pub use multi_device::{
     AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, DeviceEnrollment, DeviceIdentity,
     JoinRequest, JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, MEMBER_RECORD_PREFIX,
     MemberEntry, OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SelfRosterSync,
     SentinelKeyReconstruction, SentinelParticipantEntry, SentinelShareOpening,
     SentinelShareVersion, VaultKeys, VaultMetaRecord, VaultMetaState, VaultRecordView,
+};
+pub use nook_event_log::{
+    CreationOrigin, CreationRpId, EventCopyComparison, IdentityProvenance, ObservedRpId,
 };
 
 pub use nook_event_log::{

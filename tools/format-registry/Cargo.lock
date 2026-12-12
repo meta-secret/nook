@@ -2127,6 +2127,7 @@ dependencies = [
  "strum",
  "thiserror 2.0.21",
  "tsify",
+ "url",
  "wasm-bindgen",
 ]
 

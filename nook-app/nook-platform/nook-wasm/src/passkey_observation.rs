@@ -218,7 +218,7 @@ impl BrowserPasskeyObservation<'_> {
 }
 
 impl BrowserPasskeyObservation<'_> {
-    fn client_environment() -> PasskeyBrowserObservation {
+    pub(crate) fn client_environment() -> PasskeyBrowserObservation {
         let navigator = gloo_utils::window().navigator();
         let Ok(user_agent) = navigator.user_agent() else {
             return PasskeyBrowserObservation::default();

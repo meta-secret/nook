@@ -1,5 +1,6 @@
 //! Device, member, enrollment, and unlock-domain primitives.
 
+pub(crate) mod creation_evidence;
 pub(crate) mod device_key_protection;
 pub(crate) mod enrollment;
 pub(crate) mod identity_control;

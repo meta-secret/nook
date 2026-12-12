@@ -62,16 +62,18 @@ pub use graph::{
     EventPendingReason, VaultAuthorizedRoster, VaultRosterMember,
 };
 pub use identity_control::{
-    IdentityApprovalRequest, IdentityControlInsertion, IdentityControlLog, IdentityControlMember,
-    IdentityControlOperation, IdentityControlRejection, IdentityControlState, IdentityControlVault,
-    IdentityEvent, IdentityEventBody, IdentityEventInsertStatus, IdentityEventSchemaVersion,
-    IdentityEventSigning, IdentityGenesisRequest, IdentityInvite, IdentityInviteIssue,
-    IdentityInviteJoin, IdentityInviteProof, IdentityJoinRequest, IdentityMemberAddition,
-    IdentityMemberApprover, IdentityMemberKeys, IdentityMemberKind, IdentityMountTarget,
-    IdentityNaming, IdentityProviderMount, IdentityRecoveryAddition, IdentityRecoveryApproval,
+    CreationOrigin, CreationRpId, EventCopyComparison, IdentityApprovalRequest,
+    IdentityControlInsertion, IdentityControlLog, IdentityControlMember, IdentityControlOperation,
+    IdentityControlRejection, IdentityControlState, IdentityControlVault, IdentityEvent,
+    IdentityEventBody, IdentityEventInsertStatus, IdentityEventSchemaVersion, IdentityEventSigning,
+    IdentityGenesisRequest, IdentityInvite, IdentityInviteIssue, IdentityInviteJoin,
+    IdentityInviteProof, IdentityJoinRequest, IdentityMemberAddition, IdentityMemberApprover,
+    IdentityMemberKeys, IdentityMemberKind, IdentityMountTarget, IdentityNaming,
+    IdentityProvenance, IdentityProviderMount, IdentityRecoveryAddition, IdentityRecoveryApproval,
     IdentityRecoveryMember, IdentityVaultDekGrant, IdentityVaultDekLookup, IdentityVaultEpochDeks,
-    IdentityVaultRegistration, MemberDevice, MemberSealedName, MemberVaultDek, OpenedVaultDek,
-    ProviderMountId, S3MountTarget,
+    IdentityVaultRegistration, MemberDevice, MemberSealedName, MemberSealedPlatform,
+    MemberVaultDek, ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId,
+    S3MountTarget,
 };
 pub use location::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,

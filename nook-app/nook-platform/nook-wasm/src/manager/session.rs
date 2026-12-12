@@ -265,6 +265,8 @@ pub(in crate::manager) enum LocalIdentityCreation {
 
 #[derive(Default)]
 pub(in crate::manager) struct DeviceSessionState {
+    /// Scope of the successful browser ceremony for this unlocked key only.
+    pub(in crate::manager) ceremony_rp: nook_core::CreationRpId,
     pub(in crate::manager) id: String,
     pub(in crate::manager) identity_private_key: String,
     pub(in crate::manager) pending_local_identity_label: LocalIdentityCreation,

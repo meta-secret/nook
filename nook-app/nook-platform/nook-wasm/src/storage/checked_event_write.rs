@@ -10,7 +10,7 @@
 use crate::NookError;
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
-use nook_core::{EventId, EventLogLocation, IdentityEvent, VaultEvent};
+use nook_core::{EventCopyComparison, EventId, EventLogLocation, IdentityEvent, VaultEvent};
 
 /// Event bytes parsed with the schema of the namespace they are stored in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,16 @@ pub(super) enum ParsedLogEvent {
 }
 
 impl ParsedLogEvent {
+    pub(super) fn compare_copy(&self, other: &Self) -> EventCopyComparison {
+        match (self, other) {
+            (Self::Identity(existing), Self::Identity(incoming)) => existing.compare_copy(incoming),
+            (Self::Vault(existing), Self::Vault(incoming)) if existing == incoming => {
+                EventCopyComparison::KeepExisting
+            }
+            _ => EventCopyComparison::Diverged,
+        }
+    }
+
     pub(super) fn parse(bytes: &[u8], location: &EventLogLocation) -> Result<Self, NookError> {
         let storage = bytes.to_vec().into();
         match location {
@@ -107,7 +117,8 @@ impl<'a> CheckedEventWrite<'a> {
     #[must_use]
     pub(crate) fn matches(&self, bytes: &[u8]) -> bool {
         self.bytes == bytes
-            || ParsedLogEvent::parse(bytes, self.location).is_ok_and(|event| event == self.event)
+            || ParsedLogEvent::parse(bytes, self.location)
+                .is_ok_and(|event| event.compare_copy(&self.event) != EventCopyComparison::Diverged)
     }
 }
 

@@ -144,6 +144,7 @@ impl NookVaultManager {
         signing_seed: String,
     ) {
         self.device.id = app_key.app_id().to_string();
+        self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.device.identity_private_key.zeroize();
         self.device.identity_private_key = app_key.secret_string().into_inner();
         self.event_log.signing_seed = signing_seed;
