@@ -41,8 +41,10 @@ stored identifiers and signed bytes.
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
 - **Identity event and local identity keyring**
-  - Each has its own writer version and its own Rust owner. The current
-    writers both report version `1`. Changing one does not change the other.
+  - Both wire discriminators remain `1`. Each writer has its own SemVer.
+    The `IdentityEvent` writer uses `2.0.0` for the
+    [signed site hints](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
+    The `LocalIdentityKeyring` writer stays at `1.0.0`.
 
 Current builds write event schema `3` and read schemas `2` and `3`. Schema `3`
 adds checkpoint replacement fields, so schema-2 readers reject those events
