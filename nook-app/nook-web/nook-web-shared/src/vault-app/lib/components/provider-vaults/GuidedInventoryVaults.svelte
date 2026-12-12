@@ -1,9 +1,11 @@
 <script lang="ts">
+  import VaultRegistration from './VaultRegistration.svelte'
   import { Vault } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import type { PlannedDecision } from './identity-plan.svelte'
   type ProviderIdentityChoice = PlannedDecision['choice']
+  type Details = ProviderIdentityChoice['details']
   type ProviderVaultSummary = ProviderIdentityChoice['vaults'][number]
 
   let {
@@ -15,7 +17,12 @@
     vault: VaultState
     stores: {
       listed: ProviderVaultSummary[]
-      linkedOnly: ProviderIdentityChoice['details']['vaults']
+      linkedOnly: Details['vaults']
+      links: ReadonlyMap<string, Details['vaults'][number]>
+      registrations: Extract<
+        Details['devices'],
+        { state: 'Listed' }
+      >['registrations']
     }
     standing: string
     countId: string
@@ -67,6 +74,7 @@
 >
   {#each stores.listed as row (row.storeId)}
     {@const status = access(row)}
+    {@const link = stores.links.get(row.storeId)}
     <li
       data-testid="inventory-vault"
       data-store-id={row.storeId}
@@ -79,6 +87,14 @@
           row.shortId,
           row.storeId,
         )}
+        {#if link}
+          <VaultRegistration
+            {vault}
+            site={link.site}
+            registrations={stores.registrations}
+            storeId={row.storeId}
+          />
+        {/if}
       </p>
       {#if status && status !== standing}<p class="vault-status">
           {status}
@@ -94,6 +110,12 @@
           link.store_id.replace(/^store_/, '').slice(0, 8),
           link.store_id,
         )}
+        <VaultRegistration
+          {vault}
+          site={link.site}
+          registrations={stores.registrations}
+          storeId={link.store_id}
+        />
       </p>
       <p class="vault-status">
         {vault.t(I18N_KEYS.CloudInventoryLinkedOnly)}

@@ -90,6 +90,7 @@ test('locking the receiver while a granted vault is loading releases the late pa
     members: [],
     devices: [],
     deviceCount: 2,
+    creation: { state: 'Unavailable' },
     extensionOnThisDevice: 'notJoined',
     joinRequests: [],
     mounts: [],

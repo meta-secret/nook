@@ -96,6 +96,7 @@ function keyringSnapshot(
     ],
     devices: [],
     deviceCount: 1,
+    creation: { state: 'Unavailable' },
     extensionOnThisDevice: 'notJoined',
     joinRequests: [],
     vaults: storeIds.map((storeId) => ({

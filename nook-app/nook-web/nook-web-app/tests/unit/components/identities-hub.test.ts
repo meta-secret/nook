@@ -471,6 +471,7 @@ test('unlocking an adopted keyring restores its remote vaults without opening a 
           members: [],
           devices: [],
           deviceCount: 1,
+          creation: { state: 'Unavailable' },
           extensionOnThisDevice: 'notJoined',
           joinRequests: [],
           vaults: [

@@ -22,6 +22,7 @@ extension), usable once it is open.
   import { StatusTag, StatusTone } from '$lib/components/ui/status-tag'
   import type { VaultState } from '$lib/vault.svelte'
   import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import VaultRegistration from '../provider-vaults/VaultRegistration.svelte'
   import DeviceRecoveryAction from '$lib/components/DeviceRecoveryAction.svelte'
   import {
     DeviceRecoveryKind,
@@ -71,6 +72,7 @@ extension), usable once it is open.
   } = $props()
 
   const label = $derived(row.label || vault.t(I18N_KEYS.WorkspaceVaultFallback))
+  const snapshot = $derived(vault.identityControl.snapshot)
   const open = $derived(row.state === IdentityVaultRowState.Open)
   const dormant = $derived(row.state === IdentityVaultRowState.Dormant)
   /** Access to the vault is being set up: its key is read and the vault
@@ -209,6 +211,9 @@ extension), usable once it is open.
                   : vault.t(I18N_KEYS.WorkspaceStatusLocked)}
             />
           </span>
+        {/if}
+        {#if (identityOpen || open) && !dormant && snapshot && snapshot.creation.state === 'Verified'}
+          <VaultRegistration {vault} registrations={snapshot.creation.registrations} storeId={row.storeId} />
         {/if}
         {#if label !== row.storeId}
           <span class="truncate font-mono text-[11px] text-muted-foreground">

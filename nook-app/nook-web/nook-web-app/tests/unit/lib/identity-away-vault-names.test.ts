@@ -37,6 +37,7 @@ function keyring(
     members: [],
     devices: [],
     deviceCount: 0,
+    creation: { state: 'Unavailable' },
     extensionOnThisDevice: 'notJoined',
     joinRequests: [],
     vaults,

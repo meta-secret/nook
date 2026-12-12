@@ -12,7 +12,6 @@ Checking which passkey opens an identity decrypts in memory and changes
 nothing.
 -->
 <script lang="ts">
-  import { onDestroy } from 'svelte'
   import type { CredentialCheckReport } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import ProviderIdentityList from '$lib/components/provider-vaults/ProviderIdentityList.svelte'
@@ -62,10 +61,16 @@ nothing.
 
   let checks = $state<CredentialCheckReport[]>([])
   const passkeys = $derived(new AccessCheckActions(vault))
-  let active = true
-  onDestroy(() => {
-    active = false
-    passkeys.clearKeyring()
+  let generation = 0
+  $effect(() => {
+    void vault.identityControl.evidenceEpoch
+    void vault.remoteVaultChoices
+    const actions = passkeys
+    return () => {
+      generation++
+      checks = []
+      actions.clearKeyring()
+    }
   })
   let checking = $state(false)
   // The decision that runs now: one at a time.
@@ -91,10 +96,11 @@ nothing.
   async function checkPasskey(): Promise<void> {
     checking = true
     checks = []
+    const version = generation
     const listing = vault.remoteVaultChoices
     try {
       const result = await passkeys.checkKeyring(recoveryProviderSource(vault))
-      if (!active || vault.remoteVaultChoices !== listing) return
+      if (generation !== version || vault.remoteVaultChoices !== listing) return
       if (result.isErr()) {
         vault.errorMsg = vault.t(result.error.translationKey)
         return

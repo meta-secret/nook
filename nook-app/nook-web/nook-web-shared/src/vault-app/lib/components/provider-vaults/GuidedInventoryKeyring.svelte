@@ -9,6 +9,8 @@
     Send,
     Vault,
   } from '@lucide/svelte'
+  import KeyringOrigin from './KeyringOrigin.svelte'
+  import KeyringDetails from './KeyringDetails.svelte'
   import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -63,7 +65,15 @@
     const linkedOnly = [...links.values()].filter(
       (link) => !listed.has(link.store_id),
     )
-    return { listed: [...listed.values()], linkedOnly }
+    const registrations =
+      choice.details.devices.state === 'Listed' &&
+      choice.details.devices.registrations
+    return {
+      listed: [...listed.values()],
+      linkedOnly,
+      links,
+      registrations: registrations || [],
+    }
   })
   const count = $derived(stores.listed.length + stores.linkedOnly.length)
   const headingId = `${countId}-standing`
@@ -194,6 +204,7 @@
         type="button"
         class="tag-link"
         {disabled}
+        title={vault.t(I18N_KEYS.ProviderVaultsDeviceHint)}
         data-testid="inventory-check-access"
         onclick={() => void onCheck(choice)}
         >{vault.t(I18N_KEYS.AccessCheckEntryLink)}</button
@@ -243,11 +254,16 @@
   <!-- The vaults read before the shared action; the grid still places
        the action at the side. -->
   <div class="tag-extra">
+    <KeyringOrigin
+      {vault}
+      site={choice.details.site}
+      createdAt={choice.details.created_at}
+    />
     {#if discovering && canRequest}
       <p class="standing" id={headingId}>
         {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
       </p>
-    {:else if explainStanding}
+    {:else if explainStanding || choice.standing.kind === 'openedByPasskey'}
       <p
         class="standing"
         id={headingId}
@@ -265,6 +281,9 @@
           standing={explainStanding ? standing : ''}
         />
       </div>
+    {/if}
+    {#if choice.details.devices.state === 'Listed'}
+      <KeyringDetails {vault} devices={choice.details.devices} />
     {/if}
     {#if options}
       {#if continuation || canRequest || waiting}

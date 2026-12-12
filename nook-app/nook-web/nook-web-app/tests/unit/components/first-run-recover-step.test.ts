@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -184,7 +185,7 @@ describe('first-run recovery with a passphrase', () => {
       decisions: [],
       setup: { kind: 'requestToJoin' },
       recovery: 'offered',
-      details: { devices: { state: 'Unavailable' }, vaults: [] },
+      details: KeyringDetailsFixture.unavailable(),
       passkey_check: 'Available',
       vaults: [],
     }

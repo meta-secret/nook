@@ -219,6 +219,15 @@
     }
   })
 
+  $effect(() => {
+    void vault.identityControl.evidenceEpoch
+    const current = source
+    return () => {
+      current.clearChecks()
+      checks = []
+    }
+  })
+
   type InventoryOperation = {
     id: string
     invalidateOnFailure?: boolean
@@ -326,8 +335,14 @@
     inventoryBusy = true
     failure = ''
     try {
+      checks = []
+      const epoch = vault.identityControl.evidenceEpoch
       const checked = await reader.check(choice)
-      if (version !== generation) return
+      if (
+        version !== generation ||
+        epoch !== vault.identityControl.evidenceEpoch
+      )
+        return
       if (checked.isErr()) failure = checked.error
       else checks = [checked.value]
     } finally {

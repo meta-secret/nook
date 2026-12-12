@@ -5,6 +5,7 @@ public log tells. The plan list and setup's list both open their cards with
 it; setup's tag says what this browser's passkey is to the identity instead.
 -->
 <script lang="ts">
+  import KeyringOrigin from './KeyringOrigin.svelte'
   import { CircleCheck, KeyRound, Lock } from '@lucide/svelte'
   import type { ProviderIdentityChoice, ProviderIdentityLog } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -136,5 +137,10 @@ it; setup's tag says what this browser's passkey is to the identity instead.
         {/if}
       </p>
     {/if}
+    <KeyringOrigin
+      {vault}
+      site={choice.details.site}
+      createdAt={choice.details.created_at}
+    />
   </div>
 </header>

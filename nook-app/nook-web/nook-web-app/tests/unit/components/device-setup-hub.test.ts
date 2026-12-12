@@ -105,6 +105,7 @@ function show(mounts: StorageProvider[], deviceCount = 1, locale = en) {
       members: [],
       devices: [],
       deviceCount,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'joined',
       joinRequests: [],
       vaults: [],
