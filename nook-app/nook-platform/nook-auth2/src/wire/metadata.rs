@@ -3,7 +3,8 @@
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
@@ -158,7 +159,7 @@ impl VersionFamily for DeviceSigningPublicKeyVersions {
     }
 }
 
-impl DeviceSigningPublicKey {
+impl DeviceSigningPublicKeyV1 {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let hex = raw.trim();
         if hex.is_empty() {
@@ -201,25 +202,25 @@ impl DeviceSigningPublicKey {
     }
 }
 
-impl fmt::Display for DeviceSigningPublicKey {
+impl fmt::Display for DeviceSigningPublicKeyV1 {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
 }
 
-impl AsRef<str> for DeviceSigningPublicKey {
+impl AsRef<str> for DeviceSigningPublicKeyV1 {
     fn as_ref(&self) -> &str {
         self.as_str()
     }
 }
 
-impl Serialize for DeviceSigningPublicKey {
+impl Serialize for DeviceSigningPublicKeyV1 {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-impl TryFrom<String> for DeviceSigningPublicKey {
+impl TryFrom<String> for DeviceSigningPublicKeyV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)

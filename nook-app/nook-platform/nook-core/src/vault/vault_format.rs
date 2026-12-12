@@ -312,7 +312,7 @@ impl VaultRecordSet {
     }
 }
 
-impl VaultStoreIdentity {
+impl VaultStoreIdentityV1 {
     #[must_use]
     pub fn default_name_for_store_id(store_id: &str) -> String {
         let suffix = store_id
@@ -324,7 +324,7 @@ impl VaultStoreIdentity {
     }
 }
 
-impl VaultName {
+impl VaultNameV1 {
     fn from_named(value: &str) -> Self {
         match value.trim() {
             value if !value.is_empty() => Self::Named(value.to_owned()),

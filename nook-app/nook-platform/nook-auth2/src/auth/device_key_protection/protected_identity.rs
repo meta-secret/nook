@@ -17,7 +17,8 @@ use super::{
 };
 use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::de::Error as DecodeError;
 
@@ -96,7 +97,7 @@ pub struct PinWrappedDeviceIdentity {
     pub ciphertext: String,
 }
 
-impl WrappedDeviceIdentity {
+impl WrappedDeviceIdentityV1 {
     pub fn credential_id(&self) -> DeviceKeyProtectionResult<WebAuthnCredentialId> {
         let bytes = match self {
             Self::PasskeyDerived(record) => (ProtectionField {
@@ -276,7 +277,7 @@ impl<'a> DeviceIdentityProtection<'a> {
         Ok(WrappedDeviceIdentity::PasskeyWrappedLocal(record))
     }
 }
-impl WrappedDeviceIdentity {
+impl WrappedDeviceIdentityV1 {
     pub fn passkey_derived(input: &PasskeyRecordMetadata<'_>) -> DeviceKeyProtectionResult<Self> {
         let PasskeyRecordMetadata {
             credential_id,

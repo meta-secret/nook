@@ -9,7 +9,8 @@ use crate::{AppId, AuthKeyId, DeviceId};
 use crate::{RecordTypeDeclaration, SecretTypeVersions};
 use age::pq::Identity;
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use std::collections::HashMap;
 
@@ -156,7 +157,7 @@ impl StoredSecretRecord {
     }
 }
 
-impl VaultMetaRecord {
+impl VaultMetaRecordV1 {
     /// Wire-boundary encoding back to the shared `StoredSecretRecord` shape.
     pub fn to_stored(&self) -> MultiDeviceResult<StoredSecretRecord> {
         Ok(match self {
