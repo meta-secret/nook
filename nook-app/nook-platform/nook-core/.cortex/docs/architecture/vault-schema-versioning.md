@@ -207,8 +207,8 @@ can read an `IdentityEventV2` containing `IdentityProvenanceV1`.
 The event stays at version `2`. Only provenance upgrades to V2.
 Its relying party ID remains at V1. Neither signature needs replacing.
 
-In the [mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs),
-`mixed.provenance.as_family()` borrows the stored family. Call
+`Nested<F>` implements `AsRef<F>`. In the [mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs),
+`mixed.provenance.as_ref()` borrows the stored family. Call
 `mixed.provenance.curr()` to consume the nested value and return
 the current payload.
 
