@@ -33,19 +33,6 @@ export class FormControlFocus<Control extends HTMLElement> {
     }
   }
 
-  containsFocusInParent(): boolean {
-    switch (this.target.kind) {
-      case ControlMount.Detached:
-        return false;
-      case ControlMount.Mounted: {
-        const element = this.target.element;
-        return Boolean(
-          element.parentElement?.contains(element.ownerDocument.activeElement),
-        );
-      }
-    }
-  }
-
   focus(): void {
     switch (this.target.kind) {
       case ControlMount.Detached:

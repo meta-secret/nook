@@ -40,7 +40,7 @@
     if (
       expanded &&
       event.key === 'Escape' &&
-      trigger.containsFocusInParent()
+      trigger.ref?.parentElement?.contains(document.activeElement)
     ) {
       event.stopPropagation()
       dismiss()
