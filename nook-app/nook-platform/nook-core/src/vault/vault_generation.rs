@@ -625,6 +625,8 @@ mod tests {
     #[test]
     fn layout_transition_keeps_independent_object_versions() -> anyhow::Result<()> {
         use nook_app_common::Migration;
+        assert!(VaultGenerationFormat::DECL.contains("type VaultGenerationFormat ="));
+        assert!(!VaultGenerationLineage::DECL.contains("VaultGenerationFormatV1"));
         let encoded = serde_json::to_string(&VaultGenerationFormat::Isolated.lineage())?;
         let lineage: VaultGenerationLineage = serde_json::from_str(&encoded)?;
         assert_eq!(

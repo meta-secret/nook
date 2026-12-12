@@ -15,6 +15,7 @@ mod vault_yaml;
 
 pub use model::*;
 use nook_app_common::VersionFamily;
+use serde::de::Error as DecodeError;
 pub(crate) use vault_yaml::StoredVaultYaml;
 use vault_yaml::{StoredVaultYamlV1, StoredVaultYamlVersions};
 
@@ -81,7 +82,7 @@ impl<'a> VaultFormatDocument<'a> {
         VaultSchemaVersion::from(projection.schema_version).ensure_supported()?;
         StoredVaultYamlVersions::V1(projection)
             .into_current()
-            .map_err(serde::de::Error::custom)
+            .map_err(DecodeError::custom)
             .map_err(parse_error)
     }
 
