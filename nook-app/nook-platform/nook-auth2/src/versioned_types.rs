@@ -8,7 +8,7 @@ use crate::{
 use nook_app_common::{Versioned, VersionedObject};
 
 /// Each registered type belongs to one family, even when two objects share
-/// the same semantic version. A history cannot cross that boundary.
+/// the same version number. A history cannot cross that boundary.
 ///
 /// ```compile_fail,E0271
 /// use nook_app_common::{History, Initial, Next};
@@ -21,19 +21,18 @@ use nook_app_common::{Versioned, VersionedObject};
 ///
 /// ```compile_fail,E0080
 /// use nook_app_common::{
-///     Current, Initial, MigrationError, Next, ObjectId, Revision, Revisioned,
-///     Version, VersionFamily, Versioned,
+///     Current, Initial, MigrationError, Next, ObjectId, VersionFamily, Versioned,
 /// };
 /// struct First;
 /// struct Later;
 /// enum Family { First(First), Later(Later) }
 /// impl Versioned for First {
 ///     type Family = Family;
-///     type Revision = Revision<2, 0, 0>;
+///     const VERSION: u32 = 2;
 /// }
 /// impl Versioned for Later {
 ///     type Family = Family;
-///     type Revision = Revision<1, 9, 9>;
+///     const VERSION: u32 = 1;
 /// }
 /// impl From<First> for Later {
 ///     fn from(_: First) -> Self { Later }
@@ -55,7 +54,7 @@ use nook_app_common::{Versioned, VersionedObject};
 /// impl VersionFamily for Family {
 ///     const ID: ObjectId = ObjectId::SecretType;
 ///     type History = Next<Initial<First>, Later>;
-///     fn version(&self) -> Version {
+///     fn version(&self) -> u32 {
 ///         match self {
 ///             Self::First(_) => First::VERSION,
 ///             Self::Later(_) => Later::VERSION,

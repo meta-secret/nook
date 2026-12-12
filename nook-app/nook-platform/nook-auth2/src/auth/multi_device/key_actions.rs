@@ -15,7 +15,7 @@ use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
     StoredRecordPayload,
 };
-use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclaration};
+use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclarationV1};
 use age::pq::{Identity, Recipient};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{MigrationError, VersionFamily};
@@ -284,7 +284,7 @@ impl<'a> AuthRecordIssuance<'a> {
         };
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(self.auth_id.as_str()),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 serde_json::to_string(&envelopes)
                     .map_err(MultiDeviceError::AuthEnvelopesSerialize)?,

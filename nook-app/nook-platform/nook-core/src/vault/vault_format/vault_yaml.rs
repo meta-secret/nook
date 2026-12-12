@@ -2,16 +2,13 @@
 use self::StoredVaultYamlV1 as StoredVaultYaml;
 use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
 use super::{VaultNameV1 as VaultName, VaultStoreIdentityV1 as VaultStoreIdentity};
-use crate::RecordTypeDeclaration;
+use crate::RecordTypeDeclarationV1;
 use crate::errors::{VaultFormatError, VaultFormatResult};
 use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
 };
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,7 +55,7 @@ pub(crate) struct StoredVaultYamlV1 {
 
 impl Versioned for StoredVaultYamlV1 {
     type Family = StoredVaultYamlVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub(crate) enum StoredVaultYamlVersions {
@@ -69,9 +66,9 @@ impl VersionFamily for StoredVaultYamlVersions {
     type History = Initial<StoredVaultYamlV1>;
     const ID: ObjectId = ObjectId::StoredVaultYaml;
 
-    fn version(&self) -> Version {
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => StoredVaultYamlV1::VERSION,
         }
     }
 
@@ -112,7 +109,7 @@ impl AuthYamlRecord {
             .unwrap_or(self.pk_id);
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(&pk_id),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 serde_json::to_string(&AuthEnvelopes {
                     secrets_key: AgeArmoredCiphertext::from_trusted_armored(self.secrets_key),
@@ -131,7 +128,7 @@ impl MembersYamlRecord {
             .unwrap_or(self.pk_id);
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(&AuthKeyId::parse(&pk_id)?.member_record_key()),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(self.ciphertext),
         })
     }
@@ -280,7 +277,7 @@ mod tests {
 
         let record = StoredSecretRecord {
             key: VaultYamlTestData::sid("example"),
-            secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
             value: StoredRecordPayload::from_trusted("encrypted".to_owned()),
         };
         let architecture = VaultArchitecture::simple_personal(DeviceMode::AntiHacker);
@@ -298,11 +295,11 @@ mod tests {
 
         let future = Migration {
             from: VaultNameVersions::CURRENT,
-            to: Version::new(2, 0, 0),
+            to: 2,
         };
         let name = VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned()));
         assert!(
-            matches!(name.migrate(future.clone()), Err(MigrationError::Unsupported(request)) if request == future)
+            matches!(name.migrate(future), Err(MigrationError::Unsupported(request)) if request == future)
         );
         Ok(())
     }
@@ -324,7 +321,7 @@ mod tests {
         let records = vec![
             StoredSecretRecord {
                 key: VaultYamlTestData::sid("github.com"),
-                secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+                secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
                 value: StoredRecordPayload::from_trusted("encrypted-user-secret".to_owned()),
             },
             VaultYamlTestData::auth_to_stored_record(AuthYamlRecord {
@@ -338,7 +335,7 @@ mod tests {
             })?,
             StoredSecretRecord {
                 key: VaultYamlTestData::sid(join_id),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from_trusted(serde_json::to_string(&join_request)?),
             },
         ];
@@ -366,7 +363,7 @@ mod tests {
         let auth_id = format!("key_{}", "c".repeat(64));
         let records = vec![StoredSecretRecord {
             key: VaultYamlTestData::sid(&format!("member:{auth_id}")),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 "-----BEGIN AGE ENCRYPTED FILE-----\nline\n-----END AGE ENCRYPTED FILE-----"
                     .to_owned(),
@@ -393,7 +390,7 @@ mod tests {
     fn invalid_reserved_sentinel_share_never_enters_secret_yaml() {
         let invalid = StoredSecretRecord {
             key: VaultYamlTestData::sid("sentinel_share:0123456789abcdef"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(r#"{"version":3}"#.to_owned()),
         };
         assert!(matches!(
@@ -428,7 +425,7 @@ mod tests {
         );
         let invalid_typed = StoredSecretRecord {
             key: VaultYamlTestData::sid("typed_wrapper_shape"),
-            secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
             value: StoredRecordPayload::from_trusted(
                 r#"{"version":4,"protection":"passkey-wrapped-local","credentialId":7,"userHandle":"local","prfInput":"local","kdf":"HKDF-SHA256"}"#.to_owned(),
             ),
@@ -446,7 +443,7 @@ mod tests {
             .enumerate()
             .map(|(index, value)| StoredSecretRecord {
                 key: VaultYamlTestData::sid(&format!("device_identity_wrapped_{index}")),
-                secret_type: RecordTypeDeclaration::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from_trusted(value),
             })
             .collect::<Vec<_>>();

@@ -16,10 +16,7 @@ use super::{
     WebAuthnPrfOutput, WebAuthnUserHandle, Zeroize, Zeroizing,
 };
 use crate::DeviceKeyDerivationIterations;
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use serde::de::Error as DecodeError;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -34,20 +31,35 @@ pub type WrappedDeviceIdentity = Current<WrappedDeviceIdentityVersions>;
 
 impl Versioned for WrappedDeviceIdentityV1 {
     type Family = WrappedDeviceIdentityVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum WrappedDeviceIdentityVersions {
     V1(WrappedDeviceIdentityV1),
+}
+
+impl From<WrappedDeviceIdentityV1> for WrappedDeviceIdentityVersions {
+    fn from(value: WrappedDeviceIdentityV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for WrappedDeviceIdentityVersions {
     type History = Initial<WrappedDeviceIdentityV1>;
     const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => WrappedDeviceIdentityV1::VERSION,
         }
     }
 

@@ -271,7 +271,9 @@ impl UnlockedVault {
 
 #[cfg(test)]
 mod tests {
-    use crate::{CreateSentinelShareRecordsRequest, RecordTypeDeclaration, SentinelShareEnvelope};
+    use crate::{
+        CreateSentinelShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
+    };
     use crate::{
         DatabaseError, SecretId, SentinelConfiguration, StoredRecordPayload, ValidationError,
         VaultError, VaultFormatError, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite,
@@ -300,7 +302,7 @@ mod tests {
     fn encrypted_unlock_rejects_user_rows_without_a_secret_type() -> anyhow::Result<()> {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_missing_type"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 "-----BEGIN AGE ENCRYPTED FILE-----\ninvalid".to_owned(),
             ),

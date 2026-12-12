@@ -1,7 +1,4 @@
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 
 /// On-disk vault serialization format.
@@ -20,22 +17,37 @@ pub enum VaultStoreIdentityV1 {
 
 impl Versioned for VaultStoreIdentityV1 {
     type Family = VaultStoreIdentityVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub type VaultStoreIdentity = Current<VaultStoreIdentityVersions>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum VaultStoreIdentityVersions {
     V1(VaultStoreIdentityV1),
+}
+
+impl From<VaultStoreIdentityV1> for VaultStoreIdentityVersions {
+    fn from(value: VaultStoreIdentityV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for VaultStoreIdentityVersions {
     type History = Initial<VaultStoreIdentityV1>;
     const ID: ObjectId = ObjectId::VaultStoreIdentity;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => VaultStoreIdentityV1::VERSION,
         }
     }
 
@@ -61,22 +73,37 @@ pub enum VaultNameV1 {
 
 impl Versioned for VaultNameV1 {
     type Family = VaultNameVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub type VaultName = Current<VaultNameVersions>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum VaultNameVersions {
     V1(VaultNameV1),
+}
+
+impl From<VaultNameV1> for VaultNameVersions {
+    fn from(value: VaultNameV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for VaultNameVersions {
     type History = Initial<VaultNameV1>;
     const ID: ObjectId = ObjectId::VaultName;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => VaultNameV1::VERSION,
         }
     }
 

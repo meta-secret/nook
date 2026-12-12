@@ -1,6 +1,6 @@
 //! End-to-end vault workflows mirroring the WASM session save path.
 
-use nook_core::RecordTypeDeclaration;
+use nook_core::RecordTypeDeclarationV1;
 use nook_core::{AgeArmoredCiphertext, SecretRecord, SecretRecordFilter};
 use std::io;
 
@@ -127,7 +127,7 @@ fn passkey_round_trips_through_encrypted_vault_storage() -> anyhow::Result<()> {
             .first()
             .unwrap_or_else(|| panic!("stored fixture must contain one record"))
             .secret_type,
-        RecordTypeDeclaration::Secret(SecretType::Passkey)
+        RecordTypeDeclarationV1::Secret(SecretType::Passkey)
     );
     let stored_record = stored
         .first()

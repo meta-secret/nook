@@ -344,7 +344,7 @@ impl VaultNameV1 {
 #[cfg(test)]
 #[allow(clippy::items_after_test_module, clippy::unnecessary_wraps)]
 mod tests {
-    use crate::RecordTypeDeclaration;
+    use crate::RecordTypeDeclarationV1;
     use crate::{DeviceMode, ReplicationType, SecretType, SentinelConfiguration, VaultType};
 
     use std::{error, io};
@@ -365,7 +365,7 @@ mod tests {
             vec![
                     StoredSecretRecord {
                         key: Self::sid("github.com"),
-                        secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+                        secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
                         value: StoredRecordPayload::from_trusted(
                             "-----BEGIN AGE ENCRYPTED FILE-----\nline1\nline2\n-----END AGE ENCRYPTED FILE-----"
                                 .to_owned(),
@@ -373,7 +373,7 @@ mod tests {
                     },
                     StoredSecretRecord {
                         key: Self::sid("work-vpn"),
-                        secret_type: RecordTypeDeclaration::Secret(SecretType::ApiKey),
+                        secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
                         value: StoredRecordPayload::from_trusted(
                             "-----BEGIN AGE ENCRYPTED FILE-----\nsecret\n-----END AGE ENCRYPTED FILE-----"
                                 .to_owned(),

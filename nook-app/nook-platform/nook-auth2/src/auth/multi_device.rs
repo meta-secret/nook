@@ -42,7 +42,7 @@ pub struct AuthEnvelopes {
 #[cfg(test)]
 mod fixtures {
     use super::*;
-    use crate::RecordTypeDeclaration;
+    use crate::RecordTypeDeclarationV1;
     use std::io;
 
     pub(super) struct EnrollmentFixture<'a> {
@@ -117,7 +117,7 @@ mod fixtures {
         pub(super) fn stored(self) -> StoredSecretRecord {
             StoredSecretRecord {
                 key: SecretId::from_vault_record(self.id),
-                secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+                secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
                 value: StoredRecordPayload::from_trusted(self.value.to_owned()),
             }
         }

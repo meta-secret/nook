@@ -15,10 +15,7 @@
 mod seal;
 mod words;
 
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -48,7 +45,7 @@ pub type RecoveryStrength = Current<RecoveryStrengthVersions>;
 
 impl Versioned for RecoveryStrengthV1 {
     type Family = RecoveryStrengthVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum RecoveryStrengthVersions {
@@ -59,9 +56,16 @@ impl VersionFamily for RecoveryStrengthVersions {
     type History = Initial<RecoveryStrengthV1>;
     const ID: ObjectId = ObjectId::RecoveryStrength;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => RecoveryStrengthV1::VERSION,
         }
     }
 

@@ -5,10 +5,7 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 //! Where an S3 location's objects start in its bucket.
 
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{ValidationError, ValidationResult};
@@ -32,7 +29,7 @@ pub type S3KeyPrefix = Current<S3KeyPrefixVersions>;
 
 impl Versioned for S3KeyPrefixV1 {
     type Family = S3KeyPrefixVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub enum S3KeyPrefixVersions {
@@ -43,9 +40,16 @@ impl VersionFamily for S3KeyPrefixVersions {
     type History = Initial<S3KeyPrefixV1>;
     const ID: ObjectId = ObjectId::S3KeyPrefix;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => S3KeyPrefixV1::VERSION,
         }
     }
 

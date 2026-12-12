@@ -15,10 +15,7 @@
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
-use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
-};
+use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -48,22 +45,37 @@ pub enum VaultTypeV1 {
 
 impl Versioned for VaultTypeV1 {
     type Family = VaultTypeVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub type VaultType = Current<VaultTypeVersions>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum VaultTypeVersions {
     V1(VaultTypeV1),
+}
+
+impl From<VaultTypeV1> for VaultTypeVersions {
+    fn from(value: VaultTypeV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for VaultTypeVersions {
     type History = Initial<VaultTypeV1>;
     const ID: ObjectId = ObjectId::VaultType;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => VaultTypeV1::VERSION,
         }
     }
 
@@ -114,22 +126,37 @@ pub enum ReplicationTypeV1 {
 
 impl Versioned for ReplicationTypeV1 {
     type Family = ReplicationTypeVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub type ReplicationType = Current<ReplicationTypeVersions>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum ReplicationTypeVersions {
     V1(ReplicationTypeV1),
+}
+
+impl From<ReplicationTypeV1> for ReplicationTypeVersions {
+    fn from(value: ReplicationTypeV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for ReplicationTypeVersions {
     type History = Initial<ReplicationTypeV1>;
     const ID: ObjectId = ObjectId::ReplicationType;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => ReplicationTypeV1::VERSION,
         }
     }
 
@@ -210,22 +237,37 @@ pub enum SentinelConfigurationV1 {
 
 impl Versioned for SentinelConfigurationV1 {
     type Family = SentinelConfigurationVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
 pub type SentinelConfiguration = Current<SentinelConfigurationVersions>;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum SentinelConfigurationVersions {
     V1(SentinelConfigurationV1),
+}
+
+impl From<SentinelConfigurationV1> for SentinelConfigurationVersions {
+    fn from(value: SentinelConfigurationV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for SentinelConfigurationVersions {
     type History = Initial<SentinelConfigurationV1>;
     const ID: ObjectId = ObjectId::SentinelConfiguration;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => SentinelConfigurationV1::VERSION,
         }
     }
 
@@ -519,7 +561,9 @@ impl VaultArchitecture {
 
 #[cfg(test)]
 mod tests {
-    use crate::{CreateSentinelShareRecordsRequest, RecordTypeDeclaration, SentinelShareEnvelope};
+    use crate::{
+        CreateSentinelShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
+    };
     use crate::{DeviceIdentity, SecretId, StoredRecordPayload};
 
     use std::slice;
@@ -790,7 +834,7 @@ mod tests {
     fn malformed_sentinel_share_prefix_fails_closed_for_every_vault_type() {
         let malformed = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:0123456789abcdef"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted("not-a-share-envelope".to_owned()),
         };
         let sentinel = VaultArchitecture::sentinel_personal(

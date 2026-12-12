@@ -7,11 +7,12 @@
 //! `nook-core`; this crate only needs the record tag and ciphertext/JSON row
 //! wrapper used by authentication metadata.
 
+// The signed row's historical Serde callback must keep its original path.
+use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
-    Versioned,
+    Current, Initial, MigrationError, Nested, Next, ObjectId, VersionFamily, Versioned,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -41,20 +42,35 @@ pub type SecretType = Current<SecretTypeVersions>;
 
 impl Versioned for SecretTypeV1 {
     type Family = SecretTypeVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum SecretTypeVersions {
     V1(SecretTypeV1),
+}
+
+impl From<SecretTypeV1> for SecretTypeVersions {
+    fn from(value: SecretTypeV1) -> Self {
+        Self::V1(value)
+    }
 }
 
 impl VersionFamily for SecretTypeVersions {
     type History = Initial<SecretTypeV1>;
     const ID: ObjectId = ObjectId::SecretType;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => SecretTypeV1::VERSION,
         }
     }
 
@@ -185,34 +201,115 @@ pub enum RecordTypeDeclarationV1 {
     Undeclared,
 }
 
-pub type RecordTypeDeclaration = Current<RecordTypeDeclarationVersions>;
-
 impl Versioned for RecordTypeDeclarationV1 {
     type Family = RecordTypeDeclarationVersions;
-    type Revision = Revision<1, 0, 0>;
+    const VERSION: u32 = 1;
 }
 
+/// Extensible projections encode the secret kind with its own version.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(
+    tag = "kind",
+    content = "secret",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum RecordTypeDeclarationV2 {
+    Secret(Nested<SecretTypeVersions>),
+    Undeclared,
+}
+
+impl Versioned for RecordTypeDeclarationV2 {
+    type Family = RecordTypeDeclarationVersions;
+    const VERSION: u32 = 2;
+}
+
+impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationV2 {
+    fn from(value: RecordTypeDeclarationV1) -> Self {
+        match value {
+            RecordTypeDeclarationV1::Secret(kind) => {
+                Self::Secret(Nested::new(SecretTypeVersions::V1(kind)))
+            }
+            RecordTypeDeclarationV1::Undeclared => Self::Undeclared,
+        }
+    }
+}
+
+impl RecordTypeDeclarationV2 {
+    /// Reconstitute the scalar declaration expected by the signed event row.
+    pub fn into_stored(self) -> Result<RecordTypeDeclarationV1, MigrationError> {
+        match self {
+            Self::Secret(kind) => kind.curr().map(RecordTypeDeclarationV1::Secret),
+            Self::Undeclared => Ok(RecordTypeDeclarationV1::Undeclared),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum RecordTypeDeclarationVersions {
     V1(RecordTypeDeclarationV1),
+    V2(RecordTypeDeclarationV2),
 }
 
+impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationVersions {
+    fn from(value: RecordTypeDeclarationV1) -> Self {
+        Self::V1(value)
+    }
+}
+
+impl From<RecordTypeDeclarationV2> for RecordTypeDeclarationVersions {
+    fn from(value: RecordTypeDeclarationV2) -> Self {
+        Self::V2(value)
+    }
+}
+
+impl TryFrom<RecordTypeDeclarationVersions> for RecordTypeDeclarationV1 {
+    type Error = MigrationError;
+
+    fn try_from(value: RecordTypeDeclarationVersions) -> Result<Self, Self::Error> {
+        match value {
+            RecordTypeDeclarationVersions::V1(payload) => Ok(payload),
+            RecordTypeDeclarationVersions::V2(_) => Err(MigrationError::TargetMismatch {
+                requested: Self::VERSION,
+                actual: RecordTypeDeclarationV2::VERSION,
+            }),
+        }
+    }
+}
+
+const _: () = RecordTypeDeclarationVersions::CHECK;
+
 impl VersionFamily for RecordTypeDeclarationVersions {
-    type History = Initial<RecordTypeDeclarationV1>;
+    type History = Next<Initial<RecordTypeDeclarationV1>, RecordTypeDeclarationV2>;
     const ID: ObjectId = ObjectId::RecordTypeDeclaration;
 
-    fn version(&self) -> Version {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of this persisted payload"
+        )
+    )]
+    fn version(&self) -> u32 {
         match self {
-            Self::V1(value) => value.revision(),
+            Self::V1(_) => RecordTypeDeclarationV1::VERSION,
+            Self::V2(_) => RecordTypeDeclarationV2::VERSION,
         }
     }
 
     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
-        let Self::V1(value) = self;
-        match value {
-            RecordTypeDeclarationV1::Secret(kind) => SecretTypeVersions::V1(kind)
-                .curr()
-                .map(RecordTypeDeclaration::Secret),
-            RecordTypeDeclarationV1::Undeclared => Ok(RecordTypeDeclaration::Undeclared),
+        match self {
+            Self::V1(_) => Err(MigrationError::TargetMismatch {
+                requested: Self::CURRENT,
+                actual: RecordTypeDeclarationV1::VERSION,
+            }),
+            Self::V2(RecordTypeDeclarationV2::Secret(kind)) => Ok(RecordTypeDeclarationV2::Secret(
+                Nested::new(SecretTypeVersions::from(kind.curr()?)),
+            )),
+            Self::V2(RecordTypeDeclarationV2::Undeclared) => {
+                Ok(RecordTypeDeclarationV2::Undeclared)
+            }
         }
     }
 }
@@ -243,7 +340,9 @@ pub struct StoredSecretRecord {
 impl StoredSecretRecord {
     /// Migrate the declaration independently while retaining the original opaque payload.
     pub fn curr(mut self) -> Result<Self, MigrationError> {
-        self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type).curr()?;
+        self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type)
+            .curr()?
+            .into_stored()?;
         Ok(self)
     }
 }
@@ -258,24 +357,27 @@ mod tests {
     fn record_declaration_rejects_unknown_migrations() -> anyhow::Result<()> {
         let declaration = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
         let wrong_source = Migration {
-            from: Version::new(2, 0, 0),
-            to: declaration.revision(),
+            from: 2,
+            to: RecordTypeDeclarationV1::VERSION,
         };
         assert!(matches!(
             RecordTypeDeclarationVersions::V1(declaration).migrate(wrong_source),
-            Err(MigrationError::SourceMismatch { declared, actual }) if declared == Version::new(2, 0, 0) && actual == Version::new(1, 0, 0)
+            Err(MigrationError::SourceMismatch {
+                declared: 2,
+                actual: 1
+            })
         ));
         let unknown_target = Migration {
-            from: declaration.revision(),
-            to: Version::new(2, 0, 0),
+            from: RecordTypeDeclarationV1::VERSION,
+            to: 3,
         };
         assert!(matches!(
-            RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target.clone()),
+            RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target),
             Err(MigrationError::Unsupported(request)) if request == unknown_target
         ));
         let current = RecordTypeDeclarationVersions::V1(declaration).curr()?;
-        assert_eq!(current, RecordTypeDeclaration::Secret(SecretType::ApiKey));
-        assert_eq!(serde_json::to_string(&current)?, r#""api-key""#);
+        assert_eq!(current.into_stored()?, declaration);
+        assert_eq!(serde_json::to_string(&declaration)?, r#""api-key""#);
         Ok(())
     }
 

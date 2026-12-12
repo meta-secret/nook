@@ -93,8 +93,9 @@ pub use auth::identity_directory::{
 
 pub use auth::local_identity_keyring::{
     KeyringEntryRejection, KeyringRejection, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
-    LocalIdentityKeyringEntry, LocalIdentityKeyringV1, LocalIdentityKeyringVersions,
-    LocalIdentityProtection, RemovedLocalIdentityKey, WrappedAppKeyReplacement,
+    LocalIdentityKeyringEntryV2 as LocalIdentityKeyringEntry, LocalIdentityKeyringV1,
+    LocalIdentityKeyringV2, LocalIdentityKeyringVersions, LocalIdentityProtection,
+    RemovedLocalIdentityKey, WrappedAppKeyReplacement,
 };
 #[cfg(any(test, feature = "mock-passkey"))]
 pub use auth::mock_passkey::{
@@ -154,9 +155,11 @@ pub use ids::{
     STORE_ID_PREFIX, SecretId, StoreId,
 };
 pub use multi_device_api::*;
+pub type RecordTypeDeclaration = nook_app_common::Current<RecordTypeDeclarationVersions>;
 pub use records::{
-    RecordTypeDeclaration, RecordTypeDeclarationV1, RecordTypeDeclarationVersions, SecretCategory,
-    SecretType, SecretTypeV1, SecretTypeVersions, StoredRecordPayload, StoredSecretRecord,
+    RecordTypeDeclarationV1, RecordTypeDeclarationV2, RecordTypeDeclarationVersions,
+    SecretCategory, SecretType, SecretTypeV1, SecretTypeVersions, StoredRecordPayload,
+    StoredSecretRecord,
 };
 pub use wire::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
