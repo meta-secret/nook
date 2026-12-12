@@ -16,9 +16,8 @@ Team owner: development core.
 
 - **Cross-cutting primitives:** Owns dependency-light facilities needed by sibling portable crates without depending on their auth, event, or vault domains.
 - **Versioned types.** Owns `ObjectVersion`, `Versioned`, `VersionFamily`,
-  `Nested`, history traversal and registry descriptors. The shared
-  type enforces positivity. Each domain family declares which versions
-  it supports.
+  `Nested`, `ReadNested` and registry descriptors. The shared code
+  validates positive versions and runs the migration loop.
 - **Strict scope:** Authentication policy stays in `nook-auth2`, vault semantics stay in `nook-core`, and browser behavior stays in `nook-wasm` or the web packages.
 
 ### Persisted type ownership
@@ -34,8 +33,11 @@ Route a change by the type that owns the data.
   encrypted search buckets and browser generation rules. `nook-wasm`
   owns IndexedDB I/O, GitHub discovery checkpoints and pending records
   for genesis, identity reconciliation and recovery cleanup.
-- Keep each family's payloads, version union, conversions and tests
-  together. Change `nook-app-common` for shared behavior. Change
+- The owning crate lists supported payloads in its family enum, in
+  increasing order. Set `VersionFamily::Current` to the final payload.
+  Keep adjacent conversions, nested readers and tests beside the enum.
+  Never maintain a second list for migration.
+- Change `nook-app-common` for shared behavior. Change
   `tools/format-registry` for discovery and archive rules. The registry
   audits the Rust declarations. It never chooses runtime migrations.
 
