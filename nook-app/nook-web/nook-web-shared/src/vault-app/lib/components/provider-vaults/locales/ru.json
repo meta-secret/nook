@@ -112,6 +112,7 @@
     "devices_locked": "Откройте связку, чтобы увидеть её устройства.",
     "created_by": "Создатель",
     "registered_by": "Кто зарегистрировал",
+    "device_unreadable": "Не удалось расшифровать тип устройства.",
     "unknown_device": "Устройство не указано",
     "platform_android": "Android",
     "platform_apple_mobile": "iOS или iPadOS",
