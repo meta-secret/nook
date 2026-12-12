@@ -158,7 +158,7 @@ pub enum MemberDeviceVersions {
 }
 
 impl VersionFamily for MemberDeviceVersions {
-    type Current = MemberDeviceV1;
+    type Current = MemberDevice;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -238,7 +238,7 @@ pub enum IdentityMountTargetVersions {
 }
 
 impl VersionFamily for IdentityMountTargetVersions {
-    type Current = IdentityMountTargetV1;
+    type Current = IdentityMountTarget;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -429,7 +429,7 @@ pub enum IdentityControlOperationVersions {
 }
 
 impl VersionFamily for IdentityControlOperationVersions {
-    type Current = IdentityControlOperationV1;
+    type Current = IdentityControlOperation;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -497,7 +497,7 @@ pub enum IdentityEventVersions {
 }
 
 impl VersionFamily for IdentityEventVersions {
-    type Current = IdentityEventV1;
+    type Current = IdentityEvent;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -884,7 +884,19 @@ mod tests {
             }],
         )?;
         assert_eq!(fixture.state()?.mounts, vec![mount]);
-        let stored = String::from_utf8(Vec::from(event.serialize_storage_yaml()?))?;
+        let bytes = event.serialize_storage_yaml()?;
+        let current = IdentityEvent::parse_storage_bytes(&bytes)?;
+        assert_eq!(
+            current.validate_envelope(&fixture.identity_id)?,
+            event.id()?
+        );
+        assert_eq!(
+            current.body.to_canonical_bytes()?,
+            event.body.to_canonical_bytes()?
+        );
+        assert_eq!(current.signature, event.signature);
+        assert_eq!(current.serialize_storage_yaml()?, bytes);
+        let stored = String::from_utf8(Vec::from(bytes))?;
         assert!(stored.contains("kind: s3"));
         assert!(stored.contains("state: prefix"));
         assert!(stored.contains("value: team"));
