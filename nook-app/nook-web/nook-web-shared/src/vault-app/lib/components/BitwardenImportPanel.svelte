@@ -1,5 +1,6 @@
 <script lang="ts">
   import { TriangleAlert, Upload } from '@lucide/svelte'
+  import ImportPasswordInput from './ImportPasswordInput.svelte'
   import ImportFilePicker from './ImportFilePicker.svelte'
   import { ImportPasswordField } from './import-panel'
   import { onDestroy, tick } from 'svelte'
@@ -140,21 +141,14 @@
         testId="bitwarden-json-file"
         onchange={selectFile}
       />
-      <label class="block space-y-2 text-sm font-medium text-foreground">
-        <span>{vault.t(I18N_KEYS.BitwardenImportPasswordLabel)}</span>
-        <input
-          type="password"
-          autocomplete="off"
-          data-testid="bitwarden-export-password"
-          disabled={busy}
-          {@attach passwordField.attach}
-          placeholder={vault.t(I18N_KEYS.BitwardenImportPasswordPlaceholder)}
-          class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
-        />
-        <span class="block text-xs font-normal text-muted-foreground">
-          {vault.t(I18N_KEYS.BitwardenImportPasswordHint)}
-        </span>
-      </label>
+      <ImportPasswordInput
+        field={passwordField}
+        label={vault.t(I18N_KEYS.BitwardenImportPasswordLabel)}
+        placeholder={vault.t(I18N_KEYS.BitwardenImportPasswordPlaceholder)}
+        hint={vault.t(I18N_KEYS.BitwardenImportPasswordHint)}
+        disabled={busy}
+        testId="bitwarden-export-password"
+      />
 
       <div class="@container">
         <div class="grid gap-3 @min-[32rem]:grid-cols-[1.2fr_1fr]">

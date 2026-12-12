@@ -4,6 +4,7 @@ The open step is the panel the user acts in, so it carries the heavy left
 edge (nk-panel); closed and unavailable steps stay flat.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import type { Snippet } from 'svelte'
   import { ChevronDown } from '@lucide/svelte'
 
@@ -43,8 +44,8 @@ edge (nk-panel); closed and unavailable steps stay flat.
         : 'border border-border/60 bg-muted/15'}"
     data-testid={testId}
   >
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {disabled
         ? 'cursor-default'
         : open
@@ -84,7 +85,7 @@ edge (nk-panel); closed and unavailable steps stay flat.
             : ''}"
         />
       {/if}
-    </button>
+    </Button>
 
     {#if open && !disabled}
       <div

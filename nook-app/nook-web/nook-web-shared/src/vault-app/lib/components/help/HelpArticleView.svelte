@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { ArrowRight, Lightbulb } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { HelpArticleId, type HelpArticle } from '$lib/content/help'
@@ -94,15 +95,15 @@
       <h3 class="nk-label mb-2">{vault.t(I18N_KEYS.HelpRelated)}</h3>
       <div class="flex flex-wrap gap-x-5">
         {#each related as topic (topic.id)}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             class="inline-flex min-h-11 items-center gap-2 text-left text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
             data-testid="help-related-{topic.id}"
             onclick={() => onSelect(topic.id)}
           >
             {topic.title}
             <ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-          </button>
+          </Button>
         {/each}
       </div>
     </nav>

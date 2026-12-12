@@ -340,8 +340,8 @@
         <ShieldCheck class="size-3.5 shrink-0 text-success" />
         <span class="min-h-lh min-w-0 flex-1 truncate">{successMsg}</span>
         {#if onDismissSuccess}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             class="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
             aria-label={vault
               ? vault.t(I18N_KEYS.CommonDismissSuccess)
@@ -350,7 +350,7 @@
             onclick={onDismissSuccess}
           >
             ×
-          </button>
+          </Button>
         {/if}
       </div>
     {/if}
@@ -377,8 +377,8 @@
           </Button>
         {/if}
         {#if onDismissError}
-          <button
-            type="button"
+          <Button
+            variant="plain"
             class="shrink-0 rounded p-0.5 text-destructive/70 hover:text-destructive"
             aria-label={vault
               ? vault.t(I18N_KEYS.CommonDismissError)
@@ -387,7 +387,7 @@
             onclick={onDismissError}
           >
             ×
-          </button>
+          </Button>
         {/if}
       </div>
     {/if}
