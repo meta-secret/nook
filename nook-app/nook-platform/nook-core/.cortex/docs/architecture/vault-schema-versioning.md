@@ -281,14 +281,18 @@ changes one enum inside `IdentityEventV2`. Its field stays
    ```
 
    A family with one variant supplies only `CURRENT_VARIANT`.
-   For multiple older versions, use `?` on all but the final call
-   and return its result. With V3 current, `read_older()` would use
-   this body. `NestedReader` handles tag matching and unknown versions.
+   In `read_older()`, pass each historical constructor directly to
+   `reader.variant()` exactly once. Use `?` on all but the final call
+   and return its result. With V3 current, the body would be
 
    ```rust
    reader.variant(Self::V1)?;
    reader.variant(Self::V2)
    ```
+
+   `NestedReader` consumes the payload only when a constructor matches
+   the tag. The private `NestedVisitor` rejects unmatched tags before
+   consuming the payload.
 
 3. Implement `From<IdentityProvenanceV1> for IdentityProvenanceV2`.
    Wrap the existing relying party ID. Preserve the origin, recipients
