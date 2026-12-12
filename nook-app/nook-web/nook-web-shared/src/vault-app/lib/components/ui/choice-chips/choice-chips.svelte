@@ -4,6 +4,7 @@ the visible replacement for a native dropdown. Arrow keys move the pick, as
 in any radio group.
 -->
 <script lang="ts" generics="Value extends string">
+  import type { KeyboardEventHandler } from 'svelte/elements'
   import { Button } from '$lib/components/ui/button'
   import { ChoiceLayout, type ChoiceChip } from './choice-chip'
 
@@ -38,34 +39,27 @@ in any radio group.
     onpick: (value: Value) => void
   } = $props()
 
-  /** How far an arrow key moves the pick; any other key moves nothing. */
-  function offset(key: string): number {
-    switch (key) {
+  const step: KeyboardEventHandler<HTMLDivElement> = (event) => {
+    let moved: number
+    switch (event.key) {
       case 'ArrowRight':
       case 'ArrowDown':
-        return 1
+        moved = 1
+        break
       case 'ArrowLeft':
       case 'ArrowUp':
-        return choices.length - 1
+        moved = choices.length - 1
+        break
       default:
-        return 0
+        return
     }
-  }
-
-  function step(event: KeyboardEvent): void {
-    const moved = offset(event.key)
-    if (disabled || moved === 0) return
     event.preventDefault()
     const at = choices.findIndex((choice) => choice.value === value)
     const next = (at + moved) % choices.length
     for (const [index, choice] of choices.entries()) {
       if (index === next) onpick(choice.value)
     }
-    const group = event.currentTarget
-    if (!(group instanceof HTMLElement)) return
-    for (const [index, button] of group.querySelectorAll('button').entries()) {
-      if (index === next) button.focus()
-    }
+    event.currentTarget.querySelectorAll('button')[next]?.focus()
   }
 </script>
 
@@ -75,7 +69,7 @@ in any radio group.
   aria-label={label}
   data-testid={testid}
   tabindex="-1"
-  onkeydown={step}
+  {...!disabled && { onkeydown: step }}
 >
   {#each choices as choice (choice.value)}
     {@const picked = choice.value === value}

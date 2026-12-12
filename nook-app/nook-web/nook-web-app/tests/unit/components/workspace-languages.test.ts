@@ -2,6 +2,8 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { ok } from 'neverthrow'
 import type { ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vitest'
+import { supported_app_locales } from '$app-wasm'
+import { ChoiceChips } from '$lib/components/ui/choice-chips'
 import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
 import BrowserSettingsPanel from '$lib/components/settings/BrowserSettingsPanel.svelte'
 import { LocaleUpdateOutcome } from '$lib/vault/locale'
@@ -59,6 +61,9 @@ test('settings moves focus and the single tab stop across language choices', asy
   const english = view.getByTestId('language-choice-en')
   const russian = view.getByTestId('language-choice-ru')
   english.focus()
+  await fireEvent.keyDown(english, escape)
+  expect(update).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(english)
   await fireEvent.keyDown(english, down)
   expect(document.activeElement).toBe(russian)
   expect(russian.getAttribute('aria-checked')).toBe('true')
@@ -70,4 +75,21 @@ test('settings moves focus and the single tab stop across language choices', asy
   expect(english.tabIndex).toBe(0)
   expect(russian.tabIndex).toBe(-1)
   expect(update).toHaveBeenCalledTimes(2)
+})
+
+test('disabled choices leave arrow keys to the surrounding page', async () => {
+  const onpick = vi.fn<(value: string) => void>()
+  const props: ComponentProps<typeof ChoiceChips> = {
+    label: en.settings.language,
+    choices: supported_app_locales(),
+    value: 'en',
+    disabled: true,
+    testid: 'disabled-language',
+    onpick,
+  }
+  const view = render(ChoiceChips, props)
+  const english = view.getByTestId('disabled-language-en')
+  expect(english.hasAttribute('disabled')).toBe(true)
+  expect(await fireEvent.keyDown(english, down)).toBe(true)
+  expect(onpick).not.toHaveBeenCalled()
 })

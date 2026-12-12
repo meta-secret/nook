@@ -1,7 +1,7 @@
 <script lang="ts">
   import AppHeaderFrame from './AppHeaderFrame.svelte'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
-  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
   import { BookOpen, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_sentinel,
@@ -62,13 +62,16 @@
     return true
   }
 
-  const themeLabel = $derived(
-    vault.t(
-      colorMode === ColorMode.Dark
-        ? I18N_KEYS.AppSwitchLight
-        : I18N_KEYS.AppSwitchDark,
-    ),
-  )
+  type ThemeAction = {
+    readonly label: I18nKey
+    readonly icon: typeof Sun
+  }
+  const themeActions: Record<ColorMode, ThemeAction> = {
+    [ColorMode.Light]: { label: I18N_KEYS.AppSwitchDark, icon: Moon },
+    [ColorMode.Dark]: { label: I18N_KEYS.AppSwitchLight, icon: Sun },
+  }
+  const themeAction = $derived(themeActions[colorMode])
+  const themeLabel = $derived(vault.t(themeAction.label))
   const authenticatedSessionControlsVisible = $derived(
     vault.isAuthenticated &&
       !vault.helpOpen &&
@@ -157,11 +160,7 @@
 </script>
 
 {#snippet themeIcon()}
-  {#if colorMode === ColorMode.Dark}
-    <Sun class="size-4 shrink-0" aria-hidden="true" />
-  {:else}
-    <Moon class="size-4 shrink-0" aria-hidden="true" />
-  {/if}
+  <themeAction.icon class="size-4 shrink-0" aria-hidden="true" />
 {/snippet}
 
 {#snippet githubMark()}
@@ -334,7 +333,10 @@
 
       <Button
         variant="header-tool"
-        class={authenticatedSessionControlsVisible ? 'hidden md:inline-flex' : 'inline-flex'}
+        class={[
+          authenticatedSessionControlsVisible && 'hidden md:inline-flex',
+          !authenticatedSessionControlsVisible && 'inline-flex',
+        ]}
         aria-label={themeLabel}
         title={themeLabel}
         data-testid="theme-toggle-btn"
@@ -348,9 +350,11 @@
         href="https://github.com/meta-secret/nook"
         target="_blank"
         rel="noreferrer"
-        class="{toolClass} {vault.isAuthenticated
-          ? 'hidden md:inline-flex'
-          : 'inline-flex'}"
+        class={[
+          toolClass,
+          vault.isAuthenticated && 'hidden md:inline-flex',
+          !vault.isAuthenticated && 'inline-flex',
+        ]}
         aria-label={vault.t(I18N_KEYS.AppGithubAria)}
         title={vault.t(I18N_KEYS.AppGithubTitle)}
         data-testid="github-source-link"

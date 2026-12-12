@@ -102,9 +102,10 @@
     aria-haspopup="listbox"
     aria-expanded={open}
     data-testid="header-language-select"
-    class="inline-flex text-xs font-bold {quiet
-      ? ''
-      : 'nk-cut-foot size-10 rounded-lg border border-border/40 bg-background/60 sm:bg-background/70'}"
+    class={[
+      'inline-flex text-xs font-bold',
+      !quiet && 'nk-cut-foot size-10 rounded-lg border border-border/40 bg-background/60 sm:bg-background/70',
+    ]}
     onclick={() => {
       if (open) dismiss()
       else void showOptions()
