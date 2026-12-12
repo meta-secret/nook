@@ -85,7 +85,7 @@ impl ObjectId {
 /// First payload in an object's history. Version zero is never valid.
 ///
 /// ```compile_fail,E0080
-/// use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned};
+/// use nook_app_common::{Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject};
 /// struct Payload;
 /// impl Versioned for Payload {
 ///     const VERSION: u32 = 0;
@@ -97,7 +97,7 @@ impl ObjectId {
 ///     type History = Initial<Payload>;
 ///     fn version(&self) -> u32 {
 ///         let Self::V1(value) = self;
-///         value.version()
+///         VersionedObject::version_of(value)
 ///     }
 ///     fn into_payload(self) -> Result<Current<Self>, MigrationError> {
 ///         let Self::V1(value) = self;
@@ -368,18 +368,6 @@ pub trait Versioned: Sized + 'static {
     type Family: VersionFamily;
 
     #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: integer version of the persisted payload"
-        )
-    )]
-    fn version(&self) -> u32 {
-        Self::VERSION
-    }
-
-    #[must_use]
     fn descriptor() -> VersionedObject
     where
         Self::Family: VersionFamily<History: History<Latest = Self>>,
@@ -404,6 +392,20 @@ pub struct VersionedObject {
 }
 
 impl VersionedObject {
+    /// Read the discriminator from the exact payload type in a family variant.
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: integer version of the persisted payload"
+        )
+    )]
+    pub const fn version_of<T: Versioned>(_: &T) -> u32 {
+        let () = <T::Family as VersionFamily>::History::CHECK;
+        T::VERSION
+    }
+
     #[must_use]
     pub const fn id(&self) -> ObjectId {
         self.id
@@ -493,7 +495,7 @@ mod tests {
 
         fn version(&self) -> u32 {
             match self {
-                Self::V1(label) => label.version(),
+                Self::V1(label) => VersionedObject::version_of(label),
             }
         }
 
@@ -526,7 +528,7 @@ mod tests {
 
         fn version(&self) -> u32 {
             match self {
-                Self::V1(value) => value.version(),
+                Self::V1(value) => VersionedObject::version_of(value),
             }
         }
 
@@ -656,9 +658,9 @@ mod tests {
 
         fn version(&self) -> u32 {
             match self {
-                Self::V1(value) => value.version(),
-                Self::V2(value) => value.version(),
-                Self::V4(value) => value.version(),
+                Self::V1(value) => VersionedObject::version_of(value),
+                Self::V2(value) => VersionedObject::version_of(value),
+                Self::V4(value) => VersionedObject::version_of(value),
             }
         }
 
