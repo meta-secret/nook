@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { ArrowLeft } from '@lucide/svelte'
 
   let {
@@ -14,8 +15,8 @@
   } = $props()
 </script>
 
-<button
-  type="button"
+<Button
+  variant="plain"
   class="setup-dock-back"
   data-testid={testId}
   {disabled}
@@ -23,4 +24,4 @@
 >
   <ArrowLeft aria-hidden="true" size={15} />
   {label}
-</button>
+</Button>

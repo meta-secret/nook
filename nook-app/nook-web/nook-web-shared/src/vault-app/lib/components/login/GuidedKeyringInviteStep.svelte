@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { LoaderCircle } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -111,12 +112,11 @@
       {:else if step.phase === GuidedKeyringInvitePhase.Failed}
         <p role="alert">{step.failure}</p>
         <div class="setup-dock-controls">
-          <button
-            class="device-setup-primary"
-            type="button"
+          <Button
+            variant="setup"
             data-testid="guided-keyring-invite-retry"
             onclick={() => void actions.retry()}
-            >{vault.t(I18N_KEYS.DevicesAccessTryAgain)}</button
+            >{vault.t(I18N_KEYS.DevicesAccessTryAgain)}</Button
           >
         </div>
       {:else if progress}

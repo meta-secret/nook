@@ -5,6 +5,7 @@ Below, what belongs to this vault alone (its name, imports, the browser
 extension), usable once it is open.
 -->
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
   import type { Snippet } from 'svelte'
   import {
     ArrowRight,
@@ -159,12 +160,12 @@ extension), usable once it is open.
       <div class="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
         {#if renaming}
           <form class="flex min-w-0 items-center gap-2" onsubmit={saveRename}>
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
+            <Input
+              variant="plain"
               class="h-8 min-w-0 flex-1 border border-border bg-background px-2 text-base font-semibold text-foreground outline-none focus:border-foreground/50"
               aria-label={vault.t(I18N_KEYS.VaultManagerNameLabel)}
               data-testid="vault-panel-name-input"
-              autofocus
+              {@attach (input: HTMLInputElement) => input.focus()}
               disabled={saving}
               bind:value={draft}
               onkeydown={(event) => {
@@ -188,9 +189,9 @@ extension), usable once it is open.
               {label}
             </h2>
             {#if open}
-              <button
-                type="button"
-                class="nk-icon-btn size-7 flex-none"
+              <Button
+                variant="icon-action"
+                class="size-7 flex-none"
                 aria-label={vault.t(I18N_KEYS.CommonRename)}
                 title={vault.t(I18N_KEYS.CommonRename)}
                 data-testid="vault-panel-rename"
@@ -198,7 +199,7 @@ extension), usable once it is open.
                 onclick={beginRename}
               >
                 <PencilLine class="size-3.5" aria-hidden="true" />
-              </button>
+              </Button>
             {/if}
             <StatusTag
               tone={open ? StatusTone.Success : StatusTone.Neutral}
@@ -219,16 +220,15 @@ extension), usable once it is open.
     </div>
     <span class="col-start-[-2] row-start-1 self-start">
 
-      <button
-        type="button"
-        class="nk-icon-btn"
+      <Button
+        variant="icon-action"
         aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         data-testid="vault-panel-close"
         onclick={onClose}
       >
         <X class="size-4" aria-hidden="true" />
-      </button>
+      </Button>
     </span>
   </header>
 
@@ -329,11 +329,11 @@ extension), usable once it is open.
       </Button>
     {/if}
     <div class="vault-actions" data-testid="vault-panel-manage">
-      <button class="vault-action" type="button" disabled={busy || !open} onclick={() => onManage(WorkspaceSection.Import)} data-testid="vault-panel-import">
+      <Button class="vault-action" variant="plain" disabled={busy || !open} onclick={() => onManage(WorkspaceSection.Import)} data-testid="vault-panel-import">
         <Download aria-hidden="true" />
         <span>{vault.t(I18N_KEYS.WorkspaceVaultPanelImport)}</span>
         {#if open}<ChevronRight aria-hidden="true" />{:else}<Lock aria-hidden="true" />{/if}
-      </button>
+      </Button>
       {#if open && extension}
         {@render extension()}
       {/if}

@@ -1,5 +1,6 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import type { Snippet } from 'svelte'
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
@@ -106,8 +107,8 @@
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
     <DeviceSetupArchitecture {vault} {...utilities ? { utilities } : {}} />
     <div class="paths" data-testid="setup-actions">
-      <button
-        type="button"
+      <Button
+        variant="plain"
         id="first-run-create-identity-btn"
         data-testid="first-run-create-identity-btn"
         aria-labelledby="create-vault-label"
@@ -122,9 +123,9 @@
           >{vault.t(I18N_KEYS.FirstRunFirstDevicePath)}</span
         >
         <ArrowRight size={18} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
+        variant="plain"
         id="welcome-returning"
         data-testid="welcome-returning"
         aria-labelledby="open-vault-label"
@@ -139,7 +140,7 @@
           >{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span
         >
         <ArrowRight size={18} aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   </section>
 {/if}
@@ -158,7 +159,7 @@
     width: min(100%, var(--setup-max-width));
     margin: var(--setup-row-gap) auto 0;
   }
-  .paths button {
+  .paths :global(button) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-content: center;
@@ -184,14 +185,14 @@
   .paths :global(svg) {
     grid-area: 1 / 2 / span 2;
   }
-  .paths button:hover {
+  .paths :global(button:hover) {
     border-color: var(--setup-ink);
   }
-  .paths button:focus-visible {
+  .paths :global(button:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  .paths button:disabled {
+  .paths :global(button:disabled) {
     opacity: 0.55;
   }
   @media (max-width: 540px) {

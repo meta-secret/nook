@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Label } from '$lib/components/ui/label'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { DeviceMode } from '$app-wasm'
   import * as Select from '$lib/components/ui/select'
@@ -44,7 +45,7 @@
       >{vault.t(I18N_KEYS.DeviceProtectionModeGroupLabel)}</legend
     >
     {#each modes as mode (mode.value)}
-      <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
+      <Label variant="plain" class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
         <input
           type="radio"
           class="mt-1"
@@ -59,13 +60,13 @@
             >{vault.t(mode.description)}</span
           ></span
         >
-      </label>
+      </Label>
     {/each}
   </fieldset>
 {:else}
   <div class="space-y-2" data-testid="mode-group-device">
-    <label class="block text-sm font-medium text-foreground" for={id}
-      >{vault.t(I18N_KEYS.DeviceProtectionModeGroupLabel)}</label
+    <Label variant="block" class="text-foreground" for={id}
+      >{vault.t(I18N_KEYS.DeviceProtectionModeGroupLabel)}</Label
     >
     <Select.Root
       type="single"

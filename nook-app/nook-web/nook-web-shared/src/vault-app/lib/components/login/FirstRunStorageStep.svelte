@@ -1,6 +1,7 @@
 <!-- After protection: offer the browser extension where this browser can
 install it, then choose where the keyring is kept. -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { untrack } from 'svelte'
   import {
     ArrowUpRight,
@@ -107,19 +108,18 @@ install it, then choose where the keyring is kept. -->
     </ul>
     <div class="storage-choices">
       {#if installed}
-        <button
-          type="button"
+        <Button
+          variant="setup"
           id="setup-extension-continue"
           data-testid="setup-extension-continue"
-          class="device-setup-primary"
           disabled={busy}
           onclick={passExtension}
         >
           {vault.t(I18N_KEYS.FirstRunIdentityContinue)}
-        </button>
+        </Button>
       {:else}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           id="setup-extension-install"
           data-testid="setup-extension-install"
           class="storage-card lead"
@@ -131,10 +131,10 @@ install it, then choose where the keyring is kept. -->
             <strong>{vault.t(I18N_KEYS.FirstRunGuideExtensionInstall)}</strong>
           </span>
           <ArrowUpRight class="storage-chevron" size={18} aria-hidden="true" />
-        </button>
+        </Button>
         <OptionDivider {vault} />
-        <button
-          type="button"
+        <Button
+          variant="plain"
           id="setup-extension-continue"
           data-testid="setup-extension-continue"
           class="storage-card alt"
@@ -148,7 +148,7 @@ install it, then choose where the keyring is kept. -->
             <span id="setup-extension-later">{vault.t(I18N_KEYS.FirstRunGuideExtensionLater)}</span>
           </span>
           <ChevronRight class="storage-chevron" size={16} aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
     </div>
   </section>
@@ -183,8 +183,8 @@ install it, then choose where the keyring is kept. -->
         </h2>
       </div>
       <div class="storage-choices">
-        <button
-          type="button"
+        <Button
+          variant="plain"
           id="setup-start-cloud"
           data-testid="setup-start-cloud"
           class="storage-card lead"
@@ -199,10 +199,10 @@ install it, then choose where the keyring is kept. -->
             <span id="setup-cloud-benefit">{vault.t(I18N_KEYS.FirstRunGuideDiscoverBenefit)}</span>
           </span>
           <ChevronRight class="storage-chevron" size={18} aria-hidden="true" />
-        </button>
+        </Button>
         <OptionDivider {vault} />
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="storage-card alt"
           data-testid="setup-open-vault"
           aria-labelledby="setup-local-title"
@@ -216,7 +216,7 @@ install it, then choose where the keyring is kept. -->
             <span id="setup-local-benefit">{vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}</span>
           </span>
           <ChevronRight class="storage-chevron" size={16} aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     </section>
   </LocalSetupStage>
@@ -253,7 +253,7 @@ install it, then choose where the keyring is kept. -->
     margin-top: 1.25rem;
     gap: 0.75rem;
   }
-  .storage-card {
+  .storage-choices > :global(.storage-card) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -267,23 +267,23 @@ install it, then choose where the keyring is kept. -->
     text-align: start;
     transition: border-color 120ms, background-color 120ms;
   }
-  .storage-card.lead {
+  .storage-choices > :global(.storage-card.lead) {
     border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
     background: var(--card);
   }
-  .storage-card:hover:enabled {
+  .storage-choices > :global(.storage-card:hover:enabled) {
     border-color: var(--muted-foreground);
     background: var(--accent);
   }
-  .storage-card.lead:hover:enabled {
+  .storage-choices > :global(.storage-card.lead:hover:enabled) {
     border-color: var(--primary);
     background: var(--card);
   }
-  .storage-card:focus-visible {
+  .storage-choices > :global(.storage-card:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
-  .storage-card:disabled {
+  .storage-choices > :global(.storage-card:disabled) {
     opacity: 0.55;
   }
   .storage-icon {
@@ -295,7 +295,7 @@ install it, then choose where the keyring is kept. -->
     background: var(--muted);
     color: var(--foreground);
   }
-  .lead .storage-icon {
+  .storage-choices > :global(.lead) .storage-icon {
     background: var(--primary);
     color: var(--primary-foreground);
   }
@@ -312,25 +312,25 @@ install it, then choose where the keyring is kept. -->
     font-size: 1rem;
     font-weight: 600;
   }
-  .storage-card.alt {
+  .storage-choices > :global(.storage-card.alt) {
     gap: 0.75rem;
     padding: 0.625rem 1rem;
   }
-  .alt .storage-icon {
+  .storage-choices > :global(.alt) .storage-icon {
     width: 2.25rem;
     height: 2.25rem;
   }
-  .alt .storage-text {
+  .storage-choices > :global(.alt) .storage-text {
     font-size: 0.75rem;
   }
-  .alt .storage-text strong {
+  .storage-choices > :global(.alt) .storage-text strong {
     font-size: 0.9375rem;
   }
-  .storage-card :global(.storage-chevron) {
+  .storage-choices > :global(.storage-card) :global(.storage-chevron) {
     color: var(--muted-foreground);
     transition: transform 120ms, color 120ms;
   }
-  .storage-card:hover:enabled :global(.storage-chevron) {
+  .storage-choices > :global(.storage-card:hover:enabled) :global(.storage-chevron) {
     color: var(--foreground);
     transform: translateX(2px);
   }

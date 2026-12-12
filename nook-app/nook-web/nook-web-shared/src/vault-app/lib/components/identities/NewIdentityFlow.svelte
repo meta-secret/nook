@@ -5,6 +5,8 @@ its first vault. It stands above the workspace and the locked screen, since
 adopting the new identity ends the current identity's session midway.
 -->
 <script lang="ts">
+  import { Input } from "$lib/components/ui/input";
+  import { Label } from "$lib/components/ui/label";
   import { err, ok } from "neverthrow";
   import { RefreshCw } from "@lucide/svelte";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
@@ -247,15 +249,16 @@ adopting the new identity ends the current identity's session midway.
       </p>
     </header>
     <form class="flex flex-col gap-2 sm:flex-row" onsubmit={prepare}>
-      <label class="sr-only" for="new-identity-name-input">
+      <Label variant="sr-only" for="new-identity-name-input">
         {vault.t(I18N_KEYS.NewIdentityNameLabel)}
-      </label>
-      <input
+      </Label>
+      <Input
         id="new-identity-name-input"
         type="text"
-        class="h-11 min-w-0 border border-border bg-card px-3 text-sm text-foreground sm:h-10 sm:flex-1 outline-none placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+        variant="compact"
+        class="h-11 placeholder:text-muted-foreground sm:h-10 sm:flex-1"
         placeholder={placeholderName}
-        maxlength="64"
+        maxlength={64}
         autocomplete="off"
         aria-describedby="new-keyring-name-visibility"
         bind:value={nameInput}
@@ -324,15 +327,16 @@ adopting the new identity ends the current identity's session midway.
       </p>
     </header>
     <form class="flex flex-col gap-2 sm:flex-row" onsubmit={createVault}>
-      <label class="sr-only" for="new-identity-vault-input">
+      <Label variant="sr-only" for="new-identity-vault-input">
         {vault.t(I18N_KEYS.NewIdentityVaultLabel)}
-      </label>
-      <input
+      </Label>
+      <Input
         id="new-identity-vault-input"
         type="text"
-        class="h-11 min-w-0 border border-border bg-card px-3 text-sm text-foreground sm:h-10 sm:flex-1 outline-none placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+        variant="compact"
+        class="h-11 placeholder:text-muted-foreground sm:h-10 sm:flex-1"
         placeholder={firstVaultName}
-        maxlength="64"
+        maxlength={64}
         autocomplete="off"
         bind:value={vaultInput}
         data-testid="new-identity-vault-input"
@@ -350,14 +354,14 @@ adopting the new identity ends the current identity's session midway.
       </Button>
     </form>
     <div class="flex justify-center">
-      <button
-        type="button"
-        class="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      <Button
+        variant="muted-link"
+        class="text-sm"
         data-testid="new-identity-later"
         onclick={close}
       >
         {vault.t(I18N_KEYS.NewIdentityLater)}
-      </button>
+      </Button>
     </div>
   </section>
 {/if}

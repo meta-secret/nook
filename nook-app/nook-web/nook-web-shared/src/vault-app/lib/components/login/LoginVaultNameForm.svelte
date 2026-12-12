@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { RefreshCw, ShieldCheck } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
@@ -56,13 +58,14 @@
 
 <div class="space-y-3" data-testid="login-vault-name-form">
   <div class="space-y-1.5">
-    <label
-      class={onboarding ? 'sr-only' : 'nk-field-label'}
+    <Label
+      variant={onboarding ? 'sr-only' : 'default'}
       for="login-vault-name"
     >
       {vault.t(I18N_KEYS.LoginVaultNameLabel)}
-    </label>
-    <input
+    </Label>
+    <Input
+      variant="plain"
       id="login-vault-name"
       type="text"
       class="{onboarding

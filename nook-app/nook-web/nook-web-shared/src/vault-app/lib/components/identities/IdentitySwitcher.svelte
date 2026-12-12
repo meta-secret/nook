@@ -1,12 +1,11 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import type { Snippet } from 'svelte'
   import { Check, ChevronDown } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import {
-    IdentityCardStatus,
-    type IdentityCardView,
-  } from './identity-card-model'
+  import type { IdentityCardView } from './identity-card-model'
+  import { IdentityCardLabels } from './identity-card-labels'
 
   let {
     vault,
@@ -26,15 +25,10 @@
     onChoose: (card: IdentityCardView) => void
   } = $props()
 
+  const labels = $derived(new IdentityCardLabels(vault))
   const listId = $props.id()
   let trigger: HTMLButtonElement
   let expanded = $state(false)
-  const statuses = {
-    [IdentityCardStatus.Locked]: I18N_KEYS.WorkspaceStatusLocked,
-    [IdentityCardStatus.Unlocked]: I18N_KEYS.WorkspaceStatusUnlocked,
-    [IdentityCardStatus.Inactive]: I18N_KEYS.WorkspaceStatusInactive,
-    [IdentityCardStatus.Elsewhere]: I18N_KEYS.WorkspaceStatusElsewhere,
-  } satisfies Record<IdentityCardStatus, string>
 
   function dismiss(): void {
     expanded = false
@@ -83,14 +77,14 @@
 
 <svelte:window onkeydown={escape} />
 
-<button
-  type="button"
+<Button
+  variant="plain"
   class="inline-flex min-h-10 shrink-0 items-center gap-2 border border-input bg-background px-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
   aria-label={vault.t(I18N_KEYS.WorkspaceSwitchIdentity)}
   title={vault.t(I18N_KEYS.WorkspaceSwitchIdentity)}
   id={switcherId}
   data-testid="identity-switcher"
-  bind:this={trigger}
+  bind:ref={trigger}
   disabled={busy}
   aria-expanded={expanded}
   aria-controls={listId}
@@ -102,7 +96,7 @@
   <span class:rotate-180={expanded} aria-hidden="true"
     ><ChevronDown class="size-4" /></span
   >
-</button>
+</Button>
 <div class="min-w-0 basis-full" id={listId} hidden={!expanded}>
   {#if expanded}
     {#if cards.length > 1}
@@ -113,8 +107,8 @@
           {@const chosen = selected.identityId === card.identityId}
           {@const id = identifier(card)}
           <li>
-            <button
-              type="button"
+            <Button
+              variant="plain"
               class="grid w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 px-3 py-2.5 text-left hover:bg-accent focus-visible:outline-offset-[-2px] aria-pressed:bg-muted"
               data-testid="identity-switch-option"
               data-identity-id={card.identityId}
@@ -145,10 +139,10 @@
                   {/if}
                 </span>
                 <span class="text-xs text-muted-foreground"
-                  >{vault.t(statuses[card.status])}</span
+                  >{labels.status(card.status)}</span
                 >
               </span>
-            </button>
+            </Button>
           </li>
         {/each}
       </ul>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { DeviceProtectionStatus } from '$app-wasm'
   import { offersFirstRunPasskeyChoices } from '$lib/vault/device-key-unlock'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
@@ -69,9 +71,6 @@
     frame === DeviceProtectionGateFrame.FirstRun &&
       !creationOnly &&
       offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
-  )
-  const primaryClass = $derived(
-    onboarding ? 'device-setup-primary w-full' : 'w-full',
   )
   let existingChoice = $state<HTMLButtonElement>()
   let addDeviceChoice = $state<HTMLButtonElement>()
@@ -395,14 +394,13 @@
         </div>
       {:else}
         <div
-          class={onboarding ? 'grid gap-2' : 'space-y-4'}
+          class="create-workflow {onboarding ? 'grid gap-2' : 'space-y-4'}"
           data-testid="device-protection-create-workflow"
         >
           {#snippet reusePasskey()}
-            <button
-              type="button"
-              bind:this={existingChoice}
-              class="device-setup-secondary"
+            <Button
+              variant="setup-secondary"
+              bind:ref={existingChoice}
               disabled={vault.isVerifying}
               data-testid="device-protection-use-existing-choice"
               {...invited ? { 'aria-describedby': enrollmentId + '-restore' } : {}}
@@ -411,7 +409,7 @@
                 invited
                   ? I18N_KEYS.ReceiverRestoreDevice
                   : I18N_KEYS.FirstRunGuideUseExistingPasskey,
-              )}</button
+              )}</Button
             >
           {/snippet}
           {#snippet enrollmentFields()}
@@ -422,17 +420,16 @@
               disabled={vault.isVerifying}
             />
             <div class="space-y-2">
-              <label
-                class="block text-sm font-medium"
+              <Label
+                variant="block"
                 for="device-protection-label"
               >
                 {vault.t(I18N_KEYS.DeviceProtectionPasskeyLabel)}
-              </label>
-              <input
+              </Label>
+              <Input
                 id="device-protection-label"
-                class={onboarding
-                  ? 'device-setup-input w-full'
-                  : 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30'}
+                variant={onboarding ? 'setup' : 'rounded'}
+                class="w-full"
                 type="text"
                 autocomplete="off"
                 placeholder={vault.t(
@@ -457,8 +454,9 @@
                     if (!vault.isVerifying) void createPasskey()
                   }}
                 >
-                  <button
+                  <Button
                     type="submit"
+                    variant="plain"
                     class="choice-main"
                     disabled={vault.isVerifying}
                     aria-describedby={enrollmentId + '-create-hint'}
@@ -471,10 +469,10 @@
                       <span id={enrollmentId + '-create-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunCreateHint)}</span>
                     </span>
                     <ChevronRight class="choice-chevron" size={18} aria-hidden="true" />
-                  </button>
+                  </Button>
                   <div class="create-footer">
-                    <button
-                      type="button"
+                    <Button
+                      variant="plain"
                       class="passkey-options"
                       aria-controls={enrollmentId}
                       aria-expanded={enrolling}
@@ -484,16 +482,16 @@
                     >
                       {vault.t(I18N_KEYS.DeviceProtectionOptions)}
                       <ChevronDown size={14} aria-hidden="true" />
-                    </button>
+                    </Button>
                     <div id={enrollmentId} hidden={!enrolling} data-testid="device-protection-options">
                       <div class="grid gap-3 pt-3">{@render enrollmentFields()}</div>
                     </div>
                   </div>
                 </form>
                 <OptionDivider {vault} />
-                <button
-                  type="button"
-                  bind:this={existingChoice}
+                <Button
+                  variant="plain"
+                  bind:ref={existingChoice}
                   class="choice-card choice-main existing-card"
                   disabled={vault.isVerifying}
                   aria-labelledby={enrollmentId + '-existing'}
@@ -507,18 +505,18 @@
                     <span id={enrollmentId + '-existing-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunExistingHint)}</span>
                   </span>
                   <ChevronRight class="choice-chevron" size={16} aria-hidden="true" />
-                </button>
+                </Button>
               </div>
             {:else if invited}
-              <button
-                type="button"
-                bind:this={addDeviceChoice}
-                class={primaryClass}
+              <Button
+                variant="setup"
+                bind:ref={addDeviceChoice}
+                class="w-full"
                 aria-describedby={enrollmentId + '-add'}
                 disabled={vault.isVerifying}
                 data-testid="receiver-add-new-device"
                 onclick={addInvitedDevice}
-                >{vault.t(I18N_KEYS.ReceiverAddNewDevice)}</button
+                >{vault.t(I18N_KEYS.ReceiverAddNewDevice)}</Button
               >
               <p
                 id={enrollmentId + '-add'}
@@ -534,10 +532,10 @@
               >
                 {vault.t(I18N_KEYS.ReceiverRestoreDeviceHint)}
               </p>
-              <button
-                type="button"
-                bind:this={chooseCreation}
-                class="device-setup-secondary enroll-disclosure"
+              <Button
+                variant="setup-secondary"
+                bind:ref={chooseCreation}
+                class="enroll-disclosure"
                 {...enrolling ? { 'aria-controls': enrollmentId } : {}}
                 aria-expanded={enrolling}
                 disabled={vault.isVerifying}
@@ -552,7 +550,7 @@
                   ></span
                 >
                 <ChevronDown size={16} aria-hidden="true" />
-              </button>
+              </Button>
             {/if}
             {#if !firstRunChoices && (enrolling || creationOnly)}
               <form
@@ -569,35 +567,35 @@
                 }}
               >
                 {@render enrollmentFields()}
-                <button
+                <Button
                   type="submit"
-                  class={primaryClass}
+                  variant="setup"
+                  class="w-full"
                   disabled={vault.isVerifying}
                   data-testid="device-protection-setup-btn"
                   >{vault.t(
                     I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
-                  )}</button
+                  )}</Button
                 >
-                {#if !creationOnly && !invited}<button
-                    type="button"
-                    class="device-setup-secondary"
+                {#if !creationOnly && !invited}<Button
+                    variant="setup-secondary"
                     disabled={vault.isVerifying}
                     data-testid="device-protection-cancel-enrollment"
                     onclick={() => void toggleEnrollment(false)}
-                    >{vault.t(I18N_KEYS.CommonCancel)}</button
+                    >{vault.t(I18N_KEYS.CommonCancel)}</Button
                   >{/if}
               </form>
             {:else if !firstRunChoices && !invited}
-              <button
-                type="button"
-                bind:this={chooseCreation}
-                class={primaryClass}
+              <Button
+                variant="setup"
+                bind:ref={chooseCreation}
+                class="w-full"
                 disabled={vault.isVerifying}
                 data-testid="device-protection-create-new-choice"
                 onclick={() => void toggleEnrollment(true)}
                 >{vault.t(
                   I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
-                )}</button
+                )}</Button
               >
               {@render reusePasskey()}
             {/if}
@@ -611,7 +609,7 @@
             {/if}
           {:else}
             <Button
-              class={primaryClass}
+              class="w-full"
               disabled={vault.isVerifying}
               data-testid="device-protection-setup-btn"
               onclick={() => void createPasskey()}
@@ -654,7 +652,7 @@
       {/if}
     {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
       <Button
-        class={primaryClass}
+        class={onboarding ? 'device-setup-primary w-full' : 'w-full'}
         disabled={vault.isVerifying}
         data-testid="device-protection-unlock-btn"
         onclick={() =>
@@ -708,17 +706,15 @@
 </Card>
 
 <style>
-  .device-setup-secondary.enroll-disclosure {
+  .create-workflow > :global(.device-setup-secondary.enroll-disclosure) {
     width: 100%;
     padding-inline: 0.8rem;
     border: 1px solid var(--input);
     text-decoration: none;
-  }
-  .device-setup-secondary.enroll-disclosure {
     justify-content: space-between;
     margin-top: 0.25rem;
   }
-  .enroll-disclosure[aria-expanded='true'] :global(svg) {
+  .create-workflow > :global(.enroll-disclosure[aria-expanded='true']) :global(svg) {
     transform: rotate(180deg);
   }
   .passkey-choices {
@@ -727,7 +723,7 @@
     margin: 1.25rem 0 0;
     gap: 0.75rem;
   }
-  .choice-card {
+  .passkey-choices :global(.choice-card) {
     display: grid;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -736,13 +732,13 @@
     overflow: hidden;
     transition: border-color 120ms, background-color 120ms;
   }
-  .create-card {
+  .passkey-choices .create-card {
     border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
   }
-  .create-card:has(.choice-main:hover:enabled) {
+  .passkey-choices .create-card:has(:global(.choice-main:hover:enabled)) {
     border-color: var(--primary);
   }
-  .choice-main {
+  .passkey-choices :global(.choice-main) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -753,11 +749,11 @@
     color: inherit;
     text-align: start;
   }
-  .choice-main:focus-visible {
+  .passkey-choices :global(.choice-main:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
-  .choice-main:disabled {
+  .passkey-choices :global(.choice-main:disabled) {
     opacity: 0.55;
   }
   .choice-icon {
@@ -782,11 +778,11 @@
     font-size: 1rem;
     font-weight: 600;
   }
-  .choice-main :global(.choice-chevron) {
+  .passkey-choices :global(.choice-main) :global(.choice-chevron) {
     color: var(--muted-foreground);
     transition: transform 120ms, color 120ms;
   }
-  .choice-main:hover:enabled :global(.choice-chevron) {
+  .passkey-choices :global(.choice-main:hover:enabled) :global(.choice-chevron) {
     color: var(--foreground);
     transform: translateX(2px);
   }
@@ -794,42 +790,42 @@
     padding: 0.5rem 1rem 0.625rem;
     border-top: 1px solid var(--border);
   }
-  .passkey-options {
+  .create-footer > :global(.passkey-options) {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
   }
-  .passkey-options:hover:enabled {
+  .create-footer > :global(.passkey-options:hover:enabled) {
     color: var(--foreground);
   }
-  .passkey-options:focus-visible {
+  .create-footer > :global(.passkey-options:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  .passkey-options[aria-expanded='true'] :global(svg) {
+  .create-footer > :global(.passkey-options[aria-expanded='true']) :global(svg) {
     transform: rotate(180deg);
   }
-  .existing-card {
+  .passkey-choices :global(.existing-card) {
     gap: 0.75rem;
     padding: 0.625rem 1rem;
     background: transparent;
   }
-  .existing-card:hover:enabled {
+  .passkey-choices :global(.existing-card:hover:enabled) {
     border-color: var(--muted-foreground);
     background: var(--accent);
   }
-  .existing-card .choice-icon {
+  .passkey-choices :global(.existing-card) .choice-icon {
     width: 2.25rem;
     height: 2.25rem;
     background: var(--muted);
     color: var(--foreground);
   }
-  .existing-card .choice-text strong {
+  .passkey-choices :global(.existing-card) .choice-text strong {
     font-size: 0.9375rem;
   }
-  .existing-card .choice-text {
+  .passkey-choices :global(.existing-card) .choice-text {
     font-size: 0.75rem;
   }
 </style>

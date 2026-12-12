@@ -5,6 +5,7 @@ connections go. Shown where unlocking happens: setup tucks it behind a quiet
 question, other unlock surfaces show the reset panel directly.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { CloudOff, RotateCcw, ShieldCheck, Smartphone } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { DeviceProtectionRecoveryActions } from '$lib/vault/device-protection.svelte'
@@ -69,8 +70,8 @@ question, other unlock surfaces show the reset panel directly.
         {vault.t(I18N_KEYS.DeviceProtectionRecoveryRejoin)}
       </li>
     </ul>
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="recovery-reset"
       disabled={vault.isVerifying}
       data-testid="device-protection-recovery-btn"
@@ -78,7 +79,7 @@ question, other unlock surfaces show the reset panel directly.
     >
       <RotateCcw size={15} aria-hidden="true" />
       {vault.t(I18N_KEYS.DeviceProtectionUnavailableRecoveryAction)}
-    </button>
+    </Button>
   </div>
 {/snippet}
 
@@ -147,7 +148,7 @@ question, other unlock surfaces show the reset panel directly.
   [data-effect='keeps'] :global(svg) {
     color: var(--success);
   }
-  .recovery-reset {
+  .recovery-panel > :global(.recovery-reset) {
     display: inline-flex;
     align-items: center;
     justify-self: start;
@@ -161,14 +162,14 @@ question, other unlock surfaces show the reset panel directly.
     font-weight: 500;
     transition: background-color 120ms;
   }
-  .recovery-reset:enabled:hover {
+  .recovery-panel > :global(.recovery-reset:enabled:hover) {
     background: color-mix(in oklab, var(--destructive) 12%, transparent);
   }
-  .recovery-reset:focus-visible {
+  .recovery-panel > :global(.recovery-reset:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  .recovery-reset:disabled {
+  .recovery-panel > :global(.recovery-reset:disabled) {
     opacity: 0.55;
   }
 </style>
