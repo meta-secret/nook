@@ -13,9 +13,8 @@ use nook_core::{AgeArmoredCiphertext, IdentityVaultEventId, StoreId};
 use rexie::TransactionMode;
 mod progress;
 mod resolution;
-use progress::{
-    PendingIdentityReconciliation, PendingIdentityReconciliationProgress, ReconciliationUpdate,
-};
+pub(crate) use progress::PendingIdentityReconciliation;
+use progress::{PendingIdentityReconciliationProgress, ReconciliationUpdate};
 #[cfg(all(test, target_arch = "wasm32"))]
 use resolution::EpochObservation;
 pub(crate) enum VerifiedPreviousEpoch {
@@ -23,6 +22,7 @@ pub(crate) enum VerifiedPreviousEpoch {
     Verified(IdentityVaultEventId),
 }
 const PENDING_IDENTITY_RECONCILIATION_PREFIX: &str = "pending_identity_reconciliation_v2:";
+// Only destructive reset enumerates retired V1 keys. Live progress starts at V2.
 const LEGACY_IDENTITY_RECONCILIATION_PREFIX: &str = "pending_identity_reconciliation_v1:";
 
 pub(crate) enum PendingIdentityRotation {

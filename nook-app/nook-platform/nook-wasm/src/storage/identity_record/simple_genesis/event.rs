@@ -6,7 +6,7 @@
 //! Sealed signer preparation and exact-marker event pinning.
 use super::{
     PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis, PendingSimpleGenesisEvent,
-    PinnedSimpleGenesisEvent,
+    PendingSimpleGenesisV1, PinnedSimpleGenesisEvent,
 };
 use crate::StoredStringRecord;
 use crate::{IndexedDbUpdate, NookDatabase};
@@ -32,7 +32,7 @@ struct PreparedSimpleGenesisEvent {
     proposed_signing_seed: String,
     proposed_signing_seed_envelope: AgeArmoredCiphertext,
 }
-impl PendingSimpleGenesis {
+impl PendingSimpleGenesisV1 {
     fn prepare_event(
         &self,
         input: SimpleGenesisEventInput<'_>,
@@ -98,7 +98,7 @@ impl PreparedSimpleGenesisEvent {
                     ));
                 }
                 let pinned = match current.event_state.clone() {
-                    PendingSimpleGenesisEvent::AwaitingEvent => {
+                    PendingSimpleGenesisEvent::AwaitingEvent {} => {
                         current.event_state = PendingSimpleGenesisEvent::EventPinned {
                             event_yaml: proposed_yaml.clone(),
                             signing_seed_envelope: proposed_signing_seed_envelope.clone(),

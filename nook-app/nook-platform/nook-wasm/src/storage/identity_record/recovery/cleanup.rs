@@ -7,6 +7,9 @@
 
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{NookDatabase, NookError};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, VersionFamily, Versioned, VersionedObject,
+};
 use rexie::TransactionMode;
 
 use super::RetiredInstallation;
@@ -22,13 +25,55 @@ pub(crate) const PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY: &str =
     "pending_local_identity_recovery_cleanup_v1";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub(crate) struct LocalIdentityRecovery {
+#[serde(deny_unknown_fields)]
+pub(crate) struct LocalIdentityRecoveryV1 {
     #[serde(default)]
     pub(crate) retired_app_id: RetiredInstallation,
     pub(crate) has_remaining_local_identities: bool,
 }
 
-impl LocalIdentityRecovery {
+impl Versioned for LocalIdentityRecoveryV1 {
+    type Family = LocalIdentityRecoveryVersions;
+    const VERSION: u32 = 1;
+}
+
+pub(crate) type LocalIdentityRecovery = Current<LocalIdentityRecoveryVersions>;
+
+pub(crate) enum LocalIdentityRecoveryVersions {
+    V1(LocalIdentityRecoveryV1),
+}
+
+impl VersionFamily for LocalIdentityRecoveryVersions {
+    type History = Initial<LocalIdentityRecoveryV1>;
+    const ID: ObjectId = ObjectId::LocalIdentityRecovery;
+
+    fn version(&self) -> u32 {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        let Self::V1(value) = self;
+        Ok(value)
+    }
+}
+
+impl LocalIdentityRecoveryV1 {
+    fn decode(raw: &str) -> Result<LocalIdentityRecovery, NookError> {
+        let stored: Self = serde_json::from_str(raw)
+            .map_err(|_| NookError::IndexedDb("Recovery cleanup decode error.".to_owned()))?;
+        LocalIdentityRecoveryVersions::V1(stored)
+            .curr()
+            .map_err(nook_core::MultiDeviceError::from)
+            .map_err(NookError::from)
+    }
+
+    fn encode(&self) -> Result<String, NookError> {
+        serde_json::to_string(self)
+            .map_err(|_| NookError::IndexedDb("Recovery cleanup encode error.".to_owned()))
+    }
+
     pub(super) async fn load_pending(
         store: &rexie::Store,
     ) -> Result<RecoveryCleanupState, NookError> {
@@ -49,11 +94,7 @@ impl LocalIdentityRecovery {
         let raw: String = serde_wasm_bindgen::from_value(value).map_err(|error| {
             NookError::IndexedDb(format!("Recovery cleanup value error: {error:?}"))
         })?;
-        serde_json::from_str(&raw)
-            .map(RecoveryCleanupState::Pending)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Recovery cleanup decode error: {error}"))
-            })
+        Self::decode(&raw).map(RecoveryCleanupState::Pending)
     }
 
     pub(crate) async fn has_pending() -> Result<bool, NookError> {
@@ -64,9 +105,7 @@ impl LocalIdentityRecovery {
     }
 
     pub(super) async fn write_pending(&self, store: &rexie::Store) -> Result<(), NookError> {
-        let raw = serde_json::to_string(self).map_err(|error| {
-            NookError::IndexedDb(format!("Recovery cleanup encode error: {error}"))
-        })?;
+        let raw = self.encode()?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY)
             .map_err(|error| {
                 NookError::IndexedDb(format!("Recovery cleanup key error: {error:?}"))
@@ -121,6 +160,33 @@ mod tests {
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
+
+    #[test]
+    fn cleanup_key_preserves_nullable_target_and_rejects_unknown_schema() -> anyhow::Result<()> {
+        let marker = LocalIdentityRecovery {
+            retired_app_id: RetiredInstallation::Unattributed,
+            has_remaining_local_identities: true,
+        };
+        assert_eq!(
+            PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY,
+            "pending_local_identity_recovery_cleanup_v1"
+        );
+        let encoded = marker.encode()?;
+        assert_eq!(
+            encoded,
+            r#"{"retired_app_id":null,"has_remaining_local_identities":true}"#
+        );
+        assert_eq!(LocalIdentityRecovery::decode(&encoded)?, marker);
+        assert_eq!(
+            LocalIdentityRecovery::decode(r#"{"has_remaining_local_identities":true}"#)?,
+            marker
+        );
+        assert!(
+            LocalIdentityRecovery::decode(r#"{"version":2,"has_remaining_local_identities":true}"#)
+                .is_err()
+        );
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     #[cfg_attr(
