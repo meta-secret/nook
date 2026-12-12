@@ -25,7 +25,7 @@ class CardPinUnlockScenario {
 }
 
 describe('PIN unlock on an identity card', () => {
-  test('only submission sends the entered PIN and cancel never submits', async () => {
+  test('cancel clears the PIN and requires re-entry', async () => {
     const { props, view } = CardPinUnlockScenario.render()
     const pin = view.getByLabelText(I18N_KEYS.DeviceProtectionPinLabel)
     const submit = view.getByTestId('card-pin-submit')
@@ -42,19 +42,37 @@ describe('PIN unlock on an identity card', () => {
     }
     await fireEvent.click(view.getByRole('button', cancel))
     expect(props.onCancel).toHaveBeenCalledOnce()
+    expect(pin).toHaveProperty('value', '')
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    await fireEvent.submit(view.getByTestId('card-pin-unlock'))
     expect(props.onUnlock).not.toHaveBeenCalled()
+    const retry: Parameters<typeof fireEvent.input>[1] = {
+      target: { value: '0456' },
+    }
+    await fireEvent.input(pin, retry)
     await fireEvent.click(submit)
-    expect(props.onUnlock).toHaveBeenCalledExactlyOnceWith('0123')
+    expect(props.onUnlock).toHaveBeenCalledExactlyOnceWith('0456')
+    expect(pin).toHaveProperty('value', '')
+    expect(submit.hasAttribute('disabled')).toBe(true)
   })
 
-  test('a wrong PIN shows why and offers PIN recovery in the prompt', () => {
-    const { vault, view } = CardPinUnlockScenario.render()
+  test('a wrong PIN is cleared before recovery is offered', async () => {
+    const { vault, props, view } = CardPinUnlockScenario.render()
+    const field = view.getByTestId('card-pin-input')
+    const input: Parameters<typeof fireEvent.input>[1] = {
+      target: { value: '0000' },
+    }
+    await fireEvent.input(field, input)
+    await fireEvent.click(view.getByTestId('card-pin-submit'))
+    expect(props.onUnlock).toHaveBeenCalledExactlyOnceWith('0000')
+    expect(field).toHaveProperty('value', '')
     expect(view.queryAllByTestId('card-pin-error')).toHaveLength(0)
     expect(view.queryAllByTestId('device-recovery')).toHaveLength(0)
 
     vault.errorMsg = 'The PIN did not unlock this browser.'
     flushSync()
 
+    expect(field).toHaveProperty('value', '')
     expect(view.getByTestId('card-pin-error').textContent).toContain(
       'The PIN did not unlock this browser.',
     )

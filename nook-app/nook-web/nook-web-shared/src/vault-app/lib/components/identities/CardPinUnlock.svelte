@@ -47,7 +47,14 @@ PIN and this browser's PIN recovery show here too.
   function submit(event: SubmitEvent): void {
     event.preventDefault();
     if (!pin) return;
-    void onUnlock(pin);
+    const entered = pin;
+    pin = "";
+    void onUnlock(entered);
+  }
+
+  function cancel(): void {
+    pin = "";
+    onCancel();
   }
 </script>
 
@@ -84,7 +91,7 @@ PIN and this browser's PIN recovery show here too.
     variant="plain"
     class="justify-self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
     disabled={isVerifying}
-    onclick={onCancel}
+    onclick={cancel}
   >
     {vault.t(I18N_KEYS.CommonCancel)}
   </Button>

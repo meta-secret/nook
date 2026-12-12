@@ -376,6 +376,45 @@ test('an unsupported passkey offers the PIN form and submits the entered values 
   expect(ready).toHaveBeenCalledOnce()
 })
 
+test('a failed PIN setup clears both fields for retry', async () => {
+  const setup = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupPinDeviceProtection')
+    .mockResolvedValueOnce(DeviceProtectionActionOutcome.Incomplete)
+    .mockResolvedValueOnce(DeviceProtectionActionOutcome.Ready)
+  const { view, ready } = dock(DeviceProtectionStatus.PinSetup)
+  const pin = view.getByTestId('device-protection-pin-input')
+  const confirmation = view.getByTestId('device-protection-pin-confirm')
+  const submit = view.getByTestId('device-protection-pin-setup-btn')
+  const first: Parameters<typeof fireEvent.input>[1] = {
+    target: { value: '123456' },
+  }
+  const second: Parameters<typeof fireEvent.input>[1] = {
+    target: { value: '012345' },
+  }
+  await fireEvent.input(pin, first)
+  await fireEvent.input(confirmation, second)
+  await fireEvent.click(submit)
+  expect(setup).toHaveBeenCalledOnce()
+  expect(ready).not.toHaveBeenCalled()
+  expect(pin).toHaveProperty('value', '')
+  expect(confirmation).toHaveProperty('value', '')
+  await fireEvent.input(pin, second)
+  await fireEvent.input(confirmation, second)
+  await fireEvent.click(submit)
+  type SetupRequest = Parameters<
+    DeviceProtectionActions['setupPinDeviceProtection']
+  >[0]
+  const retry: SetupRequest = {
+    pin: '012345',
+    confirmPin: '012345',
+    initializeSession: true,
+  }
+  expect(setup).toHaveBeenLastCalledWith(retry)
+  expect(ready).toHaveBeenCalledOnce()
+  expect(pin).toHaveProperty('value', '')
+  expect(confirmation).toHaveProperty('value', '')
+})
+
 test('an existing PIN offers a single unlock field without passkey registration', async () => {
   const pin = vi
     .spyOn(DeviceProtectionActions.prototype, 'unlockPinDeviceProtection')
@@ -388,6 +427,10 @@ test('an existing PIN offers a single unlock field without passkey registration'
     { target: { value: 'test-PIN' } },
   )
   await fireEvent.click(view.getByTestId('device-protection-pin-unlock-btn'))
+  expect(view.getByTestId('device-protection-pin-unlock-input')).toHaveProperty(
+    'value',
+    '',
+  )
   expect(pin).toHaveBeenCalledExactlyOnceWith({
     pin: 'test-PIN',
     initializeSession: true,

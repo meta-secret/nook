@@ -799,7 +799,7 @@ test.describe('passkey device-key protection', () => {
     )
 
     // Unlocking the selected vault from its panel asks for the PIN on its
-    // card; a wrong PIN stays there with this browser's PIN recovery.
+    // card. A failed attempt clears the field and offers PIN recovery.
     await openVaultPage(page)
     await expectFirstVaultOpen(page)
     await page.getByTestId('header-lock-vault-btn').click()
@@ -809,6 +809,8 @@ test.describe('passkey device-key protection', () => {
     await expect(page.getByTestId('card-pin-error')).toContainText(
       'The PIN or passphrase did not unlock this browser. Check it and try again.',
     )
+    await expect(page.getByTestId('card-pin-input')).toHaveValue('')
+    await expect(page.getByTestId('card-pin-submit')).toBeDisabled()
     await expect(page.getByTestId('device-recovery')).toHaveAttribute(
       'data-kind',
       'pin',

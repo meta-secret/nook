@@ -21,11 +21,13 @@
   let confirmPin = $state('')
   const field = $derived(onboarding ? 'setup' : 'rounded')
 
-  async function submit(event: SubmitEvent): Promise<void> {
+  function submit(event: SubmitEvent): void {
     event.preventDefault()
     if (vault.isVerifying) return
     const entry: DeviceProtectionPinEntry = { pin, confirmPin }
-    await onSubmit(entry)
+    pin = ''
+    confirmPin = ''
+    void onSubmit(entry)
   }
 </script>
 
