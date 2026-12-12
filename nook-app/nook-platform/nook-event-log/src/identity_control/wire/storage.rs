@@ -70,3 +70,77 @@ impl IdentityEvent {
             .map_err(|error| EventError::ParseStoredEvent(error.to_string()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity_control::test_fixtures::Fixture;
+    use nook_app_common::{Migration, MigrationError, ObjectVersion};
+
+    impl Fixture {
+        fn signed_v1(&self) -> anyhow::Result<IdentityEventV1> {
+            let genesis = self
+                .log
+                .genesis_id()
+                .and_then(|id| self.log.event(id))
+                .ok_or_else(|| anyhow::anyhow!("fixture has no genesis"))?;
+            Ok(IdentityEventV1 {
+                body: genesis.body.clone(),
+                signature: genesis.signature.clone(),
+            })
+        }
+    }
+
+    #[test]
+    fn signed_v1_migrates_through_the_reader_without_rewriting_the_event() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let legacy = fixture.signed_v1()?;
+        let bytes: EventStorageBytes = serde_yaml::to_string(&legacy)?.into_bytes().into();
+        let decoded: StoredIdentityEvent = serde_yaml::from_slice(bytes.as_ref())?;
+        assert_eq!(decoded.into_revision()?.version(), ObjectVersion::V1_0_0);
+        let current = IdentityEvent::parse_storage_bytes(&bytes)?;
+        assert_eq!(current.provenance, IdentityProvenanceV1::Unrecorded);
+        assert_eq!(current.body, legacy.body);
+        assert_eq!(current.signature, legacy.signature);
+        assert_eq!(
+            current.validate_envelope(&fixture.identity_id)?,
+            legacy.body.event_id()?
+        );
+        assert_eq!(current.serialize_storage_yaml()?, bytes);
+        let target = IdentityEventVersions::V1(legacy).migrate(Migration {
+            from: ObjectVersion::V1_0_0,
+            to: ObjectVersion::V2_0_0,
+        })?;
+        assert_eq!(target.version(), ObjectVersion::V2_0_0);
+        assert_eq!(target.into_payload()?, current);
+        Ok(())
+    }
+
+    #[test]
+    fn a_present_field_requires_v2_and_cannot_fall_back_to_v1() -> anyhow::Result<()> {
+        let legacy = Fixture::new()?.signed_v1()?;
+        let yaml = serde_yaml::to_string(&legacy)?;
+        for malformed in ["null", "{}", "{state: Recorded}", "{state: Future}", "[]"] {
+            let bytes = format!("{yaml}provenance: {malformed}\n")
+                .into_bytes()
+                .into();
+            assert!(IdentityEvent::parse_storage_bytes(&bytes).is_err());
+        }
+        let explicit = format!("{yaml}provenance: {{state: Unrecorded}}\n");
+        let stored: StoredIdentityEvent = serde_yaml::from_str(&explicit)?;
+        let source = stored.into_revision()?;
+        assert_eq!(source.version(), ObjectVersion::V2_0_0);
+        let downgrade = Migration {
+            from: ObjectVersion::V2_0_0,
+            to: ObjectVersion::V1_0_0,
+        };
+        assert!(
+            matches!(source.migrate(downgrade), Err(MigrationError::Unsupported(path)) if path == downgrade)
+        );
+        assert!(matches!(
+            IdentityEventVersions::V1(legacy).migrate(downgrade),
+            Err(MigrationError::SourceMismatch { .. })
+        ));
+        Ok(())
+    }
+}
