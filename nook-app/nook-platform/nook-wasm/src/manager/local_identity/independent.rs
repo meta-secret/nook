@@ -98,7 +98,7 @@ impl NookVaultManager {
             .complete(&prf)?
         };
         let app_key = AppKey::from_secret_str(material.identity_secret())?;
-        let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id)?;
+        let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
         self.persist_and_adopt_local_identity(
             app_key,
             material.record(),

@@ -10,8 +10,8 @@ use getrandom::fill;
 use iana::Algorithm;
 use js_sys::{JsString, Reflect, Uint8Array};
 use nook_core::{
-    DeviceKeyProtectionSetup, PasskeyAssertionRequest, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnUserHandle,
+    CreationRpId, DeviceKeyProtectionSetup, ObservedRpId, PasskeyAssertionRequest,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnUserHandle,
 };
 use passkey_types::{
     Bytes,
@@ -395,26 +395,27 @@ impl BrowserPasskeyClient {
 
 impl BrowserPasskeyClient {
     /// Use the same RP selection as the completed browser call. For an
-    /// omitted RP, WebAuthn uses the caller's effective domain, never its port.
-    pub(crate) fn ceremony_rp(rp_id: &str) -> Result<nook_core::CreationRpId, NookError> {
+    /// omitted RP, the browser uses the effective domain without its port.
+    /// Unsupported evidence never changes the result of authentication.
+    pub(crate) fn ceremony_rp(rp_id: &str) -> CreationRpId {
         let Some(window) = web_sys::window() else {
-            return Ok(nook_core::CreationRpId::Unrecorded);
+            return CreationRpId::Unrecorded;
         };
         let location = window.location();
-        match location.protocol().as_deref() {
-            Ok("https:" | "http:") => {}
-            Ok(_) => return Ok(nook_core::CreationRpId::Unrecorded),
-            Err(_) => return Err(NookError::invariant("Unavailable ceremony origin")),
-        }
-        let id = match Self::relying_party(rp_id) {
-            RelyingPartySelection::BrowserOrigin => location
-                .hostname()
-                .map_err(|_| NookError::invariant("Unavailable ceremony domain"))?,
-            RelyingPartySelection::Explicit(id) => id.to_ascii_lowercase(),
+        let Ok("https:" | "http:") = location.protocol().as_deref() else {
+            return CreationRpId::Unrecorded;
         };
-        Ok(nook_core::CreationRpId::Observed(
-            nook_core::ObservedRpId::try_from(id)?,
-        ))
+        let id = match Self::relying_party(rp_id) {
+            RelyingPartySelection::BrowserOrigin => location.hostname(),
+            RelyingPartySelection::Explicit(id) => Ok(id.to_ascii_lowercase()),
+        };
+        let Ok(host) = id else {
+            return CreationRpId::Unrecorded;
+        };
+        match ObservedRpId::try_from(host) {
+            Ok(id) => CreationRpId::Observed(id),
+            Err(_) => CreationRpId::Unrecorded,
+        }
     }
 
     fn relying_party(rp_id: &str) -> RelyingPartySelection {
@@ -572,6 +573,21 @@ mod tests {
     use super::*;
     use serde::de::DeserializeOwned;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn unsupported_ceremony_hosts_are_not_published() {
+        for host in [
+            "localhost:5173",
+            "example.com.",
+            "[::1]",
+            "user@example.com",
+        ] {
+            assert_eq!(
+                BrowserPasskeyClient::ceremony_rp(host),
+                CreationRpId::Unrecorded
+            );
+        }
+    }
 
     #[wasm_bindgen_test]
     fn blank_passkey_labels_use_the_persisted_default_name() {
