@@ -204,9 +204,7 @@ fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::{
-        Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    };
+    use nook_app_common::{Current, ObjectId, ObjectVersion, VersionFamily, Versioned};
     use serde_json::json;
 
     struct UnusedV1;
@@ -227,9 +225,9 @@ mod tests {
             UnusedV1::VERSION
         }
 
-        fn into_payload(self) -> Result<Current<Self>, MigrationError> {
+        fn curr(self) -> Current<Self> {
             let Self::V1(value) = self;
-            Ok(value)
+            value
         }
     }
 
@@ -255,6 +253,7 @@ mod tests {
         let descriptor = Unused::descriptor();
         let compiled = CompiledTypes(vec![Unused::discovered()]);
         assert_eq!(UnusedVersions::V1(UnusedV1).version(), descriptor.version());
+        let UnusedV1 = UnusedVersions::V1(UnusedV1).curr();
         assert!(compiled.check_membership(vec![descriptor]).is_ok());
         assert!(compiled.check_membership(vec![]).is_err());
         assert!(
