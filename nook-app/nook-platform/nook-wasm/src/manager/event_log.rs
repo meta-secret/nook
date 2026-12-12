@@ -562,7 +562,14 @@ impl NookVaultManager {
         Ok(yaml)
     }
 
-    pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
+    pub(in crate::manager) async fn destination_projection_yaml(
+        &self,
+    ) -> Result<nook_core::StoredVaultYaml, NookError> {
+        if self.vault.store_id.is_empty() {
+            return Err(NookError::Database(
+                "Vault store id is not initialized.".to_owned(),
+            ));
+        }
         // A session may have been reconstructed from events without loading
         // the original cache. Select its writer from the actual destination.
         let prior = match SimpleGeneration::native_format() {
@@ -571,10 +578,14 @@ impl NookVaultManager {
             }
             nook_core::VaultGenerationFormat::Isolated => VaultSnapshotLookup::NotStored,
         };
-        let yaml = self.session_projection_yaml(match &prior {
+        self.session_projection_yaml(match &prior {
             VaultSnapshotLookup::Stored(content) => content,
             VaultSnapshotLookup::NotStored => "",
-        })?;
+        })
+    }
+
+    pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
+        let yaml = self.destination_projection_yaml().await?;
         // The projection already contains its name. Update the registry during
         // this save rather than parsing and rewriting the same blob to label it.
         let label = match (&self.vault.projected_name, &self.vault.vault_name) {
