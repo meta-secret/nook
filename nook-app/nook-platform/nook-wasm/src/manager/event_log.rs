@@ -42,6 +42,11 @@ pub(super) struct BuiltVaultEvent {
     pub(super) bytes: Vec<u8>,
 }
 
+pub(super) enum LocalEventSnapshot {
+    Empty,
+    Recorded(nook_core::LocalEventStore),
+}
+
 impl NookVaultManager {
     pub(in crate::manager) async fn live_secret_dedup_state(
         &self,
@@ -252,12 +257,22 @@ impl NookVaultManager {
         Ok(self.event_log.key_epoch.clone())
     }
 
-    pub(in crate::manager) async fn event_log_has_events(&self) -> Result<bool, NookError> {
-        if self.vault.store_id.is_empty() {
-            return Ok(false);
+    pub(super) async fn local_event_snapshot(&self) -> Result<LocalEventSnapshot, NookError> {
+        if let "" = self.vault.store_id.as_str() {
+            return Ok(LocalEventSnapshot::Empty);
         }
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-        Ok(!store.event_ids().is_empty())
+        Ok(match store.event_ids().as_slice() {
+            [] => LocalEventSnapshot::Empty,
+            [_, ..] => LocalEventSnapshot::Recorded(store),
+        })
+    }
+
+    pub(in crate::manager) async fn event_log_has_events(&self) -> Result<bool, NookError> {
+        Ok(matches!(
+            self.local_event_snapshot().await?,
+            LocalEventSnapshot::Recorded(_)
+        ))
     }
 
     pub(in crate::manager) async fn append_vault_operations(
@@ -419,8 +434,7 @@ impl NookVaultManager {
         let user_records: Vec<nook_core::StoredSecretRecord> = live.into_values().collect();
         VaultUserRecordBatch::new(user_records).replace(&mut self.vault.meta);
         self.vault.mark_search_catalog_dirty();
-        VaultMetaGraphProjection::new(graph).materialize(&mut self.vault.meta)?;
-        self.ensure_sentinel_architecture_from_shares()?;
+        self.apply_event_membership(graph)?;
         if let Ok(identity) = self.device_identity() {
             drop(self.maybe_sync_self_into_roster(&identity));
         }
@@ -490,9 +504,7 @@ impl NookVaultManager {
         }
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
-        VaultMetaGraphProjection::new(&graph).materialize(&mut self.vault.meta)?;
-        self.ensure_sentinel_architecture_from_shares()?;
-        Ok(())
+        self.apply_event_membership(&graph)
     }
 
     /// Hydrate locked-session projection fields from the event graph.
@@ -505,11 +517,16 @@ impl NookVaultManager {
         if self.vault.store_id.trim().is_empty() {
             return Ok(());
         }
-        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-        let graph = store.load_graph(&self.vault.store_id)?;
-        VaultMetaGraphProjection::new(&graph).materialize(&mut self.vault.meta)?;
-        self.ensure_sentinel_architecture_from_shares()?;
-        Ok(())
+        self.materialize_vault_meta_from_events().await
+    }
+
+    /// Project membership and share policy without requiring vault keys.
+    pub(super) fn apply_event_membership(
+        &mut self,
+        graph: &nook_core::EventGraph,
+    ) -> Result<(), NookError> {
+        VaultMetaGraphProjection::new(graph).materialize(&mut self.vault.meta)?;
+        self.ensure_sentinel_architecture_from_shares()
     }
 
     fn session_projection_yaml(&self) -> Result<nook_core::StoredVaultYaml, NookError> {
