@@ -66,11 +66,16 @@ pub trait ReadNested: VersionFamily {
 
 /// The version has been read. The next sequence element is its payload.
 pub struct NestedPayload<A> {
-    pub version: ObjectVersion,
+    version: ObjectVersion,
     pair: A,
 }
 
 impl<A> NestedPayload<A> {
+    #[must_use]
+    pub const fn version(&self) -> ObjectVersion {
+        self.version
+    }
+
     /// Read exactly one concrete payload, checking its tag before deserializing.
     ///
     /// # Errors

@@ -309,6 +309,14 @@ pub trait Versioned: Sized + 'static {
     type Family: VersionFamily;
 
     /// Convert to a strictly newer concrete payload of the same family.
+    /// A conversion alone cannot authorize crossing family boundaries.
+    ///
+    /// ```compile_fail,E0271
+    /// use nook_app_common::Versioned;
+    /// fn unrelated<A: Versioned, B: Versioned + From<A>>(value: A) -> B {
+    ///     value.upgrade()
+    /// }
+    /// ```
     #[must_use]
     fn upgrade<T>(self) -> T
     where
@@ -348,6 +356,41 @@ pub struct VersionedObject {
 
 impl VersionedObject {
     /// Read the discriminator from the exact payload type in a family variant.
+    /// The current payload must be at least as new as every supported variant.
+    ///
+    /// ```compile_fail,E0080
+    /// use nook_app_common::{MigrationError, ObjectId, ObjectVersion, Versioned, VersionedObject, VersionFamily};
+    /// struct First;
+    /// struct Second;
+    /// enum Family { V1(First), V2(Second) }
+    /// impl Versioned for First {
+    ///     const VERSION: ObjectVersion = ObjectVersion::new(1);
+    ///     type Family = Family;
+    /// }
+    /// impl Versioned for Second {
+    ///     const VERSION: ObjectVersion = ObjectVersion::new(2);
+    ///     type Family = Family;
+    /// }
+    /// impl VersionFamily for Family {
+    ///     const ID: ObjectId = ObjectId::DeviceMode;
+    ///     type Current = First;
+    ///     fn version(&self) -> ObjectVersion {
+    ///         match self {
+    ///             Self::V1(first) => VersionedObject::version_of(first),
+    ///             Self::V2(second) => VersionedObject::version_of(second),
+    ///         }
+    ///     }
+    ///     fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    ///         match self {
+    ///             Self::V1(first) => Ok(first),
+    ///             Self::V2(_) => Err(MigrationError::TargetMismatch {
+    ///                 requested: First::VERSION, actual: Second::VERSION,
+    ///             }),
+    ///         }
+    ///     }
+    /// }
+    /// const _: ObjectVersion = VersionedObject::version_of(&Second);
+    /// ```
     #[must_use]
     pub const fn version_of<T: Versioned>(_: &T) -> ObjectVersion {
         const {
@@ -573,12 +616,14 @@ mod tests {
         const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V4;
 
         fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-            match payload.version {
+            match payload.version() {
                 ModeV1::VERSION => payload.read().map(Self::V1),
                 ModeV2::VERSION => match payload.read()? {
                     // A faulty historical reader must not substitute a different version.
                     ModeV2::Substituted => Ok(Self::V1(ModeV1)),
-                    value => Ok(Self::V2(value)),
+                    value @ (ModeV2::Offline | ModeV2::Online | ModeV2::Stalled) => {
+                        Ok(Self::V2(value))
+                    }
                 },
                 _ => Err(payload.unsupported()),
             }
@@ -713,6 +758,11 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn rejects_a_future_tag_even_when_the_payload_shape_matches() {
+        assert!(serde_json::from_str::<Nested<LabelVersions>>(r#"[2,"Personal"]"#).is_err());
     }
 
     #[test]
