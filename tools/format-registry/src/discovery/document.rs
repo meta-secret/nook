@@ -391,6 +391,71 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_selected_v1_payload_uses_the_original_archive_path() -> Result<()> {
+        let family = "models::Event";
+        let v1 = "models::EventV1";
+        let v2 = "models::EventV2";
+        let mut graph = Graph::default();
+        graph.versions.insert(
+            v1.into(),
+            Declaration {
+                id: ObjectId::VaultEvent,
+                version: ObjectVersion::V1_0_0,
+            },
+        );
+        assert!(graph.check_families().is_err());
+        graph.current.insert(family.into(), v1.into());
+        graph.check_families()?;
+        assert_eq!(graph.archive_path(v1), family);
+        assert_eq!(graph.archive_path("models::RenamedV1"), "models::RenamedV1");
+        assert_eq!(graph.archive_path("other::EventV1"), "other::EventV1");
+
+        graph.current.insert(family.into(), v2.into());
+        assert!(graph.check_families().is_err());
+        graph.versions.insert(
+            v2.into(),
+            Declaration {
+                id: ObjectId::VaultEvent,
+                version: ObjectVersion::V2_0_0,
+            },
+        );
+        assert!(graph.check_families().is_err());
+        assert!(graph.versions.remove(v1).is_some());
+        graph.check_families()?;
+        assert_eq!(graph.current_payload(family)?, v2);
+        assert_eq!(graph.archive_path(v2), v2);
+        assert_eq!(graph.archive_path(v1), v1);
+    }
+
+    #[test]
+    fn a_family_cannot_silently_rename_or_relabel_its_current_payload() -> Result<()> {
+        let mut graph = Graph::default();
+        graph
+            .current
+            .insert("models::Event".into(), "models::RenamedV1".into());
+        graph.versions.insert(
+            "models::RenamedV1".into(),
+            Declaration {
+                id: ObjectId::IdentityEvent,
+                version: ObjectVersion::V1_0_0,
+            },
+        );
+        assert!(graph.check_families().is_err());
+        graph.current.clear();
+        graph
+            .current
+            .insert("models::Renamed".into(), "models::RenamedV1".into());
+        graph.check_families()?;
+        let declaration = graph
+            .versions
+            .get_mut("models::RenamedV1")
+            .ok_or_else(|| err("missing payload declaration"))?;
+        declaration.version = ObjectVersion::V2_0_0;
+        assert!(graph.check_families().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn undeclared_objects_and_versions_cannot_enter_the_inventory() {
         let mut id = json!({"name":"ID","inner":{"assoc_const":{"value":"ObjectId::VaultEvent"}}});
         let mut version =

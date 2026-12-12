@@ -17,6 +17,7 @@ use super::{
 };
 use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use serde::de::Error as DecodeError;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
@@ -297,7 +298,11 @@ impl WrappedDeviceIdentity {
         serde_json::to_string(record).map_err(DeviceKeyProtectionError::Serialize)
     }
     pub fn parse(raw: &str) -> DeviceKeyProtectionResult<Self> {
-        serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)
+        let record: WrappedDeviceIdentityV1 =
+            serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)?;
+        WrappedDeviceIdentityVersions::V1(record)
+            .into_current()
+            .map_err(|error| DeviceKeyProtectionError::Parse(DecodeError::custom(error)))
     }
 }
 impl PasskeyKeyInput<'_> {
@@ -340,6 +345,14 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn wrapped_identity_rejects_an_incomplete_envelope_as_a_parse_error() {
+        assert!(matches!(
+            WrappedDeviceIdentity::parse(r#"{"version":1}"#),
+            Err(DeviceKeyProtectionError::Parse(_))
+        ));
+    }
+
     #[test]
     fn passkey_derived_record_stores_only_recovery_metadata() -> anyhow::Result<()> {
         let credential_id = WebAuthnCredentialId::try_from(vec![7u8; 48])?;
