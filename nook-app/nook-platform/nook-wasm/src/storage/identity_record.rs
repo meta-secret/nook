@@ -168,8 +168,8 @@ impl NookDatabase {
 
 impl NookDatabase {
     fn decode_directory_value(raw: &str) -> Result<IdentityDirectory, NookError> {
-        let directory = IdentityDirectoryV1::decode(raw).map_err(|error| {
-            NookError::IndexedDb(format!("Identity directory decode error: {error}"))
+        let directory = IdentityDirectoryV1::decode(raw).map_err(|_| {
+            NookError::IndexedDb("Identity directory decode error: invalid record.".into())
         })?;
         directory
             .into_validated()
@@ -597,6 +597,16 @@ mod tests {
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
+
+    #[test]
+    fn directory_decode_error_does_not_echo_stored_fields() {
+        let invalid = r#"{"private-field":"private-value"}"#;
+        assert!(matches!(
+            NookDatabase::decode_directory_value(invalid),
+            Err(NookError::IndexedDb(message))
+                if message == "Identity directory decode error: invalid record."
+        ));
+    }
 
     #[wasm_bindgen_test]
     async fn existing_app_key_resolution_ignores_another_tabs_selection() -> Result<(), NookError> {
