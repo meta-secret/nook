@@ -49,9 +49,9 @@ pub(super) enum LocalEventSnapshot {
 
 impl VaultSessionState {
     pub(super) fn store_identity(&self) -> VaultStoreIdentityRef<'_> {
-        match self.store_id.is_empty() {
-            true => VaultStoreIdentityRef::Unassigned,
-            false => VaultStoreIdentityRef::Assigned(&self.store_id),
+        match self.store_id.as_str() {
+            "" => VaultStoreIdentityRef::Unassigned,
+            assigned => VaultStoreIdentityRef::Assigned(assigned),
         }
     }
 }
