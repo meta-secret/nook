@@ -2,7 +2,7 @@
 //! belongs to the child and is never expanded into the parent's descriptor.
 use serde_json::{Value, json};
 
-use super::document::{Declaration, Family, Graph, NestedReader, array};
+use super::document::{Declaration, Family, Graph, array};
 use super::{Result, err};
 
 impl Graph {
@@ -36,12 +36,24 @@ impl Graph {
     pub(super) fn nested_family(&self, name: &str) -> Result<&Family> {
         let family = self.family(name)?;
         let shape = self.shape(name)?;
-        match self.nested_readers.get(name) {
-            None => return Err(err(format!("nested family {name} requires ReadNested"))),
-            Some(NestedReader::CurrentOnly) if array(&shape.definition["variants"])?.len() > 1 => {
-                return Err(err(format!("nested family {name} requires read_older")));
-            }
-            Some(NestedReader::CurrentOnly | NestedReader::WithHistorical) => {}
+        let readers = self
+            .nested_readers
+            .get(name)
+            .ok_or_else(|| err(format!("nested family {name} requires ReadNested")))?;
+        let variants = array(&shape.definition["variants"])?;
+        let (_, historical) = variants
+            .split_last()
+            .ok_or_else(|| err("empty nested family"))?;
+        if historical.len() != readers.len()
+            || !historical.iter().all(|variant| {
+                variant["name"]
+                    .as_str()
+                    .is_some_and(|tag| readers.contains(tag))
+            })
+        {
+            return Err(err(format!(
+                "nested family {name} requires read_older to cover each historical variant exactly once"
+            )));
         }
         if shape.kind != "enum"
             || shape.definition["attrs"] != json!(["#[serde(untagged)]"])
@@ -53,7 +65,7 @@ impl Graph {
             )));
         }
         // A variant hook could bypass the registered payload's writer.
-        for variant in array(&shape.definition["variants"])? {
+        for variant in variants {
             if !array(&variant["attrs"])?.is_empty()
                 || !array(&variant["body"]["fields"][0]["attrs"])?.is_empty()
             {
