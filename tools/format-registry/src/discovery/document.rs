@@ -27,17 +27,11 @@ pub(super) struct Declaration {
 
 pub(super) struct Family {
     pub id: ObjectId,
-    pub history: Vec<String>,
+    pub current: String,
+    pub advances: bool,
 }
 
 impl Family {
-    pub(super) fn latest(&self) -> Result<&str> {
-        self.history
-            .last()
-            .map(String::as_str)
-            .ok_or_else(|| err("empty typed history"))
-    }
-
     fn identity(value: &str) -> Result<ObjectId> {
         value
             .strip_prefix("ObjectId::")
@@ -51,11 +45,18 @@ pub(super) struct Graph {
     pub shapes: BTreeMap<String, Result<Shape>>,
     pub versions: BTreeMap<String, Declaration>,
     pub families: BTreeMap<String, Family>,
+    pub conversions_from: BTreeSet<(String, String)>,
+    pub nested_readers: BTreeMap<String, NestedReader>,
     pub handwritten: BTreeSet<String>,
     pub derived_writers: BTreeSet<String>,
     pub serializers: BTreeSet<String>,
     pub deserializers: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
+}
+
+pub(super) enum NestedReader {
+    CurrentOnly,
+    WithHistorical,
 }
 
 impl Graph {
@@ -89,73 +90,98 @@ impl Graph {
             .ok_or_else(|| err(format!("missing family {path}")))
     }
 
-    // Each enum must own exactly the revisions in its typed history, including
-    // historical readers. Only the final payload is callable as a live descriptor.
+    // Preserve compiler declaration order. Never sort the variants or infer
+    // missing revisions from a suffix, the current type or an archived list.
+    pub(super) fn payloads(&self, name: &str) -> Result<Vec<&str>> {
+        let stem = name
+            .rsplit("::")
+            .next()
+            .and_then(|s| s.strip_suffix("Versions"))
+            .ok_or_else(|| err(format!("expected a named version family at {name}")))?;
+        let shape = self.shape(name)?;
+        if shape.kind != "enum" {
+            return Err(err(format!("expected a version enum at {name}")));
+        }
+        let mut payloads = Vec::new();
+        let mut previous = None;
+        for variant in array(&shape.definition["variants"])? {
+            let body = &variant["body"];
+            let [field] = array(&body["fields"])?.as_slice() else {
+                return Err(err(format!("expected one payload per variant of {name}")));
+            };
+            let payload = string(&field["ty"]["path"])?;
+            let declaration = self
+                .versions
+                .get(payload)
+                .ok_or_else(|| err(format!("unregistered payload {payload} in {name}")))?;
+            let version = declaration.version;
+            let suffix = format!("V{version}");
+            let leaf = payload.rsplit("::").next();
+            if body["style"] != "tuple"
+                || !field["ty"]["args"].is_null()
+                || declaration.family != name
+                || previous.is_some_and(|prior| prior >= version)
+                || string(&variant["name"])? != suffix
+                || leaf != Some(format!("{stem}{suffix}").as_str())
+            {
+                return Err(err(format!(
+                    "invalid revision {version} for {payload} in {name}"
+                )));
+            }
+            previous = Some(version);
+            payloads.push(payload);
+        }
+        Ok(payloads)
+    }
+
     pub(super) fn check_families(&self) -> Result<BTreeMap<String, &str>> {
         let mut current = BTreeMap::new();
         let mut owned = BTreeSet::new();
         let mut ids = BTreeSet::new();
+        // Serde adapters and ordinary domain conversions are outside this set.
+        let mut edges = self
+            .conversions_from
+            .iter()
+            .filter(|(from, to)| self.versions.contains_key(from) && self.versions.contains_key(to))
+            .map(|(from, to)| (from.as_str(), to.as_str()))
+            .collect::<BTreeSet<_>>();
         for (name, family) in &self.families {
             if !ids.insert(family.id) {
                 return Err(err(format!("duplicate family ID {}", family.id.wire_id())));
             }
-            let stem = name
-                .rsplit("::")
-                .next()
-                .and_then(|s| s.strip_suffix("Versions"))
-                .ok_or_else(|| err(format!("expected a named version family at {name}")))?;
-            let shape = self.shape(name)?;
-            let mut variants = BTreeMap::new();
-            for variant in array(&shape.definition["variants"])? {
-                let body = &variant["body"];
-                let [field] = array(&body["fields"])?.as_slice() else {
-                    return Err(err(format!("expected one payload per variant of {name}")));
-                };
-                let payload = string(&field["ty"]["path"])?;
-                if body["style"] != "tuple"
-                    || !field["ty"]["args"].is_null()
-                    || variants
-                        .insert(payload, string(&variant["name"])?)
-                        .is_some()
-                {
-                    return Err(err(format!("invalid or duplicate {payload} in {name}")));
-                }
-            }
-            let mut previous = None;
-            for payload in &family.history {
-                let declaration = self
-                    .versions
-                    .get(payload)
-                    .ok_or_else(|| err(format!("unregistered payload {payload} in {name}")))?;
-                let version = declaration.version;
-                let suffix = format!("V{version}");
-                let leaf = payload.rsplit("::").next();
-                if declaration.family != *name
-                    || !owned.insert(payload)
-                    || previous.is_some_and(|prior| prior >= version)
-                    || variants.remove(payload.as_str()) != Some(suffix.as_str())
-                    || leaf != Some(format!("{stem}{suffix}").as_str())
-                {
-                    return Err(err(format!(
-                        "invalid revision {version} for {payload} in {name}"
-                    )));
-                }
-                previous = Some(version);
-            }
-            if let Some((extra, _)) = variants.first_key_value() {
+            let payloads = self.payloads(name)?;
+            let latest = family.current.as_str();
+            if payloads.last().copied() != Some(latest) {
                 return Err(err(format!(
-                    "{extra} missing from the typed history of {name}"
+                    "{name} must select its final variant as Current"
                 )));
             }
-            let latest = family.latest()?;
-            let (module, _) = latest
-                .rsplit_once("::")
-                .ok_or_else(|| err(format!("missing module for {latest}")))?;
-            if let Some(other) = current.insert(format!("{module}::{stem}"), latest) {
+            if payloads.len() > 1 && !family.advances {
+                return Err(err(format!("missing advance implementation for {name}")));
+            }
+            for (&from, &to) in payloads.iter().zip(payloads.iter().skip(1)) {
+                if !edges.remove(&(from, to)) {
+                    return Err(err(format!("missing adjacent From<{from}> for {to}")));
+                }
+            }
+            owned.extend(payloads);
+            let stem = latest
+                .strip_suffix(&format!("V{}", self.versions[latest].version))
+                .ok_or_else(|| err(format!("unexpected current name {latest}")))?;
+            if let Some(other) = current.insert(stem.to_owned(), latest) {
                 return Err(err(format!("duplicate family {name} for {other}")));
             }
         }
-        if let Some(path) = self.versions.keys().find(|path| !owned.contains(path)) {
+        if let Some((from, to)) = edges.first() {
+            return Err(err(format!(
+                "non-adjacent or foreign conversion From<{from}> for {to}"
+            )));
+        }
+        if let Some(path) = self
+            .versions
+            .keys()
+            .find(|path| !owned.contains(path.as_str()))
+        {
             return Err(err(format!("no family owns {path}")));
         }
         Ok(current)
@@ -338,6 +364,17 @@ impl Doc<'_> {
             ) {
                 match path.as_str() {
                     "core::convert::From" => {
+                        if canon_input["args"].is_null()
+                            && canon_receiver["args"].is_null()
+                            && let (Some(from), Some(to)) = (
+                                canon_input["path"].as_str(),
+                                canon_receiver["path"].as_str(),
+                            )
+                        {
+                            graph
+                                .conversions_from
+                                .insert((from.to_owned(), to.to_owned()));
+                        }
                         graph.conversions.record(
                             &canon_receiver,
                             "from",
@@ -393,7 +430,9 @@ impl Doc<'_> {
         }
         if !matches!(
             path.as_str(),
-            "nook_app_common::versioned::VersionFamily" | "nook_app_common::versioned::Versioned"
+            "nook_app_common::versioned::VersionFamily"
+                | "nook_app_common::versioned::Versioned"
+                | "nook_app_common::versioned::nested::ReadNested"
         ) {
             return Ok(());
         }
@@ -415,13 +454,43 @@ impl Doc<'_> {
                 .ok_or_else(|| err(format!("missing {name} on {owner}")))
         };
         match path.as_str() {
+            "nook_app_common::versioned::nested::ReadNested" => {
+                member("CURRENT_VARIANT")?;
+                let reader = if members.iter().any(|item| {
+                    item["name"] == "read_older" && item["inner"]["function"]["has_body"] == true
+                }) {
+                    NestedReader::WithHistorical
+                } else {
+                    NestedReader::CurrentOnly
+                };
+                graph.nested_readers.insert(owner, reader);
+            }
             "nook_app_common::versioned::VersionFamily" => {
+                if members.iter().any(|item| item["name"] == "CURRENT") {
+                    return Err(err(format!(
+                        "{owner} must derive CURRENT from its Current payload"
+                    )));
+                }
                 let id =
                     Family::identity(string(&member("ID")?["inner"]["assoc_const"]["value"])?)?;
-                let history = self.history(&member("History")?["inner"]["assoc_type"]["type"])?;
+                let selected = &member("Current")?["inner"]["assoc_type"]["type"]["resolved_path"];
+                if !selected["args"].is_null() {
+                    return Err(err(format!("expected a concrete Current on {owner}")));
+                }
+                let current = self.path(&selected["id"])?;
+                let advances = members.iter().any(|item| {
+                    item["name"] == "advance" && item["inner"]["function"]["has_body"] == true
+                });
                 if graph
                     .families
-                    .insert(owner.clone(), Family { id, history })
+                    .insert(
+                        owner.clone(),
+                        Family {
+                            id,
+                            current,
+                            advances,
+                        },
+                    )
                     .is_some()
                 {
                     return Err(err(format!("duplicate family {owner}")));
@@ -443,27 +512,6 @@ impl Doc<'_> {
         Ok(())
     }
 
-    fn history(&self, ty: &Value) -> Result<Vec<String>> {
-        let reference = &ty["resolved_path"];
-        let path = self.path(&reference["id"])?;
-        let args = array(&reference["args"]["angle_bracketed"]["args"])?;
-        let (mut history, payload) = match (path.as_str(), args.as_slice()) {
-            ("nook_app_common::versioned::Initial", [first]) => (Vec::new(), first),
-            ("nook_app_common::versioned::Next", [prior, next]) => {
-                (self.history(&prior["type"])?, next)
-            }
-            _ => {
-                return Err(err(format!(
-                    "expected Initial or Next in typed history, got {path}"
-                )));
-            }
-        };
-        history.push(self.path(&payload["type"]["resolved_path"]["id"])?);
-        Ok(history)
-    }
-}
-
-impl Doc<'_> {
     fn version(&self, membership: (&Value, &Value)) -> Result<ObjectVersion> {
         let (owner, item) = membership;
         let reference = &item["inner"]["assoc_const"]["type"]["resolved_path"];

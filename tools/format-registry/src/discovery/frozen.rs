@@ -218,7 +218,8 @@ fn identity_exceptions_do_not_authorize_new_fields_outside_signed_and_draft_carr
             name.into(),
             Family {
                 id,
-                history: vec![name.into()],
+                current: name.into(),
+                advances: false,
             },
         );
         graph.versions.insert(

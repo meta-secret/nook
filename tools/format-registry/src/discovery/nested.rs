@@ -2,7 +2,7 @@
 //! belongs to the child and is never expanded into the parent's descriptor.
 use serde_json::{Value, json};
 
-use super::document::{Declaration, Family, Graph, array};
+use super::document::{Declaration, Family, Graph, NestedReader, array};
 use super::{Result, err};
 
 impl Graph {
@@ -36,6 +36,13 @@ impl Graph {
     pub(super) fn nested_family(&self, name: &str) -> Result<&Family> {
         let family = self.family(name)?;
         let shape = self.shape(name)?;
+        match self.nested_readers.get(name) {
+            None => return Err(err(format!("nested family {name} requires ReadNested"))),
+            Some(NestedReader::CurrentOnly) if array(&shape.definition["variants"])?.len() > 1 => {
+                return Err(err(format!("nested family {name} requires read_older")));
+            }
+            Some(NestedReader::CurrentOnly | NestedReader::WithHistorical) => {}
+        }
         if shape.kind != "enum"
             || shape.definition["attrs"] != json!(["#[serde(untagged)]"])
             || !self.serializers.contains(name)
@@ -45,8 +52,7 @@ impl Graph {
                 "nested family {name} requires derived untagged serialization"
             )));
         }
-        // check_families already proved that every variant carries exactly
-        // one declared revision. A variant hook could bypass that writer.
+        // A variant hook could bypass the registered payload's writer.
         for variant in array(&shape.definition["variants"])? {
             if !array(&variant["attrs"])?.is_empty()
                 || !array(&variant["body"]["fields"][0]["attrs"])?.is_empty()

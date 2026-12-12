@@ -164,7 +164,7 @@ impl Graph {
                     Link::Nested(name) => {
                         let family = self.nested_family(name)?;
                         if !stop_at_versioned {
-                            queue.push(family.latest()?.to_owned());
+                            queue.push(family.current.clone());
                         }
                         continue;
                     }
@@ -300,14 +300,13 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
         );
     }
     let mut types = Vec::new();
-    for family in graph.families.values() {
-        let path = family.latest()?;
-        let mut historical = family
-            .history
+    for (name, family) in &graph.families {
+        let members = graph.payloads(name)?;
+        let mut historical = members
             .iter()
-            .map(|member| {
+            .map(|&member| {
                 payloads
-                    .remove(member.as_str())
+                    .remove(member)
                     .ok_or_else(|| err(format!("missing payload {member}")))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -316,10 +315,9 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             .ok_or_else(|| err("missing live payload"))?;
         // A signed ancestor can still reference V1 while a newly written
         // projection reaches this same identity through Nested<F>.
-        let formats = family
-            .history
+        let formats = members
             .iter()
-            .filter_map(|member| families.get(member))
+            .filter_map(|&member| families.get(member))
             .flatten()
             .cloned()
             .collect::<BTreeSet<_>>()
@@ -328,7 +326,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
         types.push(DiscoveredType {
             id: family.id,
             version: current.version,
-            rust_type: path.to_owned(),
+            rust_type: family.current.clone(),
             archive_path: current.archive_path,
             type_kind: current.type_kind,
             formats,
@@ -487,12 +485,21 @@ pub mod versioned {
         }
     }
     pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation }
-    pub mod nested { pub struct Nested<F>(pub F); }
-    pub type Current<T> = T;
-    pub struct Initial<T>(T);
-    pub struct Next<H, T>(H, T);
+    pub mod nested {
+        pub struct Nested<F>(pub F);
+        pub trait ReadNested: super::VersionFamily {
+            const CURRENT_VARIANT: fn(Self::Current) -> Self;
+            fn read_older() {}
+        }
+    }
+    pub type Current<T> = <T as VersionFamily>::Current;
     pub trait Versioned { type Family; const VERSION: ObjectVersion; }
-    pub trait VersionFamily { const ID: ObjectId; type History; }
+    pub trait VersionFamily: Sized {
+        const ID: ObjectId;
+        type Current: Versioned;
+        const CURRENT: ObjectVersion = Self::Current::VERSION;
+        fn advance(self) -> Self { self }
+    }
 }
 "#;
 
@@ -522,16 +529,17 @@ use nook_app_common::versioned::{*,nested::Nested};
 impl Versioned for ChildV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family=ChildVersions; }
 #[derive(serde::Serialize)] #[serde(untagged)]
 enum ChildVersions { V1(ChildV1) }
+impl nested::ReadNested for ChildVersions { const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1; }
 impl VersionFamily for ChildVersions {
     const ID: ObjectId = ObjectId::VaultName;
-    type History = Initial<ChildV1>;
+    type Current = ChildV1;
 }
 struct ParentV1 { children: Option<Vec<Nested<ChildVersions>>> }
 impl Versioned for ParentV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family=ParentVersions; }
 enum ParentVersions { V1(ParentV1) }
 impl VersionFamily for ParentVersions {
     const ID: ObjectId = ObjectId::VaultEvent;
-    type History = Initial<ParentV1>;
+    type Current = ParentV1;
 }
 struct Foreign;
 "#;
@@ -557,9 +565,17 @@ struct Foreign;
         let before = discover(source)?;
         let upgraded = source
             .replace("V1(ChildV1)", "V1(ChildV1), V2(ChildV2)")
-            .replace("Initial<ChildV1>", "Next<Initial<ChildV1>,ChildV2>")
+            .replace("= Self::V1;", "= Self::V2; fn read_older() {}")
+            .replace(
+                "type Current = ChildV1;",
+                r#"type Current = ChildV2;
+    fn advance(self) -> Self {
+        match self { Self::V1(child) => Self::V2(child.into()), current @ Self::V2(_) => current }
+    }"#,
+            )
             + r#"
 #[derive(serde::Serialize)] enum ChildV2 { Named(String), Unnamed }
+impl From<ChildV1> for ChildV2 { fn from(value: ChildV1) -> Self { Self::Named(value.0) } }
 impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2); type Family=ChildVersions; }
 "#;
         let after = discover(&upgraded)?;
@@ -576,6 +592,65 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
         assert_eq!(child.formats, ["project"]);
         assert_eq!(child.version, ObjectVersion::new(2));
         assert_eq!(child.historical[0].wire, before[&ObjectId::VaultName].wire);
+        // Adjacent declared revisions need not be consecutive integers.
+        let sparse = upgraded.replace("V2", "V4").replace("new(2)", "new(4)");
+        assert_eq!(
+            discover(&sparse)?[&ObjectId::VaultName].version,
+            ObjectVersion::new(4)
+        );
+        let no_advance = upgraded.replace(
+            "fn advance(self) -> Self {\n        match self { Self::V1(child) => Self::V2(child.into()), current @ Self::V2(_) => current }\n    }",
+            "",
+        );
+        let missing_conversion = upgraded
+            .replace("Self::V2(child.into())", "Self::V2(ChildV2::Named(child.0))")
+            .replace("impl From<ChildV1> for ChildV2 { fn from(value: ChildV1) -> Self { Self::Named(value.0) } }", "");
+        for (candidate, reason) in [
+            (
+                source.to_owned()
+                    + "\nstruct ChildV2; impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2); type Family=ChildVersions; }",
+                "no family owns",
+            ),
+            (
+                source.replace(
+                    "impl nested::ReadNested for ChildVersions { const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V1; }",
+                    "",
+                ),
+                "requires ReadNested",
+            ),
+            (
+                upgraded.replace("type Current = ChildV2;", "type Current = ChildV1;")
+                    .replace("= Self::V2;", "= Self::V1;"),
+                "final variant",
+            ),
+            (upgraded.replace("fn read_older() {}", ""), "requires read_older"),
+            (
+                upgraded.replace(
+                    "type Current = ChildV2;",
+                    "type Current = ChildV2; const CURRENT: ObjectVersion = ObjectVersion::new(1);",
+                ),
+                "derive CURRENT",
+            ),
+            (
+                upgraded.replace("V1(ChildV1), V2(ChildV2)", "V2(ChildV2), V1(ChildV1)"),
+                "invalid revision",
+            ),
+            (no_advance, "missing advance"),
+            (missing_conversion, "missing adjacent From"),
+            (
+                upgraded.clone()
+                    + "\nimpl From<ParentV1> for ChildV2 { fn from(_: ParentV1) -> Self { Self::Unnamed } }",
+                "foreign conversion",
+            ),
+            (
+                upgraded.clone()
+                    + "\nimpl From<ChildV2> for ChildV1 { fn from(_: ChildV2) -> Self { Self(String::new()) } }",
+                "non-adjacent",
+            ),
+        ] {
+            let error = discover(&candidate).expect_err("malformed enum family");
+            assert!(error.to_string().contains(reason), "{reason}: {error}");
+        }
         for invalid in [
             source.replace("Nested<ChildVersions>", "Nested<Foreign>"),
             source.replace("Nested<ChildVersions>", "Nested<ChildV1>"),
@@ -586,6 +661,9 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
             source.replace("Nested<ChildVersions>", "ChildVersions"),
             source.replace("#[serde(untagged)]", ""),
             source.replace("V1(ChildV1)", "V1(Foreign)"),
+            source.replace("V1(ChildV1)", "V1(ChildV1, ChildV1)"),
+            source.replace("V1(ChildV1)", "V1{child:ChildV1}"),
+            source.replace("V1(ChildV1)", "V1(ChildV1), V2(ChildV1)"),
             source.replace(
                 "const VERSION: ObjectVersion = ObjectVersion::new(1);",
                 "const VERSION: ObjectVersion = ObjectVersion::new(0);",
@@ -631,15 +709,15 @@ use nook_app_common::versioned::*;
 #[doc(hidden)] struct PrivateV1;
 enum PrivateVersions { V1(PrivateV1) }
 impl Versioned for PrivateV1 { /* café 本 */ const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = PrivateVersions; }
-impl VersionFamily for PrivateVersions { const ID: ObjectId = ObjectId::VaultMetaRecord; type History = Initial<PrivateV1>; }
+impl VersionFamily for PrivateVersions { const ID: ObjectId = ObjectId::VaultMetaRecord; type Current = PrivateV1; }
 #[cfg(not(target_arch="wasm32"))] struct HostOnlyV1;
 #[cfg(not(target_arch="wasm32"))] enum HostOnlyVersions { V1(HostOnlyV1) }
 #[cfg(not(target_arch="wasm32"))] impl Versioned for HostOnlyV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = HostOnlyVersions; }
-#[cfg(not(target_arch="wasm32"))] impl VersionFamily for HostOnlyVersions { const ID: ObjectId = ObjectId::DeviceMode; type History = Initial<HostOnlyV1>; }
+#[cfg(not(target_arch="wasm32"))] impl VersionFamily for HostOnlyVersions { const ID: ObjectId = ObjectId::DeviceMode; type Current = HostOnlyV1; }
 enum UnusedV1 { A }
 enum UnusedVersions { V1(UnusedV1) }
 impl Versioned for UnusedV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = UnusedVersions; }
-impl VersionFamily for UnusedVersions { const ID: ObjectId = ObjectId::VaultName; type History = Initial<UnusedV1>; }
+impl VersionFamily for UnusedVersions { const ID: ObjectId = ObjectId::VaultName; type Current = UnusedV1; }
 pub enum UnregisteredV1 { A }
 pub type Nested = Option<Vec<UnregisteredV1>>;
 #[derive(serde::Serialize,serde::Deserialize)] enum OnlyOnWire { Tag }
@@ -669,14 +747,14 @@ pub mod unrelated {pub trait Versioned {} impl Versioned for super::Unregistered
 struct OtherwiseUnlinkedV1;
 enum OtherwiseUnlinkedVersions { V1(OtherwiseUnlinkedV1) }
 impl Versioned for OtherwiseUnlinkedV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = OtherwiseUnlinkedVersions; }
-impl VersionFamily for OtherwiseUnlinkedVersions { const ID: ObjectId = ObjectId::VaultType; type History = Initial<OtherwiseUnlinkedV1>; }"#,
+impl VersionFamily for OtherwiseUnlinkedVersions { const ID: ObjectId = ObjectId::VaultType; type Current = OtherwiseUnlinkedV1; }"#,
         )?;
         let app = r#"
 use nook_app_common::versioned::*;
 pub struct RootV1(models::Nested);
 pub enum RootVersions { V1(RootV1) }
 impl Versioned for RootV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = RootVersions; }
-impl VersionFamily for RootVersions { const ID: ObjectId = ObjectId::VaultEvent; type History = Initial<RootV1>; }
+impl VersionFamily for RootVersions { const ID: ObjectId = ObjectId::VaultEvent; type Current = RootV1; }
 "#;
         write(root, "app/src/lib.rs", app)?;
         let output = Command::new("cargo")
@@ -749,7 +827,7 @@ impl VersionFamily for RootVersions { const ID: ObjectId = ObjectId::VaultEvent;
             r#"{models}
 pub enum UnregisteredVersions {{ V1(UnregisteredV1) }}
 impl Versioned for UnregisteredV1 {{ const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = UnregisteredVersions; }}
-impl VersionFamily for UnregisteredVersions {{ const ID: ObjectId = ObjectId::VaultOperation; type History = Initial<UnregisteredV1>; }}"#
+impl VersionFamily for UnregisteredVersions {{ const ID: ObjectId = ObjectId::VaultOperation; type Current = UnregisteredV1; }}"#
         );
         write(root, "models/src/lib.rs", &fixed)?;
         let graph = compiler_graph(root, compiler::WEB_TARGET)?;
@@ -802,7 +880,13 @@ impl Versioned for RootV1 { type Family = RootVersions; const VERSION: ObjectVer
 impl Versioned for RootV2 { type Family = RootVersions; const VERSION: ObjectVersion = ObjectVersion::new(2); }
 impl VersionFamily for RootVersions {
     const ID: ObjectId = ObjectId::VaultEvent;
-    type History = Next<Initial<RootV1>, RootV2>;
+    type Current = RootV2;
+    fn advance(self) -> Self {
+        match self { Self::V1(old) => Self::V2(old.into()), current @ Self::V2(_) => current }
+    }
+}
+impl From<RootV1> for RootV2 {
+    fn from(old: RootV1) -> Self { Self(u64::from(old.0.is_some())) }
 }
 "#;
         write(root, "app/src/lib.rs", two)?;
@@ -829,7 +913,7 @@ impl VersionFamily for RootVersions {
             .remove(family)
             .ok_or_else(|| err("missing family"))?;
         assert!(graph.check_families().is_err());
-        declaration.history.remove(0);
+        declaration.current = "nook_wasm::RootV1".into();
         graph.families.insert(family.into(), declaration);
         assert!(graph.check_families().is_err());
         let v1 = "nook_wasm::RootV1";
@@ -837,8 +921,7 @@ impl VersionFamily for RootVersions {
             .families
             .get_mut(family)
             .ok_or_else(|| err("missing family"))?
-            .history
-            .insert(0, v1.into());
+            .current = "nook_wasm::RootV2".into();
         graph.check_families()?;
         let identity = graph.family(family)?.id;
         graph

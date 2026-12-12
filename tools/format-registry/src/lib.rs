@@ -205,7 +205,7 @@ fn valid_id(id: &str) -> bool {
 mod tests {
     use super::*;
     use nook_app_common::{
-        Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
+        Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
     };
     use serde_json::json;
 
@@ -221,7 +221,7 @@ mod tests {
 
     impl VersionFamily for UnusedVersions {
         const ID: ObjectId = ObjectId::VaultName;
-        type History = Initial<UnusedV1>;
+        type Current = UnusedV1;
 
         fn version(&self) -> ObjectVersion {
             UnusedV1::VERSION
