@@ -105,6 +105,33 @@ A source that disagrees with the decoded variant fails with `SourceMismatch`.
 An unsupported conversion fails with `Unsupported`. Returning a variant
 other than the requested target fails with `TargetMismatch`.
 
+### Reading an identity event
+
+Of the 29 registered objects, only `identity-event` moves from
+`1.0.0` to `2.0.0` for site hints. The two new enums,
+`IdentityProvenanceV1` and `CreationRpIdV1`, each start at `1.0.0`.
+The signed body keeps its original schema. After checking that schema,
+`IdentityEvent::parse_storage_bytes` selects the envelope revision
+by the presence of `provenance`.
+
+- **Absent field.** The reader decodes the flattened body and signature
+  as `IdentityEventVersions::V1(IdentityEventV1)`. Calling `into_current()`
+  produces `IdentityEventV2` with `IdentityProvenance::Unrecorded`.
+  The migration preserves the event ID, body and signature. It never
+  infers the creation site from the browser reading the event.
+  The writer omits unrecorded provenance, so V1 events need no rewrite.
+- **Present field.** The reader requires `IdentityProvenance::Recorded`
+  to construct `IdentityEventVersions::V2(IdentityEventV2)`. It rejects
+  an explicit `Unrecorded` state, null or malformed evidence.
+  Only `Recorded` carries a second actor signature. It covers the
+  purpose, event ID, origin, relying party ID state and encrypted
+  platform reports. Readers verify this signature before using the
+  hints. The hints confer no access.
+
+The family rejects a V2-to-V1 downgrade. Older writers can verify the
+original event but drop its hints when they serialize it again. This
+loss explains the major writer version change.
+
 ### Adding a revision
 
 1. Keep the old concrete type and its decoder. Add a concrete type
@@ -187,10 +214,11 @@ and migration preconditions remain part of the owning format contract.
 - **Vault event.** `schemas.vaultEvent` initially pairs wire discriminator
   `3` with contract version `3.0.0`. The current reader also accepts wire
   discriminator `2`.
-- **Other writer schemas.** `schemas.vaultProjection`,
-  `schemas.identityEvent` and `schemas.localIdentityKeyring` each
-  initially pair discriminator `1` with contract version `1.0.0`.
-  Each contract can advance independently.
+- **Identity event.** `schemas.identityEvent` retains discriminator `1`
+  as the contract advances from `1.0.0` to `2.0.0`.
+- **Projection and keyring.** `schemas.vaultProjection` and
+  `schemas.localIdentityKeyring` each pair discriminator `1` with
+  contract version `1.0.0`. Each contract can advance independently.
 - **Browser layout.** The tagged build reports its compiled target in
   `simple.vaultSchema`. Its initial declared associations are format
   `baseline` with version `1.0.0` and format `isolated` with version
