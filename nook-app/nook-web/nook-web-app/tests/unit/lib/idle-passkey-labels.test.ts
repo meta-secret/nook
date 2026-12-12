@@ -6,7 +6,7 @@ let index: IdlePasskeyLabels
 let observer: MutationObserver
 
 beforeEach(() => {
-  index = new IdlePasskeyLabels()
+  index = new IdlePasskeyLabels('button')
   observer = new MutationObserver(() => {})
   const options: MutationObserverInit = {
     attributes: true,
@@ -91,6 +91,22 @@ test('recognizes both ID endpoints and nested labels added or removed with a sub
   ).toEqual(new Set([before, after]))
   expect(change(() => label.append('forward'))).toEqual(new Set([after]))
   expect(change(() => wrap.remove())).toEqual(new Set([after]))
+})
+
+test('an empty lazy index shares the inserted subtree walk and skips detached rows', () => {
+  document.body.innerHTML = '<main id="feed"></main>'
+  const feed = element('main')
+  const initial = vi.spyOn(document, 'querySelectorAll')
+  change(() => feed.append('First'))
+  expect(initial).toHaveBeenCalledOnce()
+  const row = document.createElement('article')
+  row.innerHTML = '<button>Play</button><span>Duration</span>'
+  const subtree = vi.spyOn(row, 'querySelectorAll')
+  change(() => feed.append(row))
+  expect(subtree).toHaveBeenCalledOnce()
+  change(() => row.remove())
+  expect(subtree).toHaveBeenCalledOnce()
+  expect(initial).toHaveBeenCalledOnce()
 })
 
 test('evaluates eligibility from current href, input type, role and marker', () => {

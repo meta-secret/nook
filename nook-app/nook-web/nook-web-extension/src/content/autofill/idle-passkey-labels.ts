@@ -7,12 +7,18 @@ type LabelReference = {
   readonly tokens: string
   readonly element: WeakRef<Element>
 }
+type InsertedTargets = Set<Element>
 
 /** Native ID references let labels change outside their control's subtree. */
 export class IdlePasskeyLabels {
+  private readonly trackedSelector: string
   private initialized = false
   private readonly byId = new Map<string, Set<LabelReference>>()
   private readonly byElement = new WeakMap<Element, LabelReference>()
+
+  constructor(private readonly insertedSelector: string) {
+    this.trackedSelector = insertedSelector + ',' + labelled
+  }
 
   private update(element: Element): void {
     const previous = this.byElement.get(element)
@@ -39,22 +45,97 @@ export class IdlePasskeyLabels {
     }
   }
 
-  /** Records describe intermediate edits, but their nodes expose the final DOM. */
-  synchronize(records: AuthenticationMutationBatch): void {
-    if (!this.initialized) return
-    const roots = new Set<Element>()
+  /** Share the discovery walk over incoming subtrees. The first ID change
+   * still initializes from the whole document so preexisting references count. */
+  synchronize(records: AuthenticationMutationBatch): InsertedTargets {
+    const inserted = new Set<Element>()
     for (const record of records) {
-      if (
-        record.attributeName === 'aria-labelledby' &&
-        record.target instanceof Element
-      ) {
-        this.update(record.target)
-      } else if (record.type === 'childList') {
-        for (const node of [...record.addedNodes, ...record.removedNodes])
-          if (node instanceof Element) roots.add(node)
+      switch (record.type) {
+        case 'attributes':
+          this.retarget(record)
+          break
+        case 'characterData':
+          break
+        case 'childList':
+          this.forgetDetached(record.removedNodes)
+          for (const element of this.additions(record.addedNodes))
+            inserted.add(element)
       }
     }
-    for (const root of roots) {
+    return inserted
+  }
+
+  private retarget(record: MutationRecord): void {
+    switch (true) {
+      case this.initialized &&
+        record.attributeName === 'aria-labelledby' &&
+        record.target instanceof Element:
+        this.update(record.target)
+        break
+      case true:
+        break
+    }
+  }
+
+  private *additions(nodes: NodeList): Iterable<Element> {
+    for (const node of nodes) {
+      switch (true) {
+        case !(node instanceof Element):
+        case node.getRootNode() !== document:
+          continue
+        case true:
+          break
+      }
+      this.track(node)
+      yield node
+      switch (node.childElementCount) {
+        case 0:
+          continue
+        default:
+          break
+      }
+      for (const child of node.querySelectorAll(this.selector)) {
+        this.track(child)
+        yield child
+      }
+    }
+  }
+
+  private track(element: Element): void {
+    switch (this.initialized && element.hasAttribute('aria-labelledby')) {
+      case true:
+        this.update(element)
+        break
+      case false:
+        break
+    }
+  }
+
+  private get selector(): string {
+    switch (this.initialized) {
+      case true:
+        return this.trackedSelector
+      case false:
+        return this.insertedSelector
+    }
+  }
+
+  /** Records describe intermediate edits, but their nodes expose the final DOM. */
+  private forgetDetached(removed: NodeList): void {
+    switch (this.byId.size) {
+      case 0:
+        return
+      default:
+        break
+    }
+    for (const root of removed) {
+      switch (true) {
+        case !(root instanceof Element):
+        case root.getRootNode() === document:
+          continue
+        case true:
+          break
+      }
       if (root.hasAttribute('aria-labelledby') || this.byElement.has(root))
         this.update(root)
       if (root.childElementCount)
@@ -93,6 +174,12 @@ export class IdlePasskeyLabels {
       if (element.id) add(element.id)
     }
     for (const node of [...record.addedNodes, ...record.removedNodes]) {
+      switch (this.initialized && !this.byId.size) {
+        case true:
+          return controls
+        case false:
+          break
+      }
       if (!(node instanceof Element)) continue
       if (node.id) add(node.id)
       if (node.childElementCount) {

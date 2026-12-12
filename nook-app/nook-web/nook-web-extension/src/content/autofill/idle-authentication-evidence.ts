@@ -4,6 +4,7 @@ import type {
   IdleAuthenticationTextDependencies,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { IdlePasskeyLabels } from './idle-passkey-labels'
+import { OwnedDeadline } from '../../../../nook-web-shared/src/vault-app/lib/runtime/owned-deadline'
 import { type AuthenticationMutationBatch } from '../../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import {
   passwordFieldDiscovery,
@@ -37,6 +38,8 @@ enum IdleTextInterest {
  * A hit never identifies a control. Rust still checks phrases, word boundaries,
  * negative copy, and the relationship between instructions and candidates. */
 class IdleTextInterestFilter {
+  private static readonly MAX_LOCAL_UNITS = 256
+  private static readonly LABEL_ATTRIBUTES = ['aria-label', 'title', 'alt']
   private readonly dependencies = __NOOK_IDLE_TEXT_DEPENDENCIES__
   private readonly passkeyPhrases = this.dependencies.passkey_labels.map(
     (label) => label.replaceAll(' ', ''),
@@ -53,6 +56,43 @@ class IdleTextInterestFilter {
       case false:
         return IdleTextInterest.Unrelated
     }
+  }
+
+  /** Only rule out a complete, small, non-editable leaf. Linked and compound
+   * labels stay on the deferred path, with their live DOM dependencies. */
+  control(element: Element): IdleTextInterest {
+    switch (true) {
+      case !(
+        element instanceof HTMLButtonElement ||
+        element instanceof HTMLAnchorElement
+      ):
+      case element.hasAttribute('data-nook-passkey-control'):
+      case element.hasAttribute('aria-labelledby'):
+      case element.hasAttribute('value'):
+      case element instanceof HTMLElement && element.isContentEditable:
+      case element.childElementCount !== 0:
+      case element.childNodes.length > 1:
+      case element.firstChild instanceof Text &&
+        element.firstChild.length > IdleTextInterestFilter.MAX_LOCAL_UNITS:
+        return IdleTextInterest.Candidate
+      case true:
+        break
+    }
+    for (const name of IdleTextInterestFilter.LABEL_ATTRIBUTES) {
+      const attribute = element.getAttribute(name)
+      switch (
+        typeof attribute === 'string' &&
+        attribute.length > IdleTextInterestFilter.MAX_LOCAL_UNITS
+      ) {
+        case true:
+          return IdleTextInterest.Candidate
+        case false:
+          continue
+      }
+    }
+    return this.passkey(
+      passwordFieldDiscovery.localActivationControlLabel(element),
+    )
   }
 
   recovery(texts: RecoveryInstructions): RecoveryInstructions {
@@ -183,6 +223,35 @@ class IdleEvidenceDelivery {
 }
 
 type ControlSet = ReadonlySet<Element>
+
+enum SettlementKind {
+  Idle = 'idle',
+  Pending = 'pending',
+}
+type Settlement =
+  | { readonly kind: SettlementKind.Idle }
+  | {
+      readonly kind: SettlementKind.Pending
+      readonly ceiling: number
+      settle: number
+    }
+
+/** Repeated edits of the same node count as fresh evidence. A queued target
+ * alone cannot extend the deadline on an unrelated delivery. */
+enum BatchInterest {
+  Unrelated = 'unrelated',
+  Changed = 'changed',
+}
+
+class EvidenceTargets<T extends Element> extends Set<T> {
+  constructor(private readonly changed: () => void) {
+    super()
+  }
+  override add(element: T): this {
+    this.changed()
+    return super.add(element)
+  }
+}
 type MediaInstructionMutation = { media: Element; target: Element }
 const mediaSelector = 'img,svg,canvas'
 const dialogSelector =
@@ -217,29 +286,37 @@ const visibilityAttributes = new Set([
 /** Local changes request fresh discovery only after a matching Rust projection.
  * Neither the projection nor its source nodes authorize an action. */
 export class IdleAuthenticationEvidence {
+  private static readonly QUIET_MS = 250
+  private static readonly MAX_WAIT_MS = 1000
   private readonly interest = new IdleTextInterestFilter()
   private readonly delivery: IdleEvidenceDelivery
   private readonly addedMedia = new Set<Element>()
   private labels: IdlePasskeyLabels | false = false
-  private readonly controls = new Set<Element>()
-  private readonly media = new Set<Element>()
-  private readonly headings = new Set<HTMLElement>()
-  private readonly visibility = new Set<Element>()
-  private readonly dialogs = new Set<HTMLElement>()
-  private timer: number | false = false
-  private due = 0
+  private batch = BatchInterest.Unrelated
+  private readonly noteChange = () => {
+    this.batch = BatchInterest.Changed
+  }
+  private readonly controls = new EvidenceTargets<Element>(this.noteChange)
+  private readonly changedControls = new Set<Element>()
+  private readonly media = new EvidenceTargets<Element>(this.noteChange)
+  private readonly headings = new EvidenceTargets<HTMLElement>(this.noteChange)
+  private readonly visibility = new EvidenceTargets<Element>(this.noteChange)
+  private readonly dialogs = new EvidenceTargets<HTMLElement>(this.noteChange)
+  private readonly deadline = new OwnedDeadline(() => this.settle())
+  private timing: Settlement = { kind: SettlementKind.Idle }
 
   constructor(private readonly wake: () => void) {
     this.delivery = new IdleEvidenceDelivery(wake)
   }
 
   reset(): void {
-    if (this.timer !== false) window.clearTimeout(this.timer)
-    this.timer = false
+    this.deadline.cancel()
+    this.timing = { kind: SettlementKind.Idle }
     this.visibility.clear()
     this.dialogs.clear()
     this.headings.clear()
     this.controls.clear()
+    this.changedControls.clear()
     this.media.clear()
     this.addedMedia.clear()
     this.delivery.retire()
@@ -247,9 +324,9 @@ export class IdleAuthenticationEvidence {
   }
 
   observe(records: AuthenticationMutationBatch): void {
-    const labels = (this.labels ||= new IdlePasskeyLabels())
-    labels.synchronize(records)
-    const { controls, media, headings } = this
+    this.batch = BatchInterest.Unrelated
+    const labels = (this.labels ||= new IdlePasskeyLabels(elementsOfInterest))
+    const { changedControls: controls, media, headings } = this
     const collect = (element: Element): void => {
       if (element.matches(passkeyControlSelector)) controls.add(element)
       if (element.matches(mediaSelector)) media.add(element)
@@ -263,6 +340,7 @@ export class IdleAuthenticationEvidence {
       )
         headings.add(element)
     }
+    for (const element of labels.synchronize(records)) collect(element)
     for (const record of records) {
       const target =
         record.target instanceof Element
@@ -303,39 +381,60 @@ export class IdleAuthenticationEvidence {
       if (record.type === 'attributes' && target.matches(mediaSelector))
         media.add(target)
       if (visibilityAttributes.has(attribute)) this.visibility.add(target)
-      if (record.type === 'childList') {
-        for (const node of record.addedNodes) {
-          if (!(node instanceof Element)) continue
-
-          collect(node)
-          if (node.childElementCount) {
-            for (const child of node.querySelectorAll(elementsOfInterest))
-              collect(child)
-          }
-        }
-      }
       if (record.type !== 'attributes' || visibilityAttributes.has(attribute)) {
         this.includeNearbyMedia(target)
       }
     }
-    if (
-      !headings.size &&
-      !controls.size &&
-      !media.size &&
-      !this.visibility.size &&
-      !this.dialogs.size
-    )
-      return
-    // Ambiguous copy may change at animation speed. Coalesce trailing changes
-    // while guaranteeing a probe within one second even on a streaming feed.
-    const now = performance.now()
-    if (this.timer === false) this.due = now + 1000
-    else window.clearTimeout(this.timer)
+    for (const control of controls) {
+      switch (this.interest.control(control)) {
+        case IdleTextInterest.Unrelated:
+          continue
+        case IdleTextInterest.Candidate:
+          this.controls.add(control)
+      }
+    }
+    controls.clear()
+    this.extend()
+  }
 
-    this.timer = window.setTimeout(
-      () => this.probe(),
-      Math.max(0, Math.min(250, this.due - now)),
-    )
+  private extend(): void {
+    switch (this.batch) {
+      case BatchInterest.Unrelated:
+        return
+      case BatchInterest.Changed:
+        break
+    }
+    const now = performance.now()
+    const settle = now + IdleAuthenticationEvidence.QUIET_MS
+    switch (this.timing.kind) {
+      case SettlementKind.Idle:
+        this.timing = {
+          kind: SettlementKind.Pending,
+          ceiling: now + IdleAuthenticationEvidence.MAX_WAIT_MS,
+          settle,
+        }
+        this.deadline.arm(IdleAuthenticationEvidence.QUIET_MS)
+        return
+      case SettlementKind.Pending:
+        this.timing.settle = Math.min(this.timing.ceiling, settle)
+    }
+  }
+
+  private settle(): void {
+    switch (this.timing.kind) {
+      case SettlementKind.Idle:
+        return
+      case SettlementKind.Pending:
+        break
+    }
+    const remaining = this.timing.settle - performance.now()
+    switch (remaining > 0) {
+      case true:
+        return this.deadline.arm(remaining)
+      case false:
+        this.timing = { kind: SettlementKind.Idle }
+        this.probe()
+    }
   }
 
   private includeNearbyMedia(target: Element): void {
@@ -356,7 +455,6 @@ export class IdleAuthenticationEvidence {
   }
 
   private probe(): void {
-    this.timer = false
     for (const root of this.visibility) {
       if (!root.isConnected) continue
       for (const hidden of recoveryCopyObservation.hiddenIn(root))
