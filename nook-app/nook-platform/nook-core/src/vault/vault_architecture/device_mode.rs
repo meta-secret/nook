@@ -1,7 +1,9 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::{Deserialize, Serialize};
 
 #[wasm_bindgen(js_name = DeviceMode)]
@@ -17,26 +19,27 @@ pub enum DeviceModeV1 {
 }
 
 impl Versioned for DeviceModeV1 {
-    const ID: ObjectId = ObjectId::DeviceMode;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = DeviceModeVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::DeviceModeV1 as DeviceMode;
+pub type DeviceMode = Current<DeviceModeVersions>;
 
 pub enum DeviceModeVersions {
     V1(DeviceModeV1),
 }
 
 impl VersionFamily for DeviceModeVersions {
-    type Current = DeviceMode;
+    type History = Initial<DeviceModeV1>;
+    const ID: ObjectId = ObjectId::DeviceMode;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => DeviceModeV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }

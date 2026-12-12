@@ -9,7 +9,9 @@
 
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -34,11 +36,11 @@ pub enum SecretTypeV1 {
     DomesticAccount,
 }
 
-pub use self::SecretTypeV1 as SecretType;
+pub type SecretType = Current<SecretTypeVersions>;
 
 impl Versioned for SecretTypeV1 {
-    const ID: ObjectId = ObjectId::SecretType;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = SecretTypeVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum SecretTypeVersions {
@@ -46,15 +48,16 @@ pub enum SecretTypeVersions {
 }
 
 impl VersionFamily for SecretTypeVersions {
-    type Current = SecretType;
+    type History = Initial<SecretTypeV1>;
+    const ID: ObjectId = ObjectId::SecretType;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => SecretTypeV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -181,11 +184,11 @@ pub enum RecordTypeDeclarationV1 {
     Undeclared,
 }
 
-pub use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
+pub type RecordTypeDeclaration = Current<RecordTypeDeclarationVersions>;
 
 impl Versioned for RecordTypeDeclarationV1 {
-    const ID: ObjectId = ObjectId::RecordTypeDeclaration;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = RecordTypeDeclarationVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum RecordTypeDeclarationVersions {
@@ -193,19 +196,20 @@ pub enum RecordTypeDeclarationVersions {
 }
 
 impl VersionFamily for RecordTypeDeclarationVersions {
-    type Current = RecordTypeDeclaration;
+    type History = Initial<RecordTypeDeclarationV1>;
+    const ID: ObjectId = ObjectId::RecordTypeDeclaration;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => RecordTypeDeclarationV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         match value {
             RecordTypeDeclarationV1::Secret(kind) => SecretTypeVersions::V1(kind)
-                .into_current()
+                .curr()
                 .map(RecordTypeDeclaration::Secret),
             RecordTypeDeclarationV1::Undeclared => Ok(RecordTypeDeclaration::Undeclared),
         }
@@ -246,8 +250,8 @@ pub struct StoredSecretRecord {
 
 impl StoredSecretRecord {
     /// Migrate the declaration independently while retaining the original opaque payload.
-    pub fn into_current(mut self) -> Result<Self, MigrationError> {
-        self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type).into_current()?;
+    pub fn curr(mut self) -> Result<Self, MigrationError> {
+        self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type).curr()?;
         Ok(self)
     }
 }
@@ -262,25 +266,22 @@ mod tests {
     fn record_declaration_rejects_unknown_migrations() -> anyhow::Result<()> {
         let declaration = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
         let wrong_source = Migration {
-            from: ObjectVersion::V2_0_0,
-            to: ObjectVersion::V1_0_0,
+            from: Version::new(2, 0, 0),
+            to: declaration.revision(),
         };
         assert!(matches!(
             RecordTypeDeclarationVersions::V1(declaration).migrate(wrong_source),
-            Err(MigrationError::SourceMismatch {
-                declared: ObjectVersion::V2_0_0,
-                actual: ObjectVersion::V1_0_0,
-            })
+            Err(MigrationError::SourceMismatch { declared, actual }) if declared == Version::new(2, 0, 0) && actual == Version::new(1, 0, 0)
         ));
         let unknown_target = Migration {
-            from: ObjectVersion::V1_0_0,
-            to: ObjectVersion::V2_0_0,
+            from: declaration.revision(),
+            to: Version::new(2, 0, 0),
         };
         assert!(matches!(
-            RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target),
+            RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target.clone()),
             Err(MigrationError::Unsupported(request)) if request == unknown_target
         ));
-        let current = RecordTypeDeclarationVersions::V1(declaration).into_current()?;
+        let current = RecordTypeDeclarationVersions::V1(declaration).curr()?;
         assert_eq!(current, RecordTypeDeclaration::Secret(SecretType::ApiKey));
         assert_eq!(serde_json::to_string(&current)?, r#""api-key""#);
         Ok(())
@@ -380,7 +381,7 @@ mod tests {
         assert!(encoded.get("data").is_some());
 
         let decoded: StoredSecretRecord = serde_json::from_value(encoded)?;
-        let current = decoded.into_current()?;
+        let current = decoded.curr()?;
         assert_eq!(current, record);
         assert_eq!(current.classify()?.to_stored()?, record);
 
@@ -392,7 +393,7 @@ mod tests {
         let encoded_auth_row = serde_json::to_value(&auth_row)?;
         assert!(encoded_auth_row.get("type").is_none());
         assert_eq!(
-            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?.into_current()?,
+            serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?.curr()?,
             auth_row
         );
         let explicit_null = serde_json::json!({"id": "auth:key", "type": null, "data": "{}"});

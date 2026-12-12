@@ -8,7 +8,9 @@ use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
 use crate::{RecordTypeDeclaration, SecretTypeVersions};
 use age::pq::Identity;
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use std::collections::HashMap;
 
 pub const MEMBER_RECORD_PREFIX: &str = "member:";
@@ -79,11 +81,11 @@ pub enum VaultMetaRecordV1 {
     SentinelShare(DeviceId, SentinelShareEnvelope),
 }
 
-pub use self::VaultMetaRecordV1 as VaultMetaRecord;
+pub type VaultMetaRecord = Current<VaultMetaRecordVersions>;
 
 impl Versioned for VaultMetaRecordV1 {
-    const ID: ObjectId = ObjectId::VaultMetaRecord;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultMetaRecordVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum VaultMetaRecordVersions {
@@ -91,25 +93,24 @@ pub enum VaultMetaRecordVersions {
 }
 
 impl VersionFamily for VaultMetaRecordVersions {
-    type Current = VaultMetaRecord;
+    type History = Initial<VaultMetaRecordV1>;
+    const ID: ObjectId = ObjectId::VaultMetaRecord;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultMetaRecordV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(record) = self;
         match record {
             VaultMetaRecordV1::Secret(id, kind, payload) => Ok(VaultMetaRecord::Secret(
                 id,
-                SecretTypeVersions::V1(kind).into_current()?,
+                SecretTypeVersions::V1(kind).curr()?,
                 payload,
             )),
-            VaultMetaRecordV1::Join(id, join) => {
-                Ok(VaultMetaRecord::Join(id, join.into_current()?))
-            }
+            VaultMetaRecordV1::Join(id, join) => Ok(VaultMetaRecord::Join(id, join.curr()?)),
             VaultMetaRecordV1::Auth(..)
             | VaultMetaRecordV1::Member(..)
             | VaultMetaRecordV1::SentinelShare(..) => Ok(record),
@@ -120,7 +121,7 @@ impl VersionFamily for VaultMetaRecordVersions {
 impl StoredSecretRecord {
     pub fn classify(&self) -> MultiDeviceResult<VaultMetaRecord> {
         let record = self.classify_v1()?;
-        Ok(VaultMetaRecordVersions::V1(record).into_current()?)
+        Ok(VaultMetaRecordVersions::V1(record).curr()?)
     }
 
     fn classify_v1(&self) -> MultiDeviceResult<VaultMetaRecordV1> {

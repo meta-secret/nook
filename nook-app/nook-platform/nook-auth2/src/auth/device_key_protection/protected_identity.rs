@@ -16,7 +16,9 @@ use super::{
     WebAuthnPrfOutput, WebAuthnUserHandle, Zeroize, Zeroizing,
 };
 use crate::DeviceKeyDerivationIterations;
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::de::Error as DecodeError;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -27,11 +29,11 @@ pub enum WrappedDeviceIdentityV1 {
     Pin(PinWrappedDeviceIdentity),
 }
 
-pub use self::WrappedDeviceIdentityV1 as WrappedDeviceIdentity;
+pub type WrappedDeviceIdentity = Current<WrappedDeviceIdentityVersions>;
 
 impl Versioned for WrappedDeviceIdentityV1 {
-    const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = WrappedDeviceIdentityVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum WrappedDeviceIdentityVersions {
@@ -39,15 +41,16 @@ pub enum WrappedDeviceIdentityVersions {
 }
 
 impl VersionFamily for WrappedDeviceIdentityVersions {
-    type Current = WrappedDeviceIdentity;
+    type History = Initial<WrappedDeviceIdentityV1>;
+    const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => WrappedDeviceIdentityV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -301,7 +304,7 @@ impl WrappedDeviceIdentity {
         let record: WrappedDeviceIdentityV1 =
             serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)?;
         WrappedDeviceIdentityVersions::V1(record)
-            .into_current()
+            .curr()
             .map_err(|error| DeviceKeyProtectionError::Parse(DecodeError::custom(error)))
     }
 }

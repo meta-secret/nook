@@ -81,7 +81,7 @@ impl<'a> VaultFormatDocument<'a> {
             serde_yaml::from_str::<StoredVaultYamlV1>(self.stored.trim()).map_err(parse_error)?;
         VaultSchemaVersion::from(projection.schema_version).ensure_supported()?;
         StoredVaultYamlVersions::V1(projection)
-            .into_current()
+            .curr()
             .map_err(DecodeError::custom)
             .map_err(parse_error)
     }

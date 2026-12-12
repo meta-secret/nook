@@ -61,16 +61,16 @@ impl AuthEnvelopes {
 
 impl JoinRequest {
     pub fn parse_json(value: &str) -> MultiDeviceResult<Self> {
-        Ok(Self::parse_v1(value)?.into_current()?)
+        Ok(Self::parse_v1(value)?.curr()?)
     }
 
     pub(super) fn parse_v1(value: &str) -> MultiDeviceResult<Self> {
         serde_json::from_str(value).map_err(MultiDeviceError::JoinRequestJson)
     }
 
-    pub(super) fn into_current(mut self) -> Result<Self, MigrationError> {
+    pub(super) fn curr(mut self) -> Result<Self, MigrationError> {
         self.signing_public_key =
-            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).into_current()?;
+            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr()?;
         Ok(self)
     }
 }

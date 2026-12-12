@@ -15,7 +15,9 @@
 mod seal;
 mod words;
 
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -41,11 +43,11 @@ pub enum RecoveryStrengthV1 {
     High,
 }
 
-pub use self::RecoveryStrengthV1 as RecoveryStrength;
+pub type RecoveryStrength = Current<RecoveryStrengthVersions>;
 
 impl Versioned for RecoveryStrengthV1 {
-    const ID: ObjectId = ObjectId::RecoveryStrength;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = RecoveryStrengthVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum RecoveryStrengthVersions {
@@ -53,15 +55,16 @@ pub enum RecoveryStrengthVersions {
 }
 
 impl VersionFamily for RecoveryStrengthVersions {
-    type Current = RecoveryStrength;
+    type History = Initial<RecoveryStrengthV1>;
+    const ID: ObjectId = ObjectId::RecoveryStrength;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => RecoveryStrengthV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
