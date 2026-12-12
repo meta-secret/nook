@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
@@ -273,10 +276,9 @@
               />
             </div>
           {:else}
-            <button
-              type="button"
-              class="device-setup-primary"
-              bind:this={protectButton}
+            <Button
+              variant="setup"
+              bind:ref={protectButton}
               disabled={vault.isInitializing}
               onclick={() => {
                 offerProtection = true
@@ -284,7 +286,7 @@
               }}
               id="join-protect-device"
               data-testid="receiver-protect-device"
-              >{vault.t(I18N_KEYS.ReceiverSetupDevice)}</button
+              >{vault.t(I18N_KEYS.ReceiverSetupDevice)}</Button
             >
           {/if}
         </div>
@@ -326,15 +328,15 @@
         </div>
         <div class="setup-dock-controls">
           {#if direct}
-            <label for="join-passphrase-input"
-              >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</label
+            <Label variant="plain" for="join-passphrase-input"
+              >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</Label
             >
-            <input
+            <Input
+              variant="setup"
               id="join-passphrase-input"
               type="password"
-              class="device-setup-input"
               bind:value={passphrase}
-              bind:this={phraseInput}
+              bind:ref={phraseInput}
               readonly={opening}
               aria-invalid={Boolean(localError)}
               {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
@@ -343,14 +345,14 @@
               data-testid="enrollment-password-input"
             />
           {:else}
-            <label for="join-link-input"
-              >{vault.t(I18N_KEYS.JoinLinkLabel)}</label
+            <Label variant="plain" for="join-link-input"
+              >{vault.t(I18N_KEYS.JoinLinkLabel)}</Label
             >
-            <input
+            <Input
+              variant="setup"
               id="join-link-input"
-              class="device-setup-input"
               bind:value={linkInput}
-              bind:this={linkField}
+              bind:ref={linkField}
               aria-invalid={attempted && !valid}
               {...attempted && !valid
                 ? { 'aria-describedby': 'join-unavailable-hint' }
@@ -363,8 +365,9 @@
               data-testid="enrollment-code-input"
             />
           {/if}
-          <button
-            class="device-setup-primary join-submit"
+          <Button
+            variant="setup"
+            class="join-submit"
             type="submit"
             disabled={busy ||
               !joinCode ||
@@ -376,7 +379,7 @@
                 ? I18N_KEYS.ReceiverUnlockInvite
                 : I18N_KEYS.ReceiverOpenLink,
             )}
-          </button>
+          </Button>
           {#if opening}
             <ReceiverConnectionStatus
               message={vault.t(I18N_KEYS.LoginUnlocking)}
@@ -399,7 +402,7 @@
 <style>
   /* The link and passphrase read like the sender's passphrase field: one
      strong field with a titanium edge, then the step's action at its side. */
-  .join-step label {
+  .join-step :global(label) {
     color: var(--setup-quiet);
     font-size: 0.8125rem;
   }
@@ -414,7 +417,7 @@
     color: var(--setup-quiet);
     font-family: var(--font-sans, inherit);
   }
-  .join-step .join-submit {
+  .join-step :global(.join-submit) {
     justify-self: start;
     min-width: 12rem;
     margin-top: 0.25rem;

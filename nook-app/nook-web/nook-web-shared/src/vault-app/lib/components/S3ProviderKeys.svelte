@@ -7,6 +7,8 @@ endpoint. Rust validates the key and keeps it on the row as a spare; the row
 is saved sealed like every provider row.
 -->
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { onMount, untrack } from 'svelte'
   import { ExternalLink, KeyRound, Plus, RefreshCw, X } from '@lucide/svelte'
   import {
@@ -105,11 +107,6 @@ is saved sealed like every provider row.
   function errorOf(field: S3DraftField): string {
     const found = fieldErrors.find((candidate) => candidate.field === field)
     return found ? found.errorKey : ''
-  }
-
-  function inputClass(field: S3DraftField): string {
-    const border = errorOf(field) ? 'border-destructive' : 'border-input'
-    return `flex h-11 w-full rounded-none border bg-background px-3 font-mono text-sm sm:h-10 focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring disabled:opacity-60 ${border}`
   }
 
   function closeForm(): void {
@@ -215,8 +212,8 @@ is saved sealed like every provider row.
         <span class="min-w-0 flex-1 truncate font-mono text-foreground"
           >{spare.accessKeyId}</span
         >
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
           aria-label={removeLabel(spare.accessKeyId)}
           title={removeLabel(spare.accessKeyId)}
@@ -225,7 +222,7 @@ is saved sealed like every provider row.
           onclick={() => void removeKey(spare.accessKeyId)}
         >
           <X class="size-3.5" aria-hidden="true" />
-        </button>
+        </Button>
       </li>
     {/each}
   </ul>
@@ -256,10 +253,11 @@ is saved sealed like every provider row.
         </div>
       {/each}
       <div class="grid gap-1.5">
-        <label class="nk-field-label block" for={`${idPrefix}-access-key-id`}>
+        <Label class="block" for={`${idPrefix}-access-key-id`}>
           {vault.t(I18N_KEYS.ProviderSetupS3AccessKeyIdLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="credential"
           id={`${idPrefix}-access-key-id`}
           type="text"
           autocomplete="off"
@@ -268,19 +266,19 @@ is saved sealed like every provider row.
           disabled={busy}
           aria-invalid={Boolean(errorOf('accessKeyId'))}
           data-testid="s3-add-key-access-key-id-input"
-          class={inputClass('accessKeyId')}
           bind:value={draft.accessKeyId}
         />
         {@render fieldError('accessKeyId', 's3-add-key-access-key-id-error')}
       </div>
       <div class="grid gap-1.5">
-        <label
-          class="nk-field-label block"
+        <Label
+          class="block"
           for={`${idPrefix}-secret-access-key`}
         >
           {vault.t(I18N_KEYS.ProviderSetupS3SecretAccessKeyLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="credential"
           id={`${idPrefix}-secret-access-key`}
           type="password"
           autocomplete="off"
@@ -289,7 +287,6 @@ is saved sealed like every provider row.
           disabled={busy}
           aria-invalid={Boolean(errorOf('secretAccessKey'))}
           data-testid="s3-add-key-secret-access-key-input"
-          class={inputClass('secretAccessKey')}
           bind:value={draft.secretAccessKey}
         />
         {@render fieldError(
@@ -309,20 +306,19 @@ is saved sealed like every provider row.
           {/if}
           {vault.t(I18N_KEYS.AuthStorageS3SaveKey)}
         </Button>
-        <button
-          type="button"
-          class="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-60"
+        <Button
+          variant="muted-link"
           disabled={busy}
           data-testid="s3-add-key-cancel"
           onclick={closeForm}
         >
           {vault.t(I18N_KEYS.CommonCancel)}
-        </button>
+        </Button>
       </div>
     </form>
   {:else}
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="inline-flex w-fit items-center gap-1.5 border border-dashed border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
       disabled={busy}
       data-testid="s3-add-key-btn"
@@ -330,7 +326,7 @@ is saved sealed like every provider row.
     >
       <Plus class="size-3.5" aria-hidden="true" />
       {vault.t(I18N_KEYS.AuthStorageS3AddKey)}
-    </button>
+    </Button>
   {/if}
 
   {#if error}

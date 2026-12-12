@@ -7,6 +7,8 @@ typed values live in this component until it unmounts. Inputs have no name,
 so a native submission could never carry them into a URL.
 -->
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { ChoiceChips, type ChoiceChip } from '$lib/components/ui/choice-chips'
   import { onMount, tick, type Component } from 'svelte'
   import {
@@ -164,9 +166,9 @@ so a native submission could never carry them into a URL.
   }
 
   /** A recognised endpoint selects its service; any other leaves the pick. */
-  function endpointEdited(): void {
+  function endpointEdited(input: HTMLInputElement): void {
     edited('endpoint')
-    const recognised = s3_endpoint_service(draft.endpoint)
+    const recognised = s3_endpoint_service(input.value)
     switch (recognised.kind) {
       case 'known':
         service = recognised
@@ -195,11 +197,6 @@ so a native submission could never carry them into a URL.
     const ids = errorOf(field) ? [errorId(field)] : []
     if (field === 'secretAccessKey') ids.push(noteId)
     return ids.join(' ')
-  }
-
-  function inputClass(field: S3DraftField): string {
-    const border = errorOf(field) ? 'border-destructive' : 'border-input'
-    return `device-setup-input flex h-11 w-full rounded-none border bg-background px-3 font-mono text-sm sm:h-10 focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring disabled:opacity-60 ${border}`
   }
 
   /** A corrected field stops saying it is wrong; the others keep theirs. */
@@ -255,16 +252,16 @@ so a native submission could never carry them into a URL.
     <legend class="sr-only">{vault.t(I18N_KEYS.ProviderPickerS3)}</legend>
     <div class="grid gap-4 sm:grid-cols-2">
       {#each localDevServers as server (server.labelKey)}
-        <button
-          type="button"
-          class="inline-flex w-fit items-center gap-1.5 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-60 sm:col-span-2"
+        <Button
+          variant="muted-link"
+          class="inline-flex w-fit items-center gap-1.5 sm:col-span-2"
           disabled={busy}
           data-testid="s3-use-local-dev"
           onclick={() => void useLocalDevServer()}
         >
           <Server class="size-3.5" aria-hidden="true" />
           {vault.t(server.labelKey)}
-        </button>
+        </Button>
       {/each}
       <div class="min-w-0 space-y-1.5 sm:col-span-2">
         <span class="nk-field-label block">
@@ -281,10 +278,11 @@ so a native submission could never carry them into a URL.
       </div>
 
       <div class="min-w-0 space-y-1.5 sm:col-span-2">
-        <label class="nk-field-label block" for={inputId('endpoint')}>
+        <Label class="block" for={inputId('endpoint')}>
           {vault.t(I18N_KEYS.ProviderSetupS3EndpointLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="credential"
           id={inputId('endpoint')}
           type="text"
           inputmode="url"
@@ -296,18 +294,19 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('endpoint'))}
           aria-describedby={describedBy('endpoint')}
           data-testid="s3-endpoint-input"
-          class={inputClass('endpoint')}
+          class="device-setup-input"
           bind:value={draft.endpoint}
-          oninput={endpointEdited}
+          oninput={(event) => endpointEdited(event.currentTarget)}
         />
         {@render fieldError('endpoint', 's3-endpoint-error')}
       </div>
 
       <div class="min-w-0 space-y-1.5 sm:col-span-1">
-        <label class="nk-field-label block" for={inputId('region')}>
+        <Label class="block" for={inputId('region')}>
           {vault.t(I18N_KEYS.ProviderSetupS3RegionLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="credential"
           id={inputId('region')}
           type="text"
           placeholder={shown.regionPlaceholder}
@@ -318,7 +317,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('region'))}
           aria-describedby={describedBy('region')}
           data-testid="s3-region-input"
-          class={inputClass('region')}
+          class="device-setup-input"
           bind:value={draft.region}
           oninput={() => edited('region')}
         />
@@ -326,10 +325,11 @@ so a native submission could never carry them into a URL.
       </div>
 
       <div class="min-w-0 space-y-1.5 sm:col-span-1">
-        <label class="nk-field-label block" for={inputId('bucket')}>
+        <Label class="block" for={inputId('bucket')}>
           {vault.t(I18N_KEYS.ProviderSetupS3BucketLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="credential"
           id={inputId('bucket')}
           type="text"
           placeholder={vault.t(I18N_KEYS.ProviderSetupS3BucketPlaceholder)}
@@ -340,7 +340,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('bucket'))}
           aria-describedby={describedBy('bucket')}
           data-testid="s3-bucket-input"
-          class={inputClass('bucket')}
+          class="device-setup-input"
           bind:value={draft.bucket}
           oninput={() => edited('bucket')}
         />
@@ -349,14 +349,15 @@ so a native submission could never carry them into a URL.
 
       <div class="min-w-0 space-y-1.5 sm:col-span-2">
         <div class="flex items-baseline justify-between gap-2">
-          <label class="nk-field-label" for={inputId('keyPrefix')}>
+          <Label for={inputId('keyPrefix')}>
             {vault.t(I18N_KEYS.ProviderSetupS3KeyPrefixLabel)}
-          </label>
+          </Label>
           <span class="nk-tag text-muted-foreground">
             {vault.t(I18N_KEYS.CommonOptional)}
           </span>
         </div>
-        <input
+        <Input
+          variant="credential"
           id={inputId('keyPrefix')}
           type="text"
           placeholder={vault.t(I18N_KEYS.ProviderSetupS3KeyPrefixPlaceholder)}
@@ -367,7 +368,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('keyPrefix'))}
           aria-describedby={describedBy('keyPrefix')}
           data-testid="s3-key-prefix-input"
-          class={inputClass('keyPrefix')}
+          class="device-setup-input"
           bind:value={draft.keyPrefix}
           oninput={() => edited('keyPrefix')}
         />
@@ -396,10 +397,11 @@ so a native submission could never carry them into a URL.
       {/each}
 
       <div class="min-w-0 space-y-1.5 sm:col-span-2">
-        <label class="nk-field-label block" for={inputId('accessKeyId')}>
+        <Label class="block" for={inputId('accessKeyId')}>
           {vault.t(I18N_KEYS.ProviderSetupS3AccessKeyIdLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="credential"
           id={inputId('accessKeyId')}
           type="text"
           placeholder={vault.t(I18N_KEYS.ProviderSetupS3AccessKeyIdPlaceholder)}
@@ -410,7 +412,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('accessKeyId'))}
           aria-describedby={describedBy('accessKeyId')}
           data-testid="s3-access-key-id-input"
-          class={inputClass('accessKeyId')}
+          class="device-setup-input"
           bind:value={draft.accessKeyId}
           oninput={() => edited('accessKeyId')}
         />
@@ -418,10 +420,11 @@ so a native submission could never carry them into a URL.
       </div>
 
       <div class="min-w-0 space-y-1.5 sm:col-span-2">
-        <label class="nk-field-label block" for={inputId('secretAccessKey')}>
+        <Label class="block" for={inputId('secretAccessKey')}>
           {vault.t(I18N_KEYS.ProviderSetupS3SecretAccessKeyLabel)}
-        </label>
-        <input
+        </Label>
+        <Input
+          variant="credential"
           id={inputId('secretAccessKey')}
           type="password"
           autocomplete="off"
@@ -431,7 +434,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('secretAccessKey'))}
           aria-describedby={describedBy('secretAccessKey')}
           data-testid="s3-secret-access-key-input"
-          class={inputClass('secretAccessKey')}
+          class="device-setup-input"
           bind:value={draft.secretAccessKey}
           oninput={() => edited('secretAccessKey')}
         />

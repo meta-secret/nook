@@ -368,7 +368,8 @@
                         manualProviderSync.state ===
                           NookManualProviderSyncState.Running &&
                         manualProviderSync.providerId === provider.id}
-                      <button
+                      <Button
+                        variant="plain"
                         {...!supportsVaultReplication
                           ? {
                               title: vault.t(
@@ -376,7 +377,6 @@
                               ),
                             }
                           : {}}
-                        type="button"
                         class="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
                         data-testid="sync-provider-{provider.id}"
                         disabled={isVerifying ||
@@ -393,11 +393,11 @@
                           <RefreshCw class="size-3.5" />
                         {/if}
                         {vault.t(I18N_KEYS.AuthStorageSyncNow)}
-                      </button>
+                      </Button>
                     {/if}
                     {#if onRemoveProvider}
-                      <button
-                        type="button"
+                      <Button
+                        variant="plain"
                         class="inline-flex shrink-0 items-center justify-center rounded-md p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
                         aria-label="{vault.t(I18N_KEYS.CommonRemove)} {(() => {
                           const localizeProviderLabelArgs2: Parameters<
@@ -412,7 +412,7 @@
                         onclick={() => confirmRemoveProvider(provider)}
                       >
                         <Trash2 class="size-4" />
-                      </button>
+                      </Button>
                     {/if}
                   </div>
                   {#if sharedAccounts.kind === SharedProviderAccountsKind.Listed}
@@ -454,15 +454,15 @@
           {#if !cloudSetup}
             <!-- Which passkey opens what these providers
                  hold; the check reads only and changes nothing. -->
-            <button
-              type="button"
-              class="inline-flex min-h-9 items-center gap-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            <Button
+              variant="muted-link"
+              class="inline-flex min-h-9 items-center gap-2"
               data-testid="settings-access-check-link"
               onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
             >
               <ShieldCheck class="size-3.5" aria-hidden="true" />
               {vault.t(I18N_KEYS.AccessCheckEntryLink)}
-            </button>
+            </Button>
           {/if}
         </fieldset>
       {/if}

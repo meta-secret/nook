@@ -58,6 +58,29 @@ describe('provider picker', () => {
     expect(onSelect).toHaveBeenCalledWith(ProviderSetupKinds.S3)
   })
 
+  test('cloud choices keep their distinct setup targets and never submit the surrounding form', async () => {
+    const { view, onSelect } = renderFor(ReplicationType.Personal)
+    const drive = requireButtonElement(
+      view.getByTestId('provider-option-oauth-file'),
+    )
+    const iCloud = requireButtonElement(
+      view.getByTestId('provider-option-icloud'),
+    )
+    const github = requireButtonElement(
+      view.getByTestId('provider-option-github'),
+    )
+
+    for (const button of [drive, iCloud, github]) {
+      expect(button.type).toBe('button')
+      await fireEvent.click(button)
+    }
+
+    expect(onSelect).toHaveBeenNthCalledWith(1, ProviderSetupKinds.GOOGLE_DRIVE)
+    expect(onSelect).toHaveBeenNthCalledWith(2, ProviderSetupKinds.ICLOUD)
+    expect(onSelect).toHaveBeenNthCalledWith(3, ProviderSetupKinds.GITHUB)
+    expect(onSelect).toHaveBeenCalledTimes(3)
+  })
+
   test('the existing-backup picker offers only storage it can read without creating a share', () => {
     const { view } = renderFor(ReplicationType.Personal, true)
     expect(view.queryByTestId('provider-option-icloud')).toBeFalsy()
