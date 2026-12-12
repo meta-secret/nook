@@ -94,6 +94,7 @@ describe('issued invitation', () => {
     expect(view.getByTestId('onboard-qr-too-long')).toBeTruthy()
     const field = linkField(view)
     expect(field.value.endsWith(issued.code)).toBe(true)
+    expect(field.hasAttribute('value')).toBe(false)
     await fireEvent.click(view.getByTestId('copy-onboard-link-btn'))
     expect(writeText).toHaveBeenCalledWith(field.value)
     expect(

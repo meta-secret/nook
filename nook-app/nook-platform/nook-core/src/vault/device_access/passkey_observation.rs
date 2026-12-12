@@ -202,6 +202,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn version_one_environment_is_discarded_without_inventing_browser_evidence()
+    -> serde_json::Result<()> {
+        let legacy = r#"{
+            "attachment": "platform",
+            "transports": ["internal"],
+            "backupState": "eligible",
+            "clientEnvironment": "Safari on macOS"
+        }"#;
+        let observation: PasskeyBrowserObservation = serde_json::from_str(legacy)?;
+        assert_eq!(
+            observation,
+            PasskeyBrowserObservation {
+                attachment: PasskeyAuthenticatorAttachment::Platform,
+                transports: vec![PasskeyTransport::Internal],
+                backup_state: PasskeyBackupState::Eligible,
+                ..PasskeyBrowserObservation::default()
+            }
+        );
+        let written = serde_json::to_string(&observation)?;
+        assert!(!written.contains("clientEnvironment"));
+        assert!(!written.contains("legacyClientEnvironment"));
+        assert!(!written.contains("Safari on macOS"));
+        assert_eq!(
+            serde_json::from_str::<PasskeyBrowserObservation>(&written)?,
+            observation
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn conflicting_legacy_environment_aliases_are_rejected() {
+        let ambiguous = r#"{
+            "attachment": "platform",
+            "transports": [],
+            "backupState": "eligible",
+            "clientEnvironment": "Safari on macOS",
+            "legacyClientEnvironment": null
+        }"#;
+        assert!(serde_json::from_str::<PasskeyBrowserObservation>(ambiguous).is_err());
+    }
+
+    #[test]
     fn merge_usage_preserves_creation_evidence_and_applies_observed_usage() {
         let mut creation = PasskeyBrowserObservation {
             attachment: PasskeyAuthenticatorAttachment::Platform,

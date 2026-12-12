@@ -4,6 +4,8 @@ first, details after. The same panel serves an identity with a vault open
 and one unlocked without any.
 -->
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import { Pencil, X } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { NookIdentityHealth } from '$app-wasm'
@@ -73,9 +75,9 @@ and one unlocked without any.
           : vault.t(I18N_KEYS.IdentityOverviewEyebrow)}
       </h2>
       {#if canRename && !editing}
-        <button
-          type="button"
-          class="nk-icon-btn flex-none"
+        <Button
+          variant="icon-action"
+          class="flex-none"
           disabled={control.busy}
           aria-label={vault.t(I18N_KEYS.IdentityControlRenameKeyring)}
           title={vault.t(I18N_KEYS.IdentityControlRenameKeyring)}
@@ -83,36 +85,36 @@ and one unlocked without any.
           onclick={beginRename}
         >
           <Pencil class="size-3.5" aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
     </div>
     <div class="flex flex-none items-center gap-2">
-      <button
-        type="button"
-        class="nk-icon-btn"
+      <Button
+        variant="icon-action"
         aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         data-testid="identity-overview-close"
         onclick={onClose}
       >
         <X class="size-4" aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   </header>
   {#if canRename && editing}
     <form class="grid gap-2" onsubmit={saveRename}>
-      <label for="identity-rename-input" class="text-sm font-medium">
+      <Label variant="plain" for="identity-rename-input" class="text-sm font-medium">
         {vault.t(I18N_KEYS.NewIdentityNameLabel)}
-      </label>
+      </Label>
       <p id="identity-rename-visibility" class="text-xs text-muted-foreground">
         {vault.t(I18N_KEYS.FirstRunNameBody)}
       </p>
       <div class="flex flex-wrap items-center gap-2">
-        <input
+        <Input
+          variant="plain"
           id="identity-rename-input"
           type="text"
           required
-          maxlength="64"
+          maxlength={64}
           autocomplete="off"
           aria-describedby="identity-rename-visibility"
           disabled={control.busy}

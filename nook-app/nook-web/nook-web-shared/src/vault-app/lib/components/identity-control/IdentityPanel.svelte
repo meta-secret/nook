@@ -200,9 +200,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   section: WorkspaceSection,
 )}
   <li>
-    <button
-      type="button"
-      class="nk-vault-row px-2 py-2.5"
+    <Button
+      variant="vault-row"
+      class="px-2 py-2.5"
       data-testid={testId}
       data-risk={risk ? "true" : "false"}
       onclick={() => onOpen(section)}
@@ -223,7 +223,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         class="nk-action-arrow size-4"
         aria-hidden="true"
       />
-    </button>
+    </Button>
   </li>
 {/snippet}
 
@@ -234,8 +234,8 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   icon: Snippet,
   onSelect: () => void,
 )}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class="nk-identity-menu-item nk-frame-tab nk-plate"
     data-testid={testId}
     onclick={onSelect}
@@ -249,7 +249,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       class="size-4 flex-none stroke-[2.5]"
       aria-hidden="true"
     />
-  </button>
+  </Button>
 {/snippet}
 
 {#snippet vaultsIcon()}<FolderKey class="size-4" />{/snippet}
@@ -332,9 +332,8 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             <li
               data-testid="identity-panel-provider-{provider.provider.type}"
             >
-              <button
-                type="button"
-                class="nk-vault-row"
+              <Button
+                variant="vault-row"
                 data-testid="overview-open-sync"
                 onclick={() => onOpen(WorkspaceSection.Sync)}
               >
@@ -350,7 +349,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
                   >
                 </span>
                 <ChevronRight class="nk-action-arrow size-4" aria-hidden="true" />
-              </button>
+              </Button>
             </li>
 
           {/each}
@@ -367,9 +366,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         )}
       {:else}
         <!-- The place the next provider takes, as the card's add rows look. -->
-        <button
-          type="button"
-          class="nk-vault-row nk-vault-row-add text-muted-foreground hover:text-foreground"
+        <Button
+          variant="vault-row"
+          class="nk-vault-row-add text-muted-foreground hover:text-foreground"
           data-lead="false"
           data-testid="identity-action-add-sync"
           onclick={onAddSyncProvider}
@@ -383,7 +382,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
               : I18N_KEYS.AddDeviceCloudAction)}</span
           >
           <Plus class="size-4 flex-none" aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
     </div>
 
@@ -413,9 +412,8 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             class="grid min-w-0 gap-1.5 py-1"
             data-testid="identity-panel-device"
           >
-            <button
-              type="button"
-              class="nk-vault-row"
+            <Button
+              variant="vault-row"
               data-testid="overview-open-devices"
               onclick={() => onOpen(WorkspaceSection.Devices)}
             >
@@ -438,7 +436,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
                 >
               {/if}
               <ChevronRight class="nk-action-arrow size-4" aria-hidden="true" />
-            </button>
+            </Button>
             {#if device.apps.length > 1}
               <!-- Several apps on one device: each is a key of its own. -->
               <ul
@@ -471,9 +469,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         <!-- The place the next device takes, quiet. A device joins through a
              cloud sync provider, so until there is one the slot is locked and
              its tag says what comes first; the action is the lead above. -->
-        <button
-          type="button"
-          class="nk-vault-row nk-vault-row-add {needsCloud
+        <Button
+          variant="vault-row"
+          class="nk-vault-row-add {needsCloud
             ? ''
             : 'text-muted-foreground hover:text-foreground'}"
           data-lead="false"
@@ -499,7 +497,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
               <Plus class="size-4 flex-none" aria-hidden="true" />
             {/if}
           </span>
-        </button>
+        </Button>
       {/if}
     </div>
   </section>

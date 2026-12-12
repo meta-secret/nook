@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { onDestroy, setContext, tick, untrack } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -511,8 +512,8 @@
 {/snippet}
 
 {#snippet openVault()}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class="setup-vault-action"
     data-testid="setup-open-vault"
     onclick={onOpenVault}
@@ -520,7 +521,7 @@
     {vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}<span class="sr-only">
       · {vaultName}</span
     >
-  </button>
+  </Button>
 {/snippet}
 
 {#snippet pickerBack()}
@@ -580,26 +581,25 @@
           </p>
         </div>
         <div class="setup-dock-controls">
-          <button
-            type="button"
+          <Button
+            variant="setup"
             id="setup-start-cloud"
             data-testid="setup-start-cloud"
-            class="device-setup-primary"
             aria-describedby="setup-cloud-benefit"
             onclick={() => showCloudPicker(true)}
           >
             {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
-          </button>
+          </Button>
           <p class="cloud-benefit" id="setup-cloud-benefit">
             {vault.t(I18N_KEYS.FirstRunGuideCloudBenefit)}
           </p>
           <OptionDivider {vault} />
-          <button
-            type="button"
-            class="device-setup-secondary open-local"
+          <Button
+            variant="setup-secondary"
+            class="open-local"
             data-testid="setup-open-vault"
             onclick={onOpenVault}
-            >{vault.t(I18N_KEYS.FirstRunGuideOpenLocal)}</button
+            >{vault.t(I18N_KEYS.FirstRunGuideOpenLocal)}</Button
           >
         </div>
       </div>
@@ -749,13 +749,13 @@
 </section>
 
 <style>
-  .device-setup-secondary.open-local {
+  .setup-dock-controls > :global(.device-setup-secondary.open-local) {
     width: 100%;
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--setup-dim);
     text-decoration: none;
   }
-  .open-local:hover {
+  .setup-dock-controls > :global(.open-local:hover) {
     border-color: var(--setup-ink);
   }
   .cloud-benefit,

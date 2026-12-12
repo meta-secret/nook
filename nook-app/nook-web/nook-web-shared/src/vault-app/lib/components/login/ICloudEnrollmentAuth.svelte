@@ -4,6 +4,7 @@ only once the join reaches that invite: Apple's control is prepared here,
 the person signs in with it, then joins again.
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { iCloudOAuthSession } from '$lib/auth/icloud/oauth'
   import type { VaultState } from '$lib/vault.svelte'
@@ -43,13 +44,13 @@ the person signs in with it, then joins again.
   <div id="apple-sign-out-button" class:hidden={!allowSwitch}></div>
   {#if prepareError}
     <p class="text-xs text-destructive">{prepareError}</p>
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="text-xs font-medium text-foreground underline underline-offset-4"
       data-testid="enrollment-icloud-auth-retry"
       onclick={() => (attempt += 1)}
     >
       {vault.t(I18N_KEYS.LoginIcloudSharedEnrollmentRetry)}
-    </button>
+    </Button>
   {/if}
 </div>

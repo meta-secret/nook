@@ -1,5 +1,6 @@
 <script lang="ts">
   import { TriangleAlert, Upload } from '@lucide/svelte'
+  import ImportPasswordInput from './ImportPasswordInput.svelte'
   import ImportFilePicker from './ImportFilePicker.svelte'
   import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
   import { SecretFailurePresentation } from '$lib/vault/secret-operation-failure'
@@ -171,20 +172,13 @@
         onchange={selectFile}
       />
       {#if workflow.format === PasswordImportFormat.PasswordCapable && selectedFile.kind === ImportFileSelectionKind.Selected}
-        <label class="block space-y-1 text-sm font-medium text-foreground">
-          <span>{workflow.vault.t(I18N_KEYS.PasswordImportFilePassword)}</span>
-          <input
-            {@attach passwordField.attach}
-            type="password"
-            autocomplete="off"
-            data-testid={`${providerId}-export-password`}
-            disabled={busy}
-            class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
-          />
-          <span class="block text-xs font-normal text-muted-foreground">
-            {workflow.vault.t(workflow.passwordHint)}
-          </span>
-        </label>
+        <ImportPasswordInput
+          field={passwordField}
+          label={workflow.vault.t(I18N_KEYS.PasswordImportFilePassword)}
+          hint={workflow.vault.t(workflow.passwordHint)}
+          disabled={busy}
+          testId={`${providerId}-export-password`}
+        />
       {/if}
 
       <div class="@container">

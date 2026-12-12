@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Input } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
   import {
     SecretFailurePresentation,
     type SecretOperationResult,
@@ -208,21 +210,23 @@
           {/if}
         </Button>
 
-        <label
-          class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50"
+        <Label
+          variant="plain"
+          class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50"
         >
           <ImageUp class="size-4" />
           {vault.t(I18N_KEYS.GoogleAuthenticatorImportScanImage)}
-          <input
+          <Input
+            variant="plain"
             type="file"
             accept="image/*"
             multiple
             data-testid="google-authenticator-qr-image"
             disabled={isSaving}
-            onchange={(event) => void scanImages(event)}
+            onchange={(event: Event) => void scanImages(event)}
             class="sr-only"
           />
-        </label>
+        </Label>
       </div>
 
       <div

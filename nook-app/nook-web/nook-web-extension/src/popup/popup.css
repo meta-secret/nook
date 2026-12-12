@@ -378,16 +378,15 @@ body {
 
 .picker-filter {
   position: relative;
-  display: grid;
-  gap: 7px;
+  display: block;
 }
 
-.picker-filter svg {
+.picker-filter > svg {
   position: absolute;
-  z-index: 1;
-  bottom: 13px;
+  top: 50%;
   left: 12px;
   color: var(--muted-foreground);
+  transform: translateY(-50%);
   pointer-events: none;
 }
 

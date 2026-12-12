@@ -507,9 +507,9 @@
       {@render unlockPanel()}
       {#if canAddVault && !currentCardShown}
         <div class="mt-5 border-t border-border pt-3">
-          <button
-            type="button"
-            class="nk-vault-row nk-vault-row-add text-muted-foreground hover:text-foreground"
+          <Button
+            variant="vault-row"
+            class="nk-vault-row-add text-muted-foreground hover:text-foreground"
             data-testid="identity-new-vault"
             disabled={busy}
             onclick={onNewVault}
@@ -520,7 +520,7 @@
             <span class="text-sm font-medium"
               >{vault.t(I18N_KEYS.WorkspaceNewVault)}</span
             >
-          </button>
+          </Button>
         </div>
       {/if}
     </div>
@@ -549,9 +549,8 @@
       <ul class="p-2">
         {#each strayVaults as stray (stray.storeId)}
           <li>
-            <button
-              type="button"
-              class="nk-vault-row"
+            <Button
+              variant="vault-row"
               data-testid="identity-vault-row"
               data-store-id={stray.storeId}
               data-state="available"
@@ -567,7 +566,7 @@
               <span class="truncate text-[0.9375rem] font-medium">
                 {stray.label || vault.t(I18N_KEYS.WorkspaceVaultFallback)}
               </span>
-            </button>
+            </Button>
           </li>
         {/each}
       </ul>

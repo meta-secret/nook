@@ -3,6 +3,7 @@ Fallback list of the vaults on this browser, used only when no identity card
 lists them (for example while the identity directory cannot be read).
 -->
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { ChevronRight } from '@lucide/svelte'
   import LoginVaultCard from '$lib/components/login/LoginVaultCard.svelte'
@@ -31,9 +32,9 @@ lists them (for example while the identity directory cannot be read).
   <ul class="nk-list">
     {#each vaults as entry (entry.storeId)}
       <li class="[&+&]:border-t [&+&]:border-border">
-        <button
-          type="button"
-          class="nk-vault-row px-3.5 py-3 disabled:opacity-60"
+        <Button
+          variant="vault-row"
+          class="px-3.5 py-3 disabled:opacity-60"
           data-testid="login-vault-option"
           data-store-id={entry.storeId}
           disabled={isBusy}
@@ -46,7 +47,7 @@ lists them (for example while the identity directory cannot be read).
             class="nk-action-arrow size-4"
             aria-hidden="true"
           />
-        </button>
+        </Button>
       </li>
     {/each}
   </ul>

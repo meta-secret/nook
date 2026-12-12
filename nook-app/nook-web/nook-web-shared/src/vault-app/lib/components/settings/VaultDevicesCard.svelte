@@ -4,6 +4,8 @@ identity-level; every vault the identity owns follows it. Join requests and
 adding a device live on the Devices page around this list.
 -->
 <script lang="ts">
+  import { Input } from "$lib/components/ui/input";
+  import { Label } from "$lib/components/ui/label";
   import type { Result } from "neverthrow";
   import type { IdentityMemberView } from "$app-wasm";
   import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
@@ -177,14 +179,15 @@ adding a device live on the Devices page around this list.
                 </div>
                 <div class="min-w-0 space-y-1">
                   {#if isRenaming}
-                    <label class="sr-only" for={`rename-${member.appId}`}>
+                    <Label variant="sr-only" for={`rename-${member.appId}`}>
                       {vault.t(I18N_KEYS.DevicesCardDeviceNameLabel)}
-                    </label>
-                    <input
+                    </Label>
+                    <Input
+                      variant="compact"
                       id={`rename-${member.appId}`}
                       bind:value={renameLabel}
-                      maxlength="80"
-                      class="h-9 w-full rounded-md border border-border/45 bg-background/80 px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      maxlength={80}
+                      class="w-full rounded-md border-border/45 bg-background/80 focus:outline-hidden focus:ring-2 focus:ring-ring"
                       data-testid="device-rename-input"
                     />
                   {:else}
@@ -385,14 +388,14 @@ adding a device live on the Devices page around this list.
                   </dt>
                   <dd class="flex min-w-0 items-center gap-1 font-mono">
                     <span class="truncate">{member.appId}</span>
-                    <button
-                      type="button"
+                    <Button
+                      variant="plain"
                       class="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                       aria-label={vault.t(I18N_KEYS.DevicesCardCopyDeviceId)}
                       onclick={() => void copyText(member.appId)}
                     >
                       <Copy class="size-3" />
-                    </button>
+                    </Button>
                   </dd>
                 </div>
               </dl>

@@ -5,6 +5,7 @@ icon button below 380px), Refresh, which reads everything again, and, once
 unlocked, Lock. Opening the vault never closes the panel.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { ArrowUpRight, FolderOpen, Lock, RotateCw } from '@lucide/svelte'
   import NookIcon from '../../../nook-web-shared/src/components/NookIcon.svelte'
   import {
@@ -66,8 +67,8 @@ unlocked, Lock. Opening the vault never closes the panel.
     </div>
   </div>
   <div class="side-panel-actions">
-    <button
-      type="button"
+    <Button
+      variant="plain"
       class="side-panel-text-button side-panel-open-vault"
       title={translatePlain(I18N_KEYS.ExtensionActionOpenVault)}
       aria-describedby="side-panel-opens-new-tab"
@@ -89,9 +90,9 @@ unlocked, Lock. Opening the vault never closes the panel.
         class="side-panel-open-vault-arrow"
         aria-hidden="true"
       />
-    </button>
-    <button
-      type="button"
+    </Button>
+    <Button
+      variant="plain"
       class="side-panel-icon-button"
       aria-label={translatePlain(I18N_KEYS.ExtensionActionRefresh)}
       title={translatePlain(I18N_KEYS.ExtensionActionRefresh)}
@@ -100,10 +101,10 @@ unlocked, Lock. Opening the vault never closes the panel.
       onclick={onrefresh}
     >
       <RotateCw size={16} aria-hidden="true" />
-    </button>
+    </Button>
     {#if controls === SidePanelSessionControls.Shown}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="side-panel-icon-button"
         aria-label={translatePlain(I18N_KEYS.ExtensionActionLock)}
         title={translatePlain(I18N_KEYS.ExtensionActionLock)}
@@ -113,7 +114,7 @@ unlocked, Lock. Opening the vault never closes the panel.
         onclick={onlock}
       >
         <Lock size={16} aria-hidden="true" />
-      </button>
+      </Button>
     {/if}
   </div>
   <span id="side-panel-opens-new-tab" class="side-panel-sr-only">

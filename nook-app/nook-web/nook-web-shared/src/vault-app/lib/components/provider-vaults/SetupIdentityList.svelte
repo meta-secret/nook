@@ -129,16 +129,16 @@ once: there is no plan to apply.
       {/if}
       {#if recovery.kind === SetupRecoveryKind.Offered && recoverableWithPassphrase(choice)}
         {@const onRecover = recovery.onRecover}
-        <button
-          type="button"
-          class="flex items-center gap-1.5 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-60"
+        <Button
+          variant="muted-link"
+          class="flex items-center gap-1.5"
           data-testid="setup-identity-recover"
           disabled={busy}
           onclick={() => onRecover(choice)}
         >
           <KeyRound class="size-3.5" aria-hidden="true" />
           {vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}
-        </button>
+        </Button>
       {/if}
       {@render compact?.reveal(choice)}
       <KeyringDetails

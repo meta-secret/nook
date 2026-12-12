@@ -16,6 +16,7 @@ import {
   type S3KeyFormRequest,
 } from '../../../../nook-web-shared/src/vault-app/lib/vault/s3-key-form-request'
 import { ProviderRowFixture } from '../provider-fixtures'
+import { requireInputElement } from '../test-dom-helpers'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 afterEach(() => vi.restoreAllMocks())
@@ -145,6 +146,13 @@ describe('S3 provider keys', () => {
       ).textContent?.trim(),
     ).toBe(I18N_KEYS.ErrorsValidationS3AccessKeyIdDuplicate)
     expect(fixture.saved).toHaveLength(0)
+    const secret = requireInputElement(
+      view.getByTestId('s3-add-key-secret-access-key-input'),
+    )
+    expect(secret.value.length).toBe(0)
+    expect(view.getByDisplayValue('device-a')).toBe(
+      view.getByTestId('s3-add-key-access-key-id-input'),
+    )
   })
 
   test('remove drops only that spare key; the key in use has no remove control', async () => {
@@ -259,6 +267,13 @@ test('a stale S3 form cannot restore a removed provider', async () => {
   )
   expect(fixture.saved).toHaveLength(0)
   expect(fixture.stored.providers).toHaveLength(0)
+  const secret = requireInputElement(
+    view.getByTestId('s3-add-key-secret-access-key-input'),
+  )
+  expect(secret.value.length).toBe(0)
+  expect(view.getByDisplayValue('device-b')).toBe(
+    view.getByTestId('s3-add-key-access-key-id-input'),
+  )
 })
 
 test('a vault switch during the snapshot read discards pending sync metadata', async () => {

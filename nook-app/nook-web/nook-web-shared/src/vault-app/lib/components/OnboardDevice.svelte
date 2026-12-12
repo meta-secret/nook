@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import { Checkbox } from '$lib/components/ui/checkbox'
+  import { Label } from '$lib/components/ui/label'
+  import { Textarea } from '$lib/components/ui/textarea'
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import type { EnrollmentCodeIssueResult } from '$lib/vault/enrollment-issue-failure'
   import {
@@ -15,6 +19,7 @@
   import type { EnrollmentCredentialChoice } from '$app-wasm'
 
   import { tick, untrack, type Snippet } from 'svelte'
+  import type { KeyboardEventHandler } from 'svelte/elements'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     Ban,
@@ -49,6 +54,8 @@
   } from '$lib/vault/shared-joiner-selection'
   import type { VaultState } from '$lib/vault.svelte'
   import { VaultType } from '$lib/vault/architecture-model'
+
+  type PhraseKeyEvent = Parameters<KeyboardEventHandler<HTMLTextAreaElement>>[0]
 
   let {
     vault,
@@ -88,7 +95,7 @@
   /** The authorized account each Google Drive or iCloud invite names. */
   let joiners = $state<Record<string, SharedJoinerSelection>>({})
   let settingsOpen = $state(false)
-  let settingsTrigger = $state<HTMLButtonElement>()
+  const settingsTrigger = new FormControlFocus<HTMLButtonElement>()
   let editingPhrase = $state(false)
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
@@ -103,7 +110,7 @@
     }
   }
   let passphrase = $state(untrack(suggestPassphrase))
-  let phraseEditor = $state<HTMLTextAreaElement>()
+  const phraseEditor = new FormControlFocus<HTMLTextAreaElement>()
   let draftCopied = $state(false)
   let draftRevision = 0
 
@@ -113,7 +120,7 @@
   }
 
   async function copyDraft(): Promise<void> {
-    const editor = phraseEditor
+    const editor = phraseEditor.ref
     if (!editor || editor.disabled || !editor.value) return
     const revision = ++draftRevision
     const value = editor.value
@@ -294,7 +301,7 @@
     event.stopPropagation()
     event.preventDefault()
     settingsOpen = false
-    settingsTrigger?.focus()
+    settingsTrigger.focus()
   }
 
   async function newInvite(): Promise<void> {
@@ -398,7 +405,7 @@
         {/if}
       {/snippet}
       {#if setupLabel}
-        <label class="key-option">
+        <Label variant="plain" class="key-option">
           <input
             type="radio"
             name="{formId}-key-{provider.id}"
@@ -409,10 +416,10 @@
             onkeydown={dismissSettings}
           />
           {@render optionLabel()}
-        </label>
+        </Label>
       {:else}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           role="radio"
           aria-checked={picked}
           title={optionHint(option)}
@@ -425,12 +432,12 @@
           onkeydown={dismissSettings}
         >
           {@render optionLabel()}
-        </button>
+        </Button>
       {/if}
     {/each}
     {#if shape.kind === InviteChoiceShapeKind.S3Key}
-      <button
-        type="button"
+      <Button
+        variant="plain"
         class="inline-flex h-8 items-center gap-1.5 border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
         data-testid="onboard-add-key-{provider.id}"
         disabled={isBusy || isGenerating}
@@ -439,7 +446,7 @@
       >
         <Plus class="size-3.5" aria-hidden="true" />
         {vault.t(I18N_KEYS.OnboardDeviceInviteAddKey)}
-      </button>
+      </Button>
     {/if}
   </div>
 {/snippet}
@@ -484,11 +491,11 @@
           aria-current={settingsOpen ? 'step' : 'false'}
           aria-labelledby="{formId}-settings-title"
         >
-          <button
+          <Button
+            variant="plain"
             id="{formId}-settings-title"
             class="settings-trigger"
-            bind:this={settingsTrigger}
-            type="button"
+            {@attach settingsTrigger.attach}
             aria-expanded={settingsOpen}
             aria-controls="{formId}-settings"
             data-testid="invite-provider-settings"
@@ -507,7 +514,7 @@
                 >{settingsSummary}</span
               >{/if}
             <ChevronDown size={15} aria-hidden="true" />
-          </button>
+          </Button>
           <div id="{formId}-settings" hidden={!settingsOpen}>
             <ul
               class="grid grid-cols-[minmax(0,1fr)] gap-1.5"
@@ -525,8 +532,7 @@
                   {#if !setupLabel || !singleMount}
                     <div class="flex w-full items-center gap-3">
                       {#if !singleMount}
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           aria-label={providerLabel(provider)}
                           class="size-4 shrink-0 accent-foreground"
                           checked={ticked}
@@ -676,9 +682,8 @@
               </Button>
             </div>
             <div class="customize">
-              <button
-                type="button"
-                class="device-setup-secondary"
+              <Button
+                variant="setup-secondary"
                 data-testid="onboard-customize-passphrase"
                 aria-expanded={editingPhrase}
                 aria-controls="{formId}-customize"
@@ -690,23 +695,24 @@
               >
                 {vault.t(I18N_KEYS.AddDeviceCustomizePassphrase)}
                 <ChevronDown size={15} aria-hidden="true" />
-              </button>
+              </Button>
               <div id="{formId}-customize" hidden={!editingPhrase}>
                 {#if editingPhrase}
-                  <label for="onboard-passphrase" class="sr-only"
-                    >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+                  <Label variant="plain" for="onboard-passphrase" class="sr-only"
+                    >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</Label
                   >
                   <div
                     class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
                     class:phrase-field={Boolean(setupLabel)}
                   >
                     <div class="min-w-0 flex-1">
-                      <textarea
+                      <Textarea
+                        variant="plain"
                         id="onboard-passphrase"
-                        rows="3"
+                        rows={3}
                         wrap="soft"
                         autocapitalize="none"
-                        onkeydown={(event) => {
+                        onkeydown={(event: PhraseKeyEvent) => {
                           if (event.key === 'Enter' && !event.isComposing) {
                             event.preventDefault()
                             event.currentTarget.form?.requestSubmit()
@@ -717,16 +723,17 @@
                           generationFailed = false
                           resetCopy()
                         }}
-                        bind:this={phraseEditor}
+                        {@attach phraseEditor.attach}
                         bind:value={passphrase}
                         aria-describedby="{formId}-phrase-guidance"
                         autocomplete="off"
                         spellcheck="false"
                         disabled={isBusy || isGenerating}
-                        data-testid="onboard-passphrase-input"></textarea>
+                        data-testid="onboard-passphrase-input"
+                      />
                     </div>
-                    <button
-                      type="button"
+                    <Button
+                      variant="plain"
                       class="grid w-12 shrink-0 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
                       disabled={isBusy || isGenerating}
                       data-testid="onboard-new-passphrase-btn"
@@ -738,7 +745,7 @@
                       }}
                     >
                       <RefreshCw class="size-4" aria-hidden="true" />
-                    </button>
+                    </Button>
                   </div>
 
                   <div class="phrase-help">
@@ -748,9 +755,9 @@
                     >
                       {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
                     </p>
-                    <button
-                      type="button"
-                      class="device-setup-secondary inline-flex min-h-11 items-center gap-2"
+                    <Button
+                      variant="setup-secondary"
+                      class="inline-flex min-h-11 items-center gap-2"
                       data-testid="onboard-copy-draft-passphrase"
                       disabled={isBusy || isGenerating || !passphrase}
                       aria-label={vault.t(
@@ -769,7 +776,7 @@
                           ? I18N_KEYS.AddDeviceCopied
                           : I18N_KEYS.AddDeviceCopy,
                       )}
-                    </button>
+                    </Button>
                   </div>
                 {/if}
               </div>
@@ -804,7 +811,7 @@
     min-width: 0;
     margin-block-end: 0.75rem;
   }
-  .settings-trigger {
+  .invite-settings :global(.settings-trigger) {
     display: flex;
     gap: 0.5rem;
     width: 100%;
@@ -814,15 +821,15 @@
     font-size: 0.875rem;
     overflow-wrap: anywhere;
   }
-  .settings-trigger:focus-visible {
+  .invite-settings :global(.settings-trigger:focus-visible) {
     outline: 2px solid var(--setup-signal, var(--ring));
     outline-offset: 2px;
   }
-  .settings-trigger :global(svg) {
+  .invite-settings :global(.settings-trigger svg) {
     margin-inline-start: auto;
     flex-shrink: 0;
   }
-  .settings-trigger[aria-expanded='true'] :global(svg) {
+  .invite-settings :global(.settings-trigger[aria-expanded='true'] svg) {
     transform: rotate(180deg);
   }
   .settings-summary {
@@ -843,7 +850,7 @@
   .guided-editor form {
     row-gap: 0;
   }
-  .customize > button {
+  .customize > :global(button) {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
@@ -851,7 +858,7 @@
     color: var(--setup-quiet, var(--muted-foreground));
     font-size: 0.8125rem;
   }
-  .customize > button[aria-expanded='true'] :global(svg) {
+  .customize > :global(button[aria-expanded='true'] svg) {
     transform: rotate(180deg);
   }
   .phrase-help {
@@ -866,7 +873,7 @@
   .phrase-help p {
     flex: 1 1 14rem;
   }
-  .phrase-help button {
+  .phrase-help :global(button) {
     flex: none;
   }
   .phrase-field {
@@ -878,17 +885,17 @@
     align-self: center;
     padding-block: 0.5rem;
   }
-  textarea {
+  .customize :global(textarea) {
     display: block;
     field-sizing: content;
     resize: vertical;
     overflow-wrap: anywhere;
   }
-  .phrase-field textarea {
+  .phrase-field :global(textarea) {
     padding: 0 0.875rem;
     line-height: 1.5;
   }
-  .phrase-field button {
+  .phrase-field :global(button) {
     min-height: 44px;
     border-color: var(--setup-rule);
   }
@@ -908,7 +915,7 @@
     padding: 0;
     gap: 0.45rem 1rem;
   }
-  .key-option {
+  .guided-keys :global(.key-option) {
     display: inline-flex;
     gap: 0.4rem;
     align-items: center;
@@ -916,7 +923,7 @@
     min-height: 44px;
     cursor: pointer;
   }
-  .key-option input {
+  :global(.key-option) input {
     accent-color: var(--setup-ink);
   }
   .guided-mount {

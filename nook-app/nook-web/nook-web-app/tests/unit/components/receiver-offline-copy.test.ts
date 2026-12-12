@@ -1,6 +1,6 @@
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
-import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { ok, err } from 'neverthrow'
 import { Deferred, Effect } from 'effect'
 import { tick } from 'svelte'
@@ -91,6 +91,21 @@ function admitted(
   const view = render(ReceiverOfflineCopy, { vault, received })
   return { view, vault, open }
 }
+
+test('clicking a vault label changes the one selected grant without opening it', async () => {
+  const stores: string[] = ['first', 'second']
+  const { view, open } = admitted(stores)
+  const choices = within(view.getByTestId('receiver-vault-choice'))
+  const first = choices.getByLabelText('first')
+  const second = choices.getByLabelText('second')
+
+  await fireEvent.click(choices.getByText('first'))
+  expect(first.matches(':checked')).toBe(true)
+  await fireEvent.click(choices.getByText('second'))
+  expect(first.matches(':checked')).toBe(false)
+  expect(second.matches(':checked')).toBe(true)
+  expect(open).not.toHaveBeenCalled()
+})
 
 test('saves only the explicitly chosen granted vault and requires the local catalog before completing', async () => {
   const { view, vault, open } = admitted(['first', 'second'])

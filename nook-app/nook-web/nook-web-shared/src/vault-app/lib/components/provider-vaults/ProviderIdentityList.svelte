@@ -175,9 +175,8 @@ it. Each available action has a button, in the order Rust supplies.
         </div>
       {/if}
       {#if !compact && choice.passkey_check === 'Available'}
-        <button
-          type="button"
-          class="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-60"
+        <Button
+          variant="muted-link"
           title={vault.t(I18N_KEYS.ProviderVaultsDeviceHint)}
           data-testid="provider-identity-find-passkey"
           disabled={disabled || checking || !!pendingOpen}
@@ -186,7 +185,7 @@ it. Each available action has a button, in the order Rust supplies.
           {checking
             ? vault.t(I18N_KEYS.AccessCheckChecking)
             : vault.t(I18N_KEYS.AccessCheckWhichPasskey)}
-        </button>
+        </Button>
       {/if}
       {@render compact?.reveal(choice)}
       <KeyringDetails

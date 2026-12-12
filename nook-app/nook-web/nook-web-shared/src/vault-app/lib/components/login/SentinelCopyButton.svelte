@@ -1,24 +1,31 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import type { ButtonVariant } from '$lib/components/ui/button/button-variants'
   import { onDestroy } from 'svelte'
   import { Copy } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { SentinelRequestClipboard } from './sentinel-dashboard-actions'
 
-  let { vault, payload }: { vault: VaultState; payload: string } = $props()
+  let { vault, payload, testId, variant, class: className }: {
+    vault: VaultState
+    payload: string
+    testId: string
+    variant: NonNullable<ButtonVariant>
+    class: string
+  } = $props()
   let copied = $state(false)
-  let timer: ReturnType<typeof setTimeout> | false = false
-  onDestroy(() => {
-    if (timer !== false) clearTimeout(timer)
-  })
+  let cancelFeedback: () => void = () => {}
+  onDestroy(() => cancelFeedback())
 
-  function copyDelivery() {
+  function copyPayload() {
     const options: ConstructorParameters<typeof SentinelRequestClipboard>[0] = {
       request: payload,
       onCopied: () => {
-        if (timer !== false) clearTimeout(timer)
+        cancelFeedback()
         copied = true
-        timer = setTimeout(() => (copied = false), 1500)
+        const timer = setTimeout(() => (copied = false), 1500)
+        cancelFeedback = () => clearTimeout(timer)
       },
       onFailure: () => {
         vault.errorMsg = vault.t(I18N_KEYS.LoginSentinelGenesisCopyFailed)
@@ -28,12 +35,12 @@
   }
 </script>
 
-<button
-  type="button"
-  class="inline-flex items-center gap-2 border border-current/30 px-4 py-2 text-xs"
-  data-testid="sentinel-genesis-copy-delivery"
-  onclick={() => void copyDelivery()}
+<Button
+  {variant}
+  class={className}
+  data-testid={testId}
+  onclick={() => void copyPayload()}
 >
   <Copy class="size-4" />
   {vault.t(copied ? I18N_KEYS.CommonCopied : I18N_KEYS.CommonCopy)}
-</button>
+</Button>

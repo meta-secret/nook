@@ -3,6 +3,7 @@ This browser's own settings, apart from any identity: the language Nook
 speaks here, and wiping everything Nook keeps in this browser.
 -->
 <script lang="ts">
+  import { ChoiceChips, ChoiceLayout } from "$lib/components/ui/choice-chips";
   import BrowserDataCleanup from "./BrowserDataCleanup.svelte";
   import GenerationCleanup from "./GenerationCleanup.svelte";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
@@ -50,28 +51,15 @@ speaks here, and wiping everything Nook keeps in this browser.
         </p>
       </div>
     </div>
-    <div
-      class="inline-flex shrink-0 self-start border border-border sm:self-center"
-      role="radiogroup"
-      aria-label={vault.t(I18N_KEYS.SettingsLanguage)}
-      data-testid="language-choice"
-    >
-      {#each LOCALES as choice (choice.value)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={vault.locale === choice.value}
-          class="px-4 py-2 text-sm font-medium transition-colors {vault.locale ===
-          choice.value
-            ? 'bg-foreground text-background'
-            : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
-          data-testid="language-choice-{choice.value}"
-          onclick={() => chooseLocale(choice.value)}
-        >
-          {choice.label}
-        </button>
-      {/each}
-    </div>
+    <ChoiceChips
+      layout={ChoiceLayout.Segmented}
+      label={vault.t(I18N_KEYS.SettingsLanguage)}
+      choices={LOCALES}
+      value={vault.locale}
+      disabled={false}
+      testid="language-choice"
+      onpick={chooseLocale}
+    />
   </section>
 
   {#if configured_vault_application_is_simple()}
