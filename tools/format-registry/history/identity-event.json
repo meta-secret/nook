@@ -9,7 +9,7 @@
     "version": "2.0.0",
     "previousVersion": "1.0.0",
     "operation": "changed",
-    "summary": "V2 writes an integer revision outside the signed body and pairs optional evidence with its own revision. Readers accept untagged legacy events and the earlier 2.0.0 draft envelope without changing signed bytes.",
+    "summary": "V2 keeps the integer envelope version outside the signed body. Optional evidence uses a version tag and a data field. Readers accept untagged events, the earlier 2.0.0 draft and legacy nested arrays without changing signed bytes.",
     "details": []
   }
 ]

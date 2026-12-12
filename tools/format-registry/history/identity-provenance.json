@@ -17,7 +17,7 @@
           "Recorded"
         ],
         "before": "The RP observation was stored directly.",
-        "after": "The RP observation includes its own integer revision and payload."
+        "after": "The RP observation has a version tag such as V1 and a data field containing the original observation."
       }
     ]
   }

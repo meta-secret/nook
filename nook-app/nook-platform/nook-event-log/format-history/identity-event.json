@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "The identity envelope carries integer version 2 outside the signed body. Optional site evidence and its relying party observation have independent integer revisions. Evidence V2 wraps the original RP observation without changing either actor signature. Readers accept untagged legacy events and the previous 2.0.0 draft format.",
+    "summary": "The identity envelope carries integer version 2 outside the signed body. Optional site evidence and its relying party observation each use a version tag and a data field. Readers accept untagged events, the earlier 2.0.0 draft and legacy nested arrays without changing either actor signature.",
     "enumChanges": [
       {
         "operation": "added",

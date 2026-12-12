@@ -17,7 +17,7 @@
           "Undeclared"
         ],
         "before": "A secret kind was stored directly or the type was omitted.",
-        "after": "An explicit declaration distinguishes an undeclared kind from a versioned secret kind."
+        "after": "An explicit declaration distinguishes an undeclared kind from a secret kind with its own version tag and data field."
       }
     ]
   }

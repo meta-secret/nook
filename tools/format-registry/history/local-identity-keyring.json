@@ -9,7 +9,7 @@
     "version": "2.0.0",
     "previousVersion": "1.0.0",
     "operation": "changed",
-    "summary": "Each keyring entry now pairs its wrapped app key with the key payload revision. Older entries retain their original wrapped ciphertext during migration.",
+    "summary": "Each keyring entry stores its wrapped app key in an object with version and data fields. Readers accept earlier draft arrays and preserve the original wrapped ciphertext.",
     "details": []
   }
 ]

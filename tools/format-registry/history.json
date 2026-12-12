@@ -5023,7 +5023,7 @@
           "version": "2.0.0",
           "previousVersion": "1.0.0",
           "operation": "changed",
-          "summary": "V2 writes an integer revision outside the signed body and pairs optional evidence with its own revision. Readers accept untagged legacy events and the earlier 2.0.0 draft envelope without changing signed bytes.",
+          "summary": "V2 keeps the integer envelope version outside the signed body. Optional evidence uses a version tag and a data field. Readers accept untagged events, the earlier 2.0.0 draft and legacy nested arrays without changing signed bytes.",
           "details": [],
           "rustType": "nook_event_log::identity_control::wire::IdentityEventV2",
           "typeKind": "struct",
@@ -5367,7 +5367,7 @@
                       ],
                       "name": "provenance",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "identity-provenance"
                       }
                     }
@@ -5523,7 +5523,7 @@
                           "attrs": [],
                           "name": "0",
                           "ty": {
-                            "encoding": "[version,payload]",
+                            "encoding": "{version:Vn,data}",
                             "nested": "identity-provenance"
                           }
                         }
@@ -5814,7 +5814,7 @@
             },
             "root": "nook_event_log::identity_control::wire::IdentityEventV2"
           },
-          "descriptorSha256": "cc915119f1f954c64efebfdbf87cfed32295c8e502414137b48f15bbdf350c5c"
+          "descriptorSha256": "dc54dd832de78c1fa3a58ba10d7069613b02fa744132b769ae8c03eac366d8d7"
         }
       ]
     },
@@ -6329,7 +6329,7 @@
                 "Recorded"
               ],
               "before": "The RP observation was stored directly.",
-              "after": "The RP observation includes its own integer revision and payload."
+              "after": "The RP observation has a version tag such as V1 and a data field containing the original observation."
             }
           ],
           "rustType": "nook_event_log::identity_control::provenance::IdentityProvenanceV2",
@@ -6509,7 +6509,7 @@
                           "attrs": [],
                           "name": "rp_id",
                           "ty": {
-                            "encoding": "[version,payload]",
+                            "encoding": "{version:Vn,data}",
                             "nested": "creation-rp-id"
                           }
                         },
@@ -6590,7 +6590,7 @@
             },
             "root": "nook_event_log::identity_control::provenance::IdentityProvenanceV2"
           },
-          "descriptorSha256": "002e830ba67a1057b06b442d44640963e42ae8147c99fcd1e04c0d7042bcbaf6"
+          "descriptorSha256": "4a30c0c4b4f21eeb683dee8974af7c57c8c07a42d726b72db20f037b97a51b3c"
         }
       ]
     },
@@ -6810,7 +6810,7 @@
           "version": "2.0.0",
           "previousVersion": "1.0.0",
           "operation": "changed",
-          "summary": "Each keyring entry now pairs its wrapped app key with the key payload revision. Older entries retain their original wrapped ciphertext during migration.",
+          "summary": "Each keyring entry stores its wrapped app key in an object with version and data fields. Readers accept earlier draft arrays and preserve the original wrapped ciphertext.",
           "details": [],
           "rustType": "nook_auth2::auth::local_identity_keyring::LocalIdentityKeyringV2",
           "typeKind": "struct",
@@ -6871,7 +6871,7 @@
                       "attrs": [],
                       "name": "wrapped_app_key",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "wrapped-device-identity"
                       }
                     },
@@ -7011,7 +7011,7 @@
             },
             "root": "nook_auth2::auth::local_identity_keyring::LocalIdentityKeyringV2"
           },
-          "descriptorSha256": "f1470a0f70ef670a010ce3ee89293484bf8994bc8d1e33f0b6a0e631d452d883"
+          "descriptorSha256": "9bd291512d62ec311fa28f8339e09e257dfd921816cc80dd02946c9b1dd05457"
         }
       ]
     },
@@ -8222,7 +8222,7 @@
                 "Undeclared"
               ],
               "before": "A secret kind was stored directly or the type was omitted.",
-              "after": "An explicit declaration distinguishes an undeclared kind from a versioned secret kind."
+              "after": "An explicit declaration distinguishes an undeclared kind from a secret kind with its own version tag and data field."
             }
           ],
           "rustType": "nook_auth2::records::RecordTypeDeclarationV2",
@@ -8265,7 +8265,7 @@
                           "attrs": [],
                           "name": "0",
                           "ty": {
-                            "encoding": "[version,payload]",
+                            "encoding": "{version:Vn,data}",
                             "nested": "secret-type"
                           }
                         }
@@ -8289,7 +8289,7 @@
             },
             "root": "nook_auth2::records::RecordTypeDeclarationV2"
           },
-          "descriptorSha256": "b4522713edfbe2928a2431e2add4a55ad7f0ad7c80783780b12f0a998a5c2312"
+          "descriptorSha256": "dc014b5db20fc362888fba0d3c41fff299495f102ed0fa2b67c14398862cc50e"
         }
       ]
     },
@@ -10792,7 +10792,7 @@
           "version": "2.0.0",
           "previousVersion": "1.0.0",
           "operation": "changed",
-          "summary": "Projection schema 2 records independent revisions for the store identity, vault name, architecture settings and record declarations. The reader upgrades older projections without rewriting signed events.",
+          "summary": "Projection schema 2 uses named version and data fields for the store identity, vault name, architecture settings and record declarations. Readers accept earlier draft arrays and upgrade older projections without rewriting signed events.",
           "details": [],
           "rustType": "nook_core::vault::vault_format::vault_yaml::StoredVaultYamlV2",
           "typeKind": "struct",
@@ -10947,7 +10947,7 @@
                       "attrs": [],
                       "name": "device_mode",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "device-mode"
                       }
                     },
@@ -10955,7 +10955,7 @@
                       "attrs": [],
                       "name": "vault_type",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "vault-type"
                       }
                     },
@@ -10963,7 +10963,7 @@
                       "attrs": [],
                       "name": "replication_type",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "replication-type"
                       }
                     },
@@ -10971,7 +10971,7 @@
                       "attrs": [],
                       "name": "sentinel",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "sentinel-configuration"
                       }
                     }
@@ -11021,7 +11021,7 @@
                       ],
                       "name": "secret_type",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "record-type-declaration"
                       }
                     },
@@ -11079,7 +11079,7 @@
                       "attrs": [],
                       "name": "store_id",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "vault-store-identity"
                       }
                     },
@@ -11087,7 +11087,7 @@
                       "attrs": [],
                       "name": "name",
                       "ty": {
-                        "encoding": "[version,payload]",
+                        "encoding": "{version:Vn,data}",
                         "nested": "vault-name"
                       }
                     },
@@ -11258,7 +11258,7 @@
             },
             "root": "nook_core::vault::vault_format::vault_yaml::StoredVaultYamlV2"
           },
-          "descriptorSha256": "1e8e67fda70c8d51e19fd5a15cce907bd54634479801b6ca718b0362d3420626"
+          "descriptorSha256": "d32e399936fec80192d381aa5906ff3fcbdaa37a4469c8b97de4fdec7edc45a9"
         }
       ]
     },
