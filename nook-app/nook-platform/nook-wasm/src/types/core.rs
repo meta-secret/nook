@@ -571,8 +571,8 @@ pub struct NookPasskeyAccount {
     user_display_name: String,
 }
 
-impl From<nook_core::PasskeySecret> for NookPasskeyAccount {
-    fn from(mut value: nook_core::PasskeySecret) -> Self {
+impl From<nook_core::PasskeySecretV1> for NookPasskeyAccount {
+    fn from(mut value: nook_core::PasskeySecretV1) -> Self {
         let account = Self {
             credential_id: value.credential_id.clone(),
             user_name: value.user_name.clone(),
