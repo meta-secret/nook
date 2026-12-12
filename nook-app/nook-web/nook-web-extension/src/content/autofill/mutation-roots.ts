@@ -1,9 +1,9 @@
+type MutationElements = ReadonlySet<Element>
+
 /** One delivery exposes the current subtrees, even for detached nodes.
  * Only collapse descendant searches. The records still own previous parents,
  * old values and individual targets. No ancestry survives this call. */
-export function outermostElements(
-  nodes: ReadonlySet<Element>,
-): ReadonlySet<Element> {
+export function outermostElements(nodes: MutationElements): MutationElements {
   if (nodes.size < 2) return nodes
   let hasBranch = false
   for (const node of nodes) {
