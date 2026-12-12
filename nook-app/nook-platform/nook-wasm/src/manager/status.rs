@@ -2,12 +2,13 @@
 //! without keeping the vault manager borrowed or extending the sender lifetime.
 
 use super::NookVaultManager;
-use crate::{NookError, TypedOutput};
+use crate::{NookError, NookRejection, TypedOutput};
 use flume::{Receiver, RecvError};
+use nook_core::EnginePrecondition;
 use serde::{Deserialize, Serialize};
 use std::iter;
 use tsify::{Ts, Tsify};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
 #[serde(transparent)]
@@ -31,7 +32,7 @@ pub struct NookVaultStatusReceiver {
 impl NookVaultStatusReceiver {
     /// Wait for one message, then deliver only the already queued backlog.
     /// Closed means all senders have gone and no further reads are necessary.
-    pub async fn next_status_batch(&self) -> Result<Ts<NookVaultStatusBatch>, JsError> {
+    pub async fn next_status_batch(&self) -> Result<Ts<NookVaultStatusBatch>, NookRejection> {
         let batch = match self.rx.recv_async().await {
             Ok(first) => NookVaultStatusBatch::Messages {
                 messages: iter::once(first)
@@ -56,13 +57,15 @@ impl NookVaultManager {
     }
 
     /// Await a single message while borrowing the manager.
-    pub async fn next_status(&self) -> Result<String, JsError> {
+    pub async fn next_status(&self) -> Result<String, NookRejection> {
         let msg = self
             .status
             .rx
             .recv_async()
             .await
-            .map_err(|e| NookError::Channel(format!("Receive error: {}", e)))?;
+            .map_err(|RecvError::Disconnected| {
+                NookError::Precondition(EnginePrecondition::StatusChannelClosed)
+            })?;
         Ok(msg)
     }
 
@@ -81,16 +84,31 @@ mod tests {
     use super::*;
     use crate::TypedInput;
     use futures_util::poll;
+    use nook_core::{EngineFailure, NookFailure};
     use std::pin::pin;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
+    async fn direct_status_rejects_a_closed_channel_with_its_typed_precondition() {
+        let mut manager = NookVaultManager::new();
+        // Detach the manager's sender to exercise direct reads after disconnect.
+        let (replacement, _receiver) = flume::unbounded();
+        manager.status.tx = replacement;
+        assert!(matches!(
+            manager.next_status().await,
+            Err(rejection) if rejection.failure() == NookFailure::Engine(
+                EngineFailure::Precondition(EnginePrecondition::StatusChannelClosed)
+            )
+        ));
+    }
+
+    #[wasm_bindgen_test]
     async fn detached_status_delivers_each_queued_message_once_before_closing()
-    -> Result<(), JsError> {
+    -> Result<(), NookRejection> {
         let manager = NookVaultManager::new();
-        manager.status.tx.send("FIRST".to_owned())?;
+        assert!(manager.status.tx.send("FIRST".to_owned()).is_ok());
         let receiver = manager.status_receiver();
-        manager.status.tx.send("SECOND".to_owned())?;
+        assert!(manager.status.tx.send("SECOND".to_owned()).is_ok());
         drop(manager);
 
         assert_eq!(
@@ -111,12 +129,12 @@ mod tests {
 
     #[wasm_bindgen_test]
     async fn pending_status_releases_the_manager_and_wakes_on_send_and_shutdown()
-    -> Result<(), JsError> {
+    -> Result<(), NookRejection> {
         let manager = NookVaultManager::new();
         let receiver = manager.status_receiver();
         let mut pending = pin!(receiver.next_status_batch());
         assert!(poll!(&mut pending).is_pending());
-        manager.status.tx.send("READY".to_owned())?;
+        assert!(manager.status.tx.send("READY".to_owned()).is_ok());
         assert_eq!(
             pending.await?.decode()?,
             NookVaultStatusBatch::Messages {
