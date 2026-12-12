@@ -5,7 +5,7 @@ mod input;
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, MigrationError, Nested, NestedPayload, ObjectId, ObjectVersion, ReadNested,
+    Current, MigrationError, Nested, NestedReader, ObjectId, ObjectVersion, ReadNested,
     VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
@@ -281,8 +281,10 @@ impl From<IdentityProvenanceV2> for IdentityProvenanceVersions {
 impl ReadNested for IdentityProvenanceVersions {
     const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
 
-    fn read_older<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
-        payload.read().map(Self::V1)
+    fn read_older<'de, A: SeqAccess<'de>>(
+        reader: &mut NestedReader<A, Self>,
+    ) -> Result<(), A::Error> {
+        reader.variant(Self::V1)
     }
 }
 
