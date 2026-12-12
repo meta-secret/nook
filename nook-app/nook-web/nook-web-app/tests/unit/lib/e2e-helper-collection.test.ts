@@ -7,7 +7,9 @@ import {
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { stringify } from 'yaml'
 import { LogLevel } from '$lib/runtime/log-level'
+import { storeIdOfVaultYaml } from '../../../e2e/helpers/local-sync'
 import {
   deviceProtectionAuthorizationGateState,
   DeviceProtectionAuthorizationGateState,
@@ -61,6 +63,25 @@ class PlaywrightCollectorProbe {
     }
   }
 }
+
+test('vault selectors use the stored ID across projection versions', () => {
+  const storeId = 'store_SMypl8K0w9Y'
+  const historical = { schema_version: 1, store_id: storeId }
+  const current = { schema_version: 2, store_id: [1, storeId] }
+  expect(storeIdOfVaultYaml(stringify(historical))).toBe(storeId)
+  expect(storeIdOfVaultYaml(stringify(current))).toBe(storeId)
+})
+
+test('vault selectors reject unsupported or malformed store IDs', () => {
+  const unsupported = { schema_version: 2, store_id: [7, 'store_SMypl8K0w9Y'] }
+  const missing = { schema_version: 2, store_id: [1] }
+  expect(() => storeIdOfVaultYaml(stringify(unsupported))).toThrow(
+    'Unsupported store ID version',
+  )
+  expect(() => storeIdOfVaultYaml(stringify(missing))).toThrow(
+    'Invalid store ID tuple',
+  )
+})
 
 describe('Playwright collection imports', () => {
   test('recognizes a ready device-protection authorization action', () => {

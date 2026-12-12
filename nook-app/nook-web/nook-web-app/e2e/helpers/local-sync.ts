@@ -1,4 +1,6 @@
+import { ok } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { isSeq, parseDocument } from 'yaml'
 import {
   githubBlobSha,
   githubCommitRepository,
@@ -41,11 +43,25 @@ export type E2eOauthFileStub =
   | ReturnType<typeof createLocalE2eGoogleDriveVaultStub>
   | ReturnType<typeof createLocalE2eFileSyncVaultStub>
 
-/** The `store_id` a local vault's YAML names. */
+/** Read the stored ID used by the exact vault row selector. */
 export function storeIdOfVaultYaml(yaml: string): string {
-  const storeId = yaml.match(/^store_id:\s*(\S+)/m)?.[1]
-  if (!storeId) throw new Error('store_id missing from vault yaml')
-  return storeId
+  const projection = parseDocument(yaml)
+  ok(projection.errors.length === 0, 'Invalid local vault YAML')
+  const field = projection.get('store_id')
+  switch (projection.get('schema_version')) {
+    case 1:
+      ok(typeof field === 'string' && field.length > 0, 'Missing store ID')
+      return field
+    case 2: {
+      ok(isSeq(field) && field.items.length === 2, 'Invalid store ID tuple')
+      ok(field.get(0) === 1, 'Unsupported store ID version')
+      const id = field.get(1)
+      ok(typeof id === 'string' && id.length > 0, 'Missing store ID')
+      return id
+    }
+    default:
+      throw new Error('Unsupported local vault projection version')
+  }
 }
 
 /** Read canonical local vault YAML bytes stored in IndexedDB (active vault). */
