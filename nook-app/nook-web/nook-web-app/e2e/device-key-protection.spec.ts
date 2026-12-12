@@ -35,13 +35,10 @@ declare global {
 async function clickDeviceProtectionSetup(page: Page) {
   await revealDeviceProtectionCreateWorkflow(page)
   const setupButton = page.getByTestId('device-protection-setup-btn')
-  await expect(setupButton).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await expect(setupButton).toBeEnabled({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await setupButton.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  const wait: { timeout: number } = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await expect(setupButton).toBeVisible(wait)
+  await expect(setupButton).toBeEnabled(wait)
+  await setupButton.click(wait)
 }
 
 async function createSentinelParticipantResponse(
