@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import DeviceChoiceRow from '$lib/components/add-device/DeviceChoiceRow.svelte'
   import { Button } from '$lib/components/ui/button'
   import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
@@ -32,8 +33,8 @@
     received,
   }: { vault: VaultState; received: ReceivedVaultAccess } = $props()
   let heading: HTMLElement
-  let openButton = $state<HTMLButtonElement>()
-  let syncButton = $state<HTMLButtonElement>()
+  const openButton = new FormControlFocus<HTMLButtonElement>()
+  const syncButton = new FormControlFocus<HTMLButtonElement>()
   onMount(() => heading.focus())
   let picked = $state('')
   let editedName = $state<string | false>(false)
@@ -180,7 +181,7 @@
       const options: FocusOptions = { preventScroll: true }
       const target =
         button === ReceiverTransferPhase.Open ? openButton : syncButton
-      target?.focus(options)
+      target.focus(options)
     }
   }
 
@@ -414,7 +415,7 @@
             <Button
               variant="setup"
               onclick={open}
-              bind:ref={openButton}
+              {@attach openButton.attach}
               disabled={working}
               data-testid="receiver-open-vault"
               >{vault.t(I18N_KEYS.ExtensionActionOpenVault)}</Button
@@ -443,7 +444,7 @@
               <Button
                 variant="setup"
                 type="submit"
-                bind:ref={syncButton}
+                {@attach syncButton.attach}
                 disabled={working ||
                   vault.identityControl.busy ||
                   !vault.deviceProtectionReady}

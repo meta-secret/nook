@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import { Label } from '$lib/components/ui/label'
   import { Textarea } from '$lib/components/ui/textarea'
@@ -94,7 +95,7 @@
   /** The authorized account each Google Drive or iCloud invite names. */
   let joiners = $state<Record<string, SharedJoinerSelection>>({})
   let settingsOpen = $state(false)
-  let settingsTrigger = $state<HTMLButtonElement>()
+  const settingsTrigger = new FormControlFocus<HTMLButtonElement>()
   let editingPhrase = $state(false)
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
@@ -109,7 +110,7 @@
     }
   }
   let passphrase = $state(untrack(suggestPassphrase))
-  let phraseEditor = $state<HTMLTextAreaElement>()
+  const phraseEditor = new FormControlFocus<HTMLTextAreaElement>()
   let draftCopied = $state(false)
   let draftRevision = 0
 
@@ -119,7 +120,7 @@
   }
 
   async function copyDraft(): Promise<void> {
-    const editor = phraseEditor
+    const editor = phraseEditor.ref
     if (!editor || editor.disabled || !editor.value) return
     const revision = ++draftRevision
     const value = editor.value
@@ -300,7 +301,7 @@
     event.stopPropagation()
     event.preventDefault()
     settingsOpen = false
-    settingsTrigger?.focus()
+    settingsTrigger.focus()
   }
 
   async function newInvite(): Promise<void> {
@@ -494,7 +495,7 @@
             variant="plain"
             id="{formId}-settings-title"
             class="settings-trigger"
-            bind:ref={settingsTrigger}
+            {@attach settingsTrigger.attach}
             aria-expanded={settingsOpen}
             aria-controls="{formId}-settings"
             data-testid="invite-provider-settings"
@@ -722,7 +723,7 @@
                           generationFailed = false
                           resetCopy()
                         }}
-                        bind:ref={phraseEditor}
+                        {@attach phraseEditor.attach}
                         bind:value={passphrase}
                         aria-describedby="{formId}-phrase-guidance"
                         autocomplete="off"

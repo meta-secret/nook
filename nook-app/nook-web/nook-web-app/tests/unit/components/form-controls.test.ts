@@ -1,5 +1,9 @@
 import { assert, describe, expect, test } from 'vitest'
 import { fireEvent, render } from '@testing-library/svelte'
+import type { ComponentProps } from 'svelte'
+import { Checkbox } from '$lib/components/ui/checkbox'
+import { Input } from '$lib/components/ui/input'
+import { Textarea } from '$lib/components/ui/textarea'
 import { requireInputElement } from '../test-dom-helpers'
 import FormControlsFixture from './FormControlsFixture.svelte'
 
@@ -35,7 +39,36 @@ describe('shared native form controls', () => {
     expect(Array.from(new FormData(form).entries())).toEqual(expectedFields)
   })
 
-  test('forwards events and refs while the browser owns the secret and file inputs', async () => {
+  test('honors native field defaults when there is no bound parent value', () => {
+    const input: ComponentProps<typeof Input> = {
+      defaultValue: 'title',
+      'aria-label': 'Title',
+    }
+    const textarea: ComponentProps<typeof Textarea> = {
+      defaultValue: 'notes',
+      'aria-label': 'Notes',
+    }
+    const checkbox: ComponentProps<typeof Checkbox> = {
+      defaultChecked: true,
+      'aria-label': 'Include',
+    }
+    const title = requireInputElement(
+      render(Input, input).getByLabelText('Title'),
+    )
+    const notes = render(Textarea, textarea).getByLabelText('Notes')
+    const include = requireInputElement(
+      render(Checkbox, checkbox).getByLabelText('Include'),
+    )
+    assert.instanceOf(notes, HTMLTextAreaElement)
+    expect(title.value).toBe('title')
+    expect(title.defaultValue).toBe('title')
+    expect(notes.value).toBe('notes')
+    expect(notes.defaultValue).toBe('notes')
+    expect(include.checked).toBe(true)
+    expect(include.defaultChecked).toBe(true)
+  })
+
+  test('forwards events and attachments while the browser owns the secret and file inputs', async () => {
     const view = render(FormControlsFixture)
     const secret = requireInputElement(view.getByLabelText('Secret'))
     const actionName: ButtonName = { name: 'Focus' }

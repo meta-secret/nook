@@ -85,7 +85,7 @@
   title={vault.t(I18N_KEYS.WorkspaceSwitchIdentity)}
   id={switcherId}
   data-testid="identity-switcher"
-  bind:ref={trigger.ref}
+  {@attach trigger.attach}
   disabled={busy}
   aria-expanded={expanded}
   aria-controls={listId}

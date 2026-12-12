@@ -559,7 +559,7 @@ band, the scrolling page and the status line.
 <!-- The current identity's panel, opened beside its card on the hub:
      actions first, details after. -->
 {#snippet vaultBack()}
-    <Button variant="plain" bind:ref={importBackButton.ref} class="mb-3 inline-flex min-h-11 max-w-full items-center gap-2 justify-self-start text-sm text-muted-foreground hover:text-foreground"
+    <Button variant="plain" {@attach importBackButton.attach} class="mb-3 inline-flex min-h-11 max-w-full items-center gap-2 justify-self-start text-sm text-muted-foreground hover:text-foreground"
       data-testid="dashboard-import-back" onclick={closeVaultImport}>
       <ArrowLeft class="size-4 shrink-0" aria-hidden="true" />
       <span class="truncate">{vaultLabel}</span>

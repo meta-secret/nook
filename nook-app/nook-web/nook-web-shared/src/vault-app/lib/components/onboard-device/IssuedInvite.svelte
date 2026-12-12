@@ -286,7 +286,7 @@
         <Input
           variant="setup"
           id="issued-join-url"
-          bind:ref={field.ref}
+          {@attach field.attach}
           type="text"
           readonly
           ownership={InputOwnership.DOM}

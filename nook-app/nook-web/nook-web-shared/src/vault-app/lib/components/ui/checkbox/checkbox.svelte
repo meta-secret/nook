@@ -1,13 +1,16 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from 'svelte/elements'
 
-  type CheckboxProps = Omit<HTMLInputAttributes, 'type' | 'checked'> & {
-    ref?: ReturnType<typeof $state<HTMLInputElement>>
+  type CheckboxProps = Omit<HTMLInputAttributes, 'type' | 'checked' | 'defaultChecked'> & {
+    defaultChecked?: boolean
     checked?: boolean
   }
 
-  // Preserve Svelte’s unmounted ref and native form defaults until the caller binds a value.
-  let { ref = $bindable(), checked = $bindable(), ...restProps }: CheckboxProps = $props()
+  let {
+    defaultChecked = false,
+    checked = $bindable(defaultChecked),
+    ...restProps
+  }: CheckboxProps = $props()
 </script>
 
-<input bind:this={ref} type="checkbox" {...restProps} bind:checked />
+<input type="checkbox" {...restProps} {defaultChecked} bind:checked />

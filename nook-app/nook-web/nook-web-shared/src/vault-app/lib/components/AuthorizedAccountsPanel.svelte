@@ -6,6 +6,7 @@ sheet. With `selectable`, the list picks one account with write access for a
 device invite; the guided invite can also add the account it is about to invite.
 -->
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import DeviceChoiceRow from '$lib/components/add-device/DeviceChoiceRow.svelte'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
@@ -68,12 +69,12 @@ device invite; the guided invite can also add the account it is about to invite.
   let busy = $state(false)
   let actionError = $state('')
   let addingAccount = $state(false)
-  let emailInput = $state<HTMLInputElement>()
+  const emailInput = new FormControlFocus<HTMLInputElement>()
 
   async function openAdd(): Promise<void> {
     addingAccount = true
     await tick()
-    emailInput?.focus()
+    emailInput.focus()
   }
 
   function closeAdd(): void {
@@ -420,7 +421,7 @@ device invite; the guided invite can also add the account it is about to invite.
                 variant="plain"
                 id="{fieldId}-email"
                 type="email"
-                bind:ref={emailInput}
+                {@attach emailInput.attach}
                 bind:value={newEmail}
                 autocomplete="email"
                 disabled={busy || disabled}

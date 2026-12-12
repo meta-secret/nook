@@ -22,7 +22,7 @@
     name="title"
     required
     class="h-11"
-    bind:ref={titleField.ref}
+    {@attach titleField.attach}
     bind:value={title}
   />
   <Textarea name="notes" aria-label="Notes" rows={3} bind:value={notes} />
@@ -48,7 +48,7 @@
   <Button
     variant="plain"
     class="custom"
-    bind:ref={action.ref}
+    {@attach action.attach}
     onclick={() => titleField.focus()}>Focus</Button
   >
   <Button

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   type PastedMnemonicApplication = {
     readonly text: string
     readonly startIndex: number
@@ -78,7 +79,7 @@
   let syncingFromCells = $state(false)
   let focusedIndex = $state<FocusedWord>({ kind: FocusedWordKind.None })
   let suggestionIndex = $state(0)
-  let inputRefs = $state<HTMLInputElement[]>([])
+  const inputRefs = Array.from(fromArgs, () => new FormControlFocus<HTMLInputElement>())
   let checksumValid = $state<ChecksumStatus>({
     kind: ChecksumStatusKind.NotChecked,
   })
@@ -360,7 +361,7 @@
             <Input
               variant="plain"
               ownership={InputOwnership.DOM}
-              bind:ref={inputRefs[index]}
+              {@attach inputRefs[index]?.attach}
               type="text"
               value={word}
               autocomplete="off"

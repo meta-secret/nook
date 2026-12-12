@@ -126,7 +126,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
 >
   <Button
     variant="plain"
-    bind:ref={trigger.ref}
+    {@attach trigger.attach}
     type="button"
     class="nk-type-menu-trigger"
     aria-haspopup="listbox"

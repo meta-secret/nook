@@ -4,14 +4,11 @@
   import { cn } from '../../../utils'
 
   type ButtonProps = HTMLButtonAttributes & {
-    ref?: ReturnType<typeof $state<HTMLButtonElement>>
     variant?: ButtonVariant
     size?: ButtonSize
   }
 
-  // Svelte owns the native ref during mount and clears it on teardown.
   let {
-    ref = $bindable(),
     class: className,
     variant = 'default',
     size = 'default',
@@ -23,6 +20,6 @@
   const options: Parameters<typeof buttonVariants>[0] = $derived({ variant, size })
 </script>
 
-<button bind:this={ref} class={cn(buttonVariants(options), className)} {type} {...restProps}>
+<button class={cn(buttonVariants(options), className)} {type} {...restProps}>
   {@render children?.()}
 </button>

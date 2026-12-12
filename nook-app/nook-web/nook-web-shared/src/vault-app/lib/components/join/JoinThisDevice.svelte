@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
@@ -52,7 +53,7 @@
   let cloudRegion = $state<HTMLElement>()
   let offerProtection = $state(false)
   let alreadyConfigured = $state(untrack(() => vault.deviceProtectionReady))
-  let protectButton = $state<HTMLButtonElement>()
+  const protectButton = new FormControlFocus<HTMLButtonElement>()
   let localError = $state('')
   let attempted = $state(false)
   let clouds = $state.raw<readonly EnrollmentCloud[]>([])
@@ -60,8 +61,8 @@
   const direct = $derived(fromLink || Boolean(code))
   let opening = $state(false)
   let mounted = true
-  let phraseInput = $state<HTMLInputElement>()
-  let linkField = $state<HTMLInputElement>()
+  const phraseInput = new FormControlFocus<HTMLInputElement>()
+  const linkField = new FormControlFocus<HTMLInputElement>()
   const busy = $derived(opening || isVerifying || vault.isInviteBusy)
   const exitsToVaults = $derived(direct && !onBack && clouds.length === 0)
   const joinCode = $derived(
@@ -106,7 +107,7 @@
   async function dismissProtection(): Promise<void> {
     offerProtection = false
     await tick()
-    protectButton?.focus()
+    protectButton.focus()
   }
 
   async function unlock(event: SubmitEvent): Promise<void> {
@@ -115,7 +116,7 @@
     attempted = true
     if (!valid) {
       await tick()
-      if (mounted) linkField?.focus()
+      if (mounted) linkField.focus()
       return
     }
     const envelope = joinCode
@@ -171,7 +172,7 @@
     }
     await tick()
     if (!current()) return
-    if (localError) phraseInput?.focus()
+    if (localError) phraseInput.focus()
     else cloudRegion?.focus()
   }
 
@@ -289,7 +290,7 @@
           {:else}
             <Button
               variant="setup"
-              bind:ref={protectButton}
+              {@attach protectButton.attach}
               disabled={vault.isInitializing}
               onclick={() => {
                 offerProtection = true
@@ -347,7 +348,7 @@
               id="join-passphrase-input"
               type="password"
               bind:value={passphrase}
-              bind:ref={phraseInput}
+              {@attach phraseInput.attach}
               readonly={opening}
               aria-invalid={Boolean(localError)}
               {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
@@ -363,7 +364,7 @@
               variant="setup"
               id="join-link-input"
               bind:value={linkInput}
-              bind:ref={linkField}
+              {@attach linkField.attach}
               aria-invalid={attempted && !valid}
               {...attempted && !valid
                 ? { 'aria-describedby': 'join-unavailable-hint' }

@@ -2,22 +2,21 @@
   import type { HTMLInputAttributes } from 'svelte/elements'
   import { cn } from '../../../utils'
   import { FieldVariants } from './field-variants'
-  import { InputOwnership } from './input-ownership'
+  import { InputOwnership, NativeInputType } from './input-ownership'
 
-  type InputProps = Omit<HTMLInputAttributes, 'value'> & {
-    ref?: ReturnType<typeof $state<HTMLInputElement>>
+  type InputProps = Omit<HTMLInputAttributes, 'value' | 'defaultValue'> & {
+    defaultValue?: string | number
     value?: string | number
     variant?: keyof typeof FieldVariants.input
     ownership?: InputOwnership
   }
 
-  // Preserve Svelte’s unmounted ref and native form defaults until the caller binds a value.
   let {
-    ref = $bindable(),
-    value = $bindable(),
+    defaultValue = '',
+    value = $bindable(defaultValue),
     variant = 'default',
     class: className,
-    type = 'text',
+    type = NativeInputType.Text,
     ownership = InputOwnership.Bound,
     ...restProps
   }: InputProps = $props()
@@ -25,11 +24,11 @@
   const classes = $derived(cn(FieldVariants.input[variant], className))
 </script>
 
-{#if type === 'file'}
+{#if type === NativeInputType.File}
   <!-- File selections must stay outside reactive state. -->
-  <input bind:this={ref} {type} class={classes} {...restProps} />
+  <input {type} class={classes} {...restProps} />
 {:else if ownership === InputOwnership.DOM}
-  <input bind:this={ref} {type} class={classes} {...restProps} {value} />
+  <input {type} class={classes} {...restProps} {defaultValue} {value} />
 {:else}
-  <input bind:this={ref} {type} class={classes} {...restProps} bind:value />
+  <input {type} class={classes} {...restProps} {defaultValue} bind:value />
 {/if}

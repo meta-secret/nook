@@ -1,3 +1,5 @@
+import type { Attachment } from "svelte/attachments";
+
 enum ControlMount {
   Detached,
   Mounted,
@@ -22,23 +24,27 @@ export class FormControlFocus<Control extends HTMLElement> {
     }
   }
 
-  set ref(element: ReturnType<typeof $state<Control>>) {
-    // Svelte clears a bound ref at teardown, so decode the browser value here.
-    switch (true) {
-      case element instanceof HTMLElement:
-        this.target = { kind: ControlMount.Mounted, element };
-        return;
-      case true:
-        this.target = { kind: ControlMount.Detached };
-    }
-  }
+  readonly attach: Attachment<Control> = (element) => {
+    const mounted: FocusTarget<Control> = {
+      kind: ControlMount.Mounted,
+      element,
+    };
+    this.target = mounted;
+    return () => {
+      // A replacement may already own focus when a previous branch tears down.
+      switch (this.target) {
+        case mounted:
+          this.target = { kind: ControlMount.Detached };
+      }
+    };
+  };
 
-  focus(): void {
+  focus(options?: FocusOptions): void {
     switch (this.target.kind) {
       case ControlMount.Detached:
         return;
       case ControlMount.Mounted:
-        this.target.element.focus();
+        this.target.element.focus(options);
     }
   }
 }

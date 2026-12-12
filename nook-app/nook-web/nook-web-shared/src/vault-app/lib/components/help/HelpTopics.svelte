@@ -84,7 +84,7 @@
   class="min-w-0"
 >
   <Button
-    bind:ref={toggle.ref}
+    {@attach toggle.attach}
     variant="plain"
     class="flex min-h-11 w-full items-center justify-between gap-3 border border-input bg-card px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring md:hidden"
     data-testid="help-topic-toggle"

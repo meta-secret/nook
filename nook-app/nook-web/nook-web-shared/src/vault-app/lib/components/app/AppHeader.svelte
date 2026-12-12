@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import AppHeaderFrame from './AppHeaderFrame.svelte'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
@@ -121,11 +122,11 @@
   )
   let mobileToolsOpen = $state(false)
   let mobileToolsRoot = $state<HTMLDivElement>()
-  let mobileToolsTrigger = $state<HTMLButtonElement>()
+  const mobileToolsTrigger = new FormControlFocus<HTMLButtonElement>()
 
   function closeMobileTools(restoreFocus = false): void {
     mobileToolsOpen = false
-    if (restoreFocus) mobileToolsTrigger?.focus()
+    if (restoreFocus) mobileToolsTrigger.focus()
   }
 
   function handleMobileToolsDocumentClick(event: MouseEvent): void {
@@ -231,7 +232,7 @@
         {/if}
         <div bind:this={mobileToolsRoot} class="relative md:hidden">
           <Button
-            bind:ref={mobileToolsTrigger}
+            {@attach mobileToolsTrigger.attach}
             variant="header-tool"
             class="inline-flex"
             data-help-return

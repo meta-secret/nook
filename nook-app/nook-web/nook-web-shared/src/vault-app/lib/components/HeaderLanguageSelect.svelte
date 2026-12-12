@@ -99,7 +99,7 @@
   <Button
     variant="header-tool"
     aria-label={label}
-    bind:ref={trigger.ref}
+    {@attach trigger.attach}
     aria-haspopup="listbox"
     aria-expanded={open}
     data-testid="header-language-select"

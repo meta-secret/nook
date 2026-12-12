@@ -113,7 +113,7 @@
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
-        bind:ref={input.ref}
+        {@attach input.attach}
         bind:value={query}
         onkeydown={searchKey}
       />

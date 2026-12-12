@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { DeviceProtectionStatus } from '$app-wasm'
@@ -72,9 +73,9 @@
       !creationOnly &&
       offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
   )
-  let existingChoice = $state<HTMLButtonElement>()
-  let addDeviceChoice = $state<HTMLButtonElement>()
-  let chooseCreation = $state<HTMLButtonElement>()
+  const existingChoice = new FormControlFocus<HTMLButtonElement>()
+  const addDeviceChoice = new FormControlFocus<HTMLButtonElement>()
+  const chooseCreation = new FormControlFocus<HTMLButtonElement>()
   let enrollmentForm = $state<HTMLFormElement>()
   const enrollmentId = $props.id()
   let enrolling = $state(false)
@@ -98,7 +99,7 @@
     () => Promise<deviceProtectionActions.DeviceProtectionActionOutcome>
   type ProtectionAttempt = {
     action: ProtectionAction
-    retryChoice?: HTMLButtonElement
+    retryChoice: FormControlFocus<HTMLButtonElement>
   }
 
   async function completeProtectionAction(
@@ -134,7 +135,7 @@
           if (onboarding) {
             vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionNotFoundTitle)
             await tick()
-            retryChoice?.focus()
+            retryChoice.focus()
             break
           }
           if (setupWorkflow !== DeviceProtectionSetupWorkflow.NotFound) {
@@ -155,7 +156,7 @@
     if (open) {
       enrollmentForm?.querySelector<HTMLInputElement>('input:checked')?.focus()
     } else {
-      chooseCreation?.focus()
+      chooseCreation.focus()
     }
   }
 
@@ -177,7 +178,7 @@
         new deviceProtectionActions.DeviceProtectionActions(
           vault,
         ).setupInvitedDeviceWithPasskey(),
-      ...(addDeviceChoice ? { retryChoice: addDeviceChoice } : {}),
+      retryChoice: addDeviceChoice,
     }
     return completeProtectionAction(attempt)
   }
@@ -400,7 +401,7 @@
           {#snippet reusePasskey()}
             <Button
               variant="setup-secondary"
-              bind:ref={existingChoice}
+              {@attach existingChoice.attach}
               disabled={vault.isVerifying}
               data-testid="device-protection-use-existing-choice"
               {...invited ? { 'aria-describedby': enrollmentId + '-restore' } : {}}
@@ -491,7 +492,7 @@
                 <OptionDivider {vault} />
                 <Button
                   variant="plain"
-                  bind:ref={existingChoice}
+                  {@attach existingChoice.attach}
                   class="choice-card choice-main existing-card"
                   disabled={vault.isVerifying}
                   aria-labelledby={enrollmentId + '-existing'}
@@ -510,7 +511,7 @@
             {:else if invited}
               <Button
                 variant="setup"
-                bind:ref={addDeviceChoice}
+                {@attach addDeviceChoice.attach}
                 class="w-full"
                 aria-describedby={enrollmentId + '-add'}
                 disabled={vault.isVerifying}
@@ -534,7 +535,7 @@
               </p>
               <Button
                 variant="setup-secondary"
-                bind:ref={chooseCreation}
+                {@attach chooseCreation.attach}
                 class="enroll-disclosure"
                 {...enrolling ? { 'aria-controls': enrollmentId } : {}}
                 aria-expanded={enrolling}
@@ -588,7 +589,7 @@
             {:else if !firstRunChoices && !invited}
               <Button
                 variant="setup"
-                bind:ref={chooseCreation}
+                {@attach chooseCreation.attach}
                 class="w-full"
                 disabled={vault.isVerifying}
                 data-testid="device-protection-create-new-choice"
