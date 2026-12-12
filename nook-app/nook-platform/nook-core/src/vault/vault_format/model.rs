@@ -1,5 +1,6 @@
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize};
 
@@ -128,12 +129,12 @@ mod tests {
     }
 }
 
-impl VaultStoreIdentity {
+impl VaultStoreIdentityV1 {
     pub(super) fn is_unassigned(&self) -> bool {
         matches!(self, Self::Unassigned)
     }
 }
-impl VaultName {
+impl VaultNameV1 {
     pub(super) fn is_unnamed(&self) -> bool {
         matches!(self, Self::Unnamed)
     }

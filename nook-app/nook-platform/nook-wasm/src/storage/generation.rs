@@ -81,7 +81,7 @@ impl Versioned for GenerationStateV1 {
     type Revision = Revision<1, 0, 0>;
 }
 
-impl GenerationState {
+impl GenerationStateV1 {
     /// Existing `IndexedDB` rows store plain strings. An empty generation has no row.
     fn stored(&self) -> Option<String> {
         match self {

@@ -2,7 +2,8 @@
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize};
 
@@ -45,7 +46,7 @@ impl VersionFamily for DeviceModeVersions {
     }
 }
 
-impl DeviceMode {
+impl DeviceModeV1 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -65,7 +66,7 @@ impl DeviceMode {
     }
 }
 
-impl TryFrom<String> for DeviceMode {
+impl TryFrom<String> for DeviceModeV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)

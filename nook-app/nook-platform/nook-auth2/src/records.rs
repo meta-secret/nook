@@ -10,7 +10,8 @@
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -73,7 +74,7 @@ pub enum SecretCategory {
     PersonalData,
 }
 
-impl SecretType {
+impl SecretTypeV1 {
     pub fn parse(value: &str) -> SecretPayloadResult<Self> {
         match value {
             "login" => Ok(Self::Login),
@@ -216,7 +217,7 @@ impl VersionFamily for RecordTypeDeclarationVersions {
     }
 }
 
-impl RecordTypeDeclaration {
+impl RecordTypeDeclarationV1 {
     pub(crate) fn projection_versioned_types() -> Vec<nook_app_common::VersionedObject> {
         use crate::multi_device_api::VaultMetaRecord;
         vec![

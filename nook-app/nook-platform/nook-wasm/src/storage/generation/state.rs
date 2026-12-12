@@ -1,8 +1,8 @@
 //! An absent control row represents an empty generation. Stored rows use
 //! the original, untagged string codec, including retained image seals.
-use super::{GenerationState, GenerationStateV1, NookError, SimpleGeneration};
+use super::{GenerationStateV1, NookError, SimpleGeneration};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revisioned, Version, VersionFamily,
 };
 use nook_core::Sha256Hex;
 
@@ -26,7 +26,7 @@ impl VersionFamily for GenerationStateVersions {
     }
 }
 
-impl GenerationState {
+impl GenerationStateV1 {
     pub(super) fn decode(stored: &str) -> Result<Self, NookError> {
         let state = match stored {
             "active" => GenerationStateV1::Active,
@@ -49,7 +49,7 @@ impl GenerationState {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::GenerationState;
 
     #[test]
     fn only_known_control_rows_are_admitted() -> anyhow::Result<()> {

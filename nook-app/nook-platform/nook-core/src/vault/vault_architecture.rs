@@ -16,7 +16,8 @@
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -72,7 +73,7 @@ impl VersionFamily for VaultTypeVersions {
     }
 }
 
-impl VaultType {
+impl VaultTypeV1 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -92,7 +93,7 @@ impl VaultType {
     }
 }
 
-impl TryFrom<String> for VaultType {
+impl TryFrom<String> for VaultTypeV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
@@ -138,14 +139,14 @@ impl VersionFamily for ReplicationTypeVersions {
     }
 }
 
-impl TryFrom<String> for ReplicationType {
+impl TryFrom<String> for ReplicationTypeV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
     }
 }
 
-impl ReplicationType {
+impl ReplicationTypeV1 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -234,7 +235,7 @@ impl VersionFamily for SentinelConfigurationVersions {
     }
 }
 
-impl SentinelConfiguration {
+impl SentinelConfigurationV1 {
     #[must_use]
     pub fn policy_or_default(self) -> SentinelPolicy {
         match self {

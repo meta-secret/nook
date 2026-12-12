@@ -7,7 +7,8 @@ use crate::{
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
 };
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize};
 
@@ -136,7 +137,7 @@ impl MembersYamlRecord {
     }
 }
 
-impl StoredVaultYaml {
+impl StoredVaultYamlV1 {
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         let mut vault = Self::default();
         for record in records {

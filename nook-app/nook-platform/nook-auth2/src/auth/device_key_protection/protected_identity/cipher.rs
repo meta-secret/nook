@@ -11,7 +11,7 @@ use super::{
     KeyInit, PASSKEY_WRAPPED_AAD_CONTEXT, PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION,
     PASSKEY_WRAPPING_SALT_LEN, PIN_AAD_CONTEXT, PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_KDF_NAME,
     PIN_SALT_LEN, PasskeyDeviceProtectionMode, PasskeyKeyInput, PasskeyWrappedLocalDeviceIdentity,
-    Payload, WebAuthnPrfOutput, WrappedDeviceIdentity, Zeroize, Zeroizing,
+    Payload, WebAuthnPrfOutput, WrappedDeviceIdentity, WrappedDeviceIdentityV1, Zeroize, Zeroizing,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::str;
@@ -50,7 +50,7 @@ impl PreparedIdentityDecryption {
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)
     }
 }
-impl WrappedDeviceIdentity {
+impl WrappedDeviceIdentityV1 {
     pub fn unwrap_pin(&self, pin: &str) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
         self.prepare_pin(pin)?.decrypt()
     }

@@ -6,7 +6,8 @@
 //! Where an S3 location's objects start in its bucket.
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+    Current, Initial, MigrationError, ObjectId, Revision, Revisioned, Version, VersionFamily,
+    Versioned,
 };
 use serde::{Deserialize, Serialize};
 
@@ -62,7 +63,7 @@ impl VersionFamily for S3KeyPrefixVersions {
 #[tsify(type = "string")]
 pub struct S3KeyPrefixPath(String);
 
-impl S3KeyPrefix {
+impl S3KeyPrefixV1 {
     /// The setup form's text. Surrounding whitespace and slashes go, and
     /// nothing left is the bucket root.
     pub fn parse(raw: &str) -> ValidationResult<Self> {
