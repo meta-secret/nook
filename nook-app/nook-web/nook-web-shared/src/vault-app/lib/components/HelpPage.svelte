@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import { Button } from '$lib/components/ui/button'
+  import { Input } from '$lib/components/ui/input'
   import { onMount, tick } from 'svelte'
   import { Search, SearchX, X } from '@lucide/svelte'
   import { configured_vault_application_is_sentinel } from '$app-wasm'
@@ -41,7 +44,7 @@
       results[0],
   )
   let title: HTMLHeadingElement
-  let input: HTMLInputElement
+  const input = new FormControlFocus<HTMLInputElement>()
   let reader: HTMLDivElement
 
   onMount(() => title.focus())
@@ -100,7 +103,8 @@
         class="size-4 shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
-      <input
+      <Input
+        variant="plain"
         type="search"
         class="min-w-0 flex-1 bg-transparent py-2 pr-2 outline-none placeholder:text-muted-foreground md:text-sm [&::-webkit-search-cancel-button]:hidden"
         aria-label={vault.t(I18N_KEYS.HelpSearch)}
@@ -109,20 +113,20 @@
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
-        bind:this={input}
+        {@attach input.attach}
         bind:value={query}
         onkeydown={searchKey}
       />
       {#if query}
-        <button
+        <Button
           class="grid size-11 shrink-0 place-items-center text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-          type="button"
+          variant="plain"
           data-testid="help-search-clear"
           aria-label={vault.t(I18N_KEYS.HelpClearSearch)}
           onclick={clearSearch}
         >
           <X class="size-4" aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
     </div>
   </header>
@@ -165,13 +169,13 @@
         <p class="text-sm text-muted-foreground">
           {vault.t(I18N_KEYS.HelpSearchHint)}
         </p>
-        <button
-          type="button"
-          class="min-h-11 px-3 font-medium text-primary underline underline-offset-4"
+        <Button
+          variant="text-action"
+          class="px-3 text-primary"
           onclick={clearSearch}
         >
           {vault.t(I18N_KEYS.HelpClearSearch)}
-        </button>
+        </Button>
       </section>
     {/if}
   </div>

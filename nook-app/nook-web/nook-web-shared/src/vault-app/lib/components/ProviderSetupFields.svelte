@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { HardDrive } from '@lucide/svelte'
   import type { VaultState } from '$lib/vault.svelte'
@@ -18,14 +19,14 @@
     <span class="font-medium text-foreground"
       >{vault.t(I18N_KEYS.ProviderPickerThisDevice)}</span
     >
-    <button
-      type="button"
-      class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+    <Button
+      variant="muted-link"
+      class="ml-auto"
       data-testid="cancel-provider-setup"
       onclick={onCancelSetup}
     >
       {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-    </button>
+    </Button>
   </div>
 
   <p class="text-xs text-muted-foreground text-pretty">

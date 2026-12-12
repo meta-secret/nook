@@ -415,16 +415,16 @@ Every place that offers "Add a device" opens this.
           />
         {/if}
         {#if showSkip}
-          <button
-            type="button"
-            class="device-setup-secondary setup-skip"
+          <Button
+            variant="setup-secondary"
+            class="setup-skip"
             data-testid="add-device-skip"
             disabled={isBusy}
             onclick={() => leave(onBack)}
           >
             {skipLabel}
             <ArrowRight aria-hidden="true" size={15} />
-          </button>
+          </Button>
         {/if}
       {/snippet}
       <div class="grid w-full min-w-0 gap-4">

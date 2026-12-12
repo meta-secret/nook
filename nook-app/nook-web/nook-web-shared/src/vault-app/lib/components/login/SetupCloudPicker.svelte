@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '$lib/components/ui/button'
   import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import {
@@ -176,9 +177,9 @@
       {@const busy = Boolean(preparing || awaitingConsent)}
       {@const label = vault.t(service.label)}
       {@const action: CloudActionLabel = { cloud: label, current }}
-      <button
+      <Button
         class="service"
-        type="button"
+        variant="plain"
         id={service.testId}
         data-testid={service.testId}
         aria-label={service.mounts.length === 1 ? useLabel(action) : label}
@@ -206,7 +207,7 @@
               )}</span
             >{/if}</span
         >
-      </button>
+      </Button>
     {/each}
   </div>
   {#if expandedService}
@@ -215,15 +216,15 @@
       {#each expandedService.mounts as mount (mount.id)}
         {@const current = isCurrent(mount)}
         {@const action: CloudActionLabel = { cloud: details(mount), current }}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           {...current ? { 'aria-current': 'true' } : {}}
           onkeydown={closeAccounts}
           onclick={() => onKeep(mount)}
         >
           {#if current}<Check size={14} aria-hidden="true" />{/if}
           {useLabel(action)}
-        </button>
+        </Button>
       {/each}
     </fieldset>
   {/if}
@@ -237,7 +238,7 @@
     align-items: stretch;
     gap: clamp(0.4rem, 1.5vw, 0.75rem);
   }
-  .service {
+  .services > :global(.service) {
     display: grid;
     grid-template-rows: auto 1fr;
     justify-items: stretch;
@@ -251,7 +252,7 @@
     line-height: 1.2;
     overflow-wrap: anywhere;
   }
-  .service[aria-busy='true'] {
+  .services > :global(.service[aria-busy='true']) {
     cursor: progress;
   }
   .accounts {
@@ -260,7 +261,7 @@
     margin-top: 0.5rem;
     border-top: 1px solid var(--setup-rule);
   }
-  .accounts button {
+  .accounts :global(button) {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -279,16 +280,16 @@
     border: 1px solid var(--input);
     background: var(--setup-canvas);
   }
-  .service:enabled:not([aria-disabled='true']):is(:hover, :focus-visible) .mark,
-  .service[aria-current] .mark,
-  .service[aria-expanded='true'] .mark {
+  .services > :global(.service:enabled:not([aria-disabled='true']):is(:hover, :focus-visible)) :global(.mark),
+  .services > :global(.service[aria-current]) :global(.mark),
+  .services > :global(.service[aria-expanded='true']) :global(.mark) {
     border-color: var(--setup-quiet);
     background: var(--setup-action);
   }
-  .service:focus-visible {
+  .services > :global(.service:focus-visible) {
     outline: 0;
   }
-  .service:focus-visible .mark {
+  .services > :global(.service:focus-visible) :global(.mark) {
     outline: 1px dashed var(--setup-ink);
     outline-offset: 3px;
   }

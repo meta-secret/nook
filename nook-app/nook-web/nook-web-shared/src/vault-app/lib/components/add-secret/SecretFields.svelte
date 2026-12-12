@@ -1,8 +1,13 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { formatFileSize } from '../vault/file-size'
-  import { ChevronDown, Eye, EyeOff, KeyRound, RefreshCw } from '@lucide/svelte'
+  import { ChevronDown, KeyRound, RefreshCw } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
+  import { Checkbox } from '$lib/components/ui/checkbox'
+  import { Input, InputOwnership } from '$lib/components/ui/input'
+  import { Label } from '$lib/components/ui/label'
+  import { Textarea } from '$lib/components/ui/textarea'
+  import ConcealedInput from './ConcealedInput.svelte'
   import { SecretType, type PasswordGenerationOptions } from '$lib/nook'
   import type { VaultState } from '$lib/vault.svelte'
   import MarkdownEditor from '../MarkdownEditor.svelte'
@@ -78,102 +83,66 @@
   }
 </script>
 
-{#if selectedType === SecretType.Login}
+{#if selectedType === SecretType.Login || selectedType === SecretType.ApiKey}
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="secret-label"
-      >{vault.t(I18N_KEYS.AddSecretWebsiteLabel)}</label
-    >
-    <input
+    <Label for="secret-label">{vault.t(I18N_KEYS.AddSecretWebsiteLabel)}</Label>
+    <Input
       id="secret-label"
       type="text"
       data-testid="secret-label"
       bind:value={state.websiteUrl}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderWebsite)}
-      required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      required={selectedType === SecretType.Login}
     />
-  </div>
-{:else if selectedType === SecretType.ApiKey}
-  <div class="space-y-1.5">
-    <label class="nk-field-label" for="secret-label"
-      >{vault.t(I18N_KEYS.AddSecretWebsiteLabel)}</label
-    >
-    <input
-      id="secret-label"
-      type="text"
-      data-testid="secret-label"
-      bind:value={state.websiteUrl}
-      placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderWebsite)}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-    />
-    <p class="text-xs text-muted-foreground text-pretty">
-      {vault.t(I18N_KEYS.AddSecretApiKeyWebsiteHint)}
-    </p>
+    {#if selectedType === SecretType.ApiKey}
+      <p class="text-xs text-muted-foreground text-pretty">
+        {vault.t(I18N_KEYS.AddSecretApiKeyWebsiteHint)}
+      </p>
+    {/if}
   </div>
 {/if}
 
 {#if selectedType === SecretType.Login}
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="space-y-1.5">
-      <label class="nk-field-label" for="login-username"
-        >{vault.t(I18N_KEYS.VaultFieldsUsername)}</label
-      >
-      <input
+      <Label for="login-username">
+        {vault.t(I18N_KEYS.VaultFieldsUsername)}
+      </Label>
+      <Input
         id="login-username"
         data-testid="login-username"
         bind:value={state.username}
         autocomplete="username"
         required
-        class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
       />
     </div>
     <div class="space-y-1.5">
-      <label class="nk-field-label" for="secret-value"
-        >{vault.t(I18N_KEYS.VaultFieldsPassword)}</label
-      >
-      <div class="relative">
-        <input
-          id="secret-value"
-          type={state.showPasswordValue ? 'text' : 'password'}
-          data-testid="secret-value"
-          bind:value={state.password}
-          autocomplete="new-password"
-          required
-          class="flex h-10 w-full rounded-none border border-input bg-background py-2 pl-3 pr-10 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-        />
-        <button
-          type="button"
-          class="nk-icon-btn absolute right-2 top-1/2 size-6 -translate-y-1/2"
-          aria-label={state.showPasswordValue
-            ? vault.t(I18N_KEYS.VaultHideValue)
-            : vault.t(I18N_KEYS.VaultShowValue)}
-          data-testid="toggle-password-visibility"
-          onclick={() => (state.showPasswordValue = !state.showPasswordValue)}
-        >
-          {#if state.showPasswordValue}
-            <EyeOff class="size-4" />
-          {:else}
-            <Eye class="size-4" />
-          {/if}
-        </button>
-      </div>
+      <Label for="secret-value">{vault.t(I18N_KEYS.VaultFieldsPassword)}</Label>
+      <ConcealedInput
+        {vault}
+        id="secret-value"
+        toggleTestId="toggle-password-visibility"
+        bind:shown={state.showPasswordValue}
+        bind:value={state.password}
+        autocomplete="new-password"
+        required
+        class="py-2"
+      />
     </div>
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="login-notes"
-      >{vault.t(I18N_KEYS.AddSecretNotesLabel)}</label
-    >
-    <textarea
+    <Label for="login-notes">{vault.t(I18N_KEYS.AddSecretNotesLabel)}</Label>
+    <Textarea
       id="login-notes"
       data-testid="login-notes"
       bind:value={state.notes}
-      rows="3"
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-    ></textarea>
+      rows={3}
+    />
   </div>
 
   <div class="nk-list">
-    <button
+    <Button
+      variant="plain"
       type="button"
       class="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground"
       data-testid="password-generator-toggle"
@@ -189,15 +158,19 @@
           ? 'rotate-180'
           : ''}"
       />
-    </button>
+    </Button>
     {#if state.showPasswordOptions}
       <div
         class="space-y-3 border-t border-border/35 px-4 py-3 sm:border-border"
       >
         <div class="flex items-center gap-3">
-          <label class="text-xs text-muted-foreground" for="password-length"
-            >{vault.t(I18N_KEYS.AddSecretLength)}</label
+          <Label
+            variant="plain"
+            class="text-xs text-muted-foreground"
+            for="password-length"
           >
+            {vault.t(I18N_KEYS.AddSecretLength)}
+          </Label>
           <input
             id="password-length"
             type="range"
@@ -209,19 +182,19 @@
           <span class="w-6 text-right text-xs">{state.generationLength}</span>
         </div>
         <div class="grid grid-cols-4 gap-2 text-xs">
-          <label
-            ><input type="checkbox" bind:checked={state.generationLowercase} /> a-z</label
-          >
-          <label
-            ><input type="checkbox" bind:checked={state.generationUppercase} /> A-Z</label
-          >
-          <label
-            ><input type="checkbox" bind:checked={state.generationNumbers} /> 0-9</label
-          >
-          <label
-            ><input type="checkbox" bind:checked={state.generationSymbols} />
-            {vault.t(I18N_KEYS.AddSecretSymbols)}</label
-          >
+          <Label variant="plain">
+            <Checkbox bind:checked={state.generationLowercase} /> a-z
+          </Label>
+          <Label variant="plain">
+            <Checkbox bind:checked={state.generationUppercase} /> A-Z
+          </Label>
+          <Label variant="plain">
+            <Checkbox bind:checked={state.generationNumbers} /> 0-9
+          </Label>
+          <Label variant="plain">
+            <Checkbox bind:checked={state.generationSymbols} />
+            {vault.t(I18N_KEYS.AddSecretSymbols)}
+          </Label>
         </div>
         <Button
           type="button"
@@ -239,44 +212,38 @@
   </div>
 {:else if selectedType === SecretType.ApiKey}
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="secret-value"
-      >{vault.t(I18N_KEYS.VaultFieldsKey)}</label
-    >
-    <textarea
+    <Label for="secret-value">{vault.t(I18N_KEYS.VaultFieldsKey)}</Label>
+    <Textarea
       id="secret-value"
       data-testid="secret-value"
       bind:value={state.apiKey}
-      rows="4"
+      rows={4}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderKey)}
       required
       spellcheck="false"
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-    ></textarea>
+      class="font-mono"
+    />
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="api-key-expiration"
-      >{vault.t(I18N_KEYS.VaultFieldsExpiresAt)}</label
-    >
-    <input
+    <Label for="api-key-expiration">
+      {vault.t(I18N_KEYS.VaultFieldsExpiresAt)}
+    </Label>
+    <Input
       id="api-key-expiration"
       type="date"
       data-testid="api-key-expiration"
       bind:value={state.expiresAt}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
   </div>
 {:else if selectedType === SecretType.SeedPhrase}
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="secret-label"
-      >{vault.t(I18N_KEYS.VaultFieldsAccount)}</label
-    >
-    <input
+    <Label for="secret-label">{vault.t(I18N_KEYS.VaultFieldsAccount)}</Label>
+    <Input
       id="secret-label"
       data-testid="secret-label"
       bind:value={state.accountName}
-      placeholder="Main wallet"
+      placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderAccount)}
       required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
   </div>
   <div class="space-y-1.5">
@@ -291,128 +258,105 @@
 {:else if selectedType === SecretType.Authenticator}
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="space-y-1.5">
-      <label class="nk-field-label" for="authenticator-issuer"
-        >{vault.t(I18N_KEYS.VaultFieldsIssuer)}</label
-      >
-      <input
+      <Label for="authenticator-issuer">
+        {vault.t(I18N_KEYS.VaultFieldsIssuer)}
+      </Label>
+      <Input
         id="authenticator-issuer"
         data-testid="authenticator-issuer"
         bind:value={state.authenticatorIssuer}
         placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderIssuer)}
-        class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
       />
     </div>
     <div class="space-y-1.5">
-      <label class="nk-field-label" for="authenticator-account"
-        >{vault.t(I18N_KEYS.VaultFieldsAccount)}</label
-      >
-      <input
+      <Label for="authenticator-account">
+        {vault.t(I18N_KEYS.VaultFieldsAccount)}
+      </Label>
+      <Input
         id="authenticator-account"
         data-testid="authenticator-account"
         bind:value={state.authenticatorAccount}
         placeholder={vault.t(
           I18N_KEYS.AddSecretPlaceholderAuthenticatorAccount,
         )}
-        class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
       />
     </div>
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="authenticator-website"
-      >{vault.t(I18N_KEYS.VaultFieldsWebsite)}</label
-    >
-    <input
+    <Label for="authenticator-website">
+      {vault.t(I18N_KEYS.VaultFieldsWebsite)}
+    </Label>
+    <Input
       id="authenticator-website"
       type="text"
       data-testid="authenticator-website"
       bind:value={state.websiteUrl}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderAuthenticatorWebsite)}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
     <p class="text-xs text-muted-foreground text-pretty">
       {vault.t(I18N_KEYS.AddSecretAuthenticatorWebsiteHint)}
     </p>
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="authenticator-secret"
-      >{vault.t(I18N_KEYS.VaultFieldsAuthenticatorSecret)}</label
-    >
-    <textarea
+    <Label for="authenticator-secret">
+      {vault.t(I18N_KEYS.VaultFieldsAuthenticatorSecret)}
+    </Label>
+    <Textarea
       id="authenticator-secret"
       data-testid="authenticator-secret"
       bind:value={state.authenticatorSecret}
-      rows="3"
+      rows={3}
       required
       spellcheck="false"
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderAuthenticatorSecret)}
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-    ></textarea>
+      class="font-mono"
+    />
     <p class="text-xs text-muted-foreground text-pretty">
       {vault.t(I18N_KEYS.AddSecretAuthenticatorSecretHint)}
     </p>
   </div>
 {:else if selectedType === SecretType.CreditCard}
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="secret-label"
-      >{vault.t(I18N_KEYS.VaultFieldsTitle)}</label
-    >
-    <input
+    <Label for="secret-label">{vault.t(I18N_KEYS.VaultFieldsTitle)}</Label>
+    <Input
       id="secret-label"
       type="text"
       data-testid="secret-label"
       bind:value={state.cardTitle}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderTitle)}
       required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="credit-card-cardholder"
-      >{vault.t(I18N_KEYS.VaultFieldsCardholderName)}</label
-    >
-    <input
+    <Label for="credit-card-cardholder">
+      {vault.t(I18N_KEYS.VaultFieldsCardholderName)}
+    </Label>
+    <Input
       id="credit-card-cardholder"
       type="text"
       data-testid="credit-card-cardholder"
       bind:value={state.cardholderName}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderCardholder)}
       autocomplete="cc-name"
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="credit-card-number"
-      >{vault.t(I18N_KEYS.VaultFieldsCardNumber)}</label
-    >
-    <div class="relative">
-      <input
-        id="credit-card-number"
-        type={state.showCardNumber ? 'text' : 'password'}
-        data-testid="credit-card-number"
-        bind:value={state.cardNumber}
-        placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderCardNumber)}
-        autocomplete="cc-number"
-        inputmode="numeric"
-        required
-        spellcheck="false"
-        class="flex h-10 w-full rounded-none border border-input bg-background py-2 pl-3 pr-10 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-      />
-      <button
-        type="button"
-        class="nk-icon-btn absolute right-2 top-1/2 size-6 -translate-y-1/2"
-        aria-label={state.showCardNumber
-          ? vault.t(I18N_KEYS.VaultHideValue)
-          : vault.t(I18N_KEYS.VaultShowValue)}
-        data-testid="toggle-card-number-visibility"
-        onclick={() => (state.showCardNumber = !state.showCardNumber)}
-      >
-        {#if state.showCardNumber}
-          <EyeOff class="size-4" />
-        {:else}
-          <Eye class="size-4" />
-        {/if}
-      </button>
-    </div>
+    <Label for="credit-card-number">
+      {vault.t(I18N_KEYS.VaultFieldsCardNumber)}
+    </Label>
+    <ConcealedInput
+      {vault}
+      id="credit-card-number"
+      toggleTestId="toggle-card-number-visibility"
+      bind:shown={state.showCardNumber}
+      bind:value={state.cardNumber}
+      placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderCardNumber)}
+      autocomplete="cc-number"
+      inputmode="numeric"
+      required
+      spellcheck="false"
+      class="py-2 font-mono"
+    />
   </div>
   <div class="grid gap-4 sm:grid-cols-3">
     <div class="space-y-1.5 sm:col-span-2">
@@ -420,7 +364,7 @@
         >{vault.t(I18N_KEYS.VaultFieldsExpiration)}</span
       >
       <div class="grid grid-cols-2 gap-3">
-        <input
+        <Input
           id="credit-card-exp-month"
           type="text"
           data-testid="credit-card-exp-month"
@@ -429,10 +373,9 @@
           aria-label={vault.t(I18N_KEYS.AddSecretPlaceholderExpirationMonth)}
           autocomplete="cc-exp-month"
           inputmode="numeric"
-          maxlength="2"
-          class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+          maxlength={2}
         />
-        <input
+        <Input
           id="credit-card-exp-year"
           type="text"
           data-testid="credit-card-exp-year"
@@ -441,80 +384,61 @@
           aria-label={vault.t(I18N_KEYS.AddSecretPlaceholderExpirationYear)}
           autocomplete="cc-exp-year"
           inputmode="numeric"
-          maxlength="4"
-          class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+          maxlength={4}
         />
       </div>
     </div>
     <div class="space-y-1.5">
-      <label class="nk-field-label" for="credit-card-cvv"
-        >{vault.t(I18N_KEYS.VaultFieldsCvv)}</label
-      >
-      <div class="relative">
-        <input
-          id="credit-card-cvv"
-          type={state.showCvv ? 'text' : 'password'}
-          data-testid="credit-card-cvv"
-          bind:value={state.cardCvv}
-          placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderCvv)}
-          autocomplete="cc-csc"
-          inputmode="numeric"
-          spellcheck="false"
-          class="flex h-10 w-full rounded-none border border-input bg-background py-2 pl-3 pr-10 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-        />
-        <button
-          type="button"
-          class="nk-icon-btn absolute right-2 top-1/2 size-6 -translate-y-1/2"
-          aria-label={state.showCvv
-            ? vault.t(I18N_KEYS.VaultHideValue)
-            : vault.t(I18N_KEYS.VaultShowValue)}
-          data-testid="toggle-cvv-visibility"
-          onclick={() => (state.showCvv = !state.showCvv)}
-        >
-          {#if state.showCvv}
-            <EyeOff class="size-4" />
-          {:else}
-            <Eye class="size-4" />
-          {/if}
-        </button>
-      </div>
+      <Label for="credit-card-cvv">{vault.t(I18N_KEYS.VaultFieldsCvv)}</Label>
+      <ConcealedInput
+        {vault}
+        id="credit-card-cvv"
+        toggleTestId="toggle-cvv-visibility"
+        bind:shown={state.showCvv}
+        bind:value={state.cardCvv}
+        placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderCvv)}
+        autocomplete="cc-csc"
+        inputmode="numeric"
+        spellcheck="false"
+        class="py-2 font-mono"
+      />
     </div>
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="credit-card-notes"
-      >{vault.t(I18N_KEYS.AddSecretNotesLabel)}</label
-    >
-    <textarea
+    <Label for="credit-card-notes">
+      {vault.t(I18N_KEYS.AddSecretNotesLabel)}
+    </Label>
+    <Textarea
       id="credit-card-notes"
       data-testid="credit-card-notes"
       bind:value={state.cardNotes}
-      rows="3"
+      rows={3}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderNotes)}
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
-    ></textarea>
+    />
   </div>
 {:else if selectedType === SecretType.FileAttachment}
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="file-attachment-title"
-      >{vault.t(I18N_KEYS.VaultFieldsTitle)}</label
-    >
-    <input
+    <Label for="file-attachment-title">
+      {vault.t(I18N_KEYS.VaultFieldsTitle)}
+    </Label>
+    <Input
       id="file-attachment-title"
       data-testid="file-attachment-title"
       bind:value={state.fileTitle}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderFileTitle)}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
   </div>
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="file-attachment-input"
-      >{vault.t(I18N_KEYS.VaultFieldsFile)}</label
-    >
-    <input
+    <Label for="file-attachment-input">
+      {vault.t(I18N_KEYS.VaultFieldsFile)}
+    </Label>
+    <Input
+      variant="plain"
+      ownership={InputOwnership.DOM}
       id="file-attachment-input"
       type="file"
       data-testid="file-attachment-input"
-      onchange={(event) => void handleFileSelected(event)}
+      onchange={(event: Event) => void handleFileSelected(event)}
       class="flex w-full rounded-none border border-input bg-background px-3 py-2 text-sm file:mr-3 file:rounded-none file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
     <p class="text-xs text-muted-foreground text-pretty">
@@ -554,27 +478,29 @@
   </div>
 {:else}
   <div class="shrink-0 space-y-1.5">
-    <label class="nk-field-label" for="secret-label"
-      >{vault.t(I18N_KEYS.VaultFieldsTitle)}</label
-    >
-    <input
+    <Label for="secret-label">{vault.t(I18N_KEYS.VaultFieldsTitle)}</Label>
+    <Input
       id="secret-label"
       data-testid="secret-label"
       bind:value={state.noteTitle}
-      placeholder="Recovery instructions"
+      placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderTitle)}
       required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
     />
   </div>
   <div class="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1.5">
-    <span class="shrink-0 text-xs font-medium"
-      >{vault.t(I18N_KEYS.VaultFieldsNote)}
-      <span class="text-muted-foreground">(Markdown)</span></span
+    <Label
+      variant="plain"
+      class="shrink-0 text-xs font-medium"
+      for="secure-note-body"
     >
+      {vault.t(I18N_KEYS.VaultFieldsNote)}
+      <span class="text-muted-foreground">
+        ({vault.t(I18N_KEYS.AddSecretMarkdownSupport)})
+      </span>
+    </Label>
     <MarkdownEditor
       bind:value={state.noteBody}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderNote)}
-      fill
     />
   </div>
 {/if}

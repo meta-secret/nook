@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Label } from '$lib/components/ui/label'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
 
   let { t }: { t: (key: I18nKey) => string } = $props()
@@ -31,7 +32,8 @@
     <legend class="sr-only">{t(K.CompatibilityExampleLegend)}</legend>
     <div class="grid grid-cols-[0.85fr_1.15fr_1.1fr] border-b border-border">
       {#each examples as example (example.label)}
-        <label
+        <Label
+          variant="plain"
           class="relative flex min-h-11 cursor-pointer items-center justify-center px-1 text-center text-sm leading-tight has-checked:font-semibold has-checked:shadow-[inset_0_-2px_currentColor] has-focus-visible:outline-2 has-focus-visible:outline-ring"
         >
           <input
@@ -42,7 +44,7 @@
             bind:group={selected}
           />
           {t(example.label)}
-        </label>
+        </Label>
       {/each}
     </div>
   </fieldset>

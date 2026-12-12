@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import { Button } from '$lib/components/ui/button'
   import { tick } from 'svelte'
   import { supported_app_locales, type NookAppLocale } from '$app-wasm'
 
@@ -19,7 +21,7 @@
   const selected = $derived(LOCALES.find((option) => option.value === locale))
   let open = $state(false)
   let root: HTMLDivElement
-  let trigger: HTMLButtonElement
+  const trigger = new FormControlFocus<HTMLButtonElement>()
 
   async function showOptions() {
     open = true
@@ -94,21 +96,22 @@
       open = false
   }}
 >
-  <button
-    type="button"
+  <Button
+    variant="header-tool"
     aria-label={label}
-    bind:this={trigger}
+    {@attach trigger.attach}
     aria-haspopup="listbox"
     aria-expanded={open}
     data-testid="header-language-select"
-    class="inline-flex items-center justify-center text-xs font-bold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring {quiet
-      ? 'size-11 rounded-md'
-      : 'nk-cut-foot size-10 rounded-lg border border-border/40 bg-background/60 sm:bg-background/70'}"
+    class={[
+      'inline-flex text-xs font-bold',
+      !quiet && 'nk-cut-foot size-10 rounded-lg border border-border/40 bg-background/60 sm:bg-background/70',
+    ]}
     onclick={() => {
       if (open) dismiss()
       else void showOptions()
     }}
-    onkeydown={(event) => {
+    onkeydown={(event: KeyboardEvent) => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
         void showOptions()
@@ -116,7 +119,7 @@
     }}
   >
     {selected?.displayCode}
-  </button>
+  </Button>
 
   {#if open}
     <ul
@@ -126,10 +129,10 @@
     >
       {#each LOCALES as option (option.value)}
         <li role="presentation">
-          <button
-            type="button"
+          <Button
+            variant="plain"
             role="option"
-            tabindex="-1"
+            tabindex={-1}
             onkeydown={navigateOptions}
             aria-selected={locale === option.value}
             data-testid="header-language-option-{option.value}"
@@ -140,7 +143,7 @@
             onclick={() => selectLocale(option.value)}
           >
             {option.label}
-          </button>
+          </Button>
         </li>
       {/each}
     </ul>

@@ -8,6 +8,7 @@ import {
 } from '$lib/vault/provider-draft-reads'
 import S3ProviderSetupWizard from '../../../../nook-web-shared/src/vault-app/lib/components/S3ProviderSetupWizard.svelte'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
+import { requireInputElement } from '../test-dom-helpers'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 afterEach(() => vi.restoreAllMocks())
@@ -65,12 +66,16 @@ describe('S3 provider setup wizard', () => {
 
     expect(fixture.onConnect).toHaveBeenCalledOnce()
     expect(staged).toEqual([DraftS3ConnectionKind.Ready])
+    const secret = requireInputElement(
+      view.getByTestId('s3-secret-access-key-input'),
+    )
+    expect(secret.value.length).toBe(0)
     expect(fixture.vault.providerDraft).toEqual(
       s3_provider_draft(S3ConnectionFixture.configuration()),
     )
   })
 
-  test('a failure the host reports stays beside the form, in its words', async () => {
+  test('a failure keeps the host error and location but requires a new secret to retry', async () => {
     const fixture = new WizardFixture()
     fixture.onConnect.mockImplementation(() => {
       fixture.vault.errorMsg = 'The key was refused.'
@@ -83,6 +88,21 @@ describe('S3 provider setup wizard', () => {
       view.getByTestId('s3-connection-error'),
     )
     expect(alert.textContent?.trim()).toBe('The key was refused.')
+    const secret = requireInputElement(
+      view.getByTestId('s3-secret-access-key-input'),
+    )
+    expect(secret.value.length).toBe(0)
+    expect(
+      view.getByDisplayValue(S3ConnectionFixture.draft().accessKeyId),
+    ).toBe(view.getByTestId('s3-access-key-id-input'))
+    const connect = view.getByTestId('connect-provider-btn')
+    await fireEvent.click(connect)
+    expect(fixture.onConnect).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(secret)
+    secret.value = S3ConnectionFixture.SECRET
+    await fireEvent.input(secret)
+    await fireEvent.click(connect)
+    expect(fixture.onConnect).toHaveBeenCalledTimes(2)
   })
 
   test('Change provider leaves the S3 setup', async () => {

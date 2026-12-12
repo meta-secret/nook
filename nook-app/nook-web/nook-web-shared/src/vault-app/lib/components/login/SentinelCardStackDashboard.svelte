@@ -1,31 +1,23 @@
 <script lang="ts">
+  import { Checkbox } from "$lib/components/ui/checkbox";
+  import { Input } from "$lib/components/ui/input";
+  import { Label } from "$lib/components/ui/label";
+  import { Textarea } from "$lib/components/ui/textarea";
   import { I18N_KEYS, type I18nKey } from "../../../../generated/i18n-keys";
   import {
     Check,
-    Copy,
     Cpu,
     Plus,
     RefreshCw,
-    ShieldCheck,
   } from "@lucide/svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
-  import SentinelDeliveryCopy from "./SentinelDeliveryCopy.svelte";
-  import EnrollmentQrCode from "$lib/components/EnrollmentQrCode.svelte";
-  import {
-    SentinelRequestClipboard as RequestClipboard,
-    SentinelDashboardInteraction as DashboardInteraction,
-  } from "$lib/components/login/sentinel-dashboard-actions";
+  import SentinelCardSummary from "./SentinelCardSummary.svelte";
   import { SentinelCardOnboardingStage } from "$lib/components/login/sentinel-dashboard-state";
   import { Button } from "$lib/components/ui/button";
   import * as Select from "$lib/components/ui/select";
   import type { VaultState } from "$lib/vault.svelte";
   import type { SentinelCardStackProperties } from "$lib/components/login/sentinel-card-stack-contract";
-  import {
-    SentinelGenesisPhase,
-    evaluate_sentinel_policy_draft,
-    sentinel_genesis_phase_translation_key,
-    sentinel_terminal_phase_label,
-  } from "$app-wasm";
+  import { SentinelGenesisPhase } from "$app-wasm";
 
   let {
     vault,
@@ -34,9 +26,14 @@
     threshold = $bindable(2),
     status,
     request,
-    participantResponse = "",
+    participantResponse,
     participants,
-    deliveries,
+    memberDeliveries,
+    showDeliveries,
+    actionBusy,
+    canFinalize,
+    policyDraft,
+    policyValid,
     isBusy,
     initiatorFingerprint,
     initiatorKeyLoading,
@@ -51,26 +48,21 @@
   let response = $state("");
   let loadedParticipantResponse = $state("");
   let participantLabel = $state("");
-  let actionBusy = $state(false);
-  let copied = $state(false);
   let selected = $state(0);
-  let participantInputError = $state("");
   let deliveriesAcknowledged = $state(false);
-  let onboardingStage = $state<SentinelCardOnboardingStage>(
-    SentinelCardOnboardingStage.Identity,
-  );
-
-  const canFinalize = $derived(
-    status === SentinelGenesisPhase.ReadyToFinalize ||
-      status === SentinelGenesisPhase.AwaitingCompletionCheck,
-  );
-
   const t: VaultState["t"] = (request) => vault.t(request);
 
   const currentParticipant = $derived<Parameters<typeof t>[0]>({
     key: I18N_KEYS.LoginSentinelCardStackNamedParticipant,
     replacements: { name: t(I18N_KEYS.LoginSentinelCardStackThisDevice), number: "01" },
   });
+
+  function participantStyle(index: number) {
+    return [
+      selected === index && "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]",
+      selected !== index && "border-foreground/5 border-l-border bg-secondary/85",
+    ];
+  }
 
   function rosterLabel(key: I18nKey) {
     const request: Parameters<typeof t>[0] = {
@@ -91,63 +83,47 @@
     return t(request);
   }
 
-  const requestCopy = $derived<
-    ConstructorParameters<typeof RequestClipboard>[0]
-  >({
-    request,
-    onCopied: () => {
-      copied = true;
-      setTimeout(() => (copied = false), 1500);
-    },
-    onFailure: () =>
-      (vault.errorMsg = t(I18N_KEYS.LoginSentinelGenesisCopyFailed)),
-  });
-
-  function setActionBusy(value: boolean): void {
-    actionBusy = value;
-  }
-
-  const finalization = $derived<
-    ConstructorParameters<typeof DashboardInteraction>[0]
-  >({
-    allowed: canFinalize && !isBusy && !actionBusy,
-    setBusy: setActionBusy,
-    action: async () => {
-      const finalized = await onFinalize();
-      if (finalized.isErr())
-        vault.errorMsg = vault.t(finalized.error.translationKey);
-    },
-  });
-
-  const memberDeliveries = $derived(
-    deliveries.filter((delivery) => delivery.deviceId !== vault.deviceId),
-  );
-  const initiatorKeyReady = $derived(
-    Boolean(participants[0]?.fingerprint || initiatorFingerprint),
-  );
+  const initiatorKey = $derived(participants[0]?.fingerprint || initiatorFingerprint);
+  const initiatorKeyReady = $derived(Boolean(initiatorKey));
   const rosterCount = $derived(
     initiatorKeyReady ? Math.max(1, participants.length) : 0,
   );
   const availableRosterSlots = $derived(
     Math.max(0, participantCount - rosterCount),
   );
-  const policyRequest = $derived<
-    Parameters<typeof evaluate_sentinel_policy_draft>[0]
-  >({ participants: participantCount, threshold });
-  const policyDraft = $derived(evaluate_sentinel_policy_draft(policyRequest));
-  const policyValid = $derived(
-    name.trim().length > 0 && policyDraft.admission.kind === "accepted",
-  );
-  const onboardingStep = $derived(
-    onboardingStage === SentinelCardOnboardingStage.Identity
-      ? 0
-      : onboardingStage === SentinelCardOnboardingStage.Name ||
-          onboardingStage === SentinelCardOnboardingStage.Policy
-        ? 1
-        : onboardingStage === SentinelCardOnboardingStage.Roster
-          ? 2
-          : 3,
-  );
+  // Only Name and Policy are user navigation. A phase or key readiness
+  // change resets that choice to the step indicated by the ceremony.
+  let onboardingStage = $derived.by((): SentinelCardOnboardingStage => {
+    switch (status) {
+      case SentinelGenesisPhase.Inactive:
+        switch (initiatorKey) {
+          case "":
+            return SentinelCardOnboardingStage.Identity;
+          default:
+            return SentinelCardOnboardingStage.Name;
+        }
+      case SentinelGenesisPhase.CollectingParticipants:
+        return SentinelCardOnboardingStage.Roster;
+      case SentinelGenesisPhase.ReadyToFinalize:
+      case SentinelGenesisPhase.AwaitingCompletionCheck:
+      case SentinelGenesisPhase.DeliveringShares:
+      case SentinelGenesisPhase.Complete:
+        return SentinelCardOnboardingStage.Build;
+    }
+  });
+  const onboardingStep = $derived.by(() => {
+    switch (onboardingStage) {
+      case SentinelCardOnboardingStage.Identity:
+        return 0;
+      case SentinelCardOnboardingStage.Name:
+      case SentinelCardOnboardingStage.Policy:
+        return 1;
+      case SentinelCardOnboardingStage.Roster:
+        return 2;
+      case SentinelCardOnboardingStage.Build:
+        return 3;
+    }
+  });
 
   $effect(() => {
     const incomingResponse = participantResponse.trim();
@@ -160,24 +136,6 @@
         participantLabel = "";
       response = incomingResponse;
       loadedParticipantResponse = incomingResponse;
-      participantInputError = "";
-    }
-  });
-
-  $effect(() => {
-    if (status === SentinelGenesisPhase.CollectingParticipants) {
-      onboardingStage = SentinelCardOnboardingStage.Roster;
-    } else if (status !== SentinelGenesisPhase.Inactive) {
-      onboardingStage = SentinelCardOnboardingStage.Build;
-    } else if (
-      initiatorKeyReady &&
-      (onboardingStage === SentinelCardOnboardingStage.Identity ||
-        onboardingStage === SentinelCardOnboardingStage.Build ||
-        onboardingStage === SentinelCardOnboardingStage.Roster)
-    ) {
-      onboardingStage = SentinelCardOnboardingStage.Name;
-    } else if (!initiatorKeyReady) {
-      onboardingStage = SentinelCardOnboardingStage.Identity;
     }
   });
 
@@ -196,24 +154,6 @@
     onboardingStage = SentinelCardOnboardingStage.Policy;
   }
 
-  async function continueToRoster() {
-    if (!initiatorKeyReady || !policyValid || isBusy || actionBusy) return;
-    actionBusy = true;
-    try {
-      const request: Parameters<typeof onStart>[0] = {
-        label: name.trim(),
-        participantCount,
-        threshold,
-      };
-      const started = await onStart(request);
-      if (started !== false) {
-        onboardingStage = SentinelCardOnboardingStage.Roster;
-      }
-    } finally {
-      actionBusy = false;
-    }
-  }
-
   async function addParticipant() {
     const payload = response.trim();
     if (
@@ -224,28 +164,22 @@
       actionBusy
     )
       return;
-    actionBusy = true;
-    try {
-      const request: Parameters<typeof onAddParticipant>[0] = {
-        payload,
-        participantLabel: participantLabel.trim(),
-      };
-      const added = await onAddParticipant(request);
-      if (added.isErr()) {
-        vault.errorMsg = vault.t(added.error.translationKey);
-        return;
-      }
-      // A second response link can arrive while the first admission is saving.
-      if (response.trim() === payload) {
-        response = "";
-        if (participantLabel.trim() === request.participantLabel)
-          participantLabel = "";
-      }
-      participantInputError = "";
-      selected = participants.length;
-    } finally {
-      actionBusy = false;
+    const request: Parameters<typeof onAddParticipant>[0] = {
+      payload,
+      participantLabel: participantLabel.trim(),
+    };
+    const added = await onAddParticipant(request);
+    if (added.isErr()) {
+      vault.errorMsg = vault.t(added.error.translationKey);
+      return;
     }
+    // A second response link can arrive while the first admission is saving.
+    if (response.trim() === payload) {
+      response = "";
+      if (participantLabel.trim() === request.participantLabel)
+        participantLabel = "";
+    }
+    selected = participants.length;
   }
 </script>
 
@@ -343,8 +277,9 @@
           </div>
         {/if}
         <div class="mt-5 space-y-3">
-          <button
-            class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 px-5 py-5 text-left transition ${selected === 0 ? "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]" : "border-foreground/5 border-l-border bg-secondary/85"}`}
+          <Button
+            variant="card-row"
+            class={participantStyle(0)}
             data-testid="sentinel-onboarding-create-keys"
             onclick={() => {
               selected = 0;
@@ -363,8 +298,7 @@
               <span
                 class="mt-1 block truncate font-mono text-[10px] text-muted-foreground"
               >
-                {participants[0]?.fingerprint ||
-                  initiatorFingerprint ||
+                {initiatorKey ||
                   t(I18N_KEYS.LoginSentinelCardStackKeyPending)}
                 ·
                 {initiatorKeyReady
@@ -383,12 +317,12 @@
                 {t(I18N_KEYS.LoginSentinelOnboardingCreateKeysAction)}
               </span>
             {/if}
-          </button>
+          </Button>
 
           {#if initiatorKeyReady && onboardingStage !== SentinelCardOnboardingStage.Identity && onboardingStage !== SentinelCardOnboardingStage.Name}
-            <button
-              type="button"
-              class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 border-foreground/10 border-l-success bg-secondary/85 px-5 py-4 text-left transition hover:border-primary/60 hover:bg-accent disabled:cursor-default disabled:hover:border-foreground/10 disabled:hover:border-l-success disabled:hover:bg-secondary/85"
+            <Button
+              variant="card-row"
+              class="border-foreground/10 border-l-success bg-secondary/85 py-4 hover:border-primary/60 hover:bg-accent disabled:cursor-default disabled:hover:border-foreground/10 disabled:hover:border-l-success disabled:hover:bg-secondary/85"
               data-testid="sentinel-onboarding-name-summary-card"
               aria-label={t(I18N_KEYS.LoginVaultNameLabel)}
               disabled={status !== SentinelGenesisPhase.Inactive ||
@@ -411,13 +345,14 @@
                 <b class="mt-1 block truncate text-sm text-foreground">{name}</b>
               </span>
               <Check class="size-4 text-success" />
-            </button>
+            </Button>
           {/if}
 
           {#each participants.slice(1) as participant, index (participant.deviceId)}
             {@const participantMessage: Parameters<typeof t>[0] = { key: I18N_KEYS.LoginSentinelCardStackNamedParticipant, replacements: { name: participant.label || participant.deviceId, number: String(index + 2).padStart(2, "0") } }}
-            <button
-              class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 px-5 py-5 text-left transition ${selected === index + 1 ? "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]" : "border-foreground/5 border-l-border bg-secondary/85"}`}
+            <Button
+              variant="card-row"
+              class={participantStyle(index + 1)}
               onclick={() => (selected = index + 1)}
             >
               <span
@@ -436,7 +371,7 @@
                 </span>
               </span>
               <Check class="size-4 text-success" />
-            </button>
+            </Button>
           {/each}
 
           {#if status === SentinelGenesisPhase.CollectingParticipants && availableRosterSlots > 0}
@@ -452,7 +387,8 @@
                     )}
                   </p>
                 </div>
-                <button
+                <Button
+                  variant="plain"
                   class="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-30"
                   data-testid="sentinel-genesis-add-participant"
                   aria-label={t(I18N_KEYS.LoginSentinelGenesisAddParticipant)}
@@ -465,38 +401,43 @@
                   {#if actionBusy}<RefreshCw
                       class="size-5 animate-spin"
                     />{:else}<Plus class="size-5" />{/if}
-                </button>
+                </Button>
               </div>
               <div
                 class="mt-4 grid gap-4"
                 data-testid="sentinel-genesis-participant-fields"
               >
-                <label
+                <Label
+                  variant="plain"
                   class="text-[9px] tracking-wider text-muted-foreground uppercase"
                 >
                   {t(I18N_KEYS.LoginSentinelCardStackDeviceNameLabel)}
-                  <input
+                  <Input
+                    variant="plain"
                     class="mt-2 h-11 w-full border border-foreground/20 bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
                     data-testid="sentinel-genesis-participant-name"
-                    maxlength="80"
+                    maxlength={80}
                     placeholder={t(
                       I18N_KEYS.LoginSentinelCardStackDeviceNamePlaceholder,
                     )}
                     bind:value={participantLabel}
                   />
-                </label>
-                <label
+                </Label>
+                <Label
+                  variant="plain"
                   class="text-[9px] tracking-wider text-muted-foreground uppercase"
                 >
                   {t(I18N_KEYS.LoginSentinelCardStackPublicKeyLabel)}
-                  <textarea
-                    class="mt-2 min-h-24 w-full resize-y border border-foreground/20 bg-background px-3 py-3 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+                  <Textarea
+                    variant="code"
+                    class="mt-2 min-h-24 resize-y rounded-none border-foreground/20 py-3 text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
                     data-testid="sentinel-genesis-response-input"
                     placeholder={t(
                       I18N_KEYS.LoginSentinelCardStackPublicKeyPlaceholder,
                     )}
-                    bind:value={response}></textarea>
-                </label>
+                    bind:value={response}
+                  />
+                </Label>
                 {#if response}
                   <div
                     class="border border-success/40 bg-success/5 px-3 py-3"
@@ -531,15 +472,6 @@
                   </div>
                 {/if}
               </div>
-              {#if participantInputError}
-                <p
-                  class="mt-4 text-xs leading-5 text-destructive"
-                  role="alert"
-                  data-testid="sentinel-genesis-participant-error"
-                >
-                  {participantInputError}
-                </p>
-              {/if}
             </div>
           {/if}
 
@@ -567,7 +499,7 @@
             data-testid="sentinel-genesis-name-step"
           >
             <div class="flex flex-wrap items-end gap-5">
-              <label class="min-w-56 flex-1">
+              <Label variant="plain" class="min-w-56 flex-1">
                 <span
                   class="block font-mono text-[9px] tracking-[0.16em] text-primary"
                 >
@@ -578,22 +510,23 @@
                 >
                   {t(I18N_KEYS.LoginVaultNameLabel)}
                 </span>
-                <input
+                <Input
+                  variant="plain"
                   class="mt-1 w-full border-b border-foreground/35 bg-transparent py-2 text-xl font-medium text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
                   data-testid="sentinel-genesis-name-input"
                   placeholder={t(I18N_KEYS.LoginVaultNamePlaceholder)}
                   bind:value={name}
                 />
-              </label>
-              <button
-                type="button"
+              </Label>
+              <Button
+                variant="plain"
                 disabled={!name.trim() || isBusy || actionBusy}
                 class="rounded-full border border-primary/45 bg-primary/10 px-5 py-3 font-mono text-[9px] tracking-wider text-primary uppercase transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
                 data-testid="sentinel-onboarding-continue-policy"
                 onclick={continueToPolicy}
               >
                 {t(I18N_KEYS.LoginCreateWizardContinue)}
-              </button>
+              </Button>
             </div>
           </section>
         {:else if status === SentinelGenesisPhase.Inactive && onboardingStage === SentinelCardOnboardingStage.Policy}
@@ -702,26 +635,27 @@
                 onBack={() =>
                   (onboardingStage = SentinelCardOnboardingStage.Name)}
               />
-              <button
+              <Button
+                variant="plain"
                 disabled={!policyValid || isBusy || actionBusy}
                 class="rounded-full bg-primary px-5 py-3 text-[10px] font-bold tracking-wide text-primary-foreground uppercase shadow-[0_8px_24px_color-mix(in_srgb,var(--primary)_18%,transparent)] transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-25"
                 data-testid="sentinel-onboarding-continue-devices"
-                onclick={() => void continueToRoster()}
+                onclick={() => void onStart()}
               >
                 {policyLabel(
                   I18N_KEYS.LoginSentinelOnboardingContinueWithDevices,
                 )}
-              </button>
+              </Button>
             </div>
           </section>
         {:else if status === SentinelGenesisPhase.CollectingParticipants || canFinalize}
           <div class="mt-6 flex justify-end">
-            <button
+            <Button
+              variant="plain"
               disabled={!canFinalize || isBusy || actionBusy}
               class="rounded-md bg-primary px-7 py-4 text-xs font-bold tracking-wide text-primary-foreground uppercase shadow-[0_12px_30px_color-mix(in_srgb,var(--primary)_18%,transparent)] disabled:opacity-25"
               data-testid="sentinel-genesis-finalize"
-              onclick={() =>
-                void new DashboardInteraction(finalization).execute()}
+              onclick={() => void onFinalize()}
             >
               {#if actionBusy}<RefreshCw
                   class="mr-2 inline size-4 animate-spin"
@@ -731,11 +665,11 @@
                   ? I18N_KEYS.LoginSentinelGenesisPhaseAwaitingCompletionCheck
                   : I18N_KEYS.LoginSentinelGenesisFinalize,
               )}
-            </button>
+            </Button>
           </div>
         {/if}
 
-        {#if status === SentinelGenesisPhase.DeliveringShares || deliveries.length > 0}
+        {#if showDeliveries}
           <div
             class="mt-8 rounded-lg border border-primary/25 bg-primary/5 p-6"
             data-testid="sentinel-onboarding-delivery-actions"
@@ -751,11 +685,11 @@
             <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
               {t(I18N_KEYS.LoginSentinelOnboardingVaultReadyDescription)}
             </p>
-            <label
+            <Label
+              variant="plain"
               class="mt-5 flex cursor-pointer items-start gap-3 border border-foreground/10 bg-background/60 p-3 text-xs leading-5 text-foreground"
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 class="mt-0.5 size-4 accent-primary"
                 bind:checked={deliveriesAcknowledged}
                 data-testid="sentinel-genesis-delivery-acknowledgement"
@@ -763,18 +697,14 @@
               <span>
                 {t(I18N_KEYS.LoginSentinelOnboardingDeliveryAcknowledgement)}
               </span>
-            </label>
+            </Label>
             <Button
               type="button"
               class="mt-5"
               data-testid="sentinel-genesis-delivery-complete"
               disabled={memberDeliveries.length === 0 ||
                 !deliveriesAcknowledged}
-              onclick={async () => {
-                const completed = await onCompleteDelivery();
-                if (completed.isErr())
-                  vault.errorMsg = vault.t(completed.error.translationKey);
-              }}
+              onclick={() => void onCompleteDelivery()}
             >
               {t(I18N_KEYS.LoginSentinelOnboardingFinishAction)}
             </Button>
@@ -782,205 +712,18 @@
         {/if}
       </div>
 
-      <div data-testid="sentinel-onboarding-summary-column">
-        <p
-          class="font-mono text-[10px] tracking-[0.18em] text-muted-foreground uppercase"
-        >
-          {t(I18N_KEYS.LoginSentinelCardStackActiveConfiguration)}
-        </p>
-        <div
-          class="relative mt-5 overflow-hidden border border-border border-l-4 border-l-primary bg-card p-5 shadow-[0_35px_80px_var(--pocket-shade)] [background-image:linear-gradient(color-mix(in_srgb,var(--primary)_2.5%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_srgb,var(--primary)_2.5%,transparent)_1px,transparent_1px)] [background-size:32px_32px] sm:p-6"
-          data-testid="sentinel-onboarding-vault-summary"
-          data-layout="compact"
-        >
-          <div class="relative flex items-start justify-between gap-4">
-            <div class="flex items-center gap-3">
-              <ShieldCheck class="text-primary" />
-              <span class="text-sm font-semibold tracking-wider">
-                {t(I18N_KEYS.LoginSentinelCardStackControlPlane)}
-              </span>
-            </div>
-            <span
-              class="border border-border bg-background px-3 py-2 font-mono text-[9px] tracking-wider text-muted-foreground"
-            >
-              {status === SentinelGenesisPhase.Inactive
-                ? t(I18N_KEYS.LoginSentinelCardStackPreGenesis)
-                : sentinel_terminal_phase_label(t(sentinel_genesis_phase_translation_key(status)))}
-            </span>
-          </div>
-
-          <dl
-            class="relative mt-5 grid gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto]"
-            data-testid="sentinel-onboarding-summary-details"
-          >
-            <div class="min-w-0 border border-foreground/10 bg-background/60 px-3 py-2">
-              <dt
-                class="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase"
-              >
-                {t(I18N_KEYS.LoginSentinelCardStackModuleIdentity)}
-              </dt>
-              <dd
-                class="mt-1 truncate text-sm leading-tight font-semibold text-foreground"
-                data-testid="sentinel-onboarding-summary-name"
-              >
-                {name.trim() || t(I18N_KEYS.LoginSentinelOnboardingNotSet)}
-              </dd>
-            </div>
-            <div class="min-w-0 border border-foreground/10 bg-background/60 px-3 py-2">
-              <dt
-                class="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase"
-              >
-                {t(I18N_KEYS.LoginSentinelCardStackPolicy)}
-              </dt>
-              <dd
-                class="mt-1 font-mono text-sm leading-tight text-foreground"
-                data-testid="sentinel-onboarding-summary-policy"
-              >
-                {onboardingStage === SentinelCardOnboardingStage.Identity ||
-                onboardingStage === SentinelCardOnboardingStage.Name
-                  ? t(I18N_KEYS.LoginSentinelOnboardingNotSet)
-                  : policyLabel(
-                      I18N_KEYS.LoginSentinelOnboardingThresholdSummary,
-                    )}
-              </dd>
-            </div>
-            <div
-              class="border border-foreground/10 bg-background/60 px-3 py-2 sm:min-w-28"
-            >
-              <dt
-                class="font-mono text-[9px] tracking-[0.14em] text-muted-foreground uppercase"
-              >
-                {t(I18N_KEYS.LoginSentinelOnboardingDevicesReady)}
-              </dt>
-              <dd
-                class="mt-1 font-mono text-sm leading-tight text-foreground"
-                data-testid="sentinel-onboarding-summary-devices"
-              >
-                {rosterCount} / {participantCount}
-              </dd>
-            </div>
-          </dl>
-
-          {#if status === SentinelGenesisPhase.CollectingParticipants || status === SentinelGenesisPhase.ReadyToFinalize}
-            <div
-              class="relative mt-6 space-y-4"
-              data-testid="sentinel-genesis-ceremony-step"
-            >
-              <div>
-                <h2 class="text-xl font-semibold">
-                  {t(I18N_KEYS.LoginSentinelGenesisCollectTitle)}
-                </h2>
-                <p class="mt-2 text-sm leading-6 text-muted-foreground">
-                  {t(I18N_KEYS.LoginSentinelGenesisCollectDescription)}
-                </p>
-              </div>
-              <div
-                class="border border-foreground/10 bg-background/60 p-4"
-                data-testid="sentinel-genesis-request"
-              >
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <p class="text-sm font-semibold">
-                      {t(I18N_KEYS.LoginSentinelGenesisRequestTitle)}
-                    </p>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                      {t(I18N_KEYS.LoginSentinelGenesisRequestDescription)}
-                    </p>
-                  </div>
-                  <span
-                    class="font-mono text-xs text-muted-foreground"
-                    data-testid="sentinel-genesis-progress"
-                  >
-                    {rosterCount} / {participantCount}
-                  </span>
-                </div>
-                {#if request}
-                  <div class="mt-4 grid gap-4 sm:grid-cols-[150px_1fr]">
-                    <EnrollmentQrCode
-                      enrollmentLink={request}
-                      fallbackLabel={t(I18N_KEYS.LoginSentinelQrTooLong)}
-                      loadingLabel={t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
-                    />
-                    <div class="space-y-3">
-                      <textarea
-                        class="min-h-28 w-full border border-foreground/15 bg-background p-3 font-mono text-xs text-foreground"
-                        readonly
-                        data-testid="sentinel-genesis-request-output"
-                        value={request}></textarea>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        class="border-foreground/20 bg-transparent text-foreground hover:bg-foreground/10 hover:text-foreground"
-                        data-testid="sentinel-genesis-copy-request"
-                        onclick={() =>
-                          void new RequestClipboard(requestCopy).execute()}
-                      >
-                        <Copy class="size-4" />
-                        {copied
-                          ? t(I18N_KEYS.CommonCopied)
-                          : t(I18N_KEYS.CommonCopy)}
-                      </Button>
-                    </div>
-                  </div>
-                {/if}
-              </div>
-              <p
-                class="border border-foreground/10 bg-background/60 p-3 text-xs leading-5 text-muted-foreground"
-              >
-                {t(I18N_KEYS.LoginSentinelGenesisAtomicNotice)}
-              </p>
-            </div>
-          {/if}
-        </div>
-
-        {#if onboardingStage !== SentinelCardOnboardingStage.Identity || status !== SentinelGenesisPhase.Inactive}
-          <div class="mt-6 flex items-center gap-3 text-xs text-muted-foreground">
-            <span
-              class="grid size-6 place-items-center rounded border border-foreground/20 bg-foreground/5"
-              ><Check class="size-3" /></span
-            >
-            <span>
-              {t(I18N_KEYS.LoginSentinelCardStackSharesReturn)}
-            </span>
-          </div>
-        {/if}
-
-        {#if status === SentinelGenesisPhase.DeliveringShares || deliveries.length > 0}
-          <div class="mt-8 space-y-4" data-testid="sentinel-genesis-deliveries">
-            <h2 class="text-lg font-semibold">
-              {t(I18N_KEYS.LoginSentinelGenesisDeliveryTitle)}
-            </h2>
-            <p class="text-sm text-muted-foreground">
-              {t(I18N_KEYS.LoginSentinelGenesisDeliveryDescription)}
-            </p>
-            {#each memberDeliveries as delivery, index (delivery.deviceId)}
-              {@const participantMessage: Parameters<typeof t>[0] = { key: I18N_KEYS.LoginSentinelGenesisNumberedParticipant, replacements: { number: String(index + 2) } }}
-              <div
-                class="grid gap-4 border border-foreground/10 bg-card p-4 sm:grid-cols-[120px_1fr]"
-                data-testid="sentinel-genesis-delivery"
-              >
-                <EnrollmentQrCode
-                  enrollmentLink={delivery.payload}
-                  fallbackLabel={t(I18N_KEYS.LoginSentinelQrTooLong)}
-                  loadingLabel={t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
-                  dense
-                />
-                <div class="space-y-2">
-                  <p class="text-sm font-semibold">
-                    {t(participantMessage)}
-                  </p>
-                  <textarea
-                    class="min-h-20 w-full border border-foreground/15 bg-background p-3 font-mono text-xs text-foreground"
-                    readonly
-                    data-testid="sentinel-genesis-delivery-output"
-                    value={delivery.payload}></textarea>
-                  <SentinelDeliveryCopy {vault} payload={delivery.payload} />
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
+      <SentinelCardSummary
+        {vault}
+        {name}
+        {participantCount}
+        {status}
+        {request}
+        {memberDeliveries}
+        {showDeliveries}
+        {onboardingStage}
+        {rosterCount}
+        {policyLabel}
+      />
     </div>
 
     <footer

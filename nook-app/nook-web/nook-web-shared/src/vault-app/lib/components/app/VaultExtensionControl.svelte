@@ -6,6 +6,7 @@ vault, where a vault not yet connected connects in place (the extension
 serves several vaults).
 -->
 <script lang="ts">
+  import { Button } from "$lib/components/ui/button";
   import { ArrowUpRight, ChevronRight, Puzzle } from "@lucide/svelte";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import {
@@ -49,8 +50,8 @@ serves several vaults).
 </script>
 
 {#if offer.kind === ExtensionSetupOfferKind.Visible}
-  <button
-    type="button"
+  <Button
+    variant="plain"
     class="vault-action"
     data-testid={notInstalled
       ? "vault-extension-install"
@@ -71,5 +72,5 @@ serves several vaults).
         aria-hidden="true"
       />
     {/if}
-  </button>
+  </Button>
 {/if}

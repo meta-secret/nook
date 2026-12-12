@@ -1,13 +1,17 @@
-import { browserLogRuntime } from "$lib/runtime/log";
-import { OperationFailure } from "$lib/runtime/storage-failure";
+import {
+  FirstRunInventoryKind,
+  FirstRunInventoryReader,
+  ProviderInventoryAction,
+  ProviderInventoryDiagnostics,
+  type FirstRunProviderSource,
+  type FirstRunVaultRead,
+  type ProviderInventoryWarning,
+} from "./first-run-inventory";
 import { FirstRunKeyring } from "./first-run-keyring.svelte";
 import { err, ok, type Result } from "neverthrow";
 import {
-  list_s3_vaults,
   provider_draft_credential_readiness,
-  type FailureReport,
   type NookProviderSource,
-  type NookRemoteSource,
   type S3Connection,
   type ProviderDraft,
   type ProviderIdentityChoice,
@@ -19,10 +23,6 @@ import {
 } from "$lib/app/workspace-route";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { googleOAuthSession } from "$lib/auth/google/oauth";
-import {
-  listedVaults,
-  type ListedVaults,
-} from "$lib/components/provider-vaults/drive-vault-inventory";
 import { IdentityDecisionText } from "$lib/components/provider-vaults/identity-plan.svelte";
 import { ProviderSetupKinds } from "$lib/vault/provider-setup-kinds";
 import {
@@ -62,12 +62,14 @@ import {
 } from "$lib/vault/state/ui.svelte";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 
-/** Where first run lists keyrings from: the signed-in Google account, or an
- * S3 location, which is staged only once it lists. */
-export type FirstRunProviderSource = Extract<
-  NookRemoteSource,
-  { accessToken: string } | { configuration: S3Connection }
->;
+export {
+  FirstRunInventoryKind,
+  ProviderInventoryAction,
+  ProviderInventoryDiagnostics,
+  type FirstRunProviderSource,
+  type FirstRunVaultRead,
+  type FirstRunInventory,
+} from "./first-run-inventory";
 
 export type BackupSelection = {
   readonly identityId: string;
@@ -109,55 +111,6 @@ export type FirstRunConnection =
       readonly kind: FirstRunConnectionKind.Connected;
       readonly source: FirstRunProviderSource;
     };
-
-export enum ProviderInventoryAction {
-  List = "list",
-  CreateRepository = "createRepository",
-}
-
-interface ProviderInventoryWarning {
-  readonly provider: NookRemoteSource["kind"];
-  readonly action: ProviderInventoryAction;
-  readonly report: FailureReport;
-}
-
-/** Share only the provider kind with the log. The source itself contains credentials. */
-export class ProviderInventoryDiagnostics {
-  private static readonly log =
-    browserLogRuntime.createLogger("provider-inventory");
-
-  static record(warning: ProviderInventoryWarning): void {
-    const request: Parameters<
-      typeof ProviderInventoryDiagnostics.log.warnWithContext
-    >[0] = {
-      message: "provider inventory failed",
-      serializedContext: JSON.stringify(warning),
-    };
-    ProviderInventoryDiagnostics.log.warnWithContext(request);
-  }
-}
-
-export enum FirstRunInventoryKind {
-  Loading = "loading",
-  Loaded = "loaded",
-  Failed = "failed",
-}
-
-/** One read of the sync provider's keyrings. */
-export type FirstRunVaultRead =
-  | {
-      readonly kind: FirstRunInventoryKind.Loaded;
-      readonly listing: ListedVaults;
-    }
-  | {
-      readonly kind: FirstRunInventoryKind.Failed;
-      /** Why, in the user's words: a message key Rust or the step picked. */
-      readonly failure: string;
-    };
-
-/** What the Sync step knows about the sync provider's keyrings. */
-export type FirstRunInventory =
-  { readonly kind: FirstRunInventoryKind.Loading } | FirstRunVaultRead;
 
 /** One identity a sync provider holds, and the provider it was read from. */
 export type FirstRunIdentity = {
@@ -506,55 +459,22 @@ export class FirstRunActions {
    * it. Google Drive reads with the staged sign-in the source's token comes
    * from. An S3 key the server refuses says so; Rust reads the refusal. */
   async listVaults(source: FirstRunProviderSource): Promise<FirstRunVaultRead> {
-    const vault = this.vault;
-    switch (source.kind) {
-      case "googleDrive": {
-        const listed = await new VaultOAuthActions(
-          vault,
-        ).listGoogleDriveVaults();
-        if (listed.isErr()) {
-          const report = listed.error.report(
-            I18N_KEYS.ProviderSetupGoogleVaultsListFailed,
-          );
-          const warning: ProviderInventoryWarning = {
-            provider: source.kind,
-            action: ProviderInventoryAction.List,
-            report,
-          };
-          ProviderInventoryDiagnostics.record(warning);
-          return {
-            kind: FirstRunInventoryKind.Failed,
-            failure: report.messageKey,
-          };
-        }
-        return {
-          kind: FirstRunInventoryKind.Loaded,
-          listing: listedVaults(listed.value),
+    const read = await new FirstRunInventoryReader(this.vault).read(source);
+    return read.match<FirstRunVaultRead>(
+      (listing) => ({ kind: FirstRunInventoryKind.Loaded, listing }),
+      (report) => {
+        const warning: ProviderInventoryWarning = {
+          provider: source.kind,
+          action: ProviderInventoryAction.List,
+          report,
         };
-      }
-      case "s3":
-        try {
-          const listing = await list_s3_vaults(
-            source.configuration,
-            vault.deviceId,
-          );
-          return { kind: FirstRunInventoryKind.Loaded, listing };
-        } catch (cause) {
-          const report = OperationFailure.caught(cause).report(
-            I18N_KEYS.ProviderSetupS3ListFailed,
-          );
-          const warning: ProviderInventoryWarning = {
-            provider: source.kind,
-            action: ProviderInventoryAction.List,
-            report,
-          };
-          ProviderInventoryDiagnostics.record(warning);
-          return {
-            kind: FirstRunInventoryKind.Failed,
-            failure: report.messageKey,
-          };
-        }
-    }
+        ProviderInventoryDiagnostics.record(warning);
+        return {
+          kind: FirstRunInventoryKind.Failed,
+          failure: report.messageKey,
+        };
+      },
+    );
   }
 
   /** Name a new identity next: on the signed-in sync provider, or on this

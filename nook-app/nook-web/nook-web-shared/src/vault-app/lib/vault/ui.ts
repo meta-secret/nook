@@ -95,11 +95,8 @@ export class VaultWorkspaceActions {
         return;
       case WorkspaceSection.Devices:
       case WorkspaceSection.AddDevice:
-        // Enrolled devices read the same last-known evidence as Keys.
-        state.cancelProviderSetup();
-        state.cancelAddProvider();
-        return;
       case WorkspaceSection.Vault:
+        // Enrolled devices read the same last-known evidence as Keys.
         state.cancelProviderSetup();
         state.cancelAddProvider();
         return;
@@ -140,52 +137,44 @@ export class VaultWorkspaceActions {
         state.accessCheckOpen = true;
         return;
       case WorkspaceRoute.Vault:
-        this.applySection(WorkspaceSection.Vault);
-        return;
+        return this.applySection(WorkspaceSection.Vault);
       case WorkspaceRoute.Setup:
-        this.applySection(WorkspaceSection.Setup);
-        return;
+        return this.applySection(WorkspaceSection.Setup);
       case WorkspaceRoute.Identities:
-        this.applySection(WorkspaceSection.Identities);
-        return;
+        return this.applySection(WorkspaceSection.Identities);
       case WorkspaceRoute.Overview:
-        this.applySection(WorkspaceSection.Overview);
-        return;
+        return this.applySection(WorkspaceSection.Overview);
       case WorkspaceRoute.Keys:
-        this.applySection(WorkspaceSection.Keys);
-        return;
+        return this.applySection(WorkspaceSection.Keys);
       case WorkspaceRoute.Vaults:
-        this.applySection(WorkspaceSection.Vaults);
-        return;
+        return this.applySection(WorkspaceSection.Vaults);
       case WorkspaceRoute.Settings:
-        this.applySection(WorkspaceSection.Settings);
-        return;
+        return this.applySection(WorkspaceSection.Settings);
       case WorkspaceRoute.Devices:
-        this.applySection(WorkspaceSection.Devices);
-        return;
+        return this.applySection(WorkspaceSection.Devices);
       case WorkspaceRoute.AddDevice:
-        this.applySection(WorkspaceSection.AddDevice);
-        return;
+        return this.applySection(WorkspaceSection.AddDevice);
       case WorkspaceRoute.Sync:
-        this.applySection(WorkspaceSection.Sync);
-        return;
+        return this.applySection(WorkspaceSection.Sync);
       case WorkspaceRoute.Import:
-        this.applySection(WorkspaceSection.Import);
-        return;
+        return this.applySection(WorkspaceSection.Import);
     }
   }
 
   /** Navigate to a workspace page and apply it. */
   openSection(section: WorkspaceSection): void {
-    const state = this.state;
-    const navigation = new WorkspaceLocation(
-      new WorkspaceSectionRoute(section).route,
-    ).navigate();
-    if (navigation.isErr()) {
-      state.errorMsg = state.t(navigation.error.translationKey);
-      return;
-    }
-    this.applySection(section);
+    this.openLocation(
+      new WorkspaceLocation(new WorkspaceSectionRoute(section).route),
+    );
+  }
+
+  openLocation(location: WorkspaceLocation): void {
+    location.navigate().match(
+      () => this.applyWorkspaceRoute(location),
+      (failure) => {
+        this.state.errorMsg = this.state.t(failure.translationKey);
+      },
+    );
   }
 
   async deleteLocalData(): Promise<void> {
@@ -274,15 +263,7 @@ export class VaultWorkspaceActions {
   }
 
   openHelp(): void {
-    const state = this.state;
-    const navigation = new WorkspaceLocation(WorkspaceRoute.Help).navigate();
-    if (navigation.isErr()) {
-      state.errorMsg = state.t(navigation.error.translationKey);
-      return;
-    }
-    state.workspaceSection = WorkspaceSection.Vault;
-    state.accessCheckOpen = false;
-    state.helpOpen = true;
+    this.openLocation(new WorkspaceLocation(WorkspaceRoute.Help));
   }
 
   closeHelp(): void {
@@ -298,17 +279,7 @@ export class VaultWorkspaceActions {
   /** Open the access check page; it works whether or not an identity is
    * unlocked. */
   openAccessCheck(): void {
-    const state = this.state;
-    const navigation = new WorkspaceLocation(
-      WorkspaceRoute.AccessCheck,
-    ).navigate();
-    if (navigation.isErr()) {
-      state.errorMsg = state.t(navigation.error.translationKey);
-      return;
-    }
-    state.workspaceSection = WorkspaceSection.Vault;
-    state.helpOpen = false;
-    state.accessCheckOpen = true;
+    this.openLocation(new WorkspaceLocation(WorkspaceRoute.AccessCheck));
   }
 
   closeAccessCheck(): void {

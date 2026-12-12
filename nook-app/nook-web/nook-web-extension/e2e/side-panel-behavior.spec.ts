@@ -872,12 +872,20 @@ test('a PIN lives only for its try and never survives a hidden panel', async ({
   const panel = new SidePanelStubPage(page)
   await panel.open({ ...unlockedScenario, status: DeviceProtectionStatus.Pin })
   const pin = page.getByTestId('device-protection-pin-unlock-input')
+  const unlock = page.getByTestId('device-protection-pin-unlock-btn')
   await expect(pin).toBeFocused()
+  await expect(pin).toHaveAccessibleName('PIN or passphrase')
+  await expect(pin).toHaveAttribute('type', 'password')
+  await expect(pin).toHaveAttribute('autocomplete', 'current-password')
+  await expect(unlock).toHaveAttribute('type', 'submit')
+  await expect(unlock).toBeDisabled()
 
   await pin.fill('123456')
+  await expect(unlock).toBeEnabled()
   await panel.setVisibility(SidePanelStubVisibility.Hidden)
   await panel.setVisibility(SidePanelStubVisibility.Visible)
   await expect(pin).toHaveValue('')
+  await expect(unlock).toBeDisabled()
 
   await panel.update({ pinUnlock: SidePanelStubAnswer.Refuse })
   await pin.fill('000000')
@@ -893,4 +901,8 @@ test('a PIN lives only for its try and never survives a hidden panel', async ({
   await expect(
     error.locator('xpath=parent::*/following-sibling::*[1]'),
   ).toHaveAttribute('data-testid', 'device-protection-pin-unlock-btn')
+  await pin.fill('123456')
+  await expect(pin).toHaveAttribute('aria-invalid', 'false')
+  await expect(error).toHaveCount(0)
+  await expect(unlock).toBeEnabled()
 })

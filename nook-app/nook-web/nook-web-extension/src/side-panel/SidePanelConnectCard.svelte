@@ -11,6 +11,7 @@ Connect another identity. While the next step is on the Nook tab, the tab
 guide sits right on top of the card.
 -->
 <script lang="ts">
+  import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import { ArrowUpRight, LoaderCircle, Plus, X } from '@lucide/svelte'
   import {
     I18N_KEYS,
@@ -90,8 +91,8 @@ guide sits right on top of the card.
         {translatePlain(title())}
       </h2>
       {#if placement === SidePanelConnectCardPlacement.Another && !starting}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           class="side-panel-icon-button side-panel-keytag-close"
           aria-label={translatePlain(
             I18N_KEYS.ExtensionDeviceSetupIdentityKeyCancel,
@@ -103,7 +104,7 @@ guide sits right on top of the card.
           onclick={onclose}
         >
           <X size={14} aria-hidden="true" />
-        </button>
+        </Button>
       {/if}
     </div>
     {#if connect.kind === SidePanelConnectKind.InTab}
@@ -131,22 +132,22 @@ guide sits right on top of the card.
   {#if connect.kind === SidePanelConnectKind.InTab}
     <!-- The Nook tab in front needs no action; the step line says what to do. -->
     {#if connect.place === SidePanelTabPlace.Behind}
-      <div class="side-panel-action-bar">
-        <button
-          type="button"
+      <div class="companion-actions">
+        <Button
+          variant="plain"
           class="is-primary"
           data-testid="side-panel-connect-focus-tab"
           onclick={onfocustab}
         >
           {translatePlain(I18N_KEYS.ExtensionConnectTabShowTab)}
           <ArrowUpRight size={14} aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     {/if}
   {:else}
-    <div class="side-panel-action-bar">
-      <button
-        type="button"
+    <div class="companion-actions">
+      <Button
+        variant="plain"
         class="is-primary"
         aria-disabled={starting}
         data-testid="side-panel-connect-start"
@@ -158,7 +159,7 @@ guide sits right on top of the card.
           <Plus size={14} aria-hidden="true" />
         {/if}
         {translatePlain(I18N_KEYS.ExtensionActionConnectIdentity)}
-      </button>
+      </Button>
     </div>
   {/if}
 </section>
