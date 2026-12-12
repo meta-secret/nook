@@ -6,8 +6,7 @@
 )]
 
 use nook_app_common::{
-    Current, Initial, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned,
-    VersionedObject,
+    Current, MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::OpaqueCiphertext;
 use serde::ser::Error as _;
@@ -37,7 +36,7 @@ pub enum EpochVaultNameVersions {
 
 impl VersionFamily for EpochVaultNameVersions {
     const ID: ObjectId = ObjectId::EpochVaultName;
-    type History = Initial<EpochVaultNameV1>;
+    type Current = EpochVaultNameV1;
 
     fn version(&self) -> ObjectVersion {
         match self {

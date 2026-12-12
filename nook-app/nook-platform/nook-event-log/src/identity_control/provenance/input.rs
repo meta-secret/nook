@@ -7,7 +7,7 @@ use super::{
 };
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
-use std::{fmt, marker::PhantomData};
+use std::fmt;
 
 #[derive(Deserialize)]
 #[serde(tag = "state", deny_unknown_fields)]
@@ -25,13 +25,13 @@ struct Recorded<Rp> {
     signature: Ed25519Signature,
 }
 
-struct EvidenceMap<Rp>(PhantomData<Rp>);
+struct EvidenceV1Map;
 
-impl<'de, Rp: Deserialize<'de>> Visitor<'de> for EvidenceMap<Rp> {
-    type Value = Evidence<Rp>;
+impl<'de> Visitor<'de> for EvidenceV1Map {
+    type Value = Evidence<CreationRpIdV1>;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("an identity provenance mapping")
+        formatter.write_str("a V1 identity provenance mapping")
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
@@ -41,7 +41,7 @@ impl<'de, Rp: Deserialize<'de>> Visitor<'de> for EvidenceMap<Rp> {
 
 impl<'de> Deserialize<'de> for IdentityProvenanceV1 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let evidence = deserializer.deserialize_map(EvidenceMap::<CreationRpIdV1>(PhantomData))?;
+        let evidence = deserializer.deserialize_map(EvidenceV1Map)?;
         Ok(match evidence {
             Evidence::Unrecorded {} => Self::Unrecorded,
             Evidence::Recorded(fields) => Self::Recorded {
@@ -54,10 +54,23 @@ impl<'de> Deserialize<'de> for IdentityProvenanceV1 {
     }
 }
 
+struct EvidenceV2Map;
+
+impl<'de> Visitor<'de> for EvidenceV2Map {
+    type Value = Evidence<Nested<CreationRpIdVersions>>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a V2 identity provenance mapping")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        Evidence::deserialize(MapAccessDeserializer::new(map))
+    }
+}
+
 impl<'de> Deserialize<'de> for IdentityProvenanceV2 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let evidence = deserializer
-            .deserialize_map(EvidenceMap::<Nested<CreationRpIdVersions>>(PhantomData))?;
+        let evidence = deserializer.deserialize_map(EvidenceV2Map)?;
         Ok(match evidence {
             Evidence::Unrecorded {} => Self::Unrecorded,
             Evidence::Recorded(fields) => Self::Recorded {

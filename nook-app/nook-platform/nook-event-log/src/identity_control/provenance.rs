@@ -5,11 +5,11 @@ mod input;
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, Initial, MigrationError, Nested, Next, ObjectId, ObjectVersion, VersionFamily,
-    Versioned, VersionedObject,
+    Current, MigrationError, Nested, NestedPayload, ObjectId, ObjectVersion, ReadNested,
+    VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
-use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::de::{MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 use url::{Host, Url};
@@ -229,9 +229,15 @@ impl CreationRpIdVersions {
     }
 }
 
+impl ReadNested for CreationRpIdVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        payload.read().map(Self::V1)
+    }
+}
+
 impl VersionFamily for CreationRpIdVersions {
     const ID: ObjectId = ObjectId::CreationRpId;
-    type History = Initial<CreationRpIdV1>;
+    type Current = CreationRpIdV1;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -274,16 +280,12 @@ impl From<IdentityProvenanceV2> for IdentityProvenanceVersions {
     }
 }
 
-impl TryFrom<IdentityProvenanceVersions> for IdentityProvenanceV1 {
-    type Error = MigrationError;
-
-    fn try_from(value: IdentityProvenanceVersions) -> Result<Self, Self::Error> {
-        match value {
-            IdentityProvenanceVersions::V1(evidence) => Ok(evidence),
-            IdentityProvenanceVersions::V2(_) => Err(MigrationError::TargetMismatch {
-                requested: Self::VERSION,
-                actual: IdentityProvenanceV2::VERSION,
-            }),
+impl ReadNested for IdentityProvenanceVersions {
+    fn read_nested<'de, A: SeqAccess<'de>>(payload: NestedPayload<A>) -> Result<Self, A::Error> {
+        match payload.version {
+            IdentityProvenanceV1::VERSION => payload.read().map(Self::V1),
+            IdentityProvenanceV2::VERSION => payload.read().map(Self::V2),
+            _ => Err(payload.unsupported()),
         }
     }
 }
@@ -307,16 +309,21 @@ impl From<IdentityProvenanceV1> for IdentityProvenanceV2 {
     }
 }
 
-const _: () = IdentityProvenanceVersions::CHECK;
-
 impl VersionFamily for IdentityProvenanceVersions {
     const ID: ObjectId = ObjectId::IdentityProvenance;
-    type History = Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>;
+    type Current = IdentityProvenanceV2;
 
     fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn advance(self) -> Self {
+        match self {
+            Self::V1(value) => Self::V2(value.upgrade()),
+            current @ Self::V2(_) => current,
         }
     }
 
@@ -876,6 +883,11 @@ mod tests {
             (r#""rp_id":[1,"#, r#""rp_id":[0,"#),
             (r#""rp_id":[1,"#, r#""rp_id":[2,"#),
             (r#""rp_id":[1,"#, r#""rp_id":["1","#),
+            (
+                r#""rp_id":[1,{"state":"Observed","id":"nokey.sh"}]"#,
+                r#""rp_id":[1]"#,
+            ),
+            (r#""id":"nokey.sh"}]"#, r#""id":"nokey.sh"},0]"#),
         ] {
             let altered = json.replacen(source, invalid, 1);
             assert_ne!(altered, json);
