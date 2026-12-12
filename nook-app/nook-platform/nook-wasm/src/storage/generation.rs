@@ -3,11 +3,12 @@
 use super::NookDatabase;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::{Current, Revision, Versioned};
 use nook_core::{
     VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore, VaultGenerationValue,
 };
 use rexie::{Transaction, TransactionMode};
+use state::GenerationStateVersions;
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 
@@ -73,11 +74,11 @@ pub(crate) enum GenerationStateV1 {
     Retired,
 }
 
-pub(crate) use self::GenerationStateV1 as GenerationState;
+pub(crate) type GenerationState = Current<GenerationStateVersions>;
 
-impl nook_app_common::Versioned for GenerationStateV1 {
-    const ID: ObjectId = ObjectId::BrowserGenerationState;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+impl Versioned for GenerationStateV1 {
+    type Family = GenerationStateVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 impl GenerationState {

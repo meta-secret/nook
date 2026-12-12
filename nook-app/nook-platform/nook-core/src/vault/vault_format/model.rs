@@ -1,4 +1,6 @@
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::{Deserialize, Serialize};
 
 /// On-disk vault serialization format.
@@ -16,26 +18,27 @@ pub enum VaultStoreIdentityV1 {
 }
 
 impl Versioned for VaultStoreIdentityV1 {
-    const ID: ObjectId = ObjectId::VaultStoreIdentity;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultStoreIdentityVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::VaultStoreIdentityV1 as VaultStoreIdentity;
+pub type VaultStoreIdentity = Current<VaultStoreIdentityVersions>;
 
 pub enum VaultStoreIdentityVersions {
     V1(VaultStoreIdentityV1),
 }
 
 impl VersionFamily for VaultStoreIdentityVersions {
-    type Current = VaultStoreIdentity;
+    type History = Initial<VaultStoreIdentityV1>;
+    const ID: ObjectId = ObjectId::VaultStoreIdentity;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultStoreIdentityV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -56,26 +59,27 @@ pub enum VaultNameV1 {
 }
 
 impl Versioned for VaultNameV1 {
-    const ID: ObjectId = ObjectId::VaultName;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultNameVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::VaultNameV1 as VaultName;
+pub type VaultName = Current<VaultNameVersions>;
 
 pub enum VaultNameVersions {
     V1(VaultNameV1),
 }
 
 impl VersionFamily for VaultNameVersions {
-    type Current = VaultName;
+    type History = Initial<VaultNameV1>;
+    const ID: ObjectId = ObjectId::VaultName;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultNameV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }

@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn persistent_digest_has_a_stable_vector_independent_of_scan_order() -> anyhow::Result<()> {
-        use VaultGenerationStore::{ProviderReceipts, Vault};
+        use crate::VaultGenerationStoreV1::{ProviderReceipts, Vault};
         let rows = [
             (Vault, "k", VaultGenerationValue::Text("κ".into())),
             (
@@ -103,8 +103,8 @@ mod tests {
 
     #[test]
     fn typed_values_fields_rows_and_list_items_have_distinct_encodings() -> anyhow::Result<()> {
-        use VaultGenerationStore::{Projections, Vault};
-        use VaultGenerationValue::{Bytes, Text, TextList};
+        use crate::VaultGenerationStoreV1::{Projections, Vault};
+        use crate::VaultGenerationValueV1::{Bytes, Text, TextList};
         let distinct = [
             vec![(Vault, "ab", Text("c".into()))],
             vec![(Vault, "a", Text("bc".into()))],

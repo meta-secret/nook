@@ -2,7 +2,9 @@
 
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -129,11 +131,11 @@ pub enum DeviceSigningPublicKeyV1 {
     Ed25519Hex(String),
 }
 
-pub use self::DeviceSigningPublicKeyV1 as DeviceSigningPublicKey;
+pub type DeviceSigningPublicKey = Current<DeviceSigningPublicKeyVersions>;
 
 impl Versioned for DeviceSigningPublicKeyV1 {
-    const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = DeviceSigningPublicKeyVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum DeviceSigningPublicKeyVersions {
@@ -141,15 +143,16 @@ pub enum DeviceSigningPublicKeyVersions {
 }
 
 impl VersionFamily for DeviceSigningPublicKeyVersions {
-    type Current = DeviceSigningPublicKey;
+    type History = Initial<DeviceSigningPublicKeyV1>;
+    const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => DeviceSigningPublicKeyV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }

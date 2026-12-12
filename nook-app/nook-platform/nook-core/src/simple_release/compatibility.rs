@@ -532,8 +532,8 @@ impl Default for SimpleCompatibilityKinds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::VaultGenerationFormatV1::{Baseline, Isolated};
     use SimpleCompatibilityStatus::{Direct, Incompatible, Migration, Unknown};
-    use VaultGenerationFormat::{Baseline, Isolated};
     use serde_json::{Value, json};
 
     fn copy(

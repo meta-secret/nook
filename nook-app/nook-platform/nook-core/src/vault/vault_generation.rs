@@ -12,7 +12,9 @@ mod fingerprint;
 mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, VersionFamily, Versioned,
+};
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -38,26 +40,27 @@ pub enum VaultGenerationFormatV1 {
 }
 
 impl Versioned for VaultGenerationFormatV1 {
-    const ID: ObjectId = ObjectId::VaultGenerationFormat;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultGenerationFormatVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::VaultGenerationFormatV1 as VaultGenerationFormat;
+pub type VaultGenerationFormat = Current<VaultGenerationFormatVersions>;
 
 pub enum VaultGenerationFormatVersions {
     V1(VaultGenerationFormatV1),
 }
 
 impl VersionFamily for VaultGenerationFormatVersions {
-    type Current = VaultGenerationFormat;
+    type History = Initial<VaultGenerationFormatV1>;
+    const ID: ObjectId = ObjectId::VaultGenerationFormat;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultGenerationFormatV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -153,7 +156,7 @@ impl TryFrom<Vec<VaultGenerationFormatV1>> for VaultGenerationLineage {
     fn try_from(formats: Vec<VaultGenerationFormatV1>) -> Result<Self, Self::Error> {
         formats
             .into_iter()
-            .map(|format| VaultGenerationFormatVersions::V1(format).into_current())
+            .map(|format| VaultGenerationFormatVersions::V1(format).curr())
             .collect::<Result<_, _>>()
             .map(Self)
     }
@@ -182,26 +185,27 @@ pub enum VaultGenerationStoreV1 {
 }
 
 impl Versioned for VaultGenerationStoreV1 {
-    const ID: ObjectId = ObjectId::VaultGenerationStore;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultGenerationStoreVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::VaultGenerationStoreV1 as VaultGenerationStore;
+pub type VaultGenerationStore = Current<VaultGenerationStoreVersions>;
 
 pub enum VaultGenerationStoreVersions {
     V1(VaultGenerationStoreV1),
 }
 
 impl VersionFamily for VaultGenerationStoreVersions {
-    type Current = VaultGenerationStore;
+    type History = Initial<VaultGenerationStoreV1>;
+    const ID: ObjectId = ObjectId::VaultGenerationStore;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultGenerationStoreV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -247,26 +251,27 @@ pub enum VaultGenerationValueV1 {
 }
 
 impl Versioned for VaultGenerationValueV1 {
-    const ID: ObjectId = ObjectId::VaultGenerationValue;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = VaultGenerationValueVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
-pub use self::VaultGenerationValueV1 as VaultGenerationValue;
+pub type VaultGenerationValue = Current<VaultGenerationValueVersions>;
 
 pub enum VaultGenerationValueVersions {
     V1(VaultGenerationValueV1),
 }
 
 impl VersionFamily for VaultGenerationValueVersions {
-    type Current = VaultGenerationValue;
+    type History = Initial<VaultGenerationValueV1>;
+    const ID: ObjectId = ObjectId::VaultGenerationValue;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => VaultGenerationValueV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
@@ -343,12 +348,12 @@ impl VaultGenerationImage {
         let mut stores = BTreeMap::new();
         for (store, rows) in scanned {
             let store = VaultGenerationStoreVersions::V1(store)
-                .into_current()
+                .curr()
                 .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
             let mut records = RecordMap::new();
             for (key, value) in rows {
                 let value = VaultGenerationValueVersions::V1(value)
-                    .into_current()
+                    .curr()
                     .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
                 if records.insert(key, value).is_some() {
                     return Err(VaultGenerationMigrationError::DuplicateKey);
@@ -609,7 +614,7 @@ mod tests {
 
     #[test]
     fn only_an_explicit_forward_format_change_requires_migration() {
-        use VaultGenerationFormat::{Baseline, Isolated};
+        use VaultGenerationFormatV1::{Baseline, Isolated};
         assert_eq!(Baseline.open_with(Baseline), VaultGenerationOpen::Current);
         assert_eq!(Isolated.open_with(Isolated), VaultGenerationOpen::Current);
         assert_eq!(
@@ -642,25 +647,22 @@ mod tests {
 
         let bytes = VaultGenerationValueVersions::V1(VaultGenerationValueV1::Bytes(vec![0, 255]));
         let wrong_source = Migration {
-            from: ObjectVersion::V2_0_0,
+            from: Version::new(2, 0, 0),
             to: VaultGenerationValueVersions::CURRENT,
         };
         assert!(matches!(
             bytes.migrate(wrong_source),
-            Err(MigrationError::SourceMismatch {
-                actual: ObjectVersion::V1_0_0,
-                declared: ObjectVersion::V2_0_0,
-            })
+            Err(MigrationError::SourceMismatch { declared, actual }) if declared == Version::new(2, 0, 0) && actual == Version::new(1, 0, 0)
         ));
         let current =
-            VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).into_current()?;
+            VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).curr()?;
         assert_eq!(current.as_str(), "projections");
         Ok(())
     }
 
     #[test]
     fn every_admitted_store_and_value_is_preserved() -> anyhow::Result<()> {
-        use VaultGenerationStore::{Events, Outbox, Projections, ProviderReceipts, Vault};
+        use VaultGenerationStoreV1::{Events, Outbox, Projections, ProviderReceipts, Vault};
         let source = SourceFixture::image(vec![
             (
                 Vault,
@@ -700,7 +702,7 @@ mod tests {
     #[test]
     fn verification_detects_extra_missing_modified_retyped_or_relocated_rows() -> anyhow::Result<()>
     {
-        use VaultGenerationStore::{Projections, ProviderReceipts};
+        use VaultGenerationStoreV1::{Projections, ProviderReceipts};
         let source =
             SourceFixture::image(vec![(ProviderReceipts, "floor", SourceFixture::text("1"))])?;
         for rows in [
@@ -734,7 +736,7 @@ mod tests {
     fn admission_rejects_unprotected_signers_pending_writes_and_unopenable_records()
     -> anyhow::Result<()> {
         use VaultGenerationMigrationError::{InvalidRecord, PendingOutbox, ProtectionRequired};
-        use VaultGenerationStore::{Events, Outbox, Vault};
+        use VaultGenerationStoreV1::{Events, Outbox, Vault};
         for (store, key, value, error) in [
             (Vault, "signing_seed", "unprotected", ProtectionRequired),
             (Vault, "secret_search:a", "plaintext", InvalidRecord),

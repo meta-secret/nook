@@ -5,7 +5,9 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 //! Where an S3 location's objects start in its bucket.
 
-use nook_app_common::{MigrationError, ObjectId, ObjectVersion, VersionFamily, Versioned};
+use nook_app_common::{
+    Current, Initial, MigrationError, ObjectId, Revision, Version, VersionFamily, Versioned,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{ValidationError, ValidationResult};
@@ -25,11 +27,11 @@ pub enum S3KeyPrefixV1 {
     Prefix(S3KeyPrefixPath),
 }
 
-pub use self::S3KeyPrefixV1 as S3KeyPrefix;
+pub type S3KeyPrefix = Current<S3KeyPrefixVersions>;
 
 impl Versioned for S3KeyPrefixV1 {
-    const ID: ObjectId = ObjectId::S3KeyPrefix;
-    const VERSION: ObjectVersion = ObjectVersion::V1_0_0;
+    type Family = S3KeyPrefixVersions;
+    type Revision = Revision<1, 0, 0>;
 }
 
 pub enum S3KeyPrefixVersions {
@@ -37,15 +39,16 @@ pub enum S3KeyPrefixVersions {
 }
 
 impl VersionFamily for S3KeyPrefixVersions {
-    type Current = S3KeyPrefix;
+    type History = Initial<S3KeyPrefixV1>;
+    const ID: ObjectId = ObjectId::S3KeyPrefix;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Version {
         match self {
-            Self::V1(_) => S3KeyPrefixV1::VERSION,
+            Self::V1(value) => value.revision(),
         }
     }
 
-    fn into_payload(self) -> Result<Self::Current, MigrationError> {
+    fn into_payload(self) -> Result<Current<Self>, MigrationError> {
         let Self::V1(value) = self;
         Ok(value)
     }
