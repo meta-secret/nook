@@ -102,9 +102,10 @@ test('a slow write admits one trailing batch and suspension waits before reset',
   const cleanup = browserLogRuntime.suspendWasmLogging().then(suspended)
   await vi.advanceTimersByTimeAsync(1000)
   expect(suspended).not.toHaveBeenCalled()
+  const pausedAt = Date.now()
   Effect.runSync(Deferred.succeed(pending, void 0))
-  await vi.advanceTimersByTimeAsync(10)
   await cleanup
+  expect(Date.now()).toBe(pausedAt)
   expect(suspended).toHaveBeenCalledOnce()
   expect(wasm.log_flush).toHaveBeenCalledTimes(2)
   await vi.advanceTimersByTimeAsync(1000)
@@ -160,7 +161,6 @@ test('suspension waits for a held count and rejects queued viewer work before st
     expect(dump).not.toHaveBeenCalled()
   } finally {
     Effect.runSync(Deferred.succeed(pending, 3))
-    await vi.advanceTimersByTimeAsync(20)
   }
   expect(await reading).toBe(3)
   expect(await queuedCount).toBe(0)
@@ -249,4 +249,37 @@ test('a failed viewer operation preserves its error and releases the writer', as
   await expect(browserLogRuntime.logCount()).rejects.toBe(failure)
   await browserLogRuntime.flushLogs()
   expect(wasm.log_flush).toHaveBeenCalledOnce()
+})
+
+test('the persisted snapshot completes with page timers paused after the explicit flush', async () => {
+  browserLogRuntime.initWasmLogging()
+  const query: Parameters<typeof browserLogRuntime.dumpLogs>[0] = {
+    minLevel: LogLevel.Trace,
+    limit: 10,
+    offset: 0,
+  }
+  // Prepare a real generated page before the pause. The IndexedDB test
+  // double uses its own timers, unlike the browser's storage transaction.
+  vi.useRealTimers()
+  const page = await wasm.log_dump_page(
+    query.minLevel,
+    query.limit,
+    query.offset,
+  )
+  vi.spyOn(wasm, 'log_count').mockResolvedValueOnce(0)
+  vi.spyOn(wasm, 'log_dump_page').mockResolvedValueOnce(page)
+  const release = vi.spyOn(page, 'free')
+  vi.useFakeTimers()
+  const before = Date.now()
+  await browserLogRuntime.flushLogs()
+  const snapshot = [
+    browserLogRuntime.logCount(),
+    browserLogRuntime.dumpLogs(query),
+  ] as const
+  const [total, entries] = await Promise.all(snapshot)
+  expect(total).toBe(0)
+  expect(entries).toHaveLength(0)
+  expect(release).toHaveBeenCalledOnce()
+  expect(Date.now()).toBe(before)
+  expect(vi.getTimerCount()).toBe(0)
 })

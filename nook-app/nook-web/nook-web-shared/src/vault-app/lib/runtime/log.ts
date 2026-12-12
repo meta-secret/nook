@@ -34,7 +34,7 @@ import {
   log_set_level,
   log_record_with_data,
 } from "$app-wasm";
-import { Effect, Semaphore } from "effect";
+import { Effect, Scheduler, Semaphore } from "effect";
 import { OwnedDeadline } from "./owned-deadline";
 import { LogLevel } from "./log-level";
 
@@ -224,13 +224,19 @@ class BrowserLogRuntime {
   private batch = LogBatch.Empty;
   private readonly flushDeadline = new OwnedDeadline(() => {
     this.batch = LogBatch.WaitingForWriter;
-    Effect.runFork(this.writePendingBatch);
+    Effect.runFork(this.writePendingBatch, this.writerRuntime);
   });
   // The viewer's dump and count flush pending records in Rust. Serialize
   // them and clear with explicit flush, suspension and automatic writes.
   // Clear the batch only on acquiring the permit. Records received during
   // IndexedDB work then belong to the next batch.
   private readonly writer = Semaphore.makeUnsafe(1);
+  // The releasing fiber schedules the next permit holder. Hand it off in
+  // a microtask so paused or throttled page timers cannot stall a snapshot
+  // or cleanup. IndexedDB transactions still complete asynchronously.
+  private readonly writerRuntime: Effect.RunOptions = {
+    scheduler: new Scheduler.MixedScheduler("sync"),
+  };
   private consumePendingBatch(): void {
     this.flushDeadline.cancel();
     this.batch = LogBatch.Empty;
@@ -735,6 +741,7 @@ class BrowserLogRuntime {
     });
     const result = await Effect.runPromise(
       Effect.result(this.writer.withPermit(operation)),
+      this.writerRuntime,
     );
     switch (result._tag) {
       case "Success":
@@ -805,7 +812,7 @@ class BrowserLogRuntime {
     this.preInitQueue.length = 0;
     // Wait for active I/O and persist its trailing batch before database
     // cleanup. A storage failure must not prevent local recovery.
-    await Effect.runPromise(this.writePendingBatch);
+    await Effect.runPromise(this.writePendingBatch, this.writerRuntime);
   }
 
   private patchConsole() {
