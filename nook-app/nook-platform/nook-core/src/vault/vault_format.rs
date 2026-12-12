@@ -26,6 +26,14 @@ pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
 enum ProjectionWriter {
     Current,
     BaselineV1(VaultStoreIdentityV1),
+    CurrentForStore(VaultStoreIdentity),
+}
+
+/// An in-place label change is bound to the destination's identity and layout.
+pub struct VaultLabelUpdate<'a> {
+    pub store_id: &'a str,
+    pub name: &'a str,
+    pub generation: crate::VaultGenerationFormat,
 }
 
 #[derive(Deserialize)]
@@ -149,15 +157,25 @@ impl<'a> VaultFormatDocument<'a> {
     }
 
     /// Rename the original copy shared with the archived baseline reader.
-    pub fn rename_in_place(self, name: &str) -> VaultFormatResult<VaultYamlBlob> {
-        let writer = self.baseline_writer()?;
-        self.rename_with_writer(name, writer)
+    pub fn rename_in_place(self, update: VaultLabelUpdate<'_>) -> VaultFormatResult<VaultYamlBlob> {
+        let expected =
+            VaultStoreIdentity::Assigned(crate::StoreId::parse(update.store_id)?.to_string());
+        let writer = match (update.generation, u32::from(self.schema_version()?)) {
+            (crate::VaultGenerationFormat::Baseline, StoredVaultYamlV1::VERSION) => {
+                ProjectionWriter::BaselineV1(expected)
+            }
+            _ => ProjectionWriter::CurrentForStore(expected),
+        };
+        self.rename_with_writer(update.name, writer)
     }
 
     fn baseline_writer(&self) -> VaultFormatResult<ProjectionWriter> {
+        if self.stored.trim().is_empty() {
+            return Ok(ProjectionWriter::Current);
+        }
         match u32::from(self.schema_version()?) {
             StoredVaultYamlV1::VERSION => Ok(ProjectionWriter::BaselineV1(self.store_id()?)),
-            StoredVaultYamlV2::VERSION => Ok(ProjectionWriter::Current),
+            StoredVaultYamlV2::VERSION => Ok(ProjectionWriter::CurrentForStore(self.store_id()?)),
             found => Err(VaultFormatError::UnsupportedSchemaVersion {
                 found: found.into(),
                 max_supported: VaultSchemaVersion::CURRENT,
@@ -320,7 +338,13 @@ impl VaultRecordSet {
         let identity = Self::resolve_store_id(store_id)?;
         let name = VaultName::from_ref(vault_name);
         match &self.writer {
-            ProjectionWriter::Current => {
+            ProjectionWriter::BaselineV1(expected)
+            | ProjectionWriter::CurrentForStore(expected)
+                if expected != &identity =>
+            {
+                return Err(crate::ValidationError::StoreIdInvalid.into());
+            }
+            ProjectionWriter::Current | ProjectionWriter::CurrentForStore(_) => {
                 let mut vault = StoredVaultYaml::from_records(&self.records)?;
                 vault.vault_version = version;
                 vault.store_id = Nested::new(identity.into());
@@ -328,10 +352,7 @@ impl VaultRecordSet {
                 vault.architecture = architecture.clone().into();
                 serde_yaml::to_string(&vault)
             }
-            ProjectionWriter::BaselineV1(expected) => {
-                if expected != &identity {
-                    return Err(crate::ValidationError::StoreIdInvalid.into());
-                }
+            ProjectionWriter::BaselineV1(_) => {
                 let mut vault = StoredVaultYamlV1::from_records(&self.records)?;
                 vault.vault_version = version;
                 vault.store_id = identity;
@@ -554,6 +575,114 @@ mod tests {
         fn set_vault_name(stored: &str, name: &str) -> VaultFormatResult<VaultYamlBlob> {
             VaultFormatDocument::new(stored).rename(name)
         }
+    }
+
+    #[test]
+    fn baseline_rewrites_keep_original_rows_readable_and_new_stores_current() -> TestResult {
+        let old = concat!(
+            "schema_version: 1\n",
+            "store_id: store_SMypl8K0w9Y\n",
+            "name: Original\n",
+            "secrets:\n",
+            "- id: first\n",
+            "  type: login\n",
+            "  data: original-ciphertext\n",
+        );
+        let prior = VaultFormatDocument::new(old);
+        let store = VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y");
+        let mut rows = prior.deserialize_yaml()?;
+        rows.push(StoredSecretRecord {
+            key: VaultFormatTestData::sid("added"),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
+            value: StoredRecordPayload::from_trusted("added-ciphertext".to_owned()),
+        });
+        let replacement = VaultRecordSet::new(&rows)
+            .replacing_baseline(&prior)?
+            .write_yaml_with_name(
+                store,
+                VaultNameRef::Named("Original"),
+                VaultVersionWrite::Initial,
+            )?;
+        let archived: StoredVaultYamlV1 = serde_yaml::from_str(replacement.as_str())?;
+        assert_eq!(archived.schema_version, 1);
+        assert_eq!(archived.secrets, rows);
+        let renamed =
+            VaultFormatDocument::new(replacement.as_str()).rename_in_place(VaultLabelUpdate {
+                store_id: "store_SMypl8K0w9Y",
+                name: "Renamed",
+                generation: crate::VaultGenerationFormat::Baseline,
+            })?;
+        let archived: StoredVaultYamlV1 = serde_yaml::from_str(renamed.as_str())?;
+        assert_eq!(archived.schema_version, 1);
+        assert_eq!(archived.secrets, rows);
+        assert_eq!(archived.name, VaultNameV1::Named("Renamed".to_owned()));
+        let fresh = VaultRecordSet::new(&rows)
+            .replacing_baseline(&VaultFormatDocument::new(""))?
+            .write_yaml_with_store(store, VaultVersionWrite::Initial)?;
+        let current = VaultFormatDocument::new(fresh.as_str());
+        assert_eq!(u32::from(current.schema_version()?), 2);
+        let rewritten = VaultRecordSet::new(&rows)
+            .replacing_baseline(&current)?
+            .write_yaml_with_store(store, VaultVersionWrite::Initial)?;
+        assert_eq!(rewritten.as_str(), fresh.as_str());
+        Ok(())
+    }
+
+    #[test]
+    fn baseline_writer_rejects_other_stores_and_invalid_projection_sources() -> TestResult {
+        let old = "schema_version: 1\nstore_id: store_SMypl8K0w9Y\nsecrets: []\n";
+        let current = VaultRecordSet::new(&[]).write_yaml_with_store(
+            VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
+            VaultVersionWrite::Initial,
+        )?;
+        for source in [old, current.as_str()] {
+            let writer =
+                VaultRecordSet::new(&[]).replacing_baseline(&VaultFormatDocument::new(source))?;
+            assert!(
+                writer
+                    .write_yaml_with_store(
+                        VaultStoreIdentityRef::Assigned("store_abcdefghijk"),
+                        VaultVersionWrite::Initial,
+                    )
+                    .is_err()
+            );
+            for generation in [
+                crate::VaultGenerationFormat::Baseline,
+                crate::VaultGenerationFormat::Isolated,
+            ] {
+                assert!(
+                    VaultFormatDocument::new(source)
+                        .rename_in_place(VaultLabelUpdate {
+                            store_id: "store_abcdefghijk",
+                            name: "Renamed",
+                            generation,
+                        })
+                        .is_err()
+                );
+            }
+        }
+        let future_child = current
+            .as_str()
+            .replace("store_id:\n- 1", "store_id:\n- 99");
+        assert_ne!(future_child, current.as_str());
+        for invalid in [
+            "schema_version: 99\nsecrets: []\n",
+            "schema_version: 2\nsecrets: []\n",
+            "schema_version: 1\nsecrets:\n- id: first\n  type: [1, login]\n  data: opaque\n",
+            future_child.as_str(),
+        ] {
+            let doc = VaultFormatDocument::new(invalid);
+            assert!(VaultRecordSet::new(&[]).replacing_baseline(&doc).is_err());
+            assert!(
+                doc.rename_in_place(VaultLabelUpdate {
+                    store_id: "store_SMypl8K0w9Y",
+                    name: "Renamed",
+                    generation: crate::VaultGenerationFormat::Baseline,
+                })
+                .is_err()
+            );
+        }
+        Ok(())
     }
 
     #[test]

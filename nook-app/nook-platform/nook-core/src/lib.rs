@@ -550,9 +550,9 @@ pub use vault_event_session::{
     VaultSecurityEpochRotationInput, VaultSessionProjection,
 };
 pub use vault_format::{
-    VaultFormat, VaultFormatDocument, VaultName, VaultNameRef, VaultNameV1, VaultNameVersions,
-    VaultRecordSet, VaultStoreIdentity, VaultStoreIdentityRef, VaultStoreIdentityV1,
-    VaultStoreIdentityVersions, VaultVersionWrite,
+    VaultFormat, VaultFormatDocument, VaultLabelUpdate, VaultName, VaultNameRef, VaultNameV1,
+    VaultNameVersions, VaultRecordSet, VaultStoreIdentity, VaultStoreIdentityRef,
+    VaultStoreIdentityV1, VaultStoreIdentityVersions, VaultVersionWrite,
 };
 pub use vault_ids::{
     AUTH_KEY_ID_PREFIX, AuthKeyId, CompactToken, DeviceId, SECRET_ID_PREFIX, STORE_ID_PREFIX,
