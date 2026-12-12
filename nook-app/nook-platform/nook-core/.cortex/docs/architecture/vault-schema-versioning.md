@@ -89,10 +89,11 @@ to the Rust crate that reads and writes each type.
 3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
    parent fields, including inside collections. The serializer writes
    `[version, payload]`. The reader validates the tag as an
-   `ObjectVersion`. The family's `ReadNested` implementation reads
-   exactly one concrete payload from the input stream. Reject unknown
-   versions and malformed pairs. Never guess a version from the shape
-   or buffer the payload in a generic JSON value.
+   `ObjectVersion`. The shared reader decodes the current payload
+   directly from the stream and wraps it with `ReadNested::CURRENT_VARIANT`.
+   It sends lower tags to `read_older()` and rejects higher tags.
+   Reject unknown versions and malformed pairs. Never guess a version
+   from the shape or buffer the payload in a generic JSON value.
 4. **Resolve every stored value on read.** Call `.curr()` on the decoded
    union. The shared code runs the necessary steps in order. The owner
    resolves nested children in `into_payload()` even when the parent
@@ -251,26 +252,27 @@ changes one enum inside `IdentityEventV2`. Its field stays
    [V1 and V2 readers](../../../../nook-event-log/src/identity_control/provenance/input.rs)
    that require a map with named fields and reject positional arrays.
    The union serializes only its payload. `Nested` supplies the version.
-   Match that tag in `ReadNested` and decode the selected payload directly.
+   Give `ReadNested` the V2 constructor and a reader for V1.
 
    ```rust
    use nook_app_common::{NestedPayload, ReadNested};
    use serde::de::SeqAccess;
 
    impl ReadNested for IdentityProvenanceVersions {
-       fn read_nested<'de, A: SeqAccess<'de>>(
+       const CURRENT_VARIANT: fn(Self::Current) -> Self = Self::V2;
+
+       fn read_older<'de, A: SeqAccess<'de>>(
            payload: NestedPayload<A>,
        ) -> Result<Self, A::Error> {
-           match payload.version {
-               IdentityProvenanceV1::VERSION => payload.read().map(Self::V1),
-               IdentityProvenanceV2::VERSION => payload.read().map(Self::V2),
-               _ => Err(payload.unsupported()),
-           }
+           payload.read().map(Self::V1)
        }
    }
    ```
 
-   For a V1-only family, `payload.read().map(Self::V1)` suffices.
+   A family with one variant supplies only its constructor, such as
+   `Self::V1`. The default `read_older()` rejects lower tags. For multiple
+   older variants, match `payload.version()` against their constants
+   and reject unknown tags with `Err(payload.unsupported())`.
    [`NestedPayload::read`](../../../../nook-app-common/src/versioned/nested.rs)
    checks the tag against the payload type before decoding.
 
@@ -309,16 +311,20 @@ changes one enum inside `IdentityEventV2`. Its field stays
 
 - **Compile time.** Exhaustive matches expose missing variants.
   Rust requires `Current` to belong to the family and restricts
-  `descriptor()` to that type. `Versioned::upgrade` requires a same-family
-  `From` conversion. Its constant check requires a higher target.
+  `descriptor()` to that type. The `CURRENT_VARIANT` constructor must
+  accept that payload and return the family enum.
+  `Versioned::upgrade` requires a `From` conversion within the family.
+  Its constant check requires a higher target.
   The constant check in `VersionedObject::version_of` rejects a
   payload newer than `Current`.
 - **Registry.** The [declaration audit](#auditing-versioned-structs-and-enums)
   checks increasing variant order and requires `Current` to name the
-  final payload. Between registered payloads it requires a `From`
+  final payload. It rejects a separate override of `CURRENT`.
+  Between registered payloads it requires a `From`
   conversion for every adjacent pair and rejects all other pairs.
-  It checks for an `advance()` override for multiple variants and
-  `ReadNested` for nested families. Rust alone cannot prove adjacency.
+  It checks for `ReadNested` on nested families. Multiple variants
+  require an `advance()` override and, for nested families, a
+  `read_older()` override. Rust alone cannot prove adjacency.
 - **Storage tests.** Exercise each supported tag and conversion. The
   registry checks declarations. Tests must verify that the methods
   choose the right decoder, preserve the data and reject bad inputs.
