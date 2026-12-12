@@ -1,5 +1,6 @@
 import {
   NativeVaultStorageFailure,
+  OperationFailure,
   type VaultStorageFailure,
 } from "$lib/runtime/storage-failure";
 import {
@@ -10,6 +11,7 @@ import { err, ok, type Result } from "neverthrow";
 import { Effect } from "effect";
 import type { NookStorageConnection } from "$app-wasm";
 import type {
+  NookFailure,
   NookImportResult,
   NookJoinRequest,
   PasswordGenerationOptions,
@@ -33,7 +35,7 @@ import {
   generate_secret_id,
   VaultAccessStatus,
 } from "$app-wasm";
-import { browserLogRuntime } from "$lib/runtime/log";
+import { browserLogRuntime, type SerializedLogContext } from "$lib/runtime/log";
 
 export type {
   NookImportResult,
@@ -170,8 +172,17 @@ export class VaultManagerRuntime {
           }
         }),
         Effect.repeat(untilClosed),
-        Effect.catch(() =>
-          Effect.sync(() => log.warn("status channel failed")),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            const category: Pick<NookFailure, "kind"> = {
+              kind: OperationFailure.caught(error.cause).failure.kind,
+            };
+            const warning: SerializedLogContext = {
+              message: "status channel failed",
+              serializedContext: JSON.stringify(category),
+            };
+            log.warnWithContext(warning);
+          }),
         ),
         Effect.ensuring(Effect.sync(() => receiver.free())),
         Effect.uninterruptible,
