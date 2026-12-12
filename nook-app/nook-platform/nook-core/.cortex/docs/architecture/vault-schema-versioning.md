@@ -87,13 +87,20 @@ to the Rust crate that reads and writes each type.
    return the current variant unchanged. A family with one variant
    uses the default `advance()`. Never duplicate the list in marker types.
 3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
-   parent fields, including inside collections. The serializer writes
-   `[version, payload]`. The reader validates the tag as an
-   `ObjectVersion`. The shared reader decodes the current payload
-   directly from the stream and wraps it with `ReadNested::CURRENT_VARIANT`.
-   It sends lower tags to `read_older()` and rejects higher tags.
-   Reject unknown versions and malformed pairs. Never guess a version
-   from the shape or buffer the payload in a generic JSON value.
+   parent fields, including inside collections. In memory, `Nested<F>`
+   holds only the family enum. Its `Serialize` implementation delegates
+   to the private `NestedWire` pair. The pair borrows the enum and
+   computes the positive `ObjectVersion` from its active variant.
+   The pair's derived `Serialize` writes `[version, payload]` without
+   cloning the payload.
+
+   A derived `Deserialize` cannot use the first element to choose the
+   second element's type. The [reader](../../../../nook-app-common/src/versioned/nested.rs)
+   requires exactly two elements. It checks the tag before decoding one
+   payload directly from the stream. It wraps the current payload with
+   `ReadNested::CURRENT_VARIANT`, sends lower tags to `read_older()` and
+   rejects higher tags. Never guess a version from the shape or buffer
+   the payload in a generic JSON value.
 4. **Resolve every stored value on read.** Call `.curr()` on the decoded
    union. The shared code runs the necessary steps in order. The owner
    resolves nested children in `into_payload()` even when the parent
