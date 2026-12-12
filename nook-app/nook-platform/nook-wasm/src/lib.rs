@@ -33,7 +33,11 @@ impl VersionedTypes {
     pub fn all() -> Vec<nook_app_common::VersionedObject> {
         use nook_app_common::Versioned;
         use storage::generation::GenerationState;
-        vec![GenerationState::descriptor()]
+        use storage::github_events::GitHubCheckpoint;
+        vec![
+            GenerationState::descriptor(),
+            GitHubCheckpoint::descriptor(),
+        ]
     }
 }
 
