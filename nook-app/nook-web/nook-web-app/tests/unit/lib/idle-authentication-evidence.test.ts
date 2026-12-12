@@ -59,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   evidence.reset()
   document.body.replaceChildren()
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -138,12 +139,108 @@ test('coalesces plausible controls and lets Rust reject destructive actions', as
 test('ordinary video labels with unrelated word fragments never trigger a passkey probe', async () => {
   const button = document.createElement('button')
   document.body.append(button)
+  const schedule = vi.spyOn(globalThis, 'setTimeout')
   for (let i = 1; i <= 6; i++) {
     observe(() => button.setAttribute('aria-label', 'Facebook video ' + i))
     await vi.advanceTimersByTimeAsync(500)
   }
+  expect(schedule).not.toHaveBeenCalled()
   expect(messages).toHaveLength(0)
   expect(wake).not.toHaveBeenCalled()
+})
+
+test('a burst shares one wakeup and waits for 250 ms of relevant quiet', async () => {
+  const control = document.createElement('button')
+  document.body.append(control)
+  const schedule = vi.spyOn(globalThis, 'setTimeout')
+  for (let i = 0; i < 10; i++) {
+    observe(() => {
+      control.textContent = 'Sign in with a passkey ' + i
+    })
+    vi.advanceTimersByTime(20)
+  }
+  expect(schedule).toHaveBeenCalledTimes(1)
+  vi.advanceTimersByTime(229)
+  expect(messages).toHaveLength(0)
+  expect(schedule).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(messages).toHaveLength(1)
+  expect(wake).toHaveBeenCalledOnce()
+})
+
+test('playback toggles stay timer-free until the same button advertises a passkey', async () => {
+  const button = document.createElement('button')
+  document.body.append(button)
+  const schedule = vi.spyOn(globalThis, 'setTimeout')
+  for (const label of ['Play', 'Pause', 'Play', 'Pause', 'Play', 'Pause']) {
+    observe(() => {
+      button.textContent = label
+      button.setAttribute('aria-label', label)
+    })
+    vi.advanceTimersByTime(380)
+  }
+  expect(schedule).not.toHaveBeenCalled()
+  expect(messages).toHaveLength(0)
+  observe(() => button.setAttribute('aria-label', 'Sign in with a passkey'))
+  expect(schedule).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(250)
+  expect(wake).toHaveBeenCalledOnce()
+})
+
+test('an unrelated insertion or playback change cannot postpone a pending passkey', async () => {
+  const control = document.createElement('button')
+  const play = document.createElement('button')
+  document.body.append(control, play)
+  observe(() => {
+    control.textContent = 'Use your security key'
+  })
+  vi.advanceTimersByTime(200)
+  observe(() => {
+    play.textContent = 'Pause'
+    play.setAttribute('aria-label', 'Pause')
+    document.body.append(document.createElement('span'))
+  })
+  await vi.advanceTimersByTimeAsync(50)
+  expect(messages).toHaveLength(1)
+  expect(wake).toHaveBeenCalledOnce()
+})
+
+test('a continuously changing label still probes at the one-second ceiling', async () => {
+  const control = document.createElement('button')
+  document.body.append(control)
+  for (let i = 0; i < 10; i++) {
+    observe(() => {
+      control.textContent = 'Delete passkey ' + i
+    })
+    vi.advanceTimersByTime(99)
+  }
+  vi.advanceTimersByTime(9)
+  expect(messages).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(messages).toHaveLength(1)
+  expect(wake).not.toHaveBeenCalled()
+})
+
+test('leaf admission checks all sources and keeps split labels, nested and oversized controls', async () => {
+  const control = document.createElement('button')
+  document.body.append(control)
+  observe(() => {
+    control.textContent = 'Face'
+    control.setAttribute('title', 'ID')
+  })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(wake).toHaveBeenCalledOnce()
+  observe(() => {
+    control.removeAttribute('title')
+    control.innerHTML = '<span>Use your passkey</span>'
+  })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(wake).toHaveBeenCalledTimes(2)
+  observe(() => {
+    control.textContent = 'Long '.repeat(100) + 'Windows Hello'
+  })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(wake).toHaveBeenCalledTimes(3)
 })
 
 test('late visible QR instructions wake discovery before any pixel capture', async () => {
