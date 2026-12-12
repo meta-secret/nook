@@ -372,8 +372,11 @@ reflect Serde structure or an explicit adapter for a custom encoding.
 - A nested field refers to the child's stable ID and its
   `[version, payload]` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
-  The registry tests check the set of independently tagged fields
-  and the references that must retain their original encoding.
+- The registry checks the exact parent and child versions allowed in
+  `tools/format-registry/src/discovery/frozen.rs`.
+  An exception never carries over to a new parent version. Pre-existing
+  components without independent tags remain part of the V1 owner's
+  descriptor. Give independently evolving children their own families.
 - Supply the chronological change history at
   `tools/format-registry/history/<id>.json`. The archive renders object
   version `2` as `2.0.0` to preserve its established history format.
