@@ -237,9 +237,11 @@ changes one enum inside `IdentityEventV2`. Its field stays
    }
    ```
 
-2. Derive `Deserialize` on the concrete types. The union serializes
-   only its payload because `Nested` supplies the version. Implement
-   `From` for each payload into the union.
+2. Implement `Deserialize` for each concrete payload. Keep the
+   [V1 and V2 readers](../../../../nook-event-log/src/identity_control/provenance/input.rs)
+   that require a map with named fields and reject positional arrays.
+   The union serializes only its payload because `Nested` supplies the
+   version. Implement `From` for each payload into the union.
 3. In `impl VersionFamily`, set `type History` to
    `Next<Initial<IdentityProvenanceV1>, IdentityProvenanceV2>`.
    In `version()`, return `VersionedObject::version_of(value)` for each
