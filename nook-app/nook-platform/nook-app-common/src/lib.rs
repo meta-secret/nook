@@ -16,6 +16,6 @@
 
 mod versioned;
 pub use versioned::{
-    Current, History, Initial, Migration, MigrationError, Nested, Next, ObjectId, ObjectVersion,
+    Current, Migration, MigrationError, Nested, NestedPayload, ObjectId, ObjectVersion, ReadNested,
     RustType, VersionFamily, Versioned, VersionedObject,
 };
