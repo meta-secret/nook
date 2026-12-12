@@ -14,11 +14,23 @@ mod model;
 mod vault_yaml;
 
 pub use model::*;
-use nook_app_common::{Current, VersionFamily};
+use nook_app_common::{Current, MigrationError, Nested, VersionFamily, Versioned};
+use serde::Deserialize;
 use serde::de::Error as DecodeError;
-use vault_yaml::{StoredVaultYamlV1, StoredVaultYamlVersions};
+use vault_yaml::{StoredVaultYamlV1, StoredVaultYamlV2, StoredVaultYamlVersions};
 
 pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
+
+#[derive(Deserialize)]
+struct ProjectionHeader {
+    schema_version: u32,
+}
+
+impl From<MigrationError> for VaultFormatError {
+    fn from(error: MigrationError) -> Self {
+        Self::YamlParseVersion(DecodeError::custom(error))
+    }
+}
 
 /// Borrowed persisted vault content with owned format transitions.
 pub struct VaultFormatDocument<'a> {
@@ -72,19 +84,31 @@ impl<'a> VaultFormatDocument<'a> {
         VaultSchemaVersion::CURRENT
     }
 
-    /// Projection schema 1 stores a V1 object directly, with no extra enum tag.
-    /// Check the writer discriminator before selecting its object family.
+    /// Select the writer before decoding any child. Neither an absent version
+    /// nor a failed current decode can fall through to the historical codec.
     fn read_projection(
         &self,
         parse_error: fn(serde_yaml::Error) -> VaultFormatError,
     ) -> VaultFormatResult<StoredVaultYaml> {
-        let projection =
-            serde_yaml::from_str::<StoredVaultYamlV1>(self.stored.trim()).map_err(parse_error)?;
-        VaultSchemaVersion::from(projection.schema_version).ensure_supported()?;
-        StoredVaultYamlVersions::V1(projection)
-            .curr()
-            .map_err(DecodeError::custom)
-            .map_err(parse_error)
+        let stored = self.stored.trim();
+        let header = serde_yaml::from_str::<ProjectionHeader>(stored).map_err(parse_error)?;
+        let family = match header.schema_version {
+            StoredVaultYamlV1::VERSION => {
+                StoredVaultYamlVersions::V1(serde_yaml::from_str(stored).map_err(parse_error)?)
+            }
+            StoredVaultYamlV2::VERSION => {
+                StoredVaultYamlVersions::V2(serde_yaml::from_str(stored).map_err(parse_error)?)
+            }
+            found => {
+                return Err(VaultFormatError::UnsupportedSchemaVersion {
+                    found: found.into(),
+                    max_supported: VaultSchemaVersion::CURRENT,
+                });
+            }
+        };
+        let vault = family.curr()?;
+        vault.architecture.clone().curr()?.validate()?;
+        Ok(vault)
     }
 
     /// Inspect the writer discriminator even for an unsupported projection.
@@ -94,7 +118,7 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(1.into());
         }
         self.detect()?;
-        let projection = serde_yaml::from_str::<StoredVaultYamlV1>(trimmed)
+        let projection = serde_yaml::from_str::<ProjectionHeader>(trimmed)
             .map_err(VaultFormatError::YamlParseVersion)?;
         Ok(projection.schema_version.into())
     }
@@ -107,7 +131,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseName)?;
-        Ok(match vault.name {
+        Ok(match vault.name.curr()? {
             VaultName::Named(name) => VaultName::from_named(&name),
             VaultName::Unnamed => VaultName::Unnamed,
         })
@@ -121,7 +145,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let mut vault = self.read_projection(VaultFormatError::YamlParseName)?;
-        vault.name = VaultName::from_named(name);
+        vault.name = Nested::new(VaultName::from_named(name).into());
         serde_yaml::to_string(&vault)
             .map(VaultYamlBlob::from_trusted)
             .map_err(VaultFormatError::YamlSerialize)
@@ -146,7 +170,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseStoreId)?;
-        match vault.store_id {
+        match vault.store_id.curr()? {
             VaultStoreIdentity::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
                 crate::StoreId::parse(&id)?.to_string(),
             )),
@@ -162,8 +186,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         let vault = self.read_projection(VaultFormatError::YamlParseArchitecture)?;
-        vault.architecture.validate()?;
-        Ok(vault.architecture)
+        Ok(vault.architecture.curr()?)
     }
 
     /// Deserialize records using the selected persisted format.
@@ -243,14 +266,13 @@ impl VaultRecordSet {
     ) -> VaultFormatResult<VaultYamlBlob> {
         architecture.validate_records(&self.records)?;
         let mut vault = StoredVaultYaml::from_records(&self.records)?;
-        vault.schema_version = VaultFormatDocument::current_schema_version().into();
         vault.vault_version = match vault_version {
             VaultVersionWrite::Initial => 0,
             VaultVersionWrite::Version(version) => version.into(),
         };
-        vault.store_id = Self::resolve_store_id(store_id)?;
-        vault.name = VaultName::from_ref(vault_name);
-        vault.architecture = architecture.clone();
+        vault.store_id = Nested::new(Self::resolve_store_id(store_id)?.into());
+        vault.name = Nested::new(VaultName::from_ref(vault_name).into());
+        vault.architecture = architecture.clone().into();
         serde_yaml::to_string(&vault)
             .map(VaultYamlBlob::from_trusted)
             .map_err(VaultFormatError::YamlSerialize)
@@ -616,14 +638,14 @@ mod tests {
             VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
             VaultVersionWrite::Version(1.into()),
         )?;
-        assert!(yaml.as_str().contains("store_id: store_SMypl8K0w9Y"));
-        assert!(yaml.as_str().contains("schema_version: 1"));
+        assert!(yaml.as_str().contains("store_id:"));
+        assert!(yaml.as_str().contains("schema_version: 2"));
         assert!(yaml.as_str().contains("vault_version: 1"));
         assert_eq!(
             u32::from(VaultFormatTestData::read_vault_schema_version(
                 yaml.as_str()
             )?),
-            1
+            2
         );
         assert_eq!(
             u64::from(VaultFormatTestData::read_vault_version(yaml.as_str())?),
@@ -656,7 +678,7 @@ mod tests {
             &architecture,
         )?;
         assert!(yaml.as_str().contains("architecture:"));
-        assert!(yaml.as_str().contains("device_mode: anti-hacker"));
+        assert!(yaml.as_str().contains("device_mode:"));
         assert_eq!(
             VaultFormatTestData::read_vault_architecture(yaml.as_str())?,
             architecture
@@ -716,7 +738,7 @@ mod tests {
             VaultNameRef::Named("  Personal vault  "),
             VaultVersionWrite::Version(1.into()),
         )?;
-        assert!(yaml.as_str().contains("name: Personal vault"));
+        assert!(yaml.as_str().contains("name:"));
         assert_eq!(
             VaultFormatTestData::read_vault_name(yaml.as_str())?,
             VaultName::Named("Personal vault".to_owned())
@@ -763,20 +785,8 @@ mod tests {
             VaultFormatError::UnsupportedSchemaVersion {
                 found,
                 max_supported
-            } if u32::from(found) == 99 && u32::from(max_supported) == 1
+            } if u32::from(found) == 99 && u32::from(max_supported) == 2
         ));
-        Ok(())
-    }
-}
-
-impl VaultSchemaVersion {
-    fn ensure_supported(self) -> VaultFormatResult<()> {
-        if self != Self::CURRENT {
-            return Err(VaultFormatError::UnsupportedSchemaVersion {
-                found: self,
-                max_supported: Self::CURRENT,
-            });
-        }
         Ok(())
     }
 }

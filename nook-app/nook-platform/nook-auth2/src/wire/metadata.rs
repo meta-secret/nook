@@ -153,7 +153,7 @@ impl VersionFamily for DeviceSigningPublicKeyVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => DeviceSigningPublicKeyV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 

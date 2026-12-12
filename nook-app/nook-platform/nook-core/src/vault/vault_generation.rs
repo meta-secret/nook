@@ -61,7 +61,7 @@ impl VersionFamily for VaultGenerationFormatVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultGenerationFormatV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -213,7 +213,7 @@ impl VersionFamily for VaultGenerationStoreVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultGenerationStoreV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
@@ -286,7 +286,7 @@ impl VersionFamily for VaultGenerationValueVersions {
     )]
     fn version(&self) -> u32 {
         match self {
-            Self::V1(_) => VaultGenerationValueV1::VERSION,
+            Self::V1(value) => value.version(),
         }
     }
 
