@@ -241,7 +241,6 @@ mod wasm_tests {
     use super::*;
     use crate::NookError;
     use js_sys::{Array, JSON, JsString, Object, Reflect};
-    use nook_app_common::ObjectVersion;
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::AppendEventInput;
@@ -264,7 +263,7 @@ mod wasm_tests {
 
     #[derive(Serialize)]
     struct SignedEventBody {
-        schema_version: ObjectVersion,
+        schema_version: u32,
     }
 
     #[derive(Serialize)]
@@ -331,9 +330,7 @@ mod wasm_tests {
         let value = vec![ExportedRecord {
             event_id: "event-1".to_owned(),
             event: SignedEvent {
-                body: SignedEventBody {
-                    schema_version: ObjectVersion::new(1),
-                },
+                body: SignedEventBody { schema_version: 1 },
                 signature: "ed25519:test-signature".to_owned(),
             },
         }]
