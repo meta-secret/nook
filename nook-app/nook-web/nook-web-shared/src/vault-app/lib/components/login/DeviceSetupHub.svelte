@@ -16,8 +16,8 @@
     type CloudCreationChoice,
   } from './guided-cloud-creation'
   import SeparateKeyNotice from './SeparateKeyNotice.svelte'
-  import type { DeviceProtectionPinEntry } from '../device-protection-gate-state'
-  import DeviceProtectionPinForm from '../DeviceProtectionPinForm.svelte'
+  import { FirstRunKeyringStep } from '$lib/vault/first-run-keyring.svelte'
+  import SeparatePasskeyPrompt from './SeparatePasskeyPrompt.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import SetupDockBack from './SetupDockBack.svelte'
@@ -296,8 +296,8 @@
 
   function cancelSetup(): void {
     if (backDisabled) return
-    if (firstRun.keyring.needsPin) {
-      firstRun.keyring.needsPin = false
+    if (firstRun.keyring.step === FirstRunKeyringStep.CreatePasskey) {
+      firstRun.keyring.step = FirstRunKeyringStep.NameVault
       vault.dismissError()
       void focusAfterRender('login-vault-name')
     } else if (naming) {
@@ -392,7 +392,7 @@
       // Only the submitted name form may commit the staged key and vault.
       if (!naming || !preparing || !firstName) return
       // Drive and iCloud bind the chosen target before calling connect.
-      // A cancelled ceremony or a PIN prompt must retry that exact target.
+      // A cancelled ceremony or a registration prompt must retry that exact target.
       if (naming.draft !== vault.providerDraft) {
         naming = { draft: vault.providerDraft, prepare: connect }
         nameDraft = { draft: vault.providerDraft, label: firstName }
@@ -637,14 +637,12 @@
             ? ''
             : vault.t(I18N_KEYS.FirstRunGuideEditConnection)}
         >
-          {#if naming && firstRun.keyring.needsPin}
-            <p>{vault.t(I18N_KEYS.WorkspaceSeparatePinNotice)}</p>
-            <DeviceProtectionPinForm
+          {#if naming && firstRun.keyring.step === FirstRunKeyringStep.CreatePasskey}
+            <SeparatePasskeyPrompt
               {vault}
-              setup
-              onboarding
-              onSubmit={async (entry: DeviceProtectionPinEntry) => {
-                if (!(await firstRun.keyring.prepare(entry)) || !mounted) return
+              keyring={firstRun.keyring}
+              onReady={async () => {
+                if (!mounted) return
                 attempt = connection()
                 if (configuring && configuring.brand === SetupCloudBrand.Drive)
                   drive.updateScope(driveScope(attempt))

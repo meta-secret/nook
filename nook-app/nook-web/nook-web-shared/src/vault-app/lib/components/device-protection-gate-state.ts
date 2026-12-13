@@ -30,5 +30,4 @@ export enum DeviceProtectionSetupWorkflow {
 
 export type DeviceProtectionPinEntry = {
   readonly pin: string;
-  readonly confirmPin: string;
 };

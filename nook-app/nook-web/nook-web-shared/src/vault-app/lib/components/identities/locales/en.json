@@ -136,7 +136,7 @@
     "keys_link": "Passkeys and PINs"
   },
   "identity_keys": {
-    "intro": "Each app that opens {identity} has its own key: a passkey or a PIN on that device. There is no master password.",
+    "intro": "Each app that opens {identity} has its own key. New apps require a passkey. Existing PINs still work. There is no master password.",
     "count_one": "1 key",
     "count_many": "{count} keys",
     "single_warning": "Only one key unlocks {identity}. If this browser’s data is lost, nothing here opens its vaults.",

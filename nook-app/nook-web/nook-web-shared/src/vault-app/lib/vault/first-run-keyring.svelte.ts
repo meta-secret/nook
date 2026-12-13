@@ -1,7 +1,16 @@
 import { err, ok } from "neverthrow";
-import { NookFirstRunIdentityPreparation } from "$app-wasm";
+import {
+  DeviceMode,
+  DeviceProtectionStatus,
+  NookFirstRunIdentityPreparation,
+  type NookVaultManager,
+} from "$app-wasm";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
-import type { DeviceProtectionPinEntry } from "$lib/components/device-protection-gate-state";
+import {
+  PasskeyDeviceProtection,
+  type DeviceProtectionSetup,
+  type PasskeyCeremonyFailure,
+} from "$lib/auth/passkey-device-protection";
 import { IdentitySessionTransition } from "$lib/components/devices-access/identity-session-transition";
 import {
   IdentityJoinWaitKind,
@@ -16,20 +25,46 @@ import {
 } from "$lib/runtime/storage-failure";
 import type { VaultState } from "$lib/vault.svelte";
 
+export enum FirstRunKeyringStep {
+  NameVault = "name-vault",
+  CreatePasskey = "create-passkey",
+}
+
+interface SeparateKeyProtection {
+  readonly manager: NookVaultManager;
+  readonly preparation: Exclude<
+    NookFirstRunIdentityPreparation,
+    NookFirstRunIdentityPreparation.Ready
+  >;
+  readonly step: FirstRunKeyringStep;
+}
+
+enum SeparateProtectionKind {
+  AwaitingConsent,
+  Protected,
+  Failed,
+}
+
+type SeparateProtection =
+  | { readonly kind: SeparateProtectionKind.AwaitingConsent }
+  | { readonly kind: SeparateProtectionKind.Protected }
+  | {
+      readonly kind: SeparateProtectionKind.Failed;
+      readonly failure: PasskeyCeremonyFailure;
+    };
+
+type KeyringPreparationFailure = VaultStorageFailure | PasskeyCeremonyFailure;
+
 /** Rust decides whether the unlocked key is reserved by a pending request.
- * Never leave a staged key in the manager while waiting for PIN input. */
+ * Cancel staging while waiting for explicit consent to create a passkey. */
 export class FirstRunKeyring {
-  needsPin = $state(false);
+  step = $state<FirstRunKeyringStep>(FirstRunKeyringStep.NameVault);
   private reloadProviders = false;
   current = () => false;
   constructor(private readonly vault: VaultState) {}
 
-  async prepare(entry?: DeviceProtectionPinEntry): Promise<boolean> {
+  async prepare(step = FirstRunKeyringStep.NameVault): Promise<boolean> {
     const vault = this.vault;
-    if (entry && entry.pin !== entry.confirmPin) {
-      vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionPinMismatch);
-      return false;
-    }
     if (
       vault.isVerifying ||
       !vault.deviceProtectionReady ||
@@ -39,15 +74,47 @@ export class FirstRunKeyring {
     vault.isVerifying = true;
     vault.dismissError();
     try {
-      return await this.prepareCurrent(entry);
+      return await this.prepareCurrent(step);
     } finally {
       vault.isVerifying = false;
     }
   }
 
-  private async prepareCurrent(
-    entry?: DeviceProtectionPinEntry,
-  ): Promise<boolean> {
+  private async protectSeparate({
+    manager,
+    preparation,
+    step,
+  }: SeparateKeyProtection): Promise<SeparateProtection> {
+    const protection = new PasskeyDeviceProtection(manager);
+    let ceremony: ReturnType<PasskeyDeviceProtection["setup"]>;
+    switch (preparation) {
+      case NookFirstRunIdentityPreparation.ProtectSeparateKey:
+        ceremony = protection.protectSeparate();
+        break;
+      case NookFirstRunIdentityPreparation.RegisterSeparatePasskey: {
+        switch (step) {
+          case FirstRunKeyringStep.NameVault:
+            return { kind: SeparateProtectionKind.AwaitingConsent };
+          case FirstRunKeyringStep.CreatePasskey:
+            break;
+        }
+        const setup: DeviceProtectionSetup = {
+          passkeyLabel: this.vault.t(
+            I18N_KEYS.DeviceProtectionPasskeyDefaultLabel,
+          ),
+          deviceMode: DeviceMode.AntiHacker,
+        };
+        ceremony = protection.setup(setup);
+        break;
+      }
+    }
+    return (await ceremony).match<SeparateProtection>(
+      () => ({ kind: SeparateProtectionKind.Protected }),
+      (failure) => ({ kind: SeparateProtectionKind.Failed, failure }),
+    );
+  }
+
+  private async prepareCurrent(step: FirstRunKeyringStep): Promise<boolean> {
     const vault = this.vault;
     let epoch = vault.sessionEpoch;
     const stage = vault.firstRun;
@@ -65,7 +132,10 @@ export class FirstRunKeyring {
       vault.providerDraft === draft &&
       window.location.href === locationAtEntry;
     this.current = current;
-    const result = await vault.enqueueStorage(async () => {
+    const result = await vault.enqueueStorage<
+      boolean,
+      KeyringPreparationFailure
+    >(async () => {
       if (!current())
         return err(
           new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
@@ -82,21 +152,25 @@ export class FirstRunKeyring {
         if (!current()) return ok(false);
         switch (preparation) {
           case NookFirstRunIdentityPreparation.Ready:
+            this.step = FirstRunKeyringStep.NameVault;
             return ok(true);
-          case NookFirstRunIdentityPreparation.ProtectSeparatePin:
-            if (!entry) {
-              this.needsPin = true;
-              return ok(false);
-            }
-            await manager.finish_pin_device_protection(entry.pin);
-            break;
           case NookFirstRunIdentityPreparation.ProtectSeparateKey:
-            await manager.protect_separate_identity_with_passkey(
-              location.hostname,
-            );
+          case NookFirstRunIdentityPreparation.RegisterSeparatePasskey:
             break;
         }
-        staged = false;
+        const request: SeparateKeyProtection = { manager, preparation, step };
+        const protectedKey = await this.protectSeparate(request);
+        switch (protectedKey.kind) {
+          case SeparateProtectionKind.Failed:
+            return err(protectedKey.failure);
+          case SeparateProtectionKind.AwaitingConsent:
+            this.step = FirstRunKeyringStep.CreatePasskey;
+            return ok(false);
+          case SeparateProtectionKind.Protected:
+            this.step = FirstRunKeyringStep.NameVault;
+            staged = false;
+            break;
+        }
         if (!ownsSession()) return ok(false);
         // Native adoption is committed, even if navigation invalidated the
         // submission during the ceremony. Retire reads from the old epoch.
@@ -109,6 +183,7 @@ export class FirstRunKeyring {
         vault.keyringRecoveryOpen = false;
         new IdentitySessionTransition(vault).clearPriorIdentity();
         vault.workspaceSection = section;
+        vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
         vault.deviceId = manager.device_id;
         vault.devicePublicKey = manager.device_public_key;
         if (
@@ -124,7 +199,6 @@ export class FirstRunKeyring {
         device = vault.deviceId;
         draft = vault.providerDraft;
         this.reloadProviders = true;
-        this.needsPin = false;
         return ok(proceed);
       } catch (failure) {
         return err(new NativeVaultStorageFailure(failure));

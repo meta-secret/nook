@@ -171,7 +171,7 @@ describe('vault access gate', () => {
       )
       expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
       expect(diagram.getByText(locale.first_run.local_first.vault)).toBeTruthy()
-      vault.deviceProtectionStatus = DeviceProtectionStatus.PinSetup
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
       await tick()
       expect(
         step.getByText(locale.first_run.guide.protect_pin_purpose),

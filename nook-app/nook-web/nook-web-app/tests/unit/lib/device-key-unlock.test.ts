@@ -29,7 +29,6 @@ describe('device key unlock presentation', () => {
     for (const status of [
       DeviceProtectionStatus.Missing,
       DeviceProtectionStatus.Plaintext,
-      DeviceProtectionStatus.PinSetup,
     ]) {
       const request: DeviceKeySheetRequest = {
         presentation: DeviceKeyUnlockPresentation.Card,

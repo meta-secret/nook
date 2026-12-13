@@ -54,7 +54,7 @@ export enum WorkspaceSection {
 export enum FirstRunStage {
   /** No first-run setup in progress. */
   Off = "off",
-  /** The identity waits for this browser's passkey or PIN. */
+  /** New protection requires a passkey. Existing PINs can still unlock. */
   Protect = "protect",
   /** Choose this device or optional sync after device protection. */
   Storage = "storage",

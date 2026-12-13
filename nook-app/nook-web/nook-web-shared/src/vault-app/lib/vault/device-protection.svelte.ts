@@ -59,12 +59,6 @@ interface VaultDeviceProtectionSetupRequest {
   readonly initializeSession: boolean;
 }
 
-interface PinDeviceProtectionSetupRequest {
-  readonly pin: string;
-  readonly confirmPin: string;
-  readonly initializeSession: boolean;
-}
-
 interface PinDeviceProtectionUnlockRequest {
   readonly pin: string;
   readonly initializeSession: boolean;
@@ -356,31 +350,16 @@ export class DeviceProtectionActions {
         );
         return DeviceProtectionActionOutcome.Incomplete;
     }
-    const serializedContext = JSON.stringify(failure.diagnostic);
+    const context: Parameters<typeof log.warnWithContext>[0] = {
+      message: "passkey ceremony did not complete",
+      serializedContext: JSON.stringify(failure.diagnostic),
+    };
+    log.warnWithContext(context);
     switch (failure.disposition) {
-      case "offerPin": {
-        this.state.deviceProtectionStatus = DeviceProtectionStatus.PinSetup;
-        const pinOffered: Parameters<typeof log.infoWithContext>[0] = {
-          message: "passkeys unavailable; PIN offered",
-          serializedContext,
-        };
-        log.infoWithContext(pinOffered);
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
       case "notAllowed":
-      case "unchanged": {
-        const context: Parameters<typeof log.warnWithContext>[0] = {
-          message: "passkey ceremony did not complete",
-          serializedContext,
-        };
-        log.warnWithContext(context);
-        switch (failure.disposition) {
-          case "notAllowed":
-            return DeviceProtectionActionOutcome.PasskeyNotAllowed;
-          case "unchanged":
-            return DeviceProtectionActionOutcome.Incomplete;
-        }
-      }
+        return DeviceProtectionActionOutcome.PasskeyNotAllowed;
+      case "unchanged":
+        return DeviceProtectionActionOutcome.Incomplete;
     }
   }
 
@@ -453,76 +432,6 @@ export class DeviceProtectionActions {
       this.presentFailure(
         OperationFailure.caught(error).report(
           I18N_KEYS.DeviceProtectionPasskeyUseFailed,
-        ),
-      );
-    } finally {
-      state.deviceAuthorizationInProgress = false;
-      state.isVerifying = false;
-      state.isInitializing = false;
-    }
-    return DeviceProtectionActionOutcome.Incomplete;
-  }
-
-  async setupPinDeviceProtection({
-    pin,
-    confirmPin,
-    initializeSession,
-  }: PinDeviceProtectionSetupRequest): Promise<DeviceProtectionActionOutcome> {
-    const state = this.state;
-    if (!state.hasManager || state.isVerifying)
-      return DeviceProtectionActionOutcome.Incomplete;
-    state.isVerifying = true;
-    state.errorMsg = "";
-    let deviceIdentityUnlocked = false;
-    try {
-      if (pin !== confirmPin) {
-        state.errorMsg = state.t(I18N_KEYS.DeviceProtectionPinMismatch);
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      const authorization = await state.enqueueStorage(async () => {
-        const admittedManager = state.admitManager();
-        if (admittedManager.isErr()) return storageErr(admittedManager.error);
-        try {
-          await admittedManager.value.finish_pin_device_protection(pin);
-          return storageOk(DeviceIdentityAuthorizationOutcome.Authorized);
-        } catch (nativeFailure) {
-          return storageErr(new NativeVaultStorageFailure(nativeFailure));
-        }
-      });
-      if (authorization.isErr()) {
-        this.presentFailure(
-          authorization.error.report(I18N_KEYS.DeviceProtectionPinSetupFailed),
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      deviceIdentityUnlocked = true;
-      const finishAuthorizedInitializationArgs3: Parameters<
-        DeviceProtectionActions["finishAuthorizedInitialization"]
-      >[0] = { mode: DeviceProtectionStatus.Pin, initializeSession };
-      const initialized = await this.finishAuthorizedInitialization(
-        finishAuthorizedInitializationArgs3,
-      );
-      if (initialized.isErr()) {
-        const failedAuthorization: FailedDeviceAuthorization = {
-          deviceIdentityUnlocked,
-        };
-        this.lockFailedAuthorization(failedAuthorization);
-        this.presentFailure(
-          initialized.error.report(initialized.error.translationKey),
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      return DeviceProtectionActionOutcome.Ready;
-    } catch (error) {
-      if (initializeSession) {
-        const lockFailedAuthorizationArgs3: Parameters<
-          DeviceProtectionActions["lockFailedAuthorization"]
-        >[0] = { deviceIdentityUnlocked };
-        this.lockFailedAuthorization(lockFailedAuthorizationArgs3);
-      }
-      this.presentFailure(
-        OperationFailure.caught(error).report(
-          I18N_KEYS.DeviceProtectionPinSetupFailed,
         ),
       );
     } finally {

@@ -15,7 +15,6 @@
       case DeviceProtectionStatus.Plaintext:
       case DeviceProtectionStatus.Passkey:
         return I18N_KEYS.FirstRunGuideProtectPurpose
-      case DeviceProtectionStatus.PinSetup:
       case DeviceProtectionStatus.Pin:
         return I18N_KEYS.FirstRunGuideProtectPinPurpose
       case DeviceProtectionStatus.Error:
