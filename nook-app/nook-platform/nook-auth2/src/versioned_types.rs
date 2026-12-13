@@ -7,7 +7,7 @@ use crate::{
 };
 use nook_app_common::{Versioned, VersionedObject};
 
-/// Only the current payload can be registered. Earlier revisions remain readable.
+/// Only the current payload can be registered. The signed scalar has no descriptor.
 ///
 /// ```compile_fail,E0271
 /// use nook_app_common::Versioned;
@@ -24,7 +24,7 @@ use nook_app_common::{Versioned, VersionedObject};
 /// ```
 ///
 /// A migration step requires a conversion in the requested direction.
-/// The declaration family only provides V1 to V2.
+/// The current declaration cannot be downgraded to the signed scalar.
 ///
 /// ```compile_fail,E0277
 /// use nook_app_common::Versioned;

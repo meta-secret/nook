@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -143,6 +145,17 @@ impl SentinelShareEnvelope {
         if !threshold.is_valid_for(required_participants) {
             return Err(MultiDeviceError::InvalidSentinelThreshold);
         }
+        let mut participants = BTreeSet::new();
+        for (device_id, public_key) in recipients {
+            if public_key.try_app_id()? != *device_id {
+                return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            }
+            if !participants.insert(device_id) {
+                return Err(MultiDeviceError::DuplicateSentinelGenesisParticipant {
+                    device_id: device_id.to_string(),
+                });
+            }
+        }
         let mut root = Zeroizing::new([0_u8; 32]);
         getrandom::fill(root.as_mut_slice())
             .map_err(|error| MultiDeviceError::GenerateKey(error.to_string()))?;
@@ -236,6 +249,37 @@ mod tests {
         for raw in ["0", "1", "3", "4294967296"] {
             assert!(serde_json::from_str::<SentinelShareVersion>(raw).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn issuance_requires_distinct_recipients_bound_to_their_public_keys() -> anyhow::Result<()> {
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let third = AppKey::generate()?;
+        assert!(matches!(
+            SentinelShareEnvelope::create_sentinel_root_share_records(
+                CreateSentinelRootShareRecordsRequest {
+                    participants: &[first.clone(), second.clone(), first.clone()],
+                    threshold: 2.into(),
+                },
+            ),
+            Err(MultiDeviceError::DuplicateSentinelGenesisParticipant { .. })
+        ));
+        let recipients = [
+            (first.app_id().clone(), second.public_key()),
+            (second.app_id().clone(), first.public_key()),
+            (third.app_id().clone(), third.public_key()),
+        ];
+        assert!(matches!(
+            SentinelShareEnvelope::create_sentinel_root_share_records_for_recipients(
+                CreateSentinelRootShareRecordsForRecipientsRequest {
+                    recipients: &recipients,
+                    threshold: 2.into(),
+                },
+            ),
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+        ));
         Ok(())
     }
 

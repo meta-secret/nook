@@ -113,7 +113,7 @@ impl<'a> JoinRequestApproval<'a> {
             member: VaultMember::try_from(self.join)?,
         });
         let member_records = VaultMember::build_members_records(BuildMembersRecordsRequest {
-            roster: roster,
+            roster,
             members_key: self.members_key,
         })?;
         Ok((auth_record, join_key, member_records))
