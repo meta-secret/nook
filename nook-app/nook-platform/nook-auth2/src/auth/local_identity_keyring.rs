@@ -24,6 +24,7 @@ use crate::{
 
 mod storage;
 mod transition;
+pub use storage::StoredLocalIdentityKeyring;
 pub use transition::{
     KeyringEntryRejection, KeyringRejection, RemovedLocalIdentityKey, WrappedAppKeyReplacement,
 };
@@ -565,10 +566,10 @@ mod tests {
         fn expect_both_rejected(original: LocalIdentityKeyringV1) -> serde_json::Result<()> {
             let v1 = serde_json::to_string(&original)?;
             let invalid = LocalIdentityKeyringV2::from(original);
-            assert!(invalid.encode().is_err());
+            assert!(invalid.validate().is_err());
             let v2 = serde_json::to_string(&LocalIdentityKeyringVersions::V2(invalid))?;
-            assert!(LocalIdentityKeyring::decode(&v1).is_err());
-            assert!(LocalIdentityKeyring::decode(&v2).is_err());
+            assert!(serde_json::from_str::<StoredLocalIdentityKeyring>(&v1).is_err());
+            assert!(serde_json::from_str::<StoredLocalIdentityKeyring>(&v2).is_err());
             Ok(())
         }
 
@@ -661,13 +662,11 @@ mod tests {
             signing_public_key,
         } = ProtectedEntryFixture::new()?;
         let keyring = LocalIdentityKeyring::from_entries(vec![entry])?;
-        let encoded = keyring.encode()?;
-        let decoded = LocalIdentityKeyring::decode(&encoded)?;
+        let encoded = serde_json::to_string(&LocalIdentityKeyringVersions::from(keyring))?;
+        let decoded = LocalIdentityKeyring::from(
+            serde_json::from_str::<StoredLocalIdentityKeyring>(&encoded)?,
+        );
 
-        decoded.validate()?;
-        // Report only the comparison result, never the protected envelope.
-        let wire_comparison = decoded.encode()?.cmp(&encoded);
-        assert_eq!(wire_comparison, Ordering::Equal);
         assert!(!encoded.contains(app_key.secret_string().as_str()));
         assert_eq!(
             decoded
@@ -677,6 +676,8 @@ mod tests {
                 .signing_public_key(&app_key)?,
             signing_public_key
         );
+        let rewritten = serde_json::to_string(&LocalIdentityKeyringVersions::from(decoded))?;
+        assert_eq!(rewritten.cmp(&encoded), Ordering::Equal);
         Ok(())
     }
 
@@ -690,18 +691,22 @@ mod tests {
             signing_public_key,
         } = fixture;
         let encoded = serde_json::to_string(&original)?;
-        let migrated = LocalIdentityKeyring::decode(&encoded)?;
+        let migrated = LocalIdentityKeyring::from(serde_json::from_str::<
+            StoredLocalIdentityKeyring,
+        >(&encoded)?);
         let current = migrated.entry(entry.identity_id()).require_protected()?;
         // A failure should report only the comparison result, never the protected records.
         let entry_comparison = serde_json::to_string(current)?.cmp(&serde_json::to_string(&entry)?);
         assert_eq!(entry_comparison, Ordering::Equal);
         assert_eq!(current.signing_public_key(&app_key)?, signing_public_key);
-        let rewritten = migrated.encode()?;
+        let rewritten = serde_json::to_string(&LocalIdentityKeyringVersions::from(migrated))?;
         let wire: LocalIdentityKeyringVersions = serde_json::from_str(&rewritten)?;
         assert_eq!(wire.version(), LocalIdentityKeyringV2::VERSION);
         assert_eq!(wire.curr().entries.len(), 1);
-        let reopened = LocalIdentityKeyring::decode(&rewritten)?;
-        assert_eq!(reopened.encode()?.cmp(&rewritten), Ordering::Equal);
+        let reopened: StoredLocalIdentityKeyring = serde_json::from_str(&rewritten)?;
+        let current = LocalIdentityKeyring::from(reopened);
+        let roundtrip = serde_json::to_string(&LocalIdentityKeyringVersions::from(current))?;
+        assert_eq!(roundtrip.cmp(&rewritten), Ordering::Equal);
         assert!(!rewritten.contains(app_key.secret_string().as_str()));
         assert!(!rewritten.contains(&"11".repeat(32)));
         Ok(())
@@ -764,16 +769,21 @@ mod tests {
         }
 
         let fixture = ProtectedEntryFixture::new()?;
-        let expected = LocalIdentityKeyringV2::from(fixture.v1_keyring()).encode()?;
+        let expected = serde_json::to_string(&LocalIdentityKeyringVersions::from(
+            LocalIdentityKeyringV2::from(fixture.v1_keyring()),
+        ))?;
         assert!(expected.contains(r#""wrappedAppKey":{"version":"V1","data":{"#));
         let reordered: DataFirst<Payload> = serde_json::from_str(&expected)?;
-        let decoded = LocalIdentityKeyring::decode(&serde_json::to_string(&reordered)?)?;
-        assert_eq!(decoded.encode()?.cmp(&expected), Ordering::Equal);
+        let stored: StoredLocalIdentityKeyring =
+            serde_json::from_str(&serde_json::to_string(&reordered)?)?;
+        let decoded = LocalIdentityKeyring::from(stored);
         let entry = decoded.entry(fixture.entry.identity_id());
         let signing_key = entry
             .require_protected()?
             .signing_public_key(&fixture.app_key)?;
         assert_eq!(signing_key, fixture.signing_public_key);
+        let rewritten = serde_json::to_string(&LocalIdentityKeyringVersions::from(decoded))?;
+        assert_eq!(rewritten.cmp(&expected), Ordering::Equal);
         Ok(())
     }
 
@@ -791,7 +801,7 @@ mod tests {
                 "/entries/0/wrappedAppKey",
             ),
             (
-                serde_json::from_str(&current.encode()?)?,
+                serde_json::to_value(LocalIdentityKeyringVersions::from(current))?,
                 "/data/entries/0",
                 "/data/entries/0/wrappedAppKey/data",
             ),
@@ -812,15 +822,22 @@ mod tests {
                 .collect(),
             );
             assert_eq!(entry.as_array().map(Vec::len), Some(4));
-            assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&positional)?).is_err());
+            assert!(StoredLocalIdentityKeyring::deserialize(&positional).is_err());
+
+            let mut ordinal = wire.clone();
+            *ordinal
+                .pointer_mut(payload_path)
+                .and_then(|record| record.get_mut("protection"))
+                .ok_or_else(|| anyhow::anyhow!("missing protection tag"))? = 2.into();
+            assert!(StoredLocalIdentityKeyring::deserialize(&ordinal).is_err());
 
             let record = wire
                 .pointer_mut(payload_path)
                 .ok_or_else(|| anyhow::anyhow!("missing key"))?;
             *record = Value::Array(
                 [
-                    "version",
                     "protection",
+                    "version",
                     "kdf",
                     "iterations",
                     "salt",
@@ -833,7 +850,7 @@ mod tests {
                 .collect(),
             );
             assert_eq!(record.as_array().map(Vec::len), Some(8));
-            assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&wire)?).is_err());
+            assert!(StoredLocalIdentityKeyring::deserialize(&wire).is_err());
         }
         Ok(())
     }
@@ -846,13 +863,13 @@ mod tests {
         let payload = fixture.entry.wrapped_app_key();
         let tag = crate::WrappedDeviceIdentityV1::VERSION;
         let keyring = LocalIdentityKeyringV2::from(fixture.v1_keyring());
-        let mut wire: Value = serde_json::from_str(&keyring.encode()?)?;
+        let mut wire = serde_json::to_value(LocalIdentityKeyringVersions::from(keyring))?;
         let mut mismatched = wire.clone();
         *mismatched
             .get_mut("version")
             .ok_or_else(|| anyhow::anyhow!("missing parent version"))? =
             serde_json::to_value(LocalIdentityKeyringV1::VERSION)?;
-        assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&mismatched)?).is_err());
+        assert!(StoredLocalIdentityKeyring::deserialize(&mismatched).is_err());
         for invalid in [
             serde_json::to_value(payload)?,
             serde_json::json!({"version":0,"data":payload}),
@@ -874,7 +891,7 @@ mod tests {
             *wire
                 .pointer_mut("/data/entries/0/wrappedAppKey")
                 .ok_or_else(|| anyhow::anyhow!("missing protected key"))? = invalid;
-            assert!(LocalIdentityKeyring::decode(&serde_json::to_string(&wire)?).is_err());
+            assert!(StoredLocalIdentityKeyring::deserialize(&wire).is_err());
         }
         Ok(())
     }

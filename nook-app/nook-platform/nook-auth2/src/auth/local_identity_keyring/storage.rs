@@ -1,70 +1,122 @@
-//! Released keyrings have a numeric header. New records store the tagged family.
-use serde::de::Error;
-use serde_json::{Map, Value};
+//! One compatibility boundary for the released numeric keyring and tagged records.
+use serde::Deserialize;
 
 use super::{
-    LocalIdentityKeyringV1, LocalIdentityKeyringV2, LocalIdentityKeyringVersions, VersionFamily,
-    Versioned,
+    LocalIdentityKeyringV1, LocalIdentityKeyringV2, LocalIdentityKeyringVersions, ObjectVersion,
+    VersionFamily, Versioned,
 };
 
-impl LocalIdentityKeyringV2 {
-    /// Only persist validated keys, with the family variant as the sole version tag.
-    pub fn encode(&self) -> serde_json::Result<String> {
-        self.validate()
-            .map_err(|_| serde_json::Error::custom("invalid local identity keyring"))?;
-        serde_json::to_string(&LocalIdentityKeyringVersions::V2(self.clone()))
-    }
+/// An admitted current keyring. The storage caller owns the format and I/O.
+#[derive(Deserialize)]
+#[serde(try_from = "Input")]
+pub struct StoredLocalIdentityKeyring(LocalIdentityKeyringV2);
 
-    /// Serde derives accept positional structs and numeric enum indices. Inspect
-    /// only the required object boundaries, then decode the original bytes so
-    /// that duplicate fields remain visible to the derived types.
-    pub fn decode(raw: &str) -> serde_json::Result<Self> {
-        let invalid = || serde_json::Error::custom("invalid local identity keyring");
-        let fields: Map<String, Value> = serde_json::from_str(raw)?;
-        let keyring = match fields.get("version") {
-            Some(Value::Number(version))
-                if version.as_u64() == Some(u64::from(LocalIdentityKeyringV1::VERSION.get()))
-                    && fields.len() == 2 =>
+impl From<StoredLocalIdentityKeyring> for LocalIdentityKeyringV2 {
+    fn from(stored: StoredLocalIdentityKeyring) -> Self {
+        let StoredLocalIdentityKeyring(keyring) = stored;
+        keyring
+    }
+}
+
+// The two layouts have disjoint root keys and version types. Require named
+// objects and textual tags before the flattened record claims its fields.
+// The shape checks reject extra root keys before flatten filters them out.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Input {
+    Released {
+        #[serde(flatten)]
+        _shape: Released,
+        #[serde(flatten)]
+        keyring: LocalIdentityKeyringV1,
+    },
+    Tagged {
+        #[serde(flatten)]
+        _shape: Tagged<Rows>,
+        #[serde(flatten)]
+        keyring: LocalIdentityKeyringVersions,
+    },
+}
+
+// Untagged struct variants require maps. Ordinary structs would also admit
+// positional arrays, and buffered enum tags can otherwise be numeric indices.
+// Only the actual family and payload derives interpret the field values.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Released {
+    Object {
+        #[serde(rename = "version")]
+        _number: ObjectVersion,
+        #[serde(rename = "entries")]
+        _entries: Vec<Entry<Protection>>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Tagged<T> {
+    Object {
+        #[serde(rename = "version")]
+        _text: String,
+        #[serde(rename = "data")]
+        _data: T,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Rows {
+    Object {
+        #[serde(rename = "entries")]
+        _entries: Vec<Entry<Tagged<Protection>>>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Entry<T> {
+    Object {
+        #[serde(rename = "wrappedAppKey")]
+        _key: T,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Protection {
+    Object {
+        #[serde(rename = "protection")]
+        _text: String,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("invalid local identity keyring")]
+struct InvalidKeyring;
+
+impl TryFrom<Input> for StoredLocalIdentityKeyring {
+    type Error = InvalidKeyring;
+
+    fn try_from(input: Input) -> Result<Self, Self::Error> {
+        let family = match input {
+            Input::Released { keyring, .. }
+                if keyring.version == LocalIdentityKeyringV1::VERSION =>
             {
-                let entries = fields
-                    .get("entries")
-                    .and_then(Value::as_array)
-                    .ok_or_else(invalid)?;
-                for entry in entries {
-                    entry
-                        .get("wrappedAppKey")
-                        .and_then(|record| record.get("protection"))
-                        .and_then(Value::as_str)
-                        .ok_or_else(invalid)?;
-                }
-                LocalIdentityKeyringVersions::V1(serde_json::from_str(raw)?)
+                LocalIdentityKeyringVersions::V1(keyring)
             }
-            Some(Value::String(_)) => {
-                let entries = fields
-                    .get("data")
-                    .and_then(|data| data.get("entries"))
-                    .and_then(Value::as_array)
-                    .ok_or_else(invalid)?;
-                for entry in entries {
-                    let key = entry.get("wrappedAppKey").ok_or_else(invalid)?;
-                    key.get("version")
-                        .and_then(Value::as_str)
-                        .ok_or_else(invalid)?;
-                    key.get("data")
-                        .and_then(|record| record.get("protection"))
-                        .and_then(Value::as_str)
-                        .ok_or_else(invalid)?;
-                }
-                match serde_json::from_str(raw)? {
-                    LocalIdentityKeyringVersions::V1(_) => return Err(invalid()),
-                    current @ LocalIdentityKeyringVersions::V2(_) => current,
-                }
-            }
-            _ => return Err(invalid()),
+            Input::Tagged {
+                keyring: current @ LocalIdentityKeyringVersions::V2(_),
+                ..
+            } => current,
+            Input::Released { .. }
+            | Input::Tagged {
+                keyring: LocalIdentityKeyringVersions::V1(_),
+                ..
+            } => return Err(InvalidKeyring),
         };
-        let current = keyring.curr();
-        current.validate().map_err(|_| invalid())?;
-        Ok(current)
+        let current = family.curr();
+        current.validate().map_err(|_| InvalidKeyring)?;
+        Ok(Self(current))
     }
 }
 
@@ -81,12 +133,15 @@ mod tests {
         };
         let v1 = serde_json::to_string(&historical)?;
         assert_eq!(v1, r#"{"version":1,"entries":[]}"#);
-        let current = LocalIdentityKeyring::decode(&v1)?;
+        let stored: StoredLocalIdentityKeyring = serde_json::from_str(&v1)?;
+        let current = LocalIdentityKeyring::from(stored);
+        let encoded = serde_json::to_string(&LocalIdentityKeyringVersions::from(current))?;
+        assert_eq!(encoded, r#"{"version":"V2","data":{"entries":[]}}"#);
+        let reopened: StoredLocalIdentityKeyring = serde_json::from_str(&encoded)?;
         assert_eq!(
-            current.encode()?,
-            r#"{"version":"V2","data":{"entries":[]}}"#
+            LocalIdentityKeyring::from(reopened),
+            LocalIdentityKeyring::empty()
         );
-        assert_eq!(LocalIdentityKeyring::decode(&current.encode()?)?, current);
         Ok(())
     }
 
@@ -102,6 +157,8 @@ mod tests {
             r#"{"version":1,"version":1,"entries":[]}"#,
             r#"{"version":1,"entries":[],"entries":[]}"#,
             r#"{"version":1,"entries":[],"extra":0}"#,
+            r#"{"version":1,"entries":[],"data":{"entries":[]}}"#,
+            r#"{"version":"V2","entries":[],"data":{"entries":[]}}"#,
             r#"{"version":1,"entries":[]} {}"#,
             r#"{"entries":[]}"#,
             r#"[1,[]]"#,
@@ -118,7 +175,7 @@ mod tests {
             r#"{"data":{"entries":[]},"version":"V2","extra":true}"#,
             r#"{"data":{"entries":[]},"version":"V2"} {}"#,
         ] {
-            assert!(LocalIdentityKeyring::decode(invalid).is_err());
+            assert!(serde_json::from_str::<StoredLocalIdentityKeyring>(invalid).is_err());
         }
     }
 }
