@@ -13,7 +13,7 @@ initiating normal window.
 Both surfaces use the same device-protection component. A launcher reuses only
 a tab whose intent matches the requested action. It leaves an open tab with
 another intent untouched and opens the requested intent in a separate tab in
-that window. When the user connects an identity, the extension sends its
+that window. When the user connects a keyring, the extension sends its
 public keys directly to the configured Simple Vault deployment.
 That deployment remains the only surface for creating, importing, unlocking,
 browsing, editing, recovering, and administering vaults.
@@ -35,13 +35,13 @@ The extension owns browser-only responsibilities:
   prompt while preserving browser/security-key fallback.
 
 These responsibilities form two user-facing components: the selected virtual
-identity acting through the extension's protected local device key and its
+keyring acting through the extension's protected local device key and its
 authorized relationship with a website/origin, then password and
 website-passkey integration backed by an authorized Simple Vault. The first
-belongs to identity management. The second operates on vault-owned content.
+belongs to keyring management. The second operates on vault-owned content.
 Pairing or trusting a site does not create a vault, and a provider credential
 does not authorize decryption. See
-[identity-vault-architecture.md](../../../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md).
+[keyring-vault-architecture.md](../../../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md).
 
 The extension is a Simple Vault capability. It must never pair with, receive a
 grant from, inject a content script into, or open Sentinel Vault. Rust/WASM
@@ -60,11 +60,11 @@ application capability checks enforce the vault-type boundary.
   - **Responsibility:** The panel the toolbar icon opens, docked at full height
     beside the page. It stays open across tab switches in its window. Each
     state has at most one primary action, such as Use my passkey, Unlock,
-    Connect an identity, or the Fill of a single listed login. Passkey
+    Connect a keyring, or the Fill of a single listed login. Passkey
     setup and unlock run in place. The connect card stays in place too: it
-    follows the one Nook tab where the identity is connected. The panel
-    also offers Open vault, Lock, and Connect another identity. It groups This
-    site's items by connected identity and vault. Its gates and connect card
+    follows the one Nook tab where the keyring is connected. The panel
+    also offers Open vault, Lock, and Connect another keyring. It groups This
+    site's items by connected keyring and vault. Its gates and connect card
     are the companion's keytag cards: a cut corner, monospace labels, and a
     square action bar.
 - **Authentication tab**
@@ -73,7 +73,7 @@ application capability checks enforce the vault-type boundary.
     It creates or unlocks the extension device with the device-protection
     component it shares with the side panel, then starts pairing.
 - **Extension background/WASM runtime**
-  - **Responsibility:** Local device key, selected identity, encrypted state, sync, domain matching, and fill authorization
+  - **Responsibility:** Local device key, selected keyring, encrypted state, sync, domain matching, and fill authorization
 - **In-page auth gate**
   - **Responsibility:** Universal Sign in with Nook gate plus optional unlock/select/fill/save actions
 - **Content script**
@@ -109,7 +109,7 @@ keeps Continue disabled until both are valid.
 panel and the shared authentication tab contain the standard device-protection
 component because WebAuthn needs an extension-owned document and a user
 gesture. The side panel also shows non-secret metadata of the site-bound items
-Rust matches to the current site (type, title, account, saved host, identity
+Rust matches to the current site (type, title, account, saved host, keyring
 and vault), with Fill for a login and Fill code for an authenticator. It is not
 a vault browser: it cannot search other sites, reveal a password, code or key,
 or create, edit, delete, recover, or administer vault items. A bounded extension-owned
@@ -125,8 +125,8 @@ administer vault items.
    separate extension device. Rust/WASM protects its private key with
    WebAuthn PRF. [Unlock](#device-protection-failures) also requires PRF.
 3. When the person unlocks or sets up the extension in the side panel with
-   no identity connected, the panel starts the connect itself, once. Otherwise
-   the user starts it with Connect an identity, Connect another identity, or
+   no keyring connected, the panel starts the connect itself, once. Otherwise
+   the user starts it with Connect a keyring, Connect another keyring, or
    Connect / pair in the authentication tab. The extension
    then opens the configured Simple Vault `/extension-connect` route. The
    route receives the extension's runtime id and public device request. It
@@ -134,12 +134,12 @@ administer vault items.
    requesting window, under the [connect tab](#connect-tab) rule. The side
    panel opens that route directly, never the authentication tab.
    - The route carries no start choice. The page owns create, join, and the
-     identity choice.
+     keyring choice.
    - A browser with no keyring shows its first-run screen. There the person
-     creates the identity or joins with Add this device. Creating it runs
+     creates the keyring or joins with Add this device. Creating it runs
      the website's normal first run with the website's own passkey: the sync
-     provider's identities, or a new identity named here. The consent then
-     approves the extension, which selects that identity's first vault.
+     provider's keyrings, or a new keyring named here. The consent then
+     approves the extension, which selects that keyring's first vault.
    - A browser that already holds a keyring shows its card with the request
      beside it. Its one action unlocks the keyring; no vault opens. The
      consent follows in place, whether or not the keyring has a vault yet.
@@ -154,7 +154,7 @@ administer vault items.
    sends it.
 5. Simple Vault shows explicit consent. Approving adds the extension to the
    keyring as an app with its own key, through the Rust/WASM authorization
-   boundary (`add_identity_member`): each vault's DEK is encrypted to that
+   boundary (`add_keyring_member`): each vault's DEK is encrypted to that
    key. Only the Simple app adds the extension; Sentinel never connects to it.
    There is no vault-level approval.
 6. Simple Vault sends the keyring approval: the keyring's control log, the
@@ -165,7 +165,7 @@ administer vault items.
    key; an extension that cannot join (locked, say) stores nothing, and the
    website shows the approval as not taken.
 7. The extension is connected to the keyring once it joined: it records the
-   keyring (`nook:extension-keyring:<identity id>`) with its app key there
+   keyring (`nook:extension-keyring:<keyring id>`) with its app key there
    and the approved access, and lists it in the side panel even with no
    vault. Each vault it pairs carries a current, non-revoked approval and key
    envelope for its protected device. A member extension's Connect starts
@@ -235,12 +235,12 @@ port name. Leaving the route closes the port.
 
 - **`opened`:** the page loaded and opened the port.
 - **`unlock`:** the browser holds a vault. The person unlocks it and chooses
-  the identity to connect.
+  the keyring to connect.
 - **`choosing`:** the browser holds no vault. The person creates a first vault
   or joins.
 - **`creating`:** an actual creation is under way. That is a first-vault setup
   in its Protect or Backup stage, a creation waiting for this device, or the
-  new-identity flow.
+  new-keyring flow.
   - Starting the app is not creating. While the app initializes with no
     creation under way, the page reports nothing after `opened`.
   - A join in progress stays on `choosing`.
@@ -256,10 +256,10 @@ The protocol rules:
 
 - `ExtensionConnectSteps` decodes each message strictly. An unknown kind,
   reason, or field is a protocol failure.
-- A step carries no identity data and grants nothing.
+- A step carries no keyring data and grants nothing.
 - The page sends `approved` only after the grant and event-log
   `onMessageExternal` delivery returned success. The panel's re-read therefore
-  sees the imported identity.
+  sees the imported keyring.
 - The page skips a step equal to the one it just sent: the same kind, and for
   `failed` the same reason. The panel shows the latest step.
 - The page opens one port per page. It never reconnects, retries, or polls
@@ -268,9 +268,9 @@ The protocol rules:
   consent flow is unaffected.
 
 - **Prohibited:** send `approved` once the vault approved the device but before
-  the extension took the grant, or add the identity's label to a step.
+  the extension took the grant, or add the keyring's label to a step.
 - **Required:** derive `approved` from the consent workflow's delivered
-  outcome alone. Keep every step free of identity data.
+  outcome alone. Keep every step free of keyring data.
 
 #### Connect port admission
 
@@ -308,7 +308,7 @@ document. Each open side panel, one per window, therefore sees each page's port.
   connect tab. The card returns, and nothing reconnects.
 - After `approved`, the panel closes the port.
 - A status change that moves the panel to another view also closes the port,
-  for example Use this identity or a lock. The
+  for example Use this keyring or a lock. The
   [Toolbar Behavior](#toolbar-behavior) connecting state describes the result.
 
 - **Prohibited:** a panel follows the first trusted port that arrives, from
@@ -330,7 +330,7 @@ This rule applies to both supported starting points:
   keyring runs the website's normal first run with the website's own passkey.
   The consent then approves the extension.
 - **Existing website vault:** the website, unlocked with its own passkey,
-  approves the extension as another app of the identity. Rust adds a
+  approves the extension as another app of the keyring. Rust adds a
   vault-key envelope for the extension public key.
 
 Each app unlocks and locks on its own. Refreshing the page, locking and
@@ -364,31 +364,31 @@ intact.
     establishes credential absence.
   - **Passkey locked:** Unlock with passkey, run in place.
   - **Unlocked with a paired vault:** This site leads, with one section for
-    each connected identity and vault. The identity sync status and Connect
-    another identity follow those sections. Connect another identity starts
+    each connected keyring and vault. The keyring sync status and Connect
+    another keyring follow those sections. Connect another keyring starts
     a connect at once and shows the connect card in place while it runs. This
-    site has no separate list of identities; All connections lists them.
+    site has no separate list of keyrings; All connections lists them.
     The footer offers All connections only on This site, and only while the
     unlocked panel has paired vaults.
   - **All connections:** a page of the panel, with Back to This site. Each
-    connected identity is a keytag card listing its vaults: what each vault
+    connected keyring is a keytag card listing its vaults: what each vault
     does, the default one marked, and Make default on the others. The
-    unlocked identity is tagged Unlocked; another identity is tagged Locked
-    and offers Use this identity, which locks this one and shows that
-    identity's own unlock in place. The footer leaves while it shows, and a
+    unlocked keyring is tagged Unlocked; another keyring is tagged Locked
+    and offers Use this keyring, which locks this one and shows that
+    keyring's own unlock in place. The footer leaves while it shows, and a
     lock or a vault list that is no longer paired returns to This site.
   - **Unlocked with no paired vault:** the connect card leads with one action,
-    Connect an identity. Right after an unlock or setup in the panel,
+    Connect a keyring. Right after an unlock or setup in the panel,
     connecting is the only next step, so the panel starts it at once, once;
-    after the tab closes or the connect fails, the card offers Connect an
-    identity.
-  - **Next identity's key:** when Rust stages a new identity, its passkey
+    after the tab closes or the connect fails, the card offers Connect a
+    keyring.
+  - **Next keyring's key:** when Rust stages a new keyring, its passkey
     setup runs in place with Cancel. The ceremony replaces the page
     content; the footer keeps its own rule. Status re-reads leave that
     ceremony in place until it ends.
     - Cancel ends the connect. The panel then shows its current page.
-    - While no identity is connected, that page is the connect card.
-    - With paired vaults, it is This site with Connect another identity. It
+    - While no keyring is connected, that page is the connect card.
+    - With paired vaults, it is This site with Connect another keyring. It
       is All connections when the footer opened that page during the
       ceremony.
   - **Connecting in the Nook tab:** the service worker opened or reused the
@@ -403,15 +403,15 @@ intact.
     - A `failed` step shows the page's failure line. The person retries in the
       tab.
     - `approved` ends the connect. The panel reads its vaults again, so the
-      new identity appears at once.
+      new keyring appears at once.
     - A closed, reloaded, or navigated tab returns the card.
     - Each of these returns the card with an alert:
       - a protocol failure;
       - a sender check that could not be evaluated;
       - a tab that could not open.
     - Closing the panel ends the connect.
-    - Use this identity on All connections ends the connect too. It locks
-      this identity, and the status change that moves the panel to another
+    - Use this keyring on All connections ends the connect too. It locks
+      this keyring, and the status change that moves the panel to another
       view stops a running connect: the panel closes the page's port, and the
       connect state resets. A lock or lease expiry elsewhere does the same.
       - The Nook tab stays open, and its page flow is unaffected. A grant that
@@ -419,7 +419,7 @@ intact.
   - **Failure:** a device-status error or an initialization failure shows a
     failure view, never the setup ceremony. A paired-vault load failure shows
     its own failure view rather than the no-vault state.
-- Neither connecting an identity nor All connections opens the
+- Neither connecting a keyring nor All connections opens the
   authentication tab.
 - The panel follows device state that changes elsewhere, such as an unlock in
   the authentication tab or a lease expiry. It re-queries status
@@ -433,13 +433,13 @@ intact.
   - It follows tab activation and URL changes in the panel's window. It also
     lists again when a site page starts or stops showing an authenticator
     setup, which the worker announces on the vault revision channel.
-  - It shows one section for each paired identity and vault that a
+  - It shows one section for each paired keyring and vault that a
     password-filling grant covers. The header names both, as in
     "Personal · test". Rust supplies "Unnamed vault" for a missing vault name.
   - A row does not repeat its vault name.
   - A section with no matching row shows "Nothing for this site".
-  - A section of an identity other than the unlocked one carries the
-    other-identity tag ("Locked" in English).
+  - A section of a keyring other than the unlocked one carries the
+    other-keyring tag ("Locked" in English).
   - When no section lists a row, Rust's copy for the page's need names the site
     above the sections.
   - One listed row, counted across all sections, gets the primary action.
@@ -447,8 +447,8 @@ intact.
   - A tab without a website shows "No website in this tab". A Nook vault app
     shows "Nook can't fill on this page". Neither shows a Fill button.
   - Those pages, and a page no connected vault fills, still list each
-    connected identity and vault as an "identity · vault" header, so an
-    identity connected a moment ago shows at once. The panel re-reads its
+    connected keyring and vault as a "keyring · vault" header, so a
+    keyring connected a moment ago shows at once. The panel re-reads its
     vaults when the connect page reports `approved`, so no refresh is needed.
   - The [side-panel This site and Fill route](#side-panel-this-site-and-fill-route)
     requirement governs the listing and Fill.
@@ -471,19 +471,19 @@ intact.
   a connected unlock never auto-opens Simple Vault.
 - The extension serves several vaults at once: it keeps one grant per paired
   vault and fills passwords and passkeys from all of them. The companion home
-  groups paired vaults by their required identity labels. Each row
+  groups paired vaults by their required keyring labels. Each row
   shows the vault's item count, from the unlocked Rust/WASM projection, and
   what the grant allows (passwords, passkeys); unavailable counts stay hidden
   rather than guessed.
 - One paired vault is the default: new logins are saved there and it leads
   every list. Make default on another row rewrites only the setup record
   (`select_default_vault` in the companion core); grants are untouched.
-- Connect another identity starts pairing (it is the primary action while no
+- Connect another keyring starts pairing (it is the primary action while no
   vault is paired, or when the tab was opened to pair); Open Nook opens the
-  web app. When the unlocked key already belongs to a replicated identity, the
-  next identity first gets its own key (see Identity membership).
-- A group whose key is not the unlocked one offers Use this identity: the
-  extension selects that identity and asks for its own unlock.
+  web app. When the unlocked key already belongs to a replicated keyring, the
+  next keyring first gets its own key (see Keyring membership).
+- A group whose key is not the unlocked one offers Use this keyring: the
+  extension selects that keyring and asks for its own unlock.
 - The tab starts the Simple Vault approval route only after an explicit
   Connect / pair action (or Open Simple Vault).
 - The Simple Vault header vault menu lists every local vault in the viewport.
@@ -493,7 +493,7 @@ intact.
 - The companion tab can start pairing another vault while a grant already
   exists.
 - Never put vault item browsing or editing in the launcher or the side
-  panel. Connection settings (the default vault, which identity is
+  panel. Connection settings (the default vault, which keyring is
   unlocked) are not vault management and may appear in both.
 - Management actions originating from the widget open the corresponding Simple
   Vault route rather than recreating that interface in the extension.
@@ -562,7 +562,7 @@ The extension page itself remains a `chrome-extension://` origin. Its WebAuthn
 option builders omit `rp.id` / `rpId` so Chromium selects the isolated
 extension RP ID; the Simple Vault website supplies `localhost` explicitly.
 Internal Playwright tests may continue to use loopback HTTP when real browser
-identity and provider ceremonies are stubbed.
+keyring and provider ceremonies are stubbed.
 
 The manifest and runtime authorization bind each deployed extension to the
 matching isolated Simple origin. Sentinel origins cannot message or approve the
@@ -682,8 +682,8 @@ resolves it again at Fill time.
      list.
 8. Rust filters every grant's matches by the page need and presents one
    section for each password-filling grant.
-   - Identities follow the order of their first grant.
-   - An identity's vaults stay adjacent, in grant order.
+   - Keyrings follow the order of their first grant.
+   - A keyring's vaults stay adjacent, in grant order.
    - Rows follow kind, then title, then account.
    - Rust selects every label, action, section-empty and empty-state key.
 9. The service worker checks the generation again after the listing.
@@ -693,7 +693,7 @@ The listing obeys these rules:
 
 - The reply holds the Rust display host and Rust's presentation: the sections
   and a summary.
-  - A section holds the identity label, the vault label, the vault's store id,
+  - A section holds the keyring label, the vault label, the vault's store id,
     and either its rows or Rust's section-empty key. Only the vault label can
     use Rust's unnamed-label key.
   - A row holds the type, opaque item id, type label key, title, account,
@@ -702,7 +702,7 @@ The listing obeys these rules:
     `Empty`, with Rust's empty state for the page's need.
 - The reply carries no password, TOTP seed or code, key, passkey private data,
   saved website URL, tab URL, authorization generation, or device key.
-- The panel derives a section's other-identity tag from the section's vault
+- The panel derives a section's other-keyring tag from the section's vault
   store id and the paired-vault groups it already holds. A section is current
   only when the group that holds its vault has the unlocked key.
 - The route never opens the authentication tab.
@@ -871,13 +871,13 @@ Fill code runs the Fill gates above with these differences:
   other sender outside the extension. Content scripts never reach it directly.
 - Only the service worker may send a request that does any of these:
   - reveals a login, or lists or uses authenticators or passkeys;
-  - writes, imports, exports, or pairs vault data, or joins or refreshes an
-    identity;
-  - stages a login save or seals identity material;
+  - writes, imports, exports, or pairs vault data, or joins or refreshes a
+    keyring;
+  - stages a login save or seals keyring material;
   - resets the session or classifies grant authority.
 - The remaining session requests are accepted from the service worker or an
   extension page. They cover device status, setup, recovery, unlock, and lock.
-  They also cover identity connection and activation, the vault summary, and
+  They also cover keyring connection and activation, the vault summary, and
   login listing.
   - The session login listing returns each login's secret id, username, and
     saved website URL and host, never a password. The service worker and
@@ -892,11 +892,11 @@ Fill code runs the Fill gates above with these differences:
   side-panel requests and these others:
   - **Service worker:** lock, open vault, and begin pairing for the
     [connect tab](#connect-tab).
-  - **Paired vaults:** the vault query, the identity refresh, and select
+  - **Paired vaults:** the vault query, the keyring refresh, and select
     default for Make default.
   - **Session:** the status, setup, and unlock requests of the shared
     device-protection component. It also holds the begin and cancel
-    identity-connection requests, and activate identity for Use this identity.
+    keyring-connection requests, and activate keyring for Use this keyring.
   - The panel sends no companion-launcher request.
   - None of them lists logins, reveals a credential, or returns a vault secret.
 
@@ -1511,25 +1511,28 @@ create a passkey. Creation
 always requires that choice. A failed unlock never changes the device's
 protection method.
 
-### Paired-vault identity label
+### Paired-vault keyring label
 
-Approvals and stored grants require a nonempty `identityLabel` from
-the web app's identity snapshot. Reject missing and empty labels. The
-label groups vaults in companion home and identifies each This site
+Use `keyringId` and `keyringLabel` in application code. Require a nonempty
+label from the web app's keyring snapshot. Preserve `identityId`,
+`identityLabel` and `identityEvents` in `ExtensionKeyringApproval`.
+Stored grants retain `StoredExtensionPairingGrant.identityLabel` and
+`StoredExtensionKeyring` retains `identityId` and `identityLabel`.
+The label groups vaults in companion home and identifies each This site
 section. It conveys no authority. A vault itself may be unnamed.
 
-### Identity membership
+### Keyring membership
 
-The extension is a member device of each identity it connects, the way a new
+The extension is a member device of each keyring it connects, the way a new
 phone or computer is.
 
 - **Join:** The web app adds the extension's app key to the keyring by the
-  keys its connect request carried (`add_identity_member`): Rust checks the
+  keys its connect request carried (`add_keyring_member`): Rust checks the
   app id against the public key and encrypts every vault's DEK at its current
   epoch to it. The approval carries the keyring's control log; the offscreen
-  session completes the join from it (`join_identity_from_log`), so the key's
-  local identity takes the keyring's id. It then opens each vault from the
-  records the approval carried (`connect_identity_vault_from_records`) and
+  session completes the join from it (`join_keyring_from_log`), so the key's
+  local keyring takes the keyring's id. It then opens each vault from the
+  records the approval carried (`connect_keyring_vault_from_records`) and
   enrolls in it; no vault is paired first. No sync provider is needed; a
   keyring vault this browser does not hold arrives through the keyring's
   providers. The first vault the extension pairs becomes the one it fills
@@ -1558,11 +1561,11 @@ phone or computer is.
     error on the website. The website's save stands, and the next provider
     change sends the whole set again.
 - **Later vaults:** Each unlock in the side panel or the authentication tab
-  refreshes the unlocked identity, under the keyring the extension joined;
-  a keyring joined with no vault pairs its first ones here. The extension unions the identity's log
+  refreshes the unlocked keyring, under the keyring the extension joined;
+  a keyring joined with no vault pairs its first ones here. The extension unions the keyring's log
   with every sync provider that replicates it. It then pairs each vault the
-  identity grants it and it holds no grant for. Rust
-  plans the vaults (`IdentityVaultPairingPlan`); vaults the identity has not
+  keyring grants it and it holds no grant for. Rust
+  plans the vaults (`KeyringVaultPairingPlan`); vaults the keyring has not
   granted it yet are reported, not skipped. The same refresh reads every
   vault the extension already holds again through the keyring's first
   provider it can open, so changes from the keyring's other apps arrive
@@ -1570,30 +1573,30 @@ phone or computer is.
   pairs nothing further. A keyring with no sync provider has nothing to
   refresh through: vaults created after the join reach the extension once
   the keyring has one.
-  - The refresh reply names provider ids only. The identity's provider stays
+  - The refresh reply names provider ids only. The keyring's provider stays
     saved in the session, so no credential travels to the service worker.
   - A local folder belongs to the web app's origin, so the extension opens
     no vault through one.
-- **One key per identity:** The identity directory binds one app key to one
-  local identity, as on the web app. Rust decides which key connects the next
-  identity (`IdentityDirectory::connection_key`):
-  - a key whose identity has no replicated log keeps connecting vaults itself,
+- **One key per keyring:** The keyring directory binds one app key to one
+  local keyring, as on the web app. Rust decides which key connects the next
+  keyring (`KeyringDirectory::connection_key`):
+  - a key whose keyring has no replicated log keeps connecting vaults itself,
     including vaults paired one by one;
-  - a key of a replicated identity stages a new local identity, whose passkey
+  - a key of a replicated keyring stages a new local keyring, whose passkey
     setup creates the key the next approval is sealed to.
-- **Binding:** `IdentityDirectory::invitation_binding` refuses an invite for a
-  key that already belongs to another identity, and an identity another local
-  key already holds, instead of merging identities.
-- **Switching:** One identity is unlocked at a time. Grants keep their key's app
+- **Binding:** `KeyringDirectory::invitation_binding` refuses an invite for a
+  key that already belongs to another keyring, and a keyring another local
+  key already holds, instead of merging keyrings.
+- **Switching:** One keyring is unlocked at a time. Grants keep their key's app
   id, so the authentication tab and the side panel's All connections group
-  vaults by key and offer Use this identity for the others, which selects
-  that identity and locks the current one. The side panel's This site
-  sections name each identity and vault and offer no per-identity actions.
+  vaults by key and offer Use this keyring for the others, which selects
+  that keyring and locks the current one. The side panel's This site
+  sections name each keyring and vault and offer no per-keyring actions.
 
 - **Installation key:** Create an extension-specific Nook device key instead of
   reusing or scraping the `simple.nokey.sh` browser private key.
   - Existing wire fields call it a device identity.
-  - The target model treats it as a key acting for a selected virtual identity.
+  - The target model treats it as a key acting for a selected virtual keyring.
   - Keep its approval and revocation boundary separate to limit blast radius.
 - **Runtime ownership:** TypeScript performs browser ceremonies and message
   transport.

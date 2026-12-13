@@ -64,7 +64,7 @@ const ICLOUD_EVENT_RECORD_TYPE: wire::RecordKind = wire::RecordKind::NookLogEven
 const ICLOUD_CONTENT_FIELD: &str = "content";
 const ICLOUD_EVENT_ID_FIELD: &str = "event_id";
 /// Queryable field naming the log a record belongs to: `vault:<store>` or
-/// `keyring:<id>` (the location's namespace tag).
+/// `identity:<id>` (the location's namespace tag).
 const ICLOUD_LOCATION_FIELD: &str = "location";
 
 /// An owner share every adapter test routes through.

@@ -1,39 +1,40 @@
-# Unified identity and vault workspace
+# Unified keyring and vault workspace
 
 ## Product statement
 
-Identities and vaults share one workspace. An identity is the account: its
+Keyrings and vaults share one workspace. A keyring is the account: its
 own passkey, its vaults, where they are copied, and the devices that open
-them. A vault holds items. Vault pages never show identity management, and
-identity management never shows a vault's items. There is no separate
+them. A vault holds items. Vault pages never show keyring management, and
+keyring management never shows a vault's items. There is no separate
 Devices & access page, no header vault switcher, and no
 Vault/Admin/Onboard/Settings bottom navigation.
 
-In identity management, a **keyring** (Russian «связка ключей») holds the
-keys that open its vaults. Code, routes, and these specifications keep
-"identity". This browser's own key stays the **device key**, and password
-manager imports keep "identities" for their person and address items.
+Use **keyring** (Russian «связка ключей») for the
+[logical account](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md#normative-vocabulary).
+Keep published routes such as `/identities`. This browser's own key stays
+the **device key**. Password manager imports keep "identities" for person
+and address items.
 
 ## Pages and routes
 
-- **Identities hub:** `/identities`.
+- **Keyrings hub:** `/identities`.
 - **Device setup:** `/setup`.
 - **Vault (secret list):** `/vault`; `/` and `/app` resolve here.
 - **Vault → Import:** `/vault/import`.
-- **Identity → Overview:** `/identity`.
-- **Identity → Vaults:** `/identity/vaults`; alias `/admin`.
-- **Identity → Sync:** `/identity/sync`; alias `/vault/sync`.
-- **Identity → Devices:** `/identity/devices`; aliases `/vault/devices` and
+- **Keyring → Overview:** `/identity`.
+- **Keyring → Vaults:** `/identity/vaults`; alias `/admin`.
+- **Keyring → Sync:** `/identity/sync`; alias `/vault/sync`.
+- **Keyring → Devices:** `/identity/devices`; aliases `/vault/devices` and
   `/onboard`.
-- **Identity → Keys:** `/identity/keys`; alias `/devices-access`.
-- **Identity → Settings:** `/identity/settings`; alias `/settings`.
+- **Keyring → Keys:** `/identity/keys`; alias `/devices-access`.
+- **Keyring → Settings:** `/identity/settings`; alias `/settings`.
 
 - Earlier routes resolve to their current page and the URL is rewritten to the
   canonical path. Query strings and fragments are discarded as before.
 - Every route has a static shell alias in Simple, Sentinel, and unified builds
   so hosting serves the app for direct loads.
 
-## Identities hub
+## Keyrings hub
 
 - The hub shows one keyring card. **Switch keyring** on the card
   expands a list with status and three-word identifiers. On small screens
@@ -46,36 +47,36 @@ manager imports keep "identities" for their person and address items.
   active session. Select the active keyring to leave the preview.
 - The selected card groups its vaults and actions under the name, status,
   and three-word identifier. The badge on the monogram shows the key kind.
-- Status is projected from the identity directory: **Unlocked** (the current
-  identity with its device key unlocked, with or without an open vault),
-  **Locked** (current identity), **Not active here** (stored on this
+- Status is projected from the keyring directory: **Unlocked** (the current
+  keyring with its device key unlocked, with or without an open vault),
+  **Locked** (current keyring), **Not active here** (stored on this
   browser), or **Other installation**.
-- Lock and Unlock act on the identity, never on a vault. **Unlock** asks for
+- Lock and Unlock act on the keyring, never on a vault. **Unlock** asks for
   this device's passkey and leaves the card unlocked. **Lock**
   locks it again. A vault row opens that vault (asking for the passkey first
-  when the identity is locked). **Manage** unlocks if
-  needed and opens the identity's Overview.
+  when the keyring is locked). **Manage** unlocks if
+  needed and opens the keyring's Overview.
 - A locked card has no separate unlock panel; a running Sentinel quorum ceremony is the only
   panel the hub shows for unlocking.
-- When this browser lost an identity's key, the vaults it still stores keep
+- When this browser lost a keyring's key, the vaults it still stores keep
   opening from their rows (which starts key recovery). Local vaults no card lists, or every local vault when the
-  identity directory cannot be read, are listed on their own so they always
+  keyring directory cannot be read, are listed on their own so they always
   open.
 - **New vault** adds a vault to the active keyring. Even with one
   keyring, **Switch keyring** offers **Create keyring** for a
-  [new identity](#new-identity) and **Join keyring** for
-  [recovery](#recovery). **Check access** checks which identity a
+  [new keyring](#new-keyring) and **Join keyring** for
+  [recovery](#recovery). **Check access** checks which keyring a
   passkey opens.
 - A browser extension asking to connect is answered beside the current
-  identity's card, never on a page of its own. While locked, that panel
-  unlocks the identity; once unlocked, the approval itself (the extension
+  keyring's card, never on a page of its own. While locked, that panel
+  unlocks the keyring; once unlocked, the approval itself (the extension
   device and the access it asks for, with Approve and Cancel) takes its
   place, and either answer leaves the hub as it is. Both steps draw what the
   extension joins (Extension → keyring → all its vaults) instead of a
   sentence, list the access as one tile per permission, and fold the
   extension's public keys under its fingerprint. The extension always joins
   the keyring as an app with its own key, never one vault alone.
-- A locked identity never opens the old Keys page; the URL is kept and
+- A locked keyring never opens the old Keys page; the URL is kept and
   unlocking resumes it.
 
 ### First run
@@ -169,13 +170,13 @@ on direct invitation URLs. The chooser offers **Use invite link** and **Use clou
 Both routes share one action area below stages 04 and 05. Step 04 aligns with **My device**, the receiver. Step 05 aligns with **My cloud**, the source for syncing an authorized vault to this device.
 **Back** returns to first-time setup and restores focus to its entry link.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
-The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md).
+The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
 The setup guide lives at `/setup`. The **Vaults** header link opens the
-identities hub at `/identities`. Returning to the hub keeps setup separate
+keyrings hub at `/identities`. Returning to the hub keeps setup separate
 from managing an existing keyring.
 
-**Check access** on the identities hub opens the standalone passkey
+**Check access** on the keyrings hub opens the standalone passkey
 diagnostic. The diagnostic is also available in storage settings.
 
 ### Join (add this device)
@@ -200,7 +201,7 @@ two milestones.
   with its one-time passphrase, and connects the cloud account or key the
   grant specifies. A malformed link stays at 04 and offers another attempt.
   Backup discovery, passkey or recovery-word verification, and pending access
-  requests also belong to 04. Admission comes from the signed identity log.
+  requests also belong to 04. Admission comes from the signed keyring log.
   Users can retry a wrong passphrase or cloud authorization. Rust checks expiry and
   prior use during admission. An unusable invitation needs a new link.
 - **05 · Sync vault.** A signed grant for a vault on this installation
@@ -219,15 +220,15 @@ as in [first run](#first-run) to recognize a keyring before unlocking it.
 Verify access with a synced passkey, recovery words, or approval from
 a connected device. Discovery keeps the receiver at 04. A signed grant
 for this installation unlocks the explicit offline save in 05.
-[Identity recovery architecture](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+[Keyring recovery architecture](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
 
-### New identity
+### New keyring
 
-The new-identity flow opens above the workspace or locked screen because
-adopting the identity ends the current session midway. After **Name** and
-**Key**, “*identity* is ready” offers to name a first vault or choose Later. Key is one centred column like the
-Passkey step: a short title, one line that each identity has its own
-passkey, the diagram Your passkey → *identity* → Your vaults, and Create
+The new-keyring flow opens above the workspace or locked screen because
+adopting the keyring ends the current session midway. After **Name** and
+**Key**, “*keyring* is ready” offers to name a first vault or choose Later. Key is one centred column like the
+Passkey step: a short title, one line that each keyring has its own
+passkey, the diagram Your passkey → *keyring* → Your vaults, and Create
 new passkey.
 
 On a fresh device, **Protect your vault** shows **Authenticate** first for people
@@ -243,9 +244,9 @@ its own enrollment form and can cancel back to its passkey choices.
   control. The extension fills passwords from vaults, so it lives here:
   **Install extension** when it is missing, **Use with extension** when it
   is installed but this vault is not connected (it serves several vaults),
-  and an **Extension** tag once it is. There is no identity button on the
+  and an **Extension** tag once it is. There is no keyring button on the
   vault page.
-- When another device asks to join the identity, a banner above the list
+- When another device asks to join the keyring, a banner above the list
   names it with Approve, a link to Devices, and a refresh.
 - A search field, type chips, the item count, and Add sit above a two-pane
   list: items on the left, the selected item's detail sheet on the right. On
@@ -255,17 +256,17 @@ its own enrollment form and can cancel back to its passkey choices.
   (hatched, masked) until Reveal; revealed passwords and API keys show a
   strength estimate computed by nook-core from length and character mix.
 
-## Identity management
+## Keyring management
 
-- The rail runs down the left (a bottom bar on phones): the identity on top
-  (it opens the hub), then **Overview**, then the identity's parts (**Vaults**,
+- The rail runs down the left (a bottom bar on phones): the keyring on top
+  (it opens the hub), then **Overview**, then the keyring's parts (**Vaults**,
   **Sync**, **Devices**), then **Security** (**Keys**),
-  then **Settings**. Sync shows a dot while the identity is kept only here;
+  then **Settings**. Sync shows a dot while the keyring is kept only here;
   Devices shows the pending join count or a dot when a second device is the
   next step.
-- **Overview** reads the identity as one system. A header carries the
-  identity (monogram, name, fingerprint) and its protection ladder, *Only in
-  this browser → Copy kept → On several devices*, from nook-core's identity
+- **Overview** reads the keyring as one system. A header carries the
+  keyring (monogram, name, fingerprint) and its protection ladder, *Only in
+  this browser → Copy kept → On several devices*, from nook-core's keyring
   health, with the single next step. Below it, three linked tiles in the
   order things flow: Vaults (what it holds) *copied to* Sync (where it is
   copied) *opens on* Devices (where it opens), each with a count, a short list
@@ -273,43 +274,43 @@ its own enrollment form and can cancel back to its passkey choices.
   security strip links Keys.
   - An unlocked member can inspect the keyring’s creation details,
     including the founding installation and its platform when available.
-- **Vaults** creates, renames, and switches the identity's vaults.
-- **Sync** mounts providers on the identity. The provider list shows each
-  provider once; mounts recorded on the identity but not connected here are
+- **Vaults** creates, renames, and switches the keyring's vaults.
+- **Sync** mounts providers on the keyring. The provider list shows each
+  provider once; mounts recorded on the keyring but not connected here are
   a warning. Adding a provider shows no description: the page title names
   the task, and the sign-in step draws This device → the provider ← Your
   other devices above its sign-in button, with one line that the sign-in
   stays in this browser. Connect & sync does not draw it again.
   - S3-compatible storage is one step, **Connect & sync**. It lists no
-    identities and syncs the identity in use.
-- **Devices** lists the identity's apps (rename, revoke), approves or denies
-  join requests, syncs the identity log, and creates invites (Add an app,
+    keyrings and syncs the keyring in use.
+- **Devices** lists the keyring's apps (rename, revoke), approves or denies
+  join requests, syncs the keyring log, and creates invites (Add an app,
   with the same diagram as the join screen, this device filled in).
-- **Keys** says what unlocks the identity, one fact per key: how many keys
+- **Keys** says what unlocks the keyring, one fact per key: how many keys
   and whether that is enough (Add a device when there is only one), then each key with the app it unlocks, where it is kept and
   when it was last used; identifiers sit behind Details. Rename stays for
   this browser's passkey.
-- Devices and Sync act on the identity. They need the identity's app key
+- Devices and Sync act on the keyring. They need the keyring's app key
   unlocked, not an open vault.
-- An identity with no vault is managed the same way. Unlocked, its card's
-  Identity row opens its overview; Sync, Devices, Add a device, Keys, and
+- A keyring with no vault is managed the same way. Unlocked, its card's
+  Keyring row opens its overview; Sync, Devices, Add a device, Keys, and
   Settings open in place of the hub with no vault open, and Back returns to
   the overview. Vaults offers New vault on the card. A provider added there
-  is saved and receives the identity's log; the provider's identity list
-  treats the identity as the one in use, as it does with a vault open.
-  Looking at these pages never creates the identity's log: connecting a
+  is saved and receives the keyring's log; the provider's keyring list
+  treats the keyring as the one in use, as it does with a vault open.
+  Looking at these pages never creates the keyring's log: connecting a
   provider or inviting a device does. Once a provider is added, setup ends
-  on the hub with one line that the identity is set up and synced; a vault
-  the identity holds that this browser does not opens its panel there.
-- A vault of the unlocked identity that this browser does not hold opens
-  from its panel: **Open** brings it from the identity's sync provider with
-  the key the identity granted this browser. The hub shows no separate
+  on the hub with one line that the keyring is set up and synced; a vault
+  the keyring holds that this browser does not opens its panel there.
+- A vault of the unlocked keyring that this browser does not hold opens
+  from its panel: **Open** brings it from the keyring's sync provider with
+  the key the keyring granted this browser. The hub shows no separate
   "joined" banner.
-- Every vault belongs to exactly one identity. Cards list a vault under the
-  identity with a verified access record for it (the current identity first
-  when several claim it), and local vaults no identity has opened yet under
-  the current identity.
-  - Selecting a vault on the unlocked identity card opens its panel.
+- Every vault belongs to exactly one keyring. Cards list a vault under the
+  keyring with a verified access record for it (the current keyring first
+  when several claim it), and local vaults no keyring has opened yet under
+  the current keyring.
+  - Selecting a vault on the unlocked keyring card opens its panel.
     The panel shows when and where the vault was registered and which
     app registered it, when known.
 - Back on a management page returns to the page management was entered from
@@ -318,7 +319,7 @@ its own enrollment form and can cancel back to its passkey choices.
 
 ## Shell
 
-- The identities hero (live ciphertext, caret, decrypting title) appears only
+- The keyrings hero (live ciphertext, caret, decrypting title) appears only
   on the hub. Every unlocked page shares one framed sheet; nothing inside it
   is a separate card.
 - The right column stacks a page band (title, session tag, page actions), the
@@ -326,14 +327,14 @@ its own enrollment form and can cancel back to its passkey choices.
 
 ## Visual language
 
-- Shapes carry roles: key-tag frames for identity cards, tab frames for the
+- Shapes carry roles: key-tag frames for keyring cards, tab frames for the
   hero and the access gate's page bar, sheet frames for setup panels, dialogs,
   and the secret detail, nick frames for slots; lists and bands stay square.
   Filters and method choices are monospace chips; the vault's type filter is
   one outlined track.
 - Status uses monospace tags with a dot or icon, never coloured pills.
 - The first-run guide keeps its three steps below the device diagram. The
-  new-identity flow keeps its step bar and labelled Back link.
+  new-keyring flow keeps its step bar and labelled Back link.
 - Live ciphertext is decorative, `aria-hidden`, and stops for reduced motion
   and hidden tabs.
 

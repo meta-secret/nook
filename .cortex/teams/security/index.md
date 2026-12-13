@@ -20,7 +20,7 @@ Load only the category that owns the assigned security question.
 
 ## Security reference
 
-- [Identity and cryptographic specifications](../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/index.md)
+- [Keyring and cryptographic specifications](../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/index.md)
 
 ## Related team authorities
 

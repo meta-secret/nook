@@ -16,13 +16,13 @@
 
 Nook is a passwordless, local-first secrets manager.  Your vault is encrypted in
 the browser, replicated only through storage you choose, and opened only by
-identities you authorize.
+keyrings you authorize.
 
 Nook's k8s and k0s automation is Kubernetes-native: cluster Pods never run or control Docker, Podman, DinD, or another nested container runtime. BuildKit is build-only, and browser tests execute directly inside purpose-built Pods. The local-machine runtime policy remains intentionally undecided.
 
 There is no centrally hosted Nook account and no master password. Your
-browser can hold several independently protected identities. A signed
-[keyring log](nook-app/nook-platform/nook-event-log/.cortex/docs/architecture/identity-control-log.md)
+browser can hold several independently protected local key stores. A signed
+[keyring log](nook-app/nook-platform/nook-event-log/.cortex/docs/architecture/keyring-control-log.md)
 keeps membership in sync across your devices.
 
 > [!WARNING]
@@ -49,7 +49,7 @@ can be phished. Lose it, and you may lose the vault.
 
 Nook replaces that with device keys and deliberate consent:
 
-- **Locally controlled.** Each local identity owns a distinct protected app key.
+- **Locally controlled.** Each local keyring owns a distinct protected app key.
   You decide which devices can join your keyring.
 - **Ciphertext outside.** Secrets are encrypted before leaving the client.
   Providers carry data without owning access.
@@ -59,9 +59,9 @@ Nook replaces that with device keys and deliberate consent:
 - **Open machinery.** The code, protocols, and trade-offs are built in the open.
 
 **Breaking change.** Local unlock requires a passkey with WebAuthn PRF.
-PIN-protected identities, V1 keyrings and V1 wrapped keys inside V2
-keyrings no longer open. Unknown vault records remain in place and
-[block migration](nook-app/.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
+PIN-protected keys, V1 local key stores and V1 wrapped keys inside V2
+stores no longer open. Unknown vault records remain in place and
+[block migration](nook-app/.cortex/docs/spec/simple-vault-migration.md#keyring-and-provider-scope).
 If these were your only keys, the encrypted vault may be inaccessible.
 
 GitHub, Google Drive, iCloud, S3-compatible storage, and local-folder sync are
@@ -195,7 +195,7 @@ A vault may have joined that keyring on a different site. Look for the
 listed passkey domain in your passkey manager. For example, the site
 `https://localhost:5173` can use a passkey for `localhost`.
 A current backup can explicitly mark the site as `Unrecorded`. Nook
-never guesses missing hints. It rejects older, untagged identity events.
+never guesses missing hints. It rejects older, untagged keyring events.
 
 Anyone who can read the backup can see those hints and the device labels
 in the signed log. The backup picker shows the member list only after
@@ -205,7 +205,7 @@ It cannot list the passkeys stored on other devices.
 ### Devices & access
 
 Unlock your keyring and open **Overview** to check which installation
-started the log. Select a vault on the identity card to see which app
+started the log. Select a vault on the keyring card to see which app
 registered it. Nook shows these details when available.
 
 **Devices** lists the apps that belong to the keyring now.
@@ -227,16 +227,16 @@ join. An enrolled device must approve that request.
 
 | Layer                  | What it does                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Local identity keyring | Each local identity has a protected hybrid age key (ML-KEM-768 + X25519) that seals its Ed25519 signing seed. Only unlocked sessions hold plaintext. |
-| Identity directory     | Records local identities, the selected identity, public app-key membership, and locally known vault grants.                                             |
+| Local key store        | Each local keyring has a protected hybrid age key (ML-KEM-768 + X25519) that seals its Ed25519 signing seed. Only unlocked sessions hold plaintext. |
+| Keyring directory      | Records local keyrings, the selected keyring, public app-key membership, and locally known vault grants.                                             |
 | Key envelopes          | Vault keys are wrapped per authorized app key so approved installations unlock secrets without a central authority.                                    |
-| Sync transport         | Optional providers move encrypted vault events; app-ID-scoped credentials cannot cross an identity transition.                                          |
+| Sync transport         | Optional providers move encrypted vault events; app-ID-scoped credentials cannot cross a keyring transition.                                          |
 | Event log              | Content-addressed, signed events form a causal DAG so replicas converge without a central sequencer.                                                     |
 
-The shipped browser stores a local identity directory, selected identity, and
+The shipped browser stores a local keyring directory, selected keyring, and
 `local_identity_keyring_v1`. It opens the signing seed from the protected
-keyring. A standalone seed cannot restore access.
-Local encrypted identity-to-vault grants are implemented for Simple vaults.
+local key store. A standalone seed cannot restore access.
+Local encrypted keyring-to-vault grants are implemented for Simple vaults.
 Sentinel vaults still require their own quorum ceremony.
 
 ```text
@@ -286,13 +286,13 @@ nook-auth2 ─┬─> nook-authenticator-domain
 | `nook-app-common`           | Versioned persisted-type declarations and descriptors |
 | `nook-i18n`                 | Shared localization API, bundle assembly and runtime translation for feature-owned catalogs |
 | `nook-authenticator-domain` | Dependency-light closed values for passkey protection, TOTP metadata, and backup-code update policy shared across authentication, vault, and extension boundaries |
-| `nook-auth2`                | Portable identity and key access: identity directories, local keyring invariants, app keys, age envelopes, and recovery helpers                                  |
+| `nook-auth2`                | Portable keyring and key access: keyring directories, local key stores, app keys, age envelopes, and recovery helpers                                  |
 | `nook-replication`          | Portable replication: causal DAG indexing, append-only replica sets, outbox and repair planning                                                                   |
 | `nook-event-log`            | Portable vault history: canonical signed events, actor authorization, deterministic projection, key epochs                                                        |
 | `nook-core`                 | Vault application domain: typed plaintext secrets, encryption workflows, provider-neutral sync and session policy                                                 |
 | `nook-companion-core`       | Portable extension policy for authentication workflows, pairing grants, and host and field classification                                                         |
 | `nook-companion-wasm`       | Small `wasm-bindgen` bridge exposing companion policy to extension contexts                                                                                       |
-| `nook-wasm`                 | Full `wasm-bindgen` bridge, IndexedDB keyring/provider persistence, remote-provider I/O, and identity-scoped session manager                                      |
+| `nook-wasm`                 | Full `wasm-bindgen` bridge, IndexedDB keyring/provider persistence, remote-provider I/O, and keyring-scoped session manager                                      |
 | `nook-vault-simple`         | Independent Svelte 5 Simple Vault application                                                                                                                     |
 | `nook-vault-sentinel`       | Independent Svelte 5 Sentinel Vault application                                                                                                                   |
 | `nook-web-app`              | Public site and unified local e2e harness                                                                                                                         |

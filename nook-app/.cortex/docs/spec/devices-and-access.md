@@ -2,18 +2,18 @@
 
 ## Product statement
 
-- **Surface:** The identities hub and the identity **Keys** page are Nook's
-  identity-management surface (see
+- **Surface:** The keyrings hub and the keyring **Keys** page are Nook's
+  keyring-management surface (see
   [unified-workspace.md](unified-workspace.md)). The former Devices & access
   page lives on as Keys at `/identity/keys`.
   - Keys is available before a vault exists, while every vault is locked, and
     while a vault is open.
-- **Identity:** An identity is a logical account.
+- **Keyring:** A keyring is a logical account.
   - It connects protected Nook apps to vault access.
   - App keys implement that relationship internally.
   - It owns per-vault DEKs.
-- **Scope:** Explain identity, protection methods, apps, and the vaults that
-  identity can open.
+- **Scope:** Explain keyring, protection methods, apps, and the vaults that
+  keyring can open.
   - Do not present this as a universal passkey manager.
 - **User abstraction:** Show passkeys as the protection method.
   - Present each protected installation as an **App** beneath that method.
@@ -30,43 +30,43 @@
 - **Browser extension:** Treat it as another app installation.
   - The website and the extension are separate apps, each with its own app
     key and passkey. The website only ever uses its own app key.
-  - Extension setup enrolls its internal app key into a selected identity.
-  - Each further identity it joins gets its own app key, as on the web app;
+  - Extension setup enrolls its internal app key into a selected keyring.
+  - Each further keyring it joins gets its own app key, as on the web app;
     see the extension's
-    [identity membership](../../../nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md#identity-membership).
+    [keyring membership](../../../nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md#keyring-membership).
 
 See
-[identity-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md).
+[keyring-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md).
 
-## Identity and access model
+## Keyring and access model
 
-1. A person owns or joins zero or more identities.
-2. An identity contains passkey records and app public keys.
-   Creating a vault requires an identity with at least one key.
+1. A person owns or joins zero or more keyrings.
+2. A keyring contains passkey records and app public keys.
+   Creating a vault requires a keyring with at least one key.
 3. Require a WebAuthn PRF passkey for the local app key (`app_id`).
    Setup, unlock, changes, joining, recovery, import and restore follow
    the same rule on the web and in the extension. Stop if PRF is unavailable.
-   The app public key is a member of the identity.
-4. The identity generates each vault DEK and wraps it to current app public
+   The app public key is a member of the keyring.
+4. The keyring generates each vault DEK and wraps it to current app public
    keys.
    A vault cannot hold a DEK by itself.
-5. Adding or removing an app key is an identity control log event.
+5. Adding or removing an app key is a keyring control log event.
    A one-time invite code carries every owned vault's DEK under its
    passphrase; the new app key signs itself in and wraps them to itself.
    No member approves the join.
    The joined app key then self-enrolls into each Simple vault log.
 6. A keyring recovery passphrase is the only passphrase backup. It is a
-   member of the identity on no device, whose keys are sealed under four or
+   member of the keyring on no device, whose keys are sealed under four or
    five generated words. It holds every Simple vault's DEK and can add one new
    app key on the device it is typed on. It never counts as a device, and
    removing it rotates every Simple vault before its next write. Vaults have
    no passphrases of their own.
-7. Sync providers are replication transports mounted on the identity.
-   They never grant identity membership or vault decryption by themselves.
+7. Sync providers are replication transports mounted on the keyring.
+   They never grant keyring membership or vault decryption by themselves.
    A Google Drive or iCloud mount records only its shared target: the
    account's Nook root folder or CloudKit share. The provider's sharing
    state lists the accounts authorized to reach it.
-8. Passwords and other secret items are vault content, not identity state.
+8. Passwords and other secret items are vault content, not keyring state.
 
 ## Evidence and provenance
 
@@ -109,7 +109,7 @@ without starting a WebAuthn request.
   credential or prove it opens this keyring.
 - **Creator.** Identify the founding installation after proof of membership.
   A reported platform describes that installation. It cannot establish a
-  person's identity or where a synced passkey resides. The founder may
+  person's keyring or where a synced passkey resides. The founder may
   no longer be a member.
 - **Vault registration.** Show who registered each vault when the signer
   matches exactly one active app. A registration identifies who added the
@@ -122,13 +122,13 @@ defines what the picker can disclose before and after a passkey check.
 
 ## Persistence boundary
 
-- **Local identity keyring:** Use `local_identity_keyring_v1` for the tagged V2 keyring.
-  - Bind each local identity ID to one independently generated app ID.
+- **Local key store:** Use `local_identity_keyring_v1` for `LocalKeyStoreV2`.
+  - Bind each local keyring ID to one independently generated app ID.
   - Store the wrapped app key or deterministic passkey metadata and an
     app-key-sealed event-signing seed.
-  - Commit the new keyring entry and identity-directory entry in one IndexedDB
+  - Commit the new local key store entry and keyring-directory entry in one IndexedDB
     transaction.
-  - Select a new identity only after both records are durable.
+  - Select a new keyring only after both records are durable.
   - Reject entries without a sealed signing seed. Never write a plaintext
     private key, signing seed or vault key to IndexedDB.
   - Require the unlocked app's protected signer before activating a
@@ -144,34 +144,34 @@ defines what the picker can disclose before and after a passkey check.
   - Initialize a profile only when its row is absent. Reject malformed or
     unsupported rows without overwriting them. Failure to update descriptive
     data must not undo a successful app-key unlock.
-  - Key identity-sealed sync-provider snapshots by local app ID. There is no
+  - Scope app-key-sealed sync-provider snapshots by local app ID. There is no
     singleton provider record.
-  - When an identity is retired, delete only its app-scoped snapshot.
+  - When a keyring is retired, delete only its app-scoped snapshot.
   - An unlocked manager may write live provider grants only when its in-memory
     app ID matches the grant. Otherwise use the grant's explicit app scope.
   - Extension event import must resolve the protected local key by the grant's
     explicit app ID. It must not substitute the persisted directory selection.
-  - Bind the grant's protected local identity selection before importing event
+  - Bind the grant's protected local keyring selection before importing event
     bytes or provider state. If activation is blocked, abort without either
     mutation.
   - When an extension grant targets another local app ID, select its owning
-    protected identity and lock the prior live session before reporting import
+    keyring and lock the prior live session before reporting import
     success. The next extension unlock must target the imported grant.
   - Clear decrypted provider grants and provider drafts from web memory
-    immediately after an Add identity protection action persists and adopts
+    immediately after an Add keyring protection action persists and adopts
     another local app key.
-  - Preserve local vault discovery while clearing identity-scoped provider
-    secrets, so a cancelled identity unlock cannot hide the local unlock path.
-  - Do not auto-open a known vault while **Devices & access** owns an identity
+  - Preserve local vault discovery while clearing keyring-scoped provider
+    secrets, so a cancelled keyring unlock cannot hide the local unlock path.
+  - Do not auto-open a known vault while **Devices & access** owns a keyring
     transition. Re-enter the catalog-driven local unlock path only after the
     user leaves the dashboard.
   - Require the selected app's sealed signer. A public key cannot restore
-    a missing private key. Reject unsupported keyrings without replacing them.
-- **Local identity directory:** Use `identity_directory_v1`.
-  - Represent selection as explicit `Empty` or `Selected(identity_id)`.
+    a missing private key. Reject unsupported local key stores without replacing them.
+- **Local keyring directory:** Use `identity_directory_v1`.
+  - Represent selection as explicit `Empty` or `Selected(keyring_id)`.
   - Apply updates in one IndexedDB read-write transaction.
-  - Reject repeated identity IDs and app keys assigned to more than one
-    identity. Never merge owners, members or grants during a read.
+  - Reject repeated keyring IDs and app keys assigned to more than one
+    keyring. Never merge owners, members or grants during a read.
   - Persist both encryption and event-signing public keys for members.
   - A new local member can have an unavailable signing key until setup
     supplies it. Never infer a signer.
@@ -182,10 +182,10 @@ defines what the picker can disclose before and after a passkey check.
     metadata or prove the intended recipient. Opening the envelope
     authenticates its encrypted contents.
   - Validate the event index before writing a new event row.
-  - Attach an arriving vault grant to the identity that already owns the
-    authorized app key instead of synthesizing duplicate identity ownership.
-    Vaults arrive only with their identity, as
-    [recover a keyring from a sync provider](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+  - Attach an arriving vault grant to the keyring that already owns the
+    authorized app key instead of synthesizing duplicate keyring ownership.
+    Vaults arrive only with their keyring, as
+    [recover a keyring from a sync provider](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
     states.
 - **Simple genesis marker:** Use `pending_simple_genesis_v1`.
   - Store `storeId`, `identityId`, `createdAt`, and `eventState`.
@@ -206,8 +206,8 @@ defines what the picker can disclose before and after a passkey check.
   - Reject duplicate index entries and event rows absent from the index.
   - Import only with a known checkpoint epoch and a verified grant to the
     enrolled app key. Derive active approvals after replaying revocations.
-- **Identity sync** applies members and DEK envelopes from the replicated
-  identity control log to the local directory.
+- **Keyring sync** applies members and DEK envelopes from the replicated
+  keyring control log to the local directory.
 - **Dashboard persistence:** Store non-secret metadata only.
   - Never persist private app keys, PRF output, vault DEKs,
     recovery passphrase words, or plaintext vault contents.
@@ -220,74 +220,74 @@ defines what the picker can disclose before and after a passkey check.
   before deleting the inaccessible wrapped app identity.
   - Bind scoped recovery to the initiating tab's app ID instead of the shared
     directory selection.
-  - Carry that explicit app ID from the rendered protected-identity snapshot so
+  - Carry that explicit app ID from the rendered protected-keyring snapshot so
     recovery remains targeted after reload and across cleanup retries.
   - Fail closed when that app ID no longer matches a readable directory and
     keyring.
-  - When the directory is unreadable but the versioned keyring is valid, use a
-    full local-identity reset because identity-to-key ownership cannot be
+  - When the directory is unreadable but the versioned local key store is valid, use a
+    full local-keyring reset because keyring-to-key ownership cannot be
     established safely.
-  - Abort before any write when the versioned keyring cannot be decoded or
+  - Abort before any write when the versioned local key store cannot be decoded or
     validated.
-  - Remove only the explicitly targeted identity's keyring entry.
-  - Preserve unrelated local identities and their wrapped app keys.
-  - Preserve the selected surviving local identity. Choose another survivor
+  - Remove only the explicitly targeted keyring's local key store entry.
+  - Preserve unrelated local keyrings and their wrapped app keys.
+  - Preserve the selected surviving local keyring. Choose another survivor
     only when recovery retired the prior selection.
-  - Preserve a Simple genesis marker owned by a remaining local identity.
+  - Preserve a Simple genesis marker owned by a remaining local keyring.
   - Reject scoped recovery when a pending Sentinel finalization marker cannot
     be attributed safely.
   - Remove only the retired app key's provider snapshot when another local
-    identity remains.
-  - If cleanup fails after the identity transaction commits, resume the cleanup
-    target recorded by the durable marker even when another identity is now
+    keyring remains.
+  - If cleanup fails after the keyring transaction commits, resume the cleanup
+    target recorded by the durable marker even when another keyring is now
     selected.
-  - While that durable cleanup marker remains, block local identity creation and
+  - While that durable cleanup marker remains, block local keyring creation and
     activation so a stale cleanup cannot erase replacement credentials.
   - Locked recovery uses the initiating manager's retained app ID before it
     consults persisted selection. A new manager without a retained app ID may
     resolve the persisted selected app ID.
   - Keep the local vault registry so recovery does not erase discoverable vault
     locations.
-  - Keep destructive recovery visible when identity-directory metadata is
+  - Keep destructive recovery visible when keyring-directory metadata is
     corrupt or future-incompatible. An unreadable directory must not trap the
     browser in an error state with no recovery action.
-  - When recovery leaves only peer-owned identity members and no local keyring
+  - When recovery leaves only peer-owned keyring members and no local keyring
     entry, allow the ordinary protection flow to create a new independent local
-    identity after recovery cleanup completes.
-  - Never let a racing peer write restore the retired identity after cleanup.
+    keyring after recovery cleanup completes.
+  - Never let a racing peer write restore the retired keyring after cleanup.
   - After scoped recovery quiesces peer tabs, reload those tabs on both success
     and failure so none remain permanently suspended from storage work.
   - Wait for every open peer tab before deleting, not only those that answer
     at once: each tab holds a presence Web Lock while it listens, and a tab
     too busy to answer quickly is still waited for until the deadline.
     Reloading a tab before it cleaned up keeps its session data.
-  - If recovery preserves another local identity, direct the user to unlock a
-    remaining identity. Ask for a new passkey only when no local identity
+  - If recovery preserves another local keyring, direct the user to unlock a
+    remaining keyring. Ask for a new passkey only when no local keyring
     survives.
 
 ## Interaction requirements
 
-The Access canvas is identity-centric:
+The Access canvas is keyring-centric:
 
-- center: the selected **Identity** hub;
+- center: the selected **Keyring** hub;
 - left: passkeys with their subordinate Nook apps;
-- right: vaults whose DEKs the identity holds;
-- edges: protection method → app → identity → vaults.
+- right: vaults whose DEKs the keyring holds;
+- edges: protection method → app → keyring → vaults.
 
 Current dashboard requirements:
 
-- The locked identities hub and the authenticated workspace share the same
+- The locked keyrings hub and the authenticated workspace share the same
   Keys dashboard.
 - Keys opens at `/identity/keys`; `/devices-access` remains an alias.
 - Browser Back and Forward must update the locked dashboard from the current
   workspace route.
 - `/vault` remains the secrets workspace only.
-- Create-vault flows require identity creation first when no identity exists.
-- The Keys page leads with an identity chip row.
-  - Every local identity remains visible while one identity is selected.
-  - Each identity chip shows its app count and vault count.
-  - The selected identity's detail follows below the chips on every width.
-- The identities hub shows one keyring at a time. **Switch keyring**
+- Create-vault flows require keyring creation first when no keyring exists.
+- The Keys page leads with a keyring chip row.
+  - Every local keyring remains visible while one keyring is selected.
+  - Each keyring chip shows its app count and vault count.
+  - The selected keyring's detail follows below the chips on every width.
+- The keyrings hub shows one keyring at a time. **Switch keyring**
   starts a local switch or previews another installation. **Create
   keyring** and **Join keyring** provide separate ways to add a keyring.
 - Selecting a chip on the Keys page changes the local browse context
@@ -295,71 +295,71 @@ Current dashboard requirements:
 - The directory and access evidence derive current-installation ownership from
   the same live Rust session app key.
   - Rust returns the directory, current-browser ownership, and access evidence
-    in one identity-bound snapshot. Presentation code must not resolve them as
+    in one keyring-bound snapshot. Presentation code must not resolve them as
     independent requests.
   - A locked browser may fall back to its persisted protected app ID.
   - A locked tab that retains an app ID must resolve that exact local keyring
     entry even when another tab changes the shared directory selection.
-  - An unlocked tab must resolve vault creation and other identity-owned
+  - An unlocked tab must resolve vault creation and other keyring-owned
     mutations from its live app key. Another tab's persisted selection cannot
     redirect or block those operations.
-  - Rust/WASM projects each identity's locally known vault-access rows together
-    with the identity directory. Presentation code must not infer grants by
-    intersecting identity and vault snapshots.
+  - Rust/WASM projects each keyring's locally known vault-access rows together
+    with the keyring directory. Presentation code must not infer grants by
+    intersecting keyring and vault snapshots.
   - A combined snapshot carries the manager's real unlock state. Retaining a
-    public app ID after lock must not present the identity as unlocked.
-  - Each local identity's vault rows use only access profiles belonging to that
-    identity's local app keys.
-- **Add identity** is the primary chip-row action.
+    public app ID after lock must not present the keyring as unlocked.
+  - Each local keyring's vault rows use only access profiles belonging to that
+    keyring's local app keys.
+- **Add keyring** is the primary chip-row action.
   - It reveals the existing browser-protection widget in the detail column.
   - Opening or cancelling the widget is non-persistent and must not advance the
     cross-tab storage generation.
   - The widget creates a distinct passkey-protected app key.
   - Pending Simple or Sentinel vault creation, or unfinished recovery cleanup,
-    blocks identity creation and activation until that transition finishes.
+    blocks keyring creation and activation until that transition finishes.
   - Cancelling or failing protection leaves the prior unlocked web and Rust
     session, directory, and keyring unchanged.
-  - Leaving setup restores the selected identity's persisted protection state.
+  - Leaving setup restores the selected keyring's persisted protection state.
   - If navigation closes the dashboard while a browser protection ceremony is
     running, defer cancellation of the immutable creation intent until that
     Rust/WASM action settles. Do not access the manager concurrently.
   - Clear the prior vault UI session only after new protection commits and Rust
     adopts the new app key.
-  - Successful protection adds and selects the identity atomically.
+  - Successful protection adds and selects the keyring atomically.
 - The browser-protection widget does not appear at the bottom of the default
   dashboard.
-- Selecting an identity protected on this browser offers **Use identity**.
+- Selecting a keyring protected on this browser offers **Use keyring**.
   - Activation changes the persisted selection.
   - Activation uses ordinary serialized storage and does not advance the
     destructive-recovery storage generation.
   - Other tabs retain their live app-key sessions after activation.
   - The prior in-memory app key, vault session, and decrypted provider state
     are cleared.
-  - The selected identity must authenticate before opening vaults.
-- The selected identity defaults to a protection and app inventory.
+  - The selected keyring must authenticate before opening vaults.
+- The selected keyring defaults to a protection and app inventory.
   - The current protector appears as the managed row.
-  - Apps connected to the identity appear beneath that row.
+  - Apps connected to the keyring appear beneath that row.
   - Apps with no locally known protector appear in an app group.
-  - Another installation is described as linked to the identity.
+  - Another installation is described as linked to the keyring.
   - The UI must not claim that the current passkey unlocks that installation.
   - The passkey row owns its rename action.
   - App names from another installation are read-only.
   - The public app ID appears only after opening **Advanced**.
   - Internal app-key terminology does not appear in the primary inventory.
 - A List/Graph control switches between the flat key inventory and relationship
-  graph for the same selected identity.
+  graph for the same selected keyring.
   - The representations are mutually exclusive and never appear one after the
     other in the same content area.
-  - The graph is supporting access detail rather than the primary identity
+  - The graph is supporting access detail rather than the primary keyring
     selector.
   - Vault browsing remains available inside that relationship detail.
-  - It renders only when the browsed identity owns the current browser app key.
+  - It renders only when the browsed keyring owns the current browser app key.
   - Another installation receives an explicit local-key-unavailable state.
 - The relationship graph labels the internal app-key node as **App**.
-  - It reads as protection method → app → identity → vault.
+  - It reads as protection method → app → keyring → vault.
   - Raw app-key identifiers and cryptographic terminology remain internal.
-- App enrollment begins from **Identity → Devices**.
-  - A member issues a one-time identity invite code there.
+- App enrollment begins from **Keyring → Devices**.
+  - A member issues a one-time keyring invite code there.
   - For a Google Drive or iCloud mount, the member picks one authorized
     account with write access. The code names that account and the shared
     target, never a provider credential. Issuing it grants no provider access.
@@ -367,15 +367,15 @@ Current dashboard requirements:
     For Google Drive it signs in with the named account; for iCloud it accepts
     the share.
   - An invite uses the app key this browser protects. A fresh local
-    identity can adopt the invited identity’s ID. It must have one
-    member, no vault keys and an empty local identity log.
-  - If the directory refuses to bind that key because another identity
+    keyring can adopt the invited keyring’s ID. It must have one
+    member, no vault keys and an empty local keyring log.
+  - If the directory refuses to bind that key because another keyring
     owns it, the join stops. The existing keyring stays intact.
     `InviteRefusal::KeyInUse` selects `errors.identity_join.passkey_in_use`.
     The message explains that the browser’s passkey already holds a
     keyring and suggests another browser profile.
   - This refusal leaves the invite usable until it expires or someone
-    redeems it. A separate [join request](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md#ask-to-join)
+    redeems it. A separate [join request](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md#ask-to-join)
     stages a fresh key for approval.
   - A member renames or revokes apps there. An invite requires no
     separate approval.
@@ -385,7 +385,7 @@ Current dashboard requirements:
   - Each row shows its label and level and removes it.
   - A device a passphrase approved shows which passphrase approved it.
   - Login offers **Recover with passphrase** beside joining with an invite.
-  - The selected-identity inventory lists connected apps; it does not create
+  - The selected-keyring inventory lists connected apps; it does not create
     a local app key itself.
 - The primary surface omits access-evidence inspection and browser-reported
   ceremony fields.
@@ -395,6 +395,6 @@ Current dashboard requirements:
 
 ## Related records
 
-- [identity-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md)
+- [keyring-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md)
 - [vault-event-log.md](../../../nook-platform/nook-event-log/.cortex/docs/architecture/vault-event-log.md)
 - [browser-extension.md](../../../nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md)

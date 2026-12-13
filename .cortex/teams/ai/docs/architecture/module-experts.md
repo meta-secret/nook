@@ -143,7 +143,7 @@ owns expert dispatch, handoffs, continuation, retry, join, and completion.
 - **Entry point:** `src/lib.rs`.
 - **Skills:** `module-expert`.
 - **Validation:** `rust:test` and `rust:lint`.
-- **Negative space:** Identity, vault, provider, and presentation policy.
+- **Negative space:** Keyring, vault, provider, and presentation policy.
 
 ### `event_log_expert`
 

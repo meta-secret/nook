@@ -6,13 +6,13 @@ open across tab switches. The panel uses the same passkey setup as the
 authentication tab. Unlock also requires a passkey. The website and
 extension have separate storage.
 The panel lists the current site's saved items in one section per connected
-identity and vault. Each login has an explicit Fill. The panel also offers Open
-vault and Lock. Connecting an identity opens, or reuses, one Nook tab on the
+keyring and vault. Each login has an explicit Fill. The panel also offers Open
+vault and Lock. Connecting a keyring opens, or reuses, one Nook tab on the
 Simple Vault connect route in the panel's window. Creating a first vault,
-joining with an existing identity, and choosing the identity to connect all
-happen on that page, and the panel shows its current step until the identity is
+joining with an existing keyring, and choosing the keyring to connect all
+happen on that page, and the panel shows its current step until the keyring is
 approved or the tab closes. All connections is a page of the panel itself,
-with Make default and Use this identity. A locked Pilot widget offers
+with Make default and Use this keyring. A locked Pilot widget offers
 Unlock, which opens the side panel. Connect vault from a Pilot widget opens or
 focuses the pairing auth tab in the initiating normal window. If
 another auth intent is already open, it is left untouched and the requested

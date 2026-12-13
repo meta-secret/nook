@@ -2,23 +2,19 @@
 
 ## Overview
 
-**Status:** Vault modes and the device-local identity directory are implemented.
-Replicated identity control and cross-installation enrollment remain target
-architecture.
+See the [keyring architecture](keyring-vault-architecture.md) and
+[keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md)
+for membership, enrollment and replication status.
 
 Nook's security choices belong to their owning lifecycle. Rust owns policy in
 `nook-core` / `nook-auth2`; WASM exposes typed decisions to the web layer.
 Vault creation chooses only the vault key-access model. Replication is a
 post-creation storage concern, not a vault mode.
 
-In the target identity architecture, identity creation and device onboarding
-are separate from vault creation. A combined product journey may perform them
-consecutively, but a person may hold multiple virtual identities; each exists
-independently with zero or more registered keys and receives explicit grants
-to independently encrypted vaults. Local identity selection and identity-owned
-DEK records are implemented. Replicated identity-control storage,
-cross-installation enrollment, and revocation remain target architecture. See
-[identity-vault-architecture.md](identity-vault-architecture.md).
+Keyring creation and device onboarding are separate from vault creation.
+A setup flow may perform them consecutively. A person may hold multiple
+keyrings, each with its own members and grants to independently encrypted
+vaults.
 
 ## Architecture Groups
 
@@ -40,7 +36,7 @@ cross-installation enrollment, and revocation remain target architecture. See
 - **Replication provider**
   - **Values:** provider-specific connection/mount
   - **Owner:** `nook-replication` / `nook-core` / `nook-wasm`
-  - **Notes:** Neutral encrypted transport usable by identity control logs and vault event logs. Not a vault mode, identity, or unlock factor.
+  - **Notes:** Neutral encrypted transport usable by keyring control logs and vault event logs. Not a vault mode, keyring, or unlock factor.
 
 The projection's `replication_type` describes transport. Provider account ownership or sharing capability belongs to an
 individual provider connection; it does not alter the vault's cryptographic
@@ -54,7 +50,7 @@ protects the device before asking where to use it. Simple setup reads
 the chosen provider’s keyrings before offering creation. Adopting a
 keyring or joining after approval brings its vaults with it. Only local
 creation and explicit cloud creation ask for a first vault name.
-An `#enroll=` link starts device onboarding for the invited identity.
+An `#enroll=` link starts device onboarding for the invited keyring.
 
 The **Landing → Sentinel** handoff keeps its own path chooser. It
 collects the vault name before the user chooses Simple or Sentinel.
@@ -84,7 +80,7 @@ Sentinel participants join only through an owner-issued invitation URL.
   - **Transition:** List the provider's vaults without decrypting them, fetch the chosen one, then route Simple to its unlock/enrollment path or Sentinel to quorum access. Provider login never opens Sentinel. See [what the provider already holds](auth-providers.md#what-the-provider-already-holds).
 - **Unlocked provider management / Onboard**
   - **Choice or state:** Sync provider
-  - **Transition:** Add/remove post-genesis backup replicas, or onboard another browser after the vault exists: an invite code, an approved join request, or the keyring recovery passphrase adds its app key to the identity.
+  - **Transition:** Add/remove post-genesis backup replicas, or onboard another browser after the vault exists: an invite code, an approved join request, or the keyring recovery passphrase adds its app key to the keyring.
 
 See [sentinel-genesis.md](sentinel-genesis.md) for the complete two-round ceremony and
 security invariants. Product and persisted wire names use **Sentinel** consistently.
@@ -120,9 +116,9 @@ device-key envelope for the initiating device. The vault is immediately
 openable on that device. Sync providers are optional and can be connected later
 as backup/replica targets.
 
-Opening a Simple vault that arrives with a recovered or joined identity
-retrieves its encrypted data first, then uses an existing device envelope, an
-identity invite code or approved join request, or the keyring recovery
+Opening a Simple vault that arrives with a recovered or joined keyring
+retrieves its encrypted data first, then uses an existing device envelope, a
+keyring invite code or approved join request, or the keyring recovery
 passphrase. Provider
 credentials grant storage access only.
 
@@ -181,7 +177,7 @@ credentials grant storage access only.
 
     1. The owner connects the account's one Nook root folder: the existing
        root is reused, otherwise it is created and shared with no other
-       account. Each identity and vault syncs in its own subfolder.
+       account. Each keyring and vault syncs in its own subfolder.
     2. The owner authorizes another Google account on the root
        (`permissions.create`, writer role) in the Authorized accounts panel.
     3. A device invite names that authorized account and the folder target

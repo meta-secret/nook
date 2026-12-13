@@ -40,15 +40,15 @@ vault save counter distinct from this value.
 - **Vault event `schema_version`**
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
-- **Identity event**
+- **Keyring event**
   - The signed body keeps `schema_version: 1`.
-    `IdentityEventVersions::V2` carries `body`, `signature` and
-    [`provenance`](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
+    `KeyringEventVersions::V2` carries `body`, `signature` and
+    [`provenance`](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#site-hints-on-keyring-events).
     Both the envelope and its provenance require the `"V2"` tag.
-- **Local identity keyring**
-  - `LocalIdentityKeyringVersions::V2` stores `entries` in `data`
-    without a second keyring version. Each `wrappedAppKey` has its
-    own tag. [Storage](#reading-and-saving-a-local-keyring) requires
+- **Local key store**
+  - `LocalKeyStoreVersions::V2` stores `entries` in `data`
+    without a second version field. Each `wrappedAppKey` has its
+    own tag. [Storage](#reading-and-saving-a-local-key-store) requires
     V2 at both levels.
 - **Persisted object version**
   - The `vault-operation` family owns a stable `ObjectId`.
@@ -130,8 +130,8 @@ Store exactly two fields. The string `version` names a family variant.
 The `data` field contains its payload. Both `{"version":"V2","data":"Offline"}`
 and `{"data":"Offline","version":"V2"}` represent the same V2 mode.
 
-The projection, local keyring and identity event all use this shape
-at the root. For example, an empty V2 keyring serializes as
+The projection, local key store and keyring event all use this shape
+at the root. For example, an empty V2 local key store serializes as
 `{"version":"V2","data":{"entries":[]}}`. Original V1 readers cannot
 open these tagged V2 roots.
 
@@ -176,11 +176,11 @@ version 3 fails with `Unsupported`.
   type's `ObjectVersion`. V1 search buckets keep their `u8` field.
   The sealed GitHub discovery checkpoint keeps its string tag `"V1"`.
   Registering these families requires no rewrite.
-- **Versioned storage keys.** The [local identity directory](../../../../.cortex/docs/architecture/identity-vault-architecture.md#local-directory-phase)
-  uses `identity_directory_v1` to select `IdentityDirectoryV1`. Preserve
+- **Versioned storage keys.** The [local keyring directory](../../../../.cortex/docs/architecture/keyring-vault-architecture.md#local-directory-phase)
+  uses `identity_directory_v1` to select `KeyringDirectoryV1`. Preserve
   the original JSON without adding a tag. The directory's format stays
-  independent of the protected keyring's envelope version.
-- **Pending operations.** The [browser transaction records](../../../../.cortex/docs/architecture/identity-vault-architecture.md#pending-identity-operations)
+  independent of the protected local key store's envelope version.
+- **Pending operations.** The [browser transaction records](../../../../.cortex/docs/architecture/keyring-vault-architecture.md#pending-keyring-operations)
   use their existing keys to select the active payload. Tagged states
   inside these records belong to the enclosing format. A scalar list
   alone does not establish an independent versioned object.
@@ -220,12 +220,12 @@ independently.
   configuration remains V1. Rows in `secrets`, `joins` and `sentinel_shares`
   carry `RecordTypeDeclarationVersions`. Its V2 `Secret` variant contains
   `SecretTypeVersions`.
-- **[Keyring](../../../../nook-auth2/src/auth/local_identity_keyring.rs).**
-  Each `LocalIdentityKeyringV2` entry holds `WrappedDeviceIdentityVersions`.
+- **[Local key store](../../../../nook-auth2/src/auth/local_key_store.rs).**
+  Each `LocalKeyStoreV2` entry holds `WrappedDeviceIdentityVersions`.
   Its only supported variant is `V2(WrappedDeviceIdentityV2)`.
-- **[Identity event](../../../../nook-event-log/src/identity_control/wire.rs).**
-  `IdentityEventV2` stores `IdentityProvenanceVersions` directly.
-  `IdentityProvenanceV2` stores `CreationRpIdVersions` in recorded evidence.
+- **[Keyring event](../../../../nook-event-log/src/keyring_control/wire.rs).**
+  `KeyringEventV2` stores `KeyringProvenanceVersions` directly.
+  `KeyringProvenanceV2` stores `CreationRpIdVersions` in recorded evidence.
 
 Keep the current signed representation fixed. For example,
 `RecordTypeDeclarationV1` is a scalar in signed metadata, outside the
@@ -233,19 +233,19 @@ tagged `RecordTypeDeclarationVersions` family used by projections.
 `VaultMetaRecordV2::Secret` requires a declared `SecretTypeV1`.
 A join must carry a signing key.
 
-### Reading and saving a local keyring
+### Reading and saving a local key store
 
-Pass an owned `LocalIdentityKeyring` to [IndexedDB](../../../../nook-wasm/src/storage/identity_record/keyring.rs).
-Validate it and serialize `LocalIdentityKeyringVersions::from(keyring)`
-directly, moving the keyring without cloning it. Verify the stored text
+Pass an owned `LocalKeyStore` to [IndexedDB](../../../../nook-wasm/src/storage/keyring/local_key_store.rs).
+Validate it and serialize `LocalKeyStoreVersions::from(key_store)`
+directly, moving the store without cloning it. Verify the stored text
 matches the write exactly. Keep JSON out of the public domain API.
 
 IndexedDB and [generation migration](../../../src/vault/vault_generation.rs)
-share `VaultGenerationValue::read_keyring()`. It deserializes tagged JSON
-directly into `LocalIdentityKeyringVersions`, then calls `.curr()` and
+share `VaultGenerationValue::read_key_store()`. It deserializes tagged JSON
+directly into `LocalKeyStoreVersions`, then calls `.curr()` and
 `.validate()` before use.
 Generation migration also checks directory bindings and copies the
-original keyring bytes unchanged.
+original local key store bytes unchanged.
 
 Serde can accept positional arrays and numeric variant indices.
 Keep checks for named objects and text tags private to storage.
@@ -254,11 +254,11 @@ The physical key `local_identity_keyring_v1` stays unchanged. Require
 `"V2"` on the root and on each `data.entries[].wrappedAppKey`. Reject
 numeric headers, V1 tags and unsupported protection methods. Neither
 family has a V1 reader or upgrade path. The passkey protection record
-versions remain 3 and 4. See [migration eligibility](../../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
+versions remain 3 and 4. See [migration eligibility](../../../../../.cortex/docs/spec/simple-vault-migration.md#keyring-and-provider-scope).
 
-### Reading an identity event
+### Reading a keyring event
 
-The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#reading-an-identity-event-envelope)
+The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
 requires tagged V2 events and V2 provenance. A recorded relying party ID
 uses `CreationRpIdVersions::V1`. Verify the canonical body signature
 and the separate signature on recorded evidence. Reject a flat event or
@@ -390,7 +390,7 @@ order, product tag, package version or manifest envelope version.
 The baseline and isolated layouts both require tagged V2 projections.
 A save or label edit uses the same V2 writer. Reject an unsupported
 destination or mismatched `store_id`. A projection rewrite leaves the
-signed events and local keyring untouched.
+signed events and local key store untouched.
 
 ## Choosing a release version
 
@@ -415,8 +415,8 @@ supported by the selected build.
 
 Simple `v3.0.1` and `v3.1.0` both target the original browser vault
 format. Their catalog entries both report `["baseline"]`. Both readers
-support keyring envelope V1. A V2 keyring rules out both releases even
-on that layout. The release picker checks the observed keyring version
+support the V1 local key store. A V2 store rules out both releases even
+on that layout. The release picker checks the observed store version
 alongside the layout. See [Simple Vault release compatibility](../../../../../.cortex/docs/spec/simple-vault-migration.md).
 
 Release tags are immutable. A rollback deploys the chosen commit under a
@@ -432,10 +432,10 @@ pairs the current integer `wireVersion` with the writer's SemVer string
 
 - **Vault event.** `schemas.vaultEvent` initially pairs wire discriminator
   `3` with contract version `3.0.0`. Only schema `3` is readable.
-- **Identity event.** `schemas.identityEvent` reports the signed body's
+- **Keyring event.** `schemas.identityEvent` reports the signed body's
   discriminator `1`. The writer contract is `2.0.0` and the enclosing
   event carries the tag `"V2"`.
-- **Projection and keyring.** `schemas.vaultProjection` and
+- **Projection and local key store.** `schemas.vaultProjection` and
   `schemas.localIdentityKeyring` each pair inventory ID `2` with
   contract version `2.0.0`. The stored tag is `"V2"` for both.
 - **Browser layout.** The tagged build reports its compiled target in
@@ -494,39 +494,44 @@ declaration fails Rust compilation.
 The registry compares the compiled descriptor with the declarations
 Rustdoc finds, including private types the application never constructs.
 Each variant must carry one matching payload, such as
-`V2(IdentityEventV2)` for version `2`. An omitted family,
+`V2(KeyringEventV2)` for version `2`. An omitted family,
 an extra registration or a duplicate ID fails the check.
 
 The separate coverage check follows types reachable from the
 [durable roots](../../../../../../tools/format-registry/src/discovery.rs).
 Include the writer schemas, browser layout and independently stored
-records such as the local identity directory, device access profiles,
+records such as the local keyring directory, device access profiles,
 passkey payloads, encrypted search buckets, GitHub discovery checkpoints
-and pending identity operations. Register each new durable root even when
+and pending keyring operations. Register each new durable root even when
 another format cannot reach it. Wire descriptors reflect Serde structure
 or an explicitly frozen encoding.
 
-- The projection, keyring and identity event V2 descriptors record
+- The projection, local key store and keyring event V2 descriptors record
   the root tag, content field and variant in `wire.envelope`.
 - A family field refers to the child's stable ID and its
   `{version:Vn,data}` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
 - Preserve retired V1 descriptors as archive evidence only. The V2-only
   families cover the projection, device mode, vault type, replication
-  type, record type declaration, identity event and provenance, local
-  keyring and wrapped app key, vault event, vault operation, epoch
+  type, record type declaration, keyring event and provenance, local
+  key store and wrapped app key, vault event, vault operation, epoch
   metadata state, vault metadata record and browser generation state.
   Check each compiled payload against its descriptor.
 - The registry checks the exact parent and child versions allowed in
   `tools/format-registry/src/discovery/frozen.rs`.
   An exception never carries over to a new parent version. The exact
   parent version owns the descriptor for components without independent
-  tags. For example, `PendingIdentityReconciliationV2` owns its progress
+  tags. For example, `PendingKeyringReconciliationV2` owns its progress
   states. Give independently evolving children their own families.
+- Keep the published names `identityEvent`, `identityDirectory`,
+  `localIdentityKeyring`, `pendingIdentityReconciliation` and
+  `localIdentityRecovery`. Discovery checks both Serde read and write
+  names before mapping the exact source members to archived Rust names.
+  Never rename the archived descriptors to match the source.
 - The `identityDirectory` root records the frozen V1 reference from
-  `IdentityMember.signing_public_key` to `DeviceSigningPublicKeyV1`.
+  `KeyringMember.signing_public_key` to `DeviceSigningPublicKeyV1`.
   Preserve the signing key's existing V1 archive entry and format list.
-  This exception applies only to that field of `IdentityDirectoryV1`.
+  This exception applies only to that field of `KeyringDirectoryV1`.
 - Supply the chronological change history at
   `tools/format-registry/history/<id>.json`. The archive renders object
   version `2` as `2.0.0` to preserve its established history format.
@@ -657,7 +662,7 @@ asset `nook-release-manifest.json` contains those same bytes.
 ## Changing a durable contract
 
 Version an independently persisted or transmitted representation at its
-owning Rust boundary. Browser storage layout, keyring records, projection
+owning Rust boundary. Browser storage layout, local key store records, projection
 documents, signed events and provider messages can have distinct contracts.
 Keep a component on its current format while its supported readers and
 writers preserve the contract. Private types that cross a storage

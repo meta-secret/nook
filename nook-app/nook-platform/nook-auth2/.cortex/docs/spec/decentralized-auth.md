@@ -2,9 +2,9 @@
 
 ## Overview
 
-Status: Active. Authorization uses logical identities,
-app-key membership, a local identity keyring, and per-store DEKs as defined in
-[Identity, App Keys, Passkeys, and Vault DEKs](../../../../.cortex/docs/architecture/identity-vault-architecture.md).
+Status: Active. Authorization uses logical keyrings,
+app-key membership, a local key store, and per-store DEKs as defined in
+[Keyring, App Keys, Passkeys, and Vault DEKs](../../../../.cortex/docs/architecture/keyring-vault-architecture.md).
 
 - **Vault keys:** Use `secrets_key` to encrypt user secrets and `members_key` to
   encrypt member catalog entries.

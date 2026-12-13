@@ -47,7 +47,7 @@ profile, and available provenance.
 
 **Vault and keyring on this device** shows **Not checked** until the user
 selects **Check this device**. The results identify the observed vault storage
-schema and available keyring format information for each local copy.
+schema and available local key store format information for each local copy.
 
 A unique highest semantic version identifies the latest available release.
 Build metadata alone cannot distinguish two versions of equal precedence.
@@ -113,7 +113,7 @@ a date.
 Opening Releases shows the archive catalog. Inspecting this browser’s
 vault requires selecting **Check this device**. Inspection works while the
 vault is locked. It checks the storage generation, vault and keyring
-presence, and keyring headers on the current origin. It creates no
+presence, and local key store headers on the current origin. It creates no
 database, modifies no copy and sends no observations to a server.
 The result omits entries, identifiers and keys. Inspection reads no
 ordinary vault or event payloads. Opening the vault still requires
@@ -125,7 +125,7 @@ The inspector distinguishes the records that establish each observation.
   establishes vault presence. The observed database layout selects the storage
   generation’s declared semantic version. The YAML projection and signed events
   have independent schema versions that this check does not read.
-- The protected local keyring occupies the fixed `local_identity_keyring_v1`
+- The protected local key store occupies the fixed `local_identity_keyring_v1`
   record in the same object store. IndexedDB supplies the full JSON
   string. WASM reads it in bounded chunks and checks for `V2` on the
   root and every `data.entries[].wrappedAppKey`. Each wrapped key's
@@ -154,16 +154,16 @@ the pinned originals, the catalog binds a reviewed reader profile to the
 exact tag, source commit, path and verified archive or file-inventory
 digest. The profile identifies which layout the build opens directly and
 which predecessors it can migrate. The verified v3.0.1 and v3.1.0
-originals open the baseline `nook_db` v2 layout with keyring envelope
-v1. Both profiles have an empty list of migration sources.
+originals open the baseline `nook_db` v2 layout with a V1 local key
+store. Both profiles have an empty list of migration sources.
 
 The `simple-browser-keyring-v1` reader rejects version 2 of the protected
 envelope even when it recognizes the database layout. The
 current `simple-browser-keyring-v2` reader accepts only V2. Neither
-browsing releases nor checking this device rewrites an older keyring.
+browsing releases nor checking this device rewrites an older local key store.
 
 The report groups exact releases by physical storage generation. One group
-can contain a vault, a keyring, or both. It neither enumerates identities
+can contain a vault, a keyring, or both. It neither enumerates keyrings
 nor provides a separate verdict for each vault item.
 
 The row names the selected local data and shows its observed versions where
@@ -261,8 +261,8 @@ flowchart LR
 
 The [projection writer](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#saving-a-projection-in-place)
 requires tagged V2 for baseline and isolated storage. A label edit or
-save preserves signed events and the keyring. Changing the storage layout
-cannot convert an obsolete projection, event or keyring.
+save preserves signed events and the local key store. Changing the storage layout
+cannot convert an obsolete projection, event or local key store.
 
 ### Crossing more than one layout
 
@@ -303,7 +303,7 @@ Readers apply the event's original schema and signature checks.
 The same equality preserves the wrapped device identity used by the unlock
 path. Passkey availability still depends on the browser and authenticator.
 
-Copy the admitted V2 keyring unchanged. Reject a source containing
+Copy the admitted V2 local key store unchanged. Reject a source containing
 unsupported [payloads](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#supported-inputs).
 A staged generation must identify its source database. Never infer that
 binding from the active layout.
@@ -313,7 +313,7 @@ binding from the active layout.
 1. The isolated writer acquires an exclusive, same-origin Web Lock for
    migration. Baseline releases can continue using their database.
 2. Read all five baseline stores in one IndexedDB transaction. Validate
-   keyring relationships, supported vault documents, and stored event
+   keyring directory and local key store bindings, supported vault documents, and stored event
    envelopes. Stage the candidate, seal it, and read it back from storage.
 3. Compare the sealed candidate with the expected complete image. Record
    its fingerprint so publication identifies the exact candidate checked.
@@ -369,11 +369,11 @@ scan all copied rows. Publication depends on browser transaction ordering
 and SHA-256 collision resistance. Remote availability
 depends on the provider.
 
-### Identity and provider scope
+### Keyring and provider scope
 
-The current build requires a V2 keyring with V2 passkey records. It
-cannot unlock or recover a PIN identity, a V1 keyring or a V1 wrapped
-key inside V2. Opening a database leaves unknown rows in the `vault`
+The current build requires `LocalKeyStoreV2` with V2 passkey records. It
+cannot unlock or recover PIN-protected keys, V1 stores or V1 wrapped
+keys inside V2. Opening a database leaves unknown rows in the `vault`
 store untouched. Generation migration rejects a source containing
 such rows and leaves them in place.
 

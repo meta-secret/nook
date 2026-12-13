@@ -9,9 +9,9 @@
   local projection and migration behavior.
   - This document defines the historical local-first **vault** and provider
     replica model.
-- **Current ownership:** Identity, independent vault DEK, authorization grant,
+- **Current ownership:** Keyring, independent vault DEK, authorization grant,
   onboarding, and provider-mount ownership is defined in
-  [identity-vault-architecture.md](identity-vault-architecture.md).
+  [keyring-vault-architecture.md](keyring-vault-architecture.md).
 
 **Related:** [auth-providers.md](auth-providers.md),
 [vault-session-and-lock.md](vault-session-and-lock.md),
@@ -58,7 +58,7 @@ flowchart TB
   - **New:** Login gate: unlock local cache or connect provider to fetch a vault
 - **Sync providers**
   - **Old:** Vault selectors
-  - **New:** **Mounted replica targets** supplied to vault sync — many providers, one `store_id`; identity control logs may mount providers independently
+  - **New:** **Mounted replica targets** supplied to vault sync — many providers, one `store_id`; keyring control logs may mount providers independently
 - **Lock**
   - **Old:** N/A
   - **New:** Clear decrypted session; encrypted vault + providers remain
@@ -78,7 +78,7 @@ flowchart TB
   - **Value:** UTF-8 vault YAML
   - **Notes:** Derived local projection cache
 - **`local_identity_keyring_v1`**
-  - The V2 keyring holds entries with passkey derivation metadata or
+  - `LocalKeyStoreV2` holds entries with passkey derivation metadata or
     a wrapped app key, plus a sealed signer. The key name is stable.
 
 A local vault persists independently of provider connections. First-run
@@ -96,7 +96,7 @@ Canonical layout and field list: [auth-providers.md](auth-providers.md) §2.
 Types are Rust/Tsify (`StorageProvider`, `OAuthFileConfig`, …), not a separate
 hand-authored TypeScript interface. Provider credentials are **sync
 convenience**, not vault encryption. Vault keys open only through the
-identity: each app key unwraps its own DEK envelope, and the keyring recovery
+keyring: each app key unwraps its own DEK envelope, and the keyring recovery
 passphrase adds a new app key when every device is lost.
 
 ---
@@ -183,9 +183,9 @@ stateDiagram-v2
   Discover --> Invite: adopt or finish joining, sync
   Discover --> CreateCloud: choose new keyring, confirm vault name
   CreateCloud --> Invite: synced
-  GetStarted --> ConnectProvider: recover identity
+  GetStarted --> ConnectProvider: recover keyring
   CreateLocal --> Vault: session unlocked
-  ConnectProvider --> Vault: identity recovered or joined
+  ConnectProvider --> Vault: keyring recovered or joined
   Unlock --> Vault: device keys
   Vault --> Passkey: Lock (clear session + device identity)
   Passkey --> LoginGate
@@ -195,20 +195,20 @@ stateDiagram-v2
 
 1. **Empty device:** protect the device, then choose cloud sync or
    local-only use. A direct `#enroll=` link opens the invitation flow.
-2. **First visit:** [Simple setup](identity-vault-architecture.md#create-the-first-vault)
+2. **First visit:** [Simple setup](keyring-vault-architecture.md#create-the-first-vault)
    offers discovery before cloud creation. The separate Landing → Sentinel
    handoff keeps its path chooser and deferred protection for Simple creation.
    Sentinel genesis waits for the roster before atomic creation.
    Recovery lists the
-   identities the provider keeps without decrypting them, as
+   keyrings the provider keeps without decrypting them, as
    [auth-providers.md](auth-providers.md#what-the-provider-already-holds)
-   describes. Their vaults come with the recovered or joined identity; see
-   [recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+   describes. Their vaults come with the recovered or joined keyring; see
+   [recover a keyring from a sync provider](keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
    and [sentinel-genesis.md](sentinel-genesis.md).
 3. **Lock** (`VaultState.lockVault`) clears in-memory secrets and the device
    identity; user returns through the passkey gate
    ([vault-session-and-lock.md](vault-session-and-lock.md)).
-4. **After unlock**, sync providers on Identity → Sync replicate the identity's
+4. **After unlock**, sync providers on Keyring → Sync replicate the keyring's
    control log and **every** vault it owns.
 
 Device-key multi-device flows use the `auth:`, `joins:`, and `members:` sections.

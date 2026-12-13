@@ -24,16 +24,16 @@ Team owner: development core.
 Start with the [persisted type rules](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types).
 Route a change by the type that owns the data.
 
-- `nook-auth2` owns the local identity directory, protected keyrings,
+- `nook-auth2` owns the local keyring directory, protected local key stores,
   wrapped app keys and stored record type declarations. Pass typed
-  keyrings to storage. [Keyring JSON](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-and-saving-a-local-keyring)
+  local key stores to storage. [Local key store JSON](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-and-saving-a-local-key-store)
   belongs to IndexedDB I/O and generation migration.
 - `nook-event-log` owns event envelopes, signed encodings and
-  the evidence attached to identity events.
+  the evidence attached to keyring events.
 - `nook-core` owns projections, device access profiles, passkey payloads,
   encrypted search buckets and browser generation rules. `nook-wasm`
   owns IndexedDB I/O, GitHub discovery checkpoints and pending records
-  for genesis, identity reconciliation and recovery cleanup.
+  for genesis, keyring reconciliation and recovery cleanup.
 - Ship the current payload only. Keep retired formats in the archive.
   Add a conversion only for an explicitly supported transition. Keep
   external protocol rules and current signed layouts with their owners.
@@ -63,21 +63,21 @@ The crate owns common messages, the translation-key trait and the runtime used b
 - **Dependency-light boundary:** Has no dependency on another Nook crate.
 - **Strict scope:** Browser ceremonies, persistence, extension lifecycle, and presentation remain in consumers and adapters.
 
-### Identity and Authorization: `nook-auth2`
+### Keyring and Authorization: `nook-auth2`
 
-- **Identity and app-key foundations:** `IdentityId`, identity control records, app keys (`AppKey` / `AppId`), passkey bindings, and identity-owned per-vault DEK envelopes belong here. Keep `device_id` only where the wire format requires that field.
+- **Keyring and app-key foundations:** `KeyringId`, keyring control records, app keys (`AppKey` / `AppId`), passkey bindings, and keyring-owned per-vault DEK envelopes belong here. Keep `device_id` only where the wire format requires that field.
 - **App-key protection:** Passkey PRF validation plus HKDF/AES-GCM wrapping for an installation-specific private app key. Browser/WebAuthn ceremonies stay outside this crate. Support both wrapped local and deterministic passkey-derived app keys.
-- **Authorization envelopes:** The identity control log owns DEK envelopes. Never infer membership from cached `auth:` rows. Vault creation requires an identity with at least one key and a generated DEK.
+- **Authorization envelopes:** The keyring control log owns DEK envelopes. Never infer membership from cached `auth:` rows. Vault creation requires a keyring with at least one key and a generated DEK.
 - **Quorum recovery:** Fixed-policy SLIP-0039 recovery roots, protected per-device shares, and recovery-envelope helpers for `secrets_key` and `members_key` live here. Recovery exchange state stays out of sync providers.
 - **Key material and row types:** Portable newtypes for vault key material, auth/member ids, age-armored ciphertext, signing public keys, and the opaque `StoredSecretRecord` row shape shared by user secrets and auth metadata.
-- **No provider I/O:** No GitHub, Drive, iCloud, IndexedDB, OAuth, PAT, browser APIs, or sync reconciliation. Provider credentials authorize replica access only; they are not identity-membership or vault-unlock credentials.
+- **No provider I/O:** No GitHub, Drive, iCloud, IndexedDB, OAuth, PAT, browser APIs, or sync reconciliation. Provider credentials authorize replica access only; they are not keyring-membership or vault-unlock credentials.
 - **Portability:** Compiles on native and `wasm32-unknown-unknown` so browser, extension, CLI, server, mobile, HSM, YubiKey, and future quorum-recovery adapters share identical key-access semantics.
 
 ### Replication Mechanics: `nook-replication`
 
 - **Causal index:** Generic parent relationships, heads, ancestry, concurrency, pending-parent handling, deterministic topological ordering, quarantine indexing/exclusion, and set union.
 - **Replica bookkeeping:** Provider-neutral immutable event bytes, per-provider outboxes, and missing-event repair planning.
-- **No identity or vault policy:** No identity membership, vault operation, secret payload, actor authorization, key epoch, projection, provider credential, or session behavior. It supplies mechanics independently to identity-control and vault-event-log callers.
+- **No keyring or vault policy:** No keyring membership, vault operation, secret payload, actor authorization, key epoch, projection, provider credential, or session behavior. It supplies mechanics independently to keyring-control and vault-event-log callers.
 - **No provider I/O:** No GitHub, Drive, iCloud, IndexedDB, OAuth, browser API, or network transport. Hosts load and persist raw bytes.
 - **Portability:** Compiles on native and `wasm32-unknown-unknown` without dependencies on `nook-core`, `nook-wasm`, or `nook-web`.
 
@@ -111,7 +111,7 @@ The crate owns common messages, the translation-key trait and the runtime used b
 - **Application services:**
   - `vault_connect`: provider-agnostic connect decisions.
   - `vault_session` / `vault_session_cache`: unlock and session hydration.
-  - `auth/enrollment`: identity enrollment.
+  - `auth/enrollment`: keyring enrollment.
   - `nook-event-log::builder` / `vault_event_session`: mutation and event orchestration.
   - `vault_sync_session` / `vault_sync_store`: sync reconciliation.
 - **Host boundary:** `LocalEventStore` and `MemoryVaultStore` are portable in-memory service inputs. Browser event storage, projection cache, clocks, secure randomness ceremonies, and provider transports remain adapters in `nook-wasm`. S3 is split at this boundary: `nook-core` owns the protocol, and `nook-wasm` only sends its requests.
