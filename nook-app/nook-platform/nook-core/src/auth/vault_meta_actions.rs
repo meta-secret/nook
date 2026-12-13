@@ -2,13 +2,15 @@
 
 use crate::EventLookup;
 use crate::MemberLabelState;
-use crate::{EpochMetadataState, EventGraph, MemberLabel, SymmetricKey, VaultOperation};
-use nook_auth2::BuildMembersRecordsRequest;
+use crate::{
+    EventGraph, MemberLabel, StoredSecretRecord, SymmetricKey, VaultMetaRecord, VaultOperation,
+};
 use nook_auth2::{
-    AuthEnvelopes, AuthKeyId, DeviceId, DevicePublicKey, DeviceSigningPublicKey, IsoTimestamp,
+    AppId, AuthEnvelopes, AuthKeyId, DevicePublicKey, DeviceSigningPublicKey, IsoTimestamp,
     JoinRequest, MultiDeviceError, MultiDeviceResult, SentinelParticipantEntry,
     SentinelShareEnvelope, VaultMember, VaultMetaState,
 };
+use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest};
 
 use std::collections::BTreeMap;
 
@@ -85,17 +87,19 @@ impl<'a> VaultMetaOperationApplier<'a> {
             VaultOperation::DeviceRevoked { device_id } => {
                 self.state.sentinel_participants.remove(device_id);
                 self.state.sentinel_shares.remove(device_id);
-                self.state.enrolled_devices.remove(device_id);
+                if let Some(removed) = self.state.enrolled_devices.remove(device_id) {
+                    self.state.auth.remove(&removed.public_key.auth_id()?);
+                }
             }
             VaultOperation::EpochCheckpoint {
-                rotated_meta_records: EpochMetadataState::Replace(rotated_meta_records),
+                rotated_meta_records,
                 ..
             } => {
                 let mut replacement = self.state.clone();
                 replacement.auth.clear();
                 replacement.members.clear();
                 replacement.enrolled_devices.clear();
-                for record in rotated_meta_records {
+                for record in rotated_meta_records.records() {
                     replacement.apply_record(record)?;
                 }
                 *self.state = replacement;
@@ -106,11 +110,7 @@ impl<'a> VaultMetaOperationApplier<'a> {
             | VaultOperation::SecretReplaced { .. }
             | VaultOperation::SecretConflictResolved { .. }
             | VaultOperation::VaultCleared
-            | VaultOperation::VaultNamed { .. }
-            | VaultOperation::EpochCheckpoint {
-                rotated_meta_records: EpochMetadataState::LegacyRetain,
-                ..
-            } => {}
+            | VaultOperation::VaultNamed { .. } => {}
         }
         Ok(())
     }
@@ -142,6 +142,9 @@ impl<'a> VaultMetaOperationApplier<'a> {
     }
 
     fn apply_join_approved(&mut self, approved: &JoinApprovedReplay<'_>) -> MultiDeviceResult<()> {
+        if &approved.encryption_public_key.try_app_id()? != approved.device_id {
+            return Err(MultiDeviceError::InvalidMemberId);
+        }
         self.state.joins.remove(approved.device_id);
         self.state.enrolled_devices.insert(
             approved.device_id.clone(),
@@ -180,7 +183,7 @@ impl<'a> VaultMetaOperationApplier<'a> {
 }
 
 struct JoinApprovedReplay<'a> {
-    device_id: &'a DeviceId,
+    device_id: &'a AppId,
     encryption_public_key: &'a DevicePublicKey,
     signing_public_key: &'a DeviceSigningPublicKey,
     secrets_key_ciphertext: &'a crate::AgeArmoredCiphertext,
@@ -189,14 +192,14 @@ struct JoinApprovedReplay<'a> {
 }
 
 struct PendingJoinRequest<'a> {
-    device_id: &'a DeviceId,
+    device_id: &'a AppId,
     encryption_public_key: &'a DevicePublicKey,
     signing_public_key: &'a DeviceSigningPublicKey,
     requested_at: &'a str,
 }
 
 struct SentinelParticipantRequest<'a> {
-    device_id: &'a DeviceId,
+    device_id: &'a AppId,
     encryption_public_key: &'a DevicePublicKey,
     signing_public_key: &'a DeviceSigningPublicKey,
     label: &'a MemberLabel,
@@ -216,15 +219,59 @@ impl<'a> VaultMetaGraphProjection<'a> {
 
     /// Rebuild graph-owned metadata while retaining the existing secret projection.
     pub fn materialize(&self, state: &mut VaultMetaState) -> MultiDeviceResult<()> {
-        let mut rebuilt = VaultMetaState {
-            secrets: state.secrets.clone(),
-            ..VaultMetaState::default()
-        };
+        let mut rebuilt = self.replay()?.state;
+        rebuilt.secrets = std::mem::take(&mut state.secrets);
+        *state = rebuilt;
+        Ok(())
+    }
+
+    /// Project the Simple vault's approved roster after the members key is unlocked.
+    /// Only the latest checkpoint can be decrypted with the current key.
+    pub fn project_member_records(
+        &self,
+        state: &VaultMetaState,
+        members_key: &SymmetricKey,
+    ) -> MultiDeviceResult<MemberRecordProjection> {
+        if self.graph.classify_vault_architecture() == crate::EventGraphVaultArchitecture::Sentinel
+        {
+            return Ok(MemberRecordProjection::Unchanged);
+        }
+        self.replay()?.project_member_records(state, members_key)
+    }
+
+    /// Replay an unlocked Simple vault and restore its member rows in one pass.
+    pub fn materialize_unlocked(
+        &self,
+        state: &mut VaultMetaState,
+        members_key: &SymmetricKey,
+    ) -> MultiDeviceResult<()> {
+        if self.graph.classify_vault_architecture() == crate::EventGraphVaultArchitecture::Sentinel
+        {
+            return self.materialize(state);
+        }
+        let mut replay = self.replay()?;
+        if let MemberRecordProjection::Updated(records) =
+            replay.project_member_records(&replay.state, members_key)?
+        {
+            replay.state.replace_member_records(&records)?;
+        }
+        replay.state.secrets = std::mem::take(&mut state.secrets);
+        *state = replay.state;
+        Ok(())
+    }
+
+    fn replay(&self) -> MultiDeviceResult<ApprovedProjection<'a>> {
+        let authorized = self
+            .graph
+            .authorized_roster()
+            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))?;
+        let mut state = VaultMetaState::default();
+        let mut active = BTreeMap::<AppId, ApprovedMember>::new();
+        let mut checkpoint: &[StoredSecretRecord] = &[];
         let order = self
             .graph
             .topological_order()
             .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))?;
-        let mut applier = VaultMetaOperationApplier::new(&mut rebuilt);
         for event_id in order {
             let event = match self.graph.get(&event_id) {
                 EventLookup::Recorded(event) => event,
@@ -235,20 +282,187 @@ impl<'a> VaultMetaGraphProjection<'a> {
                 }
             };
             for operation in &event.body.operations {
-                applier.apply(&VaultMetaOperationRequest {
+                VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
                     operation,
                     requested_at: &event.body.created_at,
                 })?;
+                match operation {
+                    VaultOperation::JoinApproved {
+                        device_id,
+                        encryption_public_key,
+                        signing_public_key,
+                        label,
+                        ..
+                    } => {
+                        let member = VaultMember {
+                            auth_id: encryption_public_key.auth_id()?,
+                            device_id: device_id.clone(),
+                            public_key: encryption_public_key.clone(),
+                            enrolled_at: event.body.created_at.as_str().to_owned(),
+                            label: ApprovedMember::label(label),
+                        };
+                        active.insert(
+                            device_id.clone(),
+                            ApprovedMember {
+                                member,
+                                signing_public_key: signing_public_key.clone(),
+                                source: MemberSource::Approval,
+                            },
+                        );
+                    }
+                    VaultOperation::DeviceRevoked { device_id } => {
+                        active.remove(device_id);
+                    }
+                    VaultOperation::EpochCheckpoint {
+                        rotated_meta_records,
+                        ..
+                    } => {
+                        checkpoint = rotated_meta_records.records();
+                        active.retain(|_, approved| {
+                            approved.source = MemberSource::Checkpoint;
+                            state.auth.contains_key(&approved.member.auth_id)
+                        });
+                    }
+                    VaultOperation::MemberRenamed { device_id, label } => {
+                        if let Some(approved) = active.get_mut(device_id) {
+                            approved.member.label = ApprovedMember::label(label);
+                            if approved.source == MemberSource::Checkpoint {
+                                approved.source = MemberSource::RenamedAfterCheckpoint;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
-        *state = rebuilt;
-        Ok(())
+        // A concurrent revocation wins even when the approval sorts last.
+        active.retain(|id, approved| {
+            authorized.members.iter().any(|signed| {
+                &signed.device_id == id
+                    && signed.encryption_public_key == approved.member.public_key
+                    && signed.signing_public_key == approved.signing_public_key
+            })
+        });
+        if self.graph.classify_vault_architecture() == crate::EventGraphVaultArchitecture::Simple {
+            state.enrolled_devices.clear();
+            for (id, approved) in &active {
+                state.enrolled_devices.insert(
+                    id.clone(),
+                    JoinRequest {
+                        device_id: id.clone(),
+                        public_key: approved.member.public_key.clone(),
+                        signing_public_key: approved.signing_public_key.clone(),
+                        requested_at: approved.member.enrolled_at.clone(),
+                    },
+                );
+            }
+            state.auth.retain(|id, _| {
+                active
+                    .values()
+                    .any(|approved| &approved.member.auth_id == id)
+            });
+            state.members.retain(|id, _| state.auth.contains_key(id));
+        }
+        Ok(ApprovedProjection {
+            state,
+            active,
+            checkpoint,
+        })
+    }
+}
+
+/// Changes to the encrypted Simple-vault member rows.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MemberRecordProjection {
+    Unchanged,
+    Updated(Vec<StoredSecretRecord>),
+}
+
+struct ApprovedProjection<'a> {
+    state: VaultMetaState,
+    active: BTreeMap<AppId, ApprovedMember>,
+    checkpoint: &'a [StoredSecretRecord],
+}
+
+impl ApprovedProjection<'_> {
+    fn project_member_records(
+        &self,
+        state: &VaultMetaState,
+        members_key: &SymmetricKey,
+    ) -> MultiDeviceResult<MemberRecordProjection> {
+        if self.state.auth != state.auth {
+            return Err(MultiDeviceError::InvalidMemberId);
+        }
+        let checkpoint = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+            records: self.checkpoint,
+            members_key,
+        })?;
+        let mut roster = Vec::with_capacity(self.active.len());
+        for approved in self.active.values() {
+            let mut member = approved.member.clone();
+            if approved.source != MemberSource::Approval {
+                let original = checkpoint
+                    .iter()
+                    .find(|row| {
+                        row.auth_id == member.auth_id
+                            && row.device_id == member.device_id
+                            && row.public_key == member.public_key
+                    })
+                    .ok_or(MultiDeviceError::InvalidMemberId)?;
+                member.enrolled_at.clone_from(&original.enrolled_at);
+                if approved.source == MemberSource::Checkpoint {
+                    member.label.clone_from(&original.label);
+                }
+            }
+            roster.push(member);
+        }
+        roster.sort_by(|left, right| left.auth_id.cmp(&right.auth_id));
+        let records = state
+            .members
+            .iter()
+            .map(|(id, value)| VaultMetaRecord::Member(id.clone(), value.clone()).to_stored())
+            .collect::<MultiDeviceResult<Vec<_>>>()?;
+        let existing = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+            records: &records,
+            members_key,
+        })?;
+        if existing == roster {
+            return Ok(MemberRecordProjection::Unchanged);
+        }
+        VaultMember::build_members_records(BuildMembersRecordsRequest {
+            roster,
+            members_key,
+        })
+        .map(MemberRecordProjection::Updated)
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum MemberSource {
+    Approval,
+    Checkpoint,
+    RenamedAfterCheckpoint,
+}
+
+struct ApprovedMember {
+    member: VaultMember,
+    signing_public_key: DeviceSigningPublicKey,
+    source: MemberSource,
+}
+
+impl ApprovedMember {
+    fn label(label: &MemberLabel) -> MemberLabelState {
+        if label.as_str().is_empty() {
+            MemberLabelState::Unnamed
+        } else {
+            MemberLabelState::Named(label.as_str().to_owned())
+        }
     }
 }
 
 /// Identifies the exact device key tuple whose active graph grant is queried.
 pub struct EventGraphDeviceAccessRequest<'a> {
-    pub expected_device_id: &'a DeviceId,
+    pub expected_device_id: &'a AppId,
     pub expected_public_key: &'a DevicePublicKey,
     pub expected_signing_public_key: &'a DeviceSigningPublicKey,
 }
@@ -292,63 +506,19 @@ impl<'a> EventGraphDeviceAccess<'a> {
                 "Extension device_id does not match its encryption public key.".to_owned(),
             ));
         }
-        let expected_auth_id = request.expected_public_key.auth_id()?;
-
-        let mut active = DeviceAuthorization::NotGranted;
-        let order = self
-            .graph
-            .topological_order()
-            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))?;
-        for event_id in order {
-            let event = match self.graph.get(&event_id) {
-                EventLookup::Recorded(event) => event,
-                EventLookup::UnknownEvent => {
-                    return Err(MultiDeviceError::InvalidDeviceIdentity(format!(
-                        "Missing event {event_id} in graph."
-                    )));
-                }
-            };
-            for operation in &event.body.operations {
-                match operation {
-                    VaultOperation::JoinApproved {
-                        device_id,
-                        encryption_public_key,
-                        signing_public_key,
-                        secrets_key_ciphertext,
-                        members_key_ciphertext,
-                        ..
-                    } if device_id == request.expected_device_id => {
-                        active = if encryption_public_key == request.expected_public_key
-                            && signing_public_key == request.expected_signing_public_key
-                        {
-                            DeviceAuthorization::Granted(AuthEnvelopes {
-                                secrets_key: secrets_key_ciphertext.clone(),
-                                members_key: members_key_ciphertext.clone(),
-                            })
-                        } else {
-                            DeviceAuthorization::NotGranted
-                        };
-                    }
-                    VaultOperation::DeviceRevoked { device_id }
-                        if device_id == request.expected_device_id =>
-                    {
-                        active = DeviceAuthorization::NotGranted;
-                    }
-                    VaultOperation::EpochCheckpoint {
-                        rotated_meta_records: EpochMetadataState::Replace(records),
-                        ..
-                    } if matches!(active, DeviceAuthorization::Granted(_)) => {
-                        let checkpoint_meta = VaultMetaState::from_stored_records(records)?;
-                        active = match checkpoint_meta.auth.get(&expected_auth_id) {
-                            Some(envelopes) => DeviceAuthorization::Granted(envelopes.clone()),
-                            None => DeviceAuthorization::NotGranted,
-                        };
-                    }
-                    _ => {}
-                }
-            }
+        let replay = VaultMetaGraphProjection::new(self.graph).replay()?;
+        let Some(approved) = replay.active.get(request.expected_device_id) else {
+            return Ok(DeviceAuthorization::NotGranted);
+        };
+        if &approved.member.public_key != request.expected_public_key
+            || &approved.signing_public_key != request.expected_signing_public_key
+        {
+            return Ok(DeviceAuthorization::NotGranted);
         }
-        Ok(active)
+        match replay.state.auth.get(&approved.member.auth_id) {
+            Some(envelopes) => Ok(DeviceAuthorization::Granted(envelopes.clone())),
+            None => Ok(DeviceAuthorization::NotGranted),
+        }
     }
 }
 
@@ -364,46 +534,13 @@ impl<'a> EventGraphAuthorizationProjection<'a> {
     }
 
     pub fn active_auth_ids(&self) -> MultiDeviceResult<Vec<AuthKeyId>> {
-        let mut active = BTreeMap::<DeviceId, AuthKeyId>::new();
-        let order = self
-            .graph
-            .topological_order()
-            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))?;
-        for event_id in order {
-            let event = match self.graph.get(&event_id) {
-                EventLookup::Recorded(event) => event,
-                EventLookup::UnknownEvent => {
-                    return Err(MultiDeviceError::InvalidDeviceIdentity(format!(
-                        "Missing event {event_id} in graph."
-                    )));
-                }
-            };
-            for operation in &event.body.operations {
-                match operation {
-                    VaultOperation::JoinApproved {
-                        device_id,
-                        encryption_public_key,
-                        ..
-                    } => {
-                        let derived_device_id = encryption_public_key.try_app_id()?;
-                        if &derived_device_id != device_id {
-                            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                                "Approved device id does not match its encryption public key."
-                                    .to_owned(),
-                            ));
-                        }
-                        active.insert(device_id.clone(), encryption_public_key.auth_id()?);
-                    }
-                    VaultOperation::DeviceRevoked { device_id } => {
-                        active.remove(device_id);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        let mut auth_ids = active.into_values().collect::<Vec<_>>();
+        let replay = VaultMetaGraphProjection::new(self.graph).replay()?;
+        let mut auth_ids = replay
+            .active
+            .into_values()
+            .map(|grant| grant.member.auth_id)
+            .collect::<Vec<_>>();
         auth_ids.sort();
-        auth_ids.dedup();
         Ok(auth_ids)
     }
 }
