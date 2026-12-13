@@ -86,11 +86,13 @@ impl<'a> VaultMetaOperationApplier<'a> {
                 }
             }
             VaultOperation::DeviceRevoked { device_id } => {
+                if let Some(enrolled) = self.state.enrolled_devices.get(device_id) {
+                    let auth_id = enrolled.public_key.auth_id()?;
+                    self.state.auth.remove(&auth_id);
+                    self.state.enrolled_devices.remove(device_id);
+                }
                 self.state.sentinel_participants.remove(device_id);
                 self.state.sentinel_shares.remove(device_id);
-                if let Some(removed) = self.state.enrolled_devices.remove(device_id) {
-                    self.state.auth.remove(&removed.public_key.auth_id()?);
-                }
             }
             VaultOperation::EpochCheckpoint {
                 rotated_meta_records,
@@ -146,6 +148,7 @@ impl<'a> VaultMetaOperationApplier<'a> {
         if &approved.encryption_public_key.try_app_id()? != approved.device_id {
             return Err(MultiDeviceError::InvalidMemberId);
         }
+        let auth_id = approved.encryption_public_key.auth_id()?;
         self.state.joins.remove(approved.device_id);
         self.state.enrolled_devices.insert(
             approved.device_id.clone(),
@@ -156,7 +159,6 @@ impl<'a> VaultMetaOperationApplier<'a> {
                 requested_at: approved.requested_at.to_owned(),
             },
         );
-        let auth_id = approved.encryption_public_key.auth_id()?;
         self.state.auth.insert(
             auth_id,
             AuthEnvelopes {
@@ -604,5 +606,101 @@ impl<'a> SentinelMemberRecordProjection<'a> {
             roster,
             members_key: self.members_key,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AppKey, CreateSentinelRootShareRecordsRequest, SigningIdentity, VaultKeys};
+
+    #[test]
+    fn failed_revocation_preserves_enrollment_and_sentinel_state() -> anyhow::Result<()> {
+        let participants = [AppKey::generate()?, AppKey::generate()?];
+        let [member, _] = &participants;
+        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
+                participants: &participants,
+                threshold: 2.into(),
+            },
+        )?;
+        let mut state = VaultMetaState::from_stored_records(&shares)?;
+        let (signing, _) = SigningIdentity::generate()?;
+        let requested_at = IsoTimestamp::parse("2026-08-15T00:00:00Z")?;
+        let device_id = member.app_id();
+        VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+            operation: &VaultOperation::SentinelParticipantEnrolled {
+                device_id: device_id.clone(),
+                encryption_public_key: member.public_key(),
+                signing_public_key: signing.public_key(),
+                label: MemberLabel::from_trusted("Member".to_owned()),
+            },
+            requested_at: &requested_at,
+        })?;
+        state.enrolled_devices.insert(
+            device_id.clone(),
+            JoinRequest {
+                device_id: device_id.clone(),
+                public_key: DevicePublicKey::from_trusted("invalid recipient".to_owned()),
+                signing_public_key: signing.public_key(),
+                requested_at: requested_at.as_str().to_owned(),
+            },
+        );
+        let before = state.clone();
+        let revoke = VaultOperation::DeviceRevoked {
+            device_id: device_id.clone(),
+        };
+        let request = VaultMetaOperationRequest {
+            operation: &revoke,
+            requested_at: &requested_at,
+        };
+        assert!(matches!(
+            VaultMetaOperationApplier::new(&mut state).apply(&request),
+            Err(MultiDeviceError::InvalidRecipientPublicKey(_))
+        ));
+        assert_eq!(state, before);
+
+        state.enrolled_devices.remove(device_id);
+        VaultMetaOperationApplier::new(&mut state).apply(&request)?;
+        assert!(!state.sentinel_participants.contains_key(device_id));
+        assert!(!state.sentinel_shares.contains_key(device_id));
+        assert_eq!(state.sentinel_shares.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn mismatched_approval_leaves_the_join_pending() -> anyhow::Result<()> {
+        let applicant = AppKey::generate()?;
+        let other = AppKey::generate()?;
+        let (signing, _) = SigningIdentity::generate()?;
+        let requested_at = IsoTimestamp::parse("2026-08-15T00:00:00Z")?;
+        let pending = crate::JoinRequestIssuance::with_signing_key(
+            &applicant,
+            requested_at.as_str(),
+            &signing.public_key(),
+        )
+        .issue()?;
+        let mut state = VaultMetaState::from_stored_records(&[pending])?;
+        let before = state.clone();
+        let keys = VaultKeys::generate()?;
+        let auth = other.auth_record(&keys.secrets_key, &keys.members_key)?;
+        let envelopes = AuthEnvelopes::parse(auth.value.as_str())?;
+        let approval = VaultOperation::JoinApproved {
+            device_id: applicant.app_id().clone(),
+            encryption_public_key: other.public_key(),
+            signing_public_key: signing.public_key(),
+            label: MemberLabel::from_trusted("Applicant".to_owned()),
+            secrets_key_ciphertext: envelopes.secrets_key,
+            members_key_ciphertext: envelopes.members_key,
+        };
+        assert!(matches!(
+            VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+                operation: &approval,
+                requested_at: &requested_at,
+            }),
+            Err(MultiDeviceError::InvalidMemberId)
+        ));
+        assert_eq!(state, before);
+        Ok(())
     }
 }
