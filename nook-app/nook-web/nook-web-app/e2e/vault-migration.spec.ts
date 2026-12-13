@@ -132,6 +132,14 @@ for (const sample of [
     keyring: '1.0.0',
   },
   {
+    name: 'current keyring only',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{"version":"V2","data":{"entries":[]}}',
+    vault: 'No local vault found',
+    keyring: '2.0.0',
+  },
+  {
     name: 'unknown keyring envelope',
     store: HistoricalStore.Vault,
     key: 'local_identity_keyring_v1',

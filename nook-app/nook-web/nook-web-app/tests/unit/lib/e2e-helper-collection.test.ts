@@ -67,30 +67,32 @@ class PlaywrightCollectorProbe {
 test('vault selectors use the stored ID across projection versions', () => {
   const storeId = 'store_SMypl8K0w9Y'
   const historical = { schema_version: 1, store_id: storeId }
-  const tuple = { schema_version: 2, store_id: [1, storeId] }
   const current = {
-    schema_version: 2,
-    store_id: { version: 'V1', data: storeId },
+    version: 'V2',
+    data: { store_id: { version: 'V1', data: storeId } },
   }
   const reversed = {
-    schema_version: 2,
-    store_id: { data: storeId, version: 'V1' },
+    data: { store_id: { data: storeId, version: 'V1' } },
+    version: 'V2',
   }
   expect(storeIdOfVaultYaml(stringify(historical))).toBe(storeId)
-  expect(storeIdOfVaultYaml(stringify(tuple))).toBe(storeId)
   expect(storeIdOfVaultYaml(stringify(current))).toBe(storeId)
   expect(storeIdOfVaultYaml(stringify(reversed))).toBe(storeId)
 })
 
-test('vault selectors reject unsupported or malformed store IDs', () => {
-  const unsupported = { schema_version: 2, store_id: [7, 'store_SMypl8K0w9Y'] }
-  const missing = { schema_version: 2, store_id: [1] }
-  expect(() => storeIdOfVaultYaml(stringify(unsupported))).toThrow(
-    'Unsupported store ID version',
-  )
-  expect(() => storeIdOfVaultYaml(stringify(missing))).toThrow(
-    'Invalid store ID tuple',
-  )
+const store = { version: 'V1', data: 'store_SMypl8K0w9Y' }
+test.each([
+  { schema_version: 1, store_id: store },
+  { schema_version: 2, store_id: [1, store.data] },
+  { schema_version: 2, store_id: store },
+  { version: 'V3', data: { store_id: store } },
+  { version: 'V2', store_id: store },
+  { version: 'V2', data: { store_id: store }, schema_version: 2 },
+  { version: 'V2', data: { schema_version: 2, store_id: store } },
+  { version: 'V2', data: { store_id: [1, store.data] } },
+  { version: 'V2', data: { store_id: store.data } },
+])('vault selectors reject unsupported projection shapes %#', (projection) => {
+  expect(() => storeIdOfVaultYaml(stringify(projection))).toThrow()
 })
 
 test.each([
@@ -103,7 +105,7 @@ test.each([
   { version: 'V1', data: ' ' },
   { version: 'V1', data: 42 },
 ])('vault selectors reject malformed store ID mapping %#', (storeId) => {
-  const projection = { schema_version: 2, store_id: storeId }
+  const projection = { version: 'V2', data: { store_id: storeId } }
   expect(() => storeIdOfVaultYaml(stringify(projection))).toThrow()
 })
 
