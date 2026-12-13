@@ -1,4 +1,4 @@
-//! New independently versioned children must go through Nested<F>. These
+//! New independently versioned fields store the child family enum. These
 //! numbered contracts retain direct references to protect bytes already signed
 //! or persisted. Exceptions do not carry over to the next parent revision.
 use nook_app_common::ObjectId::{
@@ -100,12 +100,7 @@ impl Graph {
             }
             (IdentityEvent, 1 | 2) => {
                 matches!(inner, DeviceSigningPublicKey | IdentityControlOperation)
-                    && matches!(carrier,
-                        "nook_event_log::identity_control::wire::IdentityEventBody"
-                        | "nook_event_log::identity_control::wire::storage::TypedFields")
-                // Only the V2 draft reader still accepts unwrapped evidence.
-                || (parent.version.get() == 2 && inner == IdentityProvenance
-                    && carrier == "nook_event_log::identity_control::wire::storage::ProvenanceInput")
+                    && carrier == "nook_event_log::identity_control::wire::IdentityEventBody"
             }
             // Legacy readers and the projection's original partitioner.
             (IdentityProvenance, 1) => inner == CreationRpId && owner == carrier,
@@ -127,7 +122,7 @@ impl Graph {
         match (fixed, payload.version.get()) {
             (true, 1) => Ok(()),
             _ => Err(err(format!(
-                "{owner} directly embeds {child}; use Nested with the registered child family"
+                "{owner} directly embeds {child}; use the registered child family enum"
             ))),
         }
     }
@@ -201,7 +196,7 @@ fn a_directory_member_cannot_gain_a_second_frozen_key() {
 }
 
 #[test]
-fn identity_exceptions_do_not_authorize_new_fields_outside_signed_and_draft_carriers() {
+fn identity_exceptions_apply_only_to_the_original_signed_body_and_directory_member() {
     use super::document::{Declaration, Family};
 
     let mut graph = Graph::default();
@@ -244,18 +239,13 @@ fn identity_exceptions_do_not_authorize_new_fields_outside_signed_and_draft_carr
     ] {
         assert!(graph.fixed_child(invalid).is_err());
     }
-    let reader = "nook_event_log::identity_control::wire::storage::TypedFields";
-    let draft = "nook_event_log::identity_control::wire::storage::ProvenanceInput";
     for child in ["signed-key", "operation"] {
-        for carrier in [body, reader] {
-            assert!(graph.fixed_child(("event", carrier, child)).is_ok());
-        }
-        for other in ["event", "sibling", draft] {
+        assert!(graph.fixed_child(("event", body, child)).is_ok());
+        for other in ["event", "sibling"] {
             assert!(graph.fixed_child(("event", other, child)).is_err());
         }
     }
-    assert!(graph.fixed_child(("event", draft, "evidence")).is_ok());
-    for other in ["event", body, reader] {
+    for other in ["event", body] {
         assert!(graph.fixed_child(("event", other, "evidence")).is_err());
     }
 }

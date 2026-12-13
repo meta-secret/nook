@@ -12,7 +12,7 @@ use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -208,7 +208,7 @@ impl Versioned for RecordTypeDeclarationV1 {
     deny_unknown_fields
 )]
 pub enum RecordTypeDeclarationV2 {
-    Secret(Nested<SecretTypeVersions>),
+    Secret(SecretTypeVersions),
     Undeclared,
 }
 
@@ -220,9 +220,7 @@ impl Versioned for RecordTypeDeclarationV2 {
 impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationV2 {
     fn from(value: RecordTypeDeclarationV1) -> Self {
         match value {
-            RecordTypeDeclarationV1::Secret(kind) => {
-                Self::Secret(Nested::new(SecretTypeVersions::V1(kind)))
-            }
+            RecordTypeDeclarationV1::Secret(kind) => Self::Secret(SecretTypeVersions::V1(kind)),
             RecordTypeDeclarationV1::Undeclared => Self::Undeclared,
         }
     }
@@ -285,7 +283,7 @@ impl VersionFamily for RecordTypeDeclarationVersions {
     fn curr(self) -> Current<Self> {
         match self.into_v2() {
             RecordTypeDeclarationV2::Secret(kind) => {
-                RecordTypeDeclarationV2::Secret(Nested::new(kind.curr().into()))
+                RecordTypeDeclarationV2::Secret(kind.curr().into())
             }
             RecordTypeDeclarationV2::Undeclared => RecordTypeDeclarationV2::Undeclared,
         }
@@ -362,7 +360,7 @@ mod tests {
     fn both_declaration_versions_resolve_the_same_nested_secret_type() {
         let original = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
         let current: RecordTypeDeclarationV2 = RecordTypeDeclarationVersions::V1(original).curr();
-        let nested = Nested::new(SecretTypeVersions::V1(SecretTypeV1::ApiKey));
+        let nested = SecretTypeVersions::V1(SecretTypeV1::ApiKey);
         assert_eq!(current, RecordTypeDeclarationV2::Secret(nested));
         let resolved = RecordTypeDeclarationVersions::V2(current).curr();
         assert_eq!(resolved.into_stored(), original);
@@ -371,15 +369,14 @@ mod tests {
     #[test]
     fn legacy_declaration_resolves_to_named_versions_at_both_levels() -> anyhow::Result<()> {
         let original = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
-        let pair = serde_json::to_string(&(RecordTypeDeclarationV1::VERSION, original))?;
-        let legacy: Nested<RecordTypeDeclarationVersions> = serde_json::from_str(&pair)?;
-        let current = Nested::new(RecordTypeDeclarationVersions::V2(legacy.curr()));
+        let legacy = RecordTypeDeclarationVersions::V1(original);
+        let current = RecordTypeDeclarationVersions::V2(legacy.curr());
         let encoded = serde_json::to_string(&current)?;
         assert_eq!(
             encoded,
             r#"{"version":"V2","data":{"kind":"secret","secret":{"version":"V1","data":"api-key"}}}"#
         );
-        let decoded: Nested<RecordTypeDeclarationVersions> = serde_json::from_str(&encoded)?;
+        let decoded: RecordTypeDeclarationVersions = serde_json::from_str(&encoded)?;
         assert_eq!(decoded.curr().into_stored(), original);
         Ok(())
     }

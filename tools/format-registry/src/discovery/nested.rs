@@ -1,22 +1,30 @@
 //! A nested wire slot records the child's durable identity. Its variant list
 //! belongs to the child and is never expanded into the parent's descriptor.
+use nook_app_common::ObjectId;
 use serde_json::{Value, json};
 
 use super::document::{Declaration, Family, Graph, array};
 use super::{Result, err};
 
 impl Graph {
-    // GitHub cursors already used this internally tagged string discriminator.
-    // Bind only the selected variant so the V1 descriptor survives future variants.
+    // The released V1 roots retained their original unwrapped payloads.
     pub(super) fn outer_tag(&self, payload: &Declaration) -> Result<Option<Value>> {
         let name = &payload.family;
-        if name
-            != "nook_wasm::storage::github_events::discovery::checkpoint::GitHubCheckpointVersions"
-        {
-            return Ok(None);
-        }
-        let family = self.shape(name)?;
         let tag = format!("V{}", payload.version);
+        match self.family(name)?.id {
+            ObjectId::IdentityEvent
+            | ObjectId::StoredVaultYaml
+            | ObjectId::LocalIdentityKeyring
+                if payload.version.get() == 2 =>
+            {
+                self.tagged_family(name)?;
+                return Ok(Some(json!({"tag":"version","content":"data","value":tag})));
+            }
+            ObjectId::GitHubCheckpoint => {}
+            _ => return Ok(None),
+        }
+        // GitHub cursors already used an internally tagged string discriminator.
+        let family = self.shape(name)?;
         let variant = array(&family.definition["variants"])?
             .iter()
             .find(|entry| entry["name"] == tag)
@@ -33,7 +41,7 @@ impl Graph {
         Ok(Some(json!({"tag":"version","value":tag})))
     }
 
-    pub(super) fn nested_family(&self, name: &str) -> Result<&Family> {
+    pub(super) fn tagged_family(&self, name: &str) -> Result<&Family> {
         let family = self.family(name)?;
         let shape = self.shape(name)?;
         let contract = r#"#[serde(tag = "version", content = "data", deny_unknown_fields)]"#;
@@ -44,7 +52,7 @@ impl Graph {
             || self.handwritten.contains(name)
         {
             return Err(err(format!(
-                "nested family {name} requires derived Serialize and Deserialize with {contract}"
+                "family {name} requires derived Serialize and Deserialize with {contract}"
             )));
         }
         // Hooks could bypass the registered payload's reader or writer.
@@ -56,69 +64,5 @@ impl Graph {
             }
         }
         Ok(family)
-    }
-
-    // These are private, read-only alternatives for the exact unmerged
-    // 2.0.0 identity envelope. No writer can emit the draft form. Keep
-    // every field in the descriptor and traverse all payload dependencies.
-    pub(super) fn identity_adapter(&self, path: &str) -> Result<bool> {
-        if path == "nook_event_log::identity_control::provenance::RpState" {
-            let shape = self.shape(path)?;
-            let variants: Vec<Value> = ["Unrecorded", "Observed"]
-                .into_iter()
-                .map(|name| {
-                    json!({"name":name,"attrs":[],"discriminant":null,
-                       "body":{"style":"unit","fields":[]}})
-                })
-                .collect();
-            if !array(&shape.definition["attrs"])?.is_empty()
-                || shape.definition["variants"] != Value::Array(variants)
-                || !self.deserializers.contains(path)
-                || self.serializers.contains(path)
-                || self.handwritten.contains(path)
-            {
-                return Err(err("unexpected observation reader"));
-            }
-            return Ok(true);
-        }
-        let variants = match path {
-            "nook_event_log::identity_control::wire::storage::VersionInput" => [
-                (
-                    "Integer",
-                    json!({"path":super::document::OBJECT_VERSION,"args":null}),
-                ),
-                ("Draft", json!({"path":"semver::Version","args":null})),
-            ],
-            "nook_event_log::identity_control::wire::storage::ProvenanceInput" => [
-                (
-                    "Nested",
-                    json!({"nested":"nook_event_log::identity_control::provenance::IdentityProvenanceVersions"}),
-                ),
-                (
-                    "Draft",
-                    json!({"path":"nook_event_log::identity_control::provenance::IdentityProvenanceV1","args":null}),
-                ),
-            ],
-            _ => return Ok(false),
-        };
-        let expected: Vec<Value> = variants
-            .into_iter()
-            .map(|(name, ty)| {
-                json!({
-                    "name":name, "attrs":[], "discriminant":null,
-                    "body":{"style":"tuple","fields":[{"name":"0","attrs":[],"ty":ty}]}
-                })
-            })
-            .collect();
-        let shape = self.shape(path)?;
-        if shape.definition["attrs"] != json!(["#[serde(untagged)]"])
-            || shape.definition["variants"] != Value::Array(expected)
-            || !self.deserializers.contains(path)
-            || self.serializers.contains(path)
-            || self.handwritten.contains(path)
-        {
-            return Err(err(format!("unexpected identity input adapter {path}")));
-        }
-        Ok(true)
     }
 }

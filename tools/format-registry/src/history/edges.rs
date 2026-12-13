@@ -102,6 +102,17 @@ fn every_independent_child_is_tagged_and_signed_inputs_stay_fixed()
     let mut references = References::default();
     for entry in archive.objects {
         let current = entry.history.last().ok_or("missing active revision")?;
+        if matches!(
+            entry.id.as_str(),
+            "identity-event" | "stored-vault-yaml" | "local-identity-keyring"
+        ) {
+            let first = entry.history.first().ok_or("missing released revision")?;
+            assert!(first.wire.get("envelope").is_none());
+            assert_eq!(
+                current.wire["envelope"],
+                serde_json::json!({"tag":"version","content":"data","value":"V2"})
+            );
+        }
         references = references.collect((&entry.id, &current.wire));
     }
     let pairs = |entries: &[(&str, &str)]| {
@@ -131,8 +142,6 @@ fn every_independent_child_is_tagged_and_signed_inputs_stay_fixed()
         pairs(&[
             // The identity_directory_v1 namespace fixes the member key scalar.
             ("identity-directory", "device-signing-public-key"),
-            // The identity draft adapter alone still consumes bare V1 evidence.
-            ("identity-event", "identity-provenance"),
             // These types participate in canonical signed bodies.
             ("identity-event", "device-signing-public-key"),
             ("identity-event", "identity-control-operation"),
