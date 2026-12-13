@@ -28,8 +28,11 @@ model](multiagent-delivery-diagrams.md) before using this contract.
 - PR Lifecycle Agent pushes the canonical feature branch, creates or updates
   its pull request, observes checks, performs the authorized squash merge, and
   deletes the remote feature branch.
-- Reviews may improve the change, but missing review or approval is never a
-  delivery blocker. The owning Prime may merge its own pull request.
+- Pull request reviews and reviewer approvals are optional. The owning
+  Prime may merge its own pull request.
+- Before implementing or executing any fallback, stop and follow the
+  [user approval rule](../../CIRCUIT-BREAKER.md#fallbacks-require-explicit-user-approval).
+  Delivery authority cannot supply that approval.
 
 ## Fresh-main bootstrap
 
