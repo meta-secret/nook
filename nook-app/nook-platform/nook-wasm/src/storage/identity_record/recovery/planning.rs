@@ -224,7 +224,7 @@ mod tests {
 
     use super::*;
     use crate::storage::identity_record;
-    use crate::storage::{device_access, event_db, indexed_db};
+    use crate::storage::{device_access, indexed_db};
     use nook_core::{AppKey, DeviceSigningPublicKey, IdentitySelection};
 
     use super::super::LocalIdentityRecoveryRequest;
@@ -232,7 +232,6 @@ mod tests {
     use identity_record::{
         IDENTITY_DIRECTORY_KEY, PendingSimpleGenesis, RETIRED_APP_IDS_KEY, keyring,
     };
-    use nook_core::DeviceIdentityProtection;
 
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -249,8 +248,7 @@ mod tests {
     async fn destructive_recovery_forgets_stale_identity_ownership() -> Result<(), NookError> {
         NookDatabase::clear_identity_directory_for_test().await?;
         let inaccessible_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let wrapped = DeviceIdentityProtection::new(&inaccessible_key.secret_string())
-            .with_pin("test-pin")?;
+        let wrapped = NookDatabase::passkey_fixture(&inaccessible_key)?;
         NookDatabase::save_protected_local_identity(IdentityDbSaveProtectedLocalIdentity {
             app_key: &inaccessible_key,
             record: &wrapped,
@@ -435,20 +433,11 @@ mod tests {
             value: "inaccessible-plan",
         })
         .await?;
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: event_db::SIGNING_SEED_KEY,
-            value: &"11".repeat(32),
-        })
-        .await?;
         let recovery = LocalIdentityRecoveryRequest {
             target: RecoveryTarget::Unspecified,
         }
         .execute()
         .await?;
-        assert!(matches!(
-            NookDatabase::idb_get_string(event_db::SIGNING_SEED_KEY).await?,
-            StoredStringRecord::MissingKey
-        ));
         assert!(matches!(
             NookDatabase::idb_get_string(&marker).await?,
             StoredStringRecord::MissingKey
@@ -474,10 +463,8 @@ mod tests {
         NookDatabase::clear_keyring_for_test().await?;
         let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let first = NookDatabase::save_new_protected_local_identity(
             IdentityDbSaveNewProtectedLocalIdentity {
                 app_key: &first_key,
@@ -582,12 +569,9 @@ mod tests {
         let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let third_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
-        let third_wrapped =
-            DeviceIdentityProtection::new(&third_key.secret_string()).with_pin("third-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
+        let third_wrapped = NookDatabase::passkey_fixture(&third_key)?;
         let first = NookDatabase::save_new_protected_local_identity(
             IdentityDbSaveNewProtectedLocalIdentity {
                 app_key: &first_key,
@@ -648,10 +632,8 @@ mod tests {
         NookDatabase::clear_keyring_for_test().await?;
         let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &first_key,
             record: &first_wrapped,
@@ -712,10 +694,8 @@ mod tests {
         NookDatabase::clear_keyring_for_test().await?;
         let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let first = NookDatabase::save_new_protected_local_identity(
             IdentityDbSaveNewProtectedLocalIdentity {
                 app_key: &first_key,
@@ -767,8 +747,7 @@ mod tests {
         NookDatabase::clear_identity_directory_for_test().await?;
         NookDatabase::clear_keyring_for_test().await?;
         let local_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let wrapped =
-            DeviceIdentityProtection::new(&local_key.secret_string()).with_pin("local-secret")?;
+        let wrapped = NookDatabase::passkey_fixture(&local_key)?;
         let saved = NookDatabase::save_new_protected_local_identity(
             IdentityDbSaveNewProtectedLocalIdentity {
                 app_key: &local_key,
@@ -814,8 +793,7 @@ mod tests {
         );
         recovery.complete().await?;
         let replacement_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let replacement_wrapped = DeviceIdentityProtection::new(&replacement_key.secret_string())
-            .with_pin("replacement-secret")?;
+        let replacement_wrapped = NookDatabase::passkey_fixture(&replacement_key)?;
         let replacement =
             NookDatabase::save_protected_local_identity(IdentityDbSaveProtectedLocalIdentity {
                 app_key: &replacement_key,
@@ -841,10 +819,8 @@ mod tests {
         NookDatabase::clear_keyring_for_test().await?;
         let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &first_key,
             record: &first_wrapped,

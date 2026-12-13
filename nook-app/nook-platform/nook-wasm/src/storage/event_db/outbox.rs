@@ -229,15 +229,13 @@ impl NookDatabase {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        EVENT_LOG_MODE_KEY, EventDbSaveHeads, EventDbSaveKeyEpoch, EventDbStoreDelete,
-        SIGNING_SEED_KEY, STORE_VAULT, StoredKeyEpoch,
+        EVENT_LOG_MODE_KEY, EventDbSaveHeads, EventDbSaveKeyEpoch, EventDbStoreDelete, STORE_VAULT,
+        StoredKeyEpoch,
     };
     use super::*;
-    use crate::IdbPutStringRequest;
     use crate::storage::checked_event_write::tests::EventFixture;
-    use nook_core::{StoreId, StoredSigningSeed};
+    use nook_core::StoreId;
     use wasm_bindgen_test::*;
-    use zeroize::Zeroizing;
     impl NookDatabase {
         /// Install an invalid historic row for corruption-handling tests only.
         pub(crate) async fn install_corrupt_event_fixture(
@@ -279,17 +277,6 @@ mod tests {
         assert!(!NookDatabase::is_event_log_mode().await?);
         NookDatabase::set_event_log_mode().await?;
         assert!(NookDatabase::is_event_log_mode().await?);
-
-        // Synthetic pre-keyring row for the legacy reader.
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: SIGNING_SEED_KEY,
-            value: "seed-material",
-        })
-        .await?;
-        assert_eq!(
-            NookDatabase::load_signing_seed().await?,
-            StoredSigningSeed::Stored(Zeroizing::new("seed-material".to_owned()))
-        );
 
         let store_id = "projection-round-trip";
         let heads = vec!["head-b".to_owned(), "head-a".to_owned()];
@@ -350,11 +337,6 @@ mod tests {
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_OUTBOX,
             key: "outbox_index:drive",
-        })
-        .await?;
-        NookDatabase::store_delete(EventDbStoreDelete {
-            store_name: STORE_VAULT,
-            key: SIGNING_SEED_KEY,
         })
         .await?;
         NookDatabase::store_delete(EventDbStoreDelete {

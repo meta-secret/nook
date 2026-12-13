@@ -37,6 +37,7 @@ pub(crate) mod identity_log;
 pub(crate) mod identity_record;
 pub(crate) mod indexed_db;
 pub(crate) mod local_folder;
+mod obsolete_identity;
 mod omittable_list;
 pub(crate) mod opened_location;
 pub(crate) mod provider_request;
@@ -80,6 +81,7 @@ impl NookDatabase {
     async fn open_named_database(
         database: generation::GenerationDatabase,
     ) -> Result<Self, NookError> {
+        obsolete_identity::ObsoleteIdentity::before_open().await?;
         let name = database.name();
         if let Some(connection) = NOOK_DATABASE_CONNECTIONS.with(|connections| {
             connections

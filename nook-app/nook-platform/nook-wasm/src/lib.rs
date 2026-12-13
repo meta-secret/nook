@@ -398,7 +398,7 @@ pub(crate) use storage::identity_record::{
 };
 
 pub(crate) use storage::identity_record::{
-    KeyringDbKeyringDeleteKey, KeyringDbKeyringReadString, KeyringDbLoadKeyringForStore,
+    KeyringDbKeyringReadString, KeyringDbLoadKeyringForStore,
     KeyringDbValidateKeyringDirectoryBinding, KeyringDbWriteKeyring,
 };
 

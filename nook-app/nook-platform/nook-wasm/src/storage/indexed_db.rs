@@ -14,8 +14,7 @@
 //! - `pending_new_local_vault` — when set, local load returns empty so
 //!   `connect_fresh` can bootstrap a second vault without overwriting the
 //!   previous active blob.
-//! - `device_id` / `device_identity_wrapped` — stable browser device identity
-//!   metadata for passkey-derived identities or PIN-encrypted identity records.
+//! - `local_identity_keyring_v1` — current passkey-protected local identities.
 //! - `secret_search_v2:{store_id}:{bucket}` — independently encrypted search
 //!   catalog buckets. Searchable metadata is decrypted only while unlocked.
 //! - `secret_search:{store_id}` — legacy plaintext catalog key, deleted
@@ -27,6 +26,7 @@
 //!   not contain plaintext key material.
 mod atomic_string;
 mod device_identity;
+use super::obsolete_identity::ObsoleteIdentity;
 pub(crate) use atomic_string::{IndexedDbUpdate, StringUpdateGuard, StringUpdateResult};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use nook_core::ActiveVaultScope;
@@ -270,6 +270,7 @@ impl NookDatabase {
 impl NookDatabase {
     pub(crate) async fn idb_put_string(request: IdbPutStringRequest<'_>) -> Result<(), NookError> {
         let IdbPutStringRequest { key, value } = request;
+        ObsoleteIdentity::check_key(key)?;
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)

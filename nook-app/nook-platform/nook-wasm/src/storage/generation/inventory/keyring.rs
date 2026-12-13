@@ -1,22 +1,16 @@
 //! IDB must clone the whole encrypted JSON string. Copy only bounded chunks
-//! into WASM and discard each after Serde skips it. No keyring entry is decoded.
+//! into WASM and discard each after Serde skips it. Inspect only version and protection tags.
 use js_sys::JsString;
-use nook_core::simple_release::compatibility::{KeyringEnvelopeVersion, SimpleKeyringHeader};
-use serde::Deserialize;
-use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use nook_core::simple_release::compatibility::SimpleKeyringHeader;
+use serde::de::{
+    DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer,
+};
+use serde::{Deserialize, Deserializer};
 use std::{
     fmt,
     io::{self, Read},
 };
 use zeroize::Zeroizing;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LegacyKeyringHeader {
-    version: KeyringEnvelopeVersion,
-    #[serde(rename = "entries")]
-    _entries: SkippedEntries,
-}
 
 #[derive(Deserialize, strum::EnumString)]
 #[serde(try_from = "String")]
@@ -44,24 +38,106 @@ struct KeyringHeader {
 #[derive(Deserialize)]
 enum KeyringData {
     #[serde(rename = "entries")]
-    Entries(SkippedEntries),
+    Entries(EntryHeaders),
 }
 
-struct SkippedEntries;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EntryHeader {
+    #[serde(rename = "identityId")]
+    _identity_id: IgnoredAny,
+    #[serde(rename = "appId")]
+    _app_id: IgnoredAny,
+    #[serde(rename = "wrappedAppKey", deserialize_with = "HeaderObject::wrapped")]
+    _wrapped_app_key: (),
+    #[serde(rename = "signingSeedEnvelope")]
+    _signing_seed_envelope: IgnoredAny,
+}
 
-impl<'de> Deserialize<'de> for SkippedEntries {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProtectionHeader {
+    #[serde(rename = "version")]
+    _version: KeyringTag,
+    #[serde(rename = "data", deserialize_with = "HeaderObject::passkey")]
+    _data: (),
+}
+
+#[derive(Deserialize)]
+struct PasskeyHeader {
+    #[serde(rename = "protection")]
+    _protection: ProtectionKind,
+}
+
+#[derive(Deserialize, strum::EnumString)]
+#[serde(try_from = "String")]
+#[strum(serialize_all = "kebab-case")]
+enum ProtectionKind {
+    PasskeyWrappedLocal,
+    PasskeyDerived,
+}
+
+impl TryFrom<String> for ProtectionKind {
+    type Error = strum::ParseError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+// Serde also admits positional arrays for structs. Require a map at each
+// named boundary while the derived headers check fields and skip ciphertext.
+enum HeaderObject {
+    Entry,
+    Wrapped,
+    Passkey,
+}
+
+impl HeaderObject {
+    fn wrapped<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
+        decoder.deserialize_map(Self::Wrapped)
+    }
+    fn passkey<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
+        decoder.deserialize_map(Self::Passkey)
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for HeaderObject {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<(), D::Error> {
+        decoder.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for HeaderObject {
+    type Value = ();
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a named keyring header")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<(), A::Error> {
+        let fields = MapAccessDeserializer::new(map);
+        match self {
+            Self::Entry => EntryHeader::deserialize(fields).map(|_| ()),
+            Self::Wrapped => ProtectionHeader::deserialize(fields).map(|_| ()),
+            Self::Passkey => PasskeyHeader::deserialize(fields).map(|_| ()),
+        }
+    }
+}
+
+struct EntryHeaders;
+
+impl<'de> Deserialize<'de> for EntryHeaders {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_seq(Self)
     }
 }
 
-impl<'de> Visitor<'de> for SkippedEntries {
+impl<'de> Visitor<'de> for EntryHeaders {
     type Value = Self;
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("a keyring entry list")
     }
     fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Self, A::Error> {
-        while sequence.next_element::<IgnoredAny>()?.is_some() {}
+        while sequence.next_element_seed(HeaderObject::Entry)?.is_some() {}
         Ok(self)
     }
 }
@@ -79,21 +155,13 @@ impl KeyringReader<'_> {
         if text.length() > 4 * 1024 * 1024 || !text.trim_start().starts_with("{", 0) {
             return SimpleKeyringHeader::Unknown;
         }
-        let input = || KeyringReader {
+        let input = KeyringReader {
             text,
             next: 0,
             chunk: Zeroizing::new(Vec::new()),
             offset: 0,
         };
-        // The original header has a numeric tag and top-level entries.
-        // Numeric 2 was never released. Future numbers remain unsupported.
-        if let Ok(legacy) = serde_json::from_reader::<_, LegacyKeyringHeader>(input()) {
-            return match SimpleKeyringHeader::from(legacy.version) {
-                SimpleKeyringHeader::V2 => SimpleKeyringHeader::Unknown,
-                observed => observed,
-            };
-        }
-        match serde_json::from_reader::<_, KeyringHeader>(input()) {
+        match serde_json::from_reader::<_, KeyringHeader>(input) {
             Ok(KeyringHeader {
                 version: KeyringTag::V2,
                 ..

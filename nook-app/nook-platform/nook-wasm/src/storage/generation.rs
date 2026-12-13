@@ -1,6 +1,7 @@
 //! Upgrade the Simple app's local storage layout without mutating signed events,
 //! wrapped keys or existing browser vault rows. The v3.0.1 build reads its native layout.
 use super::NookDatabase;
+use super::obsolete_identity::ObsoleteIdentity;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_app_common::{Current, ObjectVersion, Versioned};
@@ -200,6 +201,7 @@ impl SimpleGeneration {
 
     pub(crate) async fn status() -> Result<SimpleVaultMigrationStatus, NookError> {
         Self::require_simple()?;
+        ObsoleteIdentity::before_open().await?;
         if !Self::uses_isolated_layout() {
             return Ok(SimpleVaultMigrationStatus::Ready);
         }
@@ -208,6 +210,7 @@ impl SimpleGeneration {
 
     pub(crate) async fn migrate() -> Result<(), NookError> {
         Self::require_simple()?;
+        ObsoleteIdentity::before_upgrade().await?;
         if !Self::uses_isolated_layout() {
             return Ok(());
         }
@@ -281,6 +284,7 @@ impl SimpleGeneration {
                 .get_all_keys(None, None)
                 .await
                 .map_err(Self::database_error)?;
+            ObsoleteIdentity::check_migration_keys(store, &keys)?;
             let values = records
                 .get_all(None, None)
                 .await

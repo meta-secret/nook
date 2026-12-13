@@ -38,13 +38,6 @@ pub(crate) struct KeyringDbKeyringReadString<'a> {
     pub(crate) context: &'a str,
 }
 
-/// Named values required by `NookDatabase::keyring_delete_key`.
-pub(crate) struct KeyringDbKeyringDeleteKey<'a> {
-    pub(crate) store: &'a rexie::Store,
-    pub(crate) key: &'a str,
-    pub(crate) context: &'a str,
-}
-
 /// Named values required by `NookDatabase::validate_keyring_directory_binding`.
 #[derive(Clone, Copy)]
 pub(crate) struct KeyringDbValidateKeyringDirectoryBinding<'a> {
@@ -94,22 +87,6 @@ impl NookDatabase {
                 .map(StoredStringRecord::Stored)
                 .map_err(|_| NookError::IndexedDb(format!("{context} value error"))),
         }
-    }
-}
-
-impl NookDatabase {
-    async fn keyring_delete_key(request: KeyringDbKeyringDeleteKey<'_>) -> Result<(), NookError> {
-        let KeyringDbKeyringDeleteKey {
-            store,
-            key,
-            context,
-        } = request;
-        let key = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
-        store
-            .delete(key)
-            .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} delete error: {error:?}")))
     }
 }
 
@@ -511,7 +488,6 @@ impl NookDatabase {
     pub(crate) async fn save_added_passkey_identity(
         request: KeyringDbSaveAddedPasskeyIdentity<'_>,
     ) -> Result<nook_core::AddedIdentitySelection, NookError> {
-        Self::require_passkey_protection(request.record)?;
         let KeyringDbSaveAddedPasskeyIdentity {
             app_key,
             record,

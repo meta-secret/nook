@@ -2,6 +2,7 @@
 use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
 use crate::IdentityDbLocalKeyringEntryForAppIdFromStore;
 use crate::storage::identity_record::StoredIdentityProtection;
+use crate::storage::obsolete_identity::ObsoleteIdentity;
 use crate::{NookDatabase, NookError};
 use nook_core::AppId;
 
@@ -84,6 +85,7 @@ impl NookDatabase {
         F: FnOnce(StoredStringRecord) -> Result<String, NookError>,
     {
         let IndexedDbUpdate { key, guard, update } = request;
+        ObsoleteIdentity::check_key(key)?;
         let rexie = NookDatabase::open_nook_database().await?;
         // IndexedDB serializes read-write transactions that overlap one object
         // store. Keeping both operations in this transaction prevents two tabs

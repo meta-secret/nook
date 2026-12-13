@@ -5,7 +5,7 @@
 )]
 //! Non-secret, versioned metadata for the Devices & access dashboard.
 //!
-//! This companion record is deliberately separate from `device_identity_wrapped`.
+//! This companion record is separate from the local identity keyring.
 //! Corrupt or future descriptive metadata must never block device-key unlock.
 
 use crate::NookError;
@@ -782,8 +782,7 @@ mod tests {
         );
         let second_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &second_key,
             record: &second_wrapped,

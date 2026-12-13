@@ -23,8 +23,6 @@ use crate::KeyringDbValidateKeyringDirectoryBinding;
 use crate::KeyringDbWriteKeyring;
 use crate::storage::identity_record::{NewIdentityScope, PENDING_SIMPLE_GENESIS_KEY, recovery};
 use crate::storage::indexed_db;
-#[cfg(test)]
-use crate::storage::indexed_db::StoredStringRecord;
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
 use nook_core::{
@@ -196,53 +194,25 @@ impl<'a> ProtectedIdentityPublication<'a> {
         let established = evidence.public_key()?;
         let vaults = evidence.vaults()?;
         let signing = IdentitySigningSource {
-            store: self.store,
             existing,
             app_key: self.app_key,
             origin: seed_origin,
             established: &established,
             vaults,
         }
-        .check()
-        .await?;
-        let keyring = match self.wrapped_app_key {
-            WrappedDeviceIdentity::PasskeyWrappedLocal(_)
-            | WrappedDeviceIdentity::PasskeyDerived(_) => {
-                let entry = LocalIdentityKeyringEntry::protected(
-                    identity_id.clone(),
-                    self.app_key,
-                    self.wrapped_app_key.clone(),
-                    signing.seed(),
-                )?;
-                if replaces_existing {
-                    keyring.replace(entry)
-                } else {
-                    keyring.insert(entry)
-                }
-                .map_err(|error| NookError::Database(error.to_string()))?
-            }
-            #[cfg(not(test))]
-            WrappedDeviceIdentity::Pin(_) => {
-                return Err(NookError::Refusal(
-                    nook_core::Refusal::DeviceProtectionAuthorizationRequired,
-                ));
-            }
-            // Public setup and import reject PINs before reaching this transaction.
-            // Only historical fixtures construct a pre-passkey keyring.
-            #[cfg(test)]
-            WrappedDeviceIdentity::Pin(_) => {
-                let legacy = LocalIdentityKeyringEntry::legacy_pin_fixture(
-                    identity_id.clone(),
-                    self.app_key,
-                    self.wrapped_app_key.clone(),
-                    signing.seed(),
-                )?;
-                let mut entries = keyring.entries().to_vec();
-                entries.retain(|entry| entry.identity_id() != &identity_id);
-                entries.push(legacy);
-                LocalIdentityKeyring::from_entries(entries)?
-            }
-        };
+        .check()?;
+        let entry = LocalIdentityKeyringEntry::protected(
+            identity_id.clone(),
+            self.app_key,
+            self.wrapped_app_key.clone(),
+            signing.seed(),
+        )?;
+        let keyring = if replaces_existing {
+            keyring.replace(entry)
+        } else {
+            keyring.insert(entry)
+        }
+        .map_err(|error| NookError::Database(error.to_string()))?;
         self.directory = self
             .directory
             .set_member_signing_public_key(DirectoryMemberSigningUpdate {
@@ -273,14 +243,10 @@ mod publication;
 mod tests {
 
     use super::*;
-    use crate::storage::event_db;
-    use crate::storage::identity_record;
-    use crate::storage::identity_record::{
-        IdentityDbSaveProtectedMember, LocalIdentitySigner, ProtectedIdentityTarget,
-    };
+    use crate::storage::identity_record::{self, LocalIdentitySigner};
     use crate::storage::identity_record::{recovery, simple_genesis};
 
-    use nook_core::{AppKey, StoredSigningSeed};
+    use nook_core::AppKey;
 
     use rexie::TransactionMode;
 
@@ -292,7 +258,6 @@ mod tests {
 
     use keyring::LOCAL_IDENTITY_KEYRING_KEY;
 
-    use nook_core::DeviceIdentityProtection;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -305,72 +270,28 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn only_an_authenticated_unchanged_entry_can_retire_its_legacy_duplicate()
-    -> anyhow::Result<()> {
+    async fn only_an_unchanged_passkey_record_can_unlock_the_signer() -> anyhow::Result<()> {
         NookDatabase::clear_vault_db().await?;
-        let (app_key, wrapped, saved) = PinIdentityFixture {
+        let (app_key, wrapped, saved) = PasskeyIdentityFixture {
             label: "Historical",
-            pin: "old-pin",
         }
         .create()
         .await?;
-        let changed =
-            DeviceIdentityProtection::new(&app_key.secret_string()).with_pin("different-pin")?;
-        let refused = NookDatabase::save_protected_member(IdentityDbSaveProtectedMember {
-            app_key: &app_key,
-            record: &changed,
-            label: "Historical",
-            signer: MemberSigner::Installation,
-            target: ProtectedIdentityTarget::Existing,
-        })
-        .await;
-        assert!(matches!(refused, Err(NookError::Refusal(_))));
-        let keyring = NookDatabase::load_keyring().await?;
-        let seed = keyring
-            .entry(&saved.identity.identity_id)
-            .require_protected()?
-            .open_signing_seed(&app_key)?;
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: event_db::SIGNING_SEED_KEY,
-            value: seed.as_str(),
-        })
-        .await?;
+        let changed = NookDatabase::passkey_fixture(&app_key)?;
         let signer = || LocalIdentitySigner { app_key: &app_key };
         assert!(signer().load_after_unlock(&changed).await.is_err());
-        assert!(matches!(
-            NookDatabase::load_signing_seed().await?,
-            StoredSigningSeed::Stored(_)
-        ));
         assert_eq!(
             signer().load_after_unlock(&wrapped).await?,
             saved.signing_public_key
         );
-        assert!(matches!(
-            NookDatabase::load_signing_seed().await?,
-            StoredSigningSeed::Missing
-        ));
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: event_db::SIGNING_SEED_KEY,
-            value: &"77".repeat(32),
-        })
-        .await?;
-        assert_eq!(
-            signer().load_after_unlock(&wrapped).await?,
-            saved.signing_public_key
-        );
-        assert!(matches!(
-            NookDatabase::load_signing_seed().await?,
-            StoredSigningSeed::Stored(_)
-        ));
         NookDatabase::clear_vault_db().await?;
         Ok(())
     }
 
-    struct PinIdentityFixture<'a> {
+    struct PasskeyIdentityFixture<'a> {
         label: &'a str,
-        pin: &'a str,
     }
-    impl PinIdentityFixture<'_> {
+    impl PasskeyIdentityFixture<'_> {
         async fn create(
             self,
         ) -> Result<
@@ -382,8 +303,7 @@ mod tests {
             NookError,
         > {
             let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-            let wrapped =
-                DeviceIdentityProtection::new(&app_key.secret_string()).with_pin(self.pin)?;
+            let wrapped = NookDatabase::passkey_fixture(&app_key)?;
             let saved = NookDatabase::save_new_protected_local_identity(
                 IdentityDbSaveNewProtectedLocalIdentity {
                     app_key: &app_key,
@@ -408,20 +328,12 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_for_test().await?;
         NookDatabase::clear_identity_directory_for_test().await?;
-        let (app_key, wrapped, saved) = PinIdentityFixture {
-            label: "Personal",
-            pin: "original-pin",
-        }
-        .create()
-        .await?;
+        let (app_key, wrapped, saved) = PasskeyIdentityFixture { label: "Personal" }
+            .create()
+            .await?;
         let original_keyring = NookDatabase::idb_get_string(LOCAL_IDENTITY_KEYRING_KEY).await?;
         let original_directory =
             NookDatabase::idb_get_string(identity_record::IDENTITY_DIRECTORY_KEY).await?;
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: event_db::SIGNING_SEED_KEY,
-            value: "unrelated-legacy-fixture",
-        })
-        .await?;
         let db = NookDatabase::open_nook_database().await?;
         let transaction = db
             .transaction(&["vault"], TransactionMode::ReadWrite)
@@ -470,19 +382,9 @@ mod tests {
             .await?,
             original_directory
         );
-        assert_eq!(
-            NookDatabase::keyring_read_string(KeyringDbKeyringReadString {
-                store: &store,
-                key: event_db::SIGNING_SEED_KEY,
-                context: "Test seed"
-            })
-            .await?,
-            StoredStringRecord::Stored("unrelated-legacy-fixture".to_owned())
-        );
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Prepared test completion error: {error:?}"))
         })?;
-        NookDatabase::idb_delete_key(event_db::SIGNING_SEED_KEY).await?;
         NookDatabase::clear_keyring_for_test().await?;
         NookDatabase::clear_identity_directory_for_test().await
     }
@@ -501,8 +403,7 @@ mod tests {
         NookDatabase::clear_identity_directory_for_test().await?;
         let first_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &first_key,
             record: &first_wrapped,
@@ -516,8 +417,7 @@ mod tests {
         .await?;
         let second_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
 
         let result = NookDatabase::save_new_protected_local_identity(
             IdentityDbSaveNewProtectedLocalIdentity {
@@ -550,22 +450,13 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_for_test().await?;
         NookDatabase::clear_identity_directory_for_test().await?;
-        let (_first_key, _, first) = PinIdentityFixture {
-            label: "Personal",
-            pin: "first-secret",
-        }
-        .create()
-        .await?;
-        let (_second_key, _, _) = PinIdentityFixture {
-            label: "Work",
-            pin: "second-secret",
-        }
-        .create()
-        .await?;
+        let (_first_key, _, first) = PasskeyIdentityFixture { label: "Personal" }
+            .create()
+            .await?;
+        let (_second_key, _, _) = PasskeyIdentityFixture { label: "Work" }.create().await?;
         let replacement_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let replacement_wrapped = DeviceIdentityProtection::new(&replacement_key.secret_string())
-            .with_pin("replacement-secret")?;
+        let replacement_wrapped = NookDatabase::passkey_fixture(&replacement_key)?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: recovery::PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY,
             value: "pending",

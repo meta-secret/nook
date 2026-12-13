@@ -430,11 +430,7 @@ mod browser_tests {
         let folder = format!("check-{}", IdentityId::generate()?.as_str());
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .legacy_pin_fixture("access check pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.protect_passkey_fixture().await)?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let identity_id = NookDatabase::load_identity_directory()
             .await?

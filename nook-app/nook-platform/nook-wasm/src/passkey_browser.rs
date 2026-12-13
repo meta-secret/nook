@@ -242,8 +242,6 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn require_secure_context(is_secure_context: bool) -> Result<(), NookError> {
         if !is_secure_context {
-            // A blocked origin is not an absent authenticator. Do not
-            // invite the user to set a PIN in an insecure context.
             return Err(NookError::Refusal(Refusal::Passkey(
                 PasskeyRefusal::CeremonyBlocked,
             )));
@@ -486,7 +484,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn insecure_origins_never_offer_a_pin() -> anyhow::Result<()> {
+    fn insecure_origins_block_the_passkey_ceremony() -> anyhow::Result<()> {
         use nook_core::{NookFailure, PasskeyDisposition, PasskeyFailureRequest};
         let error = BrowserPasskeyClient::require_secure_context(false)
             .expect_err("insecure WebAuthn origin must be blocked");

@@ -11,11 +11,17 @@ use crate::storage::identity_record::ProtectedLocalIdentity;
 use crate::storage::identity_record::StoredIdentityProtection;
 use nook_core::AppId;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-use nook_core::{DeviceIdentityProtection, PasskeyRecordMetadata, WrappedDeviceIdentity};
+use nook_core::PasskeyRecordMetadata;
+#[cfg(test)]
+use nook_core::{
+    AppKey, DeviceIdentityProtection, DeviceKeyProtectionSetup, PasskeyProtectionInput,
+    WebAuthnCredentialId, WebAuthnPrfOutput, WrappedDeviceIdentity,
+};
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookError;
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use nook_core::DeviceProtectionStatus;
 
 /// Named values required by `NookDatabase::save_wrapped_device_identity`.
@@ -25,30 +31,23 @@ pub(crate) struct SaveWrappedDeviceIdentityRequest<'a> {
     pub(crate) record: &'a nook_core::WrappedDeviceIdentity,
 }
 
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 impl NookDatabase {
-    #[allow(dead_code)]
     async fn device_identity_protection_status()
     -> Result<nook_core::DeviceProtectionStatus, NookError> {
-        let ProtectedIdentityLookup::Configured(identity) =
-            NookDatabase::load_wrapped_device_identity().await?
-        else {
-            return Ok(DeviceProtectionStatus::Missing);
-        };
-        let ProtectedLocalIdentity {
-            wrapped_identity: wrapped,
-            ..
-        } = *identity;
-        Ok(DeviceProtectionStatus::from(wrapped.protection_mode()))
+        Ok(match NookDatabase::load_wrapped_device_identity().await? {
+            ProtectedIdentityLookup::Configured(_) => DeviceProtectionStatus::Passkey,
+            ProtectedIdentityLookup::Unconfigured => DeviceProtectionStatus::Missing,
+        })
     }
 }
 
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceProtectionDeviceModeState {
-    Missing,
-    Pin,
-    Standard,
-    AntiHacker,
+    Missing = 0,
+    Standard = 2,
+    AntiHacker = 3,
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -64,7 +63,6 @@ impl NookDatabase {
             ..
         } = *identity;
         Ok(match wrapped {
-            WrappedDeviceIdentity::Pin(_) => DeviceProtectionDeviceModeState::Pin,
             WrappedDeviceIdentity::PasskeyDerived(_) => DeviceProtectionDeviceModeState::Standard,
             WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
                 DeviceProtectionDeviceModeState::AntiHacker
@@ -110,6 +108,22 @@ impl NookDatabase {
 /// Test fixture: protect an app key as a new local identity.
 #[cfg(test)]
 impl NookDatabase {
+    pub(crate) fn passkey_fixture(app_key: &AppKey) -> Result<WrappedDeviceIdentity, NookError> {
+        let setup = DeviceKeyProtectionSetup::generate()?;
+        let credential_id = WebAuthnCredentialId::try_from(setup.user_handle().as_ref().to_vec())?;
+        let output = WebAuthnPrfOutput::try_from(vec![41; 32])?;
+        Ok(
+            DeviceIdentityProtection::new(&app_key.secret_string()).with_passkey(
+                &PasskeyProtectionInput {
+                    credential_id: &credential_id,
+                    user_handle: setup.user_handle(),
+                    prf_input: setup.prf_input(),
+                    prf_output: &output,
+                },
+            )?,
+        )
+    }
+
     pub(crate) async fn save_wrapped_device_identity(
         request: SaveWrappedDeviceIdentityRequest<'_>,
     ) -> Result<(), NookError> {
@@ -138,7 +152,7 @@ mod tests {
     use crate::storage::identity_record::RecoveryTarget;
     use crate::storage::identity_record::simple_genesis;
     use crate::storage::indexed_db::StoredStringRecord;
-    use nook_core::{AppKey, DeviceIdentity, DeviceKeyProtectionSetup, DeviceProtectionStatus};
+    use nook_core::DeviceIdentity;
     use rexie::Rexie;
 
     use super::*;
@@ -180,11 +194,11 @@ mod tests {
             )),
         }?;
         assert_eq!(
-            reloaded.protection_mode(),
-            nook_core::DeviceProtectionMode::Passkey
+            NookDatabase::device_identity_protection_status().await?,
+            DeviceProtectionStatus::Passkey
         );
         assert_eq!(
-            reloaded.device_mode()?,
+            reloaded.device_mode(),
             nook_core::PasskeyDeviceProtectionMode::Standard
         );
         assert_eq!(
@@ -196,11 +210,10 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    async fn pin_identity_reports_explicit_pin_device_mode() -> Result<(), crate::NookError> {
+    async fn wrapped_passkey_identity_reports_anti_hacker_mode() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let identity = DeviceIdentity::generate()?;
-        let wrapped =
-            DeviceIdentityProtection::new(&identity.secret_string()).with_pin("123456")?;
+        let wrapped = NookDatabase::passkey_fixture(&identity)?;
 
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,
@@ -210,7 +223,7 @@ mod tests {
 
         assert_eq!(
             NookDatabase::device_identity_device_mode().await?,
-            DeviceProtectionDeviceModeState::Pin
+            DeviceProtectionDeviceModeState::AntiHacker
         );
         Ok(())
     }
@@ -221,10 +234,8 @@ mod tests {
         let _ = Rexie::delete("nook_db").await;
         let first_key = AppKey::generate()?;
         let second_key = AppKey::generate()?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &first_key,
             record: &first_wrapped,
@@ -271,8 +282,7 @@ mod tests {
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let identity = DeviceIdentity::generate()?;
-        let wrapped =
-            DeviceIdentityProtection::new(&identity.secret_string()).with_pin("123456")?;
+        let wrapped = NookDatabase::passkey_fixture(&identity)?;
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,
             record: &wrapped,
