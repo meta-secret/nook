@@ -3,7 +3,7 @@
 use nook_app_common::ObjectId;
 use serde_json::{Value, json};
 
-use super::document::{Declaration, Family, Graph, array};
+use super::document::{Declaration, Family, Graph, ShapeKind, array};
 use super::{Result, err};
 
 impl Graph {
@@ -45,7 +45,7 @@ impl Graph {
         let family = self.family(name)?;
         let shape = self.shape(name)?;
         let contract = r#"#[serde(tag = "version", content = "data", deny_unknown_fields)]"#;
-        if shape.kind != "enum"
+        if shape.kind != ShapeKind::Enum
             || shape.definition["attrs"] != json!([contract])
             || !self.serializers.contains(name)
             || !self.deserializers.contains(name)

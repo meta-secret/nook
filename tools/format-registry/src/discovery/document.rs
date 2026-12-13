@@ -4,12 +4,20 @@ use nook_app_common::{ObjectId, ObjectVersion};
 use serde_json::{Value, json};
 use std::path::Path;
 
-use super::{Result, err};
+use super::{Result, conversions::Conversion, err};
 
 pub(super) const OBJECT_VERSION: &str = "nook_app_common::versioned::ObjectVersion";
 
+#[derive(Clone, Copy, Eq, PartialEq, strum::AsRefStr)]
+#[strum(serialize_all = "snake_case")]
+pub(super) enum ShapeKind {
+    Struct,
+    Enum,
+    TypeAlias,
+}
+
 pub(super) struct Shape {
-    pub kind: String,
+    pub kind: ShapeKind,
     pub definition: Value,
     pub links: BTreeSet<String>,
 }
@@ -55,7 +63,7 @@ impl Graph {
         let [field] = array(&definition["body"]["fields"])?.as_slice() else {
             return Err(err("expected one ObjectVersion field"));
         };
-        if shape.kind != "struct"
+        if shape.kind != ShapeKind::Struct
             || definition["attrs"] != json!(["#[serde(transparent)]"])
             || definition["body"]["style"] != "tuple"
             || !array(&field["attrs"])?.is_empty()
@@ -86,7 +94,7 @@ impl Graph {
             .and_then(|s| s.strip_suffix("Versions"))
             .ok_or_else(|| err(format!("expected a named version family at {name}")))?;
         let shape = self.shape(name)?;
-        if shape.kind != "enum" {
+        if shape.kind != ShapeKind::Enum {
             return Err(err(format!("expected a version enum at {name}")));
         }
         let mut payloads = BTreeMap::new();
@@ -289,13 +297,14 @@ impl Doc<'_> {
         }).collect::<Result<Vec<_>>>()?;
         Ok(json!({"style":style,"fields":fields}))
     }
-    fn shape(&self, item: &Value, kind: &str) -> Result<Shape> {
+    fn shape(&self, item: &Value, kind: ShapeKind) -> Result<Shape> {
         let mut links = BTreeSet::new();
-        let inner = &item["inner"][kind];
-        let mut definition = json!({"kind":kind,"name":item["name"],"attrs":serde_attrs(item)?});
+        let inner = &item["inner"][kind.as_ref()];
+        let mut definition =
+            json!({"kind":kind.as_ref(),"name":item["name"],"attrs":serde_attrs(item)?});
         match kind {
-            "struct" => definition["body"] = self.fields(&inner["kind"], &mut links)?,
-            "enum" => {
+            ShapeKind::Struct => definition["body"] = self.fields(&inner["kind"], &mut links)?,
+            ShapeKind::Enum => {
                 if inner["has_stripped_variants"] != false {
                     return Err(err("incomplete private enum inventory"));
                 }
@@ -309,11 +318,10 @@ impl Doc<'_> {
                 }).collect::<Result<Vec<_>>>()?;
                 definition["variants"] = Value::Array(variants);
             }
-            "type_alias" => definition["ty"] = self.ty(&inner["type"], &mut links)?,
-            _ => return Err(err("unexpected model kind")),
+            ShapeKind::TypeAlias => definition["ty"] = self.ty(&inner["type"], &mut links)?,
         }
         Ok(Shape {
-            kind: kind.to_owned(),
+            kind,
             definition,
             links,
         })
@@ -355,14 +363,14 @@ impl Doc<'_> {
                         }
                         graph.conversions.record(
                             &canon_receiver,
-                            "from",
+                            Conversion::From,
                             input,
                             &canon_input,
                             input_links,
                         );
                         graph.conversions.record(
                             &canon_input,
-                            "into",
+                            Conversion::Into,
                             receiver,
                             &canon_receiver,
                             receiver_links,
@@ -370,14 +378,14 @@ impl Doc<'_> {
                     }
                     "core::convert::TryFrom" => graph.conversions.record(
                         &canon_receiver,
-                        "try_from",
+                        Conversion::TryFrom,
                         input,
                         &canon_input,
                         input_links,
                     ),
                     _ => graph.conversions.record(
                         &canon_receiver,
-                        "into",
+                        Conversion::Into,
                         input,
                         &canon_input,
                         input_links,
@@ -510,8 +518,8 @@ pub(super) fn add_document(graph: &mut Graph, input: (&Value, &Path)) -> Result<
             doc.read_impl(graph, item)?;
             continue;
         }
-        for kind in ["enum", "struct", "type_alias"] {
-            if item["inner"].get(kind).is_none() {
+        for kind in [ShapeKind::Enum, ShapeKind::Struct, ShapeKind::TypeAlias] {
+            if item["inner"].get(kind.as_ref()).is_none() {
                 continue;
             }
             let Ok(path) = doc.path(&item["id"]) else {
@@ -620,6 +628,6 @@ mod tests {
         );
         let en =
             json!({"attrs":[],"name":"Private","inner":{"enum":{"has_stripped_variants":true}}});
-        assert!(doc.shape(&en, "enum").is_err());
+        assert!(doc.shape(&en, ShapeKind::Enum).is_err());
     }
 }

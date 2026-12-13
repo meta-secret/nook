@@ -9,7 +9,7 @@ pub use model::{
     VariantChange,
 };
 use nook_app_common::VersionedObject;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -28,11 +28,10 @@ pub enum RegistryError {
     Invalid(String),
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum AuthoredHistory {
-    Active(Vec<TypeChange>),
-    Retired(Retired),
+// Compiler membership determines which of the two released file shapes to read.
+fn read_history<T: DeserializeOwned>(path: &Path) -> Result<T, RegistryError> {
+    serde_json::from_slice(&fs::read(path)?)
+        .map_err(|e| RegistryError::Invalid(format!("{}: {e}", path.display())))
 }
 
 /// A retired ID keeps its last qualified type and kind after its Rust definition disappears.
@@ -73,19 +72,18 @@ impl CompiledTypes {
                     path.display()
                 )));
             }
-            let history: AuthoredHistory = serde_json::from_slice(&fs::read(&path)?)
-                .map_err(|e| RegistryError::Invalid(format!("{}: {e}", path.display())))?;
-            records.insert(id.to_owned(), history);
+            records.insert(id.to_owned(), path);
         }
         let mut types = Vec::new();
         for object in declared {
             let id = object.id.wire_id();
             let version = TypeRecord::archive_version(object.version);
-            let Some(AuthoredHistory::Active(changes)) = records.remove(id) else {
+            let Some(path) = records.remove(id) else {
                 return Err(RegistryError::Invalid(format!(
                     "{id}: linked type needs an active history"
                 )));
             };
+            let changes: Vec<TypeChange> = read_history(&path)?;
             let revisions = object
                 .historical
                 .iter()
@@ -115,12 +113,8 @@ impl CompiledTypes {
                 changes,
             });
         }
-        for (id, record) in records {
-            let AuthoredHistory::Retired(retired) = record else {
-                return Err(RegistryError::Invalid(format!(
-                    "{id}: history has no registered type or declared retirement"
-                )));
-            };
+        for (id, path) in records {
+            let retired: Retired = read_history(&path)?;
             let version = retired
                 .changes
                 .last()
