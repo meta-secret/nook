@@ -21,9 +21,36 @@ use nook_core::{
     VaultApplication, VaultArchitecture, VaultNameRef, VaultOperation, VaultStoreIdentity,
     VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
+use secrecy::ExposeSecret;
 use wasm_bindgen_test::*;
 
 wasm_bindgen_test_configure!(run_in_browser);
+
+#[wasm_bindgen_test]
+async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
+    let mut manager = NookVaultManager::new();
+    NookDatabase::clear_identity_directory_for_test().await?;
+    let identity = DeviceIdentity::generate()?;
+    manager.protect_test_identity(&identity).await?;
+    let established = manager.ensure_signing_identity().await?.public_key();
+    let mut reopened = NookVaultManager::new();
+    reopened.set_test_device_identity(&identity);
+    assert_eq!(
+        reopened.ensure_signing_identity().await?.public_key(),
+        established
+    );
+    NookDatabase::clear_identity_directory_for_test().await?;
+    assert!(manager.ensure_signing_identity().await.is_err());
+    assert_eq!(
+        manager.event_log.signing_public_key,
+        nook_core::DeviceSigningPublicKey::Unavailable
+    );
+    assert!(matches!(
+        NookDatabase::load_signing_seed().await?,
+        StoredSigningSeed::Missing
+    ));
+    Ok(())
+}
 
 #[wasm_bindgen_test]
 async fn pin_protection_bootstraps_the_initial_identity() -> anyhow::Result<()> {
@@ -34,7 +61,7 @@ async fn pin_protection_bootstraps_the_initial_identity() -> anyhow::Result<()> 
         .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
 
     manager
-        .finish_pin_device_protection("correct horse battery staple".to_owned())
+        .legacy_pin_fixture("correct horse battery staple".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect device: {error:?}"))?;
     let request = manager
@@ -113,7 +140,7 @@ async fn local_identities_never_fall_back_to_the_singleton_signing_seed() -> any
         .await
         .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
     manager
-        .finish_pin_device_protection("first identity pin".to_owned())
+        .legacy_pin_fixture("first identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect first identity: {error:?}"))?;
     let first_request = manager
@@ -139,7 +166,7 @@ async fn local_identities_never_fall_back_to_the_singleton_signing_seed() -> any
         .await
         .map_err(|error| anyhow::anyhow!("begin second identity: {error:?}"))?;
     manager
-        .finish_pin_device_protection("second identity pin".to_owned())
+        .legacy_pin_fixture("second identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect second identity: {error:?}"))?;
     let second_request = manager
@@ -239,7 +266,7 @@ async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_identit
         .await
         .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
     first_tab
-        .finish_pin_device_protection("first identity pin".to_owned())
+        .legacy_pin_fixture("first identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect first identity: {error:?}"))?;
     let first_key = first_tab.device_identity()?;
@@ -259,7 +286,7 @@ async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_identit
         .await
         .map_err(|error| anyhow::anyhow!("begin second identity: {error:?}"))?;
     second_tab
-        .finish_pin_device_protection("second identity pin".to_owned())
+        .legacy_pin_fixture("second identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect second identity: {error:?}"))?;
     let selected_by_second_tab = NookDatabase::load_identity_directory()
@@ -322,7 +349,7 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
         .await
         .map_err(|error| anyhow::anyhow!("begin second identity: {error:?}"))?;
     manager
-        .finish_pin_device_protection("second identity pin".to_owned())
+        .legacy_pin_fixture("second identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect second PIN identity: {error:?}"))?;
     let second_request = manager
@@ -421,7 +448,7 @@ async fn keyring_backed_simple_genesis_keeps_the_signer_out_of_the_singleton_see
         .await
         .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
     manager
-        .finish_pin_device_protection("identity pin".to_owned())
+        .legacy_pin_fixture("identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect identity: {error:?}"))?;
     let identity = manager.device_identity()?;
@@ -460,7 +487,7 @@ async fn failed_reprotection_zeroizes_the_existing_local_app_key() -> anyhow::Re
         .await
         .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
     manager
-        .finish_pin_device_protection("first identity pin".to_owned())
+        .legacy_pin_fixture("first identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect identity: {error:?}"))?;
     NookDatabase::idb_put_string(IdbPutStringRequest {
@@ -469,8 +496,14 @@ async fn failed_reprotection_zeroizes_the_existing_local_app_key() -> anyhow::Re
     })
     .await?;
 
+    let setup = DeviceKeyProtectionSetup::generate()?;
     let result = manager
-        .finish_pin_device_protection("replacement pin".to_owned())
+        .finish_device_protection(
+            vec![9; 48],
+            setup.user_handle().as_ref().to_vec(),
+            setup.prf_input().as_ref().to_vec(),
+            vec![10; 32],
+        )
         .await;
 
     assert!(result.is_err());
@@ -495,7 +528,7 @@ struct ImportFixture {
     records: Vec<ExternalEventLogRecord>,
     store_id: String,
     device_id: String,
-    device_secret: String,
+    device_secret: secrecy::SecretString,
     device_public_key: nook_core::DevicePublicKey,
     signing_public_key: nook_core::DeviceSigningPublicKey,
     signer: SigningIdentity,
@@ -509,7 +542,7 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
         .await
         .map_err(|error| anyhow::anyhow!("clear browser-WASM identity fixture: {error:?}"))?;
     source
-        .finish_pin_device_protection("correct horse battery staple".to_owned())
+        .legacy_pin_fixture("correct horse battery staple".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect extension device identity: {error:?}"))?;
     let identity = source.device_identity()?;
@@ -570,9 +603,10 @@ async fn replacement_manager(
         .identity_private_key
         .clone_from(&fixture.device_secret);
     replacement.vault.store_id.clone_from(&previous_store_id);
-    replacement.vault.secrets_key = "previous-secrets-key".to_owned();
-    replacement.vault.members_key = "previous-members-key".to_owned();
-    replacement.event_log.signing_seed = "previous-signing-seed".to_owned();
+    replacement.vault.secrets_key = "previous-secrets-key".to_owned().into();
+    replacement.vault.members_key = "previous-members-key".to_owned().into();
+    replacement.event_log.signing_public_key =
+        nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
     replacement.event_log.key_epoch = "previous-key-epoch".to_owned();
     replacement.sync_outbox = SyncOutbox::Bound(OutboxTarget {
         provider: ProviderCacheRef::fixture("previous-provider"),
@@ -586,9 +620,12 @@ async fn assert_rollback(
     previous_store_id: &str,
 ) -> anyhow::Result<()> {
     assert_eq!(manager.vault.store_id, previous_store_id);
-    assert_eq!(manager.vault.secrets_key, "previous-secrets-key");
-    assert_eq!(manager.vault.members_key, "previous-members-key");
-    assert_eq!(manager.event_log.signing_seed, "previous-signing-seed");
+    assert!(manager.vault.secrets_key.as_str() == "previous-secrets-key");
+    assert!(manager.vault.members_key.as_str() == "previous-members-key");
+    assert_eq!(
+        manager.event_log.signing_public_key.as_str(),
+        "ab".repeat(32)
+    );
     assert_eq!(manager.event_log.key_epoch, "previous-key-epoch");
     let SyncOutbox::Bound(target) = &manager.sync_outbox else {
         anyhow::bail!("the rollback keeps the previous outbox");
@@ -641,9 +678,9 @@ async fn extension_repair_import_replaces_sentinel_vault_and_preserves_device() 
     assert_eq!(replacement.vault.store_id, fixture.store_id);
     assert_eq!(replacement.vault.architecture.vault_type, VaultType::Simple);
     assert_eq!(replacement.device.id, fixture.device_id);
-    assert_eq!(
-        replacement.device.identity_private_key,
-        fixture.device_secret
+    assert!(
+        replacement.device.identity_private_key.expose_secret()
+            == fixture.device_secret.expose_secret()
     );
     Ok(())
 }
@@ -657,7 +694,7 @@ async fn extension_import_rejects_a_grant_for_an_inactive_identity() -> anyhow::
         .await
         .map_err(|error| anyhow::anyhow!("begin other identity: {error:?}"))?;
     other_identity
-        .finish_pin_device_protection("other identity pin".to_owned())
+        .legacy_pin_fixture("other identity pin".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect other identity: {error:?}"))?;
     let selected_device_id = other_identity.device.id.clone();
@@ -683,7 +720,10 @@ async fn extension_import_rejects_a_grant_for_an_inactive_identity() -> anyhow::
 
     assert!(result.is_err());
     assert_eq!(importer.device.id, selected_device_id);
-    assert_eq!(importer.device.identity_private_key, selected_device_secret);
+    assert!(
+        importer.device.identity_private_key.expose_secret()
+            == selected_device_secret.expose_secret()
+    );
     importer
         .delete_local_browser_data()
         .await
@@ -790,7 +830,7 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
         .await
         .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
     source
-        .finish_pin_device_protection("correct horse battery staple".to_owned())
+        .legacy_pin_fixture("correct horse battery staple".to_owned())
         .await
         .map_err(|error| anyhow::anyhow!("protect device: {error:?}"))?;
     let identity = source.device_identity()?;

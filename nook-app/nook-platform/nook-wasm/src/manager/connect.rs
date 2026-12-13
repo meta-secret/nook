@@ -60,7 +60,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         let identity = nook_core::DeviceIdentity::generate()?;
         manager.device.id = identity.device_id().as_str().to_owned();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         let connection = connection.encode()?;
         let Err(failure) = manager.assess_vault_connect(&connection).await else {
             anyhow::bail!("a refused key fails the assessment");
@@ -135,7 +135,7 @@ mod tests {
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
         manager.device.id = identity.device_id().as_str().to_owned();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
         assert_eq!(
             manager
@@ -224,8 +224,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().as_str().to_owned();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.protect_test_identity(&identity).await?;
         let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
 
         manager.connect_fresh(&local).await?;
@@ -235,7 +234,7 @@ mod tests {
 
         let mut resumed = NookVaultManager::new();
         resumed.device.id = identity.device_id().as_str().to_owned();
-        resumed.device.identity_private_key = identity.secret_string().into_inner();
+        resumed.device.identity_private_key = identity.secret_string().into_inner().into();
         let status = resumed
             .assess_vault_connect(&local)
             .await
@@ -260,7 +259,7 @@ mod tests {
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
         manager.device.id = identity.device_id().as_str().to_owned();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.prepare_storage(&StorageConnection::Local).await?;
 
         assert!(matches!(
@@ -289,7 +288,7 @@ mod tests {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
-        owner.set_test_device_identity(&identity);
+        owner.protect_test_identity(&identity).await?;
         owner.initialize_genesis_vault(&identity)?;
         owner.initialize_empty().await?;
 
@@ -339,7 +338,7 @@ mod tests {
             VaultAccessStatus::Ready
         );
         let event = EventId::from_sha256_hex(&"ab".repeat(32))?;
-        NookDatabase::save_event_bytes(crate::EventDbSaveEventBytes {
+        NookDatabase::install_corrupt_event_fixture(crate::EventDbSaveEventBytes {
             store_id: store.as_str(),
             event_id: event.as_str(),
             bytes: b"invalid event",
@@ -372,8 +371,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().as_str().to_owned();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
 
         manager.initialize_empty().await?;

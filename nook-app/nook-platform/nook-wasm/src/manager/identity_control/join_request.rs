@@ -22,12 +22,11 @@ use nook_core::{
     IdentityJoinRequestPlan, IdentityMemberKeys, KeyInUseAddition, PasskeyDeviceProtectionMode,
     PasskeyIdentityAddition, PasskeyRegistration, PasskeyRegistrationInput,
     ProviderIdentityJoinRequest, ProviderIdentityKeyInUse, ProviderIdentityLogEvents,
-    SigningIdentity, WebAuthnPrfInput, WebAuthnPrfOutput,
+    SigningIdentity, WebAuthnPrfInput,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroizing;
 
 use super::connection::NookIdentityConnectionStart;
 use super::passkey_addition::NookIdentityAdded;
@@ -380,14 +379,14 @@ impl NookVaultManager {
                 prf_input: prf_input.as_ref(),
             })?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-        let prf_output = Zeroizing::new(BrowserPasskeyClient::require_prf_output(&credential)?);
+        let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
         let material = PasskeyRegistration::new(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,
             mode: PasskeyDeviceProtectionMode::AntiHacker,
         })
-        .complete(&WebAuthnPrfOutput::try_from(prf_output.to_vec())?)?;
+        .complete(&prf_output)?;
         let new_key = AppKey::from_secret_str(material.identity_secret())?;
         let (new_signing, new_signer) = SigningIdentity::generate()?;
         let new_member = IdentityMemberKeys {
@@ -564,19 +563,11 @@ mod browser_tests {
         };
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("original pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("original pin".to_owned()).await)?;
         WasmFixture::js(manager.name_fresh_identity("Original".to_owned()).await)?;
         let (original, original_events) = identity_in_use().await?;
         WasmFixture::js(manager.begin_local_identity_creation("Joining").await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("second pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("second pin".to_owned()).await)?;
         let app_key = manager.unlocked_app_key()?;
         let founder = manager.own_identity_member_keys(&app_key).await?;
         let signer = manager.ensure_signing_identity().await?;
@@ -693,7 +684,7 @@ mod browser_tests {
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         WasmFixture::js(
             manager
-                .finish_pin_device_protection("join founder pin".to_owned())
+                .legacy_pin_fixture("join founder pin".to_owned())
                 .await,
         )?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
@@ -708,7 +699,7 @@ mod browser_tests {
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         WasmFixture::js(
             manager
-                .finish_pin_device_protection("join asker pin".to_owned())
+                .legacy_pin_fixture("join asker pin".to_owned())
                 .await,
         )?;
         handles.register_private_folder(&folder).await?;
@@ -790,14 +781,21 @@ mod browser_tests {
         )?;
         for _ in 0..2 {
             assert_eq!(WasmFixture::js(manager.prepare_first_run_identity("Mine").await)?,
-                crate::manager::local_identity::independent::NookFirstRunIdentityPreparation::ProtectSeparatePin);
+                crate::manager::local_identity::independent::NookFirstRunIdentityPreparation::RegisterSeparatePasskey);
             manager.cancel_local_identity_creation();
             assert_eq!(NookDatabase::load_identity_directory().await?, directory);
         }
         WasmFixture::js(manager.prepare_first_run_identity("Mine").await)?;
+        let setup = nook_core::DeviceKeyProtectionSetup::generate()?;
         WasmFixture::js(
             manager
-                .finish_pin_device_protection("another pin".to_owned())
+                .finish_device_protection_with_mode(
+                    vec![11; 48],
+                    setup.user_handle().as_ref().to_vec(),
+                    setup.prf_input().as_ref().to_vec(),
+                    vec![12; 32],
+                    nook_core::DeviceMode::AntiHacker,
+                )
                 .await,
         )?;
         WasmFixture::js(manager.name_fresh_identity("Mine".to_owned()).await)?;
@@ -863,7 +861,7 @@ mod browser_tests {
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         WasmFixture::js(
             manager
-                .finish_pin_device_protection("join approver pin".to_owned())
+                .legacy_pin_fixture("join approver pin".to_owned())
                 .await,
         )?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;

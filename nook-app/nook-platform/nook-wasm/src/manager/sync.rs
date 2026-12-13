@@ -237,7 +237,7 @@ mod browser_tests {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
         owner
-            .finish_pin_device_protection("first identity pin".to_owned())
+            .legacy_pin_fixture("first identity pin".to_owned())
             .await?;
         let device = owner.unlocked_app_key()?;
         owner.initialize_genesis_vault(&device)?;
@@ -247,14 +247,14 @@ mod browser_tests {
         let other = StoreId::generate()?;
         let mut fresh = NookVaultManager::new();
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
-        fresh.use_unlocked_app_key(&device, String::new());
+        fresh.use_unlocked_app_key(&device, Default::default());
         assert_eq!(
             fresh.restore_active_vault_session(other.as_str()).await?,
             NookActiveVaultSelectionState::NotSelected
         );
         fresh.begin_local_identity_creation("Work").await?;
         fresh
-            .finish_pin_device_protection("second identity pin".to_owned())
+            .legacy_pin_fixture("second identity pin".to_owned())
             .await?;
         assert_ne!(fresh.device_id(), owner.device_id());
         assert_eq!(
@@ -262,7 +262,7 @@ mod browser_tests {
             NookActiveVaultSelectionState::NotSelected
         );
         assert!(fresh.vault.store_id.is_empty());
-        fresh.use_unlocked_app_key(&device, String::new());
+        fresh.use_unlocked_app_key(&device, Default::default());
         NookDatabase::set_active_vault_id(other.as_str()).await?;
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
         assert!(fresh.vault.store_id.is_empty());
@@ -320,7 +320,7 @@ mod browser_tests {
         NookDatabase::clear_event_log_mode().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
         manager.device.id = identity.device_id().to_string();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.vault.last_synced_content = "stale local projection".to_owned();
 
         let result = manager
@@ -357,7 +357,7 @@ mod browser_tests {
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
         manager.vault.last_synced_content.clear();
-        manager.vault.members_key = "ab".repeat(32);
+        manager.vault.members_key = "ab".repeat(32).into();
 
         let result = manager
             .sync_vault_from_storage(&tsify::Tsify::into_ts(&StorageConnection::Local)?)
@@ -395,7 +395,7 @@ mod browser_tests {
         use crate::storage::event_db::EventDbSaveEventBytes;
         let store = StoreId::generate()?;
         let id = nook_core::EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
-        NookDatabase::save_event_bytes(EventDbSaveEventBytes {
+        NookDatabase::install_corrupt_event_fixture(EventDbSaveEventBytes {
             store_id: store.as_str(),
             event_id: id.as_str(),
             bytes: b"corrupt event bytes",

@@ -267,7 +267,7 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("clean fixture"))?;
         manager
-            .finish_pin_device_protection("manifest-pin-fixture".to_owned())
+            .legacy_pin_fixture("manifest-pin-fixture".to_owned())
             .await
             .map_err(|_| anyhow::anyhow!("protect fixture"))?;
         manager.initialize_genesis_vault(&manager.device_identity()?)?;

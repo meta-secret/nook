@@ -69,7 +69,7 @@ impl NookVaultManager {
         let crypto = self.vault.crypto.get()?;
         let mut record =
             nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(&id)?;
-        let result = match &record.data {
+        let result = match &mut record.data {
             SecretValue::Login(login) => match (nook_core::LoginHostMatchRequest {
                 website_url: &login.website_url,
                 origin: request.origin,
@@ -77,8 +77,8 @@ impl NookVaultManager {
             .assess()
             {
                 LoginHostMatch::Matched => Ok(NookLoginFillCredential::new(
-                    login.username.clone(),
-                    login.password.clone(),
+                    std::mem::take(&mut login.username),
+                    std::mem::take(&mut login.password),
                 )),
                 LoginHostMatch::Unmatched => Err(NookError::Precondition(
                     nook_core::EnginePrecondition::LoginOriginMismatch,

@@ -8,17 +8,16 @@ use crate::storage::identity_record::MemberSigner;
 use crate::{BrowserPasskeyClient, NookPasskeyUnlockOptions};
 use nook_core::{
     AppKey, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock, PasskeyRegistration,
-    PasskeyRegistrationInput, PublicKeyringLabel, WebAuthnPrfOutput, WrappedDeviceIdentity,
+    PasskeyRegistrationInput, PublicKeyringLabel, WrappedDeviceIdentity,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroizing;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NookFirstRunIdentityPreparation {
     Ready,
     ProtectSeparateKey,
-    ProtectSeparatePin,
+    RegisterSeparatePasskey,
 }
 
 #[wasm_bindgen]
@@ -54,7 +53,9 @@ impl NookVaultManager {
             applicant: key.app_id().clone(),
         };
         Ok(match entry.wrapped_app_key() {
-            WrappedDeviceIdentity::Pin(_) => NookFirstRunIdentityPreparation::ProtectSeparatePin,
+            WrappedDeviceIdentity::Pin(_) => {
+                NookFirstRunIdentityPreparation::RegisterSeparatePasskey
+            }
             WrappedDeviceIdentity::PasskeyWrappedLocal(_)
             | WrappedDeviceIdentity::PasskeyDerived(_) => {
                 NookFirstRunIdentityPreparation::ProtectSeparateKey
@@ -83,8 +84,7 @@ impl NookVaultManager {
         let options = NookPasskeyUnlockOptions::from_core(record)?.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&options).await?;
         let material = {
-            let output = Zeroizing::new(BrowserPasskeyClient::require_prf_output(&credential)?);
-            let prf = WebAuthnPrfOutput::try_from(output.to_vec())?;
+            let prf = BrowserPasskeyClient::require_prf_output(&credential)?;
             let _verified = record.unlock_passkey(&PasskeyIdentityUnlock {
                 stored_device_id: key.app_id().as_str(),
                 prf_output: &prf,

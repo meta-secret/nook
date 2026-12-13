@@ -314,11 +314,7 @@ mod browser_tests {
     async fn a_fresh_identity_takes_its_name_until_its_log_exists() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("naming pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("naming pin".to_owned()).await)?;
         assert_setup_state(crate::NookIdentitySetupState::Provisional).await?;
         // A blank name is refused and changes nothing.
         let before = identity_label().await?;
@@ -380,11 +376,7 @@ mod browser_tests {
     async fn ensuring_a_log_does_not_publish_the_local_directory_label() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("naming pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("naming pin".to_owned()).await)?;
         let app_key = manager.unlocked_app_key()?;
         let identity_id = NookVaultManager::current_identity_id(&app_key).await?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
@@ -426,11 +418,7 @@ mod browser_tests {
     async fn explicit_naming_cannot_found_a_different_identity_namespace() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("naming pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("naming pin".to_owned()).await)?;
         let wrong_id = IdentityId::generate()?;
         let refused = manager
             .create_identity_log(IdentityLogCreation {
@@ -455,11 +443,7 @@ mod browser_tests {
     async fn an_admitted_join_cannot_move_a_newly_named_identity() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("naming pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("naming pin".to_owned()).await)?;
         let app_key = manager.unlocked_app_key()?;
         let local = NookVaultManager::current_identity_id(&app_key).await?;
         let invited = IdentityId::generate()?;

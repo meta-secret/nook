@@ -28,6 +28,7 @@ impl NookVaultManager {
         for record in records {
             let event_id = EventId::parse(&record.event_id)?;
             Self::validate_event_record_id(&event_id, &record.event)?;
+            record.event.validate_encrypted_payloads()?;
             let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
             let record_store_id = CheckedRemoteEvent::parse(&event_id, &bytes)
                 .map(CheckedRemoteEvent::into_store_id)?;

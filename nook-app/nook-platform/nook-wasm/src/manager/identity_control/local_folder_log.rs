@@ -99,11 +99,7 @@ mod browser_tests {
     async fn the_identity_log_reaches_a_local_folder_mount_once() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("folder pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("folder pin".to_owned()).await)?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let handle_id = format!("identity-log-{}", IdentityId::generate()?.as_str());
         LocalFolderHandles::current()

@@ -141,11 +141,7 @@ mod browser_tests {
     {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("web app pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("web app pin".to_owned()).await)?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let extension = ExtensionKeys::generate()?;
 
@@ -174,11 +170,7 @@ mod browser_tests {
     async fn an_app_id_its_key_does_not_derive_is_refused() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("web app pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("web app pin".to_owned()).await)?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let extension = ExtensionKeys::generate()?;
         let other = AppKey::generate()?;

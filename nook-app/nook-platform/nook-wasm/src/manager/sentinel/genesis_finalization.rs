@@ -18,8 +18,8 @@ use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PendingSentinelGenesisFinalization {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PendingSentinelGenesisFinalization {
     store_id: String,
     vault_name: VaultNameState,
     architecture: nook_core::VaultArchitecture,
@@ -27,6 +27,75 @@ struct PendingSentinelGenesisFinalization {
     request: nook_core::SentinelGenesisRequest,
     participants: Vec<nook_core::SentinelGenesisParticipant>,
     deliveries: Vec<nook_core::SentinelGenesisShareDelivery>,
+}
+
+impl PendingSentinelGenesisFinalization {
+    pub(super) fn from_output(
+        output: SentinelGenesisOutput,
+        request: nook_core::SentinelGenesisRequest,
+        vault_name: VaultNameState,
+    ) -> Result<Self, NookError> {
+        let participants = output.participants;
+        let store_id = output.store_id.as_str().to_owned();
+        let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
+            &output.stored_records,
+            VaultStoreIdentityRef::Assigned(&store_id),
+            match &vault_name {
+                VaultNameState::Unnamed => VaultNameRef::Unnamed,
+                VaultNameState::Named(name) => VaultNameRef::Named(name),
+            },
+            VaultVersionWrite::Initial,
+            &output.architecture,
+        )?;
+        Ok(Self {
+            store_id,
+            vault_name,
+            architecture: output.architecture,
+            yaml: yaml.into_inner(),
+            request,
+            participants,
+            deliveries: output.participant_deliveries,
+        })
+    }
+
+    pub(crate) fn validate_for_storage(json: &str) -> Result<(), NookError> {
+        let pending: Self = serde_json::from_str(json)
+            .map_err(|_| NookError::invariant("Invalid Sentinel finalization."))?;
+        let document = nook_core::VaultFormatDocument::new(&pending.yaml);
+        document.validate_for_storage()?;
+        let request = &pending.request;
+        request.policy.validate()?;
+        let expected = usize::from(u8::from(request.policy.participant_count));
+        if pending.participants.len() != expected
+            || pending.deliveries.len() != expected
+            || pending.architecture.vault_type != nook_core::VaultType::Sentinel
+            || pending.architecture != document.architecture()?
+            || !matches!(document.store_id()?, nook_core::VaultStoreIdentity::Assigned(id) if id == pending.store_id)
+        {
+            return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload.into());
+        }
+        let mut recipients = std::collections::BTreeSet::new();
+        for delivery in &pending.deliveries {
+            delivery.validate_for_storage(request)?;
+            if delivery.store_id.as_str() != pending.store_id
+                || !recipients.insert(&delivery.device_id)
+            {
+                return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload.into());
+            }
+        }
+        for participant in &pending.participants {
+            participant.validate_for(&request.session_id)?;
+            if !recipients.remove(&participant.device_id)
+                || !pending.deliveries.iter().any(|delivery| {
+                    delivery.device_id == participant.device_id
+                        && delivery.encryption_public_key == participant.encryption_public_key
+                })
+            {
+                return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload.into());
+            }
+        }
+        Ok(())
+    }
 }
 
 #[wasm_bindgen]
@@ -137,28 +206,11 @@ impl NookVaultManager {
         // Issuance is terminal for this collecting owner, including future Drop.
         self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
         let output = SentinelGenesisOutput::from_ready(ready)?;
-        let participants = output.participants;
-        let store_id = output.store_id.as_str().to_owned();
-        let vault_name = self.vault.vault_name.clone();
-        let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
-            &output.stored_records,
-            VaultStoreIdentityRef::Assigned(&store_id),
-            match &vault_name {
-                VaultNameState::Unnamed => VaultNameRef::Unnamed,
-                VaultNameState::Named(name) => VaultNameRef::Named(name),
-            },
-            VaultVersionWrite::Initial,
-            &output.architecture,
+        let pending = PendingSentinelGenesisFinalization::from_output(
+            output,
+            genesis_request,
+            self.vault.vault_name.clone(),
         )?;
-        let pending = PendingSentinelGenesisFinalization {
-            store_id,
-            vault_name,
-            architecture: output.architecture,
-            yaml: yaml.into_inner(),
-            request: genesis_request,
-            participants,
-            deliveries: output.participant_deliveries,
-        };
         let pending_json = serde_json::to_string(&pending)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         // This public/encrypted plan is the commit marker. Every subsequent
@@ -281,7 +333,7 @@ mod tests {
             NookDatabase::clear_sentinel_genesis_finalization_pending().await?;
             let identity = DeviceIdentity::generate()?;
             let mut manager = NookVaultManager::new();
-            manager.device.identity_private_key = identity.secret_string().as_str().to_owned();
+            manager.protect_test_identity(&identity).await?;
             let signer = manager.ensure_signing_identity().await?;
             let session = Self::args().start(&identity, &signer)?;
             manager.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);

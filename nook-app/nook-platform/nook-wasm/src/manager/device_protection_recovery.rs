@@ -11,7 +11,6 @@ use crate::storage::identity_record::{RecoveryTarget, RetiredInstallation};
 use crate::{NookDatabase, NookError};
 use nook_core::{AppId, DeviceIdentity, DeviceProtectionStatus, PasskeyMemberSigner};
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
 
 #[wasm_bindgen]
 impl NookVaultManager {
@@ -32,7 +31,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn quiesce_for_local_recovery(&mut self) {
         self.reset_vault_session();
-        self.device.identity_private_key.zeroize();
+        self.device.identity_private_key = Default::default();
         self.device.id.clear();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         // Dropping the prepared provider wipes its credential.
@@ -128,15 +127,19 @@ mod tests {
     fn quiesce_clears_sensitive_session_state() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         manager.device.id = "device-id".to_owned();
-        manager.device.identity_private_key = "private-key".to_owned();
-        manager.event_log.signing_seed = "signing-seed".to_owned();
+        manager.device.identity_private_key = "private-key".into();
+        manager.event_log.signing_public_key =
+            nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
         manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
 
         manager.quiesce_for_local_recovery();
 
         assert!(manager.device.id.is_empty());
-        assert!(manager.device.identity_private_key.is_empty());
-        assert!(manager.event_log.signing_seed.is_empty());
+        assert!(!manager.device.has_private_key());
+        assert_eq!(
+            manager.event_log.signing_public_key,
+            nook_core::DeviceSigningPublicKey::Unavailable
+        );
         // The prepared provider, with its key, is gone.
         assert!(matches!(
             manager.storage.provider,

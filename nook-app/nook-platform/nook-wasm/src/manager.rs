@@ -36,6 +36,7 @@ use nook_core::{
     VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{EnsureSelfInRosterRequest, VaultMetaState, VaultOperation};
+use secrecy::ExposeSecret;
 use std::mem;
 mod access_check;
 mod authenticator_enrollment;
@@ -78,6 +79,7 @@ pub use secrets::{
     NookExternalEventLogRecords,
 };
 pub use sentinel::NookSentinelStoredDeliveriesRequest;
+pub(crate) use sentinel::{PendingSentinelGenesisFinalization, StoredSentinelGenesisDelivery};
 pub use session::{NookVaultManager, NookVaultNameState};
 pub use status::{NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver};
 mod grant_authority;
@@ -217,10 +219,10 @@ impl NookVaultManager {
 
     #[wasm_bindgen(getter)]
     pub fn device_public_key(&self) -> String {
-        if self.device.identity_private_key.is_empty() {
+        if !self.device.has_private_key() {
             return String::new();
         }
-        DeviceIdentitySecret::parse(&self.device.identity_private_key)
+        DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())
             .ok()
             .and_then(|secret| DeviceIdentity::from_secret_str(&secret).ok())
             .map(|identity| identity.public_key().as_str().to_owned())
@@ -233,14 +235,7 @@ impl NookVaultManager {
     pub fn reset_vault_session(&mut self) {
         self.vault.reset();
         self.event_log.reset();
-        self.sentinel_genesis = CeremonyState::Inactive;
-        self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
-        self.pending_sentinel_genesis_request = CeremonyState::Inactive;
-        self.sentinel_unlock = CeremonyState::Inactive;
-        self.sync_outbox = SyncOutbox::Unbound;
-        self.clear_keyring_passkey_check();
-        // A shown recovery passphrase dies with the session.
-        self.recovery_passphrase = CeremonyState::Inactive;
+        self.end_private_operations();
     }
 
     /// Start a fresh session for the vault this browser selected, so every
@@ -264,7 +259,7 @@ impl NookVaultManager {
         self.storage = StorageSession::default();
         self.device.id.clear();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
-        self.device.identity_private_key.zeroize();
+        self.device.identity_private_key = Default::default();
 
         let mut errors = Vec::new();
         if let Err(error) = LoggerState::clear_logs_db().await {
@@ -383,14 +378,42 @@ impl NookVaultManager {
 
     pub(crate) fn device_identity(&self) -> Result<nook_core::DeviceIdentity, NookError> {
         Ok(DeviceIdentity::from_secret_str(
-            &DeviceIdentitySecret::parse(&self.device.identity_private_key)?,
+            &DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())?,
         )?)
     }
 
     #[cfg(all(test, target_arch = "wasm32"))]
     pub(crate) fn set_test_device_identity(&mut self, identity: &nook_core::DeviceIdentity) {
         self.device.id = identity.device_id().as_str().to_owned();
-        self.device.identity_private_key = identity.secret_string().into_inner();
+        self.device.identity_private_key = identity.secret_string().into_inner().into();
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn protect_test_identity(
+        &mut self,
+        identity: &nook_core::DeviceIdentity,
+    ) -> Result<(), NookError> {
+        let setup = nook_core::DeviceKeyProtectionSetup::generate()?;
+        let credential =
+            nook_core::WebAuthnCredentialId::try_from(setup.user_handle().as_ref().to_vec())?;
+        let output = nook_core::WebAuthnPrfOutput::try_from(vec![41; 32])?;
+        let record = nook_core::DeviceIdentityProtection::new(&identity.secret_string())
+            .with_passkey(&nook_core::PasskeyProtectionInput {
+                credential_id: &credential,
+                user_handle: setup.user_handle(),
+                prf_input: setup.prf_input(),
+                prf_output: &output,
+            })?;
+        let saved = NookDatabase::save_new_protected_local_identity(
+            crate::storage::identity_record::IdentityDbSaveNewProtectedLocalIdentity {
+                app_key: identity,
+                record: &record,
+                label: "Test identity",
+            },
+        )
+        .await?;
+        self.use_unlocked_app_key(identity, saved.signing_public_key);
+        Ok(())
     }
 
     /// Pull the vault metadata from a freshly-accepted vault YAML and stash
@@ -424,11 +447,22 @@ impl NookVaultManager {
     ) -> Result<(), NookError> {
         self.vault.projection = VaultSessionProjection::Unhydrated;
         self.event_log.checkpoint = event_log::PullCheckpoint::Unverified;
-        self.vault.secrets_key = secrets_key.to_owned();
-        self.vault.members_key = members_key.to_owned();
+        self.vault.secrets_key = secrets_key.to_owned().into();
+        self.vault.members_key = members_key.to_owned().into();
         let parsed_secrets = SymmetricKey::parse(secrets_key)?;
         self.vault.crypto = VaultCryptoState::Unlocked(VaultCrypto::new(&parsed_secrets)?);
         Ok(())
+    }
+
+    fn end_private_operations(&mut self) {
+        self.sentinel_genesis = CeremonyState::Inactive;
+        self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
+        self.pending_sentinel_genesis_request = CeremonyState::Inactive;
+        self.sentinel_unlock = CeremonyState::Inactive;
+        // Drop the live credential without acknowledging any durable outbox rows.
+        self.sync_outbox = SyncOutbox::Unbound;
+        self.clear_keyring_passkey_check();
+        self.recovery_passphrase = CeremonyState::Inactive;
     }
 
     pub(in crate::manager) fn clear_vault_keys(&mut self) {
@@ -455,7 +489,7 @@ impl NookVaultManager {
             let (secrets_key, members_key) =
                 nook_core::VaultProjectionCache::new(&self.vault.last_synced_content)
                     .unlock(&identity)?;
-            self.apply_vault_keys(&secrets_key, &members_key)?;
+            self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
             return Ok(());
         }
         // The stored cache is the active local vault's, which need not be the
@@ -472,7 +506,7 @@ impl NookVaultManager {
             };
             let (secrets_key, members_key) =
                 nook_core::VaultProjectionCache::new(&cache).unlock_for(&identity, scope)?;
-            self.apply_vault_keys(&secrets_key, &members_key)?;
+            self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
             self.vault.last_synced_content = cache;
             return Ok(());
         }
@@ -486,12 +520,11 @@ impl NookVaultManager {
         identity: &nook_core::DeviceIdentity,
     ) -> Result<(), NookError> {
         let records = self.stored_records_snapshot();
-        let members_key = self.vault.members_key.clone();
         if let SelfRosterSync::Updated(member_records) =
             VaultMetaState::ensure_self_in_roster(EnsureSelfInRosterRequest {
                 records: &records,
                 identity,
-                members_key: &SymmetricKey::parse(&members_key)?,
+                members_key: &SymmetricKey::parse(&self.vault.members_key)?,
             })?
         {
             self.vault.meta.replace_member_records(&member_records)?;
@@ -589,7 +622,7 @@ impl NookVaultManager {
     pub(in crate::manager) fn ensure_device_identity(
         &mut self,
     ) -> Result<nook_core::DeviceIdentity, NookError> {
-        if self.device.identity_private_key.is_empty() {
+        if !self.device.has_private_key() {
             return Err(NookError::Refusal(
                 nook_core::Refusal::DeviceProtectionAuthorizationRequired,
             ));
@@ -651,10 +684,10 @@ mod tests {
 
         let identity = DeviceIdentity::generate()?;
         let expected = identity.public_key().as_str().to_owned();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert_eq!(manager.device_public_key(), expected);
 
-        manager.device.identity_private_key = "malformed".to_owned();
+        manager.device.identity_private_key = "malformed".into();
         assert!(manager.device_public_key().is_empty());
         Ok(())
     }
@@ -664,7 +697,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         let identity = DeviceIdentity::generate()?;
         manager.device.id = "device-stable".to_owned();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.storage.provider =
             PreparedProvider::github_fixture("provider-token", "owner/repo")?;
         manager.vault.store_id = "store_sessionreset1".to_owned();
@@ -676,7 +709,7 @@ mod tests {
         manager.reset_vault_session();
 
         assert_eq!(manager.device.id, "device-stable");
-        assert!(!manager.device.identity_private_key.is_empty());
+        assert!(manager.device.has_private_key());
         assert_eq!(manager.local_cache_ref(), "github:owner/repo:");
         assert!(manager.vault.store_id.is_empty());
         assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
@@ -722,7 +755,7 @@ mod tests {
         assert!(manager.ensure_device_identity().is_err());
 
         let identity = DeviceIdentity::generate()?;
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert_eq!(
             manager.ensure_device_identity()?.device_id(),
             identity.device_id()

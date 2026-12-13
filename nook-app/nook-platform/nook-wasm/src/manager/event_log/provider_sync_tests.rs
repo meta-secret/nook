@@ -247,8 +247,8 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
 async fn wasm_sentinel_epoch_adoption_fails_closed_before_key_lookup() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     manager.vault.architecture.vault_type = VaultType::Sentinel;
-    manager.vault.secrets_key = "sentinel-secret".to_owned();
-    manager.vault.members_key = "sentinel-members".to_owned();
+    manager.vault.secrets_key = "sentinel-secret".to_owned().into();
+    manager.vault.members_key = "sentinel-members".to_owned().into();
     let epoch = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
     let projection = nook_core::VaultProjection {
         epoch: ProjectionEpoch::Current(nook_core::KeyEpoch(epoch)),

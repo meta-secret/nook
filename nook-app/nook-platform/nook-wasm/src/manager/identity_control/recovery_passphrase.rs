@@ -31,10 +31,16 @@ use crate::storage::provider_vault_listing::IdentityEventPut;
 use crate::{NookDatabase, NookError};
 
 /// The words of a new recovery passphrase, shown once to be written down.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct NookRecoveryWords {
     pub words: Vec<String>,
+}
+
+impl Drop for NookRecoveryWords {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.words);
+    }
 }
 
 /// The recovery passphrases of a keyring on a provider, by label. The
@@ -149,6 +155,7 @@ impl NookVaultManager {
         label: String,
         strength: &tsify::Ts<RecoveryStrength>,
     ) -> Result<tsify::Ts<NookRecoveryWords>, crate::NookRejection> {
+        self.recovery_passphrase = CeremonyState::Inactive;
         let strength = strength.decode()?;
         // Only a member of a replicated keyring can add one.
         let state = self.current_identity_state().await?;
@@ -165,8 +172,9 @@ impl NookVaultManager {
         let words = NookRecoveryWords {
             words: pending.words().into_iter().map(str::to_owned).collect(),
         };
+        let displayed = words.encode()?;
         self.recovery_passphrase = CeremonyState::Active(pending);
-        Ok(words.encode()?)
+        Ok(displayed)
     }
 
     /// Check the words typed back for the pending recovery passphrase. Only
@@ -186,6 +194,7 @@ impl NookVaultManager {
         if let Err(refusal) = pending.confirm(&typed) {
             return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?);
         }
+        drop(typed);
         let state = self.current_identity_state().await?;
         let app_key = self.unlocked_app_key()?;
         let operations = pending.recording(&RecoveryPassphraseRecording {
@@ -295,6 +304,7 @@ impl NookVaultManager {
             Ok(recovered) => recovered,
             Err(refusal) => return Ok(NookRecoveryWordsCheck::of_vault(refusal)?.encode()?),
         };
+        drop(typed);
         let location = self.identity_source(&source).await?;
         let mut approved = log.event_ids().into_iter().collect::<BTreeSet<_>>();
         for event in recovered.events() {

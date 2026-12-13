@@ -90,7 +90,7 @@ mod browser_tests {
     async fn diagnostics_reject_malformed_staged_store_ids() -> Result<(), NookError> {
         let identity = DeviceIdentity::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.vault.store_id = "not-a-store!".to_owned();
         assert!(manager.vault_access_diagnostics().await.is_err());
         Ok(())

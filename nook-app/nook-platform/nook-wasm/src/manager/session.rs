@@ -9,8 +9,9 @@ use nook_core::{
     VaultUserRecordBatch,
 };
 
+use secrecy::{ExposeSecret, SecretString};
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::NookError;
 
@@ -113,8 +114,8 @@ impl SearchCatalogState {
 
 pub(in crate::manager) struct VaultSessionState {
     pub(in crate::manager) projection: nook_core::VaultSessionProjection,
-    pub(in crate::manager) secrets_key: String,
-    pub(in crate::manager) members_key: String,
+    pub(in crate::manager) secrets_key: Zeroizing<String>,
+    pub(in crate::manager) members_key: Zeroizing<String>,
     pub(in crate::manager) crypto: VaultCryptoState,
     pub(in crate::manager) meta: nook_core::VaultMetaState,
     pub(in crate::manager) last_synced_content: String,
@@ -143,8 +144,8 @@ impl Default for VaultSessionState {
     fn default() -> Self {
         Self {
             projection: VaultSessionProjection::Unhydrated,
-            secrets_key: String::new(),
-            members_key: String::new(),
+            secrets_key: Zeroizing::default(),
+            members_key: Zeroizing::default(),
             crypto: VaultCryptoState::Locked,
             meta: VaultMetaState::default(),
             last_synced_content: String::new(),
@@ -268,11 +269,15 @@ pub(in crate::manager) struct DeviceSessionState {
     /// Scope of the successful browser ceremony for this unlocked key only.
     pub(in crate::manager) ceremony_rp: nook_core::CreationRpId,
     pub(in crate::manager) id: String,
-    pub(in crate::manager) identity_private_key: String,
+    pub(in crate::manager) identity_private_key: SecretString,
     pub(in crate::manager) pending_local_identity_label: LocalIdentityCreation,
 }
 
 impl DeviceSessionState {
+    pub(in crate::manager) fn has_private_key(&self) -> bool {
+        !self.identity_private_key.expose_secret().is_empty()
+    }
+
     pub(in crate::manager) fn public_app_id(&self) -> String {
         self.id.trim().to_owned()
     }
@@ -295,7 +300,8 @@ pub(in crate::manager) struct EventLogSessionState {
     pub(in crate::manager) checkpoint: super::event_log::PullCheckpoint,
     pub(in crate::manager) inventories: super::prepared_provider::ProviderInventories,
     pub(in crate::manager) enabled: bool,
-    pub(in crate::manager) signing_seed: String,
+    /// Public binding for synchronous prevalidation and history display only.
+    pub(in crate::manager) signing_public_key: nook_core::DeviceSigningPublicKey,
     pub(in crate::manager) key_epoch: String,
     pub(in crate::manager) heads: Vec<String>,
 }
@@ -320,7 +326,7 @@ impl EventLogSessionState {
     pub(in crate::manager) fn reset(&mut self) {
         self.clear_discovery();
         self.enabled = false;
-        self.signing_seed.zeroize();
+        self.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
         self.key_epoch.zeroize();
         self.heads.clear();
     }
@@ -365,7 +371,6 @@ pub struct NookVaultManager {
 impl Drop for NookVaultManager {
     fn drop(&mut self) {
         self.vault.reset();
-        self.device.identity_private_key.zeroize();
         self.event_log.reset();
         self.sentinel_genesis = CeremonyState::Inactive;
         self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
@@ -449,6 +454,39 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
+    fn locking_discards_vault_access_but_preserves_public_selection() -> anyhow::Result<()> {
+        let mut manager = NookVaultManager::new();
+        let identity = nook_core::DeviceIdentity::generate()?;
+        let keys = nook_core::VaultKeys::generate()?;
+        manager.use_unlocked_app_key(
+            &identity,
+            nook_core::SigningIdentity::generate()?.0.public_key(),
+        );
+        manager.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+        let store = StoreId::generate()?;
+        manager.vault.store_id = store.to_string();
+        manager.vault.search_catalog = SearchCatalogState::Ready(Default::default());
+        manager.storage.provider = PreparedProvider::github_fixture("fixture-token", "owner/repo")?;
+        manager.lock_device_identity();
+        assert!(matches!(
+            &manager.storage.provider,
+            PreparedProvider::ThisBrowser
+        ));
+        assert_eq!(manager.device.id, identity.app_id().as_str());
+        assert_eq!(manager.vault.store_id, store.as_str());
+        assert!(!manager.device.has_private_key());
+        assert!(manager.vault.members_key.is_empty());
+        assert!(manager.vault.secrets_key.is_empty());
+        assert!(!manager.vault.crypto.is_unlocked());
+        assert!(!manager.vault.search_catalog.is_ready());
+        assert_eq!(
+            manager.event_log.signing_public_key,
+            nook_core::DeviceSigningPublicKey::Unavailable
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     fn locking_or_resetting_drops_a_recovery_passphrase_waiting_to_be_confirmed()
     -> Result<(), NookError> {
         let pending = || {
@@ -500,8 +538,8 @@ mod tests {
     #[wasm_bindgen_test]
     fn vault_session_reset_clears_sensitive_and_derived_state() {
         let mut state = VaultSessionState {
-            secrets_key: "secrets".to_owned(),
-            members_key: "members".to_owned(),
+            secrets_key: "secrets".to_owned().into(),
+            members_key: "members".to_owned().into(),
             last_synced_content: "content".to_owned(),
             ..VaultSessionState::default()
         };
@@ -551,14 +589,17 @@ mod tests {
     fn event_log_reset_zeroizes_and_disables_state() {
         let mut state = EventLogSessionState {
             enabled: true,
-            signing_seed: "signing".to_owned(),
+            signing_public_key: nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32)),
             key_epoch: "epoch".to_owned(),
             heads: vec!["head".to_owned()],
             ..Default::default()
         };
         state.reset();
         assert!(!state.enabled);
-        assert!(state.signing_seed.is_empty());
+        assert_eq!(
+            state.signing_public_key,
+            nook_core::DeviceSigningPublicKey::Unavailable
+        );
         assert!(state.key_epoch.is_empty());
         assert!(state.heads.is_empty());
     }

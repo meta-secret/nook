@@ -135,8 +135,8 @@ impl NookVaultManager {
             store_id: &request.store_id,
             architecture: &self.vault.architecture,
         })?;
-        vault.secrets_key = secrets_key.as_str().to_owned();
-        vault.members_key = members_key.as_str().to_owned();
+        vault.secrets_key = secrets_key.as_str().to_owned().into();
+        vault.members_key = members_key.as_str().to_owned().into();
         vault.crypto = VaultCryptoState::Unlocked(crypto);
         vault.projection = VaultSessionProjection::Hydrated(snapshot);
         // Switching or refreshing adopts only keys from the current graph grant.
@@ -166,7 +166,7 @@ impl NookVaultManager {
                 "Website passkeys are available only for Simple Vault.".to_owned(),
             ));
         }
-        if self.device.identity_private_key.is_empty() {
+        if !self.device.has_private_key() {
             return Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ProtectedIdentityMissing,
             ));
@@ -320,7 +320,7 @@ mod tests {
 
         fn manager(&self) -> NookVaultManager {
             let mut manager = NookVaultManager::new();
-            manager.device.identity_private_key = self.identity.secret_string().into_inner();
+            manager.device.identity_private_key = self.identity.secret_string().into_inner().into();
             manager
         }
 
@@ -493,7 +493,7 @@ mod tests {
 
         let identity = DeviceIdentity::generate()?;
         let mut ready = NookVaultManager::new();
-        ready.device.identity_private_key = identity.secret_string().into_inner();
+        ready.device.identity_private_key = identity.secret_string().into_inner().into();
         assert!(ready.ensure_passkey_extension_capability().is_ok());
 
         ready.vault.architecture = VaultArchitecture::sentinel_personal(
@@ -525,7 +525,7 @@ mod browser_tests {
         let identity = DeviceIdentity::generate()?;
         let store_id = StoreId::generate()?.to_string();
         let mut manager = NookVaultManager::new();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
         assert!(
             manager

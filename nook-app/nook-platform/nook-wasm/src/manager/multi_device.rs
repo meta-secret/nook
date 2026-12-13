@@ -330,6 +330,8 @@ impl NookVaultManager {
         secrets_key: String,
         members_key: String,
     ) -> Result<(), crate::NookRejection> {
+        let secrets_key = zeroize::Zeroizing::new(secrets_key);
+        let members_key = zeroize::Zeroizing::new(members_key);
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
@@ -383,8 +385,8 @@ mod tests {
             nook_core::DeviceMode::Standard,
             policy,
         );
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
 
         let one = vec![VaultMember::member_from_identity(
             MemberFromIdentityRequest {
@@ -454,8 +456,8 @@ mod tests {
                 ready_participants: 0.into(),
             },
         );
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
         let roster = vec![
             VaultMember::member_from_identity(MemberFromIdentityRequest {
                 identity: &first,
@@ -507,7 +509,8 @@ mod browser_tests {
         manager.vault.members_key = nook_core::VaultKeys::generate()?
             .members_key
             .as_str()
-            .to_owned();
+            .to_owned()
+            .into();
         assert!(manager.init_device().is_err());
         assert!(manager.list_pending_joins()?.is_empty());
         assert!(manager.list_vault_members()?.is_empty());
@@ -599,8 +602,8 @@ mod browser_tests {
                 ready_participants: 0.into(),
             },
         );
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
         let one = vec![VaultMember::member_from_identity(
             MemberFromIdentityRequest {
                 identity: &first,
@@ -649,7 +652,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
-            .finish_pin_device_protection("multi-device owner pin".to_owned())
+            .legacy_pin_fixture("multi-device owner pin".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let identity = manager.device_identity()?;
@@ -717,7 +720,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
-            .finish_pin_device_protection("multi-device mutation pin".to_owned())
+            .legacy_pin_fixture("multi-device mutation pin".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let owner_identity = manager.device_identity()?;
@@ -757,8 +760,7 @@ mod browser_tests {
 
         let mut enrollee = NookVaultManager::new();
         let enrollee_identity = nook_core::DeviceIdentity::generate()?;
-        enrollee.device.id = enrollee_identity.device_id().to_string();
-        enrollee.device.identity_private_key = enrollee_identity.secret_string().into_inner();
+        enrollee.protect_test_identity(&enrollee_identity).await?;
         enrollee.vault.store_id = nook_core::StoreId::generate()?.to_string();
         enrollee.bootstrap_event_log_genesis().await?;
         let keys = nook_core::VaultKeys::generate()?;
@@ -783,7 +785,7 @@ mod browser_tests {
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = nook_core::DeviceIdentity::generate()?;
         manager.device.id = identity.device_id().to_string();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
         manager.vault.architecture = nook_core::VaultArchitecture::sentinel_personal(
             nook_core::DeviceMode::Standard,

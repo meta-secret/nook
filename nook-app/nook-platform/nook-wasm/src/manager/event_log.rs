@@ -5,10 +5,8 @@ use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
 use crate::storage::generation::SimpleGeneration;
 use crate::storage::identity_record::LocalIdentitySigner;
-use crate::storage::identity_record::StoredIdentityProtection;
 use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, VaultSnapshotLookup};
 use crate::{NookDatabase, NookError};
-use nook_core::StoredSigningSeed;
 use nook_core::{
     EventError, IsoTimestamp, StoreId, VaultError, VaultMetaGraphProjection,
     VaultMetaOperationApplier, VaultMetaOperationRequest, VaultNameRef, VaultProjection,
@@ -162,53 +160,22 @@ impl NookVaultManager {
     pub(in crate::manager) async fn ensure_signing_identity(
         &mut self,
     ) -> Result<SigningIdentity, NookError> {
+        Ok(self.authenticated_signer().await?.0)
+    }
+
+    async fn authenticated_signer(
+        &mut self,
+    ) -> Result<(SigningIdentity, zeroize::Zeroizing<String>), NookError> {
+        // A different tab may have removed this keyring since unlock. Never
+        // sign with a stale seed or mint a replacement for a missing member.
+        self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
         let app_key = self.device_identity()?;
-        if matches!(
-            NookDatabase::load_entry_for_app_id(app_key.app_id()).await?,
-            StoredIdentityProtection::Protected(_)
-        ) {
-            self.event_log.signing_seed = LocalIdentitySigner { app_key: &app_key }
-                .load_or_create()
-                .await?;
-            return Ok(SigningIdentity::from_seed_hex_stored(
-                &self.event_log.signing_seed,
-            )?);
-        }
-        if self.event_log.signing_seed.is_empty() {
-            if let StoredSigningSeed::Stored(seed) = NookDatabase::load_signing_seed().await? {
-                self.event_log.signing_seed = seed;
-            } else {
-                // New devices still mint a signer so they can submit JoinRequested
-                // against an existing log. Unauthorized JoinApproved is blocked by
-                // the quarantine check in append_vault_operations.
-                let (identity, seed) = SigningIdentity::generate()?;
-                NookDatabase::save_signing_seed(seed.as_str()).await?;
-                self.event_log.signing_seed = seed.into_inner();
-                return Ok(identity);
-            }
-        } else {
-            // Prefer a durable authorized signer over an in-memory session seed
-            // when the vault already has events. Persist in-memory seeds only
-            // for empty-log create paths.
-            match NookDatabase::load_signing_seed().await? {
-                StoredSigningSeed::Stored(stored) if stored != self.event_log.signing_seed => {
-                    if self.event_log_has_events().await? {
-                        self.event_log.signing_seed = stored;
-                    } else {
-                        NookDatabase::save_signing_seed(&self.event_log.signing_seed).await?;
-                    }
-                }
-                StoredSigningSeed::Missing => {
-                    if !self.event_log_has_events().await? {
-                        NookDatabase::save_signing_seed(&self.event_log.signing_seed).await?;
-                    }
-                }
-                StoredSigningSeed::Stored(_) => {}
-            }
-        }
-        Ok(SigningIdentity::from_seed_hex_stored(
-            &self.event_log.signing_seed,
-        )?)
+        let seed = LocalIdentitySigner { app_key: &app_key }
+            .load_protected()
+            .await?;
+        let signing = SigningIdentity::from_seed_hex_stored(&seed)?;
+        self.event_log.signing_public_key = signing.public_key();
+        Ok((signing, seed))
     }
 
     pub(in crate::manager) async fn load_event_heads(&mut self) -> Result<Vec<String>, NookError> {

@@ -123,7 +123,7 @@ mod tests {
         let provider_id = manager.local_cache_ref();
         let id = EventId::from_sha256_hex(&"c2".repeat(32))?;
         let bytes = b"not a signed event".to_vec();
-        NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
+        NookDatabase::install_corrupt_outbox_fixture(EventDbQueueOutboxEntry {
             provider_id: &provider_id,
             event_id: id.as_str(),
             bytes: &bytes,

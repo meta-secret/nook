@@ -49,7 +49,7 @@ pub struct NookIdentityLogSyncOutcome {
 impl NookVaultManager {
     /// The unlocked app key, or the localized authorization-required error.
     pub(in crate::manager) fn unlocked_app_key(&self) -> Result<AppKey, NookError> {
-        if self.device.identity_private_key.is_empty() {
+        if !self.device.has_private_key() {
             return Err(NookError::Refusal(
                 nook_core::Refusal::DeviceProtectionAuthorizationRequired,
             ));
@@ -238,11 +238,7 @@ mod browser_tests {
                 .storage_bytes()?;
             let mut manager = NookVaultManager::new();
             WasmFixture::js(manager.delete_local_browser_data().await)?;
-            WasmFixture::js(
-                manager
-                    .finish_pin_device_protection("joiner pin".to_owned())
-                    .await,
-            )?;
+            WasmFixture::js(manager.legacy_pin_fixture("joiner pin".to_owned()).await)?;
             WasmFixture::js(
                 manager
                     .bind_local_identity_to_invitation(
@@ -305,7 +301,7 @@ mod browser_tests {
         async fn new(pin: &str) -> anyhow::Result<Self> {
             let mut manager = NookVaultManager::new();
             WasmFixture::js(manager.delete_local_browser_data().await)?;
-            WasmFixture::js(manager.finish_pin_device_protection(pin.to_owned()).await)?;
+            WasmFixture::js(manager.legacy_pin_fixture(pin.to_owned()).await)?;
             WasmFixture::js(
                 manager
                     .connect_fresh(&StorageConnection::Local.encode()?)
@@ -816,7 +812,7 @@ mod browser_tests {
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         WasmFixture::js(
             manager
-                .finish_pin_device_protection("identity joiner pin".to_owned())
+                .legacy_pin_fixture("identity joiner pin".to_owned())
                 .await,
         )?;
         let invited = IdentityId::generate()?;
