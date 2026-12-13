@@ -14,6 +14,8 @@ use zeroize::Zeroize;
 /// Kind of identity document or membership.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::IntoStaticStr)]
+#[strum(serialize_all = "kebab-case")]
 pub enum IdentityDocumentKind {
     Passport,
     NationalId,
@@ -28,15 +30,8 @@ impl IdentityDocumentKind {
     /// Stable wire name (`passport`, `national-id`, `drivers-license`,
     /// `social-security`, `tax-id`, `membership`).
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Passport => "passport",
-            Self::NationalId => "national-id",
-            Self::DriversLicense => "drivers-license",
-            Self::SocialSecurity => "social-security",
-            Self::TaxId => "tax-id",
-            Self::Membership => "membership",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 

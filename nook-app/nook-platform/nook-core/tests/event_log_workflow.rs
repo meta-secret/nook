@@ -21,6 +21,7 @@ use nook_core::{
     SecretFingerprint, SecretId, SecretType, SecretValue, SecureNoteSecret, StoreId, SymmetricKey,
     VaultOperation, VaultResult, VaultSecurityEpochRotationInput,
 };
+use nook_event_log::{EventQuarantineReason, VaultRejection};
 use std::collections::{BTreeSet, HashMap};
 
 const TS: &str = "2026-06-28T00:00:00Z";
@@ -37,10 +38,9 @@ impl EventLogDevice {
                 assert_eq!(&event_id, expected_id);
                 assert_eq!(
                     reason,
-                    format!(
-                        "Event actor {} was not authorized in causal history",
+                    EventQuarantineReason::Policy(VaultRejection::UnauthorizedActor(
                         self.actor_id()?
-                    )
+                    ))
                 );
             }
             _ => anyhow::bail!("expected typed local quarantine rejection"),

@@ -211,11 +211,16 @@ impl TryFrom<String> for Release {
 }
 
 impl Release {
+    const BASELINE: Version = Version::new(3, 0, 1);
     const BASELINE_COMMIT: &'static str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
 
     fn parse(tag: &str) -> Option<Self> {
         let version = Version::parse(tag.strip_prefix('v')?).ok()?;
-        (version.cmp_precedence(&Version::new(3, 0, 1)).is_ge()).then_some(Self(version))
+        (version.cmp_precedence(&Self::BASELINE).is_ge()).then_some(Self(version))
+    }
+
+    fn is_baseline(&self) -> bool {
+        self.0 == Self::BASELINE
     }
 
     fn channel_version(&self, commit: &str) -> SimpleBuildVersion {
@@ -228,7 +233,7 @@ impl Release {
     }
 
     fn path(&self) -> String {
-        if self.0 == Version::new(3, 0, 1) {
+        if self.is_baseline() {
             "/simple/".to_owned()
         } else {
             format!("/releases/v{}/", self.0)
@@ -329,7 +334,7 @@ impl Catalog {
             if path != entry.path || !Stamp::valid_commit(&entry.commit) {
                 return None;
             }
-            let baseline_tag = release.0 == Version::new(3, 0, 1);
+            let baseline_tag = release.is_baseline();
             let original = baseline_tag && entry.commit == Release::BASELINE_COMMIT;
             let target = if original && entry.vault_format_lineage.is_null() {
                 Some(VaultGenerationFormat::Baseline)

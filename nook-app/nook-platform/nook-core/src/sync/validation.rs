@@ -154,7 +154,10 @@ pub enum OAuthFilePreset {
 }
 
 /// Which `CloudKit` database exposes a shared record hierarchy to this account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Tsify)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Tsify, strum::EnumString,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum ICloudShareRole {
     Owner,

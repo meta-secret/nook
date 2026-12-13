@@ -5,7 +5,7 @@ use crate::{SecretValue, VaultFormat};
 use std::{fmt, mem};
 
 use crate::errors;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -20,7 +20,7 @@ pub use nook_auth2::{
     SymmetricKey, Url64EncodedString,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String")]
 pub struct StoredVaultYaml(String);
 
@@ -53,13 +53,7 @@ impl AsRef<str> for StoredVaultYaml {
     }
 }
 
-impl serde::Serialize for StoredVaultYaml {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(from = "String")]
 pub struct SecretPayloadYaml(String);
 
@@ -89,12 +83,6 @@ impl fmt::Display for SecretPayloadYaml {
 impl AsRef<str> for SecretPayloadYaml {
     fn as_ref(&self) -> &str {
         &self.0
-    }
-}
-
-impl serde::Serialize for SecretPayloadYaml {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
     }
 }
 

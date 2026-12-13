@@ -35,10 +35,29 @@ const MIN_CHALLENGE_BYTES: usize = 16;
 const MAX_CHALLENGE_BYTES: usize = 32 * 1024;
 const MAX_CREDENTIAL_ID_BYTES: usize = 1024;
 
+/// The request field or origin constraint that failed validation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+pub enum PasskeyRequestField {
+    #[strum(serialize = "origin")]
+    Origin,
+    #[strum(serialize = "secure origin")]
+    SecureOrigin,
+    #[strum(serialize = "relying party public suffix")]
+    RelyingPartyPublicSuffix,
+    #[strum(serialize = "challenge")]
+    Challenge,
+    #[strum(serialize = "allowed credential id")]
+    AllowedCredentialId,
+    #[strum(serialize = "credential id")]
+    CredentialId,
+    #[strum(serialize = "user handle")]
+    UserHandle,
+}
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PasskeyAuthenticatorError {
     #[error("invalid WebAuthn request: {0}")]
-    InvalidRequest(&'static str),
+    InvalidRequest(PasskeyRequestField),
     #[error("the relying party does not match the request origin")]
     RpOriginMismatch,
     #[error("ES256 is not offered by the relying party")]
@@ -143,7 +162,7 @@ pub struct PasskeyRegistrationResult {
     pub credential: PasskeySecret,
     pub client_data_json: String,
     pub attestation_object: String,
-    pub transports: Vec<String>,
+    pub transports: Vec<crate::PasskeyTransport>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -175,22 +194,28 @@ pub struct PasskeyOrigin<'a> {
 impl PasskeyOrigin<'_> {
     pub fn validate(&self) -> PasskeyAuthenticatorResult<()> {
         let Self { rp_id, origin } = *self;
-        let parsed =
-            Url::parse(origin).map_err(|_| PasskeyAuthenticatorError::InvalidRequest("origin"))?;
-        if parsed.username() != ""
+        let parsed = Url::parse(origin)
+            .map_err(|_| PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::Origin))?;
+        if !parsed.username().is_empty()
             || parsed.password().is_some()
             || parsed.query().is_some()
             || parsed.fragment().is_some()
             || !matches!(parsed.path(), "" | "/")
         {
-            return Err(PasskeyAuthenticatorError::InvalidRequest("origin"));
+            return Err(PasskeyAuthenticatorError::InvalidRequest(
+                PasskeyRequestField::Origin,
+            ));
         }
         let host = parsed
             .host_str()
-            .ok_or(PasskeyAuthenticatorError::InvalidRequest("origin"))?
+            .ok_or(PasskeyAuthenticatorError::InvalidRequest(
+                PasskeyRequestField::Origin,
+            ))?
             .to_ascii_lowercase();
         if parsed.scheme() != "https" && !(parsed.scheme() == "http" && host == "localhost") {
-            return Err(PasskeyAuthenticatorError::InvalidRequest("secure origin"));
+            return Err(PasskeyAuthenticatorError::InvalidRequest(
+                PasskeyRequestField::SecureOrigin,
+            ));
         }
         let rp_id = rp_id.to_ascii_lowercase();
         if rp_id != "localhost"
@@ -198,7 +223,7 @@ impl PasskeyOrigin<'_> {
                 .is_some_and(|suffix| suffix.as_bytes() == rp_id.as_bytes())
         {
             return Err(PasskeyAuthenticatorError::InvalidRequest(
-                "relying party public suffix",
+                PasskeyRequestField::RelyingPartyPublicSuffix,
             ));
         }
         if host != rp_id && !host.ends_with(&format!(".{rp_id}")) {
@@ -289,7 +314,9 @@ mod tests {
             OriginCase {
                 origin: "http://example.com",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("secure origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::SecureOrigin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com.attacker.net",
@@ -300,28 +327,36 @@ mod tests {
                 origin: "https://login.co.uk",
                 rp_id: "co.uk",
                 expected: Err(PasskeyAuthenticatorError::InvalidRequest(
-                    "relying party public suffix",
+                    PasskeyRequestField::RelyingPartyPublicSuffix,
                 )),
             },
             OriginCase {
                 origin: "https://alice@example.com",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com/path",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com/?query",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com/#fragment",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
         ] {
             case.check();
@@ -376,7 +411,7 @@ mod tests {
             })
             .validate(),
             Err(PasskeyAuthenticatorError::InvalidRequest(
-                "relying party public suffix"
+                PasskeyRequestField::RelyingPartyPublicSuffix
             ))
         );
         Ok(())

@@ -41,38 +41,38 @@ impl StorageProvider {
     }
 }
 
+/// Fixed English headings written by older provider catalogs.
+#[derive(strum::EnumString)]
+enum ProviderHeading {
+    #[strum(serialize = "This device")]
+    Device,
+    #[strum(serialize = "GitHub")]
+    Github,
+    #[strum(serialize = "Local backup")]
+    LocalFolder,
+    #[strum(serialize = "Google Drive")]
+    GoogleDrive,
+    #[strum(serialize = "iCloud")]
+    ICloud,
+}
+
 impl ProviderLabelLabels {
     #[must_use]
     pub fn localize(&self, label: &str) -> String {
-        let labels = self;
-        if label == "This device" {
-            return labels.this_device.clone();
+        let parts = label.split_once(" · ");
+        let heading = parts.map_or(label, |(name, _)| name);
+        let local = match heading.parse::<ProviderHeading>() {
+            Ok(ProviderHeading::Device) if parts.is_none() => &self.this_device,
+            Ok(ProviderHeading::Github) => &self.github,
+            Ok(ProviderHeading::LocalFolder) => &self.local_folder,
+            Ok(ProviderHeading::GoogleDrive) => &self.google_drive,
+            Ok(ProviderHeading::ICloud) => &self.icloud,
+            Ok(ProviderHeading::Device) | Err(_) => return label.to_owned(),
+        };
+        match parts {
+            Some((_, detail)) => format!("{local} · {detail}"),
+            None => local.clone(),
         }
-        if label == "GitHub" {
-            return labels.github.clone();
-        }
-        if label == "Local backup" {
-            return labels.local_folder.clone();
-        }
-        if let Some(directory) = label.strip_prefix("Local backup · ") {
-            return format!("{} · {directory}", labels.local_folder);
-        }
-        if let Some(file) = label.strip_prefix("Google Drive · ") {
-            return format!("{} · {file}", labels.google_drive);
-        }
-        if label == "Google Drive" {
-            return labels.google_drive.clone();
-        }
-        if let Some(file) = label.strip_prefix("iCloud · ") {
-            return format!("{} · {file}", labels.icloud);
-        }
-        if label == "iCloud" {
-            return labels.icloud.clone();
-        }
-        if let Some(repo) = label.strip_prefix("GitHub · ") {
-            return format!("{} · {repo}", labels.github);
-        }
-        label.to_owned()
     }
 }
 

@@ -4,6 +4,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Registration admission precedes credential randomness and generation.
+use super::PasskeyRequestField;
+use super::encoding::CeremonyType;
 use super::{
     AttestationObject, CanonicalPasskeyField, ClientData, CoseEncodedPoint, ES256_ALGORITHM,
     EncodePrivateKey, Generate, PASSKEY_SECRET_VERSION, PasskeyAuthenticatorError,
@@ -76,14 +78,14 @@ impl PasskeyRegistrationRequest {
             return Err(PasskeyAuthenticatorError::UnsupportedAlgorithm);
         }
         let user_handle = CanonicalPasskeyField {
-            name: "user handle",
+            name: PasskeyRequestField::UserHandle,
             value: &request.user.id,
             min: 1,
             max: 64,
         }
         .decode()?;
         let client_data = ClientData {
-            ceremony_type: "webauthn.create",
+            ceremony_type: CeremonyType::Create,
             challenge: &request.challenge,
             origin: &request.origin,
             cross_origin: false,
@@ -159,7 +161,7 @@ impl CheckedPasskeyRegistration<'_> {
                 &URL_SAFE_NO_PAD,
                 AttestationObject(authenticator_data).encode()?,
             ),
-            transports: vec!["internal".to_owned()],
+            transports: vec![crate::PasskeyTransport::Internal],
         })
     }
 }
@@ -221,13 +223,13 @@ mod tests {
         request.algorithms = vec![ES256_ALGORITHM];
         RegistrationRejection {
             request: request.clone(),
-            expected: PasskeyAuthenticatorError::InvalidRequest("user handle"),
+            expected: PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::UserHandle),
         }
         .check()?;
         request.user.id = Engine::encode(&URL_SAFE_NO_PAD, [1_u8]);
         RegistrationRejection {
             request: request.clone(),
-            expected: PasskeyAuthenticatorError::InvalidRequest("challenge"),
+            expected: PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::Challenge),
         }
         .check()?;
         request.challenge = Engine::encode(&URL_SAFE_NO_PAD, [2_u8; 16]);
