@@ -70,7 +70,7 @@
     onAddS3Key,
   }: {
     vault: VaultState
-    /** Remote provider rows that carry this identity's control log. */
+    /** Remote provider rows that carry this keyring's control log. */
     mounts: StorageProvider[]
     singleMount?: boolean
     isBusy: boolean
@@ -100,7 +100,7 @@
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
     try {
-      const phrase = vault.identityControl.newPassphrase()
+      const phrase = vault.keyringControl.newPassphrase()
       generationFailed = false
       return phrase
     } catch {

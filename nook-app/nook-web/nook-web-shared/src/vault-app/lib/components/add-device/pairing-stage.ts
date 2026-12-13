@@ -1,9 +1,9 @@
 /** Where adding a device stands; the flow shows one stage at a time. */
 export enum PairingStage {
-  /** The key in use is not a member of the identity, so it cannot invite.
+  /** The key in use is not a member of the keyring, so it cannot invite.
    * The paired extension's key is one until a member invites it. */
   NotMember = "not-member",
-  /** The identity has no cloud mount another device can reach. */
+  /** The keyring has no cloud mount another device can reach. */
   Cloud = "cloud",
   /** A cloud copy exists; the invite is not made yet. */
   Invite = "invite",
@@ -13,7 +13,7 @@ export enum PairingStage {
 }
 
 type PairingFacts = {
-  /** The key in use is an active member of the identity. */
+  /** The key in use is an active member of the keyring. */
   readonly member: boolean;
   readonly cloudReady: boolean;
   readonly inviteReady: boolean;

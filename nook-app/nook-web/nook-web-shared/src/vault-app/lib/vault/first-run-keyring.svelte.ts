@@ -1,18 +1,18 @@
 import { err, ok } from "neverthrow";
 import {
   DeviceProtectionStatus,
-  NookFirstRunIdentityPreparation,
+  NookFirstRunKeyringPreparation,
 } from "$app-wasm";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import {
   PasskeyDeviceProtection,
   type PasskeyCeremonyFailure,
 } from "$lib/auth/passkey-device-protection";
-import { IdentitySessionTransition } from "$lib/components/devices-access/identity-session-transition";
+import { KeyringSessionTransition } from "$lib/components/devices-access/keyring-session-transition";
 import {
-  IdentityJoinWaitKind,
+  KeyringJoinWaitKind,
   KeyringRecoveryKind,
-} from "./identity-join-wait";
+} from "./keyring-join-wait";
 import { LoginSetupKind } from "./state/provider.svelte";
 import { FirstRunStage } from "./state/ui.svelte";
 import {
@@ -78,15 +78,15 @@ export class FirstRunKeyring {
       const manager = admitted.value;
       let staged = false;
       try {
-        const preparation = await manager.prepare_first_run_identity(
+        const preparation = await manager.prepare_first_run_keyring(
           vault.t(I18N_KEYS.FirstRunNamePlaceholder),
         );
-        staged = preparation !== NookFirstRunIdentityPreparation.Ready;
+        staged = preparation !== NookFirstRunKeyringPreparation.Ready;
         if (!current()) return ok(false);
         switch (preparation) {
-          case NookFirstRunIdentityPreparation.Ready:
+          case NookFirstRunKeyringPreparation.Ready:
             return ok(true);
-          case NookFirstRunIdentityPreparation.ProtectSeparateKey:
+          case NookFirstRunKeyringPreparation.ProtectSeparateKey:
             break;
         }
         const protectedKey = await new PasskeyDeviceProtection(
@@ -101,10 +101,10 @@ export class FirstRunKeyring {
           const setup = vault.loginSetup;
           const adding = vault.addProviderOpen;
           const section = vault.workspaceSection;
-          vault.identityJoin = { kind: IdentityJoinWaitKind.Idle };
+          vault.keyringJoin = { kind: KeyringJoinWaitKind.Idle };
           vault.keyringRecovery = { kind: KeyringRecoveryKind.None };
           vault.keyringRecoveryOpen = false;
-          new IdentitySessionTransition(vault).clearPriorIdentity();
+          new KeyringSessionTransition(vault).clearPriorKeyring();
           vault.workspaceSection = section;
           vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
           vault.deviceId = manager.device_id;
@@ -127,7 +127,7 @@ export class FirstRunKeyring {
       } catch (failure) {
         return err(new NativeVaultStorageFailure(failure));
       } finally {
-        if (staged) manager.cancel_local_identity_creation();
+        if (staged) manager.cancel_local_keyring_creation();
       }
     });
     if (result.isErr()) {

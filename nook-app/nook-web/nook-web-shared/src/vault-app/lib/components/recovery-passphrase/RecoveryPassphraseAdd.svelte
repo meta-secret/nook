@@ -13,7 +13,7 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { RecoveryPassphraseRequest } from '$lib/vault/identity-control.svelte'
+  import type { RecoveryPassphraseRequest } from '$lib/vault/keyring-control.svelte'
   import {
     RECOVERY_STRENGTHS,
     RecoveryWordsOutcomeKind,
@@ -51,7 +51,7 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
     try {
       const request: RecoveryPassphraseRequest = { label: name, strength }
       const begun =
-        await vault.identityControl.beginRecoveryPassphrase(request)
+        await vault.keyringControl.beginRecoveryPassphrase(request)
       if (begun.isErr()) {
         vault.errorMsg = vault.t(begun.error.translationKey)
         return
@@ -75,7 +75,7 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
     working = true
     try {
       const checked =
-        await vault.identityControl.confirmRecoveryPassphrase(typed)
+        await vault.keyringControl.confirmRecoveryPassphrase(typed)
       if (checked.isErr()) {
         vault.errorMsg = vault.t(checked.error.translationKey)
         return
@@ -117,7 +117,7 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
         return
       case RecoveryAddKind.Writing:
       case RecoveryAddKind.Confirming:
-        void vault.identityControl.cancelRecoveryPassphrase()
+        void vault.keyringControl.cancelRecoveryPassphrase()
     }
   })
 </script>

@@ -8,7 +8,7 @@
     GuidedKeyringInviteActions,
     GuidedKeyringInvitePhase,
   } from '$lib/vault/guided-keyring-invite'
-  import { IdentityStandingPresentation } from '../identity-control/identity-standing'
+  import { KeyringStandingPresentation } from '../keyring-control/keyring-standing'
   import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import AddDeviceFlow from '../add-device/AddDeviceFlow.svelte'
   import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
@@ -24,16 +24,16 @@
     step: Exclude<VaultState['guidedKeyringInvite'], false>
   } = $props()
   const actions = $derived(new GuidedKeyringInviteActions(vault))
-  const snapshot = $derived(vault.identityControl.snapshot)
+  const snapshot = $derived(vault.keyringControl.snapshot)
   const activeMember = $derived(
     snapshot &&
-      snapshot.identityId === step.identityId &&
-      new IdentityStandingPresentation(snapshot).isMember()
+      snapshot.keyringId === step.keyringId &&
+      new KeyringStandingPresentation(snapshot).isMember()
       ? snapshot
       : false,
   )
   const mount = $derived(
-    vault.identityControl.mounts.find((row) => row.id === step.mountId),
+    vault.keyringControl.mounts.find((row) => row.id === step.mountId),
   )
   const selectedCloud = $derived.by(() => {
     if (!mount) return ''
@@ -68,12 +68,12 @@
 </script>
 
 {#if step.phase === GuidedKeyringInvitePhase.Ready && vault.deviceProtectionReady && activeMember && mount}
-  {#key step.identityId + ':' + step.mountId}
+  {#key step.keyringId + ':' + step.mountId}
     <AddDeviceFlow
       {vault}
       skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToDashboard)}
-      identityName={activeMember.identityLabel || step.label}
-      keyringId={step.identityId}
+      keyringName={activeMember.keyringLabel || step.label}
+      keyringId={step.keyringId}
       preferredMountId={mount.id}
       {selectedCloud}
       deviceCount={activeMember.deviceCount}

@@ -1,6 +1,6 @@
 <!--
-Quiet page bar for inner pages: where you are (identity / page), session
-state, and the page's own actions. Only the identities hub gets a hero.
+Quiet page bar for inner pages: where you are (keyring / page), session
+state, and the page's own actions. Only the keyrings hub gets a hero.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte'

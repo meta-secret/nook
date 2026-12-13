@@ -51,10 +51,10 @@
   const initiallyHeld = untrack(
     () => new SvelteSet(vault.localVaults.map((entry) => entry.storeId)),
   )
-  const signed = $derived(vault.identityControl.snapshot)
+  const signed = $derived(vault.keyringControl.snapshot)
   const authorized = $derived(
     signed &&
-      signed.identityId === received.identityId &&
+      signed.keyringId === received.keyringId &&
       signed.standing === 'member'
       ? signed
       : false,
@@ -125,21 +125,21 @@
   $effect(() => {
     if (!authorized) return
     const held = new SvelteSet(vault.localVaults.map((entry) => entry.storeId))
-    void untrack(() => vault.identityControl.readAwayVaultNames(held))
+    void untrack(() => vault.keyringControl.readAwayVaultNames(held))
   })
 
   function label(storeId: string): string {
     const local = vault.localVaults.find((entry) => entry.storeId === storeId)
     if (local)
       return local.display_label(vault.t(I18N_KEYS.LoginVaultPickerUnnamed))
-    const remote = vault.identityControl.awayVaultNames.get(storeId)
+    const remote = vault.keyringControl.awayVaultNames.get(storeId)
     return remote?.state === 'named' ? remote.name : storeId
   }
 
   function back(): void {
     if (working || receiving) return
     vault.errorMsg = ''
-    vault.openSection(WorkspaceSection.Identities)
+    vault.openSection(WorkspaceSection.Keyrings)
     if (!vault.errorMsg) vault.receivedVaultAccess = false
   }
 
@@ -158,7 +158,7 @@
         return false
       if (vault.sessionEpoch === epoch) return true
       // Opening the chosen vault advances the epoch once. Locking or switching
-      // identity also discards the receipt, so neither can complete this action.
+      // keyring also discards the receipt, so neither can complete this action.
       return (
         afterUnlock &&
         vault.sessionEpoch === epoch + 1 &&
@@ -196,7 +196,7 @@
       !member ||
       working ||
       receiving ||
-      vault.identityControl.busy ||
+      vault.keyringControl.busy ||
       !vault.deviceProtectionReady
     )
       return
@@ -217,12 +217,12 @@
       await PaintOpportunity.next()
       if (!current()) return
       if (rename) {
-        const request: Parameters<typeof vault.identityControl.rename>[0] = {
+        const request: Parameters<typeof vault.keyringControl.rename>[0] = {
           appId,
           label: name,
           receiver: received,
         }
-        const renamed = await vault.identityControl.rename(request)
+        const renamed = await vault.keyringControl.rename(request)
         if (!current()) return
         if (renamed.isErr()) {
           error = vault.t(renamed.error.translationKey)
@@ -232,7 +232,7 @@
         await PaintOpportunity.next()
         if (!current()) return
       }
-      const result = await vault.identityControl.openVault(storeId)
+      const result = await vault.keyringControl.openVault(storeId)
       if (!current(result.isOk())) return
       if (result.isErr()) {
         error = vault.t(result.error.translationKey)
@@ -262,8 +262,8 @@
     refreshing = true
     clearError()
     try {
-      const refreshed = await vault.identityControl.syncWithMounts(
-        received.identityId,
+      const refreshed = await vault.keyringControl.syncWithMounts(
+        received.keyringId,
       )
       if (current() && refreshed.isErr())
         error = vault.t(refreshed.error.translationKey)
@@ -446,7 +446,7 @@
                 type="submit"
                 {@attach syncButton.attach}
                 disabled={working ||
-                  vault.identityControl.busy ||
+                  vault.keyringControl.busy ||
                   !vault.deviceProtectionReady}
                 data-testid="receiver-save-offline"
                 >{vault.t(I18N_KEYS.ReceiverSyncHere)}</Button

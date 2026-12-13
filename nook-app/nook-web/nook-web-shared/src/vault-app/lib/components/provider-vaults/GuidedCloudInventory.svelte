@@ -19,21 +19,21 @@
     type GuidedInventoryAction,
   } from '$lib/vault/guided-cloud-inventory'
   import {
-    IdentityJoinWaitKind,
+    KeyringJoinWaitKind,
     KeyringRecoveryKind,
-  } from '$lib/vault/identity-join-wait'
+  } from '$lib/vault/keyring-join-wait'
   import {
-    identityChoices,
-    repeatedIdentityNames,
-    type IdentityChoicesRequest,
+    keyringChoices,
+    repeatedKeyringNames,
+    type KeyringChoicesRequest,
     type PlannedDecision,
-  } from './identity-plan.svelte'
+  } from './keyring-plan.svelte'
   import GuidedInventoryKeyring from './GuidedInventoryKeyring.svelte'
-  import IdentityJoinKeyGate from './IdentityJoinKeyGate.svelte'
+  import KeyringJoinKeyGate from './KeyringJoinKeyGate.svelte'
   import KeyringRecoveryWords from './KeyringRecoveryWords.svelte'
 
   type ProviderDraft = GuidedCloudInventorySource['draft']
-  type ProviderIdentityChoice = PlannedDecision['choice']
+  type ProviderKeyringChoice = PlannedDecision['choice']
 
   let {
     vault,
@@ -71,13 +71,13 @@
   const source = $derived(new GuidedCloudInventory(inventorySource))
   const discovering = $derived(source.discovering)
   let result = $state.raw<GuidedInventoryRead | false>(false)
-  let checks = $state.raw<IdentityChoicesRequest['checks']>([])
+  let checks = $state.raw<KeyringChoicesRequest['checks']>([])
   let failure = $state('')
   let connectionPending = $state(false)
   let working = $state('')
   let generation = 0
   const waiting = $derived(
-    vault.identityJoin.kind !== IdentityJoinWaitKind.Idle ||
+    vault.keyringJoin.kind !== KeyringJoinWaitKind.Idle ||
       vault.keyringRecovery.kind !== KeyringRecoveryKind.None,
   )
   const disabled = $derived(
@@ -100,12 +100,12 @@
   )
   const choices = $derived.by(() => {
     if (!result || result.kind !== GuidedInventoryKind.Loaded) return false
-    const request: IdentityChoicesRequest = {
+    const request: KeyringChoicesRequest = {
       ...result.listing,
       checks,
-      authenticated: source.identityInUse,
+      authenticated: source.keyringInUse,
     }
-    return identityChoices(request)
+    return keyringChoices(request)
   })
 
   const listed = $derived(choices && choices.isOk() ? choices.value : [])
@@ -118,15 +118,15 @@
         (Boolean(requestedId) &&
           !listed.some(
             (choice) =>
-              choice.identity.identityId === requestedId &&
+              choice.keyring.keyringId === requestedId &&
               (choice.standing.kind === 'joinDenied' ||
                 choice.setup.kind === 'continue'),
           ))),
   )
-  function justRequested(choice: ProviderIdentityChoice): boolean {
+  function justRequested(choice: ProviderKeyringChoice): boolean {
     return (
       pendingRequest &&
-      requestedId === choice.identity.identityId &&
+      requestedId === choice.keyring.keyringId &&
       choice.setup.kind === 'requestToJoin' &&
       choice.standing.kind !== 'joinDenied'
     )
@@ -134,16 +134,16 @@
 
   const localKeyring = $derived.by(() => {
     if (discovering) return 'new'
-    const active = vault.identityControl.snapshot
+    const active = vault.keyringControl.snapshot
     if (!active || active.standing !== 'member') return 'local'
     if (!result || result.kind !== GuidedInventoryKind.Loaded) return 'local'
     // Both a legacy vault and an empty control-log directory can name the
     // keyring. Only a log Rust actually read confirms it already exists here.
     const matches = [
-      ...result.listing.identities,
+      ...result.listing.keyrings,
       ...result.listing.vaults,
-    ].filter(({ identity }) => identity.identityId === active.identityId)
-    if (matches.some(({ identity }) => identity.log.state === 'read'))
+    ].filter(({ keyring }) => keyring.keyringId === active.keyringId)
+    if (matches.some(({ keyring }) => keyring.log.state === 'read'))
       return 'existing'
     return matches.length ? 'referenced' : 'local'
   })
@@ -195,7 +195,7 @@
   })
 
   const repeatedNames = $derived(
-    repeatedIdentityNames(choices && choices.isOk() ? choices.value : []),
+    repeatedKeyringNames(choices && choices.isOk() ? choices.value : []),
   )
 
   async function read(reader: GuidedCloudInventory): Promise<void> {
@@ -221,7 +221,7 @@
   })
 
   $effect(() => {
-    void vault.identityControl.evidenceEpoch
+    void vault.keyringControl.evidenceEpoch
     const current = source
     return () => {
       current.clearChecks()
@@ -271,16 +271,16 @@
 
   async function decide(entry: PlannedDecision): Promise<void> {
     const operation: InventoryOperation = {
-      id: entry.choice.identity.identityId,
+      id: entry.choice.keyring.keyringId,
       requesting: entry.decision === 'askToJoin',
       run: () => source.act(entry),
     }
     await act(operation)
   }
 
-  async function useKeyring(choice: ProviderIdentityChoice): Promise<void> {
+  async function useKeyring(choice: ProviderKeyringChoice): Promise<void> {
     const operation: InventoryOperation = {
-      id: choice.identity.identityId,
+      id: choice.keyring.keyringId,
       run: () => source.use(choice),
     }
     await act(operation)
@@ -298,13 +298,13 @@
       epoch === vault.sessionEpoch
   }
 
-  function recoveryConnection(identityId: string): () => Promise<boolean> {
+  function recoveryConnection(keyringId: string): () => Promise<boolean> {
     const reader = source
     return () => {
       if (reader !== source) return Promise.resolve(false)
       const operation: InventoryOperation = {
-        id: identityId,
-        run: () => reader.connectAdmitted(identityId),
+        id: keyringId,
+        run: () => reader.connectAdmitted(keyringId),
       }
       return act(operation)
     }
@@ -328,20 +328,20 @@
     }
     void act(operation)
   }
-  async function check(choice: ProviderIdentityChoice): Promise<void> {
+  async function check(choice: ProviderKeyringChoice): Promise<void> {
     if (disabled) return
     const version = generation
     const reader = source
-    working = choice.identity.identityId
+    working = choice.keyring.keyringId
     inventoryBusy = true
     failure = ''
     try {
       checks = []
-      const epoch = vault.identityControl.evidenceEpoch
+      const epoch = vault.keyringControl.evidenceEpoch
       const checked = await reader.check(choice)
       if (
         version !== generation ||
-        epoch !== vault.identityControl.evidenceEpoch
+        epoch !== vault.keyringControl.evidenceEpoch
       )
         return
       if (checked.isErr()) failure = checked.error
@@ -462,7 +462,7 @@
     </Button>
   {:else if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     {@const join = vault.keyringRecovery.join}
-    {@const connect = recoveryConnection(join.identityId)}
+    {@const connect = recoveryConnection(join.keyringId)}
     {@const current = recoveryScope()}
     <KeyringRecoveryWords {vault} {join} {connect} {current} />
   {:else if !result}
@@ -497,16 +497,16 @@
       {vault.t(I18N_KEYS.CloudInventoryIcloudScope)}
     </p>
   {:else if choices && choices.isOk() && choices.value.length}
-    <div class="keyrings" data-testid="setup-identity-list">
-        {#each choices.value as choice (choice.identity.identityId)}
+    <div class="keyrings" data-testid="setup-keyring-list">
+        {#each choices.value as choice (choice.keyring.keyringId)}
           <GuidedInventoryKeyring
             {vault}
             {choice}
             {discovering}
             justRequested={justRequested(choice)}
             usable={source.canUse(choice)}
-            repeatedName={choice.identity.name.state === 'named' &&
-              repeatedNames.has(choice.identity.name.name.trim())}
+            repeatedName={choice.keyring.name.state === 'named' &&
+              repeatedNames.has(choice.keyring.name.name.trim())}
             {disabled}
             onDecide={decide}
             onUse={useKeyring}
@@ -523,7 +523,7 @@
     >
       {failure}
     </p>{/if}
-  <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
+  <KeyringJoinKeyGate {vault} onRequested={() => read(source)} />
   {#if showCreate && !listed.length}{@render createAction()}{/if}
   {#if onEdit && !waiting}<Button
       variant="setup-secondary"

@@ -63,7 +63,7 @@ import {
   ProviderSaveOutcome,
 } from "$lib/vault/provider-persistence.svelte";
 
-enum IdentityInviteJoinOutcome {
+enum KeyringInviteJoinOutcome {
   Joined = "joined",
 }
 
@@ -150,7 +150,7 @@ export type EnrollmentCodeConnection = {
   readonly keys: readonly InviteKeyEntry[];
 };
 
-export { IdentityEnrollmentIssue } from "$lib/vault/password-enrollment-issue";
+export { KeyringEnrollmentIssue } from "$lib/vault/password-enrollment-issue";
 
 /** Owns browser orchestration for one password enrollment flow context. */
 export class PasswordEnrollmentActions {
@@ -184,7 +184,7 @@ export class PasswordEnrollmentActions {
     switch (enrollmentProvider.type.type) {
       case "local":
       case "local-folder":
-        // A local provider cannot carry an identity to another app.
+        // A local provider cannot carry a keyring to another app.
         return storageErr(this.browserFailure("inviteLocalProvider"));
       case "github":
       case "s3":
@@ -693,8 +693,8 @@ export class PasswordEnrollmentActions {
             return;
           }
 
-          const identityId = payload.identityId;
-          const identityLabel = payload.identityLabel;
+          const keyringId = payload.keyringId;
+          const keyringLabel = payload.keyringLabel;
           attempt.step = { kind: "invitationBinding" };
           const joined = await state.enqueueStorage(async () => {
             if (!current()) {
@@ -708,9 +708,9 @@ export class PasswordEnrollmentActions {
             if (admittedManager.isErr())
               return storageErr(admittedManager.error);
             try {
-              await admittedManager.value.bind_local_identity_to_invitation(
-                identityId,
-                identityLabel,
+              await admittedManager.value.bind_local_keyring_to_invitation(
+                keyringId,
+                keyringLabel,
               );
               if (!current())
                 return storageErr(
@@ -719,14 +719,14 @@ export class PasswordEnrollmentActions {
                   ),
                 );
               attempt.beginProviderCall();
-              await admittedManager.value.join_identity_with_invite(
+              await admittedManager.value.join_keyring_with_invite(
                 code,
                 password,
                 enrollmentStorageArgs,
                 attempt.grant,
               );
               attempt.providerJoined();
-              return storageOk(IdentityInviteJoinOutcome.Joined);
+              return storageOk(KeyringInviteJoinOutcome.Joined);
             } catch (nativeFailure) {
               return storageErr(new NativeVaultStorageFailure(nativeFailure));
             }
@@ -744,7 +744,7 @@ export class PasswordEnrollmentActions {
             return;
           }
           const cloud = provider_draft_kind(storageArgs.value.draft);
-          // The mount the join went through becomes this app's identity mount.
+          // The mount the join went through becomes this app's keyring mount.
           const persistence = new ProviderPersistenceActions(state);
           const save: NonNullable<
             Parameters<typeof persistence.ensureProviderSaved>[0]
@@ -769,7 +769,7 @@ export class PasswordEnrollmentActions {
           }
           state.receivedVaultAccess = {
             source: ReceiverAccessSource.Invitation,
-            identityId,
+            keyringId,
             cloud,
           };
           state.inviteKeyRequest = InviteKeyRequests.NONE;
@@ -779,7 +779,7 @@ export class PasswordEnrollmentActions {
           state.enrollmentFromUrlPending = false;
           attempt.step = { kind: "inviteFollow" };
           const followed =
-            await state.identityControl.followInviteJoin(identityLabel);
+            await state.keyringControl.followInviteJoin(keyringLabel);
           if (current() && followed.isErr()) {
             fail(followed.error);
           }

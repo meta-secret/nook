@@ -1,5 +1,5 @@
 /* Simple uses graphite for actions and diagrams. The same orange used by the
- * identity checklist marks focus and the current step. */
+ * keyring checklist marks focus and the current step. */
 html:root {
   --background: #efefed;
   --foreground: #28292a;

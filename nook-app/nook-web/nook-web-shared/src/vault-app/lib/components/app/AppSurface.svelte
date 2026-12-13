@@ -32,8 +32,8 @@
   import VaultAccessGate from '$lib/components/app/VaultAccessGate.svelte'
   import GuidedKeyringInviteStep from '$lib/components/login/GuidedKeyringInviteStep.svelte'
   import GuidedKeyringJoinStep from '$lib/components/login/GuidedKeyringJoinStep.svelte'
-  import NewIdentityFlow from '$lib/components/identities/NewIdentityFlow.svelte'
-  import { NewIdentityStage } from '$lib/vault/state/ui.svelte'
+  import NewKeyringFlow from '$lib/components/keyrings/NewKeyringFlow.svelte'
+  import { NewKeyringStage } from '$lib/vault/state/ui.svelte'
   import { extensionConnectProgress } from '$lib/extension/connect-progress'
   import {
     ExtensionConnectPageReportKind,
@@ -136,7 +136,7 @@
     }
   })
 
-  /** Before a vault is open, the access gate's step: unlock the identity
+  /** Before a vault is open, the access gate's step: unlock the keyring
    * to connect, or create or join (the consent reports its own). */
   $effect(() => {
     const view: ExtensionConnectPageView = {
@@ -206,8 +206,8 @@
         />
       {:else if extensionConnectRoute && extensionConnectRequestState.kind === ExtensionConnectIntentKind.Absent}
         <InvalidExtensionConnectWorkspace {vault} onClose={onNavigateHome} />
-      {:else if vault.newIdentity !== NewIdentityStage.Off}
-        <NewIdentityFlow {vault} />
+      {:else if vault.newKeyring !== NewKeyringStage.Off}
+        <NewKeyringFlow {vault} />
       {:else if vault.guidedKeyringJoin && vault.deviceProtectionReady && vault.guidedKeyringJoin.epoch === vault.sessionEpoch && vault.guidedKeyringJoin.deviceId === vault.deviceId}
         <GuidedKeyringJoinStep {vault} step={vault.guidedKeyringJoin} />
       {:else if vault.guidedKeyringInvite && !extensionConnectRoute && !vault.enrollmentFromUrlPending}
@@ -221,7 +221,7 @@
           {onFinishExtensionConnect}
         />
       {:else if vault.isAuthenticated}
-        <!-- A connecting extension is approved beside the identity's card. -->
+        <!-- A connecting extension is approved beside the keyring's card. -->
         <AuthenticatedVaultWorkspace
           {...authenticatedWorkspaceProps}
           extensionConnectRequest={extensionConnectRequestState}

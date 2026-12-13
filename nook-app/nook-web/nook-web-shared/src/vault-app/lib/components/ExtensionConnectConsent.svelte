@@ -87,15 +87,15 @@
   let session = $derived(createWorkflowSession(sessionRequest))
   const presentation = new ExtensionConsentWorkflowPresentation()
 
-  const identityName = $derived(
-    vault.identityControl.snapshot === false
+  const keyringName = $derived(
+    vault.keyringControl.snapshot === false
       ? vault.t(I18N_KEYS.WorkspaceIdentityFallback)
-      : vault.identityControl.snapshot.identityLabel ||
+      : vault.keyringControl.snapshot.keyringLabel ||
           vault.t(I18N_KEYS.WorkspaceIdentityFallback),
   )
   const diagramRequest = $derived<ExtensionConnectDiagramRequest>({
     vault,
-    keyring: identityName,
+    keyring: keyringName,
   })
   const diagram = $derived(extensionConnectDiagram(diagramRequest))
   const workflowState = $derived(session.state)

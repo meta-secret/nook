@@ -60,7 +60,7 @@ interface DeviceProtectionUnlockRequest {
 
 type DeviceProtectionRecoveryManager = Pick<
   NookVaultManager,
-  | "local_identity_recovery_app_id"
+  | "local_keyring_recovery_app_id"
   | "reset_device_protection_for_recovery"
   | "device_protection_status"
 >;
@@ -148,7 +148,7 @@ export class DeviceProtectionActions {
         try {
           manager.value.lock_device_identity();
         } catch {
-          // An engine call still in flight holds the identity; lock it as
+          // An engine call still in flight holds the keyring; lock it as
           // soon as that call settles rather than leaving it unlocked.
           await state.waitForStorageChain();
           this.publishLockedDevice();
@@ -218,7 +218,7 @@ export class DeviceProtectionActions {
       }
     }
     state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked;
-    // The identity is open again, so an idle expiry no longer applies.
+    // The keyring is open again, so an idle expiry no longer applies.
     state.sessionExpiredByIdle = false;
     return storageOk(AuthorizedDeviceInitializationOutcome.Initialized);
   }
@@ -573,16 +573,16 @@ export class DeviceProtectionRecoveryActions {
             let recoveryAppId = expectedAppId;
             if (!recoveryAppId) {
               try {
-                recoveryAppId = await manager.local_identity_recovery_app_id();
+                recoveryAppId = await manager.local_keyring_recovery_app_id();
               } catch (cause) {
                 const lookup: Parameters<typeof log.warnWithContext>[0] = {
-                  message: "device recovery identity lookup failed",
+                  message: "device recovery keyring lookup failed",
                   serializedContext: JSON.stringify(
                     OperationFailure.caught(cause).failure,
                   ),
                 };
                 log.warnWithContext(lookup);
-                // Rust admits full recovery when the identity directory cannot be
+                // Rust admits full recovery when the keyring directory cannot be
                 // read; an intact keyring still rejects an empty target.
               }
             }

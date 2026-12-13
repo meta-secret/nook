@@ -19,8 +19,8 @@ it.
   import type {
     CheckedCredential,
     CredentialCheckReport,
-    IdentityCheck,
-    IdentityCheckOutcome,
+    KeyringCheck,
+    KeyringCheckOutcome,
     VaultCheck,
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -63,7 +63,7 @@ it.
     return vault.t(request)
   }
 
-  function outcomeLabel(outcome: IdentityCheckOutcome): string {
+  function outcomeLabel(outcome: KeyringCheckOutcome): string {
     switch (outcome) {
       case 'opens':
         return vault.t(I18N_KEYS.AccessCheckOpens)
@@ -74,7 +74,7 @@ it.
     }
   }
 
-  const outcomeOrder: readonly IdentityCheckOutcome[] = [
+  const outcomeOrder: readonly KeyringCheckOutcome[] = [
     'opens',
     'vaultsOnly',
     'doesNotOpen',
@@ -82,21 +82,21 @@ it.
 
   /** What the key opened leads; keyrings it does not open follow. */
   function byOutcome(
-    identities: readonly IdentityCheck[],
-  ): readonly IdentityCheck[] {
+    keyrings: readonly KeyringCheck[],
+  ): readonly KeyringCheck[] {
     return outcomeOrder.flatMap((outcome) =>
-      identities.filter((identity) => identity.outcome === outcome),
+      keyrings.filter((keyring) => keyring.outcome === outcome),
     )
   }
 
   /** The vaults a keyring's row lists: those the key opened, by name. A
    * keyring it does not open lists none. */
-  function openedVaults(identity: IdentityCheck): readonly VaultCheck[] {
-    switch (identity.outcome) {
+  function openedVaults(keyring: KeyringCheck): readonly VaultCheck[] {
+    switch (keyring.outcome) {
       case 'opens':
-        return identity.vaults
+        return keyring.vaults
       case 'vaultsOnly':
-        return identity.vaults.filter(
+        return keyring.vaults.filter(
           (vaultCheck) => vaultCheck.outcome.state === 'opens',
         )
       case 'doesNotOpen':
@@ -112,7 +112,7 @@ it.
     readonly dimmed: boolean
   }
 
-  function outcomeLook(outcome: IdentityCheckOutcome): OutcomeLook {
+  function outcomeLook(outcome: KeyringCheckOutcome): OutcomeLook {
     switch (outcome) {
       case 'opens':
         return {
@@ -169,7 +169,7 @@ it.
 
         <!-- The line from the key down to what it was tried on. -->
         <div class="ml-3.5 border-l border-border/70 pl-5">
-          {#if report.identities.length === 0}
+          {#if report.keyrings.length === 0}
             <p
               class="py-1 text-xs text-muted-foreground"
               data-testid="access-check-empty"
@@ -178,16 +178,16 @@ it.
             </p>
           {:else}
             <ul class="grid gap-2">
-              {#each byOutcome(report.identities) as identity (identity.identityId)}
-                {@const name = checked.identityName(identity.identityId)}
-                {@const vaults = openedVaults(identity)}
-                {@const look = outcomeLook(identity.outcome)}
+              {#each byOutcome(report.keyrings) as keyring (keyring.keyringId)}
+                {@const name = checked.keyringName(keyring.keyringId)}
+                {@const vaults = openedVaults(keyring)}
+                {@const look = outcomeLook(keyring.outcome)}
                 {@const OutcomeIcon = look.icon}
                 <li
                   class="grid gap-1.5 {look.dimmed ? 'opacity-60' : ''}"
-                  data-testid="access-check-identity"
-                  data-identity-id={identity.identityId}
-                  data-outcome={identity.outcome}
+                  data-testid="access-check-keyring"
+                  data-keyring-id={keyring.keyringId}
+                  data-outcome={keyring.outcome}
                 >
                   <div class="flex min-w-0 items-center gap-2.5">
                     <span
@@ -198,7 +198,7 @@ it.
                     </span>
                     <span
                       class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5"
-                      title={identity.identityId}
+                      title={keyring.keyringId}
                     >
                       {#if name}
                         <span
@@ -210,11 +210,11 @@ it.
                         <span class="nk-fingerprint-label"
                           >{vault.t(I18N_KEYS.WorkspaceFingerprintLabel)}</span
                         >
-                        <span class="truncate">{identity.words.join('-')}</span>
+                        <span class="truncate">{keyring.words.join('-')}</span>
                       </span>
                     </span>
                     <span class={look.tag}
-                      >{outcomeLabel(identity.outcome)}</span
+                      >{outcomeLabel(keyring.outcome)}</span
                     >
                   </div>
                   {#if vaults.length > 0}

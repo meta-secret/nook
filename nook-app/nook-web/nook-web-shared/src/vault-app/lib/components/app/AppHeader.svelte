@@ -79,7 +79,7 @@
       !vault.accessCheckOpen &&
       !legalPageOpen,
   )
-  const identitiesLinkVisible = $derived(
+  const keyringsLinkVisible = $derived(
     authenticatedSessionControlsVisible &&
       workspaceAvailable &&
       !logsPage &&
@@ -183,14 +183,14 @@
         <NookLogo />
         <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
       {/snippet}
-      {#if identitiesLinkVisible}
+      {#if keyringsLinkVisible}
         <Button
           variant="plain"
           class="{brandClass} rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          data-testid="header-identities-btn"
+          data-testid="header-keyrings-btn"
           aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
-          onclick={() => vault.openSection(WorkspaceSection.Identities)}
+          onclick={() => vault.openSection(WorkspaceSection.Keyrings)}
         >
           {@render brand()}
         </Button>
@@ -218,7 +218,7 @@
             data-testid="header-lock-vault-btn"
             title={vault.t(I18N_KEYS.WorkspaceLock)}
             disabled={vault.isVerifying || vault.isInitializing}
-            onclick={() => vault.lockIdentity()}
+            onclick={() => vault.lockKeyring()}
           >
             <Lock class="size-4" />
             <span class="hidden sm:inline"
@@ -301,7 +301,7 @@
                   disabled={vault.isVerifying || vault.isInitializing}
                   onclick={() => {
                     closeMobileTools()
-                    vault.lockIdentity()
+                    vault.lockKeyring()
                   }}
                 >
                   <Lock class="size-4 shrink-0" />

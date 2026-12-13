@@ -3,7 +3,7 @@ import { err, ok, type Result } from "neverthrow";
 import {
   check_passkey_access,
   type CredentialCheckReport,
-  type IdentityCheck,
+  type KeyringCheck,
   type NookAccessCheckSource,
   type NookProviderSource,
   type NookVaultManager,
@@ -50,7 +50,7 @@ export enum AccessCheckTargetKind {
   CurrentProvider = "current-provider",
 }
 
-/** Where a check reads identity logs and vaults from. */
+/** Where a check reads keyring logs and vaults from. */
 export type AccessCheckTarget =
   | {
       readonly kind: AccessCheckTargetKind.Source;
@@ -186,9 +186,9 @@ export function shortPasskeyId(fingerprint: string): string {
   return fingerprint.replace(/^passkey_/, "").slice(0, 8);
 }
 
-/** Whether a passkey opened the identity itself, not only some vaults. */
-export function identityOpens(identity: IdentityCheck): boolean {
-  switch (identity.outcome) {
+/** Whether a passkey opened the keyring itself, not only some vaults. */
+export function keyringOpens(keyring: KeyringCheck): boolean {
+  switch (keyring.outcome) {
     case "opens":
       return true;
     case "vaultsOnly":
@@ -197,40 +197,40 @@ export function identityOpens(identity: IdentityCheck): boolean {
   }
 }
 
-/** One vault a check covered, with the identity that files it. */
+/** One vault a check covered, with the keyring that files it. */
 export type CheckedVaultRow = {
   readonly vault: VaultCheck;
-  readonly identity: IdentityCheck;
+  readonly keyring: KeyringCheck;
 };
 
-/** The checks run on one page, read identity by identity. A passkey
- * belongs to an identity, so it opens every vault that identity keeps. */
+/** The checks run on one page, read keyring by keyring. A passkey
+ * belongs to a keyring, so it opens every vault that keyring keeps. */
 export class CheckReports {
   constructor(readonly reports: readonly CredentialCheckReport[]) {}
 
-  /** The short id of the first checked passkey that opened an identity, or
+  /** The short id of the first checked passkey that opened a keyring, or
    * empty when none did. */
-  identityOpenedBy(identityId: string): string {
+  keyringOpenedBy(keyringId: string): string {
     for (const report of this.reports)
       if (
-        report.identities.some(
-          (identity) =>
-            identity.identityId === identityId && identityOpens(identity),
+        report.keyrings.some(
+          (keyring) =>
+            keyring.keyringId === keyringId && keyringOpens(keyring),
         )
       )
         return shortPasskeyId(report.credential.fingerprint);
     return "";
   }
 
-  /** The identity's name some passkey opened, or empty when none did. */
-  identityName(identityId: string): string {
+  /** The keyring's name some passkey opened, or empty when none did. */
+  keyringName(keyringId: string): string {
     for (const report of this.reports)
-      for (const identity of report.identities)
+      for (const keyring of report.keyrings)
         if (
-          identity.identityId === identityId &&
-          identity.name.state === "named"
+          keyring.keyringId === keyringId &&
+          keyring.name.state === "named"
         )
-          return identity.name.name;
+          return keyring.name.name;
     return "";
   }
 
@@ -249,9 +249,9 @@ export class CheckReports {
   private vaultRows(): readonly CheckedVaultRow[] {
     const rows: CheckedVaultRow[] = [];
     for (const report of this.reports)
-      for (const identity of report.identities)
-        for (const vault of identity.vaults) {
-          const row: CheckedVaultRow = { vault, identity };
+      for (const keyring of report.keyrings)
+        for (const vault of keyring.vaults) {
+          const row: CheckedVaultRow = { vault, keyring };
           rows.push(row);
         }
     return rows;

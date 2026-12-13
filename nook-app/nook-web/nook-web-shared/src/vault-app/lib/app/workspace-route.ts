@@ -8,7 +8,7 @@ import { ApplicationPath } from "$lib/runtime/routes";
 export enum WorkspaceRoute {
   Vault = "vault",
   Setup = "setup",
-  Identities = "identities",
+  Keyrings = "keyrings",
   Overview = "overview",
   Keys = "keys",
   Vaults = "vaults",
@@ -33,7 +33,7 @@ export type WorkspaceRouteLookup =
 const WORKSPACE_PATHS: Record<WorkspaceRoute, string> = {
   [WorkspaceRoute.Vault]: "/vault",
   [WorkspaceRoute.Setup]: "/setup",
-  [WorkspaceRoute.Identities]: "/identities",
+  [WorkspaceRoute.Keyrings]: "/identities",
   [WorkspaceRoute.Overview]: "/identity",
   [WorkspaceRoute.Keys]: "/identity/keys",
   [WorkspaceRoute.Vaults]: "/identity/vaults",
@@ -85,7 +85,7 @@ export class WorkspaceNavigationFailure {
 }
 
 /** Build a canonical workspace URL while respecting a configured Vite base. */
-export type KeyringInviteLocation = { identityId: string; mountId: string };
+export type KeyringInviteLocation = { keyringId: string; mountId: string };
 export class WorkspaceLocation {
   /** History can change the setup step without changing the workspace section. */
   private static readonly trackNavigation = createSubscriber((update) =>
@@ -93,15 +93,15 @@ export class WorkspaceLocation {
   );
 
   private origin?:
-    WorkspaceRoute.Setup | WorkspaceRoute.Identities | WorkspaceRoute.Overview;
-  private invite: { identityId: string; mountId: string } | false = false;
+    WorkspaceRoute.Setup | WorkspaceRoute.Keyrings | WorkspaceRoute.Overview;
+  private invite: { keyringId: string; mountId: string } | false = false;
   static keyringInvite(invite: KeyringInviteLocation): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Setup);
     location.invite = invite;
     return location;
   }
   static currentKeyringInvite():
-    { identityId: string; mountId: string } | false {
+    { keyringId: string; mountId: string } | false {
     if (!globalThis.window) return false;
     const route = new WorkspacePath(window.location.pathname).route;
     if (
@@ -110,10 +110,10 @@ export class WorkspaceLocation {
     )
       return false;
     const query = new URLSearchParams(window.location.search);
-    const identityId = query.get("keyring");
+    const keyringId = query.get("keyring");
     const mountId = query.get("mount");
-    return query.get("step") === "invite" && identityId && mountId
-      ? { identityId, mountId }
+    return query.get("step") === "invite" && keyringId && mountId
+      ? { keyringId, mountId }
       : false;
   }
   constructor(readonly route: WorkspaceRoute) {}
@@ -123,7 +123,7 @@ export class WorkspaceLocation {
   }
 
   get fromKeyring(): boolean {
-    return this.origin === WorkspaceRoute.Identities || this.fromOverview;
+    return this.origin === WorkspaceRoute.Keyrings || this.fromOverview;
   }
 
   get fromOverview(): boolean {
@@ -159,7 +159,7 @@ export class WorkspaceLocation {
 
   static get keyringCloudSetup(): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Setup);
-    location.origin = WorkspaceRoute.Identities;
+    location.origin = WorkspaceRoute.Keyrings;
     return location;
   }
   static get overviewCloudSetup(): WorkspaceLocation {
@@ -176,7 +176,7 @@ export class WorkspaceLocation {
 
   static get keyringImport(): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Import);
-    location.origin = WorkspaceRoute.Identities;
+    location.origin = WorkspaceRoute.Keyrings;
     return location;
   }
 
@@ -189,7 +189,7 @@ export class WorkspaceLocation {
     if (this.invite) {
       const values: Record<string, string> = {
         step: "invite",
-        keyring: this.invite.identityId,
+        keyring: this.invite.keyringId,
         mount: this.invite.mountId,
       };
       const query = new URLSearchParams(values);

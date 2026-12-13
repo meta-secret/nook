@@ -1,6 +1,6 @@
 <!--
-A recovery provider's identities, one card each, on a browser with no
-identity in use. Rust decides what each identity allows: recover it with
+A recovery provider's keyrings, one card each, on a browser with no
+keyring in use. Rust decides what each keyring allows: recover it with
 its passkey, ask one of its devices to let this browser join, or finish a
 join a device approved, or join it with one of its recovery passphrases,
 whose words are typed in place of the list. Asking and recovering need
@@ -8,35 +8,35 @@ this browser's own protected key, so the device protection gate runs first
 when there is none. Each decision is a button that runs at once. A keyring
 it brings here keeps this provider, and the page lands on the keyrings page
 with it: its vaults come with it and open from its card.
-Checking which passkey opens an identity decrypts in memory and changes
+Checking which passkey opens a keyring decrypts in memory and changes
 nothing.
 -->
 <script lang="ts">
   import type { CredentialCheckReport } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import ProviderIdentityList from '$lib/components/provider-vaults/ProviderIdentityList.svelte'
+  import ProviderKeyringList from '$lib/components/provider-vaults/ProviderKeyringList.svelte'
   import {
-    IdentityDecisionText,
-    IdentityRunKind,
-    identityChoices,
-    type IdentityChoicesRequest,
+    KeyringDecisionText,
+    KeyringRunKind,
+    keyringChoices,
+    type KeyringChoicesRequest,
     type PlannedDecision,
-  } from '$lib/components/provider-vaults/identity-plan.svelte'
-  import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
+  } from '$lib/components/provider-vaults/keyring-plan.svelte'
+  import KeyringJoinKeyGate from '$lib/components/provider-vaults/KeyringJoinKeyGate.svelte'
   import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
   import {
-    localIdentityAction,
-    IdentityPlanActions,
-    IdentityPlanOutcomeKind,
-    type IdentityPlanRun,
-  } from '$lib/vault/identity-plan-actions'
+    localKeyringAction,
+    KeyringPlanActions,
+    KeyringPlanOutcomeKind,
+    type KeyringPlanRun,
+  } from '$lib/vault/keyring-plan-actions'
   import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
-  import { IdentityPages, type AddedKeyring } from '$lib/vault/identity-pages'
+  import { KeyringPages, type AddedKeyring } from '$lib/vault/keyring-pages'
   import type { VaultState } from '$lib/vault.svelte'
   import {
-    IdentityJoinWaitKind,
+    KeyringJoinWaitKind,
     KeyringRecoveryKind,
-  } from '$lib/vault/identity-join-wait'
+  } from '$lib/vault/keyring-join-wait'
   import { FirstRunActions, ProviderFolderBinding } from '$lib/vault/first-run'
   import {
     AccessCheckActions,
@@ -63,7 +63,7 @@ nothing.
   const passkeys = $derived(new AccessCheckActions(vault))
   let generation = 0
   $effect(() => {
-    void vault.identityControl.evidenceEpoch
+    void vault.keyringControl.evidenceEpoch
     void vault.remoteVaultChoices
     const actions = passkeys
     return () => {
@@ -74,25 +74,25 @@ nothing.
   })
   let checking = $state(false)
   // The decision that runs now: one at a time.
-  const running = $derived(vault.identityControl.recoveryDecision)
-  const working = $derived(running.kind === IdentityRunKind.Running)
+  const running = $derived(vault.keyringControl.recoveryDecision)
+  const working = $derived(running.kind === KeyringRunKind.Running)
   // A join waiting for its key keeps the page still: one action at a time.
   const joinIdle = $derived(
-    vault.identityJoin.kind === IdentityJoinWaitKind.Idle,
+    vault.keyringJoin.kind === KeyringJoinWaitKind.Idle,
   )
   const disabled = $derived(busy || checking || working || !joinIdle)
 
   const choices = $derived.by(() => {
-    const request: IdentityChoicesRequest = {
+    const request: KeyringChoicesRequest = {
       vaults: vault.remoteVaultChoices.vaults,
-      identities: vault.remoteVaultChoices.identities,
+      keyrings: vault.remoteVaultChoices.keyrings,
       checks,
       authenticated: vault.isAuthenticated,
     }
-    return identityChoices(request)
+    return keyringChoices(request)
   })
 
-  /** One passkey tap: which listed identity it opens. */
+  /** One passkey tap: which listed keyring it opens. */
   async function checkPasskey(): Promise<void> {
     checking = true
     checks = []
@@ -114,11 +114,11 @@ nothing.
   /** Run one decision for its keyring, at once. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
     if (working) return
-    const connect = connectionFor(entry.choice.identity.identityId)
-    vault.identityControl.recoveryDecision = {
-      kind: IdentityRunKind.Running,
+    const connect = connectionFor(entry.choice.keyring.keyringId)
+    vault.keyringControl.recoveryDecision = {
+      kind: KeyringRunKind.Running,
       pick: {
-        identityId: entry.choice.identity.identityId,
+        keyringId: entry.choice.keyring.keyringId,
         decision: entry.decision,
       },
     }
@@ -128,12 +128,12 @@ nothing.
       const draft = vault.providerDraft
       const remote = (entry.decision === 'askToJoin' || entry.decision === 'recoverWithPassphrase')
         && GuidedCloudInventory.readSource(draft)
-      const run: IdentityPlanRun = {
+      const run: KeyringPlanRun = {
         source: remote ? { kind: 'remote', source: remote } : recoveryProviderSource(vault),
         ...(remote ? { guidedDraft: draft } : {}),
         planned: [entry],
       }
-      const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
+      const ran = await new KeyringPlanActions(localKeyringAction(vault)).run(run)
       if (
         entry.decision === 'addToBrowser' &&
         entry.choice.standing.kind === 'openedByPasskey'
@@ -144,20 +144,20 @@ nothing.
         return
       }
       switch (ran.value.kind) {
-        case IdentityPlanOutcomeKind.Applied:
+        case KeyringPlanOutcomeKind.Applied:
           break
-        case IdentityPlanOutcomeKind.AddedBeside: {
+        case KeyringPlanOutcomeKind.AddedBeside: {
           const added: AddedKeyring = {
-            identityId: entry.choice.identity.identityId,
-            label: new IdentityDecisionText(vault).name(entry.choice),
+            keyringId: entry.choice.keyring.keyringId,
+            label: new KeyringDecisionText(vault).name(entry.choice),
           }
-          await new IdentityPages(vault).keyringAddedBeside(added)
+          await new KeyringPages(vault).keyringAddedBeside(added)
           return
         }
         // A join waits for a fresh key; its ceremony asks, then lists again.
         // Or a recovery passphrase's words are typed next; they open it.
-        case IdentityPlanOutcomeKind.WaitsForKey:
-        case IdentityPlanOutcomeKind.RecoveryWordsNext:
+        case KeyringPlanOutcomeKind.WaitsForKey:
+        case KeyringPlanOutcomeKind.RecoveryWordsNext:
           return
       }
       // A keyring brought here keeps this provider, with its vaults.
@@ -169,19 +169,19 @@ nothing.
         return
       }
     } finally {
-      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
+      vault.keyringControl.recoveryDecision = { kind: KeyringRunKind.Idle }
     }
     await onApplied()
   }
   /** A keyring recovered or joined here keeps this provider, and the page
    * lands on the keyrings page with it. The location names itself. */
-  function connectionFor(identityId: string): () => Promise<boolean> {
+  function connectionFor(keyringId: string): () => Promise<boolean> {
     const restore = backupRestore
     if (!restore)
       return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.Named)
     const epoch = vault.sessionEpoch
     const selection: Parameters<BackupRestore>[0] = {
-      identityId,
+      keyringId,
       current: () => vault.sessionEpoch === epoch,
     }
     return () => restore(selection)
@@ -189,7 +189,7 @@ nothing.
 </script>
 
 <section class="grid gap-3" data-testid="remote-vault-choice">
-  <IdentityJoinKeyGate {vault} onRequested={onApplied} />
+  <KeyringJoinKeyGate {vault} onRequested={onApplied} />
   <div class="space-y-1">
     <p class="text-sm font-medium text-foreground">
       {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.FirstRunRestoreChooseVault)}
@@ -205,14 +205,14 @@ nothing.
     guided={Boolean(backupRestore)}
       {vault}
       join={vault.keyringRecovery.join}
-      connect={connectionFor(vault.keyringRecovery.join.identityId)}
+      connect={connectionFor(vault.keyringRecovery.join.keyringId)}
     />
   {:else if choices.isErr()}
     <p class="text-xs text-destructive" role="alert">
       {vault.t(choices.error.translationKey)}
     </p>
   {:else}
-    <ProviderIdentityList
+    <ProviderKeyringList
       {vault}
       guided={Boolean(backupRestore)}
       choices={choices.value}

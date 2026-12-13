@@ -30,7 +30,7 @@
     ConnectButtonLook,
     type ConnectPlanButton,
   } from "$lib/components/provider-vaults/drive-vault-inventory";
-  import NewIdentityOption from "$lib/components/provider-vaults/NewIdentityOption.svelte";
+  import NewKeyringOption from "$lib/components/provider-vaults/NewKeyringOption.svelte";
   import FirstRunDiagram from "$lib/components/login/FirstRunDiagram.svelte";
   import GoogleDriveMark from "$lib/components/provider-marks/GoogleDriveMark.svelte";
   import ICloudMark from "$lib/components/provider-marks/ICloudMark.svelte";
@@ -580,8 +580,8 @@
 {/if}
 
 {#snippet connectButton(button: ConnectPlanButton)}
-  {#if button.look === ConnectButtonLook.NewIdentity}
-    <NewIdentityOption
+  {#if button.look === ConnectButtonLook.NewKeyring}
+    <NewKeyringOption
       title={button.label}
       detail={button.detail}
       testId="connect-provider-btn"

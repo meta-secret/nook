@@ -3,7 +3,7 @@ import { WorkspaceLocation, WorkspaceRoute } from "$lib/app/workspace-route";
 import { WorkspaceSection } from "$lib/vault/state/ui.svelte";
 
 export enum WorkspacePageScope {
-  Identity = "identity",
+  Keyring = "keyring",
   Vault = "vault",
   Main = "main",
   Invitation = "invitation",
@@ -11,12 +11,12 @@ export enum WorkspacePageScope {
 
 type ReturnSection =
   | WorkspaceSection.Vault
-  | WorkspaceSection.Identities
+  | WorkspaceSection.Keyrings
   | WorkspaceSection.Overview
   | WorkspaceSection.Setup;
 
 export class WorkspaceBack {
-  static readonly HUB = new WorkspaceBack(WorkspaceSection.Identities);
+  static readonly HUB = new WorkspaceBack(WorkspaceSection.Keyrings);
   static readonly VAULT = new WorkspaceBack(WorkspaceSection.Vault);
 
   constructor(readonly section: ReturnSection) {}
@@ -34,7 +34,7 @@ export class WorkspaceBack {
     switch (this.section) {
       case WorkspaceSection.Vault:
         return I18N_KEYS.WorkspaceBackToVault;
-      case WorkspaceSection.Identities:
+      case WorkspaceSection.Keyrings:
         return I18N_KEYS.WorkspaceBackToIdentities;
       case WorkspaceSection.Overview:
       case WorkspaceSection.Setup:
@@ -58,7 +58,7 @@ export type ManagementOrigin =
 type WorkspacePage =
   | { readonly scope: WorkspacePageScope.Main; readonly section: ReturnSection }
   | { readonly scope: WorkspacePageScope.Invitation }
-  | { readonly scope: WorkspacePageScope.Identity; readonly titleKey: I18nKey }
+  | { readonly scope: WorkspacePageScope.Keyring; readonly titleKey: I18nKey }
   | { readonly scope: WorkspacePageScope.Vault; readonly titleKey: I18nKey };
 
 /** The title and scope are shared by the two workspace shells. */
@@ -66,7 +66,7 @@ export class WorkspaceNavigation {
   constructor(private readonly section: WorkspaceSection) {}
 
   get page(): WorkspacePage {
-    const scope = WorkspacePageScope.Identity;
+    const scope = WorkspacePageScope.Keyring;
     switch (this.section) {
       case WorkspaceSection.Vaults:
         return { scope, titleKey: I18N_KEYS.WorkspaceSectionVaults };
@@ -84,7 +84,7 @@ export class WorkspaceNavigation {
           titleKey: I18N_KEYS.WorkspaceSectionImport,
         };
       case WorkspaceSection.Vault:
-      case WorkspaceSection.Identities:
+      case WorkspaceSection.Keyrings:
       case WorkspaceSection.Setup:
       case WorkspaceSection.Overview:
         return { scope: WorkspacePageScope.Main, section: this.section };
@@ -97,7 +97,7 @@ export class WorkspaceNavigation {
   enteringManagement(origin: ManagementOrigin): ManagementOrigin {
     const page = this.page;
     switch (page.scope) {
-      case WorkspacePageScope.Identity:
+      case WorkspacePageScope.Keyring:
       case WorkspacePageScope.Vault:
       case WorkspacePageScope.Invitation:
         return origin;
@@ -125,7 +125,7 @@ export class WorkspaceNavigation {
         return WorkspaceBack.HUB;
       case WorkspacePageScope.Invitation:
         return this.invitationBack;
-      case WorkspacePageScope.Identity:
+      case WorkspacePageScope.Keyring:
         return WorkspaceBack.HUB.via(origin);
       case WorkspacePageScope.Vault:
         switch (WorkspaceLocation.current(WorkspaceRoute.Import).fromKeyring) {

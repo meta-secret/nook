@@ -1,0 +1,118 @@
+/* Nook keyring UI — panel structure, on the shape vocabulary in
+ * nook-keyring.css: sub-panel headings, recessed surfaces for what is read
+ * rather than acted on, and the layout of the keyring card list. */
+@layer components {
+  /* A sub-panel heading: a mono eyebrow over a hairline rule that runs to
+   * the panel edge. The accent variant marks the panel the user acts in. */
+  .nk-subpanel-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .nk-subpanel-head::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .nk-subpanel-head-accent {
+    color: var(--titanium);
+  }
+  .nk-subpanel-head-accent::after {
+    background: color-mix(in srgb, var(--titanium) 35%, var(--border));
+  }
+  /* Recessed: set below the surface it sits on, for what is read rather
+   * than acted on. */
+  .nk-subpanel-recessed {
+    border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    background: color-mix(in srgb, var(--background) 60%, transparent);
+  }
+  .nk-keyring-cards {
+    min-width: 0;
+  }
+  /* Match the detail grid's keyring column, shrinking to fit narrow screens. */
+  .nk-keyring-cards > [data-spread="false"] {
+    width: min(100%, 22rem);
+  }
+  @media (width >= 64rem) {
+    .nk-keyring-cards:has(> [data-spread="true"]) {
+      display: grid;
+      grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+      align-items: start;
+      gap: 1rem 0.375rem;
+    }
+    .nk-keyring-cards:has(> [data-spread="true"]) > * {
+      width: auto;
+      grid-column: 1;
+    }
+    .nk-keyring-cards > [data-spread="true"] > .nk-keyring-card-frame {
+      order: -1;
+      grid-column: 1;
+    }
+    .nk-keyring-cards > [data-spread="true"] > .nk-keyring-card-panel {
+      grid-column: 2;
+      grid-row: 1;
+    }
+  }
+
+  /* Authenticated shell: one framed sheet with a page band, the scrolling
+   * page and the status line. */
+  .nk-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "bar"
+      "main"
+      "status";
+    border: 1px solid var(--border);
+    background: var(--background)
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--background) 96%, var(--steel-hi)),
+        var(--background) 6rem
+      );
+  }
+  /* Phones: the shell runs edge to edge and the page grows with its
+   * content, so the page band stays pinned under the app header. */
+  @media (width < 40rem) {
+    .nk-shell {
+      border-inline: 0;
+      border-top: 0;
+    }
+    .nk-shell-bar {
+      position: sticky;
+      top: calc(3.5rem + 1px);
+      z-index: 30;
+      background: var(--card);
+    }
+  }
+  .nk-shell-bar {
+    grid-area: bar;
+    border-bottom: 1px solid var(--border);
+  }
+  @media (width >= 40rem) {
+    .nk-shell-bar {
+      position: relative;
+    }
+  }
+  .nk-shell-main {
+    grid-area: main;
+  }
+  .nk-shell-status {
+    grid-area: status;
+  }
+
+  /* A full-width strip at the top of a shell page: setup, pending joins. */
+  .nk-band {
+    border-bottom: 1px solid var(--border);
+  }
+  .nk-band-success {
+    box-shadow: inset 2px 0 0 var(--success);
+  }
+}

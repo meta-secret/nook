@@ -1,5 +1,5 @@
 <!--
-Check access: which identities a passkey opens (and with them every vault
+Check access: which keyrings a passkey opens (and with them every vault
 they keep), before recovering or importing anything. Choose where to look
 (this browser, a Google Drive account, or a local folder), then check one
 passkey at a time; each result adds to the list. Every check
@@ -140,7 +140,7 @@ keeps one live action button: preparing a source comes first, then Check.
   }
 
   $effect(() => {
-    void vault.identityControl.evidenceEpoch
+    void vault.keyringControl.evidenceEpoch
     return () => {
       reports = []
     }
@@ -151,11 +151,11 @@ keeps one live action button: preparing a source comes first, then Check.
     busy = true
     vault.errorMsg = ''
     try {
-      const epoch = vault.identityControl.evidenceEpoch
+      const epoch = vault.keyringControl.evidenceEpoch
       const checked = await new AccessCheckActions(vault).checkPasskey(
         prepared.target,
       )
-      if (epoch !== vault.identityControl.evidenceEpoch) return
+      if (epoch !== vault.keyringControl.evidenceEpoch) return
       if (checked.isErr()) {
         vault.errorMsg = vault.t(checked.error.translationKey)
         return

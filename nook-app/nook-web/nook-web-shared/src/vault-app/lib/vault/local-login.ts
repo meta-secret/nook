@@ -259,7 +259,7 @@ export class VaultLoginActions {
       state.localVaults = vaults;
       state.localVaultPresent = present;
       // A route refresh can finish during unlock. Conflict reads use the
-      // active vault object's identity to detect a session change.
+      // active vault object's keyring to detect a session change.
       if (
         selection.state === NookActiveVaultSelectionState.Selected &&
         (state.activeVault.kind === ActiveVaultKind.Closed ||

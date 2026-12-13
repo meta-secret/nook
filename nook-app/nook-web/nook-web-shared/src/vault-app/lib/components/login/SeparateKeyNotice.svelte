@@ -2,24 +2,24 @@
   import { onMount } from 'svelte'
   import {
     DeviceProtectionStatus,
-    NookIdentityLocalAccessKind,
+    NookKeyringLocalAccessKind,
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { IdentityDirectoryLoadKind } from '../devices-access/identity-directory-view'
-  import { IdentityDirectoryLoader } from '../identities/identity-directory-loader.svelte'
+  import { KeyringDirectoryLoadKind } from '../devices-access/keyring-directory-view'
+  import { KeyringDirectoryLoader } from '../keyrings/keyring-directory-loader.svelte'
   import type { VaultState } from '$lib/vault.svelte'
 
   let { vault }: { vault: VaultState } = $props()
   // The reservation may belong to a different account or provider.
   onMount(() => {
-    if (vault.hasManager) void new IdentityDirectoryLoader(vault).reload()
+    if (vault.hasManager) void new KeyringDirectoryLoader(vault).reload()
   })
   const separate = $derived(
     vault.deviceProtectionLockedStatus === DeviceProtectionStatus.Passkey &&
-      vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready &&
-      vault.identityDirectory.view.identities.some(
+      vault.keyringDirectory.kind === KeyringDirectoryLoadKind.Ready &&
+      vault.keyringDirectory.view.keyrings.some(
         (entry) =>
-          entry.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
+          entry.localAccess === NookKeyringLocalAccessKind.CurrentBrowser &&
           entry.pendingJoin,
       ),
   )

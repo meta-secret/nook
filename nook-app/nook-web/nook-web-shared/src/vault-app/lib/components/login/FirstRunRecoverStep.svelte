@@ -11,7 +11,7 @@ joins the keyring and setup ends on it, as after an approved join.
   import FirstRunMilestone from './FirstRunMilestone.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
-  import type { IdentityJoinIntent } from '$lib/vault/identity-join-wait'
+  import type { KeyringJoinIntent } from '$lib/vault/keyring-join-wait'
   import {
     RecoveryWordsLeaveKind,
     type RecoveryWordsLeave,
@@ -23,7 +23,7 @@ joins the keyring and setup ends on it, as after an approved join.
     continuation,
   }: {
     vault: VaultState
-    join: IdentityJoinIntent
+    join: KeyringJoinIntent
     continuation?: {
       connect: () => Promise<boolean>
       leave: () => void
@@ -69,7 +69,7 @@ joins the keyring and setup ends on it, as after an approved join.
     </span>
     <p
       class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
-      data-testid="first-run-recover-identity"
+      data-testid="first-run-recover-keyring"
     >
       {join.label}
     </p>

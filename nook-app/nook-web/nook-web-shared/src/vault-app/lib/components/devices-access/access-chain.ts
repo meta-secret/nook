@@ -14,8 +14,8 @@ type DeviceProtectionLabelRequest = {
   readonly protection: DeviceAccessProtectionKind;
 };
 
-type IdentityStateLabelRequest = {
-  readonly state: DeviceAccessIdentityState;
+type KeyringStateLabelRequest = {
+  readonly state: DeviceAccessKeyringState;
 };
 
 type AccessChainStageLabelRequest = {
@@ -77,7 +77,7 @@ type VaultAccessNodeTitleRequest = {
 import { I18N_KEYS } from "../../../../generated/i18n-keys";
 
 import {
-  DeviceAccessIdentityState,
+  DeviceAccessKeyringState,
   DeviceAccessProtectionKind,
 } from "$app-wasm";
 
@@ -178,12 +178,12 @@ export class AccessChainPresentation {
     return vault.t(I18N_KEYS.DevicesAccessNotPrepared);
   }
 
-  identityStateLabel({ state }: IdentityStateLabelRequest): string {
+  keyringStateLabel({ state }: KeyringStateLabelRequest): string {
     const vault = this.vault;
-    if (state === DeviceAccessIdentityState.Unlocked) {
+    if (state === DeviceAccessKeyringState.Unlocked) {
       return vault.t(I18N_KEYS.DevicesAccessIdentityUnlocked);
     }
-    return state === DeviceAccessIdentityState.Locked
+    return state === DeviceAccessKeyringState.Locked
       ? vault.t(I18N_KEYS.DevicesAccessIdentityLocked)
       : vault.t(I18N_KEYS.DevicesAccessIdentityMissing);
   }

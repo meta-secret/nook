@@ -5,7 +5,7 @@
   import {
     GuidedKeyringJoinPhase,
     type GuidedKeyringJoin,
-  } from '$lib/vault/identity-join-wait'
+  } from '$lib/vault/keyring-join-wait'
   import { GuidedKeyringJoinActions } from '$lib/vault/guided-keyring-join'
   import { Button } from '$lib/components/ui/button'
   import FirstRunJoinStep from './FirstRunJoinStep.svelte'

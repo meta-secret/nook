@@ -1,5 +1,5 @@
 <!--
-This browser's key is not a member of the identity picked, so setup asked to
+This browser's key is not a member of the keyring picked, so setup asked to
 join it. A device that is already a member approves the request on its
 Devices page, where it sees this browser's device id; the same id shows
 here to compare. There is no polling: Check again reads the answer.
@@ -13,7 +13,7 @@ here to compare. There is no polling: Check again reads the answer.
   import FirstRunMilestone from './FirstRunMilestone.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
-  import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
+  import { FirstRunJoinKind } from '$lib/vault/keyring-join-wait'
 
   let {
     vault,
@@ -29,7 +29,7 @@ here to compare. There is no polling: Check again reads the answer.
 
   const actions = $derived(new FirstRunActions(vault))
   let checking = $state(false)
-  const identity = $derived(
+  const keyring = $derived(
     continuation
       ? continuation.label
       : vault.firstRunJoin.kind === FirstRunJoinKind.Asked
@@ -82,9 +82,9 @@ here to compare. There is no polling: Check again reads the answer.
       </span>
       <p
         class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
-        data-testid="first-run-join-identity"
+        data-testid="first-run-join-keyring"
       >
-        {identity}
+        {keyring}
       </p>
       <span class="nk-tag"
         >{vault.t(I18N_KEYS.AccessCheckIdentityRequested)}</span

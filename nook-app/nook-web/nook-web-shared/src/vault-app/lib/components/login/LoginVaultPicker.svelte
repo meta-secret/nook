@@ -1,6 +1,6 @@
 <!--
-Fallback list of the vaults on this browser, used only when no identity card
-lists them (for example while the identity directory cannot be read).
+Fallback list of the vaults on this browser, used only when no keyring card
+lists them (for example while the keyring directory cannot be read).
 -->
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'

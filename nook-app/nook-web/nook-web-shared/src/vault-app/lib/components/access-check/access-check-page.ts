@@ -1,6 +1,6 @@
 import type { AccessCheckTarget } from "$lib/vault/access-check";
 
-/** Where the access check page reads identity logs and vaults from. */
+/** Where the access check page reads keyring logs and vaults from. */
 export enum AccessCheckSourceKind {
   ThisBrowser = "thisBrowser",
   GoogleDrive = "googleDrive",

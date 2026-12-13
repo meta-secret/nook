@@ -6,7 +6,7 @@ choosing another way returns to the list and joins nothing.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import { IdentityRunKind } from './identity-plan.svelte'
+  import { KeyringRunKind } from './keyring-plan.svelte'
   import { Lock } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import RecoveryWordsForm from '$lib/components/recovery-passphrase/RecoveryWordsForm.svelte'
@@ -17,8 +17,8 @@ choosing another way returns to the list and joins nothing.
   import type { VaultState } from '$lib/vault.svelte'
   import {
     KeyringRecoveryKind,
-    type IdentityJoinIntent,
-  } from '$lib/vault/identity-join-wait'
+    type KeyringJoinIntent,
+  } from '$lib/vault/keyring-join-wait'
 
   let {
     vault,
@@ -30,7 +30,7 @@ choosing another way returns to the list and joins nothing.
     vault: VaultState
     guided?: boolean
     current?: () => boolean
-    join: IdentityJoinIntent
+    join: KeyringJoinIntent
     /** Connects the sync provider once the words let this browser in;
      * true when it connected. */
     connect: () => Promise<boolean>
@@ -38,16 +38,16 @@ choosing another way returns to the list and joins nothing.
 
   let working = $state(false)
   function beginRecovery(): () => void {
-    const control = vault.identityControl
+    const control = vault.keyringControl
     control.recoveryDecision = {
-      kind: IdentityRunKind.Running,
-      pick: { identityId: join.identityId, decision: 'recoverWithPassphrase' },
+      kind: KeyringRunKind.Running,
+      pick: { keyringId: join.keyringId, decision: 'recoverWithPassphrase' },
     }
     const owned = control.recoveryDecision
     // Admission replaces this form before the async native action returns.
     return () => {
       if (control.recoveryDecision === owned)
-        control.recoveryDecision = { kind: IdentityRunKind.Idle }
+        control.recoveryDecision = { kind: KeyringRunKind.Idle }
     }
   }
 
@@ -79,7 +79,7 @@ choosing another way returns to the list and joins nothing.
     </span>
     <p
       class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
-      data-testid="keyring-recovery-identity"
+      data-testid="keyring-recovery-keyring"
     >
       {join.label}
     </p>
