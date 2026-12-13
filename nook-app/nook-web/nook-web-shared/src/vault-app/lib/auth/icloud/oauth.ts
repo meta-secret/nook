@@ -1,4 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
+import { Effect } from "effect";
 import { OAuthFailure, OAuthFailureKind } from "$lib/auth/oauth-failure";
 
 /**
@@ -18,24 +19,16 @@ import {
   type ICloudShareObservation,
   type ICloudSharedTarget,
 } from "$app-wasm";
+import { ICLOUD_API_TOKEN, ICLOUD_CONTAINER_ID } from "$lib/auth/icloud/config";
 import {
-  ICLOUD_API_TOKEN,
-  ICLOUD_CONTAINER_ID,
-  ICLOUD_ENVIRONMENT,
-} from "$lib/auth/icloud/config";
-import {
-  CloudKitButtonTheme,
   CloudKitParticipantStatus,
   CloudKitShareAccess,
   CloudKitSharePermission,
 } from "$lib/auth/icloud/cloudkit-state";
 import {
   CLOUDKIT_SIGN_IN_BUTTON_ID,
-  CLOUDKIT_SIGN_OUT_BUTTON_ID,
-  cloudKitAuthTokenStore,
   WebAuthTokenLookupKind,
   type CloudKitContainer,
-  type CloudKitConfiguration,
   type CloudKitGlobal,
   type CloudKitRecordInfosResponse,
   type CloudKitAuthSetupOptions,
@@ -183,13 +176,18 @@ class ICloudOAuthSession {
     kind: CloudKitIdentityKind.SignedOut,
   };
 
-  resetICloudAuthStateForTests(): void {
+  private beginSignIn() {
+    this.releaseICloudSignIn();
+    cloudKitRuntime.handoff.begin();
+    return cloudKitRuntime.handoff;
+  }
+  releaseICloudSignIn(): void {
     this.cloudKitInitialization = {
       kind: CloudKitInitializationKind.NotStarted,
     };
     this.cloudKitAuthSetup = { kind: CloudKitAuthSetupKind.NotStarted };
     this.cloudKitIdentity = { kind: CloudKitIdentityKind.SignedOut };
-    cloudKitRuntime.clearTokenListeners();
+    cloudKitRuntime.releaseSignIn();
   }
   isICloudOAuthConfigured(): boolean {
     return Boolean(
@@ -219,49 +217,23 @@ class ICloudOAuthSession {
       CloudKitInitializationKind.Initializing
     )
       return this.cloudKitInitialization.completion;
-    const completion = this.initialize().then((result) => {
-      if (result.isErr())
-        this.cloudKitInitialization = {
-          kind: CloudKitInitializationKind.NotStarted,
-        };
-      return result;
-    });
+    const handoff = cloudKitRuntime.handoff;
+    const completion = cloudKitRuntime.initialize().then((result) =>
+      result.mapErr((failure) => {
+        switch (cloudKitRuntime.handoff) {
+          case handoff:
+            this.cloudKitInitialization = {
+              kind: CloudKitInitializationKind.NotStarted,
+            };
+        }
+        return failure;
+      }),
+    );
     this.cloudKitInitialization = {
       kind: CloudKitInitializationKind.Initializing,
       completion,
     };
     return completion;
-  }
-  private async initialize(): Promise<Result<CloudKitGlobal, OAuthFailure>> {
-    const loaded = await cloudKitRuntime.loadCloudKitScript();
-    if (loaded.isErr()) return err(loaded.error);
-    const configureArgs: CloudKitConfiguration = {
-      containers: [
-        {
-          containerIdentifier: ICLOUD_CONTAINER_ID,
-          environment: ICLOUD_ENVIRONMENT,
-          apiTokenAuth: {
-            apiToken: ICLOUD_API_TOKEN,
-            persist: true,
-            signInButton: {
-              id: CLOUDKIT_SIGN_IN_BUTTON_ID,
-              theme: CloudKitButtonTheme.Black,
-            },
-            signOutButton: {
-              id: CLOUDKIT_SIGN_OUT_BUTTON_ID,
-              theme: CloudKitButtonTheme.Black,
-            },
-          },
-        },
-      ],
-      services: { authTokenStore: cloudKitAuthTokenStore },
-    };
-    try {
-      loaded.value.configure(configureArgs);
-      return ok(loaded.value);
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.CloudKitAuthentication));
-    }
   }
   private setUpCloudKitAuth(
     container: CloudKitContainer,
@@ -278,15 +250,27 @@ class ICloudOAuthSession {
   private async performAuthSetup(
     container: CloudKitContainer,
   ): Promise<Result<CloudKitIdentity, OAuthFailure>> {
+    const handoff = cloudKitRuntime.handoff;
     try {
       const options: CloudKitAuthSetupOptions = {
         grabAuthToken: true,
         persist: true,
       };
       const identity = await container.setUpAuth(options);
-      this.cloudKitIdentity = identity;
-      return ok(identity);
+      switch (cloudKitRuntime.handoff) {
+        case handoff:
+          this.cloudKitIdentity = identity;
+          return ok(identity);
+        default:
+          return err(new OAuthFailure(OAuthFailureKind.Cancelled));
+      }
     } catch (error) {
+      switch (cloudKitRuntime.handoff) {
+        case handoff:
+          break;
+        default:
+          return err(new OAuthFailure(OAuthFailureKind.Cancelled));
+      }
       this.cloudKitIdentity = { kind: CloudKitIdentityKind.SignedOut };
       const failureCheck: ExpectedCloudKitSignInFailureCheck = {
         diagnostic: new CloudKitFailureDiagnostic(error),
@@ -298,26 +282,23 @@ class ICloudOAuthSession {
       return err(new OAuthFailure(OAuthFailureKind.CloudKitAuthentication));
     }
   }
-  async prepareICloudSignInControl(): Promise<
+  prepareICloudSignInControl(): Promise<Result<CloudKitGlobal, OAuthFailure>> {
+    const handoff = this.beginSignIn();
+    return this.prepareControl().then((result) =>
+      result.mapErr((failure) => {
+        handoff.release();
+        return failure;
+      }),
+    );
+  }
+
+  private async prepareControl(): Promise<
     Result<CloudKitGlobal, OAuthFailure>
   > {
     const initialized = await this.initICloudAuth();
     if (initialized.isErr()) return err(initialized.error);
     const admitted = cloudKitRuntime.getDefaultCloudKitContainer();
     if (admitted.isErr()) return err(admitted.error);
-    const token = cloudKitSignInBrowser.readStoredWebAuthToken();
-    if (token.isErr()) return err(token.error);
-    const mount = document.getElementById(CLOUDKIT_SIGN_IN_BUTTON_ID);
-    const existing = mount?.querySelector(
-      'button, [role="button"], iframe, a, .apple-auth-button',
-    );
-    if (
-      this.cloudKitAuthSetup.kind === CloudKitAuthSetupKind.Initializing &&
-      this.cloudKitIdentity.kind === CloudKitIdentityKind.SignedOut &&
-      token.value.kind === WebAuthTokenLookupKind.Unavailable &&
-      !existing
-    )
-      this.cloudKitAuthSetup = { kind: CloudKitAuthSetupKind.NotStarted };
     return (await this.setUpCloudKitAuth(admitted.value)).map(
       () => initialized.value,
     );
@@ -338,10 +319,10 @@ class ICloudOAuthSession {
       return err(new OAuthFailure(OAuthFailureKind.ControlUnavailable));
     }
   }
-  private requireStoredWebAuthToken(
+  private requireWebAuthToken(
     identity = this.cloudKitIdentity,
   ): Result<ICloudOAuthTokens, OAuthFailure> {
-    const token = cloudKitSignInBrowser.readStoredWebAuthToken();
+    const token = cloudKitSignInBrowser.readWebAuthToken();
     if (token.isErr()) return err(token.error);
     if (token.value.kind === WebAuthTokenLookupKind.Unavailable)
       return err(new OAuthFailure(OAuthFailureKind.TokenUnavailable));
@@ -764,7 +745,7 @@ class ICloudOAuthSession {
       );
     }
     const wait = clickSignInControl
-      ? cloudKitSignInBrowser.startStoredWebAuthTokenWait(timeoutMs)
+      ? cloudKitSignInBrowser.startSdkWebAuthTokenWait(timeoutMs)
       : cloudKitSignInBrowser.startNativeCloudKitWebAuthTokenWait(timeoutMs);
     let residency = CloudKitSignInResidency.Active;
     let expectedFailure = false;
@@ -802,7 +783,7 @@ class ICloudOAuthSession {
       }
       const first = await Promise.race([wait.completion, signIn]);
       if (first.isErr()) return this.signInOutcome(err(first.error));
-      const immediate = cloudKitSignInBrowser.readStoredWebAuthToken();
+      const immediate = cloudKitSignInBrowser.readWebAuthToken();
       if (immediate.isErr()) return this.signInOutcome(err(immediate.error));
       if (immediate.value.kind === WebAuthTokenLookupKind.Available)
         return ok(this.cloudKitIdentity);
@@ -824,7 +805,17 @@ class ICloudOAuthSession {
       wait.cancel();
     }
   }
-  async requestPreparedICloudWebAuthToken(
+  requestPreparedICloudWebAuthToken(
+    request: ICloudWebAuthTokenRequest,
+  ): Promise<Result<ICloudOAuthTokens, OAuthFailure>> {
+    return Effect.runPromise(
+      Effect.promise(() => this.signInWithPreparedControl(request)).pipe(
+        Effect.ensuring(Effect.sync(cloudKitRuntime.handoff.release)),
+      ),
+    );
+  }
+
+  private async signInWithPreparedControl(
     request: ICloudWebAuthTokenRequest,
   ): Promise<Result<ICloudOAuthTokens, OAuthFailure>> {
     if (
@@ -833,7 +824,7 @@ class ICloudOAuthSession {
     )
       return err(new OAuthFailure(OAuthFailureKind.ControlUnavailable));
     if (this.cloudKitIdentity.kind === CloudKitIdentityKind.SignedIn)
-      return this.requireStoredWebAuthToken();
+      return this.requireWebAuthToken();
     const container = cloudKitRuntime.getDefaultCloudKitContainer();
     if (container.isErr()) return err(container.error);
     const signInRequest: CloudKitSignInRequest = {
@@ -842,9 +833,20 @@ class ICloudOAuthSession {
       clickSignInControl: request.clickSignInControl,
     };
     const identity = await this.waitForCloudKitSignIn(signInRequest);
-    return identity.andThen((value) => this.requireStoredWebAuthToken(value));
+    return identity.andThen((value) => this.requireWebAuthToken(value));
   }
-  async requestICloudWebAuthToken(
+  requestICloudWebAuthToken(
+    request: ICloudWebAuthTokenRequest,
+  ): Promise<Result<ICloudOAuthTokens, OAuthFailure>> {
+    const handoff = this.beginSignIn();
+    return Effect.runPromise(
+      Effect.promise(() => this.signIn(request)).pipe(
+        Effect.ensuring(Effect.sync(handoff.release)),
+      ),
+    );
+  }
+
+  private async signIn(
     request: ICloudWebAuthTokenRequest,
   ): Promise<Result<ICloudOAuthTokens, OAuthFailure>> {
     const initialized = await this.initICloudAuth();
@@ -853,7 +855,7 @@ class ICloudOAuthSession {
     if (container.isErr()) return err(container.error);
     const identity = await this.setUpCloudKitAuth(container.value);
     if (identity.isErr()) return err(identity.error);
-    const stored = cloudKitSignInBrowser.readStoredWebAuthToken();
+    const stored = cloudKitSignInBrowser.readWebAuthToken();
     if (stored.isErr()) return err(stored.error);
     if (
       identity.value.kind === CloudKitIdentityKind.SignedOut &&
@@ -867,7 +869,7 @@ class ICloudOAuthSession {
       const signedIn = await this.waitForCloudKitSignIn(signInRequest);
       if (signedIn.isErr()) return err(signedIn.error);
     }
-    return this.requireStoredWebAuthToken();
+    return this.requireWebAuthToken();
   }
   /** The iCloud access a web-auth answer grants, as Rust's sign-in DTO. */
   iCloudAccess(tokens: ICloudOAuthTokens): ICloudAccess {
@@ -887,7 +889,7 @@ class ICloudOAuthSession {
   }
 
   enrollmentTokenCurrent(expected: string): boolean {
-    const token = cloudKitSignInBrowser.readStoredWebAuthToken();
+    const token = cloudKitSignInBrowser.readWebAuthToken();
     return (
       token.isOk() &&
       token.value.kind === WebAuthTokenLookupKind.Available &&
@@ -902,7 +904,7 @@ class ICloudOAuthSession {
     if (initialized.isErr()) return err(initialized.error);
     const container = cloudKitRuntime.getDefaultCloudKitContainer();
     if (container.isErr()) return err(container.error);
-    const token = cloudKitSignInBrowser.readStoredWebAuthToken();
+    const token = cloudKitSignInBrowser.readWebAuthToken();
     if (token.isErr()) return err(token.error);
     if (token.value.kind === WebAuthTokenLookupKind.Unavailable) {
       return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));

@@ -260,6 +260,18 @@
   }
 
   $effect(() => {
+    switch (isICloud) {
+      case true:
+        return () => {
+          vault.icloudOAuthReady = false;
+          iCloudOAuthSession.releaseICloudSignIn();
+        };
+      case false:
+        return;
+    }
+  });
+
+  $effect(() => {
     if (oauthSignedIn) {
       connectionStepOpen = false;
       syncStepOpen = true;

@@ -7,10 +7,11 @@ import { EnrollmentCloudAccess } from '$lib/components/join/enrollment-presentat
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
+const releaseICloudSignIn = vi.hoisted(() => vi.fn())
 const prepareICloudSignInControl = vi.hoisted(() => vi.fn())
 
 vi.mock('$lib/auth/icloud/oauth', () => ({
-  iCloudOAuthSession: { prepareICloudSignInControl },
+  iCloudOAuthSession: { prepareICloudSignInControl, releaseICloudSignIn },
 }))
 
 import ICloudEnrollmentAuth from '$lib/components/login/ICloudEnrollmentAuth.svelte'
@@ -72,5 +73,7 @@ describe('iCloud sign-in for an invite kept in iCloud', () => {
     await waitFor(() => {
       expect(view.getAllByTestId('enrollment-icloud-auth')).toHaveLength(1)
     })
+    view.unmount()
+    expect(releaseICloudSignIn).toHaveBeenCalledOnce()
   })
 })

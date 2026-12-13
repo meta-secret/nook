@@ -72,7 +72,7 @@ function mockPendingCloudKitSignIn(
 describe('icloud-oauth', () => {
   describe('requestICloudWebAuthToken', () => {
     beforeEach(() => {
-      iCloudOAuthSession.resetICloudAuthStateForTests()
+      iCloudOAuthSession.releaseICloudSignIn()
       document.body.innerHTML =
         '<div id="apple-sign-in-button"><button type="button">Sign in</button></div><div id="apple-sign-out-button"></div>'
       sessionStorage.clear()
@@ -83,19 +83,30 @@ describe('icloud-oauth', () => {
     })
 
     afterEach(() => {
+      iCloudOAuthSession.releaseICloudSignIn()
       vi.unstubAllGlobals()
+      vi.restoreAllMocks()
       Reflect.deleteProperty(navigator, 'brave')
       document.body.innerHTML = ''
       sessionStorage.clear()
     })
 
-    it('returns a stored token when setUpAuth resolves a signed-in user', async () => {
+    it('purges old session tokens and uses only the SDK answer during setup', async () => {
       sessionStorage.setItem(
         `nook.icloud.webAuthToken.${ICLOUD_CONTAINER_ID}`,
-        JSON.stringify('existing-token'),
+        JSON.stringify('retired-token'),
       )
       const whenUserSignsIn = vi.fn()
-      const setUpAuth = vi.fn().mockResolvedValue({ lookupInfo: {} })
+      sessionStorage.setItem('nook.icloud.webAuthToken.other', '{')
+      sessionStorage.setItem('unrelated', 'keep')
+      const setUpAuth = vi.fn(async () => {
+        const config = ICloudOAuthTestFixture.firstConfigureRequest()
+        config.services?.authTokenStore?.putToken(
+          ICLOUD_CONTAINER_ID,
+          'existing-token',
+        )
+        return { lookupInfo: {} }
+      })
       ICloudOAuthTestFixture.useContainer({
         setUpAuth,
         whenUserSignsIn,
@@ -110,6 +121,12 @@ describe('icloud-oauth', () => {
         persist: true,
       })
       expect(whenUserSignsIn).not.toHaveBeenCalled()
+      expect(Object.keys(sessionStorage)).toEqual(['unrelated'])
+      const store =
+        ICloudOAuthTestFixture.firstConfigureRequest().services?.authTokenStore
+      expect(store?.getToken(ICLOUD_CONTAINER_ID)).not.toEqual(
+        expect.any(String),
+      )
     })
 
     it('waits for CloudKit sign-in when setUpAuth only completes its effect', async () => {
@@ -364,8 +381,8 @@ describe('icloud-oauth', () => {
         setUpAuth,
         whenUserSignsIn,
       })
-      const close = vi.fn()
-      const open = vi.fn().mockReturnValue({ close })
+      const close = vi.spyOn(window, 'close').mockImplementation(() => {})
+      const open = vi.fn().mockReturnValue(window)
       vi.stubGlobal('open', open)
       vi.stubGlobal(
         'fetch',
@@ -396,9 +413,22 @@ describe('icloud-oauth', () => {
           'popup,width=520,height=720',
         )
       })
+      const unrelated: MessageEventInit = {
+        origin: 'https://idmsa.apple.com',
+        data: { ckWebAuthToken: 'unrelated' },
+      }
+      window.dispatchEvent(new MessageEvent('message', unrelated))
+      const otherOrigin: MessageEventInit = {
+        ...unrelated,
+        source: window,
+        origin: 'https://other.example',
+      }
+      window.dispatchEvent(new MessageEvent('message', otherOrigin))
+      expect(close).not.toHaveBeenCalled()
       window.dispatchEvent(
         new MessageEvent('message', {
           origin: 'https://idmsa.apple.com',
+          source: window,
           data: { ckWebAuthToken: 'direct-web-auth-token' },
         }),
       )
@@ -453,6 +483,10 @@ describe('icloud-oauth', () => {
       await expect(pending).resolves.toEqual(
         ok(iCloudTokensWithoutAccountName('native-window-token')),
       )
+      expect(sessionStorage.length).toBe(0)
+      expect(
+        iCloudOAuthSession.enrollmentTokenCurrent('native-window-token'),
+      ).toBe(false)
       expect(open).not.toHaveBeenCalled()
     })
 
@@ -471,8 +505,8 @@ describe('icloud-oauth', () => {
       document
         .querySelector('#apple-sign-in-button button')
         ?.addEventListener('click', nativeClick)
-      const close = vi.fn()
-      const open = vi.fn().mockReturnValue({ close })
+      const close = vi.spyOn(window, 'close').mockImplementation(() => {})
+      const open = vi.fn().mockReturnValue(window)
       vi.stubGlobal('open', open)
       vi.stubGlobal(
         'fetch',
@@ -508,6 +542,7 @@ describe('icloud-oauth', () => {
       window.dispatchEvent(
         new MessageEvent('message', {
           origin: 'https://idmsa.apple.com',
+          source: window,
           data: { ckWebAuthToken: 'brave-direct-token' },
         }),
       )
@@ -565,6 +600,12 @@ describe('icloud-oauth', () => {
         iCloudOAuthSession.requestICloudWebAuthToken(request),
       ).resolves.toEqual(err(new OAuthFailure(OAuthFailureKind.TimedOut)))
       expect(whenUserSignsIn).toHaveBeenCalled()
+      const store =
+        ICloudOAuthTestFixture.firstConfigureRequest().services?.authTokenStore
+      store?.putToken(ICLOUD_CONTAINER_ID, 'after-timeout')
+      expect(store?.getToken(ICLOUD_CONTAINER_ID)).not.toEqual(
+        expect.any(String),
+      )
     })
 
     it('treats bare CloudKit 421 setup responses as sign-in required', async () => {
@@ -656,30 +697,39 @@ describe('icloud-oauth', () => {
       expect(whenUserSignsIn).not.toHaveBeenCalled()
     })
 
-    it('detects tokens stored directly in session storage via polling fallback', async () => {
-      const setUpAuth = ICloudOAuthTestFixture.resolvedSignedOutIdentity()
-      const whenUserSignsIn = vi.fn().mockReturnValue(new Promise(() => {}))
-      ICloudOAuthTestFixture.useContainer({
-        setUpAuth,
-        whenUserSignsIn,
-      })
+    it('cancels the waiting sign-in on teardown and ignores later SDK answers', async () => {
+      mockPendingCloudKitSignIn()
+      await iCloudOAuthSession.prepareICloudSignInControl()
+      const store =
+        ICloudOAuthTestFixture.firstConfigureRequest().services?.authTokenStore
+      const pending = iCloudOAuthSession.requestPreparedICloudWebAuthToken(
+        nativeICloudWebAuthTokenRequest(),
+      )
+      iCloudOAuthSession.releaseICloudSignIn()
+      store?.putToken(ICLOUD_CONTAINER_ID, 'late-token')
+      await expect(pending).resolves.toEqual(
+        err(new OAuthFailure(OAuthFailureKind.Cancelled)),
+      )
+      expect(store?.getToken(ICLOUD_CONTAINER_ID)).not.toEqual(
+        expect.any(String),
+      )
+      expect(sessionStorage.length).toBe(0)
+    })
 
-      const request = timedICloudWebAuthTokenRequest(5000)
-      const pending = iCloudOAuthSession.requestICloudWebAuthToken(request)
-      await vi.waitFor(() => {
-        expect(whenUserSignsIn).toHaveBeenCalled()
-      })
-
-      // Simulate CloudKit JS writing the token directly to session storage
-      // (bypassing the custom authTokenStore putToken callback).
+    it('does not accept a legacy token as proof of sign-in', async () => {
       sessionStorage.setItem(
         `nook.icloud.webAuthToken.${ICLOUD_CONTAINER_ID}`,
-        JSON.stringify('cookie-fallback-token'),
+        JSON.stringify('legacy'),
       )
-
-      await expect(pending).resolves.toEqual(
-        ok(iCloudTokensWithoutAccountName('cookie-fallback-token')),
+      const setUpAuth = vi.fn().mockResolvedValue({ lookupInfo: {} })
+      mockPendingCloudKitSignIn(setUpAuth)
+      const request = defaultICloudWebAuthTokenRequest()
+      await expect(
+        iCloudOAuthSession.requestICloudWebAuthToken(request),
+      ).resolves.toEqual(
+        err(new OAuthFailure(OAuthFailureKind.TokenUnavailable)),
       )
+      expect(sessionStorage.length).toBe(0)
     })
 
     it('normalizes tokens with webAuthToken key', async () => {
@@ -732,8 +782,14 @@ describe('icloud-oauth', () => {
         whenUserSignsIn: vi.fn().mockReturnValue(signInPromise),
       })
 
+      const stale = ICloudOAuthTestFixture.firstConfigureRequest()
+      const configure = vi.mocked(ICloudOAuthTestFixture.cloudKit().configure)
+      configure.mockClear()
       const retryRequest = timedICloudWebAuthTokenRequest(5000)
       const pending = iCloudOAuthSession.requestICloudWebAuthToken(retryRequest)
+      await vi.waitFor(() => expect(configure).toHaveBeenCalledOnce())
+      stale.services?.authTokenStore?.putToken(ICLOUD_CONTAINER_ID, 'late')
+      expect(iCloudOAuthSession.enrollmentTokenCurrent('late')).toBe(false)
 
       const config = ICloudOAuthTestFixture.firstConfigureRequest()
       config.services?.authTokenStore?.putToken(
