@@ -106,12 +106,20 @@ fn every_independent_child_is_tagged_and_signed_inputs_stay_fixed()
             entry.id.as_str(),
             "identity-event" | "stored-vault-yaml" | "local-identity-keyring"
         ) {
-            let first = entry.history.first().ok_or("missing released revision")?;
+            let (first, tagged) = entry
+                .history
+                .split_first()
+                .ok_or("missing released revision")?;
+            assert_eq!(first.change.version.major, 1);
             assert!(first.wire.get("envelope").is_none());
-            assert_eq!(
-                current.wire["envelope"],
-                serde_json::json!({"tag":"version","content":"data","value":"V2"})
-            );
+            assert!(!tagged.is_empty());
+            for revision in tagged {
+                let tag = format!("V{}", revision.change.version.major);
+                assert_eq!(
+                    revision.wire["envelope"],
+                    serde_json::json!({"tag":"version","content":"data","value":tag})
+                );
+            }
         }
         references = references.collect((&entry.id, &current.wire));
     }

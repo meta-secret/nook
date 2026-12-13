@@ -15,7 +15,7 @@ impl Graph {
             ObjectId::IdentityEvent
             | ObjectId::StoredVaultYaml
             | ObjectId::LocalIdentityKeyring
-                if payload.version.get() == 2 =>
+                if payload.version.get() != 1 =>
             {
                 self.tagged_family(name)?;
                 return Ok(Some(json!({"tag":"version","content":"data","value":tag})));
