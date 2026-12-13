@@ -435,8 +435,7 @@ intact.
     setup, which the worker announces on the vault revision channel.
   - It shows one section for each paired identity and vault that a
     password-filling grant covers. The header names both, as in
-    "Personal · test". Rust supplies "Other vaults" for a missing identity
-    name and "Unnamed vault" for a missing vault name.
+    "Personal · test". Rust supplies "Unnamed vault" for a missing vault name.
   - A row does not repeat its vault name.
   - A section with no matching row shows "Nothing for this site".
   - A section of an identity other than the unlocked one carries the
@@ -472,8 +471,7 @@ intact.
   a connected unlock never auto-opens Simple Vault.
 - The extension serves several vaults at once: it keeps one grant per paired
   vault and fills passwords and passkeys from all of them. The companion home
-  lists every paired vault, grouped under the identity it belongs to (vaults
-  paired before identities were recorded sit under "Other vaults"). Each row
+  groups paired vaults by their required identity labels. Each row
   shows the vault's item count, from the unlocked Rust/WASM projection, and
   what the grant allows (passwords, passkeys); unavailable counts stay hidden
   rather than guessed.
@@ -684,8 +682,7 @@ resolves it again at Fill time.
      list.
 8. Rust filters every grant's matches by the page need and presents one
    section for each password-filling grant.
-   - Identities follow the order of their first grant, with named identities
-     before unnamed ones.
+   - Identities follow the order of their first grant.
    - An identity's vaults stay adjacent, in grant order.
    - Rows follow kind, then title, then account.
    - Rust selects every label, action, section-empty and empty-state key.
@@ -697,8 +694,8 @@ The listing obeys these rules:
 - The reply holds the Rust display host and Rust's presentation: the sections
   and a summary.
   - A section holds the identity label, the vault label, the vault's store id,
-    and either its rows or Rust's section-empty key. A label is a saved name
-    or Rust's unnamed-label key.
+    and either its rows or Rust's section-empty key. Only the vault label can
+    use Rust's unnamed-label key.
   - A row holds the type, opaque item id, type label key, title, account,
     saved host, and action. It holds no vault label.
   - The summary is `Listed` when any section lists a row. Otherwise it is
@@ -877,7 +874,7 @@ Fill code runs the Fill gates above with these differences:
   - writes, imports, exports, or pairs vault data, or joins or refreshes an
     identity;
   - stages a login save or seals identity material;
-  - resets the session, migrates providers, or classifies grant authority.
+  - resets the session or classifies grant authority.
 - The remaining session requests are accepted from the service worker or an
   extension page. They cover device status, setup, recovery, unlock, and lock.
   They also cover identity connection and activation, the vault summary, and
@@ -1162,8 +1159,10 @@ The existing password-change and 2FA outcome requirements remain unchanged.
   candidate kind. Rejected captures produce no selection.
 - Expose the additive Rust classifier exports through the typed WASM boundary.
   Content scripts supply observations; TypeScript does not decide eligibility.
-- Roll out the current extension and runtime together. Do not accept old wire
-  shapes through compatibility defaults.
+- Roll out the current extension and runtime together. Require detailed
+  observations, `oneTimeCodeHandlerSignals` and each control's methods
+  and identity. Reject reduced request shapes. Only Rust's actuation
+  decision can authorize implicit submission.
 - No durable vault schema or storage migration is required: the changed wire
   and pending metadata are ephemeral. Preserve the existing encrypted vault
   representation and memory-only staging lifecycle.
@@ -1514,14 +1513,10 @@ protection method.
 
 ### Paired-vault identity label
 
-Each stored pairing grant carries `identityLabel`, the name of the identity
-the vault belongs to, taken from the web app's identity snapshot at approval.
-It is display-only and carries no authority: it groups vaults in the companion
-home and names the identity in each This site section of the side panel. The
-field is additive and decoded with a serde default, so grants stored before it
-existed read back with an empty label and need no migration. Re-pairing the
-vault records the label. Approvals from a web app that predates the field are
-admitted with an empty label.
+Approvals and stored grants require a nonempty `identityLabel` from
+the web app's identity snapshot. Reject missing and empty labels. The
+label groups vaults in companion home and identifies each This site
+section. It conveys no authority. A vault itself may be unnamed.
 
 ### Identity membership
 
@@ -1629,8 +1624,7 @@ phone or computer is.
     operation matching the recipient's device ID and both public keys. Rust
     verifies the current epoch and the grants for the publisher and recipient
     before seeding a completely empty extension catalog in one transaction.
-  - Existing senders can omit the field. Older receivers discard it and still
-    import the signed events. The extension also imports valid events when
+  - The field is optional. The extension imports valid events when
     this field is malformed or its catalog is rejected. The content bridge
     omits the hint when it could make the browser message exceed its size
     limit. Existing pairings and the encrypted catalog storage format support

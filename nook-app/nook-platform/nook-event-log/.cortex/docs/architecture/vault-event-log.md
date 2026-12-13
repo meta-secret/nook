@@ -86,8 +86,7 @@ event enters the local event set.
 Vault passphrases are gone from the log. The `password-added`,
 `password-rotated`, and `password-removed` operations and the
 `password_entries` of checkpoints, genesis imports, and the YAML projection
-are removed with no migration: Nook has no released versions, and an event
-that still carries them no longer parses. The keyring recovery passphrase in
+have no migration path. Events that carry them fail to parse. The keyring recovery passphrase in
 the [identity control log](identity-control-log.md) is the only passphrase
 backup.
 
@@ -103,10 +102,10 @@ Checkpoint and visibility rules:
   equals the trigger event id. Invalid standalone or bundled checkpoints are
   quarantined.
 - Projection replaces the prior sets. Explicit empty arrays clear them.
-- Legacy checkpoints that omit metadata retain the prior set.
-- Schema `3` owns these fields. Current readers still accept pre-replacement
-  schema `2` events. Older readers reject schema `3` before persistence instead
-  of extending an epoch they cannot interpret.
+- Accept signed schema `3` only. `VaultEventV2`, `VaultOperationV2`
+  and `EpochMetadataStateV2` keep that wire format. A missing
+  `rotated_meta_records` array invalidates the checkpoint. Never
+  retain previous metadata by omission.
 - Remote security triggers remain hidden until their authorized checkpoint is
   visible. Every causal descendant of a hidden trigger is hidden with it.
 - When rejected events contract the accepted graph, metadata is rebuilt from an
@@ -678,7 +677,7 @@ Apply these rules during provider sync:
   folders. Quarantine incomplete pairs and descendants.
 - Treat old-frontier concurrency as a blocking conflict. Commit import unions
   in one IndexedDB transaction.
-- Keep schema v2 readable while schema v3 owns replacements.
+- Reject signed events outside schema `3` before persistence.
 - Let Simple vaults adopt authorized keys before replay. Clear missing
   authorization. Require a new Sentinel ceremony.
 - Use a complete trigger/checkpoint pair for each security rotation.

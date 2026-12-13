@@ -54,30 +54,19 @@ who wrote the bytes. It does not move the event into another identity's log.
 
 ### Reading an identity event envelope
 
-The signed body has `schema_version: 1` in both envelope revisions.
-Its canonical bytes determine the event ID and the provider path.
-Changing the body to carry site hints would change the ID referenced
-by later events. The envelope therefore carries the hints separately.
+The signed body keeps `schema_version: 1`. Its canonical bytes determine
+the event ID and the provider path. Site hints stay outside those bytes.
 
-- **Untagged V1.** Accept only the original flattened body and signature.
-  The reader wraps the result in `IdentityEventVersions::V1`.
-  Calling `.curr()` preserves the body and signature. It sets provenance
-  to `Unrecorded` without rewriting the stored event.
-- **Tagged V2.** Persist `IdentityEventVersions` directly in the
-  [family wire format](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#family-wire-format).
-  The tag is `"V2"`. Its `data` contains `body`, `signature` and
-  `provenance`. The provenance field holds `IdentityProvenanceVersions`.
-  Use `Unrecorded` when the site is unknown. For `Recorded` evidence,
-  V1 stores the relying party ID state directly and V2 stores
-  `CreationRpIdVersions`. Upgrading evidence leaves the event at V2.
-- **Invalid envelopes.** Reject missing, duplicate or extra fields,
-  malformed evidence and unsupported tags. Never retry a malformed
-  tagged event as V1. Numeric V2 tags, array pairs and the draft
-  string `"2.0.0"` are unsupported.
+Persist `IdentityEventVersions::V2` directly in the
+[family wire format](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#family-wire-format).
+Its `data` contains `body`, `signature` and `provenance`. Require
+`IdentityProvenanceVersions::V2` with explicit `Unrecorded` or `Recorded`
+evidence. A recorded relying party ID uses `CreationRpIdVersions::V1`.
 
 The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-an-identity-event)
-is `2.0.0`. Original V1 readers cannot open the V2 envelope. The
-signed body, event ID and existing evidence signature survive migration.
+is `2.0.0`. Reject flat events, unknown tags, missing or duplicate
+fields, extra envelope fields and malformed evidence. Never infer a
+site or silently discard evidence.
 
 ### Site hints on identity events
 
@@ -150,8 +139,7 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
     vault in the same event, so the recovery member holds every vault's
     current DEK. Vaults registered later wrap to it like any member.
   - Several labelled recovery passphrases may coexist.
-  - It is part of identity event schema `1`. Nook has no released versions,
-    so it adds no migration and no compatibility branch.
+  - It is part of identity event schema `1`.
 - **`member-join-denied`**
   - Answers a pending request without admitting its app key.
 - **`member-revoked`**
@@ -176,9 +164,7 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
     its own key and region.
   - A provider row matches its mount by this record, whatever region the row
     signs with.
-  - The `s3` target kind is new. The event schema stays `1`. Nook has no
-    released versions, so this change adds no migration and no compatibility
-    branch.
+  - The `s3` target uses identity event schema `1`.
 - **`identity-named`**
   - Seals the name to each active member's hybrid age recipient. It remains
     readable in authorized recovery.
@@ -409,12 +395,11 @@ Behavior-focused Rust tests cover the log in
 
 - **Envelope revisions and signed bytes**
   ([storage tests](../../../src/identity_control/wire/storage.rs))
-  - `signed_v1_migrates_without_rewriting_the_signed_body`
-  - `malformed_and_unsupported_envelopes_have_no_fallback`
+  - `current_envelope_preserves_signed_bytes_and_rejects_flat_events`
+  - `only_tagged_current_events_with_explicit_evidence_are_accepted`
 - **Independently versioned evidence**
   ([provenance tests](../../../src/identity_control/provenance.rs))
-  - `only_the_evidence_upgrades_inside_a_current_envelope`
-  - `legacy_and_tagged_copies_retain_the_signed_body_event_id_and_deduplication`
+  - `annotated_and_unrecorded_copies_retain_the_signed_body_event_id_and_deduplication`
 - **Founder genesis, approval with DEK wrapping, member actions**
   - `approval_wraps_every_owned_vault_dek_to_the_joiner`
 - **Outsider writes, impersonated requests, self-approval**

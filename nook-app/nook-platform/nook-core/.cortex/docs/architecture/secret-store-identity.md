@@ -41,22 +41,15 @@ Nook uses **typed string prefixes** so ids are self-describing in YAML and logs:
 
 Random suffix tokens use `generate_id()` — 11 chars, base64url. Auth keys append the full 64-hex digest after `key_`.
 
-```yaml
-store_id: store_SMypl8K0w9Y
-secrets:
-  - id: secret_k9Qx2mNp4Rt
-    type: api-key
-    data: |
-      -----BEGIN AGE ENCRYPTED FILE-----
-      ...
-auth:
-  - pk_id: key_1f9ed892ca49f063bca6cb0d023abd9057aeef6a32e275bc399e5f1412609439
-    secrets_key: |
-      -----BEGIN AGE ENCRYPTED FILE-----
-      ...
-```
+Within the tagged V2 projection's `data`, `store_id` is a tagged
+`VaultStoreIdentityVersions` value. For an assigned store it looks like
+`{version: V1, data: store_SMypl8K0w9Y}`. See the
+[secret row example](../../../../../.cortex/docs/spec/password-manager.md#b-local-projection-layout-yaml).
 
-**Legacy (still loads):** bare 11-char `store_id`, human secret labels (`github.com`), bare 64-hex `pk_id`. Next save normalizes to prefixed form where applicable.
+Require the prefix when parsing a store ID, user secret ID or auth key
+ID. Never infer an ID from a human label or normalize bare tokens on
+save. `SecretId::from_vault_record` preserves internal metadata keys
+that follow their own record contract.
 
 - **Secret store**
   - **Identifier:** `store_id`
@@ -110,7 +103,7 @@ The **64-hex digest is kept** — only the **`key_` prefix** is added for type c
 
 - Digest is **deterministic** from the public key.
 - Shortening would require `{ short_id → public_key }` lookup and rewriting all `auth:` / `members:` rows.
-- **`device_id`** (16 hex) remains the short UI fingerprint.
+- **`AppId`** (16 hex) supplies the short UI fingerprint.
 
 ---
 
@@ -120,11 +113,11 @@ The **64-hex digest is kept** — only the **`key_` prefix** is added for type c
   - **Status:** Implemented
 - **`StorageProvider.storeId`**
   - **Status:** Implemented
-- **Legacy unprefixed read + normalize on write**
+- **Reject unprefixed store, user secret and auth key IDs**
   - **Status:** Implemented
 - **Replication / mismatch guards**
   - **Status:** Implemented (`StoreIdMismatch` in `sync/vault_sync.rs`)
 - **Event-log causal heads**
   - **Status:** Implemented
 
-Implementation: `nook-app/nook-platform/nook-core/src/vault/vault_ids.rs`.
+See the [identifier definitions](../../../../nook-auth2/src/ids.rs).

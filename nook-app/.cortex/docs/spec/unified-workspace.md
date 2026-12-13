@@ -139,10 +139,11 @@ the invite and recovery choices at 04. Each path shows its own progress.
      invitation. If GitHub cannot find a repository, the user can create
      a private one and inspect it before syncing.
    - When adding sync to a vault already on this device, **Sync {vault}
-     with my keyring** reconnects a matching signed local member. A legacy
-     vault reference without a keyring log offers **Connect my keyring**.
-     The device count appears once signed membership confirms at least
-     two devices.
+     with my keyring** reconnects a matching signed local member. For an
+     active local member, a matching reference without a readable keyring
+     log offers **Connect my keyring**. The reference alone cannot establish
+     membership or authorize an import. The device count appears once signed membership
+     confirms at least two devices.
 3. **Invite another device (optional).** Before choosing a recipient,
    **Skip and open vault** returns to the open vault. After adopting a
    keyring, **Skip and go to dashboard** opens the keyring dashboard.

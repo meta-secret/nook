@@ -259,14 +259,10 @@ flowchart LR
 
 ### Saving an existing baseline vault
 
-Simple v3.0.1 needs a V1 projection. A current build can read it into
-the latest Rust types and still preserve its format when saving changes
-or editing its label in place. The [projection writer](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#saving-a-projection-in-place)
-checks the existing destination. New projections, existing V2 projections
-and saves in the isolated layout use V2.
-
-A projection save leaves the keyring and signed events untouched.
-Keeping a V1 projection cannot make a V2 keyring readable by v3.0.1.
+The [projection writer](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#saving-a-projection-in-place)
+requires tagged V2 for baseline and isolated storage. A label edit or
+save preserves signed events and the keyring. Changing the storage layout
+cannot convert an obsolete projection, event or keyring.
 
 ### Crossing more than one layout
 
@@ -307,10 +303,10 @@ Readers apply the event's original schema and signature checks.
 The same equality preserves the wrapped device identity used by the unlock
 path. Passkey availability still depends on the browser and authenticator.
 
-Copy the admitted V2 keyring unchanged during a layout change. Reading
-an older [signed event](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#migrating-one-persisted-object)
-can produce the current Rust type in memory. Only a separate write
-uses the current encoding.
+Copy the admitted V2 keyring unchanged. Reject a source containing
+unsupported [payloads](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#supported-inputs).
+A staged generation must identify its source database. Never infer that
+binding from the active layout.
 
 ### Publication
 
@@ -338,9 +334,9 @@ Both generations remain after the first transition.
 Settings offers manual cleanup for a managed predecessor only when all of
 the following hold.
 
-- Its retention marker records the SHA-256 fingerprint of its complete
-  cutover image. At least two newer sealed predecessors remain available
-  alongside the current generation.
+- `GenerationStateV2` requires `retained:<digest>` with the SHA-256
+  fingerprint of the complete cutover image. At least two newer sealed
+  predecessors remain available alongside the current generation.
 - Its current image matches that fingerprint. A later independent edit keeps
   the copy outside cleanup, even when the provider outbox is empty.
 - The candidate passes validation inside an exclusive IndexedDB version

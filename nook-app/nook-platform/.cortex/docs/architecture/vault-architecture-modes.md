@@ -27,9 +27,8 @@ cross-installation enrollment, and revocation remain target architecture. See
   - **Owner:** `nook-auth2` / `nook-core`
   - **Notes:** Existing protection modes
     - `standard` deterministically derives the current age identity from passkey PRF.
-    - This is a compatibility boundary.
-    - The target model always wraps a fresh installation-specific device key.
-    - The UI calls the target model High security.
+    - `anti-hacker` wraps a fresh installation-specific app key.
+      The UI calls this mode High security.
 - **`vault_type`**
   - **Values:** `simple`, `sentinel`
   - **Owner:** `nook-core`
@@ -43,8 +42,7 @@ cross-installation enrollment, and revocation remain target architecture. See
   - **Owner:** `nook-replication` / `nook-core` / `nook-wasm`
   - **Notes:** Neutral encrypted transport usable by identity control logs and vault event logs. Not a vault mode, identity, or unlock factor.
 
-`replication_type` and its derived `onboarding_type` are legacy implementation
-concepts. Provider account ownership or sharing capability belongs to an
+The projection's `replication_type` describes transport. Provider account ownership or sharing capability belongs to an
 individual provider connection; it does not alter the vault's cryptographic
 access model. Google Drive and iCloud invites always use the credential-free
 shared grant, whatever the vault's `replication_type`.
@@ -93,23 +91,13 @@ security invariants. Product and persisted wire names use **Sentinel** consisten
 
 ## Defaults and Persistence
 
-The default architecture is:
+The default vault uses Standard mode and Simple access. The V2
+projection requires `data.architecture` with tagged `device_mode`,
+`vault_type`, `replication_type` and `sentinel` values. Persist these
+fields even when the vault uses the defaults. Mirror them through WASM
+session state. Vault type is immutable once a vault has a `store_id`.
 
-```yaml
-architecture:
-  device_mode: standard
-  vault_type: simple
-```
-
-The default may be omitted on write to keep Simple vault YAML compact.
-Non-default vault architecture metadata is persisted as a top-level
-`architecture:` field in projection YAML and mirrored through WASM session
-state. Vault type is immutable once a vault has a `store_id`; changing Simple
-to Sentinel or Sentinel to Simple would reinterpret key-access records and must fail.
-
-`replication_type` values do not define new-vault
-behavior. Default personal replication is omitted from new architecture
-serialization, and vault creation does not ask for a replication mode.
+Vault creation does not ask for a replication mode.
 
 Device-local High security material never belongs in vault YAML, provider
 snapshots, event logs, app logs, or onboarding payloads. In IndexedDB,
@@ -155,7 +143,7 @@ credentials grant storage access only.
      requester.
   3. The requester combines at least `T` distinct verified contributions inside
      Rust/WASM.
-  - Peer `DeviceIdentity` secrets and plaintext shares never cross browsers.
+  - Peer `AppKey` secrets and plaintext shares never cross browsers.
   - Raw SLIP-0039 mnemonics never cross the WASM boundary.
 - **Cryptographic format:**
   - Use Nook's current-format extendable (`ext=1`), single-group SLIP-0039

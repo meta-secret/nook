@@ -136,8 +136,8 @@ existing conversions so JavaScript keeps the same values.
   uses `#[serde(from = "bool", into = "bool")]`. JavaScript still
   receives a boolean.
 
-Keep field-presence or scalar/null alternatives only for published
-formats without a suitable tag. Isolate required protocol checks at
+Keep field-presence or scalar/null alternatives only for external
+protocols without a suitable tag. Isolate required protocol checks at
 the boundary.
 
 ### Persisted data at the browser boundary
@@ -156,6 +156,12 @@ the family, regardless of variant order. Call `.curr()` in Rust to
 resolve the decoded value and its children. Keep numeric `ObjectVersion`
 values in migration requests and errors. Never select a storage
 version in JavaScript.
+
+Accept only the current internal contract. Reject retired shapes,
+missing required ID prefixes and absent required fields without aliases,
+inferred values or cleanup writes. Keep genuinely optional fields in the
+current contract. Scope external names and defaults to their protocol
+or import adapter. An archived schema never enables a reader.
 
 ## 4. Typed WASM boundary (`nook-app/nook-platform/nook-wasm/src/types.rs`)
 

@@ -199,8 +199,8 @@ Nook operates on three primary data flows: multi-device vault unlock, incrementa
 Apply the [persisted type rules](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
 to every durable format. The Rust owner declares each payload's version
 and conversions. Parents store independently evolving children with
-their own tags. Keep historical signed bytes verifiable under the
-original encoding. See [package ownership](packages.md#persisted-type-ownership)
+their own tags. Verify current signed bytes with their exact signing
+codec. Archive evidence alone never enables a reader. See [package ownership](packages.md#persisted-type-ownership)
 when a change crosses crates.
 
 - **Session (plaintext user secrets)**
@@ -218,9 +218,9 @@ when a change crosses crates.
 - **Vault revision**
   - **Format:** Event-log causal heads
   - **Location:** Live sync is the event log
-- **Active unlock mode**
-  - **Format:** YAML `unlock:` tagged union
-  - **Location:** Omitted when device keys are the default
+- **Vault access mode**
+  - **Format:** Tagged vault type and device mode
+  - **Location:** `data.architecture` in the V2 projection
 - **Vault authorization envelopes**
   - **Format:** YAML `auth:` list
   - **Location:** Per-device encrypted key envelopes
@@ -254,27 +254,21 @@ Store identity detail: see
 Vault revision detail:
 
 - Live sync uses the event log ([vault-event-log.md](../../../nook-platform/nook-event-log/.cortex/docs/architecture/vault-event-log.md)).
-- Legacy YAML `vault_version` is historical/local projection context ([unified-vault.md](../../../nook-platform/.cortex/docs/architecture/unified-vault.md)).
-
-Unlock mode detail:
-
-- Vaults unlock with device keys from their `auth:` rows.
+- YAML `vault_version` counts local projection revisions.
 
 Authorization and membership detail:
 
-- Legacy `auth:` rows encode encrypted `secrets_key` and `members_key`.
-- Target ownership: identity holds per-vault DEK envelopes to app public keys.
-- Legacy `members:` rows use `pk_id` plus `members_key`-encrypted data.
-- Identity membership and app public keys live in the identity control log.
-- `joins:` remains transient join wire during migration.
-- Vault create requires identity + key + identity-generated DEK first.
+- The identity control log owns membership, app public keys and
+  per-vault DEK envelopes.
+- The projection caches `auth:` envelopes for `secrets_key` and
+  `members_key` and `members:` rows encrypted with `members_key`.
+  These rows cannot establish identity membership.
+- Vault creation requires an identity, an app key and a DEK.
 
 App key detail:
 
-- Historical name was device identity / device key.
-- Deterministic standard mode is compatibility state.
-- Target model: fresh random installation-specific app key wrapped locally
-  (`app_id`).
+- Standard mode derives the app key from a passkey PRF. High security
+  wraps a fresh installation-specific app key locally.
 - Identity records sync only app public keys and passkey records.
 
 Provider connections detail:
