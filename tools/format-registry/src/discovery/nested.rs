@@ -4,7 +4,7 @@ use nook_app_common::ObjectId;
 use serde_json::{Value, json};
 
 use super::document::{Declaration, Family, Graph, ShapeKind, array};
-use super::{Result, err};
+use super::{DiscoveryError, Result};
 
 impl Graph {
     // The released V1 roots retained their original unwrapped payloads.
@@ -28,7 +28,7 @@ impl Graph {
         let variant = array(&family.definition["variants"])?
             .iter()
             .find(|entry| entry["name"] == tag)
-            .ok_or_else(|| err("missing GitHub checkpoint variant"))?;
+            .ok_or(DiscoveryError::MissingCheckpoint)?;
         if family.definition["attrs"] != json!([r#"#[serde(tag = "version")]"#])
             || !array(&variant["attrs"])?.is_empty()
             || !array(&variant["body"]["fields"][0]["attrs"])?.is_empty()
@@ -36,7 +36,7 @@ impl Graph {
             || !self.deserializers.contains(name)
             || self.handwritten.contains(name)
         {
-            return Err(err("unexpected GitHub checkpoint discriminator"));
+            return Err(DiscoveryError::CheckpointDiscriminator);
         }
         Ok(Some(json!({"tag":"version","value":tag})))
     }
@@ -51,16 +51,19 @@ impl Graph {
             || !self.deserializers.contains(name)
             || self.handwritten.contains(name)
         {
-            return Err(err(format!(
-                "family {name} requires derived Serialize and Deserialize with {contract}"
-            )));
+            return Err(DiscoveryError::FamilyCodec {
+                name: name.to_string(),
+                contract,
+            });
         }
         // Hooks could bypass the registered payload's reader or writer.
         for variant in array(&shape.definition["variants"])? {
             if !array(&variant["attrs"])?.is_empty()
                 || !array(&variant["body"]["fields"][0]["attrs"])?.is_empty()
             {
-                return Err(err(format!("unexpected nested codec on {name}")));
+                return Err(DiscoveryError::NestedCodec {
+                    name: name.to_string(),
+                });
             }
         }
         Ok(family)

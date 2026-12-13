@@ -7,7 +7,7 @@ use nook_app_common::ObjectVersion;
 use quote::ToTokens;
 use serde::Deserialize;
 
-use super::{Result, err};
+use super::{DiscoveryError, Result};
 
 #[derive(Deserialize)]
 pub(super) struct SourceSpan {
@@ -20,62 +20,65 @@ impl SourceSpan {
     pub(super) fn revision(&self, source: (&Path, Self)) -> Result<ObjectVersion> {
         let (workspace, member) = source;
         if member.filename != self.filename || member.begin < self.begin || member.end > self.end {
-            return Err(err("VERSION span outside its Versioned impl"));
+            return Err(DiscoveryError::VersionOutsideImpl);
         }
         member.read(workspace)
     }
 
     fn read(&self, workspace: &Path) -> Result<ObjectVersion> {
         let path = workspace.join(&self.filename);
-        let source = std::fs::read_to_string(&path)
-            .map_err(|error| err(format!("{}: {error}", path.display())))?;
+        let source =
+            std::fs::read_to_string(&path).map_err(|source| DiscoveryError::ReadSource {
+                path: path.clone(),
+                source,
+            })?;
         // Rustdoc reports one-based character positions and an exclusive end.
         let offset = |(line, column): (NonZeroUsize, NonZeroUsize)| -> Result<usize> {
             let mut lines = source.split_inclusive('\n');
             let start: usize = lines.by_ref().take(line.get() - 1).map(str::len).sum();
-            let text = lines
-                .next()
-                .ok_or_else(|| err("VERSION line outside source"))?;
+            let text = lines.next().ok_or(DiscoveryError::VersionLine)?;
             let column = text
                 .char_indices()
                 .map(|(byte, _)| byte)
                 .chain([text.len()])
                 .nth(column.get() - 1)
-                .ok_or_else(|| err("VERSION column outside source"))?;
+                .ok_or(DiscoveryError::VersionColumn)?;
             Ok(start + column)
         };
         let declaration = source
             .get(offset(self.begin)?..offset(self.end)?)
-            .ok_or_else(|| err("invalid VERSION span"))?;
-        Self::parse(declaration)
-            .map_err(|error| err(format!("{}:{}: {error}", path.display(), self.begin.0)))
+            .ok_or(DiscoveryError::VersionSpan)?;
+        Self::parse(declaration).map_err(|source| DiscoveryError::Revision {
+            path,
+            line: self.begin.0,
+            source: source.into(),
+        })
     }
 
     fn parse(source: &str) -> Result<ObjectVersion> {
-        let invalid = || {
-            err(
-                "expected const VERSION: ObjectVersion = ObjectVersion::new(positive decimal literal)",
-            )
-        };
-        let item = syn::parse_str::<syn::ImplItemConst>(source).map_err(|_| invalid())?;
+        let item =
+            syn::parse_str::<syn::ImplItemConst>(source).map_err(DiscoveryError::VersionSyntax)?;
         if item.ident != "VERSION" || item.ty.to_token_stream().to_string() != "ObjectVersion" {
-            return Err(invalid());
+            return Err(DiscoveryError::VersionExpression);
         }
         let syn::Expr::Call(call) = item.expr else {
-            return Err(invalid());
+            return Err(DiscoveryError::VersionExpression);
         };
         if call.func.to_token_stream().to_string() != "ObjectVersion :: new" || call.args.len() != 1
         {
-            return Err(invalid());
+            return Err(DiscoveryError::VersionExpression);
         }
         let syn::Expr::Lit(argument) = &call.args[0] else {
-            return Err(invalid());
+            return Err(DiscoveryError::VersionExpression);
         };
         let syn::Lit::Int(literal) = &argument.lit else {
-            return Err(invalid());
+            return Err(DiscoveryError::VersionExpression);
         };
-        let number = literal.to_string().parse::<u32>().map_err(|_| invalid())?;
-        ObjectVersion::try_from(number).map_err(|_| invalid())
+        let number = literal
+            .to_string()
+            .parse::<u32>()
+            .map_err(DiscoveryError::VersionNumber)?;
+        ObjectVersion::try_from(number).map_err(DiscoveryError::ZeroVersion)
     }
 }
 

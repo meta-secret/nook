@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use nook_format_registry::{ChangeOperation, Registry, TypeChange, TypeKind, TypeRecord};
@@ -38,6 +38,11 @@ pub(super) enum Error {
     },
     #[error("cannot encode the registry: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("{path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,9 +302,12 @@ impl Snapshot {
     }
 
     fn parse(bytes: &[u8], path: &Path) -> Result<Self, Error> {
-        let value = strict_json::parse(bytes)
-            .map_err(|error| invalid(&path.display().to_string(), &error.to_string()))?;
-        let mut history: Self = serde_json::from_value(value.clone())?;
+        let parse_error = |source| Error::Parse {
+            path: path.to_owned(),
+            source,
+        };
+        let value = strict_json::parse(bytes).map_err(parse_error)?;
+        let mut history: Self = serde_json::from_value(value.clone()).map_err(parse_error)?;
         // Flattened authored change records must not discard unknown fields.
         if serde_json::to_value(&history)? != value {
             return Err(invalid(

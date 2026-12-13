@@ -6,7 +6,7 @@ use nook_auth2::WrappedDeviceIdentityV2;
 use serde_json::{Value, json};
 
 use super::document::{Graph, Shape, ShapeKind, array};
-use super::{Result, err};
+use super::{DiscoveryError, Result};
 
 const PROTECTED: &str = "nook_auth2::auth::device_key_protection::protected_identity";
 const SIGNING_KEY: &str = "nook_auth2::wire::metadata::DeviceSigningPublicKeyV1";
@@ -51,7 +51,9 @@ impl Graph {
                     .map(String::from)
                     .collect::<BTreeSet<_>>()
         {
-            return Err(err(format!("unexpected released codec for {path}")));
+            return Err(DiscoveryError::ReleasedCodec {
+                path: path.to_string(),
+            });
         }
         Ok(shape)
     }
@@ -68,7 +70,7 @@ impl Graph {
         )?;
         check_protection_records()?;
         let Some(Ok(signing)) = self.shapes.get_mut(SIGNING_KEY) else {
-            return Err(err(format!("missing released type {SIGNING_KEY}")));
+            return Err(DiscoveryError::MissingReleasedKey { path: SIGNING_KEY });
         };
         signing.definition["attrs"] = json!([r#"#[serde(try_from = "String")]"#]);
 
@@ -88,17 +90,19 @@ impl Graph {
             for parameter in parameters {
                 let atom = self.derived(&parameter.path(), PARAMETER_CODEC, &[STRING])?;
                 let [variant] = array(&atom.definition["variants"])?.as_slice() else {
-                    return Err(err("expected a single protection parameter value"));
+                    return Err(DiscoveryError::ParameterCount);
                 };
                 if atom.kind != ShapeKind::Enum
                     || variant["body"]["style"] != "unit"
                     || !array(&variant["attrs"])?.is_empty()
                 {
-                    return Err(err("expected a unit protection parameter"));
+                    return Err(DiscoveryError::ParameterShape);
                 }
             }
             let Some(Ok(shape)) = self.shapes.remove(&path) else {
-                return Err(err(format!("missing released record {path}")));
+                return Err(DiscoveryError::MissingReleasedRecord {
+                    path: path.to_string(),
+                });
             };
             self.shapes
                 .insert(path, Ok(shape.released_record(parameters)?));
@@ -113,13 +117,13 @@ impl Shape {
     fn released_record(mut self, parameters: &[Parameter]) -> Result<Self> {
         let fields = self.definition["body"]["fields"]
             .as_array_mut()
-            .ok_or_else(|| err("expected protection record fields"))?;
+            .ok_or(DiscoveryError::MissingProtectionFields)?;
         if fields
             .first()
             .is_none_or(|field| field["name"] != "version")
             || fields.iter().any(|field| field["name"] == "protection")
         {
-            return Err(err("unexpected protection discriminator layout"));
+            return Err(DiscoveryError::ProtectionDiscriminator);
         }
         let scalar = json!({"path":STRING,"args":null});
         for parameter in parameters {
@@ -127,12 +131,16 @@ impl Shape {
             let field = fields
                 .iter_mut()
                 .find(|field| field["name"] == parameter.field())
-                .ok_or_else(|| err(format!("missing protection field {path}")))?;
+                .ok_or_else(|| DiscoveryError::MissingProtectionField {
+                    path: path.to_string(),
+                })?;
             if field["ty"] != json!({"path":path,"args":null})
                 || !array(&field["attrs"])?.is_empty()
                 || !self.links.remove(&path)
             {
-                return Err(err(format!("expected protection field of type {path}")));
+                return Err(DiscoveryError::ProtectionFieldType {
+                    path: path.to_string(),
+                });
             }
             field["ty"] = scalar.clone();
         }
@@ -158,7 +166,7 @@ fn check_protection_records() -> Result<()> {
     for original in protection_records() {
         let record = serde_json::from_value::<WrappedDeviceIdentityV2>(original.clone())?;
         if serde_json::to_value(record)? != original {
-            return Err(err("the released protection fields changed"));
+            return Err(DiscoveryError::ProtectionFieldsChanged);
         }
     }
     Ok(())
@@ -172,7 +180,9 @@ mod tests {
     fn released_protection_tags_survive_but_invalid_scalar_shapes_are_rejected() -> Result<()> {
         check_protection_records()?;
         for mut record in protection_records() {
-            let token = record["kdf"].as_str().ok_or_else(|| err("missing kdf"))?;
+            let token = record["kdf"]
+                .as_str()
+                .ok_or_else(|| DiscoveryError::MissingProtectionField { path: "kdf".into() })?;
             let object = json!({(token):null});
             for invalid in [object, json!("unknown"), Value::Null] {
                 record["kdf"] = invalid;

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use syn::{Expr, Lit, Meta, Token, parse::Parser, punctuated::Punctuated};
 
-use super::{Result, err};
+use super::{DiscoveryError, Result};
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd, strum::EnumString, strum::Display)]
 #[strum(serialize_all = "snake_case")]
@@ -85,13 +85,9 @@ impl Conversions {
             .flatten()
             .filter_map(Value::as_str)
         {
-            let parsed = syn::Attribute::parse_outer
-                .parse_str(text)
-                .map_err(|e| err(e.to_string()))?;
+            let parsed = syn::Attribute::parse_outer.parse_str(text)?;
             for attr in parsed {
-                let args = attr
-                    .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                    .map_err(|e| err(e.to_string()))?;
+                let args = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
                 for arg in args {
                     let Meta::NameValue(pair) = arg else {
                         continue;
@@ -103,14 +99,20 @@ impl Conversions {
                         continue;
                     };
                     let Expr::Lit(lit) = pair.value else {
-                        return Err(err("expected Serde wire type literal"));
+                        return Err(DiscoveryError::ExpectedWireLiteral);
                     };
                     let Lit::Str(ty) = lit.lit else {
-                        return Err(err("expected Serde wire type name"));
+                        return Err(DiscoveryError::ExpectedWireName);
                     };
                     let name = ty.value().split_whitespace().collect::<String>();
-                    let resolved = self.0.get(&(owner.into(), operation, name.clone()))
-                        .ok_or_else(|| err(format!("unresolved Serde {operation} wire type {name} in {owner}; require a compiler-resolved conversion")))?;
+                    let resolved = self
+                        .0
+                        .get(&(owner.into(), operation, name.clone()))
+                        .ok_or_else(|| DiscoveryError::UnresolvedConversion {
+                            operation: operation.to_string(),
+                            name: name.to_string(),
+                            owner: owner.to_string(),
+                        })?;
                     links.extend(resolved.iter().cloned());
                 }
             }
