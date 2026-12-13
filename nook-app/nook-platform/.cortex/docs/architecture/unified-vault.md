@@ -78,13 +78,10 @@ flowchart TB
   - **Value:** UTF-8 vault YAML
   - **Notes:** Derived local projection cache
 - **`local_identity_keyring_v1`**
-  - Each entry holds passkey derivation metadata or a wrapped app key,
-    plus a sealed signer. Keep `device_identity_wrapped` as a legacy
-    protected record. A plaintext `device_identity_secret` blocks
-    [generation migration](../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
-- **`device_id`**
-  - **Value:** Short fingerprint
-  - **Notes:** UI only
+  - The V2 keyring holds entries with passkey derivation metadata or
+    a wrapped app key, plus a sealed signer. The key name is stable.
+    [Startup cleanup](../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope)
+    removes obsolete singleton records separately.
 
 A local vault persists independently of provider connections. First-run
 discovery can adopt an existing keyring without creating a local vault.

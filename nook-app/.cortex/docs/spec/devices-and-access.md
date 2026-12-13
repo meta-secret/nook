@@ -15,7 +15,7 @@
 - **Scope:** Explain identity, protection methods, apps, and the vaults that
   identity can open.
   - Do not present this as a universal passkey manager.
-- **User abstraction:** Show passkeys and any existing PIN protection.
+- **User abstraction:** Show passkeys as the protection method.
   - Present each protected installation as an **App** beneath that method.
   - Never present an app key as a peer user-managed key.
   - Keep the public app ID inside an explicit advanced disclosure.
@@ -43,11 +43,9 @@ See
 1. A person owns or joins zero or more identities.
 2. An identity contains passkey records and app public keys.
    Creating a vault requires an identity with at least one key.
-3. Require a WebAuthn PRF passkey whenever an app key (`app_id`) needs
-   new protection. This applies to setup, changes, joining, recovery
-   rewrapping, import and restore on the web and in the extension.
-   If PRF is unavailable, stop and explain the requirement. A PIN may
-   unlock or recover an existing PIN-protected key. Never offer PIN setup.
+3. Require a WebAuthn PRF passkey for the local app key (`app_id`).
+   Setup, unlock, changes, joining, recovery, import and restore follow
+   the same rule on the web and in the extension. Stop if PRF is unavailable.
    The app public key is a member of the identity.
 4. The identity generates each vault DEK and wraps it to current app public
    keys.
@@ -124,7 +122,7 @@ defines what the picker can disclose before and after a passkey check.
 
 ## Persistence boundary
 
-- **Local identity keyring:** Use `local_identity_keyring_v1`.
+- **Local identity keyring:** Use `local_identity_keyring_v1` for the tagged V2 keyring.
   - Bind each local identity ID to one independently generated app ID.
   - Store the wrapped app key or deterministic passkey metadata and an
     app-key-sealed event-signing seed.
@@ -162,16 +160,12 @@ defines what the picker can disclose before and after a passkey check.
   - Do not auto-open a known vault while **Devices & access** owns an identity
     transition. Re-enter the catalog-driven local unlock path only after the
     user leaves the dashboard.
-- **Legacy signer cleanup**
-  - Released V1 keyring entries already contain a sealed seed. Authenticate
-    the exact protected record, open that seed with the app key and check
-    the member's signing public key. Missing protection requires explicit
-    authenticated recovery. Never adopt a standalone `signing_seed`,
-    even if its public key matches.
-  - During unlock or protected keyring publication, remove a plaintext
-    duplicate only after verifying the same signer in the protected entry.
-    Leave unrelated or malformed rows untouched. Only an explicit full
-    installation erase may discard unrelated identities' data.
+- **Obsolete key cleanup**
+  - [Startup cleanup](simple-vault-migration.md#identity-and-provider-scope)
+    deletes the standalone `signing_seed` by key without reading it,
+    even when locked. Never compare, import or reseal it.
+  - Require the selected app's sealed signer. A public key cannot restore
+    a missing private key. Reject unsupported keyrings without replacing them.
 - **Local identity directory:** Use `identity_directory_v1`.
   - Represent selection as explicit `Empty` or `Selected(identity_id)`.
   - Apply updates in one IndexedDB read-write transaction.
@@ -218,14 +212,10 @@ defines what the picker can disclose before and after a passkey check.
     hide newer authorization evidence.
   - Reconcile legacy-vault DEKs only from active signed approvals after
     revocation replay.
-- **Singleton migration:** On first read, move `identity_record_v1` into the
-  directory.
-  - Delete the legacy key only after the new directory is durable.
-  - Do not support downgrade to a pre-directory build after migration.
-  - Treat the local directory as a cache of the replicated identity control
-    log. Identity sync applies its members and DEK envelopes locally.
+- **Identity sync** applies members and DEK envelopes from the replicated
+  identity control log to the local directory.
 - **Dashboard persistence:** Store non-secret metadata only.
-  - Never persist private app keys, PRF output, PIN/passphrases, vault DEKs,
+  - Never persist private app keys, PRF output, vault DEKs,
     recovery passphrase words, or plaintext vault contents.
   - Scope passkey metadata by app ID.
   - Delete a competing legacy access profile only when it matches the
@@ -287,7 +277,7 @@ defines what the picker can disclose before and after a passkey check.
 The Access canvas is identity-centric:
 
 - center: the selected **Identity** hub;
-- left: passkeys or PINs with their subordinate Nook apps;
+- left: passkeys with their subordinate Nook apps;
 - right: vaults whose DEKs the identity holds;
 - edges: protection method → app → identity → vaults.
 
@@ -332,8 +322,6 @@ Current dashboard requirements:
   - Opening or cancelling the widget is non-persistent and must not advance the
     cross-tab storage generation.
   - The widget creates a distinct passkey-protected app key.
-  - When a pending join reserves a PIN-protected app key, keep that key
-    for the request and register a separate passkey for the new identity.
   - Pending Simple or Sentinel vault creation, or unfinished recovery cleanup,
     blocks identity creation and activation until that transition finishes.
   - Cancelling or failing protection leaves the prior unlocked web and Rust

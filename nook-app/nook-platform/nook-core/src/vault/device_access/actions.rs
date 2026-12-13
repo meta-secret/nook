@@ -115,7 +115,6 @@ impl DeviceAccessProtectionKind {
         match record {
             WrappedDeviceIdentity::PasskeyDerived(_) => Self::PasskeyStandard,
             WrappedDeviceIdentity::PasskeyWrappedLocal(_) => Self::PasskeyAntiHacker,
-            WrappedDeviceIdentity::Pin(_) => Self::PinOrPassphrase,
         }
     }
 }

@@ -147,13 +147,12 @@ pub use dashlane_import::{DashlaneExport, DashlaneImportError, DashlaneImportPla
 pub use database::{Database, SecretRemoval};
 pub use device_key_protection::{
     AwaitingPasskeyAssertion, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-    DeviceKeyProtectionVersion, DeviceProtectionMode, PasskeyAssertionRequest,
-    PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock,
-    PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
-    PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
-    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
-    WrappedDeviceIdentity,
+    DeviceKeyProtectionVersion, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
+    PasskeyDeviceProtectionMode, PasskeyIdentityUnlock, PasskeyMemberSigner,
+    PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest,
+    PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationOutcome,
+    PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution, WebAuthnCredentialId,
+    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
@@ -303,7 +302,7 @@ pub use website_login_save::{
 };
 
 pub use nook_auth2::{
-    CheckedSentinelGenesisDelivery, CheckedSentinelGenesisResponse, DeviceKeyDerivationIterations,
+    CheckedSentinelGenesisDelivery, CheckedSentinelGenesisResponse,
     EnrollmentKeyDerivationIterations, IdentityControlEpoch, MockPasskeyCredentialCount,
     PasswordCharacterCount, PasswordWorkFactor, ReadySentinelGenesis,
     SentinelGenesisDeliveryRecipient, SentinelGenesisIssued, SentinelGenesisLinkInput,
@@ -546,9 +545,9 @@ pub use vault_epoch_crypto::{
     VaultMetaRewrap, VaultNameEpochReencryption,
 };
 pub use vault_event_session::{
-    EventPublicationDestination, StoredSigningSeed, VaultEpochRotated, VaultEventAppend,
-    VaultEventAppended, VaultEventSession, VaultEventSessionRejection, VaultHydratedProjection,
-    VaultOutboxFlush, VaultOutboxFlushed, VaultProjectionObservation, VaultProjectionRefresh,
+    EventPublicationDestination, VaultEpochRotated, VaultEventAppend, VaultEventAppended,
+    VaultEventSession, VaultEventSessionRejection, VaultHydratedProjection, VaultOutboxFlush,
+    VaultOutboxFlushed, VaultProjectionObservation, VaultProjectionRefresh,
     VaultSecurityEpochRotationInput, VaultSessionProjection,
 };
 pub use vault_format::{

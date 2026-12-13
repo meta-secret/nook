@@ -75,7 +75,7 @@ Nook separates identity management from encrypted vault storage:
 flowchart TD
     subgraph UserDevice["User & Local Device"]
         Person["Person (User)"]
-        Passkey["Passkey or existing PIN"]
+        Passkey["WebAuthn PRF passkey"]
         AppKey["Local App Key (app_id)<br/>(Private key in memory)"]
         Person -->|"authenticates with"| Passkey
         Passkey -->|"derives or unwraps"| AppKey
@@ -117,8 +117,7 @@ flowchart TD
   - Each local identity owns one independently protected app private key
     (`app_id`).
   - A browser application may retain multiple wrapped app keys.
-  - New or changed app-key protection requires a passkey. Existing
-    PIN records remain usable for unlock and recovery.
+  - Protect and unlock app keys only with a WebAuthn PRF passkey.
   - The browser extension is a separate application with its own app key.
   - Identity records replicate app public keys and passkey credential records.
   - Private app keys remain local.
@@ -232,7 +231,9 @@ when a change crosses crates.
   - **Format:** YAML `joins:` list
   - **Location:** Transient device join wire
 - **Local identity keyring**
-  - **Format:** Wrapped hybrid age app keys (ML-KEM-768 + X25519) and sealed signer seeds
+  - **Format:** A tagged V2 keyring holds V2 passkey records and
+    sealed signer seeds. Each record carries derivation metadata or a
+    wrapped hybrid age app key.
   - **Location:** IndexedDB `local_identity_keyring_v1`
 - **[Identity directory](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#local-directory-phase)**
   - Public membership and local selection use the V1 JSON format.

@@ -25,14 +25,11 @@ a manifest is not evidence that every feature uses that crate.
     member's keys
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/recovery_passphrase/seal.rs`
 - **AES-256-GCM**
-  - **Implemented purpose:** Passkey-wrapped and PIN-wrapped local app encryption identities
+  - **Implemented purpose:** Passkey-wrapped local app encryption identities
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection/protected_identity.rs`
 - **HKDF-SHA256**
   - **Implemented purpose:** Passkey PRF to app identity, member signer, or app-identity wrapping key; Sentinel derivation contexts
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection.rs`, `nook-app/nook-platform/nook-auth2/src/auth/multi_device/sentinel.rs`
-- **PBKDF2-SHA256**
-  - **Implemented purpose:** Deriving the key to open an existing PIN record
-  - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection/protected_identity.rs`
 - **Ed25519**
   - **Implemented purpose:** Event signatures and actor identity
   - **Primary evidence:** `nook-app/nook-platform/nook-event-log/src/signing.rs`, `nook-app/nook-platform/nook-event-log/src/event.rs`
@@ -61,64 +58,47 @@ uses the module's record types and Serde imports.
 ```rust
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "protection", rename_all = "kebab-case")]
-pub enum WrappedDeviceIdentityV1 {
+pub enum WrappedDeviceIdentityV2 {
     PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
     PasskeyDerived(PasskeyDerivedDeviceIdentity),
-    Pin(PinWrappedDeviceIdentity),
 }
 ```
 
 The variant supplies `protection` exactly once. Each record type admits
-only its own fields and algorithms. Check its numeric record version
-separately from the outer `WrappedDeviceIdentityVersions` family tag.
+only its own fields and algorithms. Require `WrappedDeviceIdentityVersions::V2`
+and check the inner numeric record version separately.
 
 | `protection` | Record version | `deviceMode` | `kdf` | `cipher` |
 | --- | --- | --- | --- | --- |
 | `passkey-wrapped-local` | 4 | `anti-hacker` | `hkdf-sha256` | `aes-256-gcm` |
 | `passkey-derived` | 3 | Absent | `hkdf-sha256` | Absent |
-| `pin` | 2 | Absent | `pbkdf2-sha256` | `aes-256-gcm` |
 
 The Rust field `device_mode` uses `WrappedDeviceMode::AntiHacker`.
-The passkey records use `PasskeyKdf::HkdfSha256`. PIN uses
-`PinKdf::Pbkdf2Sha256`. Both wrapping records use
-`DeviceCipher::Aes256Gcm`. A PIN record carrying `hkdf-sha256` must
-fail decoding. Keep version, iteration and decoded length checks.
-Successful decoding alone cannot authenticate a record.
-
-Compare `record.protection_mode()` with `DeviceProtectionMode::Passkey`
-or `DeviceProtectionMode::Pin`. Only a passkey record has a device
-mode. `device_mode()` returns an error for PIN.
+Both records use `PasskeyKdf::HkdfSha256`. Only the wrapped record uses
+`DeviceCipher::Aes256Gcm`. Read the mode with `record.device_mode()`.
+Check the version and decoded lengths. Decoding alone cannot
+authenticate a record.
 
 ### Authenticated wrapping metadata
 
 Preserve the [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
 byte for byte. Write the context without a prefix. Prefix every subsequent
-field with its byte length. Lengths, versions and iteration counts are
+field with its byte length. Lengths and versions are
 four-byte big-endian integers. Call `.as_bytes()` directly on typed mode,
 KDF and cipher values. Keep text as stored UTF-8 without JSON quotes.
 
-- **PIN** starts with `nook/device-identity-pin-record/v2`, followed by
-  version 2, `pbkdf2-sha256`, iterations, raw salt and raw nonce.
-- **Passkey-wrapped local identity** starts with
-  `nook/device-identity-passkey-wrapped-local/v1`,
-  followed by version 4, `passkey-wrapped-local`, `anti-hacker`,
-  `credentialId`, `userHandle`, `prfInput`, `hkdf-sha256`, `hkdfSalt`,
-  `aes-256-gcm` and `nonce`. Keep the encoded strings intact.
+The passkey-wrapped local record starts with
+`nook/device-identity-passkey-wrapped-local/v1`,
+followed by version 4, `passkey-wrapped-local`, `anti-hacker`,
+`credentialId`, `userHandle`, `prfInput`, `hkdf-sha256`, `hkdfSalt`,
+`aes-256-gcm` and `nonce`. Keep the encoded strings intact.
 
-The PRF input is metadata. Keep the PRF output, PIN, private keys and
+The PRF input is metadata. Keep the PRF output, private keys and
 plaintext out of these bytes. Changing a token or field order prevents
 authentication of released records.
 
 ## Current protection parameters
 
-- **Existing PIN-wrapped app identity**
-  - Record version: `2`.
-  - KDF: PBKDF2-SHA256.
-  - Use the authenticated iteration count from the record.
-  - Salt: 32 random bytes.
-  - Cipher: AES-256-GCM.
-  - Nonce: 12 random bytes.
-  - Additional authenticated data binds the record context and parameters.
 - **Passkey-derived app identity**
   - Record version: `3`.
   - Input: 32-byte WebAuthn PRF output and bounded user handle.
@@ -169,8 +149,7 @@ parameters are not the production defaults.
   - Symmetric vault key for protected membership catalog entries.
 - Hybrid age app identity
   - Opens app-addressed vault-key envelopes.
-  - Require passkey protection for new keys and changes. A PIN can
-    unlock or recover its existing wrapped key.
+  - Require passkey PRF to protect and unlock the app key.
 - App Ed25519 signing identity
   - Signs canonical event bodies.
   - Must remain distinct from the age encryption identity.
@@ -203,7 +182,7 @@ Logs and errors must not include:
 - private app identities;
 - event-signing seeds;
 - WebAuthn PRF output;
-- PINs or passwords;
+- passwords;
 - vault keys; or
 - unsealed provider credentials.
 

@@ -279,7 +279,7 @@ TypeScript handles browser integration.
   identity.” Do not mint another key for provider storage.
   - Reuse the selected app's hybrid age key from the local keyring.
   - This is the same identity that unwraps `auth:` envelopes.
-  - Authorize it with the saved passkey or the PIN for an existing PIN record.
+  - Authorize it with the app's passkey.
   - Seal to the device's public key with age self-recipient
     `DeviceIdentity::seal_utf8`.
   - Unseal with the in-memory device secret through
@@ -838,8 +838,7 @@ Shared components live under
 
 - **`DeviceProtectionGate`**
   - **When shown:** Device-key unlock selected while identity is locked, or identity needs migration
-  - **Purpose:** Require passkey PRF for setup and changes. Allow PIN
-    unlock only for existing PIN records.
+  - **Purpose:** Require passkey PRF for setup, changes and unlock.
 - **`LoginGate`**
   - **When shown:** Vault locked
   - **Purpose:** Get started chooser, unlock local cache, recover an identity from a sync provider, enrollment
@@ -858,9 +857,8 @@ Shared components live under
 See [vault-session-and-lock.md](vault-session-and-lock.md). **Lock** is **not**
 “delete vault” — it clears the WASM typed session database, the in-memory device
 identity, and sensitive Svelte state. The normal vault login gate remains
-visible; choosing device keys starts passkey authorization directly, while PIN
-input, passkey recovery, and failed/cancelled attempts use the device-protection
-gate.
+visible; choosing device keys starts passkey authorization directly. Passkey
+recovery and failed or cancelled attempts use the device-protection gate.
 
 **Test ids:** `header-lock-vault-btn`, `login-create-device-vault-btn`,
 `login-connect-storage-btn`, `unlock-vault-btn`, `add-provider-btn`,
@@ -986,8 +984,7 @@ pulls and manual sync still run.
   protect provider cursors separately in `nook_db.provider_receipts`.
   Restoring one still requires a fresh authenticated provider request.
 - A passkey PRF result derives the local app key or its AES-GCM wrapping
-  key. Legacy PIN records retain their authenticated PBKDF2 parameters.
-  Never persist PRF output, PINs or derived keys in plaintext.
+  key. Never persist PRF output or derived keys in plaintext.
 - This protects passive copies of both IndexedDB databases. Code already executing
   in the page after authorization can use the in-memory identity. Code before
   authorization can request a user-verifying passkey ceremony. Passkey protection

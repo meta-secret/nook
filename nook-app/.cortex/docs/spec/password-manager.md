@@ -42,12 +42,12 @@ flowchart TD
 ### A. Login & Storage Provider Flow
 
 1. **Device protection gate:**
-   - New protection requires a passkey with WebAuthn PRF. When PRF is unavailable, explain the requirement and stop setup.
+   - Setup and unlock require a passkey with WebAuthn PRF. When PRF is unavailable, explain the requirement and stop setup.
 2. **Login gate (vault locked):** If no saved providers exist, the user sees a provider list (Local, GitHub). This is the primary entry point — not a settings page.
 3. **First-time setup:** User picks a storage provider. GitHub requires a one-time PAT entry; local needs no credentials. On successful connect, the provider (including a device-sealed GitHub PAT) is saved to IndexedDB (`nook_auth`). The vault is created with **device keys** as the default unlock method.
 4. **Return visits:** The login gate shows device-key unlock.
    - Device-key unlock starts passkey authorization directly when a wrapped passkey identity is present.
-   - Existing PIN unlock, passkey recovery, and failed/cancelled attempts use the device-protection gate.
+   - Passkey recovery and failed/cancelled attempts use the device-protection gate.
    - After device authorization, the vault may auto-unlock when device keys work.
    - See [auth-providers.md](../../../nook-platform/.cortex/docs/architecture/auth-providers.md) §3.
 5. **Authenticated navigation:** see [unified-workspace.md](unified-workspace.md). The **Vault** page lists saved items. **Devices & onboarding** holds the enrolled-device roster, join approvals, and one-time invite codes. **Sync** lists storage providers and reconnect; **Import** holds the password-manager imports.
@@ -318,8 +318,7 @@ secrets:
 - **Database Name:** `nook_db`, version `1`, store `vault`
 - **Records:**
   - `local_identity_keyring_v1` holds the [protected app keys and sealed signers](devices-and-access.md#persistence-boundary).
-  - A plaintext `device_identity_secret` or `signing_seed` blocks generation migration.
-  - `device_id` — short fingerprint for UI.
+  - [Startup cleanup](simple-vault-migration.md#identity-and-provider-scope) deletes obsolete singleton records without reading them.
   - `vault:{store_id}` — local projection cache for one vault.
   - Vault projections use YAML. The keyring uses JSON.
 

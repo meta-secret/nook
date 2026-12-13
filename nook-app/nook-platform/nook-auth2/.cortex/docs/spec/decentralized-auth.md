@@ -2,9 +2,8 @@
 
 ## Overview
 
-Status: Active migration authority. Sections that describe a singleton
-device-derived identity, `device_identity_wrapped`, or legacy authorization
-rows are compatibility history. The current model uses logical identities,
+Status: Active migration authority. Legacy vault authorization rows
+are compatibility history. The current model uses logical identities,
 app-key membership, a local identity keyring, and per-store DEKs as defined in
 [Identity, App Keys, Passkeys, and Vault DEKs](../../../../.cortex/docs/architecture/identity-vault-architecture.md).
 
@@ -36,11 +35,8 @@ flowchart TB
   subgraph local["Local device"]
     PM["Passkey metadata<br/>(credential id + userHandle)"]
     DI["Unlocked app key<br/>(memory only)"]
-    PI["Existing PIN-wrapped identity"]
     PW["Passkey-wrapped identity"]
     PK["Passkey PRF<br/>(platform authenticator)"]
-    PIN["Existing PIN<br/>(user-entered, not persisted)"]
-    DID["device_id fingerprint<br/>(16 hex, UI only)"]
   end
 
   subgraph vault_file["Vault file (synced)"]
@@ -52,8 +48,6 @@ flowchart TB
 
   PM -->|"userHandle"| DI
   PK -->|"fixed PRF input → PRF output → HKDF"| DI
-  PIN -->|"PIN → PBKDF2-SHA256 → unwrap"| PI
-  PI -->|"unwrap"| DI
   PK -->|"PRF output → HKDF"| PW
   PW -->|"unwrap"| DI
   DI -->|"opens sealed signing seed"| SIGN["In-memory Ed25519 signer"]
@@ -79,8 +73,6 @@ flowchart TB
 - **Passkey metadata**
   - **Purpose:** Credential id, `userHandle`, and deterministic PRF input needed to re-prompt the passkey
   - Deterministic mode stores metadata without a private key.
-- **Existing PIN**
-  - Entered only to open its original wrapped key. Never persist the PIN.
 - **pk_id**
   - **Purpose:** SHA256(public key), 64 hex
   - **Stored where:** `auth:` row id and `members:` row id
@@ -171,16 +163,8 @@ Issue #201 proved the current browser boundary for `1Password/passkey-rs`:
   - Persist only `credentialId`, `userHandle`, `prfInput`, and `kdf` prompting
     metadata.
   - Persist no encrypted age secret.
-- **New protection:** Require passkey PRF for setup, changes, recovery
-  rewrapping, import and restore. Never write plaintext private keys.
-- **Existing PIN protection:** Allow unlock and authenticated recovery
-  of a previously protected key.
-  - Authenticate PBKDF2-SHA256 parameters through AES-256-GCM metadata.
-  - Protect passive browser-storage copies from immediate plaintext disclosure.
-  - Acknowledge offline guessing risk for weak PINs after IndexedDB theft.
-  - Forgetting the PIN requires destructive local identity reset.
-  - Preserve encrypted local vault blobs.
-  - Remove saved sync credentials because the old identity sealed them.
+- **Passkey requirement.** Require PRF for setup, unlock, changes,
+  recovery, import and restore. Never write plaintext private keys.
 
 ### 2.2 Browser and authenticator support (2026-07-03)
 
@@ -201,15 +185,14 @@ true`.
 At authorization it requires a 32-byte `prf.results.first` for PRF-backed
 records.
 If WebAuthn is unavailable or the required PRF result is missing, stop
-setup and explain the passkey requirement. Never offer PIN enrollment.
+and explain the passkey requirement.
 Ceremony exceptions remain explicit.
 Names such as `NotSupportedError` and `NotAllowedError` cover ambiguous option,
 authenticator, cancellation, and timeout failures.
 Origin/configuration errors such as an invalid RP ID likewise remain explicit.
 Nook does not silently weaken device protection.
 Returning browsers inspect `wrappedAppKey` in the selected
-`local_identity_keyring_v1` entry. Its protection method determines
-whether to request a passkey or an existing PIN.
+`local_identity_keyring_v1` entry and request the corresponding passkey.
 Browsers with no local passkey metadata can use the discoverable passkey chooser.
 That chooser rebuilds the deterministic passkey record.
 

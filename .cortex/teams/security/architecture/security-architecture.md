@@ -42,7 +42,7 @@ deployment behavior. Encryption at rest does not remove those dependencies.
   - Identity-owned envelopes distribute current keys to authorized apps.
 - **App encryption identity**
   - Uses a hybrid age identity (ML-KEM-768 + X25519) to open recipient envelopes.
-  - The private identity is passkey-derived, passkey-wrapped, or PIN-wrapped
+  - The private identity is passkey-derived or passkey-wrapped
     according to the stored protection record.
 - **Event-signing identity**
   - Uses a separate Ed25519 seed and public key.
@@ -106,9 +106,10 @@ allocators, dependencies, browsers or the operating system.
 
 Never write plaintext private keys, signing seeds or vault decryption
 keys to a database, even temporarily. Require a PRF-capable passkey
-for all new or changed app-key protection, including extension setup,
-recovery rewrapping, import and restore. A PIN can unlock an existing
-PIN record. A missing PRF result must stop new protection.
+for setup, unlock, changes, recovery, import and restore on the web
+and in the extension. Stop if the required PRF result is missing.
+Never use a standalone seed for signing or recovery. Delete obsolete
+singleton records by key before migration, without reading their values.
 The app key opens its sealed Ed25519 seed and authorized vault key
 envelopes. Public keys, identifiers and protocol metadata can remain
 readable. Neither a vault listing nor a cached signing public key
@@ -188,10 +189,8 @@ for the full ownership model.
   - Passkey-derived mode uses WebAuthn PRF output and HKDF-SHA256.
   - The same PRF output derives the member's Ed25519 event signer under its
     own HKDF label.
-  - Passkey-wrapped and existing PIN records use AES-256-GCM with bound
+  - Passkey-wrapped records use AES-256-GCM with bound
     metadata as additional authenticated data.
-  - PIN unlock derives its wrapping key with PBKDF2-SHA256 and the persisted
-    iteration count.
 - **Event authenticity**
   - Uses Ed25519 signatures over canonical event bodies.
   - Uses SHA-256-derived identifiers for content and actors.
@@ -225,7 +224,6 @@ Nook has several implemented access paths. They do not collapse into one
 generic recovery credential.
 
 - Passkey protection derives or unwraps an app encryption identity.
-- A PIN can open its existing local identity for unlock or recovery.
 - SLIP-0039 recovers encoded protected material from a threshold of mnemonic
   shares.
 - Sentinel recovery reconstructs protected material from authorized encrypted
