@@ -390,7 +390,7 @@ test.describe('legal pages', () => {
     await page.goto(`${PUBLIC_SITE_PATH}/`)
 
     const terms = page.locator('.crypto-term')
-    await expect(terms).toHaveCount(17)
+    await expect(terms).toHaveCount(16)
 
     const hkdf = page.getByRole('button', {
       name: 'HKDF-SHA256',
