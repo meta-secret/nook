@@ -131,7 +131,6 @@ impl From<&VaultFormatError> for NookFailure {
             VaultFormatError::Validation(inner) => Self::from(inner),
             VaultFormatError::UnrecognizedFormat { .. }
             | VaultFormatError::YamlSerialize(_)
-            | VaultFormatError::Version(_)
             | VaultFormatError::YamlParseVersion(_)
             | VaultFormatError::YamlParseStoreId(_)
             | VaultFormatError::YamlParseName(_)

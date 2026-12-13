@@ -2,7 +2,7 @@
 
 use super::{ValidationError, ValidationResult, wasm_bindgen};
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,7 @@ impl VersionFamily for DeviceModeVersions {
     type Current = DeviceModeV2;
     const ID: ObjectId = ObjectId::DeviceMode;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

@@ -193,9 +193,7 @@ fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::{
-        Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned,
-    };
+    use nook_app_common::{Current, ObjectId, ObjectVersion, VersionFamily, Versioned};
     use serde_json::json;
 
     struct UnusedV1;
@@ -212,7 +210,7 @@ mod tests {
         const ID: ObjectId = ObjectId::VaultName;
         type Current = UnusedV1;
 
-        fn version(&self) -> Result<ObjectVersion, VersionError> {
+        fn version(&self) -> ObjectVersion {
             let Self::V1(value) = self;
             VersionedObject::version_of(value)
         }
@@ -244,10 +242,7 @@ mod tests {
     fn linked_unused_type_is_included_and_registry_drift_fails_both_directions() {
         let descriptor = Unused::descriptor();
         let compiled = CompiledTypes(vec![Unused::discovered()]);
-        assert_eq!(
-            UnusedVersions::V1(UnusedV1).version(),
-            Ok(descriptor.version())
-        );
+        assert_eq!(UnusedVersions::V1(UnusedV1).version(), descriptor.version());
         let UnusedV1 = UnusedVersions::V1(UnusedV1).curr();
         assert!(compiled.check_membership(vec![descriptor]).is_ok());
         assert!(compiled.check_membership(vec![]).is_err());

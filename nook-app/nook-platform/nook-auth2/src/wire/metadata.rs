@@ -3,7 +3,7 @@
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -156,7 +156,7 @@ impl VersionFamily for DeviceSigningPublicKeyVersions {
     type Current = DeviceSigningPublicKeyV1;
     const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

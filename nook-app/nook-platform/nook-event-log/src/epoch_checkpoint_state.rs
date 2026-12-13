@@ -6,7 +6,7 @@
 )]
 
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::StoredSecretRecord;
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,7 @@ impl VersionFamily for EpochMetadataStateVersions {
     const ID: ObjectId = ObjectId::EpochMetadataState;
     type Current = EpochMetadataStateV2;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

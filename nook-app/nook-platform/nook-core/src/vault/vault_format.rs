@@ -97,7 +97,7 @@ impl<'a> VaultFormatDocument<'a> {
         self.detect()?;
         Ok(
             StoredVaultYamlVersions::decode(trimmed, VaultFormatError::YamlParseVersion)?
-                .version()?
+                .version()
                 .into(),
         )
     }

@@ -11,7 +11,7 @@ use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -172,7 +172,7 @@ impl VersionFamily for MemberDeviceVersions {
     const ID: ObjectId = ObjectId::MemberDevice;
     type Current = MemberDeviceV1;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -253,7 +253,7 @@ impl VersionFamily for IdentityMountTargetVersions {
     const ID: ObjectId = ObjectId::IdentityMountTarget;
     type Current = IdentityMountTargetV1;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -445,7 +445,7 @@ impl VersionFamily for IdentityControlOperationVersions {
     const ID: ObjectId = ObjectId::IdentityControlOperation;
     type Current = IdentityControlOperationV1;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -503,7 +503,7 @@ impl VersionFamily for IdentityEventVersions {
     const ID: ObjectId = ObjectId::IdentityEvent;
     type Current = IdentityEventV2;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

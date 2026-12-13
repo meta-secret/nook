@@ -188,7 +188,7 @@ mod tests {
         let signed = fixture.signed_genesis()?;
         let bytes = signed.serialize_storage_yaml()?;
         let decoded = IdentityEventVersions::read_storage(&bytes)?;
-        assert_eq!(decoded.version(), Ok(IdentityEventV2::VERSION));
+        assert_eq!(decoded.version(), IdentityEventV2::VERSION);
         let current = IdentityEvent::parse_storage_bytes(&bytes)?;
         assert_eq!(current.provenance(), &IdentityProvenanceV2::Unrecorded);
         assert_eq!(

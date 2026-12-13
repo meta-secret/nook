@@ -7,7 +7,7 @@
 #[cfg(test)]
 use crate::DeviceIdentityProtection;
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 
 use std::collections::HashSet;
@@ -206,7 +206,7 @@ impl VersionFamily for LocalIdentityKeyringVersions {
     type Current = LocalIdentityKeyringV2;
     const ID: ObjectId = ObjectId::LocalIdentityKeyring;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

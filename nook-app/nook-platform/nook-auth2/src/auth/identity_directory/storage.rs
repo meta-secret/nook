@@ -3,7 +3,7 @@
 use std::{fmt, mem};
 
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
@@ -20,7 +20,7 @@ impl VersionFamily for IdentityDirectoryVersions {
     type Current = IdentityDirectoryV1;
     const ID: ObjectId = ObjectId::IdentityDirectory;
 
-    fn version(&self) -> Result<ObjectVersion, VersionError> {
+    fn version(&self) -> ObjectVersion {
         match self {
             Self::V1(directory) => VersionedObject::version_of(directory),
         }
@@ -163,7 +163,7 @@ mod tests {
         let stored = IdentityDirectoryV1::encode(&directory)?;
         assert_eq!(stored, r#"{"identities":[],"selection":{"kind":"empty"}}"#);
         let read = IdentityDirectoryV1::decode(&stored)?;
-        assert_eq!(read.version(), Ok(IdentityDirectoryV1::VERSION));
+        assert_eq!(read.version(), IdentityDirectoryV1::VERSION);
         assert_eq!(read.into_validated()?, directory);
         assert!(
             IdentityDirectoryV1::decode(
