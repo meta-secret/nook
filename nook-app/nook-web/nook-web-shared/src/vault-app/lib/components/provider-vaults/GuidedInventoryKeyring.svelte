@@ -1,6 +1,9 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { InventoryTagStatus } from './inventory-tag-status'
+  import {
+    InventoryStandingKind,
+    InventoryTagStatus,
+  } from './inventory-tag-status'
   import {
     ArrowRight,
     ChevronDown,
@@ -105,8 +108,8 @@
   const explainStanding = $derived(
     !(
       canRequest &&
-      (choice.standing.kind === 'unchecked' ||
-        choice.standing.kind === 'deviceKeyNotMember')
+      (choice.standing.kind === InventoryStandingKind.Unchecked ||
+        choice.standing.kind === InventoryStandingKind.DeviceKeyNotMember)
     ) && !usable,
   )
 
@@ -264,7 +267,7 @@
       <p class="standing" id={headingId}>
         {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
       </p>
-    {:else if explainStanding || choice.standing.kind === 'openedByPasskey'}
+    {:else if explainStanding || choice.standing.kind === InventoryStandingKind.OpenedByPasskey}
       <p
         class="standing"
         id={headingId}
