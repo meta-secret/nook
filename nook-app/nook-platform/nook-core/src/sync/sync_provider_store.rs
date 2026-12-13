@@ -17,7 +17,7 @@ mod catalog;
 mod draft;
 mod enrollment;
 mod enrollment_projection;
-mod identity_mounts;
+mod keyring_mounts;
 mod keyring_providers;
 mod persistence;
 mod provider;
@@ -47,8 +47,8 @@ pub use enrollment::{
     EnrollmentAudience, EnrollmentCredentialChoice, ProviderEnrollmentRequest,
     SharedEnrollmentAudience, SharedGrantProviderSelection,
 };
-pub use identity_mounts::{
-    DeviceJoinReach, IdentityMountCapability, IdentityVaultReach, ProviderReplicationTarget,
+pub use keyring_mounts::{
+    DeviceJoinReach, KeyringMountCapability, KeyringVaultReach, ProviderReplicationTarget,
     ProviderRowLookup, ProviderVaultPlacement,
 };
 pub use keyring_providers::AppProviderShare;

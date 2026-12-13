@@ -10,8 +10,8 @@
 //! optional prefix:
 //!
 //! ```text
-//! [prefix/]meta-secret-nook/<identity id>/log/events/<digest>.yaml
-//! [prefix/]meta-secret-nook/<identity id>/<store id>/events/<digest>.yaml
+//! [prefix/]meta-secret-nook/<keyring id>/log/events/<digest>.yaml
+//! [prefix/]meta-secret-nook/<keyring id>/<store id>/events/<digest>.yaml
 //! ```
 //!
 //! Listings read keys back the way the folder adapter reads file names: an
@@ -21,7 +21,7 @@
 //! `..` segments, so a listed key is only read back, never sent: requests
 //! address an [`S3EventAddress`], whose key the layout builds.
 
-use crate::{EventId, IdentityId, PROVIDER_ROOT_DIR, PlacedNamespace, S3Connection, S3KeyPrefix};
+use crate::{EventId, KeyringId, PROVIDER_ROOT_DIR, PlacedNamespace, S3Connection, S3KeyPrefix};
 
 /// One event's object in one namespace.
 #[derive(Clone, Copy)]
@@ -47,14 +47,14 @@ pub enum S3ListedEvent {
 
 /// What a folder below the provider root is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum S3IdentityFolder {
-    /// An identity's folder; [`S3Connection::identity_namespaces_listing`]
+pub enum S3KeyringFolder {
+    /// A keyring's folder; [`S3Connection::keyring_namespaces_listing`]
     /// lists its namespaces.
-    Identity(IdentityId),
+    Keyring(KeyringId),
     Unrelated,
 }
 
-/// What a folder inside an identity folder is.
+/// What a folder inside a keyring folder is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum S3ListedNamespace {
     Namespace(PlacedNamespace),
@@ -109,53 +109,53 @@ impl S3Connection {
         }
     }
 
-    /// The prefix that lists the identity folders below the provider root.
+    /// The prefix that lists the keyring folders below the provider root.
     #[must_use]
-    pub fn identity_folders_listing(&self) -> String {
+    pub fn keyring_folders_listing(&self) -> String {
         format!("{}/", self.key_prefix.key_of(PROVIDER_ROOT_DIR))
     }
 
-    /// Read a folder the identity-folder listing reported.
+    /// Read a folder the keyring-folder listing reported.
     #[must_use]
-    pub fn listed_identity_folder(&self, folder: &str) -> S3IdentityFolder {
-        let root = self.identity_folders_listing();
-        let Some(identity) = folder
+    pub fn listed_keyring_folder(&self, folder: &str) -> S3KeyringFolder {
+        let root = self.keyring_folders_listing();
+        let Some(keyring) = folder
             .strip_prefix(root.as_str())
             .and_then(|rest| rest.strip_suffix('/'))
         else {
-            return S3IdentityFolder::Unrelated;
+            return S3KeyringFolder::Unrelated;
         };
-        match IdentityId::parse(identity) {
-            Ok(id) if id.as_str() == identity => S3IdentityFolder::Identity(id),
-            Ok(_) | Err(_) => S3IdentityFolder::Unrelated,
+        match KeyringId::parse(keyring) {
+            Ok(id) if id.as_str() == keyring => S3KeyringFolder::Keyring(id),
+            Ok(_) | Err(_) => S3KeyringFolder::Unrelated,
         }
     }
 
-    /// The prefix that lists the namespaces in one identity's folder.
+    /// The prefix that lists the namespaces in one keyring's folder.
     #[must_use]
-    pub fn identity_namespaces_listing(&self, identity: &IdentityId) -> String {
+    pub fn keyring_namespaces_listing(&self, keyring: &KeyringId) -> String {
         format!(
             "{}/",
             self.key_prefix
-                .key_of(&PlacedNamespace::identity_log(identity.clone()).identity_dir())
+                .key_of(&PlacedNamespace::keyring_log(keyring.clone()).keyring_dir())
         )
     }
 
-    /// Read a folder an identity folder's listing reported: the identity's
+    /// Read a folder a keyring folder's listing reported: the keyring's
     /// log, a vault it files, or something unrelated.
     #[must_use]
     pub fn listed_namespace(&self, folder: &str) -> S3ListedNamespace {
-        let root = self.identity_folders_listing();
+        let root = self.keyring_folders_listing();
         let Some(rest) = folder
             .strip_prefix(root.as_str())
             .and_then(|rest| rest.strip_suffix('/'))
         else {
             return S3ListedNamespace::Unrelated;
         };
-        let Some((identity, namespace)) = rest.split_once('/') else {
+        let Some((keyring, namespace)) = rest.split_once('/') else {
             return S3ListedNamespace::Unrelated;
         };
-        match PlacedNamespace::from_folders(identity, namespace) {
+        match PlacedNamespace::from_folders(keyring, namespace) {
             Some(placed) => S3ListedNamespace::Namespace(placed),
             None => S3ListedNamespace::Unrelated,
         }
@@ -164,8 +164,8 @@ impl S3Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::{S3EventAddress, S3IdentityFolder, S3ListedEvent, S3ListedKey, S3ListedNamespace};
-    use crate::{EventId, IdentityId, PlacedNamespace, S3Connection, S3ConnectionDraft, StoreId};
+    use super::{S3EventAddress, S3KeyringFolder, S3ListedEvent, S3ListedKey, S3ListedNamespace};
+    use crate::{EventId, KeyringId, PlacedNamespace, S3Connection, S3ConnectionDraft, StoreId};
 
     const DIGEST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
 
@@ -177,7 +177,7 @@ mod tests {
     }
 
     struct Layout {
-        identity: IdentityId,
+        keyring: KeyringId,
         store: StoreId,
         event: EventId,
     }
@@ -185,18 +185,18 @@ mod tests {
     impl Layout {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                identity: IdentityId::parse("idn_abcdefghijk")?,
+                keyring: KeyringId::parse("idn_abcdefghijk")?,
                 store: StoreId::parse("store_abcdefghijk")?,
                 event: EventId::parse(&format!("sha256u:{DIGEST}"))?,
             })
         }
 
         fn vault(&self) -> PlacedNamespace {
-            PlacedNamespace::vault(self.identity.clone(), self.store.clone())
+            PlacedNamespace::vault(self.keyring.clone(), self.store.clone())
         }
 
         fn log(&self) -> PlacedNamespace {
-            PlacedNamespace::identity_log(self.identity.clone())
+            PlacedNamespace::keyring_log(self.keyring.clone())
         }
     }
 
@@ -237,7 +237,7 @@ mod tests {
             team.namespace_listing(&log),
             "team/vaults/meta-secret-nook/idn_abcdefghijk/log/events/"
         );
-        assert_eq!(root.identity_folders_listing(), "meta-secret-nook/");
+        assert_eq!(root.keyring_folders_listing(), "meta-secret-nook/");
         Ok(())
     }
 
@@ -271,18 +271,18 @@ mod tests {
     }
 
     #[test]
-    fn folder_listings_name_identities_and_their_namespaces() -> anyhow::Result<()> {
+    fn folder_listings_name_keyrings_and_their_namespaces() -> anyhow::Result<()> {
         let layout = Layout::new()?;
         let team = below("team")?;
-        let S3IdentityFolder::Identity(identity) =
-            team.listed_identity_folder("team/meta-secret-nook/idn_abcdefghijk/")
+        let S3KeyringFolder::Keyring(keyring) =
+            team.listed_keyring_folder("team/meta-secret-nook/idn_abcdefghijk/")
         else {
-            anyhow::bail!("an identity folder lists its namespaces");
+            anyhow::bail!("a keyring folder lists its namespaces");
         };
-        assert_eq!(identity, layout.identity);
+        assert_eq!(keyring, layout.keyring);
         // Its namespaces are listed below a prefix the layout builds again.
         assert_eq!(
-            team.identity_namespaces_listing(&identity),
+            team.keyring_namespaces_listing(&keyring),
             "team/meta-secret-nook/idn_abcdefghijk/"
         );
         for unrelated in [
@@ -292,8 +292,8 @@ mod tests {
             "team/meta-secret-nook/idn_abcdefghijk/log/",
         ] {
             assert_eq!(
-                team.listed_identity_folder(unrelated),
-                S3IdentityFolder::Unrelated,
+                team.listed_keyring_folder(unrelated),
+                S3KeyringFolder::Unrelated,
                 "{unrelated}"
             );
         }

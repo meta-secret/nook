@@ -1,12 +1,12 @@
-//! Admit tagged passkey keyrings at the browser storage boundary.
+//! Admit tagged passkey key stores at the browser storage boundary.
 use super::{VaultGenerationMigrationError, VaultGenerationValueV1};
 use nook_app_common::VersionFamily;
-use nook_auth2::{LocalIdentityKeyring, LocalIdentityKeyringVersions};
+use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
 use serde::Deserialize;
 
 impl VaultGenerationValueV1 {
-    /// Validate a protected keyring without decrypting or rewriting its contents.
-    pub fn read_keyring(&self) -> Result<LocalIdentityKeyring, VaultGenerationMigrationError> {
+    /// Validate a protected key store without decrypting or rewriting its contents.
+    pub fn read_key_store(&self) -> Result<LocalKeyStore, VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
         let Layout { family, .. } = serde_json::from_str(self.text()?).map_err(|_| invalid)?;
         let current = family.curr();
@@ -21,7 +21,7 @@ struct Layout {
     #[serde(flatten)]
     _shape: Tagged<Entries>,
     #[serde(flatten)]
-    family: LocalIdentityKeyringVersions,
+    family: LocalKeyStoreVersions,
 }
 
 // Serde can otherwise interpret a sequence as a struct, or a buffered
@@ -68,17 +68,17 @@ enum Protection {
 
 #[cfg(test)]
 pub(super) struct ProtectedFixture {
-    pub(super) directory: crate::IdentityDirectory,
+    pub(super) directory: crate::KeyringDirectory,
     pub(super) output: crate::WebAuthnPrfOutput,
-    keyring: LocalIdentityKeyring,
+    key_store: LocalKeyStore,
 }
 
 #[cfg(test)]
 impl ProtectedFixture {
     pub(super) fn new() -> anyhow::Result<Self> {
         let app_key = crate::AppKey::generate()?;
-        let identity = crate::IdentityDirectory::empty()
-            .create_identity(crate::IdentityCreation {
+        let keyring = crate::KeyringDirectory::empty()
+            .create_keyring(crate::KeyringCreation {
                 label: "Protected",
                 app_key: &app_key,
                 member_label: crate::MemberLabelState::Unnamed,
@@ -95,21 +95,21 @@ impl ProtectedFixture {
                 prf_output: &output,
             },
         )?;
-        let entry = crate::LocalIdentityKeyringEntry::protected(
-            identity.identity_id,
+        let entry = crate::LocalKeyStoreEntry::protected(
+            keyring.keyring_id,
             &app_key,
             wrapped,
             &"11".repeat(32),
         )?;
         Ok(Self {
-            directory: identity.directory,
+            directory: keyring.directory,
             output,
-            keyring: LocalIdentityKeyring::from_entries(vec![entry])?,
+            key_store: LocalKeyStore::from_entries(vec![entry])?,
         })
     }
 
     pub(super) fn encoded(&self) -> serde_json::Result<String> {
-        serde_json::to_string(&LocalIdentityKeyringVersions::from(self.keyring.clone()))
+        serde_json::to_string(&LocalKeyStoreVersions::from(self.key_store.clone()))
     }
 }
 
@@ -124,13 +124,13 @@ mod tests {
         assert!(serde_json::from_str::<Tagged<Entries>>(raw).is_ok());
         assert!(
             VaultGenerationValueV1::Text(raw.into())
-                .read_keyring()
+                .read_key_store()
                 .is_err()
         );
     }
 
     #[test]
-    fn keyring_rejects_unsupported_and_malformed_envelopes() {
+    fn key_store_rejects_unsupported_and_malformed_envelopes() {
         for invalid in [
             r#"{"version":{"V2":null},"data":{"entries":[]}}"#,
             r#"{"version":1,"entries":[]}"#,
@@ -163,7 +163,7 @@ mod tests {
         ] {
             assert!(
                 VaultGenerationValueV1::Text(invalid.into())
-                    .read_keyring()
+                    .read_key_store()
                     .is_err()
             );
         }
@@ -172,12 +172,12 @@ mod tests {
     #[test]
     fn positional_entries_and_protection_ordinals_cannot_select_a_key() -> anyhow::Result<()> {
         let fixture = ProtectedFixture::new()?;
-        let [entry] = fixture.keyring.entries() else {
+        let [entry] = fixture.key_store.entries() else {
             anyhow::bail!("fixture must contain one protected entry");
         };
         let protected = serde_json::to_string(entry.wrapped_app_key())?;
         let wire = fixture.encoded()?;
-        VaultGenerationValueV1::Text(wire.clone()).read_keyring()?;
+        VaultGenerationValueV1::Text(wire.clone()).read_key_store()?;
         let encoded = serde_json::to_string(entry)?;
         let positional = encoded
             .replacen(r#"{"identityId":"#, "[", 1)
@@ -196,7 +196,7 @@ mod tests {
         ] {
             assert!(
                 VaultGenerationValueV1::Text(invalid)
-                    .read_keyring()
+                    .read_key_store()
                     .is_err()
             );
         }
@@ -205,14 +205,14 @@ mod tests {
 
     #[test]
     fn malformed_wrapped_key_tags_are_rejected_even_with_valid_protection() -> anyhow::Result<()> {
-        let current = ProtectedFixture::new()?.keyring;
+        let current = ProtectedFixture::new()?.key_store;
         let [entry] = current.entries() else {
             anyhow::bail!("fixture must contain one protected entry");
         };
         let key = entry.wrapped_app_key();
         let payload = serde_json::to_string(key)?;
         let child = serde_json::to_string(&WrappedDeviceIdentityVersions::from(key.clone()))?;
-        let tagged = serde_json::to_string(&LocalIdentityKeyringVersions::from(current))?;
+        let tagged = serde_json::to_string(&LocalKeyStoreVersions::from(current))?;
         for invalid in [
             payload.clone(),
             child.replacen(r#""V2""#, "0", 1),
@@ -230,7 +230,7 @@ mod tests {
             let malformed = tagged.replacen(&child, &invalid, 1);
             assert!(
                 VaultGenerationValueV1::Text(malformed)
-                    .read_keyring()
+                    .read_key_store()
                     .is_err()
             );
         }

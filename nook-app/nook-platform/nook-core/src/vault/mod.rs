@@ -3,7 +3,7 @@
 pub(crate) mod database;
 pub(crate) mod device_access;
 pub(crate) mod domain_numbers;
-pub(crate) mod identity_health;
+pub(crate) mod keyring_health;
 pub(crate) mod passkey_detail_read;
 pub(crate) mod passkey_device_hint;
 pub(crate) mod secret_history;

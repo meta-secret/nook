@@ -7,17 +7,17 @@
 )]
 
 use nook_auth2::MemberLabel;
-use nook_event_log::IdentityEventV2;
+use nook_event_log::KeyringEventV2;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::errors::{EventError, ValidationError, VaultResult};
 use crate::{
     AppId, AppKey, CreationOrigin, CreationRpId, CreatorDevice, CreatorDeviceRequest,
-    CredentialCheckReport, FilingIdentity, IdentityControlLog, IdentityControlOperation,
-    IdentityControlState, IdentityControlVault, IdentityEvent, IdentityMemberKeys,
-    IdentityMemberKind, IdentityProvenance, KnownVaultName, ObservedRpId, ProviderInstant,
-    ProviderVaultName, ProviderVaultSummary, ProviderVaultTime, StoreId, VaultCheckOutcome,
+    CredentialCheckReport, FilingKeyring, KeyringControlLog, KeyringControlOperation,
+    KeyringControlState, KeyringControlVault, KeyringEvent, KeyringMemberKeys, KeyringMemberKind,
+    KeyringProvenance, KnownVaultName, ObservedRpId, ProviderInstant, ProviderVaultName,
+    ProviderVaultSummary, ProviderVaultTime, StoreId, VaultCheckOutcome,
 };
 
 /// The recorded origin includes the port where relevant. A relying party
@@ -38,11 +38,11 @@ pub enum ProviderSiteHint {
     },
 }
 
-impl From<&IdentityProvenance> for ProviderSiteHint {
-    fn from(provenance: &IdentityProvenance) -> Self {
+impl From<&KeyringProvenance> for ProviderSiteHint {
+    fn from(provenance: &KeyringProvenance) -> Self {
         match provenance {
-            IdentityProvenance::Unrecorded => Self::Unrecorded,
-            IdentityProvenance::Recorded { origin, rp_id, .. } => match rp_id.signed() {
+            KeyringProvenance::Unrecorded => Self::Unrecorded,
+            KeyringProvenance::Recorded { origin, rp_id, .. } => match rp_id.signed() {
                 CreationRpId::Unrecorded => Self::Recorded {
                     origin: origin.clone(),
                 },
@@ -59,7 +59,7 @@ impl From<&IdentityProvenance> for ProviderSiteHint {
 /// members. The original founder may have since left the keyring.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "state")]
-pub enum KeyringCreation {
+pub enum ProviderKeyringCreation {
     Unavailable,
     Verified {
         created_at: ProviderVaultTime,
@@ -90,10 +90,10 @@ pub enum ProviderVaultRegistrar {
 /// Keep the projected membership and the signed events it references
 /// together for both public and member-only reads.
 pub(crate) struct VerifiedKeyring<'a> {
-    log: &'a IdentityControlLog,
-    state: IdentityControlState,
-    genesis: &'a IdentityEvent,
-    founder: &'a IdentityMemberKeys,
+    log: &'a KeyringControlLog,
+    state: KeyringControlState,
+    genesis: &'a KeyringEvent,
+    founder: &'a KeyringMemberKeys,
 }
 
 pub(crate) enum MemberAccess {
@@ -102,19 +102,19 @@ pub(crate) enum MemberAccess {
 }
 
 impl<'a> VerifiedKeyring<'a> {
-    pub(crate) fn read(log: &'a IdentityControlLog) -> VaultResult<Self> {
-        let state = IdentityControlState::project(log)?;
+    pub(crate) fn read(log: &'a KeyringControlLog) -> VaultResult<Self> {
+        let state = KeyringControlState::project(log)?;
         let genesis = log
             .genesis_id()
             .and_then(|id| log.event(id))
             .ok_or_else(|| {
-                EventError::IdentityControlInvalid("missing identity genesis".to_owned())
+                EventError::KeyringControlInvalid("missing keyring genesis".to_owned())
             })?;
-        let [IdentityControlOperation::IdentityCreated { founder }] =
+        let [KeyringControlOperation::KeyringCreated { founder }] =
             genesis.body.operations.as_slice()
         else {
             return Err(
-                EventError::IdentityControlInvalid("invalid identity genesis".to_owned()).into(),
+                EventError::KeyringControlInvalid("invalid keyring genesis".to_owned()).into(),
             );
         };
         Ok(Self {
@@ -125,11 +125,11 @@ impl<'a> VerifiedKeyring<'a> {
         })
     }
 
-    pub(crate) fn state(&self) -> &IdentityControlState {
+    pub(crate) fn state(&self) -> &KeyringControlState {
         &self.state
     }
 
-    fn registration(&self, vault: &IdentityControlVault) -> VaultResult<&IdentityEvent> {
+    fn registration(&self, vault: &KeyringControlVault) -> VaultResult<&KeyringEvent> {
         Ok(self
             .log
             .event(&vault.registered_in)
@@ -138,7 +138,7 @@ impl<'a> VerifiedKeyring<'a> {
             })?)
     }
 
-    fn registrar(&self, event: &IdentityEvent) -> ProviderVaultRegistrar {
+    fn registrar(&self, event: &KeyringEvent) -> ProviderVaultRegistrar {
         let mut matching = self.state.app_members().filter(|(member, _)| {
             member.keys.signing_public_key == event.body.actor_signing_public_key
         });
@@ -189,7 +189,7 @@ impl<'a> VerifiedKeyring<'a> {
     pub(crate) fn access(&self, app_key: &AppKey) -> MemberAccess {
         match self.state.member(app_key.app_id()) {
             Some(member)
-                if matches!(member.kind, IdentityMemberKind::App { .. })
+                if matches!(member.kind, KeyringMemberKind::App { .. })
                     && member.keys.encryption_public_key == app_key.public_key() =>
             {
                 MemberAccess::Granted
@@ -198,12 +198,12 @@ impl<'a> VerifiedKeyring<'a> {
         }
     }
 
-    pub(crate) fn creation(&self, app_key: &AppKey) -> VaultResult<KeyringCreation> {
+    pub(crate) fn creation(&self, app_key: &AppKey) -> VaultResult<ProviderKeyringCreation> {
         if let MemberAccess::Denied = self.access(app_key) {
-            return Ok(KeyringCreation::Unavailable);
+            return Ok(ProviderKeyringCreation::Unavailable);
         }
         let provenance = self.genesis.provenance();
-        Ok(KeyringCreation::Verified {
+        Ok(ProviderKeyringCreation::Verified {
             created_at: ProviderVaultTime::try_from(self.genesis)?,
             site: ProviderSiteHint::from(provenance),
             creator: ProviderKeyringDevice::from(self.founder),
@@ -217,8 +217,8 @@ impl<'a> VerifiedKeyring<'a> {
 
     pub(crate) fn devices(&self, app_key: &AppKey) -> VaultResult<ProviderKeyringDevices> {
         match self.creation(app_key)? {
-            KeyringCreation::Unavailable => Ok(ProviderKeyringDevices::Locked),
-            KeyringCreation::Verified {
+            ProviderKeyringCreation::Unavailable => Ok(ProviderKeyringDevices::Locked),
+            ProviderKeyringCreation::Verified {
                 creator,
                 creator_device,
                 registrations,
@@ -237,10 +237,10 @@ impl<'a> VerifiedKeyring<'a> {
     }
 }
 
-impl TryFrom<&IdentityEventV2> for ProviderVaultTime {
+impl TryFrom<&KeyringEventV2> for ProviderVaultTime {
     type Error = ValidationError;
 
-    fn try_from(event: &IdentityEventV2) -> Result<Self, Self::Error> {
+    fn try_from(event: &KeyringEventV2) -> Result<Self, Self::Error> {
         Ok(Self::Reported {
             at: ProviderInstant::parse_rfc3339(event.body.created_at.as_str())?,
         })
@@ -248,24 +248,24 @@ impl TryFrom<&IdentityEventV2> for ProviderVaultTime {
 }
 
 /// A keyring discovered from its control log. Vault namespaces retain
-/// lightweight filing identities, rather than repeating each keyring's roster.
+/// lightweight filing keyrings, rather than repeating each keyring's roster.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-pub struct ProviderListedIdentity {
-    pub identity: FilingIdentity,
+pub struct ProviderListedKeyring {
+    pub keyring: FilingKeyring,
     pub details: ProviderKeyringDetails,
 }
 
-impl ProviderListedIdentity {
+impl ProviderListedKeyring {
     /// Only a check that opened this keyring can reveal its member details.
     /// A grant for an individual vault can still supply the vault's name.
     pub(crate) fn after_checks(&self, checks: &[CredentialCheckReport]) -> ProviderKeyringDetails {
         let mut details = self.details.clone();
         details.devices = checks
             .iter()
-            .flat_map(|report| &report.identities)
+            .flat_map(|report| &report.keyrings)
             .find(|checked| {
-                checked.identity_id == self.identity.identity_id
-                    && checked.outcome == crate::IdentityCheckOutcome::Opens
+                checked.keyring_id == self.keyring.keyring_id
+                    && checked.outcome == crate::KeyringCheckOutcome::Opens
             })
             .map_or(ProviderKeyringDevices::Locked, |checked| {
                 checked.devices.clone()
@@ -344,8 +344,8 @@ pub struct ProviderKeyringDevice {
     pub label: MemberLabel,
 }
 
-impl From<&IdentityMemberKeys> for ProviderKeyringDevice {
-    fn from(member: &IdentityMemberKeys) -> Self {
+impl From<&KeyringMemberKeys> for ProviderKeyringDevice {
+    fn from(member: &KeyringMemberKeys) -> Self {
         Self {
             app_id: member.app_id.clone(),
             label: MemberLabel::from_trusted(member.label.as_str().trim().to_owned()),
@@ -383,8 +383,8 @@ impl ProviderVaultNameLookup<'_> {
             ProviderVaultName::Named { .. } => self.name.clone(),
             ProviderVaultName::Unknown => checks
                 .iter()
-                .flat_map(|report| &report.identities)
-                .flat_map(|identity| &identity.vaults)
+                .flat_map(|report| &report.keyrings)
+                .flat_map(|keyring| &keyring.vaults)
                 .filter(|vault| &vault.store_id == self.store_id)
                 .find_map(|vault| match &vault.outcome {
                     VaultCheckOutcome::Opens {

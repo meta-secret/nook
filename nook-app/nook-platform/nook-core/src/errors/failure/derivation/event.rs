@@ -45,9 +45,9 @@ impl From<&EventError> for NookFailure {
             | EventError::ProjectionReplayMismatch
             | EventError::MissingOutboxEntry
             | EventError::MissingGenesisBytes
-            | EventError::UnsupportedIdentitySchemaVersion { .. }
-            | EventError::IdentityControlInvalid(_)
-            | EventError::IdentityApprovalIncomplete { .. } => {
+            | EventError::UnsupportedKeyringSchemaVersion { .. }
+            | EventError::KeyringControlInvalid(_)
+            | EventError::KeyringApprovalIncomplete { .. } => {
                 Self::Vault(VaultFailure::Event(EventErrorKind::from(error)))
             }
         }

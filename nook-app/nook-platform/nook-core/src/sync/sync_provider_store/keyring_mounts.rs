@@ -1,34 +1,32 @@
-//! Identity-scoped provider mounts: which local provider rows replicate the
-//! identity control log and each owned vault, and at which remote namespace.
+//! Keyring-scoped provider mounts: which local provider rows replicate the
+//! keyring control log and each owned vault, and at which remote namespace.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_auth2::{IdentityId, StoreId};
-use nook_event_log::{
-    EventLogLocation, IdentityMountTarget, IdentityProviderMount, ProviderMountId,
-};
+use nook_auth2::{KeyringId, StoreId};
+use nook_event_log::{EventLogLocation, KeyringMountTarget, KeyringProviderMount, ProviderMountId};
 
 use crate::{
     LocalFolderHandleId, ProviderRows, StorageConnection, StorageProvider, StoredProvider,
 };
 
-/// Whether a provider row can carry an identity's control log.
+/// Whether a provider row can carry a keyring's control log.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IdentityMountCapability {
-    /// The row replicates the identity log and every vault at their
+pub enum KeyringMountCapability {
+    /// The row replicates the keyring log and every vault at their
     /// namespaces.
-    Mountable(IdentityMountTarget),
+    Mountable(KeyringMountTarget),
     /// This browser's store never leaves this installation.
     LocalOnly,
 }
 
-/// Whether another device can reach a provider row to join the identity.
+/// Whether another device can reach a provider row to join the keyring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceJoinReach {
-    /// A cloud mount every app of the identity can reach.
+    /// A cloud mount every app of the keyring can reach.
     OtherDevices,
     /// The row lives on this device only.
     ThisDeviceOnly,
@@ -43,9 +41,9 @@ pub enum ProviderVaultPlacement {
     ThisBrowser,
 }
 
-/// Where a vault the identity granted is read when it opens through a row.
+/// Where a vault the keyring granted is read when it opens through a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IdentityVaultReach {
+pub enum KeyringVaultReach {
     /// The manager opens the vault through the row's connection.
     Connection(StorageConnection),
     /// A local folder is a copy of a browser's store, not a connection: a
@@ -71,49 +69,49 @@ pub struct ProviderReplicationTarget {
 impl StorageProvider {
     /// Credential-free mount target of this row.
     #[must_use]
-    pub fn identity_mount_capability(&self) -> IdentityMountCapability {
-        self.provider.identity_mount_capability()
+    pub fn keyring_mount_capability(&self) -> KeyringMountCapability {
+        self.provider.keyring_mount_capability()
     }
 
-    /// A joining app reads the identity log through a mount it can reach, so
+    /// A joining app reads the keyring log through a mount it can reach, so
     /// only cloud mounts carry joins. A local folder is chosen per
     /// installation.
     #[must_use]
     pub fn device_join_reach(&self) -> DeviceJoinReach {
-        match self.identity_mount_capability() {
-            IdentityMountCapability::Mountable(IdentityMountTarget::LocalFolder { .. })
-            | IdentityMountCapability::LocalOnly => DeviceJoinReach::ThisDeviceOnly,
-            IdentityMountCapability::Mountable(
-                IdentityMountTarget::Github { .. }
-                | IdentityMountTarget::GoogleDrive { .. }
-                | IdentityMountTarget::ICloud { .. }
-                | IdentityMountTarget::S3(_),
+        match self.keyring_mount_capability() {
+            KeyringMountCapability::Mountable(KeyringMountTarget::LocalFolder { .. })
+            | KeyringMountCapability::LocalOnly => DeviceJoinReach::ThisDeviceOnly,
+            KeyringMountCapability::Mountable(
+                KeyringMountTarget::Github { .. }
+                | KeyringMountTarget::GoogleDrive { .. }
+                | KeyringMountTarget::ICloud { .. }
+                | KeyringMountTarget::S3(_),
             ) => DeviceJoinReach::OtherDevices,
         }
     }
 
-    /// How a vault the identity granted opens through this row.
+    /// How a vault the keyring granted opens through this row.
     #[must_use]
-    pub fn identity_vault_reach(&self) -> IdentityVaultReach {
+    pub fn keyring_vault_reach(&self) -> KeyringVaultReach {
         match &self.provider {
             StoredProvider::LocalFolder(folder) => {
-                IdentityVaultReach::FolderRecords(folder.handle_id.clone())
+                KeyringVaultReach::FolderRecords(folder.handle_id.clone())
             }
             StoredProvider::Local {}
             | StoredProvider::Github(_)
             | StoredProvider::OauthFile(_)
-            | StoredProvider::S3(_) => IdentityVaultReach::Connection(self.storage_connection()),
+            | StoredProvider::S3(_) => KeyringVaultReach::Connection(self.storage_connection()),
         }
     }
 
     /// Where this row stores one vault's events.
     #[must_use]
     pub fn vault_placement(&self, store_id: &StoreId) -> ProviderVaultPlacement {
-        match self.identity_mount_capability() {
-            IdentityMountCapability::Mountable(_) => {
+        match self.keyring_mount_capability() {
+            KeyringMountCapability::Mountable(_) => {
                 ProviderVaultPlacement::Mounted(EventLogLocation::Vault(store_id.clone()))
             }
-            IdentityMountCapability::LocalOnly => ProviderVaultPlacement::ThisBrowser,
+            KeyringMountCapability::LocalOnly => ProviderVaultPlacement::ThisBrowser,
         }
     }
 }
@@ -134,33 +132,33 @@ impl ProviderRows<'_> {
             .collect()
     }
 
-    /// Rows that replicate the identity control log: every remote mount.
+    /// Rows that replicate the keyring control log: every remote mount.
     #[must_use]
-    pub fn identity_replication(&self, identity_id: &IdentityId) -> Vec<ProviderReplicationTarget> {
+    pub fn keyring_replication(&self, keyring_id: &KeyringId) -> Vec<ProviderReplicationTarget> {
         self.providers
             .iter()
             .filter(|provider| {
                 matches!(
-                    provider.identity_mount_capability(),
-                    IdentityMountCapability::Mountable(_)
+                    provider.keyring_mount_capability(),
+                    KeyringMountCapability::Mountable(_)
                 )
             })
             .map(|provider| ProviderReplicationTarget {
                 provider: provider.clone(),
-                location: EventLogLocation::Identity(identity_id.clone()),
+                location: EventLogLocation::Keyring(keyring_id.clone()),
             })
             .collect()
     }
 
-    /// Mount records for rows the identity log does not list yet. A row maps
+    /// Mount records for rows the keyring log does not list yet. A row maps
     /// to an existing mount when their credential-free targets are equal.
     pub fn unrecorded_mounts(
         &self,
-        recorded: &[IdentityProviderMount],
-    ) -> nook_event_log::EventResult<Vec<IdentityProviderMount>> {
-        let mut mounts: Vec<IdentityProviderMount> = Vec::new();
+        recorded: &[KeyringProviderMount],
+    ) -> nook_event_log::EventResult<Vec<KeyringProviderMount>> {
+        let mut mounts: Vec<KeyringProviderMount> = Vec::new();
         for provider in self.providers {
-            let IdentityMountCapability::Mountable(target) = provider.identity_mount_capability()
+            let KeyringMountCapability::Mountable(target) = provider.keyring_mount_capability()
             else {
                 continue;
             };
@@ -171,7 +169,7 @@ impl ProviderRows<'_> {
             if known {
                 continue;
             }
-            mounts.push(IdentityProviderMount {
+            mounts.push(KeyringProviderMount {
                 mount_id: ProviderMountId::generate()?,
                 label: provider.label.clone(),
                 target,
@@ -199,11 +197,11 @@ impl ProviderRows<'_> {
 mod tests {
     use std::slice;
 
-    use nook_auth2::{IdentityId, StoreId};
-    use nook_event_log::{EventLogLocation, IdentityMountTarget, S3MountTarget};
+    use nook_auth2::{KeyringId, StoreId};
+    use nook_event_log::{EventLogLocation, KeyringMountTarget, S3MountTarget};
 
     use super::{
-        DeviceJoinReach, IdentityMountCapability, IdentityVaultReach, ProviderRowLookup,
+        DeviceJoinReach, KeyringMountCapability, KeyringVaultReach, ProviderRowLookup,
         ProviderVaultPlacement,
     };
     use crate::{
@@ -262,15 +260,13 @@ mod tests {
     fn a_granted_vault_opens_from_a_local_folder_s_own_records() -> anyhow::Result<()> {
         let folder = StorageProvider::fixture("folder", StoredProvider::local_folder_fixture()?);
         assert_eq!(
-            folder.identity_vault_reach(),
-            IdentityVaultReach::FolderRecords(LocalFolderHandleId::try_from(
-                "handle-1".to_owned()
-            )?)
+            folder.keyring_vault_reach(),
+            KeyringVaultReach::FolderRecords(LocalFolderHandleId::try_from("handle-1".to_owned())?)
         );
         let store_id = StoreId::generate()?;
         assert_eq!(
-            local("local", &store_id).identity_vault_reach(),
-            IdentityVaultReach::Connection(StorageConnection::Local)
+            local("local", &store_id).keyring_vault_reach(),
+            KeyringVaultReach::Connection(StorageConnection::Local)
         );
         for provider in [
             StoredProvider::github_fixture()?,
@@ -280,18 +276,18 @@ mod tests {
         ] {
             let row = StorageProvider::fixture("cloud", provider);
             assert_eq!(
-                row.identity_vault_reach(),
-                IdentityVaultReach::Connection(row.storage_connection())
+                row.keyring_vault_reach(),
+                KeyringVaultReach::Connection(row.storage_connection())
             );
         }
         Ok(())
     }
 
     #[test]
-    fn every_remote_mount_replicates_the_identity_and_each_vault_in_its_namespace()
+    fn every_remote_mount_replicates_the_keyring_and_each_vault_in_its_namespace()
     -> anyhow::Result<()> {
         let store_id = StoreId::generate()?;
-        let identity = IdentityId::generate()?;
+        let keyring = KeyringId::generate()?;
         let this_browser = local("local", &store_id);
         let github = StorageProvider::fixture("github", StoredProvider::github_fixture()?);
         let providers = vec![this_browser.clone(), github.clone()];
@@ -303,8 +299,8 @@ mod tests {
             vec![("github", EventLogLocation::Vault(store_id.clone()))]
         );
         assert_eq!(
-            ids(&rows.identity_replication(&identity)),
-            vec![("github", EventLogLocation::Identity(identity.clone()))]
+            ids(&rows.keyring_replication(&keyring)),
+            vec![("github", EventLogLocation::Keyring(keyring.clone()))]
         );
         assert_eq!(
             this_browser.vault_placement(&store_id),
@@ -326,8 +322,8 @@ mod tests {
     fn an_s3_row_is_one_mount_whatever_key_or_region_reaches_it() -> anyhow::Result<()> {
         let device_a = s3("s3-a", "device-a", "us-east-1")?;
         assert_eq!(
-            device_a.identity_mount_capability(),
-            IdentityMountCapability::Mountable(IdentityMountTarget::S3(S3MountTarget {
+            device_a.keyring_mount_capability(),
+            KeyringMountCapability::Mountable(KeyringMountTarget::S3(S3MountTarget {
                 endpoint: "http://127.0.0.1:8333".to_owned(),
                 bucket: "nook-dev".to_owned(),
                 key_prefix: S3KeyPrefix::parse("e2e/run-1")?,
@@ -371,10 +367,10 @@ mod tests {
                 .map(|mount| &mount.target)
                 .collect::<Vec<_>>(),
             vec![
-                &IdentityMountTarget::Github {
+                &KeyringMountTarget::Github {
                     repository: "team-vault".to_owned()
                 },
-                &IdentityMountTarget::GoogleDrive {
+                &KeyringMountTarget::GoogleDrive {
                     folder_id: "folder-1".to_owned()
                 },
             ]

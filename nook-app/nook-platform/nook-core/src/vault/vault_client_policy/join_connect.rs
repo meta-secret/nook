@@ -1,4 +1,4 @@
-//! Where connect opens a vault while this browser joins an identity: through
+//! Where connect opens a vault while this browser joins a keyring: through
 //! the first sync row of the join, or through the draft being set up.
 
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,7 @@ pub enum JoinConnectSource {
 }
 
 impl JoinConnectRequest {
-    /// A session that is not signed in, joins an identity, and has a sync
+    /// A session that is not signed in, joins a keyring, and has a sync
     /// row connects through the first one; anything else reads the draft.
     #[must_use]
     pub fn source(&self) -> JoinConnectSource {

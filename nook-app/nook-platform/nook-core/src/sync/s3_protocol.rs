@@ -34,7 +34,7 @@ pub use heads::{
     S3PreviousSegment, S3PublisherHeads, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
 };
 pub use object_keys::{
-    S3EventAddress, S3IdentityFolder, S3ListedEvent, S3ListedKey, S3ListedNamespace,
+    S3EventAddress, S3KeyringFolder, S3ListedEvent, S3ListedKey, S3ListedNamespace,
 };
 pub use request::{
     S3HttpRequest, S3ListObjects, S3ListPage, S3ObjectUpload, S3RequestSigner, S3SigningError,

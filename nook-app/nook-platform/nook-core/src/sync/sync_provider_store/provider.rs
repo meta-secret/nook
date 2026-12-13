@@ -10,12 +10,12 @@
 //! its folder, an iCloud row its share, every remote row its credential. The
 //! stages before that live in the [`crate::ProviderDraft`].
 
-use nook_event_log::IdentityMountTarget;
+use nook_event_log::KeyringMountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::{
-    IdentityMountCapability, ProviderKind, ProviderSecretText, ProviderStorageDetailLabels,
+    KeyringMountCapability, ProviderKind, ProviderSecretText, ProviderStorageDetailLabels,
     ProviderTargetKey, S3Connection, StorageConnection, StoredGithubRepository,
 };
 
@@ -111,21 +111,21 @@ impl StoredProvider {
         }
     }
 
-    /// Every remote provider mounts the identity; this browser's store
+    /// Every remote provider mounts the keyring; this browser's store
     /// stays here.
     #[must_use]
-    pub fn identity_mount_capability(&self) -> IdentityMountCapability {
+    pub fn keyring_mount_capability(&self) -> KeyringMountCapability {
         match self {
-            Self::Local {} => IdentityMountCapability::LocalOnly,
+            Self::Local {} => KeyringMountCapability::LocalOnly,
             Self::LocalFolder(folder) => {
-                IdentityMountCapability::Mountable(IdentityMountTarget::LocalFolder {
+                KeyringMountCapability::Mountable(KeyringMountTarget::LocalFolder {
                     directory_name: folder.directory_name.as_str().to_owned(),
                 })
             }
-            Self::Github(github) => IdentityMountCapability::Mountable(github.mount_target()),
-            Self::OauthFile(oauth) => IdentityMountCapability::Mountable(oauth.mount_target()),
-            // Every device of the identity reaches the bucket with its own key.
-            Self::S3(connection) => IdentityMountCapability::Mountable(connection.mount_target()),
+            Self::Github(github) => KeyringMountCapability::Mountable(github.mount_target()),
+            Self::OauthFile(oauth) => KeyringMountCapability::Mountable(oauth.mount_target()),
+            // Every device of the keyring reaches the bucket with its own key.
+            Self::S3(connection) => KeyringMountCapability::Mountable(connection.mount_target()),
         }
     }
 
@@ -194,7 +194,7 @@ impl StoredProvider {
 mod tests {
     use super::{GithubProvider, LocalFolderProvider, OAuthFileProvider, StoredProvider};
     use crate::{
-        IdentityMountCapability, OAuthAccountIdentity, OAuthFilePreset, ProviderKind,
+        KeyringMountCapability, OAuthAccountIdentity, OAuthFilePreset, ProviderKind,
         ProviderSecretText, ProviderStorageDetailLabels, S3Connection, StorageConnection,
     };
     use serde_json::json;
@@ -377,13 +377,13 @@ mod tests {
             StorageConnection::S3 { .. }
         ));
         assert_eq!(
-            local.identity_mount_capability(),
-            IdentityMountCapability::LocalOnly
+            local.keyring_mount_capability(),
+            KeyringMountCapability::LocalOnly
         );
         for remote in [&folder, &github, &drive, &icloud, &s3] {
             assert!(matches!(
-                remote.identity_mount_capability(),
-                IdentityMountCapability::Mountable(_)
+                remote.keyring_mount_capability(),
+                KeyringMountCapability::Mountable(_)
             ));
         }
         assert_eq!(local.target_key(), "local".to_owned().into());

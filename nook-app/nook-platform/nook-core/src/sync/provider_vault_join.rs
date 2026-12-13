@@ -61,8 +61,8 @@ impl ProviderVaultAccessRequest<'_> {
 mod tests {
     use super::*;
     use crate::{
-        EventId, GenesisImportPayload, GenesisImportRequest, IdentityId, ListingAppKey,
-        ListingIdentity, ListingLocalIdentity, ProviderVaultEvents, ProviderVaultStanding,
+        EventId, GenesisImportPayload, GenesisImportRequest, KeyringId, ListingAppKey,
+        ListingKeyring, ListingLocalKeyring, ProviderVaultEvents, ProviderVaultStanding,
     };
 
     #[test]
@@ -110,10 +110,10 @@ mod tests {
                 },
             ],
         }
-        .inspect(&ListingIdentity::InUse(ListingAppKey {
+        .inspect(&ListingKeyring::InUse(ListingAppKey {
             app_id: app_key.app_id().clone(),
-            identity_id: IdentityId::parse("idn_requesterrq")?,
-            local: ListingLocalIdentity::InUse,
+            keyring_id: KeyringId::parse("idn_requesterrq")?,
+            local: ListingLocalKeyring::InUse,
         }))?;
         assert_eq!(inspection.standing, ProviderVaultStanding::Requested);
         Ok(())

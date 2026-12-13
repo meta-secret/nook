@@ -2,15 +2,15 @@
 //! The observer never authenticates a vault or opens a wrapped key.
 mod storage;
 pub use storage::{
-    KeyringEnvelopeVersion, SimpleIdentityEvidence, SimpleKeyringHeader, SimpleKeyringSchema,
+    KeyringEnvelopeVersion, SimpleKeyringEvidence, SimpleKeyringHeader, SimpleKeyringSchema,
     SimpleKeyringStorage, SimpleLocalContents, SimpleLocalGeneration, SimpleLocalMigration,
     SimpleLocalState, SimpleVaultStorage,
 };
 
 use super::{Catalog, Release, SimpleReleaseBuild, SimpleReleaseCatalog, SimpleReleaseRow};
-use crate::{LOCAL_IDENTITY_KEYRING_VERSION, VaultGenerationFormat, VaultGenerationLineage};
+use crate::{LOCAL_KEY_STORE_VERSION, VaultGenerationFormat, VaultGenerationLineage};
 use nook_app_common::Versioned;
-use nook_auth2::LocalIdentityKeyringV2;
+use nook_auth2::LocalKeyStoreV2;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tsify::Tsify;
@@ -141,8 +141,8 @@ impl SimpleReleaseCapabilities {
     #[must_use]
     pub fn compiled(direct: VaultGenerationFormat) -> Self {
         const {
-            let current = LOCAL_IDENTITY_KEYRING_VERSION;
-            assert!(matches!(current, LocalIdentityKeyringV2::VERSION));
+            let current = LOCAL_KEY_STORE_VERSION;
+            assert!(matches!(current, LocalKeyStoreV2::VERSION));
         };
         HeaderProfile::BrowserKeyringV2.capabilities(direct)
     }
@@ -437,7 +437,7 @@ impl SimpleCompatibilityReport {
                 })
                 .collect();
             let vault_storage = generation.contents.vault_storage(generation.format);
-            let keyring_storage = generation.keyring.storage(generation.identity_evidence);
+            let keyring_storage = generation.keyring.storage(generation.keyring_evidence);
             report.groups.push(SimpleCompatibilityGroup {
                 guidance: SimpleReleaseGuidance::from_rows(
                     &rows,
@@ -515,7 +515,7 @@ mod tests {
         keyring: SimpleKeyringHeader,
     ) -> SimpleLocalGeneration {
         SimpleLocalGeneration {
-            identity_evidence: SimpleIdentityEvidence::Absent,
+            keyring_evidence: SimpleKeyringEvidence::Absent,
             migration: SimpleLocalMigration::NoKnownBlocker,
             format,
             state,
@@ -732,12 +732,12 @@ mod tests {
             }
         );
         assert_eq!(
-            vault_only.keyring.storage(vault_only.identity_evidence),
+            vault_only.keyring.storage(vault_only.keyring_evidence),
             SimpleKeyringStorage::Absent
         );
         vault_only.keyring = SimpleKeyringHeader::Unknown;
         assert_eq!(
-            vault_only.keyring.storage(vault_only.identity_evidence),
+            vault_only.keyring.storage(vault_only.keyring_evidence),
             SimpleKeyringStorage::Unknown
         );
         assert_eq!(
@@ -753,7 +753,7 @@ mod tests {
             SimpleKeyringHeader::V2,
         );
         assert_eq!(
-            keyring_only.keyring.storage(keyring_only.identity_evidence),
+            keyring_only.keyring.storage(keyring_only.keyring_evidence),
             SimpleKeyringStorage::Observed {
                 version: "2.0.0".into(),
                 envelope_version: KeyringEnvelopeVersion::V2
@@ -765,7 +765,7 @@ mod tests {
         );
         keyring_only.keyring = SimpleKeyringHeader::Other(ObjectVersion::new(9).into());
         assert_eq!(
-            keyring_only.keyring.storage(keyring_only.identity_evidence),
+            keyring_only.keyring.storage(keyring_only.keyring_evidence),
             SimpleKeyringStorage::Unsupported {
                 envelope_version: ObjectVersion::new(9).into()
             }
@@ -776,14 +776,14 @@ mod tests {
             SimpleLocalContents::Other,
             SimpleKeyringHeader::Absent,
         );
-        metadata.identity_evidence = SimpleIdentityEvidence::Directory;
+        metadata.keyring_evidence = SimpleKeyringEvidence::Directory;
         assert_eq!(
-            metadata.keyring.storage(metadata.identity_evidence),
+            metadata.keyring.storage(metadata.keyring_evidence),
             SimpleKeyringStorage::Unknown
         );
-        metadata.identity_evidence = SimpleIdentityEvidence::ControlLog;
+        metadata.keyring_evidence = SimpleKeyringEvidence::ControlLog;
         assert_eq!(
-            metadata.keyring.storage(metadata.identity_evidence),
+            metadata.keyring.storage(metadata.keyring_evidence),
             SimpleKeyringStorage::Unversioned
         );
         assert_eq!(

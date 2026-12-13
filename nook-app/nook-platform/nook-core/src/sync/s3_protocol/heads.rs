@@ -167,7 +167,7 @@ impl Address {
             connection.endpoint.as_str(),
             connection.region.as_str(),
             connection.bucket.as_str(),
-            &connection.identity_folders_listing(),
+            &connection.keyring_folders_listing(),
             connection.access_key_id.as_str(),
         ] {
             hash.update(part.len().to_be_bytes());
@@ -185,18 +185,18 @@ impl Address {
 }
 
 impl S3HeadNamespace<'_> {
-    /// A restart must still detect a vault moved under a different identity.
+    /// A restart must still detect a vault moved under a different keyring.
     /// Its denial-only floor uses the logical log, while every segment binds
     /// the full placement. Neither key contains provider credentials.
     #[must_use]
     pub fn cache_key(self) -> String {
         match self.placed.location() {
             EventLogLocation::Vault(store) => Self::vault_cache_key(self.connection, store),
-            EventLogLocation::Identity(identity) => hex::encode(
+            EventLogLocation::Keyring(keyring) => hex::encode(
                 Sha256::new()
                     .chain_update(Address::provider(self.connection).0)
                     .chain_update(b"identity:")
-                    .chain_update(identity.as_str())
+                    .chain_update(keyring.as_str())
                     .finalize(),
             ),
         }
@@ -216,7 +216,7 @@ impl S3HeadNamespace<'_> {
     fn directory(self) -> String {
         self.connection.key_prefix.key_of(&format!(
             "{}/{}",
-            self.placed.identity_dir(),
+            self.placed.keyring_dir(),
             self.placed.folder_name()
         ))
     }
@@ -694,7 +694,7 @@ impl S3SegmentWrite {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{IdentityId, S3ConnectionDraft};
+    use crate::{KeyringId, S3ConnectionDraft};
     use http::StatusCode;
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -711,7 +711,7 @@ mod tests {
             Ok(Self {
                 connection: S3Connection::fixture()?,
                 placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_abcdefghijk")?,
                 ),
                 device: AppId::parse("0123456789abcdef")?,
@@ -912,7 +912,7 @@ mod tests {
         other.device = AppId::parse("fedcba9876543210")?;
         let mut moved = Fixture::new()?;
         moved.placed = PlacedNamespace::vault(
-            IdentityId::parse("idn_lmnopqrstuv")?,
+            KeyringId::parse("idn_lmnopqrstuv")?,
             StoreId::parse("store_abcdefghijk")?,
         );
         assert_eq!(moved.scope().cache_key(), fixture.scope().cache_key());

@@ -12,7 +12,7 @@ use nook_companion_core::{
 };
 
 use crate::{
-    IdentityAppInventoryError, IdentityAppInventoryErrorKind, PasskeyDetailReadError,
+    KeyringAppInventoryError, KeyringAppInventoryErrorKind, PasskeyDetailReadError,
     PasskeyDetailReadErrorKind, ProviderDraftMismatch, SecretHistoryError, SecretHistoryErrorKind,
     SentinelDeliveryNotPending, VaultHostPolicyError, VaultHostPolicyErrorKind,
 };
@@ -47,14 +47,14 @@ impl From<&PasskeyDetailReadError> for NookFailure {
     }
 }
 
-impl From<&IdentityAppInventoryError> for NookFailure {
-    fn from(error: &IdentityAppInventoryError) -> Self {
+impl From<&KeyringAppInventoryError> for NookFailure {
+    fn from(error: &KeyringAppInventoryError) -> Self {
         match error {
-            IdentityAppInventoryError::Event(inner) => Self::from(inner),
-            IdentityAppInventoryError::Member(inner) => Self::from(inner),
-            IdentityAppInventoryError::IncompleteHistory
-            | IdentityAppInventoryError::UnlinkedVault => Self::Vault(
-                VaultFailure::IdentityAppInventory(IdentityAppInventoryErrorKind::from(error)),
+            KeyringAppInventoryError::Event(inner) => Self::from(inner),
+            KeyringAppInventoryError::Member(inner) => Self::from(inner),
+            KeyringAppInventoryError::IncompleteHistory
+            | KeyringAppInventoryError::UnlinkedVault => Self::Vault(
+                VaultFailure::KeyringAppInventory(KeyringAppInventoryErrorKind::from(error)),
             ),
         }
     }
@@ -140,7 +140,7 @@ mod tests {
                 )),
             ),
             (
-                NookFailure::from(&IdentityAppInventoryError::Event(
+                NookFailure::from(&KeyringAppInventoryError::Event(
                     EventError::IncompleteEventManifest,
                 )),
                 NookFailure::Vault(VaultFailure::Event(EventErrorKind::IncompleteEventManifest)),

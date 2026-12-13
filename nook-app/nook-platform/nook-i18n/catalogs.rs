@@ -64,7 +64,7 @@ enum Owner {
     VaultSecrets,
     PasswordImport,
     Login,
-    Identities,
+    Keyrings,
     Join,
     Providers,
     Settings,
@@ -82,7 +82,7 @@ impl Owner {
         Self::VaultSecrets,
         Self::PasswordImport,
         Self::Login,
-        Self::Identities,
+        Self::Keyrings,
         Self::Join,
         Self::Providers,
         Self::Settings,
@@ -102,8 +102,8 @@ impl Owner {
                 "nook-web/nook-web-shared/src/vault-app/lib/components/password-import/locales"
             }
             Self::Login => "nook-web/nook-web-shared/src/vault-app/lib/components/login/locales",
-            Self::Identities => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/identities/locales"
+            Self::Keyrings => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/keyrings/locales"
             }
             Self::Join => "nook-web/nook-web-shared/src/vault-app/lib/components/join/locales",
             Self::Providers => {

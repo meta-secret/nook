@@ -1,47 +1,47 @@
-//! Read-only app inventory from local identity metadata and signed vault rosters.
+//! Read-only app inventory from local keyring metadata and signed vault rosters.
 //!
 //! Vault roster observations describe access; they never enroll an app in the
-//! identity directory or copy its private key into another installation.
+//! keyring directory or copy its private key into another installation.
 
 use std::collections::BTreeMap;
 
 use crate::{
-    AppId, EventError, EventGraph, EventLookup, IdentityMember, IdentityRecord,
-    IdentityVaultBinding, MemberLabel, MemberLabelState, MultiDeviceError, StoreId, VaultOperation,
+    AppId, EventError, EventGraph, EventLookup, Keyring, KeyringMember, KeyringVaultBinding,
+    MemberLabel, MemberLabelState, MultiDeviceError, StoreId, VaultOperation,
 };
 
 #[derive(Debug, thiserror::Error, strum::EnumDiscriminants)]
-#[strum_discriminants(name(IdentityAppInventoryErrorKind))]
+#[strum_discriminants(name(KeyringAppInventoryErrorKind))]
 #[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
 #[strum_discriminants(serde(rename_all = "camelCase"))]
 #[strum_discriminants(doc = "Why a vault's app inventory could not be derived.")]
-pub enum IdentityAppInventoryError {
+pub enum KeyringAppInventoryError {
     #[error(transparent)]
     Event(#[from] EventError),
     #[error(transparent)]
     Member(#[from] MultiDeviceError),
     #[error("App inventory requires complete vault history")]
     IncompleteHistory,
-    #[error("Vault is not linked to this identity")]
+    #[error("Vault is not linked to this keyring")]
     UnlinkedVault,
 }
 
-pub struct IdentityVaultAppInventoryRequest<'a> {
+pub struct KeyringVaultAppInventoryRequest<'a> {
     pub store_id: &'a StoreId,
     pub graph: &'a EventGraph,
 }
 
-pub struct IdentityAppInventory<'a> {
-    identity: &'a IdentityRecord,
-    members: BTreeMap<AppId, IdentityMember>,
+pub struct KeyringAppInventory<'a> {
+    keyring: &'a Keyring,
+    members: BTreeMap<AppId, KeyringMember>,
 }
 
-impl<'a> IdentityAppInventory<'a> {
+impl<'a> KeyringAppInventory<'a> {
     #[must_use]
-    pub fn new(identity: &'a IdentityRecord) -> Self {
+    pub fn new(keyring: &'a Keyring) -> Self {
         Self {
-            identity,
-            members: identity
+            keyring,
+            members: keyring
                 .members
                 .iter()
                 .map(|member| (member.app_id.clone(), member.clone()))
@@ -49,56 +49,56 @@ impl<'a> IdentityAppInventory<'a> {
         }
     }
 
-    /// Include active apps from a linked vault without changing identity grants.
+    /// Include active apps from a linked vault without changing keyring grants.
     #[must_use = "Use the updated app inventory after including this vault"]
     pub fn include_vault(
         mut self,
-        request: &IdentityVaultAppInventoryRequest<'_>,
-    ) -> Result<Self, IdentityAppInventoryError> {
-        match self.identity.vault_dek(request.store_id) {
-            IdentityVaultBinding::Bound(_) => {}
-            IdentityVaultBinding::Unbound => return Err(IdentityAppInventoryError::UnlinkedVault),
+        request: &KeyringVaultAppInventoryRequest<'_>,
+    ) -> Result<Self, KeyringAppInventoryError> {
+        match self.keyring.vault_dek(request.store_id) {
+            KeyringVaultBinding::Bound(_) => {}
+            KeyringVaultBinding::Unbound => return Err(KeyringAppInventoryError::UnlinkedVault),
         }
         let roster = VaultAppRoster::from_graph(request)?;
-        match roster.identity_link(self.identity) {
-            VaultIdentityAppLink::Linked => {
+        match roster.keyring_link(self.keyring) {
+            VaultKeyringAppLink::Linked => {
                 for member in roster.members.into_values() {
                     self.members.entry(member.app_id.clone()).or_insert(member);
                 }
             }
-            VaultIdentityAppLink::Unlinked => {}
+            VaultKeyringAppLink::Unlinked => {}
         }
         Ok(self)
     }
 
     #[must_use]
-    pub fn into_members(self) -> Vec<IdentityMember> {
+    pub fn into_members(self) -> Vec<KeyringMember> {
         self.members.into_values().collect()
     }
 }
 
-enum VaultIdentityAppLink {
+enum VaultKeyringAppLink {
     Linked,
     Unlinked,
 }
 
 #[derive(Default)]
 struct VaultAppRoster {
-    members: BTreeMap<AppId, IdentityMember>,
+    members: BTreeMap<AppId, KeyringMember>,
 }
 
 impl VaultAppRoster {
     fn from_graph(
-        request: &IdentityVaultAppInventoryRequest<'_>,
-    ) -> Result<Self, IdentityAppInventoryError> {
+        request: &KeyringVaultAppInventoryRequest<'_>,
+    ) -> Result<Self, KeyringAppInventoryError> {
         let graph = request.graph;
         match graph.pending_events().as_slice() {
             [] => {}
-            [_, ..] => return Err(IdentityAppInventoryError::IncompleteHistory),
+            [_, ..] => return Err(KeyringAppInventoryError::IncompleteHistory),
         }
         match graph.quarantined().values().next() {
             None => {}
-            Some(_) => return Err(IdentityAppInventoryError::IncompleteHistory),
+            Some(_) => return Err(KeyringAppInventoryError::IncompleteHistory),
         }
         let mut roster = Self::default();
         for event_id in graph.topological_order()? {
@@ -116,20 +116,20 @@ impl VaultAppRoster {
         Ok(roster)
     }
 
-    fn identity_link(&self, identity: &IdentityRecord) -> VaultIdentityAppLink {
-        for member in &identity.members {
+    fn keyring_link(&self, keyring: &Keyring) -> VaultKeyringAppLink {
+        for member in &keyring.members {
             match self.members.get(&member.app_id) {
                 Some(observed) if member.public_key == observed.public_key => {
-                    return VaultIdentityAppLink::Linked;
+                    return VaultKeyringAppLink::Linked;
                 }
                 Some(_) | None => {}
             }
         }
-        VaultIdentityAppLink::Unlinked
+        VaultKeyringAppLink::Unlinked
     }
 
     #[must_use = "Use the roster with the applied vault operation"]
-    fn apply(mut self, operation: &VaultOperation) -> Result<Self, IdentityAppInventoryError> {
+    fn apply(mut self, operation: &VaultOperation) -> Result<Self, KeyringAppInventoryError> {
         match operation {
             VaultOperation::JoinApproved {
                 device_id,
@@ -155,7 +155,7 @@ impl VaultAppRoster {
                 }
                 self.members.insert(
                     device_id.clone(),
-                    IdentityMember {
+                    KeyringMember {
                         app_id: device_id.clone(),
                         auth_id: encryption_public_key.auth_id()?,
                         public_key: encryption_public_key.clone(),
@@ -199,13 +199,13 @@ impl VaultAppRoster {
 pub mod tests {
     use super::*;
     use crate::{
-        AppKey, AuthEnvelopes, EventGraphInsert, EventGraphRejection, EventId,
-        IdentityRecordRejection, IsoTimestamp, Sha256Hex, SigningIdentity, VaultEvent,
-        VaultEventBody, VaultEventSchemaVersion, VaultKeys,
+        AppKey, AuthEnvelopes, EventGraphInsert, EventGraphRejection, EventId, IsoTimestamp,
+        KeyringRejection, Sha256Hex, SigningIdentity, VaultEvent, VaultEventBody,
+        VaultEventSchemaVersion, VaultKeys,
     };
 
     struct InventoryFixture {
-        identity: IdentityRecord,
+        keyring: Keyring,
         browser: AppKey,
         extension: AppKey,
         signing: SigningIdentity,
@@ -218,21 +218,18 @@ pub mod tests {
         fn new() -> anyhow::Result<Self> {
             let browser = AppKey::generate()?;
             let store_id = StoreId::generate()?;
-            let identity = IdentityRecord::create_with_app_key(
-                "Personal",
-                &browser,
-                MemberLabelState::Unnamed,
-            )?
-            .generate_vault_dek(store_id.clone())
-            .map_err(IdentityRecordRejection::into_cause)?;
+            let keyring =
+                Keyring::create_with_app_key("Personal", &browser, MemberLabelState::Unnamed)?
+                    .generate_vault_dek(store_id.clone())
+                    .map_err(KeyringRejection::into_cause)?;
             let (signing, signing_seed) = SigningIdentity::generate()?;
             drop(signing_seed);
             let fixture = Self {
-                identity: identity.identity,
+                keyring: keyring.keyring,
                 browser,
                 extension: AppKey::generate()?,
                 signing,
-                keys: identity.keys,
+                keys: keyring.keys,
                 store_id,
                 graph: EventGraph::new(),
             };
@@ -287,9 +284,9 @@ pub mod tests {
             Ok(self)
         }
 
-        fn inventory(&self) -> Result<IdentityAppInventory<'_>, IdentityAppInventoryError> {
-            IdentityAppInventory::new(&self.identity).include_vault(
-                &IdentityVaultAppInventoryRequest {
+        fn inventory(&self) -> Result<KeyringAppInventory<'_>, KeyringAppInventoryError> {
+            KeyringAppInventory::new(&self.keyring).include_vault(
+                &KeyringVaultAppInventoryRequest {
                     store_id: &self.store_id,
                     graph: &self.graph,
                 },
@@ -303,20 +300,20 @@ pub mod tests {
         let fixture = InventoryFixture::new()?;
         let approval = fixture.approval(&fixture.extension)?;
         let fixture = fixture.append(vec![approval])?;
-        let before = fixture.identity.clone();
+        let before = fixture.keyring.clone();
         let inventory = fixture.inventory()?.into_members();
         assert_eq!(inventory.len(), 2);
         assert!(inventory.iter().any(|member| {
             member.app_id == *fixture.extension.app_id()
                 && member.label == MemberLabelState::Named("Nook browser extension".to_owned())
         }));
-        assert_eq!(fixture.identity, before);
-        assert_eq!(fixture.identity.members.len(), 1);
-        assert_eq!(fixture.identity.vault_deks.len(), 1);
+        assert_eq!(fixture.keyring, before);
+        assert_eq!(fixture.keyring.members.len(), 1);
+        assert_eq!(fixture.keyring.vault_deks.len(), 1);
         assert_eq!(
             fixture
                 .inventory()?
-                .include_vault(&IdentityVaultAppInventoryRequest {
+                .include_vault(&KeyringVaultAppInventoryRequest {
                     store_id: &fixture.store_id,
                     graph: &fixture.graph,
                 })?
@@ -348,10 +345,7 @@ pub mod tests {
             device_id: fixture.extension.app_id().clone(),
         };
         let fixture = fixture.append(vec![revoke])?;
-        assert_eq!(
-            fixture.inventory()?.into_members(),
-            fixture.identity.members
-        );
+        assert_eq!(fixture.inventory()?.into_members(), fixture.keyring.members);
         Ok(())
     }
 
@@ -365,39 +359,33 @@ pub mod tests {
             label: MemberLabel::from_trusted("Pending extension".to_owned()),
         };
         let fixture = fixture.append(vec![request])?;
-        assert_eq!(
-            fixture.inventory()?.into_members(),
-            fixture.identity.members
-        );
+        assert_eq!(fixture.inventory()?.into_members(), fixture.keyring.members);
         Ok(())
     }
 
     #[test]
-    fn unrelated_identity_cannot_borrow_a_vault_roster() -> anyhow::Result<()> {
+    fn unrelated_keyring_cannot_borrow_a_vault_roster() -> anyhow::Result<()> {
         let fixture = InventoryFixture::new()?;
-        let unrelated = IdentityRecord::create_with_app_key(
-            "Work",
-            &fixture.extension,
-            MemberLabelState::Unnamed,
-        )?
-        .generate_vault_dek(fixture.store_id.clone())
-        .map_err(IdentityRecordRejection::into_cause)?;
-        let inventory = IdentityAppInventory::new(&unrelated.identity)
-            .include_vault(&IdentityVaultAppInventoryRequest {
+        let unrelated =
+            Keyring::create_with_app_key("Work", &fixture.extension, MemberLabelState::Unnamed)?
+                .generate_vault_dek(fixture.store_id.clone())
+                .map_err(KeyringRejection::into_cause)?;
+        let inventory = KeyringAppInventory::new(&unrelated.keyring)
+            .include_vault(&KeyringVaultAppInventoryRequest {
                 store_id: &fixture.store_id,
                 graph: &fixture.graph,
             })?
             .into_members();
-        assert_eq!(inventory, unrelated.identity.members);
+        assert_eq!(inventory, unrelated.keyring.members);
         let other_store = StoreId::generate()?;
         assert!(matches!(
             fixture
                 .inventory()?
-                .include_vault(&IdentityVaultAppInventoryRequest {
+                .include_vault(&KeyringVaultAppInventoryRequest {
                     store_id: &other_store,
                     graph: &fixture.graph,
                 }),
-            Err(IdentityAppInventoryError::UnlinkedVault)
+            Err(KeyringAppInventoryError::UnlinkedVault)
         ));
         Ok(())
     }
@@ -434,7 +422,7 @@ pub mod tests {
             .graph;
         assert!(matches!(
             fixture.inventory(),
-            Err(IdentityAppInventoryError::IncompleteHistory)
+            Err(KeyringAppInventoryError::IncompleteHistory)
         ));
         Ok(())
     }
@@ -443,19 +431,19 @@ pub mod tests {
     fn a_linked_vault_cannot_use_another_vaults_history() -> anyhow::Result<()> {
         let fixture = InventoryFixture::new()?;
         let other_store = StoreId::generate()?;
-        let identity = fixture
-            .identity
+        let keyring = fixture
+            .keyring
             .clone()
             .generate_vault_dek(other_store.clone())
-            .map_err(IdentityRecordRejection::into_cause)?;
+            .map_err(KeyringRejection::into_cause)?;
         assert!(matches!(
-            IdentityAppInventory::new(&identity.identity).include_vault(
-                &IdentityVaultAppInventoryRequest {
+            KeyringAppInventory::new(&keyring.keyring).include_vault(
+                &KeyringVaultAppInventoryRequest {
                     store_id: &other_store,
                     graph: &fixture.graph,
                 }
             ),
-            Err(IdentityAppInventoryError::Event(_))
+            Err(KeyringAppInventoryError::Event(_))
         ));
         Ok(())
     }

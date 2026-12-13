@@ -1,9 +1,9 @@
-//! Which vaults of its identity a member installation still has to pair.
+//! Which vaults of its keyring a member installation still has to pair.
 //!
 //! The browser extension keeps one pairing grant per vault. After it joins
-//! an identity, vaults other members create later reach it through the
-//! identity log; it pairs each vault the identity grants it and it has no
-//! grant for. A vault the identity has not granted it yet stays listed, so
+//! a keyring, vaults other members create later reach it through the
+//! keyring log; it pairs each vault the keyring grants it and it has no
+//! grant for. A vault the keyring has not granted it yet stays listed, so
 //! the extension can say so instead of skipping it.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
@@ -14,38 +14,38 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use super::identity_control_snapshot::{IdentityControlSnapshot, IdentityControlStanding};
+use super::keyring_control_snapshot::{KeyringControlSnapshot, KeyringControlStanding};
 
-/// This installation's identity and the vaults it already pairs.
-pub struct IdentityVaultPairingRequest<'a> {
-    pub snapshot: &'a IdentityControlSnapshot,
+/// This installation's keyring and the vaults it already pairs.
+pub struct KeyringVaultPairingRequest<'a> {
+    pub snapshot: &'a KeyringControlSnapshot,
     /// Store ids of the vaults this installation holds pairing grants for.
     pub paired_store_ids: &'a [String],
 }
 
-/// The vaults of the identity left to pair here.
+/// The vaults of the keyring left to pair here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityVaultPairingPlan {
-    pub identity_id: String,
-    pub identity_label: String,
-    pub standing: IdentityControlStanding,
-    /// Vaults whose key the identity grants this installation and that it
+pub struct KeyringVaultPairingPlan {
+    pub keyring_id: String,
+    pub keyring_label: String,
+    pub standing: KeyringControlStanding,
+    /// Vaults whose key the keyring grants this installation and that it
     /// does not pair yet.
     pub to_pair: Vec<String>,
-    /// Vaults it does not pair whose key the identity has not granted it.
+    /// Vaults it does not pair whose key the keyring has not granted it.
     pub awaiting_grant: Vec<String>,
 }
 
-impl IdentityVaultPairingRequest<'_> {
-    /// Only an active member pairs the identity's vaults; any other standing
+impl KeyringVaultPairingRequest<'_> {
+    /// Only an active member pairs the keyring's vaults; any other standing
     /// leaves nothing to pair.
     #[must_use]
-    pub fn plan(&self) -> IdentityVaultPairingPlan {
+    pub fn plan(&self) -> KeyringVaultPairingPlan {
         let snapshot = self.snapshot;
         let mut to_pair = Vec::new();
         let mut awaiting_grant = Vec::new();
-        if snapshot.standing == IdentityControlStanding::Member {
+        if snapshot.standing == KeyringControlStanding::Member {
             for vault in &snapshot.vaults {
                 if self.paired_store_ids.contains(&vault.store_id) {
                     continue;
@@ -57,9 +57,9 @@ impl IdentityVaultPairingRequest<'_> {
                 }
             }
         }
-        IdentityVaultPairingPlan {
-            identity_id: snapshot.identity_id.clone(),
-            identity_label: snapshot.identity_label.clone(),
+        KeyringVaultPairingPlan {
+            keyring_id: snapshot.keyring_id.clone(),
+            keyring_label: snapshot.keyring_label.clone(),
             standing: snapshot.standing,
             to_pair,
             awaiting_grant,
@@ -70,10 +70,10 @@ impl IdentityVaultPairingRequest<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::IdentityVaultView;
+    use crate::KeyringVaultView;
 
-    fn vault(store_id: &str, granted: bool) -> IdentityVaultView {
-        IdentityVaultView {
+    fn vault(store_id: &str, granted: bool) -> KeyringVaultView {
+        KeyringVaultView {
             store_id: store_id.to_owned(),
             granted_to_current_installation: granted,
             members_missing_dek: Vec::new(),
@@ -81,14 +81,14 @@ mod tests {
     }
 
     fn snapshot(
-        standing: IdentityControlStanding,
-        vaults: Vec<IdentityVaultView>,
-    ) -> IdentityControlSnapshot {
-        IdentityControlSnapshot {
-            identity_id: "identity-1".to_owned(),
-            identity_label: "Family".to_owned(),
+        standing: KeyringControlStanding,
+        vaults: Vec<KeyringVaultView>,
+    ) -> KeyringControlSnapshot {
+        KeyringControlSnapshot {
+            keyring_id: "keyring-1".to_owned(),
+            keyring_label: "Family".to_owned(),
             standing,
-            creation: crate::KeyringCreation::Unavailable,
+            creation: crate::ProviderKeyringCreation::Unavailable,
             members: Vec::new(),
             devices: Vec::new(),
             device_count: 0,
@@ -100,9 +100,9 @@ mod tests {
         }
     }
 
-    fn plan(snapshot: &IdentityControlSnapshot, paired: &[&str]) -> IdentityVaultPairingPlan {
+    fn plan(snapshot: &KeyringControlSnapshot, paired: &[&str]) -> KeyringVaultPairingPlan {
         let paired_store_ids = paired.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
-        IdentityVaultPairingRequest {
+        KeyringVaultPairingRequest {
             snapshot,
             paired_store_ids: &paired_store_ids,
         }
@@ -111,26 +111,26 @@ mod tests {
 
     #[test]
     fn a_member_pairs_vaults_created_after_it_joined() {
-        let identity = snapshot(
-            IdentityControlStanding::Member,
+        let keyring = snapshot(
+            KeyringControlStanding::Member,
             vec![vault("approved", true), vault("later", true)],
         );
 
-        let planned = plan(&identity, &["approved"]);
+        let planned = plan(&keyring, &["approved"]);
 
         assert_eq!(planned.to_pair, vec!["later".to_owned()]);
         assert!(planned.awaiting_grant.is_empty());
-        assert_eq!(planned.identity_label, "Family");
+        assert_eq!(planned.keyring_label, "Family");
     }
 
     #[test]
-    fn a_fully_paired_identity_has_nothing_left() {
-        let identity = snapshot(
-            IdentityControlStanding::Member,
+    fn a_fully_paired_keyring_has_nothing_left() {
+        let keyring = snapshot(
+            KeyringControlStanding::Member,
             vec![vault("approved", true), vault("later", true)],
         );
 
-        let planned = plan(&identity, &["later", "approved"]);
+        let planned = plan(&keyring, &["later", "approved"]);
 
         assert!(planned.to_pair.is_empty());
         assert!(planned.awaiting_grant.is_empty());
@@ -138,12 +138,12 @@ mod tests {
 
     #[test]
     fn a_vault_without_a_grant_here_is_reported_not_paired() {
-        let identity = snapshot(
-            IdentityControlStanding::Member,
+        let keyring = snapshot(
+            KeyringControlStanding::Member,
             vec![vault("approved", true), vault("not-shared-yet", false)],
         );
 
-        let planned = plan(&identity, &["approved"]);
+        let planned = plan(&keyring, &["approved"]);
 
         assert!(planned.to_pair.is_empty());
         assert_eq!(planned.awaiting_grant, vec!["not-shared-yet".to_owned()]);
@@ -152,17 +152,17 @@ mod tests {
     #[test]
     fn an_installation_that_is_not_an_active_member_pairs_nothing() {
         for standing in [
-            IdentityControlStanding::NotReplicated,
-            IdentityControlStanding::PendingJoin,
-            IdentityControlStanding::Revoked,
-            IdentityControlStanding::NotListed,
+            KeyringControlStanding::NotReplicated,
+            KeyringControlStanding::PendingJoin,
+            KeyringControlStanding::Revoked,
+            KeyringControlStanding::NotListed,
         ] {
-            let identity = snapshot(
+            let keyring = snapshot(
                 standing,
                 vec![vault("granted", true), vault("other", false)],
             );
 
-            let planned = plan(&identity, &[]);
+            let planned = plan(&keyring, &[]);
 
             assert_eq!(planned.standing, standing);
             assert!(planned.to_pair.is_empty());

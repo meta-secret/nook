@@ -346,9 +346,9 @@ mod tests {
 
     const EVENT: &[u8] = b"event: first\n";
 
-    /// A delimited page of an identity folder, with the `&#34;` quote escapes
+    /// A delimited page of a keyring folder, with the `&#34;` quote escapes
     /// Go-based S3 servers write into `ETag`.
-    const SERVER_IDENTITY_FOLDER: &str = concat!(
+    const SERVER_KEYRING_FOLDER: &str = concat!(
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
         "\n",
         r#"<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>nook-dev</Name>"#,
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn a_listing_page_reads_its_keys_folders_and_continuation() -> anyhow::Result<()> {
-        let page = answer(200, SERVER_IDENTITY_FOLDER.as_bytes())?.into_listing()?;
+        let page = answer(200, SERVER_KEYRING_FOLDER.as_bytes())?.into_listing()?;
         assert_eq!(
             page.keys,
             vec!["e2e-run-1/meta-secret-nook/idn_abcdefghijk/identity.yaml"]

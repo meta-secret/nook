@@ -112,7 +112,8 @@ pub enum InviteJoinStep {
 pub enum ProviderJoinStep {
     TokenValidation,
     RemoteKeyringFetch,
-    IdentityJoin,
+    #[serde(rename = "identityJoin")]
+    KeyringJoin,
     LocalSave,
     JoinConfirmation,
 }

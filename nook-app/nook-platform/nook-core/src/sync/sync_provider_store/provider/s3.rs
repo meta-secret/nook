@@ -13,7 +13,7 @@
 
 use std::iter;
 
-use nook_event_log::{IdentityMountTarget, S3MountTarget};
+use nook_event_log::{KeyringMountTarget, S3MountTarget};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -205,8 +205,8 @@ impl S3Connection {
 
     /// The credential-free mount record of this location.
     #[must_use]
-    pub fn mount_target(&self) -> IdentityMountTarget {
-        IdentityMountTarget::S3(self.mount_location())
+    pub fn mount_target(&self) -> KeyringMountTarget {
+        KeyringMountTarget::S3(self.mount_location())
     }
 
     pub(crate) fn transition_secrets<E>(
