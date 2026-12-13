@@ -7,27 +7,34 @@ import {
 } from "$lib/auth/icloud/config";
 import {
   cloudKitRuntime,
+  CloudKitHandoffStatus,
   WebAuthTokenLookupKind,
-  type CloudKitWebAuthTokenPersistence,
   type WebAuthTokenLookup,
 } from "$lib/auth/icloud/cloudkit-runtime";
 
 export const ICLOUD_SIGN_IN_TIMEOUT_MS = 60_000;
 
 enum CloudKitTokenWaitMode {
-  Stored = "stored",
+  Sdk = "sdk",
   Native = "native",
+  Direct = "direct",
 }
 enum CloudKitTokenWaitState {
   Waiting = "waiting",
   Settled = "settled",
 }
-type CloudKitTokenWaitRequest = {
+type CloudKitTokenSource =
+  | { readonly mode: CloudKitTokenWaitMode.Sdk }
+  | { readonly mode: CloudKitTokenWaitMode.Native }
+  | {
+      readonly mode: CloudKitTokenWaitMode.Direct;
+      readonly popup: Window;
+      readonly origin: string;
+    };
+type CloudKitTokenWaitRequest = CloudKitTokenSource & {
   browser: typeof globalThis;
   owner: CloudKitSignInBrowser;
   timeoutMs: number;
-  mode: CloudKitTokenWaitMode;
-  popup?: Window;
 };
 
 type CloudKitTokenWaitOutcome = Result<string, OAuthFailure>;
@@ -44,19 +51,38 @@ export class CloudKitTokenWait {
   readonly completion = new Promise<CloudKitTokenWaitOutcome>((resolve) => {
     this.resolve = resolve;
   });
+  private readonly handoff = cloudKitRuntime.handoff;
   private readonly tokenListener = (outcome: CloudKitTokenWaitOutcome) =>
     this.finish(outcome);
   private readonly messageListener = (event: MessageEvent) => {
+    switch (this.request.mode) {
+      case CloudKitTokenWaitMode.Sdk:
+        return;
+      case CloudKitTokenWaitMode.Native:
+        break;
+      case CloudKitTokenWaitMode.Direct:
+        switch (event.source) {
+          case this.request.popup:
+            break;
+          default:
+            return;
+        }
+        switch (event.origin) {
+          case this.request.origin:
+            break;
+          default:
+            return;
+        }
+        break;
+    }
     const data: unknown = event.data;
     const token = this.request.owner.webAuthTokenFromMessageData(data);
-    if (token.kind === WebAuthTokenLookupKind.Unavailable) return;
-    const persistenceRequest: CloudKitWebAuthTokenPersistence = {
-      containerIdentifier: ICLOUD_CONTAINER_ID,
-      token,
-    };
-    const stored =
-      cloudKitRuntime.storeCloudKitWebAuthToken(persistenceRequest);
-    this.finish(stored.isErr() ? err(stored.error) : ok(token.token));
+    switch (token.kind) {
+      case WebAuthTokenLookupKind.Unavailable:
+        return;
+      case WebAuthTokenLookupKind.Available:
+        this.handoff.receive(token);
+    }
   };
   constructor(private readonly request: CloudKitTokenWaitRequest) {
     this.timeout = setTimeout(
@@ -64,27 +90,38 @@ export class CloudKitTokenWait {
       request.timeoutMs,
     );
     this.poll = setInterval(() => this.observe(), 500);
-    cloudKitRuntime.addTokenListener(this.tokenListener);
-    if (request.mode === CloudKitTokenWaitMode.Native) {
-      try {
-        request.browser.window.addEventListener(
-          "message",
-          this.messageListener,
-        );
-      } catch {
-        this.finish(
-          err(new OAuthFailure(OAuthFailureKind.CloudKitAuthentication)),
-        );
-        return;
-      }
+    switch (request.mode) {
+      case CloudKitTokenWaitMode.Sdk:
+        break;
+      case CloudKitTokenWaitMode.Direct:
+      case CloudKitTokenWaitMode.Native:
+        try {
+          request.browser.window.addEventListener(
+            "message",
+            this.messageListener,
+          );
+        } catch {
+          this.finish(
+            err(new OAuthFailure(OAuthFailureKind.CloudKitAuthentication)),
+          );
+          return;
+        }
     }
+    this.handoff.addTokenListener(this.tokenListener);
     this.observe();
   }
   private observe(): void {
     if (this.state === CloudKitTokenWaitState.Settled) return;
     let popupClosed: boolean;
     try {
-      popupClosed = this.request.popup ? this.request.popup.closed : false;
+      switch (this.request.mode) {
+        case CloudKitTokenWaitMode.Sdk:
+        case CloudKitTokenWaitMode.Native:
+          popupClosed = false;
+          break;
+        case CloudKitTokenWaitMode.Direct:
+          popupClosed = this.request.popup.closed;
+      }
     } catch {
       this.finish(
         err(new OAuthFailure(OAuthFailureKind.CloudKitAuthentication)),
@@ -95,7 +132,7 @@ export class CloudKitTokenWait {
       this.finish(err(new OAuthFailure(OAuthFailureKind.Cancelled)));
       return;
     }
-    const token = this.request.owner.readStoredWebAuthToken();
+    const token = this.request.owner.readWebAuthToken();
     if (token.isErr()) this.finish(err(token.error));
     else if (token.value.kind === WebAuthTokenLookupKind.Available)
       this.finish(ok(token.value.token));
@@ -105,7 +142,7 @@ export class CloudKitTokenWait {
     this.state = CloudKitTokenWaitState.Settled;
     clearTimeout(this.timeout);
     clearInterval(this.poll);
-    cloudKitRuntime.removeTokenListener(this.tokenListener);
+    this.handoff.removeTokenListener(this.tokenListener);
     let terminalOutcome = outcome;
     try {
       this.request.browser.window.removeEventListener(
@@ -116,7 +153,13 @@ export class CloudKitTokenWait {
       terminalOutcome = err(new OAuthFailure(OAuthFailureKind.CleanupFailed));
     }
     try {
-      this.request.popup?.close();
+      switch (this.request.mode) {
+        case CloudKitTokenWaitMode.Sdk:
+        case CloudKitTokenWaitMode.Native:
+          break;
+        case CloudKitTokenWaitMode.Direct:
+          this.request.popup.close();
+      }
     } catch {
       terminalOutcome = err(new OAuthFailure(OAuthFailureKind.CleanupFailed));
     }
@@ -130,7 +173,20 @@ export class CloudKitTokenWait {
 /** Browser I/O admission and ownership of each CloudKit token wait. */
 class CloudKitSignInBrowser {
   constructor(private readonly browser: typeof globalThis) {}
-  readStoredWebAuthToken(): Result<WebAuthTokenLookup, OAuthFailure> {
+  readWebAuthToken(): Result<WebAuthTokenLookup, OAuthFailure> {
+    const handoff = cloudKitRuntime.handoff;
+    switch (handoff.status) {
+      case CloudKitHandoffStatus.Released:
+        return ok(handoff.current);
+      case CloudKitHandoffStatus.Active:
+        break;
+    }
+    switch (handoff.current.kind) {
+      case WebAuthTokenLookupKind.Available:
+        return ok(handoff.current);
+      case WebAuthTokenLookupKind.Unavailable:
+        break;
+    }
     try {
       for (const part of this.browser.document.cookie.split(";")) {
         const trimmed = part.trim();
@@ -149,16 +205,16 @@ class CloudKitSignInBrowser {
     } catch {
       return err(new OAuthFailure(OAuthFailureKind.BrowserStorage));
     }
-    return cloudKitRuntime.readStoredToken(ICLOUD_CONTAINER_ID);
+    return ok(handoff.current);
   }
-  startStoredWebAuthTokenWait(
+  startSdkWebAuthTokenWait(
     timeoutMs = ICLOUD_SIGN_IN_TIMEOUT_MS,
   ): CloudKitTokenWait {
     const request: CloudKitTokenWaitRequest = {
       browser: this.browser,
       owner: this,
       timeoutMs,
-      mode: CloudKitTokenWaitMode.Stored,
+      mode: CloudKitTokenWaitMode.Sdk,
     };
     return new CloudKitTokenWait(request);
   }
@@ -242,8 +298,21 @@ class CloudKitSignInBrowser {
   async requestDirectCloudKitWebAuthToken(
     timeoutMs = ICLOUD_SIGN_IN_TIMEOUT_MS,
   ): Promise<Result<string, OAuthFailure>> {
+    const handoff = cloudKitRuntime.handoff;
     const challenge = await this.fetchCloudKitWebAuthChallenge();
+    switch (handoff.status) {
+      case CloudKitHandoffStatus.Released:
+        return err(new OAuthFailure(OAuthFailureKind.Cancelled));
+      case CloudKitHandoffStatus.Active:
+        break;
+    }
     if (challenge.isErr()) return err(challenge.error);
+    let origin: string;
+    try {
+      origin = new URL(challenge.value).origin;
+    } catch {
+      return err(new OAuthFailure(OAuthFailureKind.InvalidChallenge));
+    }
     let opened: ReturnType<Window["open"]>;
     try {
       opened = this.browser.window.open(
@@ -259,8 +328,9 @@ class CloudKitSignInBrowser {
       browser: this.browser,
       owner: this,
       timeoutMs,
-      mode: CloudKitTokenWaitMode.Native,
+      mode: CloudKitTokenWaitMode.Direct,
       popup: opened,
+      origin,
     };
     const wait = new CloudKitTokenWait(request);
     return wait.completion;

@@ -115,7 +115,9 @@ After an Add identity protection action persists and adopts another app key,
 the browser clears the prior decrypted provider grants and provider drafts.
 Cancellation or failure preserves the prior session.
 Activation requires a protected signer bound to the unlocked app key.
-If protection disappears, stop even if the session still holds a signer.
+The event-log session caches only the signing public key for preliminary
+checks and history. Open the signer from the protected keyring for each
+signature, including genesis. Stop if protection disappears or changes.
 Never use a standalone plaintext seed for signing or recovery. A verified
 protected signer permits [matching duplicate cleanup](../../../../.cortex/docs/spec/devices-and-access.md#persistence-boundary).
 Extension import binds the grant's protected local identity before importing
@@ -318,8 +320,8 @@ A passkey-derived member derives its event signer from the passkey too.
 - **Derivation**
   - The PRF output yields the app key and the Ed25519 signing seed through
     HKDF-SHA256, each under its own label.
-  - Both stay in memory; the keyring stores the signing seed sealed to the
-    app key, as for any member.
+  - Seal the signing seed to the app key as for any member. Release the
+    plaintext seed when the operation ends.
 - **Creation**
   - Every passkey-derived member signs with its derived signer, so the
     identity log lists a signer the passkey can re-derive.

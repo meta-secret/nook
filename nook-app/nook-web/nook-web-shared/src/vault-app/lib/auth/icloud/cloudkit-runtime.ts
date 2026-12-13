@@ -7,8 +7,6 @@ import {
   ICLOUD_ENVIRONMENT,
 } from "$lib/auth/icloud/config";
 
-import { browserLogRuntime } from "$lib/runtime/log";
-
 import {
   CloudKitButtonTheme,
   CloudKitEnvironment,
@@ -26,9 +24,7 @@ const CLOUDKIT_SCRIPT_URL = "https://cdn.apple-cloudkit.com/ck/2/cloudkit.js";
 
 export const CLOUDKIT_SIGN_IN_BUTTON_ID = "apple-sign-in-button";
 
-export const CLOUDKIT_SIGN_OUT_BUTTON_ID = "apple-sign-out-button";
-
-const log = browserLogRuntime.createLogger("icloud-oauth");
+const CLOUDKIT_SIGN_OUT_BUTTON_ID = "apple-sign-out-button";
 
 enum CloudKitElementLookupKind {
   Missing = "missing",
@@ -230,13 +226,13 @@ type CloudKitTokenWriteInput = readonly [
   authToken: string,
 ];
 
-export type CloudKitAuthTokenStore = {
+type CloudKitAuthTokenStore = {
   putToken: (...input: CloudKitTokenWriteInput) => void;
   // CloudKit JS owns absent-token handling at this opaque host callback edge.
   getToken: (containerIdentifier: string) => unknown;
 };
 
-export type CloudKitConfiguration = {
+type CloudKitConfiguration = {
   containers: Array<{
     containerIdentifier: string;
     environment: CloudKitEnvironment;
@@ -263,8 +259,6 @@ export type CloudKitGlobal = {
   getDefaultContainer: () => ExternalCloudKitContainer;
 };
 
-const ICLOUD_AUTH_TOKEN_STORAGE_PREFIX = "nook.icloud.webAuthToken.";
-
 export enum WebAuthTokenLookupKind {
   Unavailable = "unavailable",
   Available = "available",
@@ -273,38 +267,6 @@ export enum WebAuthTokenLookupKind {
 export type WebAuthTokenLookup =
   | { kind: WebAuthTokenLookupKind.Unavailable }
   | { kind: WebAuthTokenLookupKind.Available; token: string };
-
-export type CloudKitWebAuthTokenPersistence = {
-  readonly containerIdentifier: string;
-  readonly token: WebAuthTokenLookup;
-};
-
-export const cloudKitAuthTokenStore: CloudKitAuthTokenStore = {
-  putToken(...input) {
-    const [containerIdentifier, authToken] = input;
-    log.debug("CloudKit putToken");
-    const storeCloudKitWebAuthTokenArgs: Parameters<
-      typeof cloudKitRuntime.storeCloudKitWebAuthToken
-    >[0] = {
-      containerIdentifier,
-      token: cloudKitRuntime.normalizeWebAuthToken(authToken),
-    };
-    const stored = cloudKitRuntime.storeCloudKitWebAuthToken(
-      storeCloudKitWebAuthTokenArgs,
-    );
-    if (stored.isErr()) log.warn("CloudKit token persistence failed");
-  },
-  getToken(containerIdentifier) {
-    const stored = cloudKitRuntime.readStoredToken(containerIdentifier);
-    if (stored.isErr()) {
-      log.warn("CloudKit token lookup failed");
-      return;
-    }
-    if (stored.value.kind === WebAuthTokenLookupKind.Available)
-      return stored.value.token;
-    return;
-  },
-};
 
 declare global {
   interface Window {
@@ -382,19 +344,143 @@ type CloudKitWebAuthTokenListener = (
   tokenResult: CloudKitWebAuthTokenResult,
 ) => void;
 
-/** Owns the browser runtime resources shared by these interactions. */
-class CloudKitRuntime {
-  addTokenListener(listener: CloudKitWebAuthTokenListener): void {
-    this.webAuthTokenListeners.add(listener);
+export enum CloudKitHandoffStatus {
+  Released = "released",
+  Active = "active",
+}
+
+/** CloudKit JS invokes this custom token store with persist enabled. Only the
+ * current control or sign-in request may hold a token between callbacks. */
+class CloudKitTokenHandoff implements CloudKitAuthTokenStore {
+  private lifecycle = CloudKitHandoffStatus.Released;
+
+  get status(): CloudKitHandoffStatus {
+    return this.lifecycle;
   }
-  removeTokenListener(listener: CloudKitWebAuthTokenListener): void {
-    this.webAuthTokenListeners.delete(listener);
-  }
-  clearTokenListeners(): void {
-    this.webAuthTokenListeners.clear();
+  #token: WebAuthTokenLookup = { kind: WebAuthTokenLookupKind.Unavailable };
+  private readonly listeners = new Set<CloudKitWebAuthTokenListener>();
+
+  begin(): void {
+    this.lifecycle = CloudKitHandoffStatus.Active;
+    window.addEventListener("pagehide", this.release);
   }
 
-  private webAuthTokenListeners = new Set<CloudKitWebAuthTokenListener>();
+  readonly release = (): void => {
+    this.lifecycle = CloudKitHandoffStatus.Released;
+    this.#token = { kind: WebAuthTokenLookupKind.Unavailable };
+    window.removeEventListener("pagehide", this.release);
+    for (const listener of this.listeners)
+      listener(err(new OAuthFailure(OAuthFailureKind.Cancelled)));
+    this.listeners.clear();
+  };
+
+  addTokenListener(listener: CloudKitWebAuthTokenListener): void {
+    switch (this.status) {
+      case CloudKitHandoffStatus.Released:
+        listener(err(new OAuthFailure(OAuthFailureKind.Cancelled)));
+        return;
+      case CloudKitHandoffStatus.Active:
+        this.listeners.add(listener);
+    }
+  }
+
+  removeTokenListener(listener: CloudKitWebAuthTokenListener): void {
+    this.listeners.delete(listener);
+  }
+
+  get current(): WebAuthTokenLookup {
+    return this.#token;
+  }
+
+  readonly putToken = (...input: CloudKitTokenWriteInput): void => {
+    const [containerIdentifier, authToken] = input;
+    switch (containerIdentifier) {
+      case ICLOUD_CONTAINER_ID:
+        this.receive(this.normalizeWebAuthToken(authToken));
+    }
+  };
+
+  readonly getToken = (containerIdentifier: string): unknown => {
+    switch (containerIdentifier) {
+      case ICLOUD_CONTAINER_ID:
+        switch (this.#token.kind) {
+          case WebAuthTokenLookupKind.Available:
+            return this.#token.token;
+          case WebAuthTokenLookupKind.Unavailable:
+            return;
+        }
+      default:
+        return;
+    }
+  };
+
+  receive(token: WebAuthTokenLookup): void {
+    switch (this.status) {
+      case CloudKitHandoffStatus.Released:
+        return;
+      case CloudKitHandoffStatus.Active:
+        this.#token = token;
+    }
+    switch (token.kind) {
+      case WebAuthTokenLookupKind.Unavailable:
+        return;
+      case WebAuthTokenLookupKind.Available:
+        for (const listener of this.listeners) listener(ok(token.token));
+    }
+  }
+
+  private normalizeWebAuthToken(stored: unknown): WebAuthTokenLookup {
+    if (typeof stored === "string" && stored.trim()) {
+      return {
+        kind: WebAuthTokenLookupKind.Available,
+        token: stored.trim(),
+      };
+    }
+    if (stored && typeof stored === "object") {
+      for (const key of [
+        "token",
+        "ckWebAuthToken",
+        "webAuthToken",
+        "authToken",
+        "value",
+      ]) {
+        const candidate =
+          key === "token" && "token" in stored
+            ? stored.token
+            : key === "ckWebAuthToken" && "ckWebAuthToken" in stored
+              ? stored.ckWebAuthToken
+              : key === "webAuthToken" && "webAuthToken" in stored
+                ? stored.webAuthToken
+                : key === "authToken" && "authToken" in stored
+                  ? stored.authToken
+                  : key === "value" && "value" in stored
+                    ? stored.value
+                    : false;
+        if (typeof candidate === "string" && candidate.trim()) {
+          return {
+            kind: WebAuthTokenLookupKind.Available,
+            token: candidate.trim(),
+          };
+        }
+      }
+    }
+    return { kind: WebAuthTokenLookupKind.Unavailable };
+  }
+}
+
+/** Owns the browser runtime resources shared by these interactions. */
+class CloudKitRuntime {
+  private tokenHandoff = new CloudKitTokenHandoff();
+
+  get handoff(): CloudKitTokenHandoff {
+    return this.tokenHandoff;
+  }
+
+  releaseSignIn(): void {
+    this.handoff.release();
+    this.tokenHandoff = new CloudKitTokenHandoff();
+  }
+
   private cloudKitIdentityFromTransport(value: unknown): CloudKitIdentity {
     const decoded = Effect.runSync(
       Effect.result(CloudKitUserIdentityDecoder.decode(value)),
@@ -502,25 +588,61 @@ class CloudKitRuntime {
     );
   }
 
-  webAuthTokenStorageDiagnostics(): {
-    expectedKeyPresent: boolean;
-    storedKeyCount: number;
-    storedKeys: string[];
-  } {
-    const storedKeys: string[] = [];
-    for (let index = 0; index < sessionStorage.length; index += 1) {
-      const key = sessionStorage.key(index);
-      if (key?.startsWith(ICLOUD_AUTH_TOKEN_STORAGE_PREFIX)) {
-        storedKeys.push(key);
-      }
+  async initialize(): Promise<Result<CloudKitGlobal, OAuthFailure>> {
+    try {
+      this.removeLegacyTokens();
+    } catch {
+      return err(new OAuthFailure(OAuthFailureKind.BrowserStorage));
     }
-    const expectedKey = `${ICLOUD_AUTH_TOKEN_STORAGE_PREFIX}${ICLOUD_CONTAINER_ID}`;
-    const expectedValue = sessionStorage.getItem(expectedKey)?.valueOf();
-    return {
-      expectedKeyPresent: Boolean(expectedValue),
-      storedKeyCount: storedKeys.length,
-      storedKeys,
+    const handoff = this.handoff;
+    const loaded = await this.loadCloudKitScript();
+    switch (this.handoff) {
+      case handoff:
+        break;
+      default:
+        return err(new OAuthFailure(OAuthFailureKind.Cancelled));
+    }
+    if (loaded.isErr()) return err(loaded.error);
+    const configureArgs: CloudKitConfiguration = {
+      containers: [
+        {
+          containerIdentifier: ICLOUD_CONTAINER_ID,
+          environment: ICLOUD_ENVIRONMENT,
+          apiTokenAuth: {
+            apiToken: ICLOUD_API_TOKEN,
+            persist: true,
+            signInButton: {
+              id: CLOUDKIT_SIGN_IN_BUTTON_ID,
+              theme: CloudKitButtonTheme.Black,
+            },
+            signOutButton: {
+              id: CLOUDKIT_SIGN_OUT_BUTTON_ID,
+              theme: CloudKitButtonTheme.Black,
+            },
+          },
+        },
+      ],
+      services: {
+        authTokenStore: {
+          putToken: handoff.putToken,
+          getToken: handoff.getToken,
+        },
+      },
     };
+    try {
+      loaded.value.configure(configureArgs);
+      return ok(loaded.value);
+    } catch {
+      return err(new OAuthFailure(OAuthFailureKind.CloudKitAuthentication));
+    }
+  }
+
+  // Retire the former sessionStorage format without ever reading a credential.
+  private removeLegacyTokens(): void {
+    const keys = Object.keys(sessionStorage).filter((key) =>
+      key.startsWith("nook.icloud.webAuthToken."),
+    );
+    for (const key of keys) sessionStorage.removeItem(key);
   }
 
   iCloudConfigDiagnostics(): {
@@ -595,89 +717,6 @@ class CloudKitRuntime {
       : { kind: CloudKitElementLookupKind.Missing };
   }
 
-  normalizeWebAuthToken(stored: unknown): WebAuthTokenLookup {
-    if (typeof stored === "string" && stored.trim()) {
-      return {
-        kind: WebAuthTokenLookupKind.Available,
-        token: stored.trim(),
-      };
-    }
-    if (stored && typeof stored === "object") {
-      for (const key of [
-        "token",
-        "ckWebAuthToken",
-        "webAuthToken",
-        "authToken",
-        "value",
-      ]) {
-        const candidate =
-          key === "token" && "token" in stored
-            ? stored.token
-            : key === "ckWebAuthToken" && "ckWebAuthToken" in stored
-              ? stored.ckWebAuthToken
-              : key === "webAuthToken" && "webAuthToken" in stored
-                ? stored.webAuthToken
-                : key === "authToken" && "authToken" in stored
-                  ? stored.authToken
-                  : key === "value" && "value" in stored
-                    ? stored.value
-                    : false;
-        if (typeof candidate === "string" && candidate.trim()) {
-          return {
-            kind: WebAuthTokenLookupKind.Available,
-            token: candidate.trim(),
-          };
-        }
-      }
-    }
-    return { kind: WebAuthTokenLookupKind.Unavailable };
-  }
-
-  readStoredToken(
-    containerIdentifier: string,
-  ): Result<WebAuthTokenLookup, OAuthFailure> {
-    try {
-      const raw = sessionStorage.getItem(
-        `${ICLOUD_AUTH_TOKEN_STORAGE_PREFIX}${containerIdentifier}`,
-      );
-      const token = raw
-        ? this.normalizeWebAuthToken(JSON.parse(raw))
-        : this.unavailableWebAuthToken();
-      return ok(token);
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.BrowserStorage));
-    }
-  }
-
-  storeCloudKitWebAuthToken({
-    containerIdentifier,
-    token,
-  }: CloudKitWebAuthTokenPersistence): Result<
-    WebAuthTokenLookup,
-    OAuthFailure
-  > {
-    const key = `${ICLOUD_AUTH_TOKEN_STORAGE_PREFIX}${containerIdentifier}`;
-    let outcome: Result<WebAuthTokenLookup, OAuthFailure>;
-    try {
-      if (token.kind === WebAuthTokenLookupKind.Unavailable)
-        sessionStorage.removeItem(key);
-      else sessionStorage.setItem(key, JSON.stringify(token.token));
-      outcome = ok(token);
-    } catch {
-      outcome = err(new OAuthFailure(OAuthFailureKind.BrowserStorage));
-    }
-    if (containerIdentifier === ICLOUD_CONTAINER_ID) {
-      if (outcome.isErr()) {
-        for (const listener of this.webAuthTokenListeners)
-          listener(err(outcome.error));
-      } else if (outcome.value.kind === WebAuthTokenLookupKind.Available) {
-        for (const listener of this.webAuthTokenListeners)
-          listener(ok(outcome.value.token));
-      }
-    }
-    return outcome;
-  }
-
   private loadedCloudKitApi(): Result<CloudKitGlobal, OAuthFailure> {
     const cloudKit = window.CloudKit;
     return cloudKit
@@ -725,10 +764,6 @@ class CloudKitRuntime {
         resolve(err(new OAuthFailure(OAuthFailureKind.CloudKitScript)));
       }
     });
-  }
-
-  private unavailableWebAuthToken(): WebAuthTokenLookup {
-    return { kind: WebAuthTokenLookupKind.Unavailable };
   }
 }
 

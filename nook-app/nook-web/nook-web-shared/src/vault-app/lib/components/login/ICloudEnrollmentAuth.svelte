@@ -30,6 +30,7 @@ the person signs in with it, then joins again.
       .catch(() => {
         prepareError = vault.t(I18N_KEYS.ProviderSetupIcloudSharedSignInFirst)
       })
+    return () => iCloudOAuthSession.releaseICloudSignIn()
   })
 </script>
 
