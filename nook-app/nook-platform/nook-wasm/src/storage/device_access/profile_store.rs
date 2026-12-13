@@ -221,10 +221,9 @@ mod browser_tests {
         key: String,
     }
     impl ProfileMutationFixture {
-        fn new(name: &str) -> Self {
-            Self {
-                key: format!("device-profile-owner-test:{name}"),
-            }
+        fn new() -> anyhow::Result<Self> {
+            let key = DeviceAccessProfileKey::scoped(AppKey::generate()?.app_id());
+            Ok(Self { key: key.value })
         }
         fn destination(&self) -> DeviceAccessProfileKey {
             DeviceAccessProfileKey {
@@ -265,7 +264,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn dropping_resolved_destination_does_not_change_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("drop");
+        let fixture = ProfileMutationFixture::new()?;
         let original = r#" {"version":999,"verifiedVaults":[]} "#;
         fixture.write(original).await?;
         let destination = fixture.destination();
@@ -288,7 +287,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn rejected_mutation_does_not_publish_its_modified_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("rejected");
+        let fixture = ProfileMutationFixture::new()?;
         let original = serde_json::to_string(&DeviceAccessProfile::default())?;
         fixture.write(&original).await?;
         let app = AppKey::generate()?;
@@ -332,7 +331,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn future_profile_admission_never_calls_the_mutation() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("future");
+        let fixture = ProfileMutationFixture::new()?;
         let original = r#" {"version":999,"verifiedVaults":[],"futureField":"retained"} "#;
         fixture.write(original).await?;
         let called = Cell::new(false);
@@ -389,7 +388,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn guarded_rejection_skips_profile_admission() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("guard");
+        let fixture = ProfileMutationFixture::new()?;
         let original = "not-json";
         fixture.write(original).await?;
         let app = AppKey::generate()?;

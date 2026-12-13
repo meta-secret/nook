@@ -2,7 +2,6 @@
 use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
 use crate::IdentityDbLocalKeyringEntryForAppIdFromStore;
 use crate::storage::identity_record::StoredIdentityProtection;
-use crate::storage::obsolete_identity::ObsoleteIdentity;
 use crate::{NookDatabase, NookError};
 use nook_core::AppId;
 
@@ -85,7 +84,7 @@ impl NookDatabase {
         F: FnOnce(StoredStringRecord) -> Result<String, NookError>,
     {
         let IndexedDbUpdate { key, guard, update } = request;
-        ObsoleteIdentity::check_key(key)?;
+        Self::check_vault_key(key)?;
         let rexie = NookDatabase::open_nook_database().await?;
         // IndexedDB serializes read-write transactions that overlap one object
         // store. Keeping both operations in this transaction prevents two tabs
@@ -147,7 +146,7 @@ mod tests {
         let _ = Rexie::delete("nook_db").await;
         assert_eq!(
             NookDatabase::idb_update_string(IndexedDbUpdate {
-                key: "current",
+                key: "device_access_profile",
                 guard: StringUpdateGuard::Unconditional,
                 update: |value| match value {
                     StoredStringRecord::Stored(raw) => Ok(format!("{raw}-updated")),
@@ -158,12 +157,12 @@ mod tests {
             StringUpdateResult::Applied
         );
         assert_eq!(
-            NookDatabase::idb_get_string("current").await?,
+            NookDatabase::idb_get_string("device_access_profile").await?,
             StoredStringRecord::Stored(("-updated").to_owned())
         );
 
         let bad_guard = NookDatabase::idb_update_string(IndexedDbUpdate {
-            key: "guarded",
+            key: "device_access_profile:0123456789abcdef",
             guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
                 app_id: "not-an-app-id",
                 expected: "fingerprint",

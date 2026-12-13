@@ -294,7 +294,7 @@ mod tests {
         })
         .await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: "vault:preserved",
+            key: "vault:store_requestvlt1",
             value: "ciphertext",
         })
         .await?;
@@ -322,7 +322,7 @@ mod tests {
             StoredStringRecord::MissingKey
         ));
         assert_eq!(
-            NookDatabase::idb_get_string("vault:preserved").await?,
+            NookDatabase::idb_get_string("vault:store_requestvlt1").await?,
             StoredStringRecord::Stored("ciphertext".to_owned())
         );
         recovery.complete().await?;

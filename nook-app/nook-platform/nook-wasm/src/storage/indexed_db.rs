@@ -26,7 +26,6 @@
 //!   not contain plaintext key material.
 mod atomic_string;
 mod device_identity;
-use super::obsolete_identity::ObsoleteIdentity;
 pub(crate) use atomic_string::{IndexedDbUpdate, StringUpdateGuard, StringUpdateResult};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use nook_core::ActiveVaultScope;
@@ -40,7 +39,7 @@ mod sentinel_storage;
 
 use crate::{NookDatabase, NookError};
 use js_sys::Date;
-use nook_core::{IsoTimestamp, VaultName, VaultStoreIdentity};
+use nook_core::{IsoTimestamp, VaultGenerationImage, VaultName, VaultStoreIdentity};
 use rexie::TransactionMode;
 use std::fmt;
 
@@ -268,9 +267,14 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
+    pub(super) fn check_vault_key(key: &str) -> Result<(), NookError> {
+        VaultGenerationImage::validate_vault_key(key)
+            .map_err(|_| NookError::IndexedDb("Unrecognized vault row".into()))
+    }
+
     pub(crate) async fn idb_put_string(request: IdbPutStringRequest<'_>) -> Result<(), NookError> {
         let IdbPutStringRequest { key, value } = request;
-        ObsoleteIdentity::check_key(key)?;
+        Self::check_vault_key(key)?;
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
@@ -630,7 +634,7 @@ mod sentinel_genesis_storage_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_vault_import_label_switch_and_legacy_cleanup() -> Result<(), crate::NookError> {
+    async fn local_vault_import_label_switch_and_legacy_cleanup() -> anyhow::Result<()> {
         let _ = Rexie::delete("nook_db").await;
         let first_id = nook_core::StoreId::generate()?.to_string();
         let second_id = nook_core::StoreId::generate()?.to_string();
@@ -673,7 +677,7 @@ mod sentinel_genesis_storage_tests {
         );
         let VaultSnapshotLookup::Stored(renamed) = NookDatabase::load_vault_blob(&first_id).await?
         else {
-            return Err(NookError::invariant("renamed vault missing"));
+            anyhow::bail!("renamed vault missing");
         };
         let renamed_name = nook_core::VaultFormatDocument::new(&renamed)
             .name()
@@ -683,11 +687,14 @@ mod sentinel_genesis_storage_tests {
             nook_core::VaultName::Named(name) if name == "Renamed"
         ));
 
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: &NookDatabase::secret_search_key(&first_id),
-            value: "legacy-catalog",
-        })
-        .await?;
+        // Install an unsupported historical fixture outside the current writer.
+        let db = NookDatabase::open_nook_database().await?;
+        let tx = db.transaction(&["vault"], TransactionMode::ReadWrite)?;
+        let key = NookDatabase::secret_search_key(&first_id);
+        tx.store("vault")?
+            .put(&"legacy-catalog".into(), Some(&key.into()))
+            .await?;
+        assert!(tx.done().await?.is_committed());
         NookDatabase::delete_legacy_secret_search_catalog(&first_id).await?;
         assert!(matches!(
             NookDatabase::idb_get_string(&NookDatabase::secret_search_key(&first_id)).await?,
