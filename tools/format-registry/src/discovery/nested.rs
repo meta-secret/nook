@@ -12,9 +12,7 @@ impl Graph {
         let name = &payload.family;
         let tag = format!("V{}", payload.version);
         match self.family(name)?.id {
-            ObjectId::IdentityEvent
-            | ObjectId::StoredVaultYaml
-            | ObjectId::LocalIdentityKeyring
+            ObjectId::KeyringEvent | ObjectId::StoredVaultYaml | ObjectId::LocalKeyStore
                 if payload.version.get() != 1 =>
             {
                 self.tagged_family(name)?;

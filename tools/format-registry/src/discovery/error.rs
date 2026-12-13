@@ -215,6 +215,12 @@ pub enum DiscoveryError {
     DuplicateImplementation { owner: String },
     #[error("ambiguous Rust type path {path}")]
     AmbiguousPath { path: String },
+    #[error("{owner}::{member} must retain its exact published Serde name {wire}")]
+    KeyringRename {
+        owner: String,
+        member: &'static str,
+        wire: &'static str,
+    },
     #[error("no payload {owner}")]
     MissingParentPayload { owner: String },
     #[error("no payload {child}")]

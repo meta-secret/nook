@@ -130,32 +130,29 @@ impl RecordNamespace<'_> {
         let read = |file: &str, name: &str| -> Result<String> {
             let directory = self
                 .0
-                .join("nook-app/nook-platform/nook-wasm/src/storage/identity_record");
+                .join("nook-app/nook-platform/nook-wasm/src/storage/keyring");
             let source = syn::parse_file(&fs::read_to_string(directory.join(file))?)?;
             string_constant(&source, name)
         };
         let (key, prefix) = match path {
-            "nook_auth2::auth::identity_directory::IdentityDirectoryV1" => (
-                nook_auth2::IdentityDirectoryV1::STORAGE_KEY.to_owned(),
+            "nook_auth2::auth::keyring_directory::KeyringDirectoryV1" => (
+                nook_auth2::KeyringDirectoryV1::STORAGE_KEY.to_owned(),
                 false,
             ),
-            "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesisV1" => (
+            "nook_wasm::storage::keyring::simple_genesis::PendingSimpleGenesisV1" => (
                 read("simple_genesis.rs", "PENDING_SIMPLE_GENESIS_KEY")?,
                 false,
             ),
-            "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliationV2" => {
+            "nook_wasm::storage::keyring::reconciliation::progress::PendingKeyringReconciliationV2" => {
                 (
-                    read(
-                        "reconciliation.rs",
-                        "PENDING_IDENTITY_RECONCILIATION_PREFIX",
-                    )?,
+                    read("reconciliation.rs", "PENDING_KEYRING_RECONCILIATION_PREFIX")?,
                     true,
                 )
             }
-            "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecoveryV1" => (
+            "nook_wasm::storage::keyring::recovery::cleanup::LocalKeyringRecoveryV1" => (
                 read(
                     "recovery/cleanup.rs",
-                    "PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY",
+                    "PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY",
                 )?,
                 false,
             ),
@@ -619,22 +616,22 @@ mod tests {
         let namespace = RecordNamespace(&root);
         for (path, revision, envelope) in [
             (
-                "nook_auth2::auth::identity_directory::IdentityDirectoryV1",
+                "nook_auth2::auth::keyring_directory::KeyringDirectoryV1",
                 1,
                 json!({"recordKey":"identity_directory_v1"}),
             ),
             (
-                "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesisV1",
+                "nook_wasm::storage::keyring::simple_genesis::PendingSimpleGenesisV1",
                 1,
                 json!({"recordKey":"pending_simple_genesis_v1"}),
             ),
             (
-                "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecoveryV1",
+                "nook_wasm::storage::keyring::recovery::cleanup::LocalKeyringRecoveryV1",
                 1,
                 json!({"recordKey":"pending_local_identity_recovery_cleanup_v1"}),
             ),
             (
-                "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliationV2",
+                "nook_wasm::storage::keyring::reconciliation::progress::PendingKeyringReconciliationV2",
                 2,
                 json!({"recordKeyPrefix":"pending_identity_reconciliation_v2:"}),
             ),
