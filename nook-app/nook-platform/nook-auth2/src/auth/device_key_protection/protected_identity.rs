@@ -19,7 +19,6 @@ use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
-use serde::de::Error as DecodeError;
 use strum::{EnumString, IntoStaticStr};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -397,12 +396,23 @@ impl WrappedDeviceIdentityV1 {
         serde_json::to_string(record).map_err(DeviceKeyProtectionError::Serialize)
     }
     pub fn parse(raw: &str) -> DeviceKeyProtectionResult<Self> {
-        if !raw.trim_start().starts_with('{') {
-            return Err(DeviceKeyProtectionError::Parse(DecodeError::custom(
-                "expected a protected device identity object",
-            )));
+        // Flattening requires an object. Read the enum first, then require its
+        // buffered tag to be text because Serde also accepts variant indices.
+        #[derive(Deserialize)]
+        struct Object {
+            #[serde(flatten)]
+            record: WrappedDeviceIdentityV1,
+            #[serde(flatten)]
+            _tag: TextTag,
         }
-        let record: WrappedDeviceIdentityV1 =
+
+        #[derive(Deserialize)]
+        struct TextTag {
+            #[serde(rename = "protection")]
+            _text: String,
+        }
+
+        let Object { record, .. } =
             serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)?;
         record.validate_protection_metadata()?;
         Ok(WrappedDeviceIdentityVersions::V1(record).curr())
@@ -449,16 +459,41 @@ mod tests {
         }
     }
     #[test]
-    fn wrapped_identity_rejects_an_incomplete_envelope_as_a_parse_error() {
+    fn wrapped_identity_requires_named_fields_and_one_text_tag() {
+        for invalid in [
+            r#"["passkey-derived",3,"id","user","prf","hkdf-sha256"]"#,
+            r#"{"version":1}"#,
+            r#"{"protection":1,"version":3,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256"}"#,
+            r#"{"protection":"passkey-derived","version":3,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256","protection":"passkey-derived"}"#,
+            r#"{"protection":"passkey-derived","version":3,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256","version":3}"#,
+        ] {
+            assert!(matches!(
+                WrappedDeviceIdentity::parse(invalid),
+                Err(DeviceKeyProtectionError::Parse(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn malformed_identity_reports_the_json_error_location() -> anyhow::Result<()> {
+        let Err(DeviceKeyProtectionError::Parse(error)) = WrappedDeviceIdentity::parse("\n  !")
+        else {
+            anyhow::bail!("expected a native JSON parse error")
+        };
+        assert!(error.is_syntax());
+        assert_eq!(error.line(), 2);
+        assert_eq!(error.column(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn identity_metadata_is_checked_after_decoding() {
+        let mismatched = r#"{"version":2,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256","protection":"passkey-derived"}"#;
         assert!(matches!(
-            WrappedDeviceIdentity::parse(
-                r#"[2,"passkey-derived","id","user","prf","hkdf-sha256"]"#
-            ),
-            Err(DeviceKeyProtectionError::Parse(_))
-        ));
-        assert!(matches!(
-            WrappedDeviceIdentity::parse(r#"{"version":1}"#),
-            Err(DeviceKeyProtectionError::Parse(_))
+            WrappedDeviceIdentity::parse(mismatched),
+            Err(DeviceKeyProtectionError::UnsupportedVersion(
+                DeviceKeyProtectionVersion::PIN
+            ))
         ));
     }
 
