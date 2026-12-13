@@ -9,7 +9,7 @@
     "version": "2.0.0",
     "previousVersion": "1.0.0",
     "operation": "changed",
-    "summary": "The V2 envelope stores the projection under data. Store identity, vault name, architecture settings and record declarations use independent version tags. Readers upgrade schema 1 without rewriting signed events.",
+    "summary": "The V2 envelope stores the projection under data. Store identity, vault name, architecture settings and record declarations require their current version tags.",
     "details": []
   }
 ]

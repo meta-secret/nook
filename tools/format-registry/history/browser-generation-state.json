@@ -4,5 +4,20 @@
     "operation": "baseline",
     "summary": "The generation control row is absent for an empty database and stores staged, active, retained, or retired text. A sealed retained row includes its cutover digest.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Retained generations require a cutover digest. A retained marker without a digest is invalid.",
+    "details": [
+      {
+        "variants": [
+          "Retained"
+        ],
+        "before": "The marker could omit its digest.",
+        "after": "Every retained marker includes its SHA-256 digest."
+      }
+    ]
   }
 ]

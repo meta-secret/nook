@@ -2,11 +2,9 @@
 //! numbered contracts retain direct references to protect bytes already signed
 //! or persisted. Exceptions do not carry over to the next parent revision.
 use nook_app_common::ObjectId::{
-    CreationRpId, DeviceMode, DeviceSigningPublicKey, EpochMetadataState, EpochVaultName,
-    IdentityControlOperation, IdentityDirectory, IdentityEvent, IdentityMountTarget,
-    IdentityProvenance, MemberDevice, RecordTypeDeclaration, RecoveryStrength, ReplicationType,
-    S3KeyPrefix, SecretType, SentinelConfiguration, StoredVaultYaml, VaultEvent, VaultMetaRecord,
-    VaultName, VaultOperation, VaultStoreIdentity, VaultType,
+    DeviceSigningPublicKey, EpochMetadataState, EpochVaultName, IdentityControlOperation,
+    IdentityDirectory, IdentityEvent, IdentityMountTarget, MemberDevice, RecordTypeDeclaration,
+    RecoveryStrength, S3KeyPrefix, SecretType, VaultEvent, VaultMetaRecord, VaultOperation,
 };
 use serde_json::Value;
 
@@ -78,51 +76,39 @@ impl Graph {
             .ok_or_else(|| err(format!("no payload {child}")))?;
         let outer = self.family(&parent.family)?.id;
         let inner = self.family(&payload.family)?.id;
-        let fixed = match (outer, parent.version.get()) {
-            // The original signed event inputs never change in place.
-            (VaultEvent, 1) => matches!(inner, DeviceSigningPublicKey | VaultOperation),
-            (VaultOperation, 1) => matches!(
-                inner,
-                SecretType | DeviceSigningPublicKey | EpochMetadataState | EpochVaultName
-            ),
-            (EpochMetadataState, 1) => matches!(inner, RecordTypeDeclaration),
-            (IdentityControlOperation, 1) => matches!(
-                inner,
-                RecoveryStrength | DeviceSigningPublicKey | IdentityMountTarget | MemberDevice
-            ),
-            (IdentityMountTarget, 1) => matches!(inner, S3KeyPrefix),
-            // The identity_directory_v1 namespace stores an untagged
-            // member signing key. No other carrier may reuse this exception.
-            (IdentityDirectory, 1) => {
-                inner == DeviceSigningPublicKey
-                    && (owner, carrier, child) == (DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1)
+        let fixed = match (outer, parent.version.get(), inner, payload.version.get()) {
+            // Signed inputs and the partitioner pin each scalar to the exact
+            // revision used by this writer. Tagged children need no exception.
+            (VaultEvent, 2, VaultOperation, 2)
+            | (VaultEvent, 2, DeviceSigningPublicKey, 1)
+            | (VaultOperation, 2, EpochMetadataState, 2)
+            | (VaultOperation, 2, SecretType | DeviceSigningPublicKey | EpochVaultName, 1)
+            | (RecordTypeDeclaration, 1, SecretType, 1)
+            | (VaultMetaRecord, 2, SecretType | DeviceSigningPublicKey, 1)
+            | (
+                IdentityControlOperation,
+                1,
+                RecoveryStrength | DeviceSigningPublicKey | IdentityMountTarget | MemberDevice,
+                1,
+            )
+            | (IdentityMountTarget, 1, S3KeyPrefix, 1) => true,
+            (EpochMetadataState, 2, RecordTypeDeclaration, 1) => {
+                carrier == "nook_auth2::records::StoredSecretRecord"
             }
-            (IdentityEvent, 1 | 2) => {
-                matches!(inner, DeviceSigningPublicKey | IdentityControlOperation)
-                    && carrier == "nook_event_log::identity_control::wire::IdentityEventBody"
+            (IdentityDirectory, 1, DeviceSigningPublicKey, 1) => {
+                (owner, carrier, child) == (DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1)
             }
-            // Legacy readers and the projection's original partitioner.
-            (IdentityProvenance, 1) => inner == CreationRpId && owner == carrier,
-            (RecordTypeDeclaration, 1) => matches!(inner, SecretType),
-            (StoredVaultYaml, 1) => matches!(
-                inner,
-                RecordTypeDeclaration
-                    | ReplicationType
-                    | SentinelConfiguration
-                    | VaultType
-                    | DeviceMode
-                    | VaultName
-                    | VaultStoreIdentity
-            ),
-            (VaultMetaRecord, 1) => matches!(inner, SecretType | DeviceSigningPublicKey),
+            (IdentityEvent, 2, DeviceSigningPublicKey | IdentityControlOperation, 1) => {
+                carrier == "nook_event_log::identity_control::wire::IdentityEventBody"
+            }
             _ => false,
         };
-        match (fixed, payload.version.get()) {
-            (true, 1) => Ok(()),
-            _ => Err(err(format!(
-                "{owner} directly embeds {child}; use the registered child family enum"
-            ))),
+        if fixed {
+            return Ok(());
         }
+        Err(err(format!(
+            "{owner} directly embeds {child}; use the registered child family enum"
+        )))
     }
 
     // These pre-existing components have no independent discriminator. Their
@@ -159,8 +145,6 @@ impl Graph {
                         | "passkey_observation::PasskeyAuthenticatorAttachment"
                         | "passkey_observation::PasskeyLastUsedAtEvidence"
                         | "passkey_observation::PasskeyCreatedAtEvidence"
-                        | "passkey_observation::PasskeyLastUsedAtEvidenceWire"
-                        | "passkey_observation::PasskeyCreatedAtEvidenceWire"
                 )
             ),
             (
@@ -205,7 +189,7 @@ fn identity_exceptions_apply_only_to_the_original_signed_body_and_directory_memb
         (MEMBER_KEY_V1, DeviceSigningPublicKey, 1),
         ("signed-key", DeviceSigningPublicKey, 1),
         ("operation", IdentityControlOperation, 1),
-        ("evidence", IdentityProvenance, 1),
+        ("evidence", nook_app_common::ObjectId::IdentityProvenance, 1),
     ] {
         graph.families.insert(
             name.into(),

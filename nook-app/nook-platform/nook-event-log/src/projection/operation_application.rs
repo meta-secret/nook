@@ -203,12 +203,12 @@ mod tests {
         let mut projection = VaultProjection::default();
         let mut replacements = ReplacementHistory::default();
         let creator = EventId::projection_fixture()?;
-        let original_id = SecretId::from_vault_record("secret_original1");
+        let original_id = SecretId::from_vault_record("secret_original100");
 
         projection.apply_operation(
             &creator,
             &VaultOperation::SecretCreated {
-                secret: EncryptedSecretPayload::projection_fixture("secret_original1"),
+                secret: EncryptedSecretPayload::projection_fixture("secret_original100"),
             },
             &mut replacements,
         )?;
@@ -218,12 +218,12 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("created secret must be projected"))?;
         assert!(matches!(original.lifecycle, ProjectedSecretLifecycle::Live));
 
-        let replacement_id = SecretId::from_vault_record("secret_replaced1");
+        let replacement_id = SecretId::from_vault_record("secret_replaced100");
         projection.apply_operation(
             &creator,
             &VaultOperation::SecretReplaced {
                 old_id: original_id.clone(),
-                new_secret: EncryptedSecretPayload::projection_fixture("secret_replaced1"),
+                new_secret: EncryptedSecretPayload::projection_fixture("secret_replaced100"),
             },
             &mut replacements,
         )?;
@@ -257,13 +257,13 @@ mod tests {
         projection.apply_operation(
             &creator,
             &VaultOperation::SecretDeleted {
-                secret_id: SecretId::from_vault_record("secret_replaced1"),
+                secret_id: SecretId::from_vault_record("secret_replaced100"),
             },
             &mut replacements,
         )?;
         let replacement = projection
             .secrets
-            .get(&SecretId::from_vault_record("secret_replaced1"))
+            .get(&SecretId::from_vault_record("secret_replaced100"))
             .ok_or_else(|| anyhow::anyhow!("deleted replacement must retain its tombstone"))?;
         assert!(matches!(
             replacement.lifecycle,
@@ -282,7 +282,7 @@ mod tests {
             &VaultOperation::VaultImported {
                 source_content_hash: Sha256Hex::from_trusted("deadbeef".repeat(8)),
                 secrets: vec![EncryptedSecretPayload::projection_fixture(
-                    "secret_imported1",
+                    "secret_imported100",
                 )],
             },
             &mut replacements,
@@ -290,7 +290,7 @@ mod tests {
         assert!(
             projection
                 .secrets
-                .contains_key(&SecretId::from_vault_record("secret_imported1"))
+                .contains_key(&SecretId::from_vault_record("secret_imported100"))
         );
 
         projection.apply_operation(&importer, &VaultOperation::VaultCleared, &mut replacements)?;
@@ -305,10 +305,10 @@ mod tests {
         let old_event = EventId::projection_fixture()?;
         projection.insert_secret(
             &old_event,
-            &EncryptedSecretPayload::projection_fixture("secret_oldrecord1"),
+            &EncryptedSecretPayload::projection_fixture("secret_oldrecord10"),
             ProjectedSecretOrigin::Created,
         )?;
-        let replacement = EncryptedSecretPayload::projection_fixture("secret_newrecord1");
+        let replacement = EncryptedSecretPayload::projection_fixture("secret_newrecord10");
 
         projection.apply_operation(
             &EventId::projection_fixture()?,
@@ -316,7 +316,7 @@ mod tests {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: vec![replacement.clone()],
                 members_checkpoint_hash: Sha256Hex::from_trusted("deadbeef".repeat(8)),
-                rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
+                rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
             },
             &mut ReplacementHistory::default(),
         )?;
@@ -325,7 +325,7 @@ mod tests {
         assert!(
             !projection
                 .secrets
-                .contains_key(&SecretId::from_vault_record("secret_oldrecord1"))
+                .contains_key(&SecretId::from_vault_record("secret_oldrecord10"))
         );
         assert!(projection.secrets.contains_key(&replacement.id));
         Ok(())
@@ -340,7 +340,7 @@ mod tests {
         let checkpoint = |vault_name| VaultOperation::EpochCheckpoint {
             secrets: Vec::new(),
             members_checkpoint_hash: Sha256Hex::from_trusted("deadbeef".repeat(8)),
-            rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
+            rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
             vault_name,
         };
         assert_eq!(projection.vault_name, ProjectedVaultName::Unnamed);

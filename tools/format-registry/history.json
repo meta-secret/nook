@@ -191,6 +191,187 @@
             "root": "nook_wasm::storage::generation::GenerationState"
           },
           "descriptorSha256": "70f0f8c01821bfee5f51f06c567daf87b2438ecd9906fbc35131ba448c422f3e"
+        },
+        {
+          "version": "2.0.0",
+          "previousVersion": "1.0.0",
+          "operation": "changed",
+          "summary": "Retained generations require a cutover digest. A retained marker without a digest is invalid.",
+          "details": [
+            {
+              "variants": [
+                "Retained"
+              ],
+              "before": "The marker could omit its digest.",
+              "after": "Every retained marker includes its SHA-256 digest."
+            }
+          ],
+          "rustType": "nook_wasm::storage::generation::GenerationStateV2",
+          "typeKind": "enum",
+          "formats": [
+            "browserVault"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::wire::metadata::Sha256Hex": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "Sha256Hex",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_wasm::storage::generation::GenerationStateV2": {
+                "attrs": [],
+                "custom": {
+                  "indexedDbControlValues": {
+                    "Active": [
+                      {
+                        "literal": "active",
+                        "type": "string"
+                      }
+                    ],
+                    "Empty": [
+                      {
+                        "type": "absent"
+                      }
+                    ],
+                    "Retained": [
+                      {
+                        "payload": "Sha256Hex",
+                        "prefix": "retained:",
+                        "type": "string"
+                      }
+                    ],
+                    "Retired": [
+                      {
+                        "literal": "retired",
+                        "type": "string"
+                      }
+                    ],
+                    "Staged": [
+                      {
+                        "literal": "staged",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "objectStore": "generation",
+                  "recordKey": "state"
+                },
+                "kind": "enum",
+                "name": "GenerationStateV2",
+                "serdeNames": [
+                  {
+                    "fields": [],
+                    "read": "Empty",
+                    "write": "Empty"
+                  },
+                  {
+                    "fields": [],
+                    "read": "Staged",
+                    "write": "Staged"
+                  },
+                  {
+                    "fields": [],
+                    "read": "Active",
+                    "write": "Active"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      }
+                    ],
+                    "read": "Retained",
+                    "write": "Retained"
+                  },
+                  {
+                    "fields": [],
+                    "read": "Retired",
+                    "write": "Retired"
+                  }
+                ],
+                "variants": [
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [],
+                      "style": "unit"
+                    },
+                    "discriminant": null,
+                    "name": "Empty"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [],
+                      "style": "unit"
+                    },
+                    "discriminant": null,
+                    "name": "Staged"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [],
+                      "style": "unit"
+                    },
+                    "discriminant": null,
+                    "name": "Active"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::metadata::Sha256Hex"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "Retained"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [],
+                      "style": "unit"
+                    },
+                    "discriminant": null,
+                    "name": "Retired"
+                  }
+                ]
+              }
+            },
+            "root": "nook_wasm::storage::generation::GenerationStateV2"
+          },
+          "descriptorSha256": "7cd7fd9b445a35a16e30aa628adda8a0874e3ea57f928a1433480d527f779d6c"
         }
       ]
     },
@@ -301,7 +482,7 @@
         {
           "version": "1.0.0",
           "operation": "added",
-          "summary": "Register the existing local device access profile, including its credential metadata, browser observations and verified vaults, without changing its V1 representation.",
+          "summary": "Register the current device access profile with verified vaults, typed passkey timestamps and explicit browser and platform observations.",
           "details": [],
           "rustType": "nook_core::vault::device_access::DeviceAccessProfile",
           "typeKind": "struct",
@@ -335,15 +516,6 @@
                     "write": "0"
                   }
                 ]
-              },
-              "nook_auth2::ids::DeviceId": {
-                "attrs": [],
-                "kind": "type_alias",
-                "name": "DeviceId",
-                "ty": {
-                  "args": null,
-                  "path": "nook_auth2::ids::AppId"
-                }
               },
               "nook_auth2::ids::StoreId": {
                 "attrs": [
@@ -399,7 +571,7 @@
               },
               "nook_core::vault::device_access::DeviceAccessProfile": {
                 "attrs": [
-                  "#[serde(rename_all = \"camelCase\")]"
+                  "#[serde(rename_all = \"camelCase\", deny_unknown_fields)]"
                 ],
                 "body": {
                   "fields": [
@@ -422,9 +594,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "verified_vaults",
                       "ty": {
                         "args": {
@@ -490,15 +660,12 @@
               },
               "nook_core::vault::device_access::PasskeyAccessProfile": {
                 "attrs": [
-                  "#[serde(from = \"PasskeyAccessProfileWire\")]",
-                  "#[serde(rename_all = \"camelCase\")]"
+                  "#[serde(rename_all = \"camelCase\", deny_unknown_fields)]"
                 ],
                 "body": {
                   "fields": [
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "credential_fingerprint",
                       "ty": {
                         "args": null,
@@ -506,9 +673,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "nook_name",
                       "ty": {
                         "args": null,
@@ -516,9 +681,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "provider_label",
                       "ty": {
                         "args": null,
@@ -526,9 +689,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "created_at",
                       "ty": {
                         "args": null,
@@ -536,9 +697,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "last_used_at",
                       "ty": {
                         "args": null,
@@ -546,9 +705,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "observation",
                       "ty": {
                         "args": null,
@@ -560,104 +717,6 @@
                 },
                 "kind": "struct",
                 "name": "PasskeyAccessProfile",
-                "serdeNames": [
-                  {
-                    "read": "credentialFingerprint",
-                    "write": "credentialFingerprint"
-                  },
-                  {
-                    "read": "nookName",
-                    "write": "nookName"
-                  },
-                  {
-                    "read": "providerLabel",
-                    "write": "providerLabel"
-                  },
-                  {
-                    "read": "createdAt",
-                    "write": "createdAt"
-                  },
-                  {
-                    "read": "lastUsedAt",
-                    "write": "lastUsedAt"
-                  },
-                  {
-                    "read": "observation",
-                    "write": "observation"
-                  }
-                ]
-              },
-              "nook_core::vault::device_access::PasskeyAccessProfileWire": {
-                "attrs": [
-                  "#[serde(rename_all = \"camelCase\")]"
-                ],
-                "body": {
-                  "fields": [
-                    {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
-                      "name": "credential_fingerprint",
-                      "ty": {
-                        "args": null,
-                        "path": "alloc::string::String"
-                      }
-                    },
-                    {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
-                      "name": "nook_name",
-                      "ty": {
-                        "args": null,
-                        "path": "alloc::string::String"
-                      }
-                    },
-                    {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
-                      "name": "provider_label",
-                      "ty": {
-                        "args": null,
-                        "path": "alloc::string::String"
-                      }
-                    },
-                    {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
-                      "name": "created_at",
-                      "ty": {
-                        "args": null,
-                        "path": "nook_core::vault::device_access::passkey_observation::PasskeyCreatedAtEvidenceWire"
-                      }
-                    },
-                    {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
-                      "name": "last_used_at",
-                      "ty": {
-                        "args": null,
-                        "path": "nook_core::vault::device_access::passkey_observation::PasskeyLastUsedAtEvidenceWire"
-                      }
-                    },
-                    {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
-                      "name": "observation",
-                      "ty": {
-                        "args": null,
-                        "path": "nook_core::vault::device_access::passkey_observation::PasskeyBrowserObservation"
-                      }
-                    }
-                  ],
-                  "style": "struct"
-                },
-                "kind": "struct",
-                "name": "PasskeyAccessProfileWire",
                 "serdeNames": [
                   {
                     "read": "credentialFingerprint",
@@ -697,7 +756,7 @@
                       "name": "device_id",
                       "ty": {
                         "args": null,
-                        "path": "nook_auth2::ids::DeviceId"
+                        "path": "nook_auth2::ids::AppId"
                       }
                     },
                     {
@@ -892,21 +951,6 @@
                   }
                 ]
               },
-              "nook_core::vault::device_access::passkey_observation::DiscardedClientEnvironment": {
-                "attrs": [],
-                "body": {
-                  "fields": [],
-                  "style": "unit"
-                },
-                "custom": {
-                  "legacy": "clientEnvironment",
-                  "read": "discard",
-                  "write": "omit"
-                },
-                "kind": "struct",
-                "name": "DiscardedClientEnvironment",
-                "serdeNames": []
-              },
               "nook_core::vault::device_access::passkey_observation::PasskeyAuthenticatorAttachment": {
                 "attrs": [
                   "#[serde(rename_all = \"kebab-case\")]"
@@ -1029,7 +1073,7 @@
               },
               "nook_core::vault::device_access::passkey_observation::PasskeyBrowserObservation": {
                 "attrs": [
-                  "#[serde(rename_all = \"camelCase\")]"
+                  "#[serde(rename_all = \"camelCase\", deny_unknown_fields)]"
                 ],
                 "body": {
                   "fields": [
@@ -1080,9 +1124,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "browser",
                       "ty": {
                         "args": null,
@@ -1090,23 +1132,11 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "platform",
                       "ty": {
                         "args": null,
                         "path": "nook_core::vault::device_access::passkey_observation::PasskeyObservedPlatform"
-                      }
-                    },
-                    {
-                      "attrs": [
-                        "#[serde(default, alias = \"clientEnvironment\", skip_serializing)]"
-                      ],
-                      "name": "legacy_client_environment",
-                      "ty": {
-                        "args": null,
-                        "path": "nook_core::vault::device_access::passkey_observation::DiscardedClientEnvironment"
                       }
                     }
                   ],
@@ -1138,10 +1168,6 @@
                   {
                     "read": "platform",
                     "write": "platform"
-                  },
-                  {
-                    "read": "legacyClientEnvironment",
-                    "write": "legacyClientEnvironment"
                   }
                 ]
               },
@@ -1195,87 +1221,6 @@
                     },
                     "discriminant": null,
                     "name": "Known"
-                  }
-                ]
-              },
-              "nook_core::vault::device_access::passkey_observation::PasskeyCreatedAtEvidenceWire": {
-                "attrs": [
-                  "#[serde(untagged)]"
-                ],
-                "kind": "enum",
-                "name": "PasskeyCreatedAtEvidenceWire",
-                "serdeNames": [
-                  {
-                    "fields": [
-                      {
-                        "read": "0",
-                        "write": "0"
-                      }
-                    ],
-                    "read": "Explicit",
-                    "write": "Explicit"
-                  },
-                  {
-                    "fields": [
-                      {
-                        "read": "0",
-                        "write": "0"
-                      }
-                    ],
-                    "read": "LegacyTimestamp",
-                    "write": "LegacyTimestamp"
-                  },
-                  {
-                    "fields": [],
-                    "read": "LegacyUnavailable",
-                    "write": "LegacyUnavailable"
-                  }
-                ],
-                "variants": [
-                  {
-                    "attrs": [],
-                    "body": {
-                      "fields": [
-                        {
-                          "attrs": [],
-                          "name": "0",
-                          "ty": {
-                            "args": null,
-                            "path": "nook_core::vault::device_access::passkey_observation::PasskeyCreatedAtEvidence"
-                          }
-                        }
-                      ],
-                      "style": "tuple"
-                    },
-                    "discriminant": null,
-                    "name": "Explicit"
-                  },
-                  {
-                    "attrs": [],
-                    "body": {
-                      "fields": [
-                        {
-                          "attrs": [],
-                          "name": "0",
-                          "ty": {
-                            "args": null,
-                            "path": "nook_auth2::wire::metadata::IsoTimestamp"
-                          }
-                        }
-                      ],
-                      "style": "tuple"
-                    },
-                    "discriminant": null,
-                    "name": "LegacyTimestamp"
-                  },
-                  {
-                    "attrs": [],
-                    "body": {
-                      "fields": [],
-                      "style": "unit"
-                    },
-                    "discriminant": null,
-                    "name": "LegacyUnavailable"
                   }
                 ]
               },
@@ -1343,87 +1288,6 @@
                     },
                     "discriminant": null,
                     "name": "Known"
-                  }
-                ]
-              },
-              "nook_core::vault::device_access::passkey_observation::PasskeyLastUsedAtEvidenceWire": {
-                "attrs": [
-                  "#[serde(untagged)]"
-                ],
-                "kind": "enum",
-                "name": "PasskeyLastUsedAtEvidenceWire",
-                "serdeNames": [
-                  {
-                    "fields": [
-                      {
-                        "read": "0",
-                        "write": "0"
-                      }
-                    ],
-                    "read": "Explicit",
-                    "write": "Explicit"
-                  },
-                  {
-                    "fields": [
-                      {
-                        "read": "0",
-                        "write": "0"
-                      }
-                    ],
-                    "read": "LegacyTimestamp",
-                    "write": "LegacyTimestamp"
-                  },
-                  {
-                    "fields": [],
-                    "read": "LegacyUnavailable",
-                    "write": "LegacyUnavailable"
-                  }
-                ],
-                "variants": [
-                  {
-                    "attrs": [],
-                    "body": {
-                      "fields": [
-                        {
-                          "attrs": [],
-                          "name": "0",
-                          "ty": {
-                            "args": null,
-                            "path": "nook_core::vault::device_access::passkey_observation::PasskeyLastUsedAtEvidence"
-                          }
-                        }
-                      ],
-                      "style": "tuple"
-                    },
-                    "discriminant": null,
-                    "name": "Explicit"
-                  },
-                  {
-                    "attrs": [],
-                    "body": {
-                      "fields": [
-                        {
-                          "attrs": [],
-                          "name": "0",
-                          "ty": {
-                            "args": null,
-                            "path": "nook_auth2::wire::metadata::IsoTimestamp"
-                          }
-                        }
-                      ],
-                      "style": "tuple"
-                    },
-                    "discriminant": null,
-                    "name": "LegacyTimestamp"
-                  },
-                  {
-                    "attrs": [],
-                    "body": {
-                      "fields": [],
-                      "style": "unit"
-                    },
-                    "discriminant": null,
-                    "name": "LegacyUnavailable"
                   }
                 ]
               },
@@ -1715,7 +1579,7 @@
             },
             "root": "nook_core::vault::device_access::DeviceAccessProfile"
           },
-          "descriptorSha256": "0b76c81157a474db1c1db64bb8d6065105d2c42476d6ff13e7d9a8e6fac08974"
+          "descriptorSha256": "34a32447da4a0a5ec4178400010658c9628aace5446cb23393c2f1f14e144700"
         }
       ]
     },
@@ -2079,6 +1943,180 @@
             "root": "nook_event_log::epoch_checkpoint_state::EpochMetadataState"
           },
           "descriptorSha256": "4cbdbe09b88de11da9052048fcc939010cbf239eb8c6b0e3b9cf918d84153702"
+        },
+        {
+          "version": "2.0.0",
+          "previousVersion": "1.0.0",
+          "operation": "changed",
+          "summary": "Every epoch checkpoint carries an explicit metadata replacement list. An empty list clears all metadata.",
+          "details": [
+            {
+              "variants": [
+                "LegacyRetain",
+                "Replace"
+              ],
+              "before": "An absent field retained the previous metadata.",
+              "after": "A checkpoint must supply the replacement array."
+            }
+          ],
+          "rustType": "nook_event_log::epoch_checkpoint_state::EpochMetadataStateV2",
+          "typeKind": "struct",
+          "formats": [
+            "vaultEvent"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::ids::SecretId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SecretId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::records::RecordTypeDeclaration": {
+                "versioned": "record-type-declaration"
+              },
+              "nook_auth2::records::StoredRecordPayload": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "StoredRecordPayload",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::records::StoredSecretRecord": {
+                "attrs": [],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [
+                        "#[serde(rename = \"id\")]"
+                      ],
+                      "name": "key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::SecretId"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(rename = \"type\", default, skip_serializing_if =\n\"RecordTypeDeclaration::is_undeclared\")]"
+                      ],
+                      "name": "secret_type",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::records::RecordTypeDeclaration"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(rename = \"data\")]"
+                      ],
+                      "name": "value",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::records::StoredRecordPayload"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "StoredSecretRecord",
+                "serdeNames": [
+                  {
+                    "read": "id",
+                    "write": "id"
+                  },
+                  {
+                    "read": "type",
+                    "write": "type"
+                  },
+                  {
+                    "read": "data",
+                    "write": "data"
+                  }
+                ]
+              },
+              "nook_event_log::epoch_checkpoint_state::EpochMetadataStateV2": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_auth2::records::StoredSecretRecord"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "alloc::vec::Vec"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "EpochMetadataStateV2",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              }
+            },
+            "root": "nook_event_log::epoch_checkpoint_state::EpochMetadataStateV2"
+          },
+          "descriptorSha256": "af3e723519f2028bf8303a54781aa4cf19599a60a1193e338ffcf057726166ee"
         }
       ]
     },
@@ -3720,7 +3758,7 @@
         {
           "version": "1.0.0",
           "operation": "added",
-          "summary": "Register the existing identity_directory_v1 record with its active selection, member signing keys, encrypted vault key envelopes and retired app IDs.",
+          "summary": "Register the identity_directory_v1 record with member signing keys, retired app IDs and encrypted vault key envelopes. Each vault key records its checkpoint or explicitly marks it pending.",
           "details": [],
           "rustType": "nook_auth2::auth::identity_directory::IdentityDirectory",
           "typeKind": "struct",
@@ -3991,9 +4029,7 @@
                       }
                     },
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "key_epoch",
                       "ty": {
                         "args": null,
@@ -4073,8 +4109,8 @@
                 "serdeNames": [
                   {
                     "fields": [],
-                    "read": "legacy-unknown",
-                    "write": "legacy-unknown"
+                    "read": "pending-checkpoint",
+                    "write": "pending-checkpoint"
                   },
                   {
                     "fields": [
@@ -4099,7 +4135,7 @@
                       "style": "unit"
                     },
                     "discriminant": null,
-                    "name": "LegacyUnknown"
+                    "name": "PendingCheckpoint"
                   },
                   {
                     "attrs": [],
@@ -4512,7 +4548,7 @@
             },
             "root": "nook_auth2::auth::identity_directory::IdentityDirectory"
           },
-          "descriptorSha256": "26a2613b8c6e90d28d5114ceb8d9b424e7075012b85ae6f08adfc41da01a296d"
+          "descriptorSha256": "dcefe4aa7ad709b5ff3aeb1dafe57571337f570fcae37ba1e7f864949451027f"
         }
       ]
     },
@@ -4873,7 +4909,7 @@
           "version": "2.0.0",
           "previousVersion": "1.0.0",
           "operation": "changed",
-          "summary": "The V2 envelope holds body, signature and provenance under data. Provenance has its own version tag and explicitly represents unrecorded evidence. Readers preserve the signed bytes of original V1 events.",
+          "summary": "The V2 envelope requires a signed body, signature and V2 provenance under data. Evidence can be explicitly unrecorded. The signed body retains its original field names.",
           "details": [],
           "rustType": "nook_event_log::identity_control::wire::IdentityEventV2",
           "typeKind": "struct",
@@ -5030,7 +5066,7 @@
               },
               "nook_event_log::identity_control::wire::IdentityEventBody": {
                 "attrs": [
-                  "#[serde(rename_all = \"snake_case\")]"
+                  "#[serde(rename_all = \"snake_case\", deny_unknown_fields)]"
                 ],
                 "body": {
                   "fields": [
@@ -5233,7 +5269,7 @@
             },
             "root": "nook_event_log::identity_control::wire::IdentityEventV2"
           },
-          "descriptorSha256": "c04826b6157b18b28908670a973553ce9ad521a4b0d4c061a0803db74184e481"
+          "descriptorSha256": "2690b7b2233570aa8a368f0083c23af9bfe6edd20f63ec5c7a96220f3769c56b"
         }
       ]
     },
@@ -6434,7 +6470,7 @@
         {
           "version": "1.0.0",
           "operation": "added",
-          "summary": "Register the recovery journal at pending_local_identity_recovery_cleanup_v1 with its optional retired app ID and remaining identity flag.",
+          "summary": "Register the recovery journal at pending_local_identity_recovery_cleanup_v1. It records the retired installation and whether any identities remain.",
           "details": [],
           "rustType": "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecovery",
           "typeKind": "struct",
@@ -6476,9 +6512,7 @@
                 "body": {
                   "fields": [
                     {
-                      "attrs": [
-                        "#[serde(default)]"
-                      ],
+                      "attrs": [],
                       "name": "retired_app_id",
                       "ty": {
                         "args": null,
@@ -6567,7 +6601,7 @@
             },
             "root": "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecovery"
           },
-          "descriptorSha256": "cd9fac9f1a3f8bb9b50fa2c841439cc9431aa89bc04186d69c0452c1e3e1e8b2"
+          "descriptorSha256": "8dc6a7817636f409f86a53165778eead0654ac64a9a011badec96d792acaf88f"
         }
       ]
     },
@@ -10205,7 +10239,7 @@
           "version": "2.0.0",
           "previousVersion": "1.0.0",
           "operation": "changed",
-          "summary": "The V2 envelope stores the projection under data. Store identity, vault name, architecture settings and record declarations use independent version tags. Readers upgrade schema 1 without rewriting signed events.",
+          "summary": "The V2 envelope stores the projection under data. Store identity, vault name, architecture settings and record declarations require their current version tags.",
           "details": [],
           "rustType": "nook_core::vault::vault_format::vault_yaml::StoredVaultYamlV2",
           "typeKind": "struct",
@@ -10665,7 +10699,7 @@
             },
             "root": "nook_core::vault::vault_format::vault_yaml::StoredVaultYamlV2"
           },
-          "descriptorSha256": "0bd023f81c07069622d54576ef5dd04dc0e19a7bea1c075eccc4bed06c4fdf14"
+          "descriptorSha256": "33b9ae2088964900f35c18c8306333c78f11dfbc8d695ddcf99c83163d7feea2"
         }
       ]
     },
@@ -11033,6 +11067,369 @@
             "root": "nook_event_log::event::VaultEvent"
           },
           "descriptorSha256": "aae59ae48ebf59d7c1e1383d2a23607a994b0a3911263599cd4f6f9dbb7b8de2"
+        },
+        {
+          "version": "2.0.0",
+          "previousVersion": "1.0.0",
+          "operation": "changed",
+          "summary": "Only signed vault events with wire schema 3 are accepted. The signed body keeps the existing operation encoding.",
+          "details": [],
+          "rustType": "nook_event_log::event::VaultEventV2",
+          "typeKind": "struct",
+          "formats": [
+            "vaultEvent"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::ids::AuthKeyId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AuthKeyId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::ids::StoreId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "StoreId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::metadata::DeviceSigningPublicKey": {
+                "versioned": "device-signing-public-key"
+              },
+              "nook_auth2::wire::metadata::IsoTimestamp": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "IsoTimestamp",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::canonical::Ed25519Signature": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "custom": {
+                  "encoding": "ed25519: followed by 64 hexadecimal octets",
+                  "example": "ed25519:01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+                  "rejectsMalformed": true
+                },
+                "kind": "struct",
+                "name": "Ed25519Signature",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::canonical::EventId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "custom": {
+                  "encoding": "sha256u: followed by unpadded base64url of a 32-byte SHA-256 digest",
+                  "example": "sha256u:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+                  "rejectsMalformed": true
+                },
+                "kind": "struct",
+                "name": "EventId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::event::VaultEventBody": {
+                "attrs": [
+                  "#[serde(rename_all = \"snake_case\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "schema_version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::event::VaultEventSchemaVersion"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "store_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::StoreId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "actor_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::AuthKeyId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "actor_signing_public_key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::metadata::DeviceSigningPublicKey"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "parents",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_event_log::canonical::EventId"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "alloc::vec::Vec"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "created_at",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::metadata::IsoTimestamp"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "key_epoch",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::canonical::EventId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "operations",
+                      "ty": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "args": null,
+                                  "path": "nook_event_log::event::VaultOperationV2"
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "alloc::vec::Vec"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "VaultEventBody",
+                "serdeNames": [
+                  {
+                    "read": "schema_version",
+                    "write": "schema_version"
+                  },
+                  {
+                    "read": "store_id",
+                    "write": "store_id"
+                  },
+                  {
+                    "read": "actor_id",
+                    "write": "actor_id"
+                  },
+                  {
+                    "read": "actor_signing_public_key",
+                    "write": "actor_signing_public_key"
+                  },
+                  {
+                    "read": "parents",
+                    "write": "parents"
+                  },
+                  {
+                    "read": "created_at",
+                    "write": "created_at"
+                  },
+                  {
+                    "read": "key_epoch",
+                    "write": "key_epoch"
+                  },
+                  {
+                    "read": "operations",
+                    "write": "operations"
+                  }
+                ]
+              },
+              "nook_event_log::event::VaultEventSchemaVersion": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u32"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "VaultEventSchemaVersion",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::event::VaultEventV2": {
+                "attrs": [
+                  "#[serde(rename_all = \"snake_case\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [
+                        "#[serde(flatten)]"
+                      ],
+                      "name": "body",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::event::VaultEventBody"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "signature",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::canonical::Ed25519Signature"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "VaultEventV2",
+                "serdeNames": [
+                  {
+                    "read": "body",
+                    "write": "body"
+                  },
+                  {
+                    "read": "signature",
+                    "write": "signature"
+                  }
+                ]
+              },
+              "nook_event_log::event::VaultOperationV2": {
+                "versioned": "vault-operation"
+              }
+            },
+            "root": "nook_event_log::event::VaultEventV2"
+          },
+          "descriptorSha256": "7e5e0f816ebf0ca37b02737164ef79a8579623c246f2f9ba5e7410ad973b2bb1"
         }
       ]
     },
@@ -12048,6 +12445,693 @@
             "root": "nook_auth2::auth::multi_device::state::VaultMetaRecord"
           },
           "descriptorSha256": "bbe45be2458d50f739dcfacd44e830365a34665ee21ff05e3acd0c4562b8eaf1"
+        },
+        {
+          "version": "2.0.0",
+          "previousVersion": "1.0.0",
+          "operation": "changed",
+          "summary": "The projection classifies records by app ID. Join requests require a signing key and secrets require a declared type.",
+          "details": [
+            {
+              "variants": [
+                "Join",
+                "Secret"
+              ],
+              "before": "Readers could accept a missing signing key or infer a secret kind.",
+              "after": "The reader rejects incomplete join requests and untyped secrets."
+            }
+          ],
+          "rustType": "nook_auth2::auth::multi_device::state::VaultMetaRecordV2",
+          "typeKind": "enum",
+          "formats": [
+            "vaultProjection"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::auth::domain_numbers::SentinelParticipantCount": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u8"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelParticipantCount",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::domain_numbers::SentinelShareIndex": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u8"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelShareIndex",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::domain_numbers::SentinelThreshold": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u8"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelThreshold",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::multi_device::AuthEnvelopes": {
+                "attrs": [],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "secrets_key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::AgeArmoredCiphertext"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "members_key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::AgeArmoredCiphertext"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "AuthEnvelopes",
+                "serdeNames": [
+                  {
+                    "read": "secrets_key",
+                    "write": "secrets_key"
+                  },
+                  {
+                    "read": "members_key",
+                    "write": "members_key"
+                  }
+                ]
+              },
+              "nook_auth2::auth::multi_device::sentinel::SentinelShareEnvelope": {
+                "attrs": [],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::multi_device::sentinel::SentinelShareVersion"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "threshold",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::domain_numbers::SentinelThreshold"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "required_participants",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::domain_numbers::SentinelParticipantCount"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "share_index",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::domain_numbers::SentinelShareIndex"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "ciphertext",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::AgeArmoredCiphertext"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "SentinelShareEnvelope",
+                "serdeNames": [
+                  {
+                    "read": "version",
+                    "write": "version"
+                  },
+                  {
+                    "read": "threshold",
+                    "write": "threshold"
+                  },
+                  {
+                    "read": "required_participants",
+                    "write": "required_participants"
+                  },
+                  {
+                    "read": "share_index",
+                    "write": "share_index"
+                  },
+                  {
+                    "read": "ciphertext",
+                    "write": "ciphertext"
+                  }
+                ]
+              },
+              "nook_auth2::auth::multi_device::sentinel::SentinelShareVersion": {
+                "attrs": [
+                  "#[serde(try_from = \"u32\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u32"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelShareVersion",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::multi_device::state::JoinRequest": {
+                "attrs": [],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "device_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::AppId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "public_key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::DevicePublicKey"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "signing_public_key",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::metadata::DeviceSigningPublicKey"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "requested_at",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "JoinRequest",
+                "serdeNames": [
+                  {
+                    "read": "device_id",
+                    "write": "device_id"
+                  },
+                  {
+                    "read": "public_key",
+                    "write": "public_key"
+                  },
+                  {
+                    "read": "signing_public_key",
+                    "write": "signing_public_key"
+                  },
+                  {
+                    "read": "requested_at",
+                    "write": "requested_at"
+                  }
+                ]
+              },
+              "nook_auth2::auth::multi_device::state::VaultMetaRecordV2": {
+                "attrs": [],
+                "custom": {
+                  "yamlSections": {
+                    "Auth": "auth",
+                    "Join": "joins",
+                    "Member": "members",
+                    "Secret": "secrets",
+                    "SentinelShare": "sentinel_shares"
+                  }
+                },
+                "kind": "enum",
+                "name": "VaultMetaRecordV2",
+                "serdeNames": [
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      },
+                      {
+                        "read": "1",
+                        "write": "1"
+                      },
+                      {
+                        "read": "2",
+                        "write": "2"
+                      }
+                    ],
+                    "read": "Secret",
+                    "write": "Secret"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      },
+                      {
+                        "read": "1",
+                        "write": "1"
+                      }
+                    ],
+                    "read": "Auth",
+                    "write": "Auth"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      },
+                      {
+                        "read": "1",
+                        "write": "1"
+                      }
+                    ],
+                    "read": "Join",
+                    "write": "Join"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      },
+                      {
+                        "read": "1",
+                        "write": "1"
+                      }
+                    ],
+                    "read": "Member",
+                    "write": "Member"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      },
+                      {
+                        "read": "1",
+                        "write": "1"
+                      }
+                    ],
+                    "read": "SentinelShare",
+                    "write": "SentinelShare"
+                  }
+                ],
+                "variants": [
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::SecretId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "1",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::records::SecretType"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "2",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::records::StoredRecordPayload"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "Secret"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AuthKeyId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "1",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::auth::multi_device::AuthEnvelopes"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "Auth"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "1",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::auth::multi_device::state::JoinRequest"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "Join"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AuthKeyId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "1",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::records::StoredRecordPayload"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "Member"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "1",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::auth::multi_device::sentinel::SentinelShareEnvelope"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "SentinelShare"
+                  }
+                ]
+              },
+              "nook_auth2::ids::AppId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AppId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::ids::AuthKeyId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AuthKeyId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::ids::SecretId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SecretId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::records::SecretType": {
+                "versioned": "secret-type"
+              },
+              "nook_auth2::records::StoredRecordPayload": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "StoredRecordPayload",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::AgeArmoredCiphertext": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AgeArmoredCiphertext",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::DevicePublicKey": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "DevicePublicKey",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::metadata::DeviceSigningPublicKey": {
+                "versioned": "device-signing-public-key"
+              }
+            },
+            "root": "nook_auth2::auth::multi_device::state::VaultMetaRecordV2"
+          },
+          "descriptorSha256": "2dfb36ae6d7599aa6dcd9a8e85b0e09a261b819feeeb6dd51a9dcf8e053dcc97"
         }
       ]
     },
@@ -13339,6 +14423,1207 @@
             "root": "nook_event_log::event::VaultOperation"
           },
           "descriptorSha256": "6c44019eb93019926e7da1eda4e5d0aa410cebc6a3e99c1b5e735da48b95d991"
+        },
+        {
+          "version": "2.0.0",
+          "previousVersion": "1.0.0",
+          "operation": "changed",
+          "summary": "Signed operations use app identifiers and require checkpoint metadata. The signed field names stay unchanged.",
+          "details": [
+            {
+              "variants": [
+                "EpochCheckpoint"
+              ],
+              "before": "A reader could accept a missing rotated_meta_records field.",
+              "after": "rotated_meta_records must be an array, including when empty."
+            }
+          ],
+          "rustType": "nook_event_log::event::VaultOperationV2",
+          "typeKind": "enum",
+          "formats": [
+            "vaultEvent"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::auth::domain_numbers::SentinelParticipantCount": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u8"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelParticipantCount",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::domain_numbers::SentinelShareIndex": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u8"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelShareIndex",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::domain_numbers::SentinelThreshold": {
+                "attrs": [
+                  "#[serde(transparent)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u8"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelThreshold",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::multi_device::sentinel::SentinelShareVersion": {
+                "attrs": [
+                  "#[serde(try_from = \"u32\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u32"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SentinelShareVersion",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::ids::AppId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AppId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::ids::SecretId": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SecretId",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::records::SecretType": {
+                "versioned": "secret-type"
+              },
+              "nook_auth2::wire::AgeArmoredCiphertext": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "AgeArmoredCiphertext",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::DevicePublicKey": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "DevicePublicKey",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::MemberLabel": {
+                "attrs": [
+                  "#[serde(from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "MemberLabel",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::OpaqueCiphertext": {
+                "attrs": [
+                  "#[serde(from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "OpaqueCiphertext",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::wire::metadata::DeviceSigningPublicKey": {
+                "versioned": "device-signing-public-key"
+              },
+              "nook_auth2::wire::metadata::Sha256Hex": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "Sha256Hex",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_event_log::epoch_checkpoint_state::EpochMetadataStateV2": {
+                "versioned": "epoch-metadata-state"
+              },
+              "nook_event_log::epoch_vault_name::EpochVaultName": {
+                "versioned": "epoch-vault-name"
+              },
+              "nook_event_log::event::EncryptedSecretPayload": {
+                "attrs": [],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::SecretId"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(rename = \"type\")]"
+                      ],
+                      "name": "secret_type",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::records::SecretType"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "ciphertext",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::OpaqueCiphertext"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "identity_fingerprint",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::fingerprint::SecretFingerprint"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "fingerprint",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_event_log::fingerprint::SecretFingerprint"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "EncryptedSecretPayload",
+                "serdeNames": [
+                  {
+                    "read": "id",
+                    "write": "id"
+                  },
+                  {
+                    "read": "type",
+                    "write": "type"
+                  },
+                  {
+                    "read": "ciphertext",
+                    "write": "ciphertext"
+                  },
+                  {
+                    "read": "identity_fingerprint",
+                    "write": "identity_fingerprint"
+                  },
+                  {
+                    "read": "fingerprint",
+                    "write": "fingerprint"
+                  }
+                ]
+              },
+              "nook_event_log::event::SentinelShareIssuedPayload": {
+                "attrs": [
+                  "#[serde(rename_all = \"snake_case\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "device_id",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::ids::AppId"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::multi_device::sentinel::SentinelShareVersion"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "threshold",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::domain_numbers::SentinelThreshold"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "required_participants",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::domain_numbers::SentinelParticipantCount"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "share_index",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::domain_numbers::SentinelShareIndex"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "ciphertext",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::wire::AgeArmoredCiphertext"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "SentinelShareIssuedPayload",
+                "serdeNames": [
+                  {
+                    "read": "device_id",
+                    "write": "device_id"
+                  },
+                  {
+                    "read": "version",
+                    "write": "version"
+                  },
+                  {
+                    "read": "threshold",
+                    "write": "threshold"
+                  },
+                  {
+                    "read": "required_participants",
+                    "write": "required_participants"
+                  },
+                  {
+                    "read": "share_index",
+                    "write": "share_index"
+                  },
+                  {
+                    "read": "ciphertext",
+                    "write": "ciphertext"
+                  }
+                ]
+              },
+              "nook_event_log::event::VaultOperationV2": {
+                "attrs": [
+                  "#[serde(tag = \"type\", rename_all = \"kebab-case\")]"
+                ],
+                "kind": "enum",
+                "name": "VaultOperationV2",
+                "serdeNames": [
+                  {
+                    "fields": [
+                      {
+                        "read": "source_content_hash",
+                        "write": "source_content_hash"
+                      },
+                      {
+                        "read": "secrets",
+                        "write": "secrets"
+                      }
+                    ],
+                    "read": "vault-imported",
+                    "write": "vault-imported"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "secret",
+                        "write": "secret"
+                      }
+                    ],
+                    "read": "secret-created",
+                    "write": "secret-created"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "secret_id",
+                        "write": "secret_id"
+                      }
+                    ],
+                    "read": "secret-deleted",
+                    "write": "secret-deleted"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "old_id",
+                        "write": "old_id"
+                      },
+                      {
+                        "read": "new_secret",
+                        "write": "new_secret"
+                      }
+                    ],
+                    "read": "secret-replaced",
+                    "write": "secret-replaced"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "old_id",
+                        "write": "old_id"
+                      },
+                      {
+                        "read": "chosen_secret_id",
+                        "write": "chosen_secret_id"
+                      },
+                      {
+                        "read": "rejected_secret_ids",
+                        "write": "rejected_secret_ids"
+                      }
+                    ],
+                    "read": "secret-conflict-resolved",
+                    "write": "secret-conflict-resolved"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "device_id",
+                        "write": "device_id"
+                      },
+                      {
+                        "read": "encryption_public_key",
+                        "write": "encryption_public_key"
+                      },
+                      {
+                        "read": "signing_public_key",
+                        "write": "signing_public_key"
+                      },
+                      {
+                        "read": "label",
+                        "write": "label"
+                      }
+                    ],
+                    "read": "join-requested",
+                    "write": "join-requested"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "device_id",
+                        "write": "device_id"
+                      },
+                      {
+                        "read": "encryption_public_key",
+                        "write": "encryption_public_key"
+                      },
+                      {
+                        "read": "signing_public_key",
+                        "write": "signing_public_key"
+                      },
+                      {
+                        "read": "label",
+                        "write": "label"
+                      },
+                      {
+                        "read": "secrets_key_ciphertext",
+                        "write": "secrets_key_ciphertext"
+                      },
+                      {
+                        "read": "members_key_ciphertext",
+                        "write": "members_key_ciphertext"
+                      }
+                    ],
+                    "read": "join-approved",
+                    "write": "join-approved"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "device_id",
+                        "write": "device_id"
+                      },
+                      {
+                        "read": "encryption_public_key",
+                        "write": "encryption_public_key"
+                      },
+                      {
+                        "read": "signing_public_key",
+                        "write": "signing_public_key"
+                      },
+                      {
+                        "read": "label",
+                        "write": "label"
+                      }
+                    ],
+                    "read": "sentinel-participant-enrolled",
+                    "write": "sentinel-participant-enrolled"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "shares",
+                        "write": "shares"
+                      }
+                    ],
+                    "read": "sentinel-shares-issued",
+                    "write": "sentinel-shares-issued"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "device_id",
+                        "write": "device_id"
+                      }
+                    ],
+                    "read": "join-denied",
+                    "write": "join-denied"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "device_id",
+                        "write": "device_id"
+                      },
+                      {
+                        "read": "label",
+                        "write": "label"
+                      }
+                    ],
+                    "read": "member-renamed",
+                    "write": "member-renamed"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "device_id",
+                        "write": "device_id"
+                      }
+                    ],
+                    "read": "device-revoked",
+                    "write": "device-revoked"
+                  },
+                  {
+                    "fields": [],
+                    "read": "vault-cleared",
+                    "write": "vault-cleared"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "name",
+                        "write": "name"
+                      }
+                    ],
+                    "read": "vault-named",
+                    "write": "vault-named"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "secrets",
+                        "write": "secrets"
+                      },
+                      {
+                        "read": "members_checkpoint_hash",
+                        "write": "members_checkpoint_hash"
+                      },
+                      {
+                        "read": "rotated_meta_records",
+                        "write": "rotated_meta_records"
+                      },
+                      {
+                        "read": "vault_name",
+                        "write": "vault_name"
+                      }
+                    ],
+                    "read": "epoch-checkpoint",
+                    "write": "epoch-checkpoint"
+                  }
+                ],
+                "variants": [
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "source_content_hash",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::metadata::Sha256Hex"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "secrets",
+                          "ty": {
+                            "args": {
+                              "angle_bracketed": {
+                                "args": [
+                                  {
+                                    "type": {
+                                      "args": null,
+                                      "path": "nook_event_log::event::EncryptedSecretPayload"
+                                    }
+                                  }
+                                ],
+                                "constraints": []
+                              }
+                            },
+                            "path": "alloc::vec::Vec"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "VaultImported"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "secret",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::event::EncryptedSecretPayload"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "SecretCreated"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "secret_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::SecretId"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "SecretDeleted"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "old_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::SecretId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "new_secret",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::event::EncryptedSecretPayload"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "SecretReplaced"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "old_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::SecretId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "chosen_secret_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::SecretId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "rejected_secret_ids",
+                          "ty": {
+                            "args": {
+                              "angle_bracketed": {
+                                "args": [
+                                  {
+                                    "type": {
+                                      "args": null,
+                                      "path": "nook_auth2::ids::SecretId"
+                                    }
+                                  }
+                                ],
+                                "constraints": []
+                              }
+                            },
+                            "path": "alloc::vec::Vec"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "SecretConflictResolved"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "device_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "encryption_public_key",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::DevicePublicKey"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "signing_public_key",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::metadata::DeviceSigningPublicKey"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "label",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::MemberLabel"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "JoinRequested"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "device_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "encryption_public_key",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::DevicePublicKey"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "signing_public_key",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::metadata::DeviceSigningPublicKey"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "label",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::MemberLabel"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "secrets_key_ciphertext",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::AgeArmoredCiphertext"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "members_key_ciphertext",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::AgeArmoredCiphertext"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "JoinApproved"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "device_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "encryption_public_key",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::DevicePublicKey"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "signing_public_key",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::metadata::DeviceSigningPublicKey"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "label",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::MemberLabel"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "SentinelParticipantEnrolled"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "shares",
+                          "ty": {
+                            "args": {
+                              "angle_bracketed": {
+                                "args": [
+                                  {
+                                    "type": {
+                                      "args": null,
+                                      "path": "nook_event_log::event::SentinelShareIssuedPayload"
+                                    }
+                                  }
+                                ],
+                                "constraints": []
+                              }
+                            },
+                            "path": "alloc::vec::Vec"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "SentinelSharesIssued"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "device_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "JoinDenied"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "device_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "label",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::MemberLabel"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "MemberRenamed"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "device_id",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::ids::AppId"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "DeviceRevoked"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [],
+                      "style": "unit"
+                    },
+                    "discriminant": null,
+                    "name": "VaultCleared"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "name",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::OpaqueCiphertext"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "VaultNamed"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "secrets",
+                          "ty": {
+                            "args": {
+                              "angle_bracketed": {
+                                "args": [
+                                  {
+                                    "type": {
+                                      "args": null,
+                                      "path": "nook_event_log::event::EncryptedSecretPayload"
+                                    }
+                                  }
+                                ],
+                                "constraints": []
+                              }
+                            },
+                            "path": "alloc::vec::Vec"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "members_checkpoint_hash",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::wire::metadata::Sha256Hex"
+                          }
+                        },
+                        {
+                          "attrs": [],
+                          "name": "rotated_meta_records",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::epoch_checkpoint_state::EpochMetadataStateV2"
+                          }
+                        },
+                        {
+                          "attrs": [
+                            "#[serde(default, skip_serializing_if = \"crate::EpochVaultName::is_unnamed\",\nserialize_with = \"crate::EpochVaultName::serialize_epoch_vault_name\")]"
+                          ],
+                          "name": "vault_name",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_event_log::epoch_vault_name::EpochVaultName"
+                          }
+                        }
+                      ],
+                      "style": "struct"
+                    },
+                    "discriminant": null,
+                    "name": "EpochCheckpoint"
+                  }
+                ]
+              },
+              "nook_event_log::fingerprint::SecretFingerprint": {
+                "attrs": [
+                  "#[serde(try_from = \"String\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "SecretFingerprint",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              }
+            },
+            "root": "nook_event_log::event::VaultOperationV2"
+          },
+          "descriptorSha256": "725db71f4581efd490ccd53b356ccd07b09f176a576fd7d3ceaa96f7b914ce80"
         }
       ]
     },

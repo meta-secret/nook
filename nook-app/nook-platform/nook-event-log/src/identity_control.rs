@@ -29,13 +29,13 @@ pub use projection::{
 };
 pub use provenance::{
     CreationOrigin, CreationRpId, CreationRpIdV1, CreationRpIdVersions, EventCopyComparison,
-    IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceV2, IdentityProvenanceVersions,
-    MemberSealedPlatform, ObservedRpId, ProvenanceSigning,
+    IdentityProvenance, IdentityProvenanceV2, IdentityProvenanceVersions, MemberSealedPlatform,
+    ObservedRpId, ProvenanceSigning,
 };
 pub use recovery::{IdentityRecoveryAddition, IdentityRecoveryApproval};
 pub use wire::{
     IdentityControlOperation, IdentityControlOperationV1, IdentityControlOperationVersions,
-    IdentityEvent, IdentityEventBody, IdentityEventSchemaVersion, IdentityEventV1, IdentityEventV2,
+    IdentityEvent, IdentityEventBody, IdentityEventSchemaVersion, IdentityEventV2,
     IdentityEventVersions, IdentityInvite, IdentityInviteProof, IdentityMemberKeys,
     IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions, IdentityProviderMount,
     IdentityVaultDekGrant, MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName,

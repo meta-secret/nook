@@ -12,5 +12,20 @@
         "after": "Vault-event wire v3 requires an explicit replacement list. An empty list clears prior metadata (Git ce40f9133)."
       }
     ]
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Signed operations use app identifiers and require checkpoint metadata. The signed field names stay unchanged.",
+    "details": [
+      {
+        "variants": [
+          "EpochCheckpoint"
+        ],
+        "before": "A reader could accept a missing rotated_meta_records field.",
+        "after": "rotated_meta_records must be an array, including when empty."
+      }
+    ]
   }
 ]

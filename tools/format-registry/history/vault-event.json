@@ -4,5 +4,12 @@
     "operation": "baseline",
     "summary": "Records the signed vault event envelope and the event identity used by storage and replication.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Only signed vault events with wire schema 3 are accepted. The signed body keeps the existing operation encoding.",
+    "details": []
   }
 ]

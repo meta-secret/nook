@@ -283,7 +283,10 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
     }
     let mut types = Vec::new();
     for (name, family) in &graph.families {
-        let members = graph.payloads(name)?;
+        let mut members = graph.payloads(name)?;
+        if let Some(scalar) = graph.signed_scalar(name)? {
+            members.insert(0, scalar);
+        }
         let mut historical = members
             .iter()
             .map(|&member| {
@@ -465,7 +468,7 @@ pub mod versioned {
             Self(core::num::NonZeroU32::new(value).expect("positive version"))
         }
     }
-    pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation, StoredVaultYaml }
+    pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, IdentityMountTarget, S3KeyPrefix, StoredVaultYaml }
     pub type Current<T> = <T as VersionFamily>::Current;
     pub trait Versioned: Sized {
         type Family;
@@ -768,7 +771,7 @@ pub struct RootV1(models::Children);
 pub enum RootVersions { V1(RootV1) }
 impl Versioned for RootV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = RootVersions; }
 impl VersionFamily for RootVersions {
-    const ID: ObjectId = ObjectId::VaultEvent; type Current = RootV1;
+    const ID: ObjectId = ObjectId::IdentityMountTarget; type Current = RootV1;
     fn curr(self) -> Current<Self> { let Self::V1(value) = self; value }
 }
 "#;
@@ -844,7 +847,7 @@ impl VersionFamily for RootVersions {
 pub enum UnregisteredVersions {{ V1(UnregisteredV1) }}
 impl Versioned for UnregisteredV1 {{ const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = UnregisteredVersions; }}
 impl VersionFamily for UnregisteredVersions {{
-    const ID: ObjectId = ObjectId::VaultOperation; type Current = UnregisteredV1;
+    const ID: ObjectId = ObjectId::S3KeyPrefix; type Current = UnregisteredV1;
     fn curr(self) -> Current<Self> {{ let Self::V1(value) = self; value }}
 }}"#
         );
@@ -853,7 +856,7 @@ impl VersionFamily for UnregisteredVersions {{
         let baseline = inventory(root, &graph, &roots)?;
         let current = baseline
             .iter()
-            .find(|item| item.id == ObjectId::VaultEvent)
+            .find(|item| item.id == ObjectId::IdentityMountTarget)
             .ok_or_else(|| err("missing versioned root"))?;
         assert_eq!(current.rust_type, "nook_wasm::RootV1");
         assert_eq!(current.wire["root"], "nook_wasm::Root");
@@ -881,13 +884,16 @@ impl VersionFamily for UnregisteredVersions {{
             &roots,
         )?);
         assert_ne!(
-            before[&ObjectId::VaultOperation],
-            after[&ObjectId::VaultOperation]
+            before[&ObjectId::S3KeyPrefix],
+            after[&ObjectId::S3KeyPrefix]
         );
-        assert_eq!(before[&ObjectId::VaultEvent], after[&ObjectId::VaultEvent]);
         assert_eq!(
-            before[&ObjectId::VaultEvent]["definitions"]["models::Unregistered"]["versioned"],
-            "vault-operation"
+            before[&ObjectId::IdentityMountTarget],
+            after[&ObjectId::IdentityMountTarget]
+        );
+        assert_eq!(
+            before[&ObjectId::IdentityMountTarget]["definitions"]["models::Unregistered"]["versioned"],
+            "s3-key-prefix"
         );
 
         let two = r#"
@@ -898,7 +904,7 @@ pub enum RootVersions { V1(RootV1), V2(RootV2) }
 impl Versioned for RootV1 { type Family = RootVersions; const VERSION: ObjectVersion = ObjectVersion::new(1); }
 impl Versioned for RootV2 { type Family = RootVersions; const VERSION: ObjectVersion = ObjectVersion::new(2); }
 impl VersionFamily for RootVersions {
-    const ID: ObjectId = ObjectId::VaultEvent;
+    const ID: ObjectId = ObjectId::IdentityMountTarget;
     type Current = RootV2;
     fn curr(self) -> Current<Self> {
         match self { Self::V1(old) => old.upgrade(), Self::V2(value) => value }
@@ -922,12 +928,15 @@ impl From<RootV1> for RootV2 {
         let objects = inventory(root, &graph, &[("fixture", "nook_wasm::RootV2")])?;
         let root = objects
             .iter()
-            .find(|item| item.id == ObjectId::VaultEvent)
+            .find(|item| item.id == ObjectId::IdentityMountTarget)
             .ok_or_else(|| err("missing live root"))?;
         assert_eq!(root.version, ObjectVersion::new(2));
         assert_eq!(root.archive_path, "nook_wasm::RootV2");
         assert_eq!(root.historical.len(), 1);
-        assert_eq!(root.historical[0].wire, before[&ObjectId::VaultEvent]);
+        assert_eq!(
+            root.historical[0].wire,
+            before[&ObjectId::IdentityMountTarget]
+        );
 
         let family = "nook_wasm::RootVersions";
         let mut declaration = graph

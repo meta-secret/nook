@@ -23,12 +23,6 @@ pub enum EpochCheckpointIssue {
     ConcurrentCheckpoints,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
-#[strum(serialize_all = "snake_case")]
-pub enum EpochCheckpointField {
-    RotatedMetaRecords,
-}
-
 pub type EventResult<T> = Result<T, EventError>;
 
 #[derive(Error, strum::EnumDiscriminants)]
@@ -118,9 +112,6 @@ pub enum EventError {
 
     #[error("unsupported event schema version {version}")]
     UnsupportedSchemaVersion { version: VaultEventSchemaVersion },
-
-    #[error("current epoch checkpoint must include {field}")]
-    MissingEpochCheckpointReplacement { field: EpochCheckpointField },
 
     #[error("invalid current epoch checkpoint: {reason}")]
     InvalidEpochCheckpointStructure { reason: EpochCheckpointIssue },

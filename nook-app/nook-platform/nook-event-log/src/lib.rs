@@ -47,17 +47,15 @@ pub use epoch::{
     ConcurrentEpochRotations, EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch,
 };
 pub use epoch_checkpoint_state::{
-    EpochMetadataState, EpochMetadataStateV1, EpochMetadataStateVersions,
+    EpochMetadataState, EpochMetadataStateV2, EpochMetadataStateVersions,
 };
 pub use epoch_vault_name::{EpochVaultName, EpochVaultNameV1, EpochVaultNameVersions};
-pub use errors::{
-    EpochCheckpointField, EpochCheckpointIssue, EventError, EventErrorKind, EventResult,
-};
+pub use errors::{EpochCheckpointIssue, EventError, EventErrorKind, EventResult};
 pub use event::{
     EncryptedSecretPayload, EpochCheckpointRequirement, GenesisImportContents,
     GenesisImportPayload, GenesisImportRequest, SecurityRotationTrigger,
-    SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV1,
-    VaultEventVersions, VaultOperation, VaultOperationV1, VaultOperationVersions,
+    SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
+    VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
 pub use event_bytes::{CanonicalEventBodyBytes, EventStorageBytes};
 pub use fingerprint::SecretFingerprint;
@@ -73,17 +71,16 @@ pub use identity_control::{
     IdentityControlOperation, IdentityControlOperationV1, IdentityControlOperationVersions,
     IdentityControlRejection, IdentityControlState, IdentityControlVault, IdentityEvent,
     IdentityEventBody, IdentityEventInsertStatus, IdentityEventSchemaVersion, IdentityEventSigning,
-    IdentityEventV1, IdentityEventV2, IdentityEventVersions, IdentityGenesisRequest,
-    IdentityInvite, IdentityInviteIssue, IdentityInviteJoin, IdentityInviteProof,
-    IdentityJoinRequest, IdentityMemberAddition, IdentityMemberApprover, IdentityMemberKeys,
-    IdentityMemberKind, IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions,
-    IdentityNaming, IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceV2,
-    IdentityProvenanceVersions, IdentityProviderMount, IdentityQuarantineReason,
-    IdentityRecoveryAddition, IdentityRecoveryApproval, IdentityRecoveryMember, IdentityRejection,
-    IdentityVaultDekGrant, IdentityVaultDekLookup, IdentityVaultEpochDeks,
-    IdentityVaultRegistration, MemberDevice, MemberDeviceV1, MemberDeviceVersions,
-    MemberSealedName, MemberSealedPlatform, MemberVaultDek, ObservedRpId, OpenedVaultDek,
-    ProvenanceSigning, ProviderMountId, S3MountTarget,
+    IdentityEventV2, IdentityEventVersions, IdentityGenesisRequest, IdentityInvite,
+    IdentityInviteIssue, IdentityInviteJoin, IdentityInviteProof, IdentityJoinRequest,
+    IdentityMemberAddition, IdentityMemberApprover, IdentityMemberKeys, IdentityMemberKind,
+    IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions, IdentityNaming,
+    IdentityProvenance, IdentityProvenanceV2, IdentityProvenanceVersions, IdentityProviderMount,
+    IdentityQuarantineReason, IdentityRecoveryAddition, IdentityRecoveryApproval,
+    IdentityRecoveryMember, IdentityRejection, IdentityVaultDekGrant, IdentityVaultDekLookup,
+    IdentityVaultEpochDeks, IdentityVaultRegistration, MemberDevice, MemberDeviceV1,
+    MemberDeviceVersions, MemberSealedName, MemberSealedPlatform, MemberVaultDek, ObservedRpId,
+    OpenedVaultDek, ProvenanceSigning, ProviderMountId, S3MountTarget,
 };
 pub use location::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
@@ -118,8 +115,8 @@ pub use store::{
     )
 )]
 pub use nook_auth2::{
-    AgeArmoredCiphertext, AuthKeyId, DeviceId, DevicePublicKey, DeviceSigningPublicKey,
-    IsoTimestamp, MemberLabel, OpaqueCiphertext, SecretId, SecretType, SentinelParticipantCount,
+    AgeArmoredCiphertext, AppId, AuthKeyId, DevicePublicKey, DeviceSigningPublicKey, IsoTimestamp,
+    MemberLabel, OpaqueCiphertext, SecretId, SecretType, SentinelParticipantCount,
     SentinelShareIndex, SentinelShareVersion, SentinelThreshold, Sha256Hex, SigningSeedHex,
     StoreId, StoredRecordPayload, StoredSecretRecord,
 };
@@ -130,7 +127,7 @@ mod test_support {
 
     use crate::event::{
         EncryptedSecretPayload, GenesisImportPayload, VaultEvent, VaultEventBody,
-        VaultEventSchemaVersion, VaultEventV1, VaultOperation,
+        VaultEventSchemaVersion, VaultEventV2, VaultOperation,
     };
     use crate::{
         EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection, EventId,
@@ -201,7 +198,7 @@ mod test_support {
         }
     }
 
-    impl VaultEventV1 {
+    impl VaultEventV2 {
         pub(crate) fn fixture_genesis(signing_key: &SigningKey) -> EventResult<Self> {
             VaultEvent::build_genesis_import_event(GenesisImportRequest {
                 store_id: &store()?,

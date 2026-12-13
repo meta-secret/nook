@@ -128,6 +128,21 @@ impl Graph {
         Ok(payloads.into_values().collect())
     }
 
+    // The signed checkpoint still embeds this scalar. It must match its
+    // archived writer, but it cannot be selected via the projection's tag.
+    pub(super) fn signed_scalar(&self, name: &str) -> Result<Option<&'static str>> {
+        const SCALAR: &str = "nook_auth2::records::RecordTypeDeclarationV1";
+        if self.family(name)?.id != ObjectId::RecordTypeDeclaration {
+            return Ok(None);
+        }
+        match self.versions.get(SCALAR) {
+            Some(payload) if payload.family == name && payload.version.get() == 1 => {
+                Ok(Some(SCALAR))
+            }
+            _ => Err(err("missing signed checkpoint declaration")),
+        }
+    }
+
     pub(super) fn check_families(&self) -> Result<BTreeMap<String, &str>> {
         let mut current = BTreeMap::new();
         let mut owned = BTreeSet::new();
@@ -157,6 +172,14 @@ impl Graph {
                 if !edges.remove(&(from, to)) {
                     return Err(err(format!("missing adjacent From<{from}> for {to}")));
                 }
+            }
+            if let Some(scalar) = self.signed_scalar(name)? {
+                if payloads.contains(&scalar) {
+                    return Err(err(
+                        "signed checkpoint scalar cannot be a projection variant",
+                    ));
+                }
+                owned.insert(scalar);
             }
             owned.extend(payloads);
             let stem = latest
@@ -559,6 +582,67 @@ fn serde_attrs(item: &Value) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_checkpoint_scalar_is_checked_without_exposing_a_v1_tag() -> Result<()> {
+        let name = "nook_auth2::records::RecordTypeDeclarationVersions";
+        let scalar = "nook_auth2::records::RecordTypeDeclarationV1";
+        let current = "nook_auth2::records::RecordTypeDeclarationV2";
+        let mut graph = Graph::default();
+        graph.families.insert(
+            name.into(),
+            Family {
+                id: ObjectId::RecordTypeDeclaration,
+                current: current.into(),
+                advances: false,
+            },
+        );
+        let variant = |version, path: &str| {
+            json!({
+                "name": format!("V{version}"),
+                "body": {"style":"tuple","fields":[{"ty":{"path":path,"args":null}}]}
+            })
+        };
+        let family = |variants: Vec<Value>| {
+            Ok(Shape {
+                definition: json!({"variants":variants}),
+                links: BTreeSet::new(),
+                kind: ShapeKind::Enum,
+            })
+        };
+        graph
+            .shapes
+            .insert(name.into(), family(vec![variant(2, current)]));
+        for (path, number) in [(current, 2), (scalar, 1)] {
+            graph.versions.insert(
+                path.into(),
+                Declaration {
+                    family: name.into(),
+                    version: ObjectVersion::new(number),
+                },
+            );
+        }
+        graph.check_families()?;
+        assert_eq!(graph.payloads(name)?, [current]);
+        assert_eq!(graph.signed_scalar(name)?, Some(scalar));
+        graph.shapes.insert(
+            name.into(),
+            family(vec![variant(1, scalar), variant(2, current)]),
+        );
+        graph
+            .families
+            .get_mut(name)
+            .expect("registered family")
+            .advances = true;
+        graph
+            .conversions_from
+            .insert((scalar.into(), current.into()));
+        let error = graph
+            .check_families()
+            .expect_err("signed scalar exposed via tag");
+        assert!(error.to_string().contains("cannot be a projection variant"));
+        Ok(())
+    }
 
     #[test]
     fn the_transparent_version_scalar_keeps_its_archived_integer_shape() -> Result<()> {

@@ -460,7 +460,7 @@ impl VersionFamily for IdentityControlOperationVersions {
 /// Frozen signing codec. Its operations and keys retain the schema-1 encoding
 /// for signature verification and content addressing across envelope revisions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct IdentityEventBody {
     pub schema_version: IdentityEventSchemaVersion,
     pub identity_id: IdentityId,
@@ -469,15 +469,6 @@ pub struct IdentityEventBody {
     pub parents: Vec<EventId>,
     pub created_at: IsoTimestamp,
     pub operations: Vec<IdentityControlOperationV1>,
-}
-
-/// The original envelope, before signed creation evidence.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub struct IdentityEventV1 {
-    #[serde(flatten)]
-    pub body: IdentityEventBody,
-    pub signature: Ed25519Signature,
 }
 
 /// The envelope revision and provenance stay outside the signed body.
@@ -491,11 +482,6 @@ pub struct IdentityEventV2 {
 
 pub type IdentityEvent = Current<IdentityEventVersions>;
 
-impl Versioned for IdentityEventV1 {
-    type Family = IdentityEventVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
-}
-
 impl Versioned for IdentityEventV2 {
     type Family = IdentityEventVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(2);
@@ -504,32 +490,12 @@ impl Versioned for IdentityEventV2 {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum IdentityEventVersions {
-    V1(IdentityEventV1),
     V2(IdentityEventV2),
-}
-
-impl From<IdentityEventV1> for IdentityEventV2 {
-    fn from(event: IdentityEventV1) -> Self {
-        Self {
-            body: event.body,
-            signature: event.signature,
-            provenance: IdentityProvenanceVersions::missing(),
-        }
-    }
 }
 
 impl From<IdentityEventV2> for IdentityEventVersions {
     fn from(event: IdentityEventV2) -> Self {
         Self::V2(event)
-    }
-}
-
-impl IdentityEventVersions {
-    fn into_v2(self) -> IdentityEventV2 {
-        match self {
-            Self::V1(value) => value.upgrade(),
-            Self::V2(value) => value,
-        }
     }
 }
 
@@ -539,17 +505,12 @@ impl VersionFamily for IdentityEventVersions {
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
-    fn advance(self) -> Self {
-        Self::V2(self.into_v2())
-    }
-
     fn curr(self) -> Current<Self> {
-        let mut event = self.into_v2();
+        let Self::V2(mut event) = self;
         event.provenance = event.provenance.curr().into();
         event.body = event.body.resolve_signed_fields();
         event
@@ -574,7 +535,7 @@ impl IdentityEventV2 {
         Ok(Self {
             body,
             signature,
-            provenance: IdentityProvenanceVersions::missing(),
+            provenance: IdentityProvenanceVersions::unrecorded(),
         })
     }
 
