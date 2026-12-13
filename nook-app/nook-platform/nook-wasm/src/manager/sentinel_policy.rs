@@ -34,13 +34,16 @@ impl NookVaultManager {
     pub(in crate::manager) fn ensure_sentinel_architecture_from_shares(
         &mut self,
     ) -> Result<(), NookError> {
-        if let SentinelConfiguration::Enabled(policy) =
-            Self::sentinel_policy_from_shares(&self.vault.meta)?
-        {
-            self.vault.architecture.vault_type = VaultType::Sentinel;
-            self.vault.architecture.sentinel = SentinelConfiguration::Enabled(policy);
-        }
+        let configuration = Self::sentinel_policy_from_shares(&self.vault.meta)?;
+        self.adopt_sentinel_configuration(configuration);
         Ok(())
+    }
+
+    pub(super) fn adopt_sentinel_configuration(&mut self, configuration: SentinelConfiguration) {
+        if let SentinelConfiguration::Enabled(_) = configuration {
+            self.vault.architecture.vault_type = VaultType::Sentinel;
+            self.vault.architecture.sentinel = configuration;
+        }
     }
 
     pub(super) fn sentinel_policy_from_shares(

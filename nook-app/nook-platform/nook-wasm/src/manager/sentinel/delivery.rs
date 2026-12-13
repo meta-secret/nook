@@ -250,6 +250,7 @@ mod tests {
         }
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     impl crate::manager::PendingSentinelGenesisFinalization {
         pub(crate) fn fixture() -> anyhow::Result<String> {
             let (_, request, output) = genesis_fixture()?;

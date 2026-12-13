@@ -175,7 +175,7 @@ impl NookDatabase {
         Self::persist_outbox_entry(request).await
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
     pub(crate) async fn install_corrupt_outbox_fixture(
         request: EventDbQueueOutboxEntry<'_>,
     ) -> Result<(), NookError> {
@@ -236,6 +236,7 @@ mod tests {
     use crate::storage::checked_event_write::tests::EventFixture;
     use nook_core::StoreId;
     use wasm_bindgen_test::*;
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     impl NookDatabase {
         /// Install an invalid historic row for corruption-handling tests only.
         pub(crate) async fn install_corrupt_event_fixture(

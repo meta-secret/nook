@@ -374,7 +374,7 @@ impl NookVaultManager {
         )?)?)
     }
 
-    #[cfg(all(test, target_arch = "wasm32"))]
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
     pub(crate) fn set_test_app_key(&mut self, identity: &nook_core::AppKey) {
         self.device.id = identity.app_id().as_str().to_owned();
         self.device.identity_private_key = identity.secret_string().into_inner().into();

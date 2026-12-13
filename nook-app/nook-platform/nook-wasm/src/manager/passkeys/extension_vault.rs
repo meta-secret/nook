@@ -205,9 +205,10 @@ mod tests {
         AppKey, CanonicalEventBodyBytes, DeviceMode, EncryptedSecretPayload, EpochMetadataState,
         EventGraph, EventGraphInsert, EventGraphRejection, EventId, IsoTimestamp, MemberLabel,
         SecretFingerprint, SecretId, SecretSearchCatalog, SecretType, Sha256Hex, SigningIdentity,
-        StoreId, VaultApplication, VaultArchitecture, VaultCrypto, VaultEvent, VaultEventBody,
-        VaultEventSchemaVersion, VaultKeys, VaultOperation, VaultSessionProjection,
+        StoreId, ValidationError, VaultApplication, VaultArchitecture, VaultCrypto, VaultEvent,
+        VaultEventBody, VaultEventSchemaVersion, VaultKeys, VaultOperation, VaultSessionProjection,
     };
+    use std::mem;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     enum FixtureEnvelopeKey {
@@ -416,6 +417,46 @@ mod tests {
             VaultCryptoState::Unlocked(_)
         ));
         assert!(manager.vault.search_catalog_dirty);
+        assert_eq!(manager.vault.meta.secrets.len(), 1_300);
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn a_failed_projection_refresh_leaves_the_loaded_session_intact() -> anyhow::Result<()> {
+        let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
+        let mut manager = fixture.manager();
+        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.vault.search_catalog_dirty = false;
+
+        // A replacement graph would clear the encrypted rows. Missing member
+        // key material must prevent all projection changes from being published.
+        let replacement = EventGraph::new();
+        let members_key = mem::take(&mut manager.vault.members_key);
+        assert!(matches!(
+            manager.apply_loaded_event_projection(&replacement),
+            Err(NookError::Validation(ValidationError::SymmetricKeyInvalid))
+        ));
+        assert_eq!(manager.vault.meta.secrets.len(), 1_300);
+        assert!(manager.event_log.observes(&fixture.graph.heads()));
+        assert!(!manager.vault.search_catalog_dirty);
+        assert!(matches!(
+            manager.vault.projection,
+            VaultSessionProjection::Hydrated(_)
+        ));
+
+        manager.vault.members_key = members_key;
+        manager.apply_loaded_event_projection(&replacement)?;
+        assert!(manager.vault.meta.secrets.is_empty());
+        assert!(manager.event_log.heads.is_empty());
+        assert!(manager.vault.search_catalog_dirty);
+        assert!(matches!(
+            manager.vault.projection,
+            VaultSessionProjection::Unhydrated
+        ));
+
+        // Reopening the original graph must hydrate it again.
+        manager.hydrate_extension_vault_projection(fixture.request())?;
         assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         Ok(())
     }

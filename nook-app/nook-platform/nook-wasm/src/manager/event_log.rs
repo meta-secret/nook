@@ -8,8 +8,8 @@ use crate::storage::keyring::LocalKeyringSigner;
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventError, IsoTimestamp, StoreId, VaultError, VaultMetaGraphProjection,
-    VaultMetaOperationApplier, VaultMetaOperationRequest, VaultNameRef, VaultProjection,
-    VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
+    VaultMetaOperationApplier, VaultMetaOperationRequest, VaultMetaState, VaultNameRef,
+    VaultProjection, VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
 };
 mod extension_import;
 mod provider_io;
@@ -403,36 +403,26 @@ impl NookVaultManager {
         &mut self,
         graph: &nook_core::EventGraph,
     ) -> Result<(), NookError> {
-        self.vault.projection = VaultSessionProjection::Unhydrated;
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
-        self.adopt_projected_vault_name(projection.vault_name.clone())?;
-        let live = projection.live_secrets(graph);
-        let user_records: Vec<nook_core::StoredSecretRecord> = live.into_values().collect();
-        VaultUserRecordBatch::new(user_records).replace(&mut self.vault.meta);
-        self.vault.mark_search_catalog_dirty();
+        let mut meta = VaultMetaState::default();
+        let membership = VaultMetaGraphProjection::new(graph);
         match self.vault.architecture.vault_type {
             nook_core::VaultType::Simple => {
                 let members_key = nook_core::SymmetricKey::parse(&self.vault.members_key)?;
-                VaultMetaGraphProjection::new(graph)
-                    .materialize_unlocked(&mut self.vault.meta, &members_key)?;
-                self.ensure_sentinel_architecture_from_shares()?;
+                membership.materialize_unlocked(&mut meta, &members_key)?;
             }
-            nook_core::VaultType::Sentinel => self.apply_event_membership(graph)?,
+            nook_core::VaultType::Sentinel => membership.materialize(&mut meta)?,
         }
-        self.event_log.observe_graph(graph);
-        Ok(())
-    }
+        let configuration = Self::sentinel_policy_from_shares(&meta)?;
+        let records = projection.live_secrets(graph).into_values().collect();
+        VaultUserRecordBatch::new(records).replace(&mut meta);
 
-    /// Take the name the event log carries. A vault no event named keeps
-    /// the name it already has; a locked session keeps only the ciphertext.
-    fn adopt_projected_vault_name(
-        &mut self,
-        name: nook_core::ProjectedVaultName,
-    ) -> Result<(), NookError> {
+        // A locked session keeps the ciphertext. An unnamed graph leaves the
+        // current display name intact. Decryption is the last fallible step.
         if let (
             nook_core::ProjectedVaultName::Named(ciphertext),
             VaultCryptoState::Unlocked(crypto),
-        ) = (&name, &self.vault.crypto)
+        ) = (&projection.vault_name, &self.vault.crypto)
         {
             let armored = nook_core::AgeArmoredCiphertext::from_trusted_armored(
                 ciphertext.as_str().to_owned(),
@@ -440,7 +430,12 @@ impl NookVaultManager {
             let plaintext = crypto.decrypt_value(&armored)?;
             self.assign_vault_name(plaintext.as_str());
         }
-        self.vault.projected_name = name;
+        self.vault.projected_name = projection.vault_name;
+        self.vault.projection = VaultSessionProjection::Unhydrated;
+        self.vault.meta = meta;
+        self.adopt_sentinel_configuration(configuration);
+        self.vault.mark_search_catalog_dirty();
+        self.event_log.observe_graph(graph);
         Ok(())
     }
 
