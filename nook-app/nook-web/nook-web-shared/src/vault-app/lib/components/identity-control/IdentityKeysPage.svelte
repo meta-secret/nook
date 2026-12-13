@@ -140,7 +140,6 @@ passphrases follow as keys of their own, kept on paper.
   const unknownValues = $derived(
     new Set([
       vault.t(I18N_KEYS.DevicesAccessUnknown),
-      vault.t(I18N_KEYS.DevicesAccessUnknownLegacy),
       vault.t(I18N_KEYS.DevicesAccessKeeperUnknown),
     ]),
   );

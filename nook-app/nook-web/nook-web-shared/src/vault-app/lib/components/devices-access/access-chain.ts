@@ -161,7 +161,7 @@ export class AccessChainPresentation {
     }
     return value.kind === DashboardTimestampKind.NotYetObserved
       ? vault.t(I18N_KEYS.DevicesAccessNotUsedYet)
-      : vault.t(I18N_KEYS.DevicesAccessUnknownLegacy);
+      : vault.t(I18N_KEYS.DevicesAccessUnknown);
   }
 
   protectionLabel({ protection }: DeviceProtectionLabelRequest): string {

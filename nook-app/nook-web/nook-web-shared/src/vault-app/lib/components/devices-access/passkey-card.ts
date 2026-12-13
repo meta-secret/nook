@@ -125,7 +125,7 @@ export class PasskeyCardPresentation {
   }
   private createdLabel({ vault, value }: CreatedLabelRequest): string {
     if (value.kind !== DashboardTimestampKind.Known) {
-      return vault.t(I18N_KEYS.DevicesAccessUnknownLegacy);
+      return vault.t(I18N_KEYS.DevicesAccessUnknown);
     }
     const formatAccessDateArgs: Parameters<
       AccessChainPresentation["formatAccessDate"]

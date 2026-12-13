@@ -36,7 +36,6 @@ import type {
   AuthenticationDetailedPasskeyControlObservation,
   AuthenticationCredentialSubmissionObservation,
   AuthenticationPageObservationFacts,
-  AuthenticationPasskeyControlObservation,
   AuthenticationControlTransportability,
   AuthenticationDisplayProgress,
 } from "./nook-companion-wasm/nook_companion_wasm.js";
@@ -80,12 +79,6 @@ const workflowActivities = [
   AuthenticationWorkflowActivity.SaveOffer,
 ] as const;
 
-const passkeyControlAbsent =
-  "absent" satisfies AuthenticationPasskeyControlObservation;
-
-const passkeyControlPresent =
-  "present" satisfies AuthenticationPasskeyControlObservation;
-
 const credentialSubmissionAbsent =
   "absent" satisfies AuthenticationCredentialSubmissionObservation["kind"];
 
@@ -93,11 +86,6 @@ const credentialSubmissionObserved =
   "observed" satisfies AuthenticationCredentialSubmissionObservation["kind"];
 
 type SemanticSubmitControlPair = [LoginAdvanceControl, LoginAdvanceControl];
-
-type CompleteAuthenticationAdvanceControlObservation =
-  AuthenticationAdvanceControlObservation & {
-    readonly submissionMethod: PageControlSubmissionMethod;
-  };
 
 type PasskeyCandidateSafetyRequest = {
   readonly pass?: WorkflowObservationPass;
@@ -482,7 +470,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     authenticationUsername,
     explicitlyLocallyScoped = false,
     semanticSubmitControlCount,
-  }: PageControlObservationRequest): CompleteAuthenticationAdvanceControlObservation {
+  }: PageControlObservationRequest): AuthenticationAdvanceControlObservation {
     const semanticSubmit = control.matches(semanticSubmitControlSelector);
     const controlForm =
       authenticationSubmissionControls.associatedAuthenticationForm(control);
@@ -900,8 +888,6 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
         readonlyPasswordFieldCount,
       },
       ceremony: {
-        oneTimeCodeProgression: "advance-control-required",
-        oneTimeCodeHandlerSignal: "",
         oneTimeCodeHandlerSignals,
         authenticationContext: {
           authenticationUsername,
@@ -928,10 +914,6 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
         backupCodesCopy: ((
           ...[v = backupCodesHint ? "Save backup codes" : ""]
         ) => v)(backupCodesCopy),
-        passkeyControl:
-          passkeyControls.length > 0
-            ? passkeyControlPresent
-            : passkeyControlAbsent,
         passkeyAccountAvailability: "unavailable",
         matchingPasskeyAccountCount: 0,
         detailedPasskeyControl,

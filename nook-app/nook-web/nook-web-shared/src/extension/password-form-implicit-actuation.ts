@@ -40,7 +40,6 @@ export type ApprovedImplicitAuthenticationSubmitRequest<
   factsForObservation: (
     observation: Observation,
   ) => AuthenticationPageObservationFacts;
-  hasAuthenticationUsername: boolean;
   hasAuthenticationPassword: boolean;
   requestedApproval: FormSubmissionApproval | false;
   implicitActuationIsSafe: (
@@ -76,10 +75,9 @@ export class ApprovedImplicitAuthenticationSubmission<
       typeof authenticationSubmissionControls.requestImplicitAuthenticationSubmit
     >[0] = {
       form: request.form,
-      hasAuthenticationUsername: request.hasAuthenticationUsername,
       hasAuthenticationPassword: request.hasAuthenticationPassword,
       approval: request.requestedApproval || false,
-      alternativeActuationIsSafe: actuationIsSafe,
+      actuationIsSafe,
     };
     return authenticationSubmissionControls.requestImplicitAuthenticationSubmit(
       implicitRequest,
