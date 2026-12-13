@@ -33,7 +33,7 @@ mod event;
 mod event_bytes;
 mod fingerprint;
 mod graph;
-mod identity_control;
+mod keyring_control;
 mod location;
 mod manifest;
 mod projection;
@@ -65,25 +65,25 @@ pub use graph::{
     EventPendingReason, EventQuarantineReason, VaultAuthorizedRoster, VaultRejection,
     VaultRosterMember,
 };
-pub use identity_control::{
+pub use keyring_control::{
     CreationOrigin, CreationRpId, CreationRpIdV1, CreationRpIdVersions, EventCopyComparison,
-    IdentityApprovalRequest, IdentityControlInsertion, IdentityControlLog, IdentityControlMember,
-    IdentityControlOperation, IdentityControlOperationV1, IdentityControlOperationVersions,
-    IdentityControlRejection, IdentityControlState, IdentityControlVault, IdentityEvent,
-    IdentityEventBody, IdentityEventInsertStatus, IdentityEventSchemaVersion, IdentityEventSigning,
-    IdentityEventV2, IdentityEventVersions, IdentityGenesisRequest, IdentityInvite,
-    IdentityInviteIssue, IdentityInviteJoin, IdentityInviteProof, IdentityJoinRequest,
-    IdentityMemberAddition, IdentityMemberApprover, IdentityMemberKeys, IdentityMemberKind,
-    IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions, IdentityNaming,
-    IdentityProvenance, IdentityProvenanceV2, IdentityProvenanceVersions, IdentityProviderMount,
-    IdentityQuarantineReason, IdentityRecoveryAddition, IdentityRecoveryApproval,
-    IdentityRecoveryMember, IdentityRejection, IdentityVaultDekGrant, IdentityVaultDekLookup,
-    IdentityVaultEpochDeks, IdentityVaultRegistration, MemberDevice, MemberDeviceV1,
-    MemberDeviceVersions, MemberSealedName, MemberSealedPlatform, MemberVaultDek, ObservedRpId,
-    OpenedVaultDek, ProvenanceSigning, ProviderMountId, S3MountTarget,
+    KeyringApprovalRequest, KeyringControlInsertion, KeyringControlLog, KeyringControlMember,
+    KeyringControlOperation, KeyringControlOperationV1, KeyringControlOperationVersions,
+    KeyringControlRejection, KeyringControlState, KeyringControlVault, KeyringEvent,
+    KeyringEventBody, KeyringEventInsertStatus, KeyringEventSchemaVersion, KeyringEventSigning,
+    KeyringEventV2, KeyringEventVersions, KeyringGenesisRequest, KeyringInvite, KeyringInviteIssue,
+    KeyringInviteJoin, KeyringInviteProof, KeyringJoinRequest, KeyringMemberAddition,
+    KeyringMemberApprover, KeyringMemberKeys, KeyringMemberKind, KeyringMountTarget,
+    KeyringMountTargetV1, KeyringMountTargetVersions, KeyringNaming, KeyringProvenance,
+    KeyringProvenanceV2, KeyringProvenanceVersions, KeyringProviderMount, KeyringQuarantineReason,
+    KeyringRecoveryAddition, KeyringRecoveryApproval, KeyringRecoveryMember, KeyringRejection,
+    KeyringVaultDekGrant, KeyringVaultDekLookup, KeyringVaultEpochDeks, KeyringVaultRegistration,
+    MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform,
+    MemberVaultDek, ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId,
+    S3MountTarget,
 };
 pub use location::{
-    EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
+    EventLogLocation, EventLogNamespaceKind, KEYRING_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
     VaultPlacement,
 };
 pub use manifest::{

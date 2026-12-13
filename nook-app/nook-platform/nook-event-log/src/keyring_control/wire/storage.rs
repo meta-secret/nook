@@ -1,17 +1,17 @@
-//! Tagged identity events keep signed bodies and provenance in separate fields.
+//! Tagged keyring events keep signed bodies and provenance in separate fields.
 
 use super::{
-    EventError, EventId, EventResult, IdentityEventBody, IdentityEventV2, IdentityEventVersions,
+    EventError, EventId, EventResult, KeyringEventBody, KeyringEventV2, KeyringEventVersions,
 };
 use crate::{
-    CanonicalEventBodyBytes, CreationRpIdV1, EventStorageBytes, IdentityProvenanceV2,
-    IdentityProvenanceVersions,
+    CanonicalEventBodyBytes, CreationRpIdV1, EventStorageBytes, KeyringProvenanceV2,
+    KeyringProvenanceVersions,
 };
 use nook_app_common::VersionFamily;
 use serde_json::Value;
 use serde_yaml::{Mapping, Value as Yaml};
 
-impl IdentityEventVersions {
+impl KeyringEventVersions {
     // Serde also accepts positional structs and ordinal variant tags. Require
     // the stored mapping form, leaving variant selection to the derived enum.
     fn tagged_data(fields: &Mapping) -> EventResult<&Mapping> {
@@ -25,7 +25,7 @@ impl IdentityEventVersions {
 
     fn read_storage(bytes: &EventStorageBytes) -> EventResult<Self> {
         let input = std::str::from_utf8(bytes.as_ref()).map_err(|e| {
-            EventError::ParseStoredEvent(format!("identity event bytes are not UTF-8: {e}"))
+            EventError::ParseStoredEvent(format!("keyring event bytes are not UTF-8: {e}"))
         })?;
         let fields: Mapping =
             serde_yaml::from_str(input).map_err(EventError::invalid_event_yaml)?;
@@ -42,7 +42,7 @@ impl IdentityEventVersions {
     }
 }
 
-impl IdentityProvenanceVersions {
+impl KeyringProvenanceVersions {
     // A derived unit variant can discard extra fields or accept explicit
     // null content. Inspect the decoded variant, never a second tag list.
     fn require_evidence_shape(&self, fields: &Mapping) -> EventResult<()> {
@@ -50,16 +50,16 @@ impl IdentityProvenanceVersions {
         let Some(Yaml::Mapping(evidence)) = fields.get("provenance") else {
             return Err(invalid());
         };
-        let data = IdentityEventVersions::tagged_data(evidence)?;
+        let data = KeyringEventVersions::tagged_data(evidence)?;
         let Some(Yaml::String(_)) = data.get("state") else {
             return Err(invalid());
         };
         let (observation, fields) = match (self, data.get("rp_id")) {
-            (Self::V2(IdentityProvenanceV2::Unrecorded), None) if data.len() == 1 => return Ok(()),
+            (Self::V2(KeyringProvenanceV2::Unrecorded), None) if data.len() == 1 => return Ok(()),
             (
-                Self::V2(IdentityProvenanceV2::Recorded { rp_id, .. }),
+                Self::V2(KeyringProvenanceV2::Recorded { rp_id, .. }),
                 Some(Yaml::Mapping(fields)),
-            ) => (rp_id.signed(), IdentityEventVersions::tagged_data(fields)?),
+            ) => (rp_id.signed(), KeyringEventVersions::tagged_data(fields)?),
             _ => return Err(invalid()),
         };
         match (fields.get("state"), observation) {
@@ -70,7 +70,7 @@ impl IdentityProvenanceVersions {
     }
 }
 
-impl IdentityEventBody {
+impl KeyringEventBody {
     pub fn to_canonical_bytes(&self) -> EventResult<CanonicalEventBodyBytes> {
         let mut body = self.clone();
         body.parents
@@ -90,15 +90,15 @@ impl IdentityEventBody {
     }
 }
 
-impl IdentityEventV2 {
+impl KeyringEventV2 {
     pub fn parse_storage_bytes(bytes: &EventStorageBytes) -> EventResult<Self> {
-        let event = IdentityEventVersions::read_storage(bytes)?.curr();
+        let event = KeyringEventVersions::read_storage(bytes)?.curr();
         event.body.schema_version.require_supported()?;
         Ok(event)
     }
 
     pub fn serialize_storage_yaml(&self) -> EventResult<EventStorageBytes> {
-        let mut yaml = serde_yaml::to_string(&IdentityEventVersions::V2(self.clone()))
+        let mut yaml = serde_yaml::to_string(&KeyringEventVersions::V2(self.clone()))
             .map_err(|e| EventError::EventSerialize(e.to_string()))?;
         if !yaml.ends_with('\n') {
             yaml.push('\n');
@@ -110,28 +110,28 @@ impl IdentityEventV2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identity_control::test_fixtures::Fixture;
+    use crate::keyring_control::test_fixtures::Fixture;
     use crate::{
-        CreationOrigin, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest, ObservedRpId,
+        CreationOrigin, KeyringEvent, KeyringEventSigning, KeyringGenesisRequest, ObservedRpId,
         ProvenanceSigning, SigningIdentity,
     };
     use nook_app_common::Versioned;
 
     impl Fixture {
-        fn genesis_for(&self, signer: &SigningIdentity) -> EventResult<IdentityEvent> {
+        fn genesis_for(&self, signer: &SigningIdentity) -> EventResult<KeyringEvent> {
             let mut founder = self.founder.keys("Laptop");
             founder.signing_public_key = signer.public_key();
-            IdentityEvent::genesis(IdentityGenesisRequest {
-                identity_id: &self.identity_id,
+            KeyringEvent::genesis(KeyringGenesisRequest {
+                keyring_id: &self.keyring_id,
                 founder,
-                signing: IdentityEventSigning {
+                signing: KeyringEventSigning {
                     signing_key: signer.signing_key(),
                     created_at: &self.at,
                 },
             })
         }
 
-        fn signed_genesis(&self) -> anyhow::Result<IdentityEvent> {
+        fn signed_genesis(&self) -> anyhow::Result<KeyringEvent> {
             self.log
                 .genesis_id()
                 .and_then(|id| self.log.event(id))
@@ -172,12 +172,9 @@ mod tests {
         }
         let reversed = serde_yaml::to_string(&record)?.into_bytes().into();
         assert_ne!(written, reversed);
-        let restored = IdentityEvent::parse_storage_bytes(&reversed)?;
+        let restored = KeyringEvent::parse_storage_bytes(&reversed)?;
         assert_eq!(restored, signed);
-        assert_eq!(
-            restored.validate_envelope(&fixture.identity_id)?,
-            bare.id()?
-        );
+        assert_eq!(restored.validate_envelope(&fixture.keyring_id)?, bare.id()?);
         assert_eq!(restored.serialize_storage_yaml()?, written);
         Ok(())
     }
@@ -187,24 +184,24 @@ mod tests {
         let fixture = Fixture::new()?;
         let signed = fixture.signed_genesis()?;
         let bytes = signed.serialize_storage_yaml()?;
-        let decoded = IdentityEventVersions::read_storage(&bytes)?;
-        assert_eq!(decoded.version(), IdentityEventV2::VERSION);
-        let current = IdentityEvent::parse_storage_bytes(&bytes)?;
-        assert_eq!(current.provenance(), &IdentityProvenanceV2::Unrecorded);
+        let decoded = KeyringEventVersions::read_storage(&bytes)?;
+        assert_eq!(decoded.version(), KeyringEventV2::VERSION);
+        let current = KeyringEvent::parse_storage_bytes(&bytes)?;
+        assert_eq!(current.provenance(), &KeyringProvenanceV2::Unrecorded);
         assert_eq!(
             current.body.to_canonical_bytes()?,
             signed.body.to_canonical_bytes()?
         );
         assert_eq!(current.signature, signed.signature);
         assert_eq!(
-            current.validate_envelope(&fixture.identity_id)?,
+            current.validate_envelope(&fixture.keyring_id)?,
             signed.id()?
         );
         assert_eq!(current.serialize_storage_yaml()?, bytes);
         let mut flat = serde_yaml::to_value(&signed.body)?;
         flat["signature"] = serde_yaml::to_value(&signed.signature)?;
         let flat = serde_yaml::to_string(&flat)?.into_bytes().into();
-        assert!(IdentityEvent::parse_storage_bytes(&flat).is_err());
+        assert!(KeyringEvent::parse_storage_bytes(&flat).is_err());
         Ok(())
     }
 
@@ -212,7 +209,7 @@ mod tests {
     fn only_tagged_current_events_with_explicit_evidence_are_accepted() -> anyhow::Result<()> {
         let current = Fixture::new()?.signed_genesis()?;
         let named = serde_json::to_string(&current)?;
-        let record = serde_json::to_string(&IdentityEventVersions::V2(current.clone()))?;
+        let record = serde_json::to_string(&KeyringEventVersions::V2(current.clone()))?;
         let evidence = serde_json::to_string(&current.provenance)?;
         assert_eq!(
             evidence,
@@ -246,7 +243,7 @@ mod tests {
             record.replace(r#""schema_version":1"#, r#""schema_version":1,"extra":0"#),
         ] {
             assert_ne!(invalid, record);
-            assert!(IdentityEvent::parse_storage_bytes(&invalid.into_bytes().into()).is_err());
+            assert!(KeyringEvent::parse_storage_bytes(&invalid.into_bytes().into()).is_err());
         }
         Ok(())
     }
@@ -256,9 +253,9 @@ mod tests {
         let signed = Fixture::new()?.signed_genesis()?;
         let body = signed.body;
         let positional = (
-            IdentityEventV2::VERSION,
+            KeyringEventV2::VERSION,
             body.schema_version,
-            body.identity_id,
+            body.keyring_id,
             body.actor_id,
             body.actor_signing_public_key,
             body.parents,
@@ -267,14 +264,14 @@ mod tests {
             signed.signature,
         );
         let yaml = serde_yaml::to_string(&positional)?.into_bytes().into();
-        assert!(IdentityEvent::parse_storage_bytes(&yaml).is_err());
+        assert!(KeyringEvent::parse_storage_bytes(&yaml).is_err());
         Ok(())
     }
 
     #[test]
     fn malformed_and_unsupported_envelopes_have_no_fallback() -> anyhow::Result<()> {
         let signed = Fixture::new()?.signed_genesis()?;
-        let yaml = serde_yaml::to_string(&IdentityEventVersions::V2(signed))?;
+        let yaml = serde_yaml::to_string(&KeyringEventVersions::V2(signed))?;
         for field in [
             "version: V2",
             "version: 2",
@@ -284,7 +281,7 @@ mod tests {
         ] {
             let record = format!("{yaml}{field}\n");
             assert!(
-                IdentityEvent::parse_storage_bytes(&record.into_bytes().into()).is_err(),
+                KeyringEvent::parse_storage_bytes(&record.into_bytes().into()).is_err(),
                 "{field}"
             );
         }

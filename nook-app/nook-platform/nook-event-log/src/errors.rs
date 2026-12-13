@@ -5,7 +5,7 @@ use nook_auth2::{AuthKeyId, ValidationError};
 use thiserror::Error;
 
 use crate::event::VaultEventSchemaVersion;
-use crate::identity_control::IdentityEventSchemaVersion;
+use crate::keyring_control::KeyringEventSchemaVersion;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum EpochCheckpointIssue {
@@ -50,7 +50,7 @@ pub enum EventError {
     },
 
     #[error(
-        "vault {store_id} sits in more than one identity folder; sync stopped before choosing one"
+        "vault {store_id} sits in more than one keyring folder; sync stopped before choosing one"
     )]
     VaultFiledTwice { store_id: String },
 
@@ -158,14 +158,17 @@ pub enum EventError {
     #[error("genesis event bytes missing")]
     MissingGenesisBytes,
 
-    #[error("unsupported identity event schema version {version}")]
-    UnsupportedIdentitySchemaVersion { version: IdentityEventSchemaVersion },
+    #[error("unsupported keyring event schema version {version}")]
+    #[strum_discriminants(serde(rename = "unsupportedIdentitySchemaVersion"))]
+    UnsupportedKeyringSchemaVersion { version: KeyringEventSchemaVersion },
 
-    #[error("invalid identity control event: {0}")]
-    IdentityControlInvalid(String),
+    #[error("invalid keyring control event: {0}")]
+    #[strum_discriminants(serde(rename = "identityControlInvalid"))]
+    KeyringControlInvalid(String),
 
-    #[error("identity approval must wrap the DEK of vault {store_id}")]
-    IdentityApprovalIncomplete { store_id: String },
+    #[error("keyring approval must wrap the DEK of vault {store_id}")]
+    #[strum_discriminants(serde(rename = "identityApprovalIncomplete"))]
+    KeyringApprovalIncomplete { store_id: String },
 }
 
 impl std::fmt::Debug for EventError {
@@ -194,7 +197,29 @@ impl EventError {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Ed25519Signature, EventId, EventStorageBytes, IdentityEvent, VaultEvent};
+    use crate::{Ed25519Signature, EventId, EventStorageBytes, KeyringEvent, VaultEvent};
+
+    #[test]
+    fn keyring_errors_keep_the_public_wire_codes() -> serde_json::Result<()> {
+        use super::EventErrorKind;
+        for (kind, code) in [
+            (
+                EventErrorKind::UnsupportedKeyringSchemaVersion,
+                "unsupportedIdentitySchemaVersion",
+            ),
+            (
+                EventErrorKind::KeyringControlInvalid,
+                "identityControlInvalid",
+            ),
+            (
+                EventErrorKind::KeyringApprovalIncomplete,
+                "identityApprovalIncomplete",
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&kind)?, format!(r#""{code}""#));
+        }
+        Ok(())
+    }
 
     #[test]
     fn rejected_input_is_absent_from_user_and_debug_diagnostics() -> anyhow::Result<()> {
@@ -203,7 +228,7 @@ mod tests {
         for rejected in [
             EventId::parse(marker).map(drop),
             Ed25519Signature::parse(marker).map(drop),
-            IdentityEvent::parse_storage_bytes(&bytes).map(drop),
+            KeyringEvent::parse_storage_bytes(&bytes).map(drop),
             VaultEvent::parse_event_storage_bytes(&bytes).map(drop),
             VaultEvent::parse_remote_event_storage_bytes(&bytes).map(drop),
         ] {

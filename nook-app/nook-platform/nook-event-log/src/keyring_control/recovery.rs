@@ -1,4 +1,4 @@
-//! Recovery passphrases as identity members.
+//! Recovery passphrases as keyring members.
 //!
 //! A member adds a recovery passphrase with `recovery-key-added`, wrapping
 //! every vault DEK to it in the same event. On a new device the passphrase
@@ -13,50 +13,50 @@
 use nook_auth2::{AppId, RecoverySealedSecret, RecoveryStrength};
 
 use super::builder::OpenedVaultDek;
-use super::projection::IdentityControlState;
-use super::wire::{IdentityControlOperation, IdentityMemberKeys, MemberDevice};
+use super::projection::KeyringControlState;
+use super::wire::{KeyringControlOperation, KeyringMemberKeys, MemberDevice};
 use crate::{EventError, EventResult};
 
 /// Named values a member needs to add a recovery passphrase.
-pub struct IdentityRecoveryAddition<'a> {
+pub struct KeyringRecoveryAddition<'a> {
     /// The recovery member's public keys and label.
-    pub member: &'a IdentityMemberKeys,
+    pub member: &'a KeyringMemberKeys,
     /// Its private keys, sealed under its words.
     pub sealed_secret: &'a RecoverySealedSecret,
     pub strength: RecoveryStrength,
-    /// Every vault the identity owns, opened by the adding member at its
+    /// Every vault the keyring owns, opened by the adding member at its
     /// current epoch.
     pub vaults: &'a [OpenedVaultDek<'a>],
 }
 
 /// Named values a recovery passphrase needs to approve a new app key.
-pub struct IdentityRecoveryApproval<'a> {
+pub struct KeyringRecoveryApproval<'a> {
     /// The recovery member that approves.
     pub recovery: &'a AppId,
     /// The new app key's public keys.
-    pub member: &'a IdentityMemberKeys,
-    /// Every vault the identity owns, opened by the recovery member at its
+    pub member: &'a KeyringMemberKeys,
+    /// Every vault the keyring owns, opened by the recovery member at its
     /// current epoch.
     pub vaults: &'a [OpenedVaultDek<'a>],
 }
 
-impl IdentityControlState {
+impl KeyringControlState {
     /// Add a recovery passphrase as a member, and wrap every vault's current
     /// DEK to it in the same event.
     pub fn recovery_addition_operations(
         &self,
-        addition: &IdentityRecoveryAddition<'_>,
-    ) -> EventResult<Vec<IdentityControlOperation>> {
+        addition: &KeyringRecoveryAddition<'_>,
+    ) -> EventResult<Vec<KeyringControlOperation>> {
         let member = addition.member;
         if self.member(&member.app_id).is_some() {
-            return Err(EventError::IdentityControlInvalid(format!(
-                "app {} is already an identity member",
+            return Err(EventError::KeyringControlInvalid(format!(
+                "app {} is already a keyring member",
                 member.app_id
             )));
         }
         member.signing_actor()?;
         self.require_every_vault(addition.vaults)?;
-        let added = IdentityControlOperation::RecoveryKeyAdded {
+        let added = KeyringControlOperation::RecoveryKeyAdded {
             member: member.clone(),
             sealed_secret: addition.sealed_secret.clone(),
             strength: addition.strength,
@@ -65,7 +65,7 @@ impl IdentityControlState {
             .vaults
             .iter()
             .map(|opened| {
-                Ok(IdentityControlOperation::VaultDekGranted {
+                Ok(KeyringControlOperation::VaultDekGranted {
                     store_id: opened.store_id.clone(),
                     key_epoch: opened.key_epoch.clone(),
                     recipients: vec![member.wrap_vault_keys(opened.keys)?],
@@ -79,23 +79,23 @@ impl IdentityControlState {
     /// typed on, with every vault's DEK at its current epoch.
     pub fn recovery_approval_operation(
         &self,
-        approval: &IdentityRecoveryApproval<'_>,
-    ) -> EventResult<IdentityControlOperation> {
+        approval: &KeyringRecoveryApproval<'_>,
+    ) -> EventResult<KeyringControlOperation> {
         self.recovery_member(approval.recovery).ok_or_else(|| {
-            EventError::IdentityControlInvalid(format!(
-                "{} is not a recovery passphrase of this identity",
+            EventError::KeyringControlInvalid(format!(
+                "{} is not a recovery passphrase of this keyring",
                 approval.recovery
             ))
         })?;
         if self.member(&approval.member.app_id).is_some() {
-            return Err(EventError::IdentityControlInvalid(format!(
-                "app {} is already an identity member",
+            return Err(EventError::KeyringControlInvalid(format!(
+                "app {} is already a keyring member",
                 approval.member.app_id
             )));
         }
         approval.member.signing_actor()?;
         self.require_every_vault(approval.vaults)?;
-        Ok(IdentityControlOperation::MemberApproved {
+        Ok(KeyringControlOperation::MemberApproved {
             member: approval.member.clone(),
             vault_deks: approval.member.vault_dek_grants(approval.vaults)?,
             device: MemberDevice::Own,
@@ -108,8 +108,8 @@ mod tests {
     #![allow(clippy::too_many_lines)]
 
     use super::*;
-    use crate::identity_control::test_fixtures::*;
-    use crate::{IdentityMemberApprover, IdentityMemberKind, SigningIdentity};
+    use crate::keyring_control::test_fixtures::*;
+    use crate::{KeyringMemberApprover, KeyringMemberKind, SigningIdentity};
     use nook_auth2::{PublicKeyringLabel, RecoveryPhrase, RecoverySecret};
 
     /// A recovery passphrase: its words, its unsealed keys, and its signer.
@@ -132,8 +132,8 @@ mod tests {
             })
         }
 
-        fn keys(&self, label: &str) -> IdentityMemberKeys {
-            IdentityMemberKeys {
+        fn keys(&self, label: &str) -> KeyringMemberKeys {
+            KeyringMemberKeys {
                 app_id: self.secret.app_key().app_id().clone(),
                 encryption_public_key: self.secret.app_key().public_key(),
                 signing_public_key: public_key(&self.signer),
@@ -145,7 +145,7 @@ mod tests {
             self.secret.app_key().app_id()
         }
 
-        /// This passphrase acting as an identity member.
+        /// This passphrase acting as a keyring member.
         fn installation(&self) -> Installation {
             Installation {
                 app: self.secret.app_key().clone(),
@@ -186,11 +186,11 @@ mod tests {
         fixture: &mut Fixture,
         recovery: &Recovery,
         vaults: &[OpenedVaultDek<'_>],
-    ) -> anyhow::Result<IdentityEventInsertStatus> {
+    ) -> anyhow::Result<KeyringEventInsertStatus> {
         let operations =
             fixture
                 .state()?
-                .recovery_addition_operations(&IdentityRecoveryAddition {
+                .recovery_addition_operations(&KeyringRecoveryAddition {
                     member: &recovery.keys("Paper in the safe"),
                     sealed_secret: &recovery.secret.seal(&recovery.phrase)?,
                     strength: RecoveryStrength::Standard,
@@ -200,16 +200,16 @@ mod tests {
         Ok(fixture.append(&founder, operations)?.1)
     }
 
-    /// The vault keys `app` opens from its identity envelope.
+    /// The vault keys `app` opens from its keyring envelope.
     fn opened_by(
-        state: &IdentityControlState,
+        state: &KeyringControlState,
         app: &nook_auth2::AppKey,
         store_id: &StoreId,
     ) -> anyhow::Result<VaultKeys> {
         let vault = state
             .vault(store_id)
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
-        let IdentityVaultDekLookup::Granted(dek) = vault.current_dek_for(app.app_id()) else {
+        let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(app.app_id()) else {
             anyhow::bail!("{} holds no current DEK of {store_id}", app.app_id());
         };
         Ok(VaultKeys {
@@ -227,17 +227,17 @@ mod tests {
         assert!(matches!(
             fixture
                 .state()?
-                .recovery_addition_operations(&IdentityRecoveryAddition {
+                .recovery_addition_operations(&KeyringRecoveryAddition {
                     member: &recovery.keys("Paper"),
                     sealed_secret: &recovery.secret.seal(&recovery.phrase)?,
                     strength: RecoveryStrength::Standard,
                     vaults: &[],
                 }),
-            Err(EventError::IdentityApprovalIncomplete { .. })
+            Err(EventError::KeyringApprovalIncomplete { .. })
         ));
         assert_eq!(
             add_recovery(&mut fixture, &recovery, &[first.opened()])?,
-            IdentityEventInsertStatus::Applied
+            KeyringEventInsertStatus::Applied
         );
         // A vault registered later wraps its DEK to every member, the
         // recovery passphrase included.
@@ -256,11 +256,11 @@ mod tests {
         assert_eq!(sealed.strength, RecoveryStrength::Standard);
         assert_eq!(
             member.approved_by,
-            IdentityMemberApprover::App {
+            KeyringMemberApprover::App {
                 app_id: fixture.founder.app.app_id().clone()
             }
         );
-        // It is on no device, so it never protects the identity as one.
+        // It is on no device, so it never protects the keyring as one.
         assert_eq!(state.members.len(), 2);
         assert_eq!(state.device_members().count(), 1);
         // The sealed secret opens with its words only.
@@ -279,7 +279,7 @@ mod tests {
         let operations =
             fixture
                 .state()?
-                .recovery_addition_operations(&IdentityRecoveryAddition {
+                .recovery_addition_operations(&KeyringRecoveryAddition {
                     member: &drawer.keys("Desk drawer"),
                     sealed_secret: &drawer.secret.seal(&drawer.phrase)?,
                     strength: RecoveryStrength::High,
@@ -327,13 +327,13 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let device = Installation::new()?;
-        let approval = state.recovery_approval_operation(&IdentityRecoveryApproval {
+        let approval = state.recovery_approval_operation(&KeyringRecoveryApproval {
             recovery: recovery.app_id(),
             member: &device.keys("New laptop"),
             vaults: &vaults,
         })?;
         let (_, status) = fixture.append(&recovery.installation(), vec![approval])?;
-        assert_eq!(status, IdentityEventInsertStatus::Applied);
+        assert_eq!(status, KeyringEventInsertStatus::Applied);
 
         let state = fixture.state()?;
         for vault in [&first, &second] {
@@ -344,14 +344,14 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("the new device is a member"))?;
         assert_eq!(
             member.approved_by,
-            IdentityMemberApprover::RecoveryPassphrase {
+            KeyringMemberApprover::RecoveryPassphrase {
                 app_id: recovery.app_id().clone(),
                 label: MemberLabel::from_trusted("Paper in the safe".to_owned()),
             }
         );
         assert_eq!(
             member.kind,
-            IdentityMemberKind::App {
+            KeyringMemberKind::App {
                 device: MemberDevice::Own
             }
         );
@@ -369,8 +369,8 @@ mod tests {
         add_recovery(&mut fixture, &recovery, &[])?;
         let acting = recovery.installation();
         let founder_app = fixture.founder.app.app_id().clone();
-        let quarantined = |status: &IdentityEventInsertStatus| {
-            matches!(status, IdentityEventInsertStatus::Quarantined { .. })
+        let quarantined = |status: &KeyringEventInsertStatus| {
+            matches!(status, KeyringEventInsertStatus::Quarantined { .. })
         };
 
         // Not a rename, a revocation of another member, an invite, a vault,
@@ -378,21 +378,21 @@ mod tests {
         let other = Installation::new()?;
         for refused in [
             vec![rename(&founder_app, "Taken over")],
-            vec![IdentityControlOperation::IdentityPublicNameSet {
+            vec![KeyringControlOperation::KeyringPublicNameSet {
                 name: PublicKeyringLabel::parse("Taken over")?,
             }],
-            vec![IdentityControlOperation::MemberRevoked {
+            vec![KeyringControlOperation::MemberRevoked {
                 app_id: founder_app.clone(),
             }],
             vec![
-                IdentityInviteIssue {
-                    invite_id: &IdentityInviteId::generate()?,
+                KeyringInviteIssue {
+                    invite_id: &KeyringInviteId::generate()?,
                     invite_key: &signing_key(),
                     expires_at: &fixture.at,
                 }
                 .operation(),
             ],
-            vec![IdentityControlOperation::MemberApproved {
+            vec![KeyringControlOperation::MemberApproved {
                 member: other.keys("Beside"),
                 vault_deks: Vec::new(),
                 device: MemberDevice::SameAs {
@@ -400,14 +400,14 @@ mod tests {
                 },
             }],
             // An approval of a key that already is a member.
-            vec![IdentityControlOperation::MemberApproved {
+            vec![KeyringControlOperation::MemberApproved {
                 member: fixture.founder.keys("Laptop"),
                 vault_deks: Vec::new(),
                 device: MemberDevice::Own,
             }],
             // One permitted operation does not carry a forbidden one.
             vec![
-                IdentityControlOperation::MemberApproved {
+                KeyringControlOperation::MemberApproved {
                     member: other.keys("Phone"),
                     vault_deks: Vec::new(),
                     device: MemberDevice::Own,
@@ -423,7 +423,7 @@ mod tests {
         assert!(state.member(other.app.app_id()).is_none());
 
         // Another passphrase cannot be added under an app that is a member.
-        let reused = IdentityControlOperation::RecoveryKeyAdded {
+        let reused = KeyringControlOperation::RecoveryKeyAdded {
             member: fixture.founder.keys("Laptop"),
             sealed_secret: recovery.secret.seal(&recovery.phrase)?,
             strength: RecoveryStrength::Standard,
@@ -435,11 +435,11 @@ mod tests {
         // It may remove itself.
         let (_, status) = fixture.append(
             &acting,
-            vec![IdentityControlOperation::MemberRevoked {
+            vec![KeyringControlOperation::MemberRevoked {
                 app_id: recovery.app_id().clone(),
             }],
         )?;
-        assert_eq!(status, IdentityEventInsertStatus::Applied);
+        assert_eq!(status, KeyringEventInsertStatus::Applied);
         assert!(
             fixture
                 .state()?
@@ -457,7 +457,7 @@ mod tests {
         let recovery = Recovery::new()?;
         add_recovery(&mut fixture, &recovery, &[vault.opened()])?;
         let founder = fixture.founder();
-        // An identity always keeps one app key; a passphrase does not count.
+        // A keyring always keeps one app key; a passphrase does not count.
         assert!(
             fixture
                 .state()?
@@ -476,7 +476,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
         assert!(matches!(
             registered.current_dek_for(recovery.app_id()),
-            IdentityVaultDekLookup::NotGranted
+            KeyringVaultDekLookup::NotGranted
         ));
         assert_eq!(
             registered.revoked_holders(&vault.epoch),
@@ -499,7 +499,7 @@ mod tests {
         assert!(registered.revoked_holders(&rotated_epoch).is_empty());
         assert!(matches!(
             registered.current_dek_for(recovery.app_id()),
-            IdentityVaultDekLookup::NotGranted
+            KeyringVaultDekLookup::NotGranted
         ));
         assert_eq!(opened_by(&state, &founder.app, &vault.store_id)?, rotated);
 
@@ -507,7 +507,7 @@ mod tests {
         let device = Installation::new()?;
         let (_, status) = fixture.append(
             &recovery.installation(),
-            vec![IdentityControlOperation::MemberApproved {
+            vec![KeyringControlOperation::MemberApproved {
                 member: device.keys("Stolen"),
                 vault_deks: Vec::new(),
                 device: MemberDevice::Own,
@@ -515,7 +515,7 @@ mod tests {
         )?;
         assert!(matches!(
             status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         Ok(())
     }
@@ -537,7 +537,7 @@ mod tests {
         let device = Installation::new()?;
         let approval = fixture
             .state()?
-            .recovery_approval_operation(&IdentityRecoveryApproval {
+            .recovery_approval_operation(&KeyringRecoveryApproval {
                 recovery: recovery.app_id(),
                 member: &device.keys("Thief"),
                 vaults: &[OpenedVaultDek {
@@ -568,16 +568,16 @@ mod tests {
         let inserted = fixture.log.clone().insert(backdated)?;
         assert!(matches!(
             inserted.status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
-        let state = IdentityControlState::project(&inserted.log)?;
+        let state = KeyringControlState::project(&inserted.log)?;
         assert!(state.member(device.app.app_id()).is_none());
         let registered = state
             .vault(&vault.store_id)
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
         assert!(matches!(
             registered.current_dek_for(device.app.app_id()),
-            IdentityVaultDekLookup::NotGranted
+            KeyringVaultDekLookup::NotGranted
         ));
         assert!(
             state
@@ -595,9 +595,9 @@ mod tests {
             .collect::<Vec<EventStorageBytes>>();
         stored.reverse();
         let reversed =
-            IdentityControlLog::new(fixture.identity_id.clone()).union_storage_bytes(&stored)?;
+            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
         assert!(
-            IdentityControlState::project(&reversed)?
+            KeyringControlState::project(&reversed)?
                 .member(device.app.app_id())
                 .is_none()
         );
@@ -609,7 +609,7 @@ mod tests {
         let kept = Installation::new()?;
         let approval = fixture
             .state()?
-            .recovery_approval_operation(&IdentityRecoveryApproval {
+            .recovery_approval_operation(&KeyringRecoveryApproval {
                 recovery: recovery.app_id(),
                 member: &kept.keys("Phone"),
                 vaults: &[],

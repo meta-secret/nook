@@ -83,7 +83,7 @@ pub struct EventGraph {
     causal: CausalGraph<EventId, VaultRejection>,
 }
 
-/// Both identity and vault graphs populate their causal index from verified,
+/// Both keyring and vault graphs populate their causal index from verified,
 /// signed envelopes. Inspect every advertised edge once, including on warm
 /// devices where an omitted parent might happen to exist in local storage.
 pub(crate) struct ManifestClosure<'a, Policy>(pub(crate) &'a CausalGraph<EventId, Policy>);

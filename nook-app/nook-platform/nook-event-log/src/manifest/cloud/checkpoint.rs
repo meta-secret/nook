@@ -197,7 +197,7 @@ impl ManifestDocument {
 mod tests {
     use super::*;
     use crate::PlacedNamespace;
-    use nook_auth2::IdentityId;
+    use nook_auth2::KeyringId;
 
     impl CloudInventory {
         fn checkpoint(&self) -> EventResult<CloudInventoryCheckpoint> {
@@ -232,7 +232,7 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
                 target: Sha256Hex::from_bytes(b"scoped account"),
-                placement: PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?),
+                placement: PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?),
                 ids: (0..1024)
                     .map(|n| EventId::from_sha256_hex(&format!("{n:064x}")))
                     .collect::<EventResult<_>>()?,
@@ -283,7 +283,7 @@ mod tests {
         let saved = CloudInventory::default()
             .observe(fixture.update())?
             .checkpoint()?;
-        let other = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijl")?);
+        let other = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijl")?);
         let wrong = CloudInventoryUpdate {
             placement: &other,
             ..fixture.update()

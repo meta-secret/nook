@@ -1,25 +1,25 @@
 //! Check issuance, proofs and competing claims against the causal history.
 
-use super::{IdentityControlLog, IdentityRejection};
+use super::{KeyringControlLog, KeyringRejection};
 use crate::EventId;
-use crate::identity_control::wire::{
-    IdentityControlOperation, IdentityEvent, IdentityInvite, IdentityInviteProof,
+use crate::keyring_control::wire::{
+    KeyringControlOperation, KeyringEvent, KeyringInvite, KeyringInviteProof,
 };
-use nook_auth2::{AppId, IdentityInviteId};
+use nook_auth2::{AppId, KeyringInviteId};
 
-impl IdentityControlLog {
+impl KeyringControlLog {
     /// The invite a member issued in `parents`' causal history.
     fn issued_invite(
         &self,
         parents: &[EventId],
-        invite_id: &IdentityInviteId,
-    ) -> Option<&IdentityInvite> {
+        invite_id: &KeyringInviteId,
+    ) -> Option<&KeyringInvite> {
         self.ancestry(parents)
             .iter()
             .filter_map(|ancestor| self.events.get(ancestor))
             .flat_map(|event| event.body.operations.iter())
             .find_map(|operation| match operation {
-                IdentityControlOperation::MemberInvited { invite }
+                KeyringControlOperation::MemberInvited { invite }
                     if &invite.invite_id == invite_id =>
                 {
                     Some(invite)
@@ -30,13 +30,13 @@ impl IdentityControlLog {
 
     /// The invite a member issued in this log's applicable history.
     #[must_use]
-    pub fn issued_invite_now(&self, invite_id: &IdentityInviteId) -> Option<&IdentityInvite> {
+    pub fn issued_invite_now(&self, invite_id: &KeyringInviteId) -> Option<&KeyringInvite> {
         self.issued_invite(&self.applicable_heads(), invite_id)
     }
 
     /// The installation that redeemed the invite in the applicable signed history.
     #[must_use]
-    pub fn invite_claimant(&self, invite_id: &IdentityInviteId) -> Option<&AppId> {
+    pub fn invite_claimant(&self, invite_id: &KeyringInviteId) -> Option<&AppId> {
         self.causal
             .applicable_ids()
             .into_iter()
@@ -46,14 +46,14 @@ impl IdentityControlLog {
 
     /// An invite join stands when its invite was issued before it and the
     /// invite key proves the joiner's keys.
-    fn invite_join_holds(&self, event: &IdentityEvent) -> bool {
+    fn invite_join_holds(&self, event: &KeyringEvent) -> bool {
         let Some((invite_id, member, signature)) = event.invite_join() else {
             return false;
         };
         self.issued_invite(&event.body.parents, invite_id)
             .is_some_and(|invite| {
-                IdentityInviteProof {
-                    identity_id: &self.identity_id,
+                KeyringInviteProof {
+                    keyring_id: &self.keyring_id,
                     invite_id,
                     member,
                 }
@@ -68,13 +68,13 @@ impl IdentityControlLog {
     pub(super) fn validate_invite_join(
         &self,
         id: &EventId,
-        event: &IdentityEvent,
-    ) -> Result<(), IdentityRejection> {
+        event: &KeyringEvent,
+    ) -> Result<(), KeyringRejection> {
         let Some((invite_id, _, _)) = event.invite_join() else {
             return Ok(());
         };
         if !self.invite_join_holds(event) {
-            return Err(IdentityRejection::InvalidInvite(invite_id.clone()));
+            return Err(KeyringRejection::InvalidInvite(invite_id.clone()));
         }
         let used_first = self.events.iter().any(|(other_id, other)| {
             other_id < id
@@ -84,7 +84,7 @@ impl IdentityControlLog {
                 && self.invite_join_holds(other)
         });
         if used_first {
-            return Err(IdentityRejection::InviteUsed(invite_id.clone()));
+            return Err(KeyringRejection::InviteUsed(invite_id.clone()));
         }
         Ok(())
     }
@@ -92,7 +92,7 @@ impl IdentityControlLog {
 
 #[cfg(test)]
 mod tests {
-    use crate::identity_control::test_fixtures::*;
+    use crate::keyring_control::test_fixtures::*;
 
     #[test]
     fn an_invite_holder_joins_with_its_vault_keys_and_no_approval() -> anyhow::Result<()> {
@@ -120,9 +120,9 @@ mod tests {
             },
         )?;
         let inserted = fixture.log.clone().insert(join.clone())?;
-        assert_eq!(inserted.status, IdentityEventInsertStatus::Applied);
+        assert_eq!(inserted.status, KeyringEventInsertStatus::Applied);
         assert_eq!(
-            IdentityControlState::project(&inserted.log)?
+            KeyringControlState::project(&inserted.log)?
                 .device_members()
                 .count(),
             2
@@ -141,17 +141,16 @@ mod tests {
         let Some(vault) = state.vault(&store_id) else {
             anyhow::bail!("the vault stays registered");
         };
-        let IdentityVaultDekLookup::Granted(dek) = vault.current_dek_for(joiner.app.app_id())
-        else {
+        let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(joiner.app.app_id()) else {
             anyhow::bail!("the joiner holds the vault's current DEK");
         };
         assert_eq!(
             joiner.app.decrypt_envelope(&dek.secrets_key_ciphertext)?,
             keys.secrets_key
         );
-        // Now a member, the joiner may act on the identity.
+        // Now a member, the joiner may act on the keyring.
         let (_, status) = fixture.append(&joiner, vec![rename(joiner.app.app_id(), "Phone 2")])?;
-        assert_eq!(status, IdentityEventInsertStatus::Applied);
+        assert_eq!(status, KeyringEventInsertStatus::Applied);
         let revoke = fixture.state()?.revocation_operation(joiner.app.app_id())?;
         fixture.append(&fixture.founder(), vec![revoke])?;
         assert_eq!(fixture.state()?.device_members().count(), 1);
@@ -164,7 +163,7 @@ mod tests {
         let joiner = Installation::new()?;
 
         // No invite was issued for this id.
-        let unissued = IdentityInviteId::generate()?;
+        let unissued = KeyringInviteId::generate()?;
         let stray_key = signing_key();
         let join = fixture.invite_join_event(
             &joiner,
@@ -177,7 +176,7 @@ mod tests {
         let inserted = fixture.log.clone().insert(join)?;
         assert!(matches!(
             inserted.status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
 
         // The invite exists, but the proof is made with another key.
@@ -193,23 +192,23 @@ mod tests {
         let inserted = fixture.log.clone().insert(forged)?;
         assert!(matches!(
             inserted.status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         assert!(
-            IdentityControlState::project(&inserted.log)?
+            KeyringControlState::project(&inserted.log)?
                 .member(joiner.app.app_id())
                 .is_none()
         );
 
         // An outsider cannot issue an invite and then use it.
         let outsider = Installation::new()?;
-        let outsider_invite = IdentityInviteId::generate()?;
+        let outsider_invite = KeyringInviteId::generate()?;
         let outsider_key = signing_key();
         let expires_at = IsoTimestamp::from_trusted("2026-10-13T00:00:00Z".to_owned());
         let (_, status) = fixture.append(
             &outsider,
             vec![
-                IdentityInviteIssue {
+                KeyringInviteIssue {
                     invite_id: &outsider_invite,
                     invite_key: &outsider_key,
                     expires_at: &expires_at,
@@ -219,7 +218,7 @@ mod tests {
         )?;
         assert!(matches!(
             status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         assert!(fixture.log.issued_invite_now(&outsider_invite).is_none());
         Ok(())
@@ -231,8 +230,8 @@ mod tests {
         let (invite_id, invite_key) = fixture.issue_invite()?;
         let joiner = Installation::new()?;
         let impostor = Installation::new()?;
-        let operation = IdentityInviteJoin {
-            identity_id: &fixture.identity_id,
+        let operation = KeyringInviteJoin {
+            keyring_id: &fixture.keyring_id,
             invite_id: &invite_id,
             invite_key: &invite_key,
             member: &joiner.keys("Phone"),
@@ -268,8 +267,8 @@ mod tests {
             .insert(other.clone())?
             .log;
         let backward = base.insert(other)?.log.insert(one)?.log;
-        let forward_state = IdentityControlState::project(&forward)?;
-        assert_eq!(forward_state, IdentityControlState::project(&backward)?);
+        let forward_state = KeyringControlState::project(&forward)?;
+        assert_eq!(forward_state, KeyringControlState::project(&backward)?);
         let admitted = [first.app.app_id(), second.app.app_id()]
             .into_iter()
             .filter(|app_id| forward_state.member(app_id).is_some())

@@ -1,4 +1,4 @@
-//! Deterministic projection of an identity control log.
+//! Deterministic projection of a keyring control log.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -8,13 +8,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nook_auth2::{
-    AgeArmoredCiphertext, AppId, AuthKeyId, IdentityId, IdentityPublicName, IsoTimestamp,
+    AgeArmoredCiphertext, AppId, AuthKeyId, IsoTimestamp, KeyringId, KeyringPublicName,
     MemberLabel, RecoverySealedSecret, RecoveryStrength, StoreId,
 };
 
-use super::graph::{EffectiveMember, IdentityControlLog};
+use super::graph::{EffectiveMember, KeyringControlLog};
 use super::wire::{
-    IdentityControlOperation, IdentityMemberKeys, IdentityProviderMount, IdentityVaultDekGrant,
+    KeyringControlOperation, KeyringMemberKeys, KeyringProviderMount, KeyringVaultDekGrant,
     MemberDevice, MemberSealedName, MemberVaultDek, ProviderMountId,
 };
 use crate::{EventError, EventId, EventResult};
@@ -22,7 +22,7 @@ use crate::{EventError, EventId, EventResult};
 /// A recovery passphrase on the keyring: its private keys sealed under its
 /// words, and how many words it has.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityRecoveryMember {
+pub struct KeyringRecoveryMember {
     pub sealed_secret: RecoverySealedSecret,
     pub strength: RecoveryStrength,
 }
@@ -30,83 +30,83 @@ pub struct IdentityRecoveryMember {
 /// What a member is: an app key on a device, or a recovery passphrase,
 /// which is on no device.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IdentityMemberKind {
+pub enum KeyringMemberKind {
     App { device: MemberDevice },
-    Recovery(IdentityRecoveryMember),
+    Recovery(KeyringRecoveryMember),
 }
 
 /// Who let a member in.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IdentityMemberApprover {
-    /// It founded the identity.
+pub enum KeyringMemberApprover {
+    /// It founded the keyring.
     Founder,
     /// It joined itself with a one-time invite a member issued.
     Invite,
-    /// An app key of the identity approved or added it.
+    /// An app key of the keyring approved or added it.
     App { app_id: AppId },
     /// A recovery passphrase approved it, on a new device.
     RecoveryPassphrase { app_id: AppId, label: MemberLabel },
 }
 
-/// An active member of the identity.
+/// An active member of the keyring.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityControlMember {
-    pub keys: IdentityMemberKeys,
+pub struct KeyringControlMember {
+    pub keys: KeyringMemberKeys,
     pub approved_in: EventId,
-    pub kind: IdentityMemberKind,
-    pub approved_by: IdentityMemberApprover,
+    pub kind: KeyringMemberKind,
+    pub approved_by: KeyringMemberApprover,
 }
 
 /// A join request no approval, denial, or revocation has resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityJoinRequest {
-    pub member: IdentityMemberKeys,
+pub struct KeyringJoinRequest {
+    pub member: KeyringMemberKeys,
     pub request_event: EventId,
     pub requested_at: IsoTimestamp,
 }
 
 /// DEK envelopes for one vault key epoch.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityVaultEpochDeks {
+pub struct KeyringVaultEpochDeks {
     pub key_epoch: EventId,
     pub recipients: Vec<MemberVaultDek>,
-    /// Members revoked from the identity that held an envelope for this
+    /// Members revoked from the keyring that held an envelope for this
     /// epoch. Whatever the vault writes under it they can read, so the vault
     /// rotates before its next write.
     pub revoked_holders: Vec<AppId>,
 }
 
-/// A vault owned by the identity with its DEK envelopes.
+/// A vault owned by the keyring with its DEK envelopes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityControlVault {
+pub struct KeyringControlVault {
     pub store_id: StoreId,
     pub registered_in: EventId,
     /// Key epoch of the latest registration or rewrap in causal order.
     pub current_key_epoch: EventId,
-    pub epochs: Vec<IdentityVaultEpochDeks>,
+    pub epochs: Vec<KeyringVaultEpochDeks>,
 }
 
 /// Envelope lookup result for one member, vault, and key epoch.
-pub enum IdentityVaultDekLookup<'a> {
+pub enum KeyringVaultDekLookup<'a> {
     Granted(&'a MemberVaultDek),
     NotGranted,
 }
 
-impl IdentityControlVault {
+impl KeyringControlVault {
     #[must_use]
-    pub fn dek_for(&self, app_id: &AppId, key_epoch: &EventId) -> IdentityVaultDekLookup<'_> {
+    pub fn dek_for(&self, app_id: &AppId, key_epoch: &EventId) -> KeyringVaultDekLookup<'_> {
         self.epochs
             .iter()
             .find(|epoch| &epoch.key_epoch == key_epoch)
             .and_then(|epoch| epoch.recipients.iter().find(|dek| &dek.app_id == app_id))
             .map_or(
-                IdentityVaultDekLookup::NotGranted,
-                IdentityVaultDekLookup::Granted,
+                KeyringVaultDekLookup::NotGranted,
+                KeyringVaultDekLookup::Granted,
             )
     }
 
     #[must_use]
-    pub fn current_dek_for(&self, app_id: &AppId) -> IdentityVaultDekLookup<'_> {
+    pub fn current_dek_for(&self, app_id: &AppId) -> KeyringVaultDekLookup<'_> {
         self.dek_for(app_id, &self.current_key_epoch)
     }
 
@@ -120,26 +120,26 @@ impl IdentityControlVault {
     }
 }
 
-/// Replicated identity state derived from the applicable control log.
+/// Replicated keyring state derived from the applicable control log.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityControlState {
-    pub identity_id: IdentityId,
+pub struct KeyringControlState {
+    pub keyring_id: KeyringId,
     /// Every active member: app keys and recovery passphrases.
-    pub members: Vec<IdentityControlMember>,
+    pub members: Vec<KeyringControlMember>,
     pub revoked: Vec<AppId>,
-    pub pending_joins: Vec<IdentityJoinRequest>,
+    pub pending_joins: Vec<KeyringJoinRequest>,
     /// Apps that never became members, are not asking again, and whose join
     /// request a causally later denial answered.
     pub denied_joins: Vec<AppId>,
-    pub vaults: Vec<IdentityControlVault>,
-    /// Vaults deleted from the identity. Each device drops its local copy.
+    pub vaults: Vec<KeyringControlVault>,
+    /// Vaults deleted from the keyring. Each device drops its local copy.
     pub removed_vaults: Vec<StoreId>,
-    pub mounts: Vec<IdentityProviderMount>,
-    /// The identity's latest name, sealed to each member that still holds
+    pub mounts: Vec<KeyringProviderMount>,
+    /// The keyring's latest name, sealed to each member that still holds
     /// keys; empty when no member named it.
     pub sealed_name: Vec<MemberSealedName>,
     /// The latest explicitly published name in canonical causal order.
-    pub public_name: IdentityPublicName,
+    pub public_name: KeyringPublicName,
     pub heads: Vec<EventId>,
 }
 
@@ -158,7 +158,7 @@ impl VaultAccumulator {
         self,
         store_id: StoreId,
         active: &BTreeMap<AppId, EffectiveMember>,
-    ) -> Option<IdentityControlVault> {
+    ) -> Option<KeyringControlVault> {
         let registered_in = self.registered_in?;
         let current_key_epoch = self.current_key_epoch?;
         let epochs = self
@@ -168,14 +168,14 @@ impl VaultAccumulator {
                 let (recipients, revoked): (Vec<_>, Vec<_>) = recipients
                     .into_values()
                     .partition(|dek| active.contains_key(&dek.app_id));
-                IdentityVaultEpochDeks {
+                KeyringVaultEpochDeks {
                     key_epoch,
                     recipients,
                     revoked_holders: revoked.into_iter().map(|dek| dek.app_id).collect(),
                 }
             })
             .collect();
-        Some(IdentityControlVault {
+        Some(KeyringControlVault {
             store_id,
             registered_in,
             current_key_epoch,
@@ -195,9 +195,9 @@ enum AdmittingActor {
 
 /// A member as the fold last admitted it.
 struct AdmittedMember {
-    keys: IdentityMemberKeys,
+    keys: KeyringMemberKeys,
     approved_in: EventId,
-    kind: IdentityMemberKind,
+    kind: KeyringMemberKind,
     admitted_by: AdmittingActor,
 }
 
@@ -207,16 +207,16 @@ struct ProjectionAccumulator {
     member_keys: BTreeMap<AppId, AdmittedMember>,
     /// The app every admitted signing key belongs to.
     signers: BTreeMap<AuthKeyId, AppId>,
-    requests: Vec<IdentityJoinRequest>,
+    requests: Vec<KeyringJoinRequest>,
     resolutions: Vec<(EventId, AppId)>,
     denials: Vec<(EventId, AppId)>,
     vaults: BTreeMap<StoreId, VaultAccumulator>,
     /// Tombstones: removal wins over any grant, in whatever order replicas
     /// apply the same events.
     removed_vaults: BTreeSet<StoreId>,
-    mounts: BTreeMap<ProviderMountId, IdentityProviderMount>,
+    mounts: BTreeMap<ProviderMountId, KeyringProviderMount>,
     sealed_name: Vec<MemberSealedName>,
-    public_name: IdentityPublicName,
+    public_name: KeyringPublicName,
 }
 
 #[derive(Clone, Copy)]
@@ -229,9 +229,9 @@ struct VaultRecipients<'a> {
 /// A member admitted by one event, with the DEKs that event grants it.
 struct MemberAdmission<'a> {
     event: &'a EventId,
-    member: &'a IdentityMemberKeys,
-    vault_deks: &'a [IdentityVaultDekGrant],
-    kind: IdentityMemberKind,
+    member: &'a KeyringMemberKeys,
+    vault_deks: &'a [KeyringVaultDekGrant],
+    kind: KeyringMemberKind,
     admitted_by: AdmittingActor,
 }
 
@@ -294,30 +294,30 @@ impl ProjectionAccumulator {
     fn apply(
         &mut self,
         event: &AppliedEvent<'_>,
-        operation: &IdentityControlOperation,
+        operation: &KeyringControlOperation,
     ) -> EventResult<()> {
         let id = event.id;
         match operation {
-            IdentityControlOperation::IdentityCreated { founder } => {
+            KeyringControlOperation::KeyringCreated { founder } => {
                 self.created = true;
                 self.admit(MemberAdmission {
                     event: id,
                     member: founder,
                     vault_deks: &[],
-                    kind: IdentityMemberKind::App {
+                    kind: KeyringMemberKind::App {
                         device: MemberDevice::Own,
                     },
                     admitted_by: AdmittingActor::Founder,
                 })?;
             }
-            IdentityControlOperation::MemberJoinRequested { member } => {
-                self.requests.push(IdentityJoinRequest {
+            KeyringControlOperation::MemberJoinRequested { member } => {
+                self.requests.push(KeyringJoinRequest {
                     member: member.clone(),
                     request_event: id.clone(),
                     requested_at: event.created_at.clone(),
                 });
             }
-            IdentityControlOperation::MemberApproved {
+            KeyringControlOperation::MemberApproved {
                 member,
                 vault_deks,
                 device,
@@ -325,24 +325,24 @@ impl ProjectionAccumulator {
                 event: id,
                 member,
                 vault_deks,
-                kind: IdentityMemberKind::App {
+                kind: KeyringMemberKind::App {
                     device: device.clone(),
                 },
                 admitted_by: AdmittingActor::Member(event.actor_id.clone()),
             })?,
             // The invite holder joins from wherever it typed the code.
-            IdentityControlOperation::MemberJoinedByInvite {
+            KeyringControlOperation::MemberJoinedByInvite {
                 member, vault_deks, ..
             } => self.admit(MemberAdmission {
                 event: id,
                 member,
                 vault_deks,
-                kind: IdentityMemberKind::App {
+                kind: KeyringMemberKind::App {
                     device: MemberDevice::Own,
                 },
                 admitted_by: AdmittingActor::Invite,
             })?,
-            IdentityControlOperation::RecoveryKeyAdded {
+            KeyringControlOperation::RecoveryKeyAdded {
                 member,
                 sealed_secret,
                 strength,
@@ -350,49 +350,49 @@ impl ProjectionAccumulator {
                 event: id,
                 member,
                 vault_deks: &[],
-                kind: IdentityMemberKind::Recovery(IdentityRecoveryMember {
+                kind: KeyringMemberKind::Recovery(KeyringRecoveryMember {
                     sealed_secret: sealed_secret.clone(),
                     strength: *strength,
                 }),
                 admitted_by: AdmittingActor::Member(event.actor_id.clone()),
             })?,
-            IdentityControlOperation::MemberJoinDenied { app_id } => {
+            KeyringControlOperation::MemberJoinDenied { app_id } => {
                 self.resolutions.push((id.clone(), app_id.clone()));
                 self.denials.push((id.clone(), app_id.clone()));
             }
-            IdentityControlOperation::MemberRevoked { app_id } => {
+            KeyringControlOperation::MemberRevoked { app_id } => {
                 self.resolutions.push((id.clone(), app_id.clone()));
             }
             // An invite grants nothing until its holder joins with it.
-            IdentityControlOperation::MemberInvited { .. } => {}
-            IdentityControlOperation::MemberRenamed { app_id, label } => {
+            KeyringControlOperation::MemberInvited { .. } => {}
+            KeyringControlOperation::MemberRenamed { app_id, label } => {
                 if let Some(admitted) = self.member_keys.get_mut(app_id) {
                     admitted.keys.label = label.clone();
                 }
             }
-            IdentityControlOperation::VaultRegistered { .. }
-            | IdentityControlOperation::VaultDekGranted { .. }
-            | IdentityControlOperation::VaultRemoved { .. } => self.apply_vault(id, operation),
-            IdentityControlOperation::ProviderMounted { mount } => {
+            KeyringControlOperation::VaultRegistered { .. }
+            | KeyringControlOperation::VaultDekGranted { .. }
+            | KeyringControlOperation::VaultRemoved { .. } => self.apply_vault(id, operation),
+            KeyringControlOperation::ProviderMounted { mount } => {
                 self.mounts.insert(mount.mount_id.clone(), mount.clone());
             }
-            IdentityControlOperation::ProviderUnmounted { mount_id } => {
+            KeyringControlOperation::ProviderUnmounted { mount_id } => {
                 self.mounts.remove(mount_id);
             }
-            IdentityControlOperation::IdentityNamed { recipients } => {
+            KeyringControlOperation::KeyringNamed { recipients } => {
                 self.sealed_name.clone_from(recipients);
             }
-            IdentityControlOperation::IdentityPublicNameSet { name } => {
-                self.public_name = IdentityPublicName::Published(name.clone());
+            KeyringControlOperation::KeyringPublicNameSet { name } => {
+                self.public_name = KeyringPublicName::Published(name.clone());
             }
         }
         Ok(())
     }
 
     /// Apply a vault registration, rewrap, or removal.
-    fn apply_vault(&mut self, id: &EventId, operation: &IdentityControlOperation) {
+    fn apply_vault(&mut self, id: &EventId, operation: &KeyringControlOperation) {
         match operation {
-            IdentityControlOperation::VaultRegistered {
+            KeyringControlOperation::VaultRegistered {
                 store_id,
                 key_epoch,
                 recipients,
@@ -406,7 +406,7 @@ impl ProjectionAccumulator {
                     vault.registered_in = Some(id.clone());
                 }
             }
-            IdentityControlOperation::VaultDekGranted {
+            KeyringControlOperation::VaultDekGranted {
                 store_id,
                 key_epoch,
                 recipients,
@@ -415,31 +415,31 @@ impl ProjectionAccumulator {
                 key_epoch,
                 recipients,
             }),
-            IdentityControlOperation::VaultRemoved { store_id } => {
+            KeyringControlOperation::VaultRemoved { store_id } => {
                 self.removed_vaults.insert(store_id.clone());
             }
-            IdentityControlOperation::IdentityCreated { .. }
-            | IdentityControlOperation::MemberJoinRequested { .. }
-            | IdentityControlOperation::MemberApproved { .. }
-            | IdentityControlOperation::MemberJoinDenied { .. }
-            | IdentityControlOperation::MemberInvited { .. }
-            | IdentityControlOperation::MemberJoinedByInvite { .. }
-            | IdentityControlOperation::RecoveryKeyAdded { .. }
-            | IdentityControlOperation::MemberRevoked { .. }
-            | IdentityControlOperation::MemberRenamed { .. }
-            | IdentityControlOperation::ProviderMounted { .. }
-            | IdentityControlOperation::ProviderUnmounted { .. }
-            | IdentityControlOperation::IdentityNamed { .. }
-            | IdentityControlOperation::IdentityPublicNameSet { .. } => {}
+            KeyringControlOperation::KeyringCreated { .. }
+            | KeyringControlOperation::MemberJoinRequested { .. }
+            | KeyringControlOperation::MemberApproved { .. }
+            | KeyringControlOperation::MemberJoinDenied { .. }
+            | KeyringControlOperation::MemberInvited { .. }
+            | KeyringControlOperation::MemberJoinedByInvite { .. }
+            | KeyringControlOperation::RecoveryKeyAdded { .. }
+            | KeyringControlOperation::MemberRevoked { .. }
+            | KeyringControlOperation::MemberRenamed { .. }
+            | KeyringControlOperation::ProviderMounted { .. }
+            | KeyringControlOperation::ProviderUnmounted { .. }
+            | KeyringControlOperation::KeyringNamed { .. }
+            | KeyringControlOperation::KeyringPublicNameSet { .. } => {}
         }
     }
 
     /// Who let a member in, by name: the approving member's app, and for a
     /// recovery passphrase its label, even after it was removed.
-    fn approver(&self, admitted_by: &AdmittingActor) -> EventResult<IdentityMemberApprover> {
+    fn approver(&self, admitted_by: &AdmittingActor) -> EventResult<KeyringMemberApprover> {
         let actor = match admitted_by {
-            AdmittingActor::Founder => return Ok(IdentityMemberApprover::Founder),
-            AdmittingActor::Invite => return Ok(IdentityMemberApprover::Invite),
+            AdmittingActor::Founder => return Ok(KeyringMemberApprover::Founder),
+            AdmittingActor::Invite => return Ok(KeyringMemberApprover::Invite),
             AdmittingActor::Member(actor) => actor,
         };
         let approver = self
@@ -447,15 +447,15 @@ impl ProjectionAccumulator {
             .get(actor)
             .and_then(|app_id| self.member_keys.get(app_id))
             .ok_or_else(|| {
-                EventError::IdentityControlInvalid(format!(
-                    "member approver {actor} is not a member of the identity"
+                EventError::KeyringControlInvalid(format!(
+                    "member approver {actor} is not a member of the keyring"
                 ))
             })?;
         Ok(match &approver.kind {
-            IdentityMemberKind::App { .. } => IdentityMemberApprover::App {
+            KeyringMemberKind::App { .. } => KeyringMemberApprover::App {
                 app_id: approver.keys.app_id.clone(),
             },
-            IdentityMemberKind::Recovery(_) => IdentityMemberApprover::RecoveryPassphrase {
+            KeyringMemberKind::Recovery(_) => KeyringMemberApprover::RecoveryPassphrase {
                 app_id: approver.keys.app_id.clone(),
                 label: approver.keys.label.clone(),
             },
@@ -465,8 +465,8 @@ impl ProjectionAccumulator {
 
 /// Named values required to find answered-by-denial join requests.
 struct DeniedJoins<'a> {
-    log: &'a IdentityControlLog,
-    pending: &'a [IdentityJoinRequest],
+    log: &'a KeyringControlLog,
+    pending: &'a [KeyringJoinRequest],
 }
 
 impl ProjectionAccumulator {
@@ -493,10 +493,10 @@ impl ProjectionAccumulator {
     }
 }
 
-impl IdentityControlState {
+impl KeyringControlState {
     /// Project the applicable events. The result is independent of the order
     /// in which replicas received the same event set.
-    pub fn project(log: &IdentityControlLog) -> EventResult<Self> {
+    pub fn project(log: &KeyringControlLog) -> EventResult<Self> {
         let ordered = log.ordered_applicable_events()?;
         let applicable = ordered
             .iter()
@@ -514,8 +514,8 @@ impl IdentityControlState {
             }
         }
         if !accumulator.created {
-            return Err(EventError::IdentityControlInvalid(
-                "identity log has no applicable genesis".to_owned(),
+            return Err(EventError::KeyringControlInvalid(
+                "keyring log has no applicable genesis".to_owned(),
             ));
         }
         let active = log.effective_members(&applicable)?;
@@ -524,7 +524,7 @@ impl IdentityControlState {
             .iter()
             .filter(|(app_id, _)| active.contains_key(*app_id))
             .map(|(_, admitted)| {
-                Ok(IdentityControlMember {
+                Ok(KeyringControlMember {
                     keys: admitted.keys.clone(),
                     approved_in: admitted.approved_in.clone(),
                     kind: admitted.kind.clone(),
@@ -562,7 +562,7 @@ impl IdentityControlState {
             .filter_map(|(store_id, vault)| vault.project(store_id, &active))
             .collect();
         Ok(Self {
-            identity_id: log.identity_id().clone(),
+            keyring_id: log.keyring_id().clone(),
             members,
             revoked,
             pending_joins,
@@ -580,7 +580,7 @@ impl IdentityControlState {
         })
     }
 
-    /// The identity's name as sealed to one member, where a member named it.
+    /// The keyring's name as sealed to one member, where a member named it.
     #[must_use]
     pub fn sealed_name_for(&self, app_id: &AppId) -> Option<&AgeArmoredCiphertext> {
         self.sealed_name
@@ -590,27 +590,27 @@ impl IdentityControlState {
     }
 
     #[must_use]
-    pub fn member(&self, app_id: &AppId) -> Option<&IdentityControlMember> {
+    pub fn member(&self, app_id: &AppId) -> Option<&KeyringControlMember> {
         self.members
             .iter()
             .find(|member| &member.keys.app_id == app_id)
     }
 
     /// The app-key members, each with the device it runs on.
-    pub fn app_members(&self) -> impl Iterator<Item = (&IdentityControlMember, &MemberDevice)> {
+    pub fn app_members(&self) -> impl Iterator<Item = (&KeyringControlMember, &MemberDevice)> {
         self.members.iter().filter_map(|member| match &member.kind {
-            IdentityMemberKind::App { device } => Some((member, device)),
-            IdentityMemberKind::Recovery(_) => None,
+            KeyringMemberKind::App { device } => Some((member, device)),
+            KeyringMemberKind::Recovery(_) => None,
         })
     }
 
     /// The recovery passphrases on the keyring.
     pub fn recovery_members(
         &self,
-    ) -> impl Iterator<Item = (&IdentityControlMember, &IdentityRecoveryMember)> {
+    ) -> impl Iterator<Item = (&KeyringControlMember, &KeyringRecoveryMember)> {
         self.members.iter().filter_map(|member| match &member.kind {
-            IdentityMemberKind::Recovery(recovery) => Some((member, recovery)),
-            IdentityMemberKind::App { .. } => None,
+            KeyringMemberKind::Recovery(recovery) => Some((member, recovery)),
+            KeyringMemberKind::App { .. } => None,
         })
     }
 
@@ -619,7 +619,7 @@ impl IdentityControlState {
     pub fn recovery_member(
         &self,
         app_id: &AppId,
-    ) -> Option<(&IdentityControlMember, &IdentityRecoveryMember)> {
+    ) -> Option<(&KeyringControlMember, &KeyringRecoveryMember)> {
         self.recovery_members()
             .find(|(member, _)| &member.keys.app_id == app_id)
     }
@@ -637,11 +637,11 @@ impl IdentityControlState {
         added_beside(app, other) || added_beside(other, app)
     }
 
-    /// One member per device the identity's apps run on. A member on another
+    /// One member per device the keyring's apps run on. A member on another
     /// member's device adds none: losing that device loses both. Once that
     /// member is gone, the device is its own again. A recovery passphrase is
     /// on no device.
-    pub fn device_members(&self) -> impl Iterator<Item = &IdentityControlMember> {
+    pub fn device_members(&self) -> impl Iterator<Item = &KeyringControlMember> {
         self.app_members()
             .filter(|(_, device)| match device {
                 MemberDevice::Own => true,
@@ -651,12 +651,12 @@ impl IdentityControlState {
     }
 
     #[must_use]
-    pub fn vault(&self, store_id: &StoreId) -> Option<&IdentityControlVault> {
+    pub fn vault(&self, store_id: &StoreId) -> Option<&KeyringControlVault> {
         self.vaults.iter().find(|vault| &vault.store_id == store_id)
     }
 
     #[must_use]
-    pub fn pending_join(&self, app_id: &AppId) -> Option<&IdentityJoinRequest> {
+    pub fn pending_join(&self, app_id: &AppId) -> Option<&KeyringJoinRequest> {
         self.pending_joins
             .iter()
             .find(|request| &request.member.app_id == app_id)
@@ -665,7 +665,7 @@ impl IdentityControlState {
     /// Active members that hold no envelope for a vault's current key epoch.
     /// Any member holding that DEK can close the gap with a rewrap.
     #[must_use]
-    pub fn members_missing_current_dek(&self, store_id: &StoreId) -> Vec<&IdentityControlMember> {
+    pub fn members_missing_current_dek(&self, store_id: &StoreId) -> Vec<&KeyringControlMember> {
         let Some(vault) = self.vault(store_id) else {
             return Vec::new();
         };
@@ -674,7 +674,7 @@ impl IdentityControlState {
             .filter(|member| {
                 matches!(
                     vault.current_dek_for(&member.keys.app_id),
-                    IdentityVaultDekLookup::NotGranted
+                    KeyringVaultDekLookup::NotGranted
                 )
             })
             .collect()
@@ -685,10 +685,10 @@ impl IdentityControlState {
 mod tests {
     #![allow(clippy::too_many_lines)]
 
-    use crate::identity_control::test_fixtures::*;
+    use crate::keyring_control::test_fixtures::*;
 
     #[test]
-    fn founder_creates_identity_and_owns_it_alone() -> anyhow::Result<()> {
+    fn founder_creates_keyring_and_owns_it_alone() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let state = fixture.state()?;
         assert_eq!(member_label(&state, fixture.founder.app.app_id()), "Laptop");
@@ -708,16 +708,16 @@ mod tests {
         let joiner = Installation::new()?;
         fixture.request_join(&joiner)?;
         let founder = fixture.founder();
-        let mount = IdentityProviderMount {
+        let mount = KeyringProviderMount {
             mount_id: ProviderMountId::generate()?,
             label: "Backup repo".to_owned(),
-            target: IdentityMountTarget::Github {
+            target: KeyringMountTarget::Github {
                 repository: "owner/nook-backup".to_owned(),
             },
         };
         fixture.append(
             &founder,
-            vec![IdentityControlOperation::ProviderMounted {
+            vec![KeyringControlOperation::ProviderMounted {
                 mount: mount.clone(),
             }],
         )?;
@@ -732,19 +732,19 @@ mod tests {
             .collect::<Vec<EventStorageBytes>>();
         stored.reverse();
         let reversed =
-            IdentityControlLog::new(fixture.identity_id.clone()).union_storage_bytes(&stored)?;
-        assert_eq!(IdentityControlState::project(&reversed)?, expected);
+            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
+        assert_eq!(KeyringControlState::project(&reversed)?, expected);
 
         // A child that arrives before its parent stays pending, then applies.
         let child = fixture.log.build_append(
-            vec![IdentityControlOperation::ProviderUnmounted {
+            vec![KeyringControlOperation::ProviderUnmounted {
                 mount_id: mount.mount_id.clone(),
             }],
             &founder.signing(&fixture.at),
         )?;
         let grandchild_parent = child.id()?;
         let without_parent =
-            IdentityControlLog::new(fixture.identity_id.clone()).union_storage_bytes(&stored)?;
+            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
         let mut detached = without_parent.clone();
         let orphan = {
             let mut log_with_child = fixture.log.clone().insert(child.clone())?.log;
@@ -755,7 +755,7 @@ mod tests {
             log_with_child = log_with_child.insert(orphan.clone())?.log;
             assert_eq!(
                 member_label(
-                    &IdentityControlState::project(&log_with_child)?,
+                    &KeyringControlState::project(&log_with_child)?,
                     founder.app.app_id()
                 ),
                 "Renamed"
@@ -766,12 +766,12 @@ mod tests {
         let pending = detached.insert(orphan)?;
         assert!(matches!(
             pending.status,
-            IdentityEventInsertStatus::Pending { .. }
+            KeyringEventInsertStatus::Pending { .. }
         ));
         detached = pending.log;
-        assert_eq!(IdentityControlState::project(&detached)?, expected);
+        assert_eq!(KeyringControlState::project(&detached)?, expected);
         detached = detached.insert(child)?.log;
-        let resolved = IdentityControlState::project(&detached)?;
+        let resolved = KeyringControlState::project(&detached)?;
         assert!(resolved.mounts.is_empty());
         assert_eq!(member_label(&resolved, founder.app.app_id()), "Renamed");
         Ok(())
@@ -787,7 +787,7 @@ mod tests {
         let founder = fixture.founder();
         fixture.append(
             &founder,
-            vec![IdentityControlOperation::VaultRemoved {
+            vec![KeyringControlOperation::VaultRemoved {
                 store_id: removed.clone(),
             }],
         )?;
@@ -813,7 +813,7 @@ mod tests {
         })?;
         fixture.append(
             &founder,
-            vec![IdentityControlOperation::VaultRemoved {
+            vec![KeyringControlOperation::VaultRemoved {
                 store_id: store_id.clone(),
             }],
         )?;
@@ -842,12 +842,12 @@ mod tests {
             .build_append(vec![rewrap], &founder.signing(&fixture.at))?;
         fixture.append(
             &founder,
-            vec![IdentityControlOperation::VaultRemoved {
+            vec![KeyringControlOperation::VaultRemoved {
                 store_id: store_id.clone(),
             }],
         )?;
         let merged = fixture.log.clone().insert(concurrent)?.log;
-        let state = IdentityControlState::project(&merged)?;
+        let state = KeyringControlState::project(&merged)?;
         assert!(state.vault(&store_id).is_none());
 
         let mut stored = merged
@@ -857,8 +857,8 @@ mod tests {
             .collect::<Vec<EventStorageBytes>>();
         stored.reverse();
         let reversed =
-            IdentityControlLog::new(fixture.identity_id.clone()).union_storage_bytes(&stored)?;
-        assert_eq!(IdentityControlState::project(&reversed)?, state);
+            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
+        assert_eq!(KeyringControlState::project(&reversed)?, state);
         Ok(())
     }
 

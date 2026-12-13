@@ -1,4 +1,4 @@
-//! Causal identity control graph with actor authorization.
+//! Causal keyring control graph with actor authorization.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -9,25 +9,25 @@ mod invite;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_auth2::{AppId, AuthKeyId, IdentityId, IdentityInviteId};
+use nook_auth2::{AppId, AuthKeyId, KeyringId, KeyringInviteId};
 use nook_replication::{CausalEventInsertion, CausalGraph, CausalInsertStatus, CausalQuarantine};
 
-use super::wire::{IdentityControlOperation, IdentityEvent, MemberDevice};
+use super::wire::{KeyringControlOperation, KeyringEvent, MemberDevice};
 use crate::graph::ManifestClosure;
 use crate::{EventCopyComparison, EventError, EventId, EventResult, EventStorageBytes};
 
-pub type IdentityQuarantineReason = nook_replication::CausalQuarantineReason<IdentityRejection>;
+pub type KeyringQuarantineReason = nook_replication::CausalQuarantineReason<KeyringRejection>;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum IdentityRejection {
-    #[error("A recovery passphrase must be a new member of the identity")]
+pub enum KeyringRejection {
+    #[error("A recovery passphrase must be a new member of the keyring")]
     RecoveryAlreadyMember,
-    #[error("Identity actor {0} was not an identity member in causal history")]
+    #[error("Keyring actor {0} was not a keyring member in causal history")]
     NonMember(AuthKeyId),
     #[error("Invite {0} was already used")]
-    InviteUsed(IdentityInviteId),
+    InviteUsed(KeyringInviteId),
     #[error("Invite {0} was not issued in causal history or its proof does not verify")]
-    InvalidInvite(IdentityInviteId),
+    InvalidInvite(KeyringInviteId),
     #[error(
         "Recovery passphrase {0} may only approve a new app key on its own device or remove itself"
     )]
@@ -43,40 +43,40 @@ pub enum IdentityRejection {
     InvalidHistory(String),
 }
 
-/// Outcome of inserting one identity control event.
+/// Outcome of inserting one keyring control event.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IdentityEventInsertStatus {
+pub enum KeyringEventInsertStatus {
     Applied,
     Pending { missing_parents: Vec<EventId> },
-    Quarantined { reason: IdentityQuarantineReason },
+    Quarantined { reason: KeyringQuarantineReason },
     Duplicate,
 }
 
-/// Validated, causally indexed identity control events for one identity.
+/// Validated, causally indexed keyring control events for one keyring.
 #[derive(Debug, Clone)]
-pub struct IdentityControlLog {
-    identity_id: IdentityId,
-    events: BTreeMap<EventId, IdentityEvent>,
-    causal: CausalGraph<EventId, IdentityRejection>,
+pub struct KeyringControlLog {
+    keyring_id: KeyringId,
+    events: BTreeMap<EventId, KeyringEvent>,
+    causal: CausalGraph<EventId, KeyringRejection>,
 }
 
 /// A rejected insertion returns the unchanged log with its cause.
 #[derive(Debug, thiserror::Error)]
 #[error("{cause}")]
-pub struct IdentityControlRejection {
-    pub log: Box<IdentityControlLog>,
+pub struct KeyringControlRejection {
+    pub log: Box<KeyringControlLog>,
     #[source]
     pub cause: EventError,
 }
 
 /// Result of inserting one event: the updated log and its status.
 #[derive(Debug)]
-pub struct IdentityControlInsertion {
-    pub log: IdentityControlLog,
-    pub status: IdentityEventInsertStatus,
+pub struct KeyringControlInsertion {
+    pub log: KeyringControlLog,
+    pub status: KeyringEventInsertStatus,
 }
 
-/// What a member may sign: an app key acts for the identity; a recovery
+/// What a member may sign: an app key acts for the keyring; a recovery
 /// passphrase may only approve a new app key or remove itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MemberRole {
@@ -101,7 +101,7 @@ struct MembershipHistory {
 /// One operation a recovery passphrase signed, and the members before it.
 struct RecoveryAction<'a> {
     recovery: &'a AppId,
-    operation: &'a IdentityControlOperation,
+    operation: &'a KeyringControlOperation,
     members: &'a BTreeMap<AppId, EffectiveMember>,
 }
 
@@ -113,24 +113,24 @@ pub(super) struct EffectiveMember {
     pub(super) role: MemberRole,
 }
 
-impl IdentityControlLog {
-    /// A local ancestor cannot make a partial remote identity history complete.
+impl KeyringControlLog {
+    /// A local ancestor cannot make a partial remote keyring history complete.
     pub fn validate_manifest(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
         ManifestClosure(&self.causal).validate(ids)
     }
 
     #[must_use]
-    pub fn new(identity_id: IdentityId) -> Self {
+    pub fn new(keyring_id: KeyringId) -> Self {
         Self {
-            identity_id,
+            keyring_id,
             events: BTreeMap::new(),
             causal: CausalGraph::new(),
         }
     }
 
     #[must_use]
-    pub fn identity_id(&self) -> &IdentityId {
-        &self.identity_id
+    pub fn keyring_id(&self) -> &KeyringId {
+        &self.keyring_id
     }
 
     #[must_use]
@@ -144,12 +144,12 @@ impl IdentityControlLog {
     }
 
     #[must_use]
-    pub fn event(&self, id: &EventId) -> Option<&IdentityEvent> {
+    pub fn event(&self, id: &EventId) -> Option<&KeyringEvent> {
         self.events.get(id)
     }
 
     #[must_use]
-    pub fn quarantined(&self) -> &BTreeMap<EventId, IdentityQuarantineReason> {
+    pub fn quarantined(&self) -> &BTreeMap<EventId, KeyringQuarantineReason> {
         self.causal.quarantined()
     }
 
@@ -164,12 +164,12 @@ impl IdentityControlLog {
     /// quarantined together with their causal descendants.
     pub fn insert(
         mut self,
-        event: IdentityEvent,
-    ) -> Result<IdentityControlInsertion, IdentityControlRejection> {
-        let id = match event.validate_envelope(&self.identity_id) {
+        event: KeyringEvent,
+    ) -> Result<KeyringControlInsertion, KeyringControlRejection> {
+        let id = match event.validate_envelope(&self.keyring_id) {
             Ok(id) => id,
             Err(cause) => {
-                return Err(IdentityControlRejection {
+                return Err(KeyringControlRejection {
                     log: Box::new(self),
                     cause,
                 });
@@ -182,27 +182,27 @@ impl IdentityControlLog {
                 EventCopyComparison::KeepExisting => {}
                 EventCopyComparison::PreferIncoming => *existing = event,
                 EventCopyComparison::Diverged => {
-                    return Err(IdentityControlRejection {
+                    return Err(KeyringControlRejection {
                         log: Box::new(self),
-                        cause: EventError::IdentityControlInvalid(
-                            "divergent signed copies of an identity event".to_owned(),
+                        cause: EventError::KeyringControlInvalid(
+                            "divergent signed copies of a keyring event".to_owned(),
                         ),
                     });
                 }
             }
-            return Ok(IdentityControlInsertion {
+            return Ok(KeyringControlInsertion {
                 log: self,
-                status: IdentityEventInsertStatus::Duplicate,
+                status: KeyringEventInsertStatus::Duplicate,
             });
         }
         if event.body.is_genesis() && self.genesis_id().is_some() {
-            return Err(IdentityControlRejection {
+            return Err(KeyringControlRejection {
                 log: Box::new(self),
                 cause: EventError::MultipleGenesisRoots,
             });
         }
         let Self {
-            identity_id,
+            keyring_id,
             mut events,
             causal,
         } = self;
@@ -212,40 +212,40 @@ impl IdentityControlLog {
         });
         events.insert(id.clone(), event);
         let log = Self {
-            identity_id,
+            keyring_id,
             events,
             causal: insertion.graph,
         }
         .quarantine_unauthorized();
         let status = match (log.causal.quarantined().get(&id), insertion.status) {
-            (Some(reason), _) => IdentityEventInsertStatus::Quarantined {
+            (Some(reason), _) => KeyringEventInsertStatus::Quarantined {
                 reason: reason.clone(),
             },
             (None, CausalInsertStatus::Pending { missing_parents }) => {
-                IdentityEventInsertStatus::Pending { missing_parents }
+                KeyringEventInsertStatus::Pending { missing_parents }
             }
             (None, CausalInsertStatus::Quarantined { reason }) => {
-                IdentityEventInsertStatus::Quarantined { reason }
+                KeyringEventInsertStatus::Quarantined { reason }
             }
             (None, CausalInsertStatus::Duplicate | CausalInsertStatus::Conflict) => {
-                IdentityEventInsertStatus::Duplicate
+                KeyringEventInsertStatus::Duplicate
             }
-            (None, CausalInsertStatus::Applied) => IdentityEventInsertStatus::Applied,
+            (None, CausalInsertStatus::Applied) => KeyringEventInsertStatus::Applied,
         };
-        Ok(IdentityControlInsertion { log, status })
+        Ok(KeyringControlInsertion { log, status })
     }
 
     /// Union stored or remote event bytes into the log.
     pub fn union_storage_bytes(
         self,
         batch: &[EventStorageBytes],
-    ) -> Result<Self, IdentityControlRejection> {
+    ) -> Result<Self, KeyringControlRejection> {
         let mut log = self;
         for bytes in batch {
-            let event = match IdentityEvent::parse_storage_bytes(bytes) {
+            let event = match KeyringEvent::parse_storage_bytes(bytes) {
                 Ok(event) => event,
                 Err(cause) => {
-                    return Err(IdentityControlRejection {
+                    return Err(KeyringControlRejection {
                         log: Box::new(log),
                         cause,
                     });
@@ -285,7 +285,7 @@ impl IdentityControlLog {
     }
 
     /// Applicable events in deterministic causal order.
-    pub fn ordered_applicable_events(&self) -> EventResult<Vec<(&EventId, &IdentityEvent)>> {
+    pub fn ordered_applicable_events(&self) -> EventResult<Vec<(&EventId, &KeyringEvent)>> {
         let order = self
             .causal
             .topological_order()
@@ -330,29 +330,29 @@ impl IdentityControlLog {
             };
             for operation in &event.body.operations {
                 let (member, role) = match operation {
-                    IdentityControlOperation::IdentityCreated { founder: member }
-                    | IdentityControlOperation::MemberApproved { member, .. }
-                    | IdentityControlOperation::MemberJoinedByInvite { member, .. } => {
+                    KeyringControlOperation::KeyringCreated { founder: member }
+                    | KeyringControlOperation::MemberApproved { member, .. }
+                    | KeyringControlOperation::MemberJoinedByInvite { member, .. } => {
                         (member, MemberRole::App)
                     }
-                    IdentityControlOperation::RecoveryKeyAdded { member, .. } => {
+                    KeyringControlOperation::RecoveryKeyAdded { member, .. } => {
                         (member, MemberRole::Recovery)
                     }
-                    IdentityControlOperation::MemberRevoked { app_id } => {
+                    KeyringControlOperation::MemberRevoked { app_id } => {
                         revocations.push((id.clone(), app_id.clone()));
                         continue;
                     }
-                    IdentityControlOperation::MemberJoinRequested { .. }
-                    | IdentityControlOperation::MemberJoinDenied { .. }
-                    | IdentityControlOperation::MemberInvited { .. }
-                    | IdentityControlOperation::MemberRenamed { .. }
-                    | IdentityControlOperation::VaultRegistered { .. }
-                    | IdentityControlOperation::VaultDekGranted { .. }
-                    | IdentityControlOperation::VaultRemoved { .. }
-                    | IdentityControlOperation::ProviderMounted { .. }
-                    | IdentityControlOperation::ProviderUnmounted { .. }
-                    | IdentityControlOperation::IdentityNamed { .. }
-                    | IdentityControlOperation::IdentityPublicNameSet { .. } => continue,
+                    KeyringControlOperation::MemberJoinRequested { .. }
+                    | KeyringControlOperation::MemberJoinDenied { .. }
+                    | KeyringControlOperation::MemberInvited { .. }
+                    | KeyringControlOperation::MemberRenamed { .. }
+                    | KeyringControlOperation::VaultRegistered { .. }
+                    | KeyringControlOperation::VaultDekGranted { .. }
+                    | KeyringControlOperation::VaultRemoved { .. }
+                    | KeyringControlOperation::ProviderMounted { .. }
+                    | KeyringControlOperation::ProviderUnmounted { .. }
+                    | KeyringControlOperation::KeyringNamed { .. }
+                    | KeyringControlOperation::KeyringPublicNameSet { .. } => continue,
                 };
                 approvals.push(MemberApproval {
                     event: id.clone(),
@@ -405,14 +405,14 @@ impl IdentityControlLog {
     /// but an approval of a new app key on its own device or its own removal,
     /// or a recovery passphrase is added under an app that is a member.
     fn validate_member_action(
-        event: &IdentityEvent,
+        event: &KeyringEvent,
         members: &BTreeMap<AppId, EffectiveMember>,
-    ) -> Result<(), IdentityRejection> {
+    ) -> Result<(), KeyringRejection> {
         let actor = &event.body.actor_id;
         let (acting_app, acting) = members
             .iter()
             .find(|(_, member)| member.actors.contains(actor))
-            .ok_or_else(|| IdentityRejection::NonMember(actor.clone()))?;
+            .ok_or_else(|| KeyringRejection::NonMember(actor.clone()))?;
         let mut operations = event.body.operations.iter();
         match acting.role {
             MemberRole::Recovery => operations
@@ -424,30 +424,30 @@ impl IdentityControlLog {
                     })
                 })
                 .map_or(Ok(()), |_| {
-                    Err(IdentityRejection::RecoveryActionDenied(acting_app.clone()))
+                    Err(KeyringRejection::RecoveryActionDenied(acting_app.clone()))
                 }),
             MemberRole::App => operations
                 .find(|operation| match operation {
-                    IdentityControlOperation::RecoveryKeyAdded { member, .. } => {
+                    KeyringControlOperation::RecoveryKeyAdded { member, .. } => {
                         members.contains_key(&member.app_id)
                     }
-                    IdentityControlOperation::IdentityCreated { .. }
-                    | IdentityControlOperation::MemberJoinRequested { .. }
-                    | IdentityControlOperation::MemberApproved { .. }
-                    | IdentityControlOperation::MemberJoinDenied { .. }
-                    | IdentityControlOperation::MemberInvited { .. }
-                    | IdentityControlOperation::MemberJoinedByInvite { .. }
-                    | IdentityControlOperation::MemberRevoked { .. }
-                    | IdentityControlOperation::MemberRenamed { .. }
-                    | IdentityControlOperation::VaultRegistered { .. }
-                    | IdentityControlOperation::VaultDekGranted { .. }
-                    | IdentityControlOperation::VaultRemoved { .. }
-                    | IdentityControlOperation::ProviderMounted { .. }
-                    | IdentityControlOperation::ProviderUnmounted { .. }
-                    | IdentityControlOperation::IdentityNamed { .. }
-                    | IdentityControlOperation::IdentityPublicNameSet { .. } => false,
+                    KeyringControlOperation::KeyringCreated { .. }
+                    | KeyringControlOperation::MemberJoinRequested { .. }
+                    | KeyringControlOperation::MemberApproved { .. }
+                    | KeyringControlOperation::MemberJoinDenied { .. }
+                    | KeyringControlOperation::MemberInvited { .. }
+                    | KeyringControlOperation::MemberJoinedByInvite { .. }
+                    | KeyringControlOperation::MemberRevoked { .. }
+                    | KeyringControlOperation::MemberRenamed { .. }
+                    | KeyringControlOperation::VaultRegistered { .. }
+                    | KeyringControlOperation::VaultDekGranted { .. }
+                    | KeyringControlOperation::VaultRemoved { .. }
+                    | KeyringControlOperation::ProviderMounted { .. }
+                    | KeyringControlOperation::ProviderUnmounted { .. }
+                    | KeyringControlOperation::KeyringNamed { .. }
+                    | KeyringControlOperation::KeyringPublicNameSet { .. } => false,
                 })
-                .map_or(Ok(()), |_| Err(IdentityRejection::RecoveryAlreadyMember)),
+                .map_or(Ok(()), |_| Err(KeyringRejection::RecoveryAlreadyMember)),
         }
     }
 
@@ -456,34 +456,34 @@ impl IdentityControlLog {
     /// itself; nothing else.
     fn refused_for_recovery(action: &RecoveryAction<'_>) -> bool {
         match action.operation {
-            IdentityControlOperation::MemberApproved {
+            KeyringControlOperation::MemberApproved {
                 member,
                 device: MemberDevice::Own,
                 ..
             } => action.members.contains_key(&member.app_id),
-            IdentityControlOperation::MemberRevoked { app_id } => app_id != action.recovery,
-            IdentityControlOperation::MemberApproved {
+            KeyringControlOperation::MemberRevoked { app_id } => app_id != action.recovery,
+            KeyringControlOperation::MemberApproved {
                 device: MemberDevice::SameAs { .. },
                 ..
             }
-            | IdentityControlOperation::IdentityCreated { .. }
-            | IdentityControlOperation::MemberJoinRequested { .. }
-            | IdentityControlOperation::MemberJoinDenied { .. }
-            | IdentityControlOperation::MemberInvited { .. }
-            | IdentityControlOperation::MemberJoinedByInvite { .. }
-            | IdentityControlOperation::RecoveryKeyAdded { .. }
-            | IdentityControlOperation::MemberRenamed { .. }
-            | IdentityControlOperation::VaultRegistered { .. }
-            | IdentityControlOperation::VaultDekGranted { .. }
-            | IdentityControlOperation::VaultRemoved { .. }
-            | IdentityControlOperation::ProviderMounted { .. }
-            | IdentityControlOperation::ProviderUnmounted { .. }
-            | IdentityControlOperation::IdentityNamed { .. }
-            | IdentityControlOperation::IdentityPublicNameSet { .. } => true,
+            | KeyringControlOperation::KeyringCreated { .. }
+            | KeyringControlOperation::MemberJoinRequested { .. }
+            | KeyringControlOperation::MemberJoinDenied { .. }
+            | KeyringControlOperation::MemberInvited { .. }
+            | KeyringControlOperation::MemberJoinedByInvite { .. }
+            | KeyringControlOperation::RecoveryKeyAdded { .. }
+            | KeyringControlOperation::MemberRenamed { .. }
+            | KeyringControlOperation::VaultRegistered { .. }
+            | KeyringControlOperation::VaultDekGranted { .. }
+            | KeyringControlOperation::VaultRemoved { .. }
+            | KeyringControlOperation::ProviderMounted { .. }
+            | KeyringControlOperation::ProviderUnmounted { .. }
+            | KeyringControlOperation::KeyringNamed { .. }
+            | KeyringControlOperation::KeyringPublicNameSet { .. } => true,
         }
     }
 
-    fn validate_authorization(&self, id: &EventId) -> Result<(), IdentityRejection> {
+    fn validate_authorization(&self, id: &EventId) -> Result<(), KeyringRejection> {
         let Some(event) = self.events.get(id) else {
             return Ok(());
         };
@@ -495,7 +495,7 @@ impl IdentityControlLog {
         }
         let members = self
             .effective_members(&self.ancestry(&event.body.parents))
-            .map_err(|error| IdentityRejection::InvalidHistory(error.to_string()))?;
+            .map_err(|error| KeyringRejection::InvalidHistory(error.to_string()))?;
         Self::validate_member_action(event, &members)?;
         self.validate_recovery_authority(id, event, &members)
     }
@@ -508,9 +508,9 @@ impl IdentityControlLog {
     fn validate_recovery_authority(
         &self,
         id: &EventId,
-        event: &IdentityEvent,
+        event: &KeyringEvent,
         members: &BTreeMap<AppId, EffectiveMember>,
-    ) -> Result<(), IdentityRejection> {
+    ) -> Result<(), KeyringRejection> {
         let actor = &event.body.actor_id;
         let Some((recovery, _)) = members.iter().find(|(_, member)| {
             member.actors.contains(actor) && matches!(member.role, MemberRole::Recovery)
@@ -526,7 +526,7 @@ impl IdentityControlLog {
                 continue;
             };
             let revokes = revocation.body.operations.iter().any(|operation| {
-                matches!(operation, IdentityControlOperation::MemberRevoked { app_id } if app_id == recovery)
+                matches!(operation, KeyringControlOperation::MemberRevoked { app_id } if app_id == recovery)
             });
             if !revokes {
                 continue;
@@ -534,11 +534,11 @@ impl IdentityControlLog {
             // Only a revocation its signer was entitled to make counts.
             let signer_was_member = self
                 .effective_members(&self.ancestry(&revocation.body.parents))
-                .map_err(|error| IdentityRejection::InvalidHistory(error.to_string()))?
+                .map_err(|error| KeyringRejection::InvalidHistory(error.to_string()))?
                 .values()
                 .any(|member| member.actors.contains(&revocation.body.actor_id));
             if signer_was_member {
-                return Err(IdentityRejection::RecoveryRevoked {
+                return Err(KeyringRejection::RecoveryRevoked {
                     recovery: recovery.clone(),
                     revocation: revocation_id.clone(),
                 });
@@ -562,7 +562,7 @@ impl IdentityControlLog {
                 };
                 self.causal = self.causal.quarantine(CausalQuarantine {
                     id,
-                    reason: IdentityQuarantineReason::Policy(reason),
+                    reason: KeyringQuarantineReason::Policy(reason),
                 });
                 changed = true;
             }
@@ -584,12 +584,12 @@ impl IdentityControlLog {
 #[cfg(test)]
 mod tests {
 
-    use crate::identity_control::test_fixtures::*;
-    use nook_auth2::{IdentityPublicName, PublicKeyringLabel};
+    use crate::keyring_control::test_fixtures::*;
+    use nook_auth2::{KeyringPublicName, PublicKeyringLabel};
     use std::collections::BTreeSet;
 
     #[test]
-    fn identity_manifest_requires_admitted_ancestry_even_on_a_warm_device() -> anyhow::Result<()> {
+    fn keyring_manifest_requires_admitted_ancestry_even_on_a_warm_device() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let mut incomplete = fixture.log.event_ids().into_iter().collect::<BTreeSet<_>>();
         let joiner = Installation::new()?;
@@ -628,8 +628,8 @@ mod tests {
         )?;
         assert!(matches!(
             status,
-            IdentityEventInsertStatus::Quarantined {
-                reason: IdentityQuarantineReason::Policy(IdentityRejection::NonMember(_))
+            KeyringEventInsertStatus::Quarantined {
+                reason: KeyringQuarantineReason::Policy(KeyringRejection::NonMember(_))
             }
         ));
         assert_eq!(
@@ -639,7 +639,7 @@ mod tests {
 
         // A join request must be signed by the member it names.
         let impersonated = fixture.log.build_append(
-            vec![IdentityControlOperation::MemberJoinRequested {
+            vec![KeyringControlOperation::MemberJoinRequested {
                 member: Installation::new()?.keys("Someone else"),
             }],
             &outsider.signing(&fixture.at),
@@ -648,7 +648,7 @@ mod tests {
 
         // An outsider cannot approve itself.
         let self_approval = fixture.log.build_append(
-            vec![IdentityControlOperation::MemberApproved {
+            vec![KeyringControlOperation::MemberApproved {
                 member: outsider.keys("Intruder"),
                 vault_deks: Vec::new(),
                 device: MemberDevice::Own,
@@ -658,10 +658,10 @@ mod tests {
         let inserted = fixture.log.clone().insert(self_approval)?;
         assert!(matches!(
             inserted.status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         assert_eq!(
-            IdentityControlState::project(&inserted.log)?.members.len(),
+            KeyringControlState::project(&inserted.log)?.members.len(),
             1
         );
         Ok(())
@@ -673,57 +673,54 @@ mod tests {
         let founder = fixture.founder();
         let phone = Installation::new()?;
         let name = PublicKeyringLabel::parse("Team")?;
-        let operation = IdentityControlOperation::IdentityPublicNameSet { name: name.clone() };
+        let operation = KeyringControlOperation::KeyringPublicNameSet { name: name.clone() };
         let (_, outsider) = fixture.append(&phone, vec![operation.clone()])?;
         assert!(matches!(
             outsider,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
 
         fixture.request_join(&phone)?;
         let (_, pending) = fixture.append(&phone, vec![operation.clone()])?;
         assert!(matches!(
             pending,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         let denied = fixture.state()?.denial_operation(phone.app.app_id())?;
         fixture.append(&founder, vec![denied])?;
         let (_, denied) = fixture.append(&phone, vec![operation.clone()])?;
         assert!(matches!(
             denied,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
-        assert_eq!(
-            fixture.state()?.public_name,
-            IdentityPublicName::Unpublished
-        );
+        assert_eq!(fixture.state()?.public_name, KeyringPublicName::Unpublished);
 
         let approval = fixture
             .state()?
-            .addition_operation(&IdentityMemberAddition {
+            .addition_operation(&KeyringMemberAddition {
                 member: &phone.keys("Phone"),
                 device: &MemberDevice::Own,
                 vaults: &[],
             })?;
         fixture.append(&founder, vec![approval])?;
         let (_, active) = fixture.append(&phone, vec![operation])?;
-        assert_eq!(active, IdentityEventInsertStatus::Applied);
+        assert_eq!(active, KeyringEventInsertStatus::Applied);
 
         let revoke = fixture.state()?.revocation_operation(phone.app.app_id())?;
         fixture.append(&founder, vec![revoke])?;
         let (_, revoked) = fixture.append(
             &phone,
-            vec![IdentityControlOperation::IdentityPublicNameSet {
+            vec![KeyringControlOperation::KeyringPublicNameSet {
                 name: PublicKeyringLabel::parse("Spoofed")?,
             }],
         )?;
         assert!(matches!(
             revoked,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         assert_eq!(
             fixture.state()?.public_name,
-            IdentityPublicName::Published(name)
+            KeyringPublicName::Published(name)
         );
         Ok(())
     }
@@ -733,7 +730,7 @@ mod tests {
         let fixture = Fixture::new()?;
         let sign = fixture.founder.signing(&fixture.at);
         let operation = |label| {
-            Ok::<_, anyhow::Error>(IdentityControlOperation::IdentityPublicNameSet {
+            Ok::<_, anyhow::Error>(KeyringControlOperation::KeyringPublicNameSet {
                 name: PublicKeyringLabel::parse(label)?,
             })
         };
@@ -753,18 +750,18 @@ mod tests {
             .log;
         let backward = fixture.log.insert(second)?.log.insert(first)?.log;
         assert_eq!(
-            IdentityControlState::project(&forward)?,
-            IdentityControlState::project(&backward)?
+            KeyringControlState::project(&forward)?,
+            KeyringControlState::project(&backward)?
         );
         let name = PublicKeyringLabel::parse("Latest")?;
         let latest = forward.build_append(
-            vec![IdentityControlOperation::IdentityPublicNameSet { name: name.clone() }],
+            vec![KeyringControlOperation::KeyringPublicNameSet { name: name.clone() }],
             &sign,
         )?;
         let final_log = forward.insert(latest)?.log;
         assert_eq!(
-            IdentityControlState::project(&final_log)?.public_name,
-            IdentityPublicName::Published(name)
+            KeyringControlState::project(&final_log)?.public_name,
+            KeyringPublicName::Published(name)
         );
         Ok(())
     }
@@ -776,7 +773,7 @@ mod tests {
         fixture.request_join(&second)?;
         let approval = fixture
             .state()?
-            .approval_operation(&IdentityApprovalRequest {
+            .approval_operation(&KeyringApprovalRequest {
                 app_id: second.app.app_id(),
                 vaults: &[],
             })?;
@@ -786,13 +783,13 @@ mod tests {
         // Two members act concurrently from the same heads.
         let base = fixture.log.clone();
         let revoke = base.build_append(
-            vec![IdentityControlOperation::MemberRevoked {
+            vec![KeyringControlOperation::MemberRevoked {
                 app_id: second.app.app_id().clone(),
             }],
             &founder.signing(&fixture.at),
         )?;
         let reapprove = base.build_append(
-            vec![IdentityControlOperation::MemberApproved {
+            vec![KeyringControlOperation::MemberApproved {
                 member: second.keys("Phone"),
                 vault_deks: Vec::new(),
                 device: MemberDevice::Own,
@@ -806,8 +803,8 @@ mod tests {
             .insert(reapprove.clone())?
             .log;
         let other_order = base.insert(reapprove)?.log.insert(revoke)?.log;
-        let first = IdentityControlState::project(&one_order)?;
-        let second_state = IdentityControlState::project(&other_order)?;
+        let first = KeyringControlState::project(&one_order)?;
+        let second_state = KeyringControlState::project(&other_order)?;
         assert_eq!(first, second_state);
         assert!(first.member(second.app.app_id()).is_none());
         Ok(())

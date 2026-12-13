@@ -5,9 +5,9 @@
 
 use crate::{
     CreationRpId, EncryptedSecretPayload, EpochMetadataState, EpochMetadataStateVersions,
-    EpochVaultName, EpochVaultNameVersions, IdentityControlOperation, IdentityControlOperationV1,
-    IdentityControlOperationVersions, IdentityEvent, IdentityEventBody, IdentityMemberKeys,
-    IdentityMountTarget, IdentityMountTargetVersions, IdentityProvenance, MemberDevice,
+    EpochVaultName, EpochVaultNameVersions, KeyringControlOperation, KeyringControlOperationV1,
+    KeyringControlOperationVersions, KeyringEvent, KeyringEventBody, KeyringMemberKeys,
+    KeyringMountTarget, KeyringMountTargetVersions, KeyringProvenance, MemberDevice,
     MemberDeviceVersions, VaultEvent, VaultEventBody, VaultOperation, VaultOperationV2,
     VaultOperationVersions,
 };
@@ -22,15 +22,15 @@ impl VersionedTypes {
     pub fn all() -> Vec<VersionedObject> {
         vec![
             VaultEvent::descriptor(),
-            IdentityEvent::descriptor(),
-            IdentityProvenance::descriptor(),
+            KeyringEvent::descriptor(),
+            KeyringProvenance::descriptor(),
             CreationRpId::descriptor(),
             VaultOperation::descriptor(),
             EpochMetadataState::descriptor(),
             EpochVaultName::descriptor(),
-            IdentityControlOperation::descriptor(),
+            KeyringControlOperation::descriptor(),
             MemberDevice::descriptor(),
-            IdentityMountTarget::descriptor(),
+            KeyringMountTarget::descriptor(),
         ]
     }
 }
@@ -127,7 +127,7 @@ impl VaultOperationV2 {
     }
 }
 
-impl IdentityMemberKeys {
+impl KeyringMemberKeys {
     #[must_use]
     fn curr(mut self) -> Self {
         self.signing_public_key =
@@ -136,11 +136,11 @@ impl IdentityMemberKeys {
     }
 }
 
-impl IdentityControlOperationV1 {
+impl KeyringControlOperationV1 {
     #[must_use]
     pub(crate) fn migrate_children(self) -> Self {
         match self {
-            Self::IdentityCreated { founder } => Self::IdentityCreated {
+            Self::KeyringCreated { founder } => Self::KeyringCreated {
                 founder: founder.curr(),
             },
             Self::MemberJoinRequested { member } => Self::MemberJoinRequested {
@@ -181,7 +181,7 @@ impl IdentityControlOperationV1 {
                 strength: RecoveryStrengthVersions::V1(strength).curr(),
             },
             Self::ProviderMounted { mut mount } => {
-                mount.target = IdentityMountTargetVersions::V1(mount.target).curr();
+                mount.target = KeyringMountTargetVersions::V1(mount.target).curr();
                 Self::ProviderMounted { mount }
             }
             Self::MemberJoinDenied { .. }
@@ -191,8 +191,8 @@ impl IdentityControlOperationV1 {
             | Self::VaultDekGranted { .. }
             | Self::VaultRemoved { .. }
             | Self::ProviderUnmounted { .. }
-            | Self::IdentityNamed { .. }
-            | Self::IdentityPublicNameSet { .. } => self,
+            | Self::KeyringNamed { .. }
+            | Self::KeyringPublicNameSet { .. } => self,
         }
     }
 }
@@ -214,9 +214,9 @@ impl VaultEventBody {
     }
 }
 
-/// The signed identity schema fixes the key and operation codecs. Keep these
+/// The signed keyring schema fixes the key and operation codecs. Keep these
 /// conversions separate from extensible children, which carry their own tags.
-impl IdentityEventBody {
+impl KeyringEventBody {
     #[must_use]
     pub(crate) fn resolve_signed_fields(mut self) -> Self {
         self.actor_signing_public_key =
@@ -224,7 +224,7 @@ impl IdentityEventBody {
         self.operations = self
             .operations
             .into_iter()
-            .map(IdentityControlOperationVersions::V1)
+            .map(KeyringControlOperationVersions::V1)
             .map(VersionFamily::curr)
             .collect();
         self

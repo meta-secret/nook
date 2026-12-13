@@ -1,4 +1,4 @@
-//! Signed identity control appends and DEK-wrapping operation builders.
+//! Signed keyring control appends and DEK-wrapping operation builders.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -7,30 +7,30 @@
 
 use ed25519_dalek::SigningKey;
 use nook_auth2::{
-    AppId, DeviceSigningPublicKey, IdentityId, IdentityInviteId, IsoTimestamp, StoreId, VaultKeys,
+    AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, StoreId, VaultKeys,
 };
 
-use super::graph::IdentityControlLog;
-use super::projection::{IdentityControlState, IdentityMemberKind};
+use super::graph::KeyringControlLog;
+use super::projection::{KeyringControlState, KeyringMemberKind};
 use super::wire::{
-    IdentityControlOperation, IdentityEvent, IdentityEventBody, IdentityEventSchemaVersion,
-    IdentityEventV2, IdentityInvite, IdentityInviteProof, IdentityMemberKeys,
-    IdentityVaultDekGrant, MemberDevice, MemberSealedName, MemberVaultDek,
+    KeyringControlOperation, KeyringEvent, KeyringEventBody, KeyringEventSchemaVersion,
+    KeyringEventV2, KeyringInvite, KeyringInviteProof, KeyringMemberKeys, KeyringVaultDekGrant,
+    MemberDevice, MemberSealedName, MemberVaultDek,
 };
 use crate::signing::SigningIdentity;
 use crate::{EventError, EventId, EventResult};
 
-/// Named values required to sign one identity control event.
-pub struct IdentityEventSigning<'a> {
+/// Named values required to sign one keyring control event.
+pub struct KeyringEventSigning<'a> {
     pub signing_key: &'a SigningKey,
     pub created_at: &'a IsoTimestamp,
 }
 
-/// Named values required to create an identity's genesis event.
-pub struct IdentityGenesisRequest<'a> {
-    pub identity_id: &'a IdentityId,
-    pub founder: IdentityMemberKeys,
-    pub signing: IdentityEventSigning<'a>,
+/// Named values required to create a keyring's genesis event.
+pub struct KeyringGenesisRequest<'a> {
+    pub keyring_id: &'a KeyringId,
+    pub founder: KeyringMemberKeys,
+    pub signing: KeyringEventSigning<'a>,
 }
 
 /// One vault's DEK at a key epoch, opened by the acting member.
@@ -42,46 +42,46 @@ pub struct OpenedVaultDek<'a> {
 }
 
 /// Named values required to approve a pending join.
-pub struct IdentityApprovalRequest<'a> {
+pub struct KeyringApprovalRequest<'a> {
     pub app_id: &'a AppId,
-    /// Every vault the identity owns, opened by the approver at its current epoch.
+    /// Every vault the keyring owns, opened by the approver at its current epoch.
     pub vaults: &'a [OpenedVaultDek<'a>],
 }
 
 /// Named values required to add an app a member was shown directly.
-pub struct IdentityMemberAddition<'a> {
+pub struct KeyringMemberAddition<'a> {
     /// The app's own keys, as the member that adds it received them.
-    pub member: &'a IdentityMemberKeys,
-    /// Every vault the identity owns, opened by that member at its current epoch.
+    pub member: &'a KeyringMemberKeys,
+    /// Every vault the keyring owns, opened by that member at its current epoch.
     pub vaults: &'a [OpenedVaultDek<'a>],
     /// The device the app runs on.
     pub device: &'a MemberDevice,
 }
 
-/// Named values required to name an identity.
-pub struct IdentityNaming<'a> {
+/// Named values required to name a keyring.
+pub struct KeyringNaming<'a> {
     pub name: &'a str,
     /// A member joining in the same event, who must be able to read it too.
-    pub joining: Option<&'a IdentityMemberKeys>,
+    pub joining: Option<&'a KeyringMemberKeys>,
 }
 
-/// Named values required to register a vault with its owning identity.
+/// Named values required to register a vault with its owning keyring.
 #[derive(Clone, Copy)]
-pub struct IdentityVaultRegistration<'a> {
+pub struct KeyringVaultRegistration<'a> {
     pub dek: OpenedVaultDek<'a>,
 }
 
-impl IdentityEventV2 {
+impl KeyringEventV2 {
     fn signed(
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
         parents: Vec<EventId>,
-        operations: Vec<IdentityControlOperation>,
-        signing: &IdentityEventSigning<'_>,
+        operations: Vec<KeyringControlOperation>,
+        signing: &KeyringEventSigning<'_>,
     ) -> EventResult<Self> {
         let verifying_key = signing.signing_key.verifying_key();
-        let body = IdentityEventBody {
-            schema_version: IdentityEventSchemaVersion::CURRENT,
-            identity_id: identity_id.clone(),
+        let body = KeyringEventBody {
+            schema_version: KeyringEventSchemaVersion::CURRENT,
+            keyring_id: keyring_id.clone(),
             actor_id: SigningIdentity::actor_id_for_verifying_key(&verifying_key)?,
             actor_signing_public_key: DeviceSigningPublicKey::from_trusted(hex::encode(
                 verifying_key.as_bytes(),
@@ -94,44 +94,44 @@ impl IdentityEventV2 {
     }
 
     /// Create the founder-signed genesis event.
-    pub fn genesis(request: IdentityGenesisRequest<'_>) -> EventResult<Self> {
-        let IdentityGenesisRequest {
-            identity_id,
+    pub fn genesis(request: KeyringGenesisRequest<'_>) -> EventResult<Self> {
+        let KeyringGenesisRequest {
+            keyring_id,
             founder,
             signing,
         } = request;
         Self::signed(
-            identity_id,
+            keyring_id,
             Vec::new(),
-            vec![IdentityControlOperation::IdentityCreated { founder }],
+            vec![KeyringControlOperation::KeyringCreated { founder }],
             &signing,
         )
     }
 }
 
-impl IdentityControlLog {
+impl KeyringControlLog {
     /// Sign operations on top of every applicable head.
     pub fn build_append(
         &self,
-        operations: Vec<IdentityControlOperation>,
-        signing: &IdentityEventSigning<'_>,
-    ) -> EventResult<IdentityEvent> {
+        operations: Vec<KeyringControlOperation>,
+        signing: &KeyringEventSigning<'_>,
+    ) -> EventResult<KeyringEvent> {
         let heads = self.applicable_heads();
         if heads.is_empty() {
-            return Err(EventError::IdentityControlInvalid(
-                "identity log has no applicable genesis to extend".to_owned(),
+            return Err(EventError::KeyringControlInvalid(
+                "keyring log has no applicable genesis to extend".to_owned(),
             ));
         }
-        IdentityEvent::signed(self.identity_id(), heads, operations, signing)
+        KeyringEvent::signed(self.keyring_id(), heads, operations, signing)
     }
 }
 
-impl IdentityMemberKeys {
+impl KeyringMemberKeys {
     pub(super) fn wrap_vault_keys(&self, keys: &VaultKeys) -> EventResult<MemberVaultDek> {
         let seal = |plaintext: &str| {
             self.encryption_public_key
                 .seal_bytes(plaintext.as_bytes())
-                .map_err(|error| EventError::IdentityControlInvalid(error.to_string()))
+                .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))
         };
         Ok(MemberVaultDek {
             app_id: self.app_id.clone(),
@@ -144,12 +144,12 @@ impl IdentityMemberKeys {
     pub(super) fn vault_dek_grants(
         &self,
         vaults: &[OpenedVaultDek<'_>],
-    ) -> EventResult<Vec<IdentityVaultDekGrant>> {
+    ) -> EventResult<Vec<KeyringVaultDekGrant>> {
         vaults
             .iter()
             .map(|opened| {
                 let wrapped = self.wrap_vault_keys(opened.keys)?;
-                Ok(IdentityVaultDekGrant {
+                Ok(KeyringVaultDekGrant {
                     store_id: opened.store_id.clone(),
                     key_epoch: opened.key_epoch.clone(),
                     secrets_key_ciphertext: wrapped.secrets_key_ciphertext,
@@ -161,17 +161,17 @@ impl IdentityMemberKeys {
 }
 
 /// Named values a member needs to issue a one-time invite.
-pub struct IdentityInviteIssue<'a> {
-    pub invite_id: &'a IdentityInviteId,
+pub struct KeyringInviteIssue<'a> {
+    pub invite_id: &'a KeyringInviteId,
     pub invite_key: &'a SigningKey,
     pub expires_at: &'a IsoTimestamp,
 }
 
-impl IdentityInviteIssue<'_> {
+impl KeyringInviteIssue<'_> {
     #[must_use]
-    pub fn operation(&self) -> IdentityControlOperation {
-        IdentityControlOperation::MemberInvited {
-            invite: IdentityInvite {
+    pub fn operation(&self) -> KeyringControlOperation {
+        KeyringControlOperation::MemberInvited {
+            invite: KeyringInvite {
                 invite_id: self.invite_id.clone(),
                 signing_public_key: DeviceSigningPublicKey::from_trusted(hex::encode(
                     self.invite_key.verifying_key().as_bytes(),
@@ -182,26 +182,26 @@ impl IdentityInviteIssue<'_> {
     }
 }
 
-/// Named values a joiner needs to sign itself into an identity with an
+/// Named values a joiner needs to sign itself into a keyring with an
 /// invite: the invite key from the code, its own keys, and the vault DEKs
 /// the code carried.
-pub struct IdentityInviteJoin<'a> {
-    pub identity_id: &'a IdentityId,
-    pub invite_id: &'a IdentityInviteId,
+pub struct KeyringInviteJoin<'a> {
+    pub keyring_id: &'a KeyringId,
+    pub invite_id: &'a KeyringInviteId,
     pub invite_key: &'a SigningKey,
-    pub member: &'a IdentityMemberKeys,
+    pub member: &'a KeyringMemberKeys,
     pub vaults: &'a [OpenedVaultDek<'a>],
 }
 
-impl IdentityInviteJoin<'_> {
-    pub fn operation(&self) -> EventResult<IdentityControlOperation> {
-        let invite_signature = IdentityInviteProof {
-            identity_id: self.identity_id,
+impl KeyringInviteJoin<'_> {
+    pub fn operation(&self) -> EventResult<KeyringControlOperation> {
+        let invite_signature = KeyringInviteProof {
+            keyring_id: self.keyring_id,
             invite_id: self.invite_id,
             member: self.member,
         }
         .sign(self.invite_key)?;
-        Ok(IdentityControlOperation::MemberJoinedByInvite {
+        Ok(KeyringControlOperation::MemberJoinedByInvite {
             invite_id: self.invite_id.clone(),
             member: self.member.clone(),
             invite_signature,
@@ -210,21 +210,21 @@ impl IdentityInviteJoin<'_> {
     }
 }
 
-impl IdentityControlState {
+impl KeyringControlState {
     /// Approve a pending join and wrap every owned vault's DEK to the joiner.
     pub fn approval_operation(
         &self,
-        request: &IdentityApprovalRequest<'_>,
-    ) -> EventResult<IdentityControlOperation> {
+        request: &KeyringApprovalRequest<'_>,
+    ) -> EventResult<KeyringControlOperation> {
         let join = self.pending_join(request.app_id).ok_or_else(|| {
-            EventError::IdentityControlInvalid(format!(
-                "no pending identity join for app {}",
+            EventError::KeyringControlInvalid(format!(
+                "no pending keyring join for app {}",
                 request.app_id
             ))
         })?;
         self.require_every_vault(request.vaults)?;
         // A join request comes through a provider, from a device of its own.
-        Ok(IdentityControlOperation::MemberApproved {
+        Ok(KeyringControlOperation::MemberApproved {
             member: join.member.clone(),
             vault_deks: join.member.vault_dek_grants(request.vaults)?,
             device: MemberDevice::Own,
@@ -237,11 +237,11 @@ impl IdentityControlState {
     /// epoch encrypted to its key, exactly as an approved join would.
     pub fn addition_operation(
         &self,
-        request: &IdentityMemberAddition<'_>,
-    ) -> EventResult<IdentityControlOperation> {
+        request: &KeyringMemberAddition<'_>,
+    ) -> EventResult<KeyringControlOperation> {
         if self.member(&request.member.app_id).is_some() {
-            return Err(EventError::IdentityControlInvalid(format!(
-                "app {} is already an identity member",
+            return Err(EventError::KeyringControlInvalid(format!(
+                "app {} is already a keyring member",
                 request.member.app_id
             )));
         }
@@ -249,27 +249,27 @@ impl IdentityControlState {
         if let MemberDevice::SameAs { app_id } = request.device
             && self.member(app_id).is_none()
         {
-            return Err(EventError::IdentityControlInvalid(format!(
+            return Err(EventError::KeyringControlInvalid(format!(
                 "app {} cannot share the device of app {app_id}, which is not a member",
                 request.member.app_id
             )));
         }
         self.require_every_vault(request.vaults)?;
-        Ok(IdentityControlOperation::MemberApproved {
+        Ok(KeyringControlOperation::MemberApproved {
             member: request.member.clone(),
             vault_deks: request.member.vault_dek_grants(request.vaults)?,
             device: request.device.clone(),
         })
     }
 
-    /// A new member must receive every vault the identity owns, each at its
+    /// A new member must receive every vault the keyring owns, each at its
     /// current key epoch.
     pub(super) fn require_every_vault(&self, vaults: &[OpenedVaultDek<'_>]) -> EventResult<()> {
         for vault in &self.vaults {
             if !vaults.iter().any(|opened| {
                 opened.store_id == &vault.store_id && opened.key_epoch == &vault.current_key_epoch
             }) {
-                return Err(EventError::IdentityApprovalIncomplete {
+                return Err(EventError::KeyringApprovalIncomplete {
                     store_id: vault.store_id.as_str().to_owned(),
                 });
             }
@@ -278,46 +278,46 @@ impl IdentityControlState {
     }
 
     /// Deny a pending join.
-    pub fn denial_operation(&self, app_id: &AppId) -> EventResult<IdentityControlOperation> {
+    pub fn denial_operation(&self, app_id: &AppId) -> EventResult<KeyringControlOperation> {
         self.pending_join(app_id).ok_or_else(|| {
-            EventError::IdentityControlInvalid(format!("no pending identity join for app {app_id}"))
+            EventError::KeyringControlInvalid(format!("no pending keyring join for app {app_id}"))
         })?;
-        Ok(IdentityControlOperation::MemberJoinDenied {
+        Ok(KeyringControlOperation::MemberJoinDenied {
             app_id: app_id.clone(),
         })
     }
 
     /// Revoke an active member: an app key or a recovery passphrase. The
-    /// identity always keeps one app key.
-    pub fn revocation_operation(&self, app_id: &AppId) -> EventResult<IdentityControlOperation> {
+    /// keyring always keeps one app key.
+    pub fn revocation_operation(&self, app_id: &AppId) -> EventResult<KeyringControlOperation> {
         let member = self.member(app_id).ok_or_else(|| {
-            EventError::IdentityControlInvalid(format!(
-                "app {app_id} is not an active identity member"
+            EventError::KeyringControlInvalid(format!(
+                "app {app_id} is not an active keyring member"
             ))
         })?;
         match (&member.kind, self.app_members().count()) {
-            (IdentityMemberKind::App { .. }, 1) => {
-                return Err(EventError::IdentityControlInvalid(
-                    "an identity must keep at least one app key".to_owned(),
+            (KeyringMemberKind::App { .. }, 1) => {
+                return Err(EventError::KeyringControlInvalid(
+                    "a keyring must keep at least one app key".to_owned(),
                 ));
             }
-            (IdentityMemberKind::App { .. } | IdentityMemberKind::Recovery(_), _) => {}
+            (KeyringMemberKind::App { .. } | KeyringMemberKind::Recovery(_), _) => {}
         }
-        Ok(IdentityControlOperation::MemberRevoked {
+        Ok(KeyringControlOperation::MemberRevoked {
             app_id: app_id.clone(),
         })
     }
 
-    /// Name the identity: seal the name to every active member, and to a
+    /// Name the keyring: seal the name to every active member, and to a
     /// member joining in the same event. A blank name is refused.
     pub fn naming_operation(
         &self,
-        naming: &IdentityNaming<'_>,
-    ) -> EventResult<IdentityControlOperation> {
+        naming: &KeyringNaming<'_>,
+    ) -> EventResult<KeyringControlOperation> {
         let name = naming.name.trim();
         if name.is_empty() {
-            return Err(EventError::IdentityControlInvalid(
-                "an identity name must not be blank".to_owned(),
+            return Err(EventError::KeyringControlInvalid(
+                "a keyring name must not be blank".to_owned(),
             ));
         }
         let mut recipients = Vec::with_capacity(self.members.len() + 1);
@@ -338,10 +338,10 @@ impl IdentityControlState {
                 name_ciphertext: keys
                     .encryption_public_key
                     .seal_bytes(name.as_bytes())
-                    .map_err(|error| EventError::IdentityControlInvalid(error.to_string()))?,
+                    .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?,
             });
         }
-        Ok(IdentityControlOperation::IdentityNamed { recipients })
+        Ok(KeyringControlOperation::KeyringNamed { recipients })
     }
 
     fn recipients(&self, keys: &VaultKeys) -> EventResult<Vec<MemberVaultDek>> {
@@ -354,15 +354,15 @@ impl IdentityControlState {
     /// Register a new vault and wrap its DEK to every active member.
     pub fn vault_registration_operation(
         &self,
-        request: IdentityVaultRegistration<'_>,
-    ) -> EventResult<IdentityControlOperation> {
+        request: KeyringVaultRegistration<'_>,
+    ) -> EventResult<KeyringControlOperation> {
         if self.vault(request.dek.store_id).is_some() {
-            return Err(EventError::IdentityControlInvalid(format!(
-                "vault {} is already registered with this identity",
+            return Err(EventError::KeyringControlInvalid(format!(
+                "vault {} is already registered with this keyring",
                 request.dek.store_id
             )));
         }
-        Ok(IdentityControlOperation::VaultRegistered {
+        Ok(KeyringControlOperation::VaultRegistered {
             store_id: request.dek.store_id.clone(),
             key_epoch: request.dek.key_epoch.clone(),
             recipients: self.recipients(request.dek.keys)?,
@@ -374,14 +374,14 @@ impl IdentityControlState {
     pub fn vault_rewrap_operation(
         &self,
         dek: &OpenedVaultDek<'_>,
-    ) -> EventResult<IdentityControlOperation> {
+    ) -> EventResult<KeyringControlOperation> {
         if self.vault(dek.store_id).is_none() {
-            return Err(EventError::IdentityControlInvalid(format!(
-                "vault {} is not registered with this identity",
+            return Err(EventError::KeyringControlInvalid(format!(
+                "vault {} is not registered with this keyring",
                 dek.store_id
             )));
         }
-        Ok(IdentityControlOperation::VaultDekGranted {
+        Ok(KeyringControlOperation::VaultDekGranted {
             store_id: dek.store_id.clone(),
             key_epoch: dek.key_epoch.clone(),
             recipients: self.recipients(dek.keys)?,
@@ -393,20 +393,20 @@ impl IdentityControlState {
 mod tests {
     #![allow(clippy::too_many_lines)]
 
-    use crate::identity_control::test_fixtures::*;
+    use crate::keyring_control::test_fixtures::*;
 
     #[test]
-    fn the_identity_name_is_sealed_to_every_member_including_one_joining() -> anyhow::Result<()> {
+    fn the_keyring_name_is_sealed_to_every_member_including_one_joining() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let founder = fixture.founder();
         assert!(fixture.state()?.sealed_name.is_empty());
-        let blank = IdentityNaming {
+        let blank = KeyringNaming {
             name: "  ",
             joining: None,
         };
         assert!(fixture.state()?.naming_operation(&blank).is_err());
 
-        let naming = fixture.state()?.naming_operation(&IdentityNaming {
+        let naming = fixture.state()?.naming_operation(&KeyringNaming {
             name: " Personal ",
             joining: None,
         })?;
@@ -426,11 +426,11 @@ mod tests {
             .pending_join(joiner.app.app_id())
             .map(|request| request.member.clone())
             .ok_or_else(|| anyhow::anyhow!("the join must be pending"))?;
-        let approval = state.approval_operation(&IdentityApprovalRequest {
+        let approval = state.approval_operation(&KeyringApprovalRequest {
             app_id: joiner.app.app_id(),
             vaults: &[],
         })?;
-        let renaming = state.naming_operation(&IdentityNaming {
+        let renaming = state.naming_operation(&KeyringNaming {
             name: "Family",
             joining: Some(&joining),
         })?;
@@ -443,16 +443,16 @@ mod tests {
             assert!(member.app.open_utf8(sealed)?.as_str() == "Family");
         }
 
-        // A stranger cannot rename the identity.
+        // A stranger cannot rename the keyring.
         let stranger = Installation::new()?;
-        let forged = state.naming_operation(&IdentityNaming {
+        let forged = state.naming_operation(&KeyringNaming {
             name: "Stolen",
             joining: Some(&stranger.keys("")),
         })?;
         let (_, status) = fixture.append(&stranger, vec![forged])?;
         assert!(matches!(
             status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         let state = fixture.state()?;
         let sealed = state
@@ -477,7 +477,7 @@ mod tests {
         let state = fixture.state()?;
         assert_eq!(state.pending_joins.len(), 1);
 
-        let incomplete = state.approval_operation(&IdentityApprovalRequest {
+        let incomplete = state.approval_operation(&KeyringApprovalRequest {
             app_id: joiner.app.app_id(),
             vaults: &[OpenedVaultDek {
                 store_id: &first,
@@ -487,10 +487,10 @@ mod tests {
         });
         assert!(matches!(
             incomplete,
-            Err(EventError::IdentityApprovalIncomplete { store_id }) if store_id == second.as_str()
+            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second.as_str()
         ));
 
-        let approval = state.approval_operation(&IdentityApprovalRequest {
+        let approval = state.approval_operation(&KeyringApprovalRequest {
             app_id: joiner.app.app_id(),
             vaults: &[
                 OpenedVaultDek {
@@ -515,7 +515,7 @@ mod tests {
             let vault = state
                 .vault(store_id)
                 .ok_or_else(|| anyhow::anyhow!("vault must stay registered"))?;
-            let IdentityVaultDekLookup::Granted(dek) = vault.current_dek_for(joiner.app.app_id())
+            let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(joiner.app.app_id())
             else {
                 anyhow::bail!("joiner must hold the current DEK of {store_id}");
             };
@@ -529,9 +529,9 @@ mod tests {
             );
         }
 
-        // The approved joiner may now act for the identity.
+        // The approved joiner may now act for the keyring.
         let (_, status) = fixture.append(&joiner, vec![rename(joiner.app.app_id(), "Pixel")])?;
-        assert_eq!(status, IdentityEventInsertStatus::Applied);
+        assert_eq!(status, KeyringEventInsertStatus::Applied);
         assert_eq!(
             member_label(&fixture.state()?, joiner.app.app_id()),
             "Pixel"
@@ -566,17 +566,17 @@ mod tests {
             app_id: fixture.founder.app.app_id().clone(),
         };
         let state = fixture.state()?;
-        let incomplete = state.addition_operation(&IdentityMemberAddition {
+        let incomplete = state.addition_operation(&KeyringMemberAddition {
             member: &keys,
             vaults: &[first_dek],
             device: &beside_founder,
         });
         assert!(matches!(
             incomplete,
-            Err(EventError::IdentityApprovalIncomplete { store_id }) if store_id == second.as_str()
+            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second.as_str()
         ));
 
-        let addition = state.addition_operation(&IdentityMemberAddition {
+        let addition = state.addition_operation(&KeyringMemberAddition {
             member: &keys,
             vaults: &[first_dek, second_dek],
             device: &beside_founder,
@@ -590,8 +590,7 @@ mod tests {
             let vault = state
                 .vault(store_id)
                 .ok_or_else(|| anyhow::anyhow!("vault must stay registered"))?;
-            let IdentityVaultDekLookup::Granted(dek) =
-                vault.current_dek_for(extension.app.app_id())
+            let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(extension.app.app_id())
             else {
                 anyhow::bail!("the added app must hold the current DEK of {store_id}");
             };
@@ -604,19 +603,19 @@ mod tests {
         }
 
         // An app that already is a member is not added twice.
-        let again = state.addition_operation(&IdentityMemberAddition {
+        let again = state.addition_operation(&KeyringMemberAddition {
             member: &keys,
             vaults: &[first_dek, second_dek],
             device: &beside_founder,
         });
-        assert!(matches!(again, Err(EventError::IdentityControlInvalid(_))));
+        assert!(matches!(again, Err(EventError::KeyringControlInvalid(_))));
 
-        // The added app may now act for the identity itself.
+        // The added app may now act for the keyring itself.
         let (_, status) = fixture.append(
             &extension,
             vec![rename(extension.app.app_id(), "Nook extension, work")],
         )?;
-        assert_eq!(status, IdentityEventInsertStatus::Applied);
+        assert_eq!(status, KeyringEventInsertStatus::Applied);
         Ok(())
     }
 
@@ -624,7 +623,7 @@ mod tests {
     fn an_app_on_a_members_device_adds_no_device_until_that_member_leaves() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let founder = fixture.founder();
-        let device_count = |state: &IdentityControlState| state.device_members().count();
+        let device_count = |state: &KeyringControlState| state.device_members().count();
 
         // The extension runs in the founder's browser: still one device.
         let extension = Installation::new()?;
@@ -634,7 +633,7 @@ mod tests {
         };
         let addition = fixture
             .state()?
-            .addition_operation(&IdentityMemberAddition {
+            .addition_operation(&KeyringMemberAddition {
                 member: &keys,
                 vaults: &[],
                 device: &beside_founder,
@@ -647,7 +646,7 @@ mod tests {
             state
                 .member(extension.app.app_id())
                 .map(|member| &member.kind),
-            Some(&IdentityMemberKind::App {
+            Some(&KeyringMemberKind::App {
                 device: beside_founder.clone()
             })
         );
@@ -658,29 +657,24 @@ mod tests {
         assert_eq!(device_count(&fixture.state()?), 1);
         let approval = fixture
             .state()?
-            .approval_operation(&IdentityApprovalRequest {
+            .approval_operation(&KeyringApprovalRequest {
                 app_id: phone.app.app_id(),
                 vaults: &[],
             })?;
         fixture.append(&founder, vec![approval])?;
         assert_eq!(device_count(&fixture.state()?), 2);
 
-        // An app cannot share the device of an app outside the identity.
+        // An app cannot share the device of an app outside the keyring.
         let outsider = Installation::new()?;
         let stray = Installation::new()?;
-        let refused = fixture
-            .state()?
-            .addition_operation(&IdentityMemberAddition {
-                member: &stray.keys("Stray"),
-                vaults: &[],
-                device: &MemberDevice::SameAs {
-                    app_id: outsider.app.app_id().clone(),
-                },
-            });
-        assert!(matches!(
-            refused,
-            Err(EventError::IdentityControlInvalid(_))
-        ));
+        let refused = fixture.state()?.addition_operation(&KeyringMemberAddition {
+            member: &stray.keys("Stray"),
+            vaults: &[],
+            device: &MemberDevice::SameAs {
+                app_id: outsider.app.app_id().clone(),
+            },
+        });
+        assert!(matches!(refused, Err(EventError::KeyringControlInvalid(_))));
 
         // With the founder gone, the extension's device is its own again.
         let revoke = fixture
@@ -698,7 +692,7 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let extension = Installation::new()?;
         let self_shared = fixture.log.build_append(
-            vec![IdentityControlOperation::MemberApproved {
+            vec![KeyringControlOperation::MemberApproved {
                 member: extension.keys("Nook extension"),
                 vault_deks: Vec::new(),
                 device: MemberDevice::SameAs {
@@ -711,13 +705,13 @@ mod tests {
         let founder = fixture.founder();
         let (_, status) = fixture.append(
             &founder,
-            vec![IdentityControlOperation::MemberApproved {
+            vec![KeyringControlOperation::MemberApproved {
                 member: extension.keys("Nook extension"),
                 vault_deks: Vec::new(),
                 device: MemberDevice::Own,
             }],
         )?;
-        assert_eq!(status, IdentityEventInsertStatus::Applied);
+        assert_eq!(status, KeyringEventInsertStatus::Applied);
         Ok(())
     }
 
@@ -731,7 +725,7 @@ mod tests {
         fixture.request_join(&joiner)?;
         let approval = fixture
             .state()?
-            .approval_operation(&IdentityApprovalRequest {
+            .approval_operation(&KeyringApprovalRequest {
                 app_id: joiner.app.app_id(),
                 vaults: &[OpenedVaultDek {
                     store_id: &store_id,
@@ -752,18 +746,18 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("vault must stay registered"))?;
         assert!(matches!(
             vault.current_dek_for(joiner.app.app_id()),
-            IdentityVaultDekLookup::NotGranted
+            KeyringVaultDekLookup::NotGranted
         ));
 
         let (_, status) =
             fixture.append(&joiner, vec![rename(joiner.app.app_id(), "Revoked rename")])?;
         assert!(matches!(
             status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined { .. }
         ));
         assert!(matches!(
             fixture.state()?.revocation_operation(founder.app.app_id()),
-            Err(EventError::IdentityControlInvalid(_))
+            Err(EventError::KeyringControlInvalid(_))
         ));
 
         // A rotated vault epoch is rewrapped to remaining members only.
@@ -780,7 +774,7 @@ mod tests {
             .vault(&store_id)
             .ok_or_else(|| anyhow::anyhow!("vault must stay registered"))?;
         assert_eq!(vault.current_key_epoch, rotated_epoch);
-        let IdentityVaultDekLookup::Granted(dek) = vault.current_dek_for(founder.app.app_id())
+        let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(founder.app.app_id())
         else {
             anyhow::bail!("founder must hold the rotated DEK");
         };

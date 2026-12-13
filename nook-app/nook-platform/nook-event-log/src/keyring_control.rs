@@ -1,6 +1,6 @@
-//! Replicated, signed identity control log.
+//! Replicated, signed keyring control log.
 //!
-//! The identity control log is the membership authority for an identity: its
+//! The keyring control log is the membership authority for a keyring: its
 //! app-key members, pending joins, revocations, per-vault DEK envelopes, and
 //! credential-free sync-provider mounts. Events reuse the vault log's
 //! canonical JSON, Ed25519 actor signatures, and causal DAG mechanics, but
@@ -14,41 +14,41 @@ mod recovery;
 mod wire;
 
 pub use builder::{
-    IdentityApprovalRequest, IdentityEventSigning, IdentityGenesisRequest, IdentityInviteIssue,
-    IdentityInviteJoin, IdentityMemberAddition, IdentityNaming, IdentityVaultRegistration,
+    KeyringApprovalRequest, KeyringEventSigning, KeyringGenesisRequest, KeyringInviteIssue,
+    KeyringInviteJoin, KeyringMemberAddition, KeyringNaming, KeyringVaultRegistration,
     OpenedVaultDek,
 };
 pub use graph::{
-    IdentityControlInsertion, IdentityControlLog, IdentityControlRejection,
-    IdentityEventInsertStatus, IdentityQuarantineReason, IdentityRejection,
+    KeyringControlInsertion, KeyringControlLog, KeyringControlRejection, KeyringEventInsertStatus,
+    KeyringQuarantineReason, KeyringRejection,
 };
 pub use projection::{
-    IdentityControlMember, IdentityControlState, IdentityControlVault, IdentityJoinRequest,
-    IdentityMemberApprover, IdentityMemberKind, IdentityRecoveryMember, IdentityVaultDekLookup,
-    IdentityVaultEpochDeks,
+    KeyringControlMember, KeyringControlState, KeyringControlVault, KeyringJoinRequest,
+    KeyringMemberApprover, KeyringMemberKind, KeyringRecoveryMember, KeyringVaultDekLookup,
+    KeyringVaultEpochDeks,
 };
 pub use provenance::{
     CreationOrigin, CreationRpId, CreationRpIdV1, CreationRpIdVersions, EventCopyComparison,
-    IdentityProvenance, IdentityProvenanceV2, IdentityProvenanceVersions, MemberSealedPlatform,
+    KeyringProvenance, KeyringProvenanceV2, KeyringProvenanceVersions, MemberSealedPlatform,
     ObservedRpId, ProvenanceSigning,
 };
-pub use recovery::{IdentityRecoveryAddition, IdentityRecoveryApproval};
+pub use recovery::{KeyringRecoveryAddition, KeyringRecoveryApproval};
 pub use wire::{
-    IdentityControlOperation, IdentityControlOperationV1, IdentityControlOperationVersions,
-    IdentityEvent, IdentityEventBody, IdentityEventSchemaVersion, IdentityEventV2,
-    IdentityEventVersions, IdentityInvite, IdentityInviteProof, IdentityMemberKeys,
-    IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions, IdentityProviderMount,
-    IdentityVaultDekGrant, MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName,
-    MemberVaultDek, ProviderMountId, S3MountTarget,
+    KeyringControlOperation, KeyringControlOperationV1, KeyringControlOperationVersions,
+    KeyringEvent, KeyringEventBody, KeyringEventSchemaVersion, KeyringEventV2,
+    KeyringEventVersions, KeyringInvite, KeyringInviteProof, KeyringMemberKeys, KeyringMountTarget,
+    KeyringMountTargetV1, KeyringMountTargetVersions, KeyringProviderMount, KeyringVaultDekGrant,
+    MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberVaultDek,
+    ProviderMountId, S3MountTarget,
 };
 
 #[cfg(test)]
 pub(crate) mod test_fixtures {
-    //! Shared fixtures for the identity control behavior tests.
+    //! Shared fixtures for the keyring control behavior tests.
 
     pub(crate) use ed25519_dalek::SigningKey;
     pub(crate) use nook_auth2::{
-        AppKey, IdentityId, IdentityInviteId, IsoTimestamp, MemberLabel, StoreId, VaultKeys,
+        AppKey, IsoTimestamp, KeyringId, KeyringInviteId, MemberLabel, StoreId, VaultKeys,
     };
 
     pub(crate) use super::*;
@@ -68,8 +68,8 @@ pub(crate) mod test_fixtures {
             })
         }
 
-        pub(crate) fn keys(&self, label: &str) -> IdentityMemberKeys {
-            IdentityMemberKeys {
+        pub(crate) fn keys(&self, label: &str) -> KeyringMemberKeys {
+            KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: public_key(&self.signer),
@@ -77,8 +77,8 @@ pub(crate) mod test_fixtures {
             }
         }
 
-        pub(crate) fn signing<'a>(&'a self, at: &'a IsoTimestamp) -> IdentityEventSigning<'a> {
-            IdentityEventSigning {
+        pub(crate) fn signing<'a>(&'a self, at: &'a IsoTimestamp) -> KeyringEventSigning<'a> {
+            KeyringEventSigning {
                 signing_key: &self.signer,
                 created_at: at,
             }
@@ -87,33 +87,33 @@ pub(crate) mod test_fixtures {
 
     /// The invite a joiner holds: its id, key, and the vault DEKs it carries.
     pub(crate) struct InviteJoinFixture<'a> {
-        pub(crate) invite_id: &'a IdentityInviteId,
+        pub(crate) invite_id: &'a KeyringInviteId,
         pub(crate) invite_key: &'a SigningKey,
         pub(crate) vaults: &'a [OpenedVaultDek<'a>],
     }
 
     pub(crate) struct Fixture {
-        pub(crate) identity_id: IdentityId,
+        pub(crate) keyring_id: KeyringId,
         pub(crate) at: IsoTimestamp,
         pub(crate) founder: Installation,
-        pub(crate) log: IdentityControlLog,
+        pub(crate) log: KeyringControlLog,
     }
 
     impl Fixture {
         pub(crate) fn new() -> anyhow::Result<Self> {
-            let identity_id = IdentityId::generate()?;
+            let keyring_id = KeyringId::generate()?;
             let at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
             let founder = Installation::new()?;
-            let genesis = IdentityEvent::genesis(IdentityGenesisRequest {
-                identity_id: &identity_id,
+            let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
+                keyring_id: &keyring_id,
                 founder: founder.keys("Laptop"),
                 signing: founder.signing(&at),
             })?;
-            let log = IdentityControlLog::new(identity_id.clone())
+            let log = KeyringControlLog::new(keyring_id.clone())
                 .insert(genesis)?
                 .log;
             Ok(Self {
-                identity_id,
+                keyring_id,
                 at,
                 founder,
                 log,
@@ -123,8 +123,8 @@ pub(crate) mod test_fixtures {
         pub(crate) fn append(
             &mut self,
             actor: &Installation,
-            operations: Vec<IdentityControlOperation>,
-        ) -> anyhow::Result<(IdentityEvent, IdentityEventInsertStatus)> {
+            operations: Vec<KeyringControlOperation>,
+        ) -> anyhow::Result<(KeyringEvent, KeyringEventInsertStatus)> {
             let event = self
                 .log
                 .build_append(operations, &actor.signing(&self.at))?;
@@ -133,21 +133,21 @@ pub(crate) mod test_fixtures {
             Ok((event, inserted.status))
         }
 
-        pub(crate) fn state(&self) -> anyhow::Result<IdentityControlState> {
-            Ok(IdentityControlState::project(&self.log)?)
+        pub(crate) fn state(&self) -> anyhow::Result<KeyringControlState> {
+            Ok(KeyringControlState::project(&self.log)?)
         }
 
         pub(crate) fn request_join(
             &mut self,
             joiner: &Installation,
-        ) -> anyhow::Result<IdentityEvent> {
+        ) -> anyhow::Result<KeyringEvent> {
             let (event, status) = self.append(
                 joiner,
-                vec![IdentityControlOperation::MemberJoinRequested {
+                vec![KeyringControlOperation::MemberJoinRequested {
                     member: joiner.keys("Phone"),
                 }],
             )?;
-            assert_eq!(status, IdentityEventInsertStatus::Applied);
+            assert_eq!(status, KeyringEventInsertStatus::Applied);
             Ok(event)
         }
 
@@ -159,7 +159,7 @@ pub(crate) mod test_fixtures {
             let key_epoch = epoch_id(store_id.as_str())?;
             let operation =
                 self.state()?
-                    .vault_registration_operation(IdentityVaultRegistration {
+                    .vault_registration_operation(KeyringVaultRegistration {
                         dek: OpenedVaultDek {
                             store_id,
                             key_epoch: &key_epoch,
@@ -175,11 +175,11 @@ pub(crate) mod test_fixtures {
         }
 
         /// The founder issues a one-time invite; returns its id and key.
-        pub(crate) fn issue_invite(&mut self) -> anyhow::Result<(IdentityInviteId, SigningKey)> {
-            let invite_id = IdentityInviteId::generate()?;
+        pub(crate) fn issue_invite(&mut self) -> anyhow::Result<(KeyringInviteId, SigningKey)> {
+            let invite_id = KeyringInviteId::generate()?;
             let invite_key = signing_key();
             let expires_at = IsoTimestamp::from_trusted("2026-10-13T00:00:00Z".to_owned());
-            let operation = IdentityInviteIssue {
+            let operation = KeyringInviteIssue {
                 invite_id: &invite_id,
                 invite_key: &invite_key,
                 expires_at: &expires_at,
@@ -187,7 +187,7 @@ pub(crate) mod test_fixtures {
             .operation();
             let founder = self.founder();
             let (_, status) = self.append(&founder, vec![operation])?;
-            assert_eq!(status, IdentityEventInsertStatus::Applied);
+            assert_eq!(status, KeyringEventInsertStatus::Applied);
             Ok((invite_id, invite_key))
         }
 
@@ -196,9 +196,9 @@ pub(crate) mod test_fixtures {
             &self,
             joiner: &Installation,
             join: &InviteJoinFixture<'_>,
-        ) -> anyhow::Result<IdentityEvent> {
-            let operation = IdentityInviteJoin {
-                identity_id: &self.identity_id,
+        ) -> anyhow::Result<KeyringEvent> {
+            let operation = KeyringInviteJoin {
+                keyring_id: &self.keyring_id,
                 invite_id: join.invite_id,
                 invite_key: join.invite_key,
                 member: &joiner.keys("Phone"),
@@ -218,14 +218,14 @@ pub(crate) mod test_fixtures {
         }
     }
 
-    pub(crate) fn rename(app_id: &nook_auth2::AppId, label: &str) -> IdentityControlOperation {
-        IdentityControlOperation::MemberRenamed {
+    pub(crate) fn rename(app_id: &nook_auth2::AppId, label: &str) -> KeyringControlOperation {
+        KeyringControlOperation::MemberRenamed {
             app_id: app_id.clone(),
             label: MemberLabel::from_trusted(label.to_owned()),
         }
     }
 
-    pub(crate) fn member_label(state: &IdentityControlState, app_id: &nook_auth2::AppId) -> String {
+    pub(crate) fn member_label(state: &KeyringControlState, app_id: &nook_auth2::AppId) -> String {
         state
             .member(app_id)
             .map(|member| member.keys.label.as_str().to_owned())

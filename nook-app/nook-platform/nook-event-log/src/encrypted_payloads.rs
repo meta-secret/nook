@@ -3,8 +3,8 @@
 //! field. These checks need no recipient keys and do not replace authentication.
 
 use crate::{
-    AgeArmoredCiphertext, EpochVaultNameV1, EventResult, IdentityControlOperationV1,
-    IdentityEventV2, IdentityProvenanceV2, VaultEventV2, VaultOperationV2,
+    AgeArmoredCiphertext, EpochVaultNameV1, EventResult, KeyringControlOperationV1, KeyringEventV2,
+    KeyringProvenanceV2, VaultEventV2, VaultOperationV2,
 };
 use nook_auth2::ValidationError;
 
@@ -76,15 +76,15 @@ impl VaultOperationV2 {
     }
 }
 
-impl IdentityEventV2 {
-    /// Check the sealed identity data, including independently signed evidence.
+impl KeyringEventV2 {
+    /// Check the sealed keyring data, including independently signed evidence.
     pub fn validate_encrypted_payloads(&self) -> EventResult<()> {
         for operation in &self.body.operations {
             operation.validate_encrypted_payloads()?;
         }
         match self.provenance() {
-            IdentityProvenanceV2::Unrecorded => {}
-            IdentityProvenanceV2::Recorded { recipients, .. } => {
+            KeyringProvenanceV2::Unrecorded => {}
+            KeyringProvenanceV2::Recorded { recipients, .. } => {
                 for recipient in recipients {
                     if !AgeArmoredCiphertext::is_armored(recipient.ciphertext.as_str()) {
                         return Err(ValidationError::AgeArmoredInvalid.into());
@@ -96,7 +96,7 @@ impl IdentityEventV2 {
     }
 }
 
-impl IdentityControlOperationV1 {
+impl KeyringControlOperationV1 {
     fn validate_encrypted_payloads(&self) -> EventResult<()> {
         let armored = AgeArmoredCiphertext::is_armored;
         let protected = match self {
@@ -114,10 +114,10 @@ impl IdentityControlOperationV1 {
                         && armored(grant.members_key_ciphertext.as_str())
                 })
             }
-            Self::IdentityNamed { recipients } => recipients
+            Self::KeyringNamed { recipients } => recipients
                 .iter()
                 .all(|recipient| armored(recipient.name_ciphertext.as_str())),
-            Self::IdentityCreated { .. }
+            Self::KeyringCreated { .. }
             | Self::MemberJoinRequested { .. }
             | Self::MemberJoinDenied { .. }
             | Self::MemberInvited { .. }
@@ -126,7 +126,7 @@ impl IdentityControlOperationV1 {
             | Self::VaultRemoved { .. }
             | Self::ProviderMounted { .. }
             | Self::ProviderUnmounted { .. }
-            | Self::IdentityPublicNameSet { .. } => true,
+            | Self::KeyringPublicNameSet { .. } => true,
         };
         if !protected {
             return Err(ValidationError::AgeArmoredInvalid.into());
@@ -138,7 +138,7 @@ impl IdentityControlOperationV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identity_control::test_fixtures::Fixture;
+    use crate::keyring_control::test_fixtures::Fixture;
     use crate::test_support::{epoch, signing_key, store};
     use crate::{
         EncryptedSecretPayload, MemberVaultDek, OpaqueCiphertext, SecretFingerprint, SecretId,
@@ -203,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn both_wrapped_keys_in_an_identity_grant_are_required() -> anyhow::Result<()> {
+    fn both_wrapped_keys_in_a_keyring_grant_are_required() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let app = &fixture.founder.app;
         let mut grant = MemberVaultDek {
@@ -211,9 +211,9 @@ mod tests {
             secrets_key_ciphertext: app.seal_utf8("test secrets key")?,
             members_key_ciphertext: app.seal_utf8("test members key")?,
         };
-        let registration = |recipient| -> EventResult<IdentityEventV2> {
+        let registration = |recipient| -> EventResult<KeyringEventV2> {
             fixture.log.build_append(
-                vec![IdentityControlOperationV1::VaultRegistered {
+                vec![KeyringControlOperationV1::VaultRegistered {
                     store_id: store()?,
                     key_epoch: epoch()?,
                     recipients: vec![recipient],
@@ -225,7 +225,7 @@ mod tests {
         grant.members_key_ciphertext =
             AgeArmoredCiphertext::from_trusted_armored("private-input-marker".to_owned());
         let signed = registration(grant)?;
-        signed.validate_envelope(&fixture.identity_id)?;
+        signed.validate_envelope(&fixture.keyring_id)?;
         assert!(signed.validate_encrypted_payloads().is_err());
         Ok(())
     }

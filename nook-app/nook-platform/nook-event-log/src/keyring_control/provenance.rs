@@ -11,7 +11,7 @@ use url::{Host, Url};
 
 use crate::{
     CanonicalEventBodyBytes, Ed25519Signature, EventError, EventId, EventResult,
-    IdentityControlOperation, IdentityEventV2, SigningIdentity,
+    KeyringControlOperation, KeyringEventV2, SigningIdentity,
 };
 
 /// A browser's canonical HTTP(S) origin. Exactly one origin, never a page URL.
@@ -30,7 +30,7 @@ impl TryFrom<String> for CreationOrigin {
             {
                 Ok(Self(raw))
             }
-            _ => Err(EventError::IdentityControlInvalid(
+            _ => Err(EventError::KeyringControlInvalid(
                 "invalid creation origin".to_owned(),
             )),
         }
@@ -69,7 +69,7 @@ impl TryFrom<String> for ObservedRpId {
             {
                 Ok(Self(raw))
             }
-            _ => Err(EventError::IdentityControlInvalid(
+            _ => Err(EventError::KeyringControlInvalid(
                 "invalid creation RP ID".to_owned(),
             )),
         }
@@ -106,7 +106,7 @@ pub struct MemberSealedPlatform {
 /// original signature covers the observation itself, never its storage tag.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", deny_unknown_fields)]
-pub enum IdentityProvenanceV2 {
+pub enum KeyringProvenanceV2 {
     #[default]
     Unrecorded,
     Recorded {
@@ -118,7 +118,7 @@ pub enum IdentityProvenanceV2 {
 }
 
 pub type CreationRpId = Current<CreationRpIdVersions>;
-pub type IdentityProvenance = Current<IdentityProvenanceVersions>;
+pub type KeyringProvenance = Current<KeyringProvenanceVersions>;
 
 impl Versioned for CreationRpIdV1 {
     type Family = CreationRpIdVersions;
@@ -162,26 +162,26 @@ impl VersionFamily for CreationRpIdVersions {
     }
 }
 
-impl Versioned for IdentityProvenanceV2 {
-    type Family = IdentityProvenanceVersions;
+impl Versioned for KeyringProvenanceV2 {
+    type Family = KeyringProvenanceVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
-pub enum IdentityProvenanceVersions {
-    V2(IdentityProvenanceV2),
+pub enum KeyringProvenanceVersions {
+    V2(KeyringProvenanceV2),
 }
 
-impl From<IdentityProvenanceV2> for IdentityProvenanceVersions {
-    fn from(value: IdentityProvenanceV2) -> Self {
+impl From<KeyringProvenanceV2> for KeyringProvenanceVersions {
+    fn from(value: KeyringProvenanceV2) -> Self {
         Self::V2(value)
     }
 }
 
-impl VersionFamily for IdentityProvenanceVersions {
-    const ID: ObjectId = ObjectId::IdentityProvenance;
-    type Current = IdentityProvenanceV2;
+impl VersionFamily for KeyringProvenanceVersions {
+    const ID: ObjectId = ObjectId::KeyringProvenance;
+    type Current = KeyringProvenanceV2;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -192,13 +192,13 @@ impl VersionFamily for IdentityProvenanceVersions {
     fn curr(self) -> Current<Self> {
         let Self::V2(provenance) = self;
         match provenance {
-            IdentityProvenanceV2::Unrecorded => IdentityProvenanceV2::Unrecorded,
-            IdentityProvenanceV2::Recorded {
+            KeyringProvenanceV2::Unrecorded => KeyringProvenanceV2::Unrecorded,
+            KeyringProvenanceV2::Recorded {
                 origin,
                 rp_id,
                 recipients,
                 signature,
-            } => IdentityProvenanceV2::Recorded {
+            } => KeyringProvenanceV2::Recorded {
                 origin,
                 rp_id: rp_id.curr().into(),
                 recipients,
@@ -208,16 +208,17 @@ impl VersionFamily for IdentityProvenanceVersions {
     }
 }
 
-impl IdentityProvenanceVersions {
+impl KeyringProvenanceVersions {
     pub(super) fn unrecorded() -> Self {
-        Self::V2(IdentityProvenance::Unrecorded)
+        Self::V2(KeyringProvenance::Unrecorded)
     }
 }
 
 /// The signature domain is independent of the storage revision.
 #[derive(Serialize)]
 enum SignaturePurpose {
-    IdentityProvenanceV1,
+    #[serde(rename = "IdentityProvenanceV1")]
+    KeyringProvenanceV1,
 }
 
 #[derive(Serialize)]
@@ -251,10 +252,10 @@ pub enum EventCopyComparison {
     Diverged,
 }
 
-impl IdentityEventV2 {
+impl KeyringEventV2 {
     #[must_use]
-    pub fn provenance(&self) -> &IdentityProvenance {
-        let IdentityProvenanceVersions::V2(evidence) = &self.provenance;
+    pub fn provenance(&self) -> &KeyringProvenance {
+        let KeyringProvenanceVersions::V2(evidence) = &self.provenance;
         evidence
     }
 
@@ -265,13 +266,13 @@ impl IdentityEventV2 {
             _ if self.body != other.body || self.signature != other.signature => {
                 EventCopyComparison::Diverged
             }
-            (IdentityProvenance::Unrecorded, IdentityProvenance::Recorded { .. })
-                if other.validate_envelope(&self.body.identity_id).is_ok() =>
+            (KeyringProvenance::Unrecorded, KeyringProvenance::Recorded { .. })
+                if other.validate_envelope(&self.body.keyring_id).is_ok() =>
             {
                 EventCopyComparison::PreferIncoming
             }
-            (IdentityProvenance::Recorded { .. }, IdentityProvenance::Unrecorded)
-                if self.validate_envelope(&self.body.identity_id).is_ok() =>
+            (KeyringProvenance::Recorded { .. }, KeyringProvenance::Unrecorded)
+                if self.validate_envelope(&self.body.keyring_id).is_ok() =>
             {
                 EventCopyComparison::KeepExisting
             }
@@ -281,15 +282,15 @@ impl IdentityEventV2 {
 
     fn provenance_id(&self) -> EventResult<EventId> {
         match self.body.operations.as_slice() {
-            [IdentityControlOperation::IdentityCreated { .. }] => self.id(),
+            [KeyringControlOperation::KeyringCreated { .. }] => self.id(),
             operations
                 if operations
                     .iter()
-                    .any(|op| matches!(op, IdentityControlOperation::VaultRegistered { .. })) =>
+                    .any(|op| matches!(op, KeyringControlOperation::VaultRegistered { .. })) =>
             {
                 self.id()
             }
-            _ => Err(EventError::IdentityControlInvalid(
+            _ => Err(EventError::KeyringControlInvalid(
                 "provenance requires keyring creation or vault registration".to_owned(),
             )),
         }
@@ -303,14 +304,14 @@ impl IdentityEventV2 {
             signer,
         } = request;
         let message = ProvenanceMessage {
-            purpose: SignaturePurpose::IdentityProvenanceV1,
+            purpose: SignaturePurpose::KeyringProvenanceV1,
             event_id: self.provenance_id()?,
             origin: &origin,
             rp_id: &rp_id,
             recipients: &recipients,
         };
         let signature = Ed25519Signature::sign(&message.canonical_bytes()?, signer.signing_key());
-        self.provenance = IdentityProvenanceVersions::V2(IdentityProvenance::Recorded {
+        self.provenance = KeyringProvenanceVersions::V2(KeyringProvenance::Recorded {
             origin,
             rp_id: rp_id.into(),
             recipients,
@@ -320,7 +321,7 @@ impl IdentityEventV2 {
     }
 
     pub(super) fn verify_provenance(&self, key: &VerifyingKey) -> EventResult<()> {
-        let IdentityProvenance::Recorded {
+        let KeyringProvenance::Recorded {
             origin,
             rp_id,
             recipients,
@@ -330,7 +331,7 @@ impl IdentityEventV2 {
             return Ok(());
         };
         let message = ProvenanceMessage {
-            purpose: SignaturePurpose::IdentityProvenanceV1,
+            purpose: SignaturePurpose::KeyringProvenanceV1,
             event_id: self.provenance_id()?,
             origin,
             rp_id: rp_id.signed(),
@@ -343,11 +344,20 @@ impl IdentityEventV2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identity_control::test_fixtures::{
-        AppKey, IdentityControlLog, IdentityEventInsertStatus, IdentityEventSigning,
-        IdentityGenesisRequest, IdentityId, IdentityMemberKeys, IsoTimestamp, MemberLabel,
+    use crate::keyring_control::test_fixtures::{
+        AppKey, IsoTimestamp, KeyringControlLog, KeyringEventInsertStatus, KeyringEventSigning,
+        KeyringGenesisRequest, KeyringId, KeyringMemberKeys, MemberLabel,
     };
-    use crate::{IdentityEvent, IdentityEventVersions};
+    use crate::{KeyringEvent, KeyringEventVersions};
+
+    #[test]
+    fn provenance_retains_its_signature_domain() -> serde_json::Result<()> {
+        assert_eq!(
+            serde_json::to_string(&SignaturePurpose::KeyringProvenanceV1)?,
+            r#""IdentityProvenanceV1""#
+        );
+        Ok(())
+    }
 
     #[test]
     fn only_canonical_site_origins_and_bare_rp_hosts_are_recordable() -> anyhow::Result<()> {
@@ -396,14 +406,14 @@ mod tests {
 
     struct Author {
         signer: SigningIdentity,
-        member: IdentityMemberKeys,
+        member: KeyringMemberKeys,
     }
 
     impl Author {
         fn new() -> anyhow::Result<Self> {
             let (signer, _) = SigningIdentity::generate()?;
             let app = AppKey::generate()?;
-            let member = IdentityMemberKeys {
+            let member = KeyringMemberKeys {
                 app_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
                 signing_public_key: signer.public_key(),
@@ -412,11 +422,11 @@ mod tests {
             Ok(Self { signer, member })
         }
 
-        fn genesis(&self) -> anyhow::Result<IdentityEvent> {
-            Ok(IdentityEvent::genesis(IdentityGenesisRequest {
-                identity_id: &IdentityId::generate()?,
+        fn genesis(&self) -> anyhow::Result<KeyringEvent> {
+            Ok(KeyringEvent::genesis(KeyringGenesisRequest {
+                keyring_id: &KeyringId::generate()?,
                 founder: self.member.clone(),
-                signing: IdentityEventSigning {
+                signing: KeyringEventSigning {
                     signing_key: self.signer.signing_key(),
                     created_at: &IsoTimestamp::parse("2026-10-12T00:00:00Z")?,
                 },
@@ -442,10 +452,10 @@ mod tests {
             .clone()
             .with_provenance(author.evidence("https://app.nokey.sh")?)?;
         let storage = annotated.serialize_storage_yaml()?;
-        assert_eq!(IdentityEvent::parse_storage_bytes(&storage)?, annotated);
-        let unrecorded = IdentityEvent::parse_storage_bytes(&bare.serialize_storage_yaml()?)?;
+        assert_eq!(KeyringEvent::parse_storage_bytes(&storage)?, annotated);
+        let unrecorded = KeyringEvent::parse_storage_bytes(&bare.serialize_storage_yaml()?)?;
         assert_eq!(unrecorded, bare);
-        let id = &bare.body.identity_id;
+        let id = &bare.body.keyring_id;
         assert_eq!(
             unrecorded.validate_envelope(id)?,
             annotated.validate_envelope(id)?
@@ -459,11 +469,11 @@ mod tests {
             EventCopyComparison::KeepExisting
         );
         for (first, next) in [(&unrecorded, &annotated), (&annotated, &unrecorded)] {
-            let log = IdentityControlLog::new(id.clone())
+            let log = KeyringControlLog::new(id.clone())
                 .insert(first.clone())?
                 .log;
             let merged = log.insert(next.clone())?;
-            assert_eq!(merged.status, IdentityEventInsertStatus::Duplicate);
+            assert_eq!(merged.status, KeyringEventInsertStatus::Duplicate);
             assert_eq!(
                 merged.log.storage_bytes()?,
                 vec![(annotated.id()?, storage.clone())]
@@ -478,7 +488,7 @@ mod tests {
         let event = author
             .genesis()?
             .with_provenance(author.evidence("https://app.nokey.sh")?)?;
-        let IdentityProvenance::Recorded {
+        let KeyringProvenance::Recorded {
             origin,
             rp_id,
             recipients,
@@ -490,10 +500,10 @@ mod tests {
         let positional =
             serde_json::to_string(&("Recorded", origin, rp_id, recipients, signature))?;
         let named = serde_json::to_string(event.provenance())?;
-        let json = serde_json::to_string(&IdentityEventVersions::V2(event))?;
+        let json = serde_json::to_string(&KeyringEventVersions::V2(event))?;
         let altered = json.replacen(&named, &positional, 1);
         assert_ne!(altered, json);
-        assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
+        assert!(KeyringEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
         Ok(())
     }
 
@@ -503,7 +513,7 @@ mod tests {
         let event = author
             .genesis()?
             .with_provenance(author.evidence("https://app.nokey.sh")?)?;
-        let json = serde_json::to_string(&IdentityEventVersions::V2(event))?;
+        let json = serde_json::to_string(&KeyringEventVersions::V2(event))?;
         for malformed in [
             r#"[1,"nokey.sh"]"#,
             "[0,null]",
@@ -513,7 +523,7 @@ mod tests {
         ] {
             let altered = json.replacen(r#"{"state":"Observed","id":"nokey.sh"}"#, malformed, 1);
             assert_ne!(altered, json);
-            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
+            assert!(KeyringEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
         }
         Ok(())
     }
@@ -524,7 +534,7 @@ mod tests {
         let event = author
             .genesis()?
             .with_provenance(author.evidence("https://app.nokey.sh")?)?;
-        let json = serde_json::to_string(&IdentityEventVersions::V2(event))?;
+        let json = serde_json::to_string(&KeyringEventVersions::V2(event))?;
         for (field, replacement) in [
             (
                 r#""provenance":{"version":"V2""#,
@@ -552,7 +562,7 @@ mod tests {
         ] {
             let altered = json.replacen(field, replacement, 1);
             assert_ne!(altered, json);
-            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
+            assert!(KeyringEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
         }
         Ok(())
     }
@@ -577,7 +587,7 @@ mod tests {
             different.serialize_storage_yaml()?,
         ];
         let Err(rejection) =
-            IdentityControlLog::new(bare.body.identity_id.clone()).union_storage_bytes(&batch)
+            KeyringControlLog::new(bare.body.keyring_id.clone()).union_storage_bytes(&batch)
         else {
             anyhow::bail!("conflicting signed copies cannot be merged");
         };
@@ -589,7 +599,7 @@ mod tests {
         transplanted.provenance = annotated.provenance.clone();
         assert!(
             transplanted
-                .validate_envelope(&transplanted.body.identity_id)
+                .validate_envelope(&transplanted.body.keyring_id)
                 .is_err()
         );
         assert_eq!(
@@ -598,12 +608,12 @@ mod tests {
         );
         let mut tampered = annotated;
         let mut evidence = tampered.provenance.curr();
-        let IdentityProvenance::Recorded { rp_id, .. } = &mut evidence else {
+        let KeyringProvenance::Recorded { rp_id, .. } = &mut evidence else {
             anyhow::bail!("missing signed evidence");
         };
         *rp_id = CreationRpIdVersions::V1(CreationRpId::Unrecorded);
-        tampered.provenance = IdentityProvenanceVersions::V2(evidence);
-        assert!(tampered.validate_envelope(&bare.body.identity_id).is_err());
+        tampered.provenance = KeyringProvenanceVersions::V2(evidence);
+        assert!(tampered.validate_envelope(&bare.body.keyring_id).is_err());
         assert_eq!(bare.compare_copy(&tampered), EventCopyComparison::Diverged);
         assert_eq!(tampered.compare_copy(&bare), EventCopyComparison::Diverged);
         let mut invalid = bare.clone();

@@ -1,4 +1,4 @@
-//! Signed identity control event envelope and typed control operations.
+//! Signed keyring control event envelope and typed control operations.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -15,24 +15,24 @@ use nook_app_common::{
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
-    DeviceSigningPublicKeyV1, IdentityId, IdentityInviteId, IsoTimestamp, MemberLabel,
+    DeviceSigningPublicKeyV1, IsoTimestamp, KeyringId, KeyringInviteId, MemberLabel,
     PublicKeyringLabel, RecoverySealedSecret, RecoveryStrengthV1, S3KeyPrefixV1,
     S3KeyPrefixVersions, StoreId,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use super::IdentityProvenanceVersions;
+use super::KeyringProvenanceVersions;
 use crate::canonical::{Ed25519Signature, EventId};
 use crate::signing::SigningIdentity;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 
-/// Supported `schema_version` values on the identity control wire.
+/// Supported `schema_version` values on the keyring control wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct IdentityEventSchemaVersion(u32);
+pub struct KeyringEventSchemaVersion(u32);
 
-impl IdentityEventSchemaVersion {
+impl KeyringEventSchemaVersion {
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/identity-event.json");
 
@@ -50,12 +50,12 @@ impl IdentityEventSchemaVersion {
     fn require_supported(self) -> EventResult<()> {
         match self {
             version if version.is_supported() => Ok(()),
-            version => Err(EventError::UnsupportedIdentitySchemaVersion { version }),
+            version => Err(EventError::UnsupportedKeyringSchemaVersion { version }),
         }
     }
 }
 
-impl fmt::Display for IdentityEventSchemaVersion {
+impl fmt::Display for KeyringEventSchemaVersion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
     }
@@ -63,7 +63,7 @@ impl fmt::Display for IdentityEventSchemaVersion {
 
 const PROVIDER_MOUNT_ID_PREFIX: &str = "mnt_";
 
-/// Stable identifier of one provider mount in an identity (`mnt_{token}`).
+/// Stable identifier of one provider mount in a keyring (`mnt_{token}`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ProviderMountId(String);
@@ -71,7 +71,7 @@ pub struct ProviderMountId(String);
 impl ProviderMountId {
     pub fn generate() -> EventResult<Self> {
         let token = CompactToken::generate()
-            .map_err(|error| EventError::IdentityControlInvalid(error.to_string()))?;
+            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
         Ok(Self(format!(
             "{PROVIDER_MOUNT_ID_PREFIX}{}",
             token.as_str()
@@ -82,7 +82,7 @@ impl ProviderMountId {
         let trimmed = raw.trim();
         match trimmed.strip_prefix(PROVIDER_MOUNT_ID_PREFIX) {
             Some(token) if CompactToken::is_valid(token) => Ok(Self(trimmed.to_owned())),
-            _ => Err(EventError::IdentityControlInvalid(format!(
+            _ => Err(EventError::KeyringControlInvalid(format!(
                 "invalid provider mount id {trimmed:?}"
             ))),
         }
@@ -113,30 +113,30 @@ impl fmt::Display for ProviderMountId {
     }
 }
 
-/// Public keys of one app-key installation in an identity.
+/// Public keys of one app-key installation in a keyring.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub struct IdentityMemberKeys {
+pub struct KeyringMemberKeys {
     pub app_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub signing_public_key: DeviceSigningPublicKeyV1,
     pub label: MemberLabel,
 }
 
-impl IdentityMemberKeys {
+impl KeyringMemberKeys {
     /// Validate the key tuple and return the member's event actor id.
     pub fn signing_actor(&self) -> EventResult<AuthKeyId> {
         if self.signing_public_key.is_empty() {
-            return Err(EventError::IdentityControlInvalid(
-                "identity members require an Ed25519 signing key".to_owned(),
+            return Err(EventError::KeyringControlInvalid(
+                "keyring members require an Ed25519 signing key".to_owned(),
             ));
         }
         let derived = self
             .encryption_public_key
             .try_app_id()
-            .map_err(|error| EventError::IdentityControlInvalid(error.to_string()))?;
+            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
         if derived != self.app_id {
-            return Err(EventError::IdentityControlInvalid(format!(
+            return Err(EventError::KeyringControlInvalid(format!(
                 "app id {} does not match its encryption public key",
                 self.app_id
             )));
@@ -146,11 +146,11 @@ impl IdentityMemberKeys {
 }
 
 /// The device a member's app runs on. Apps on one device are lost together
-/// with it, so they protect the identity as one device.
+/// with it, so they protect the keyring as one device.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum MemberDeviceV1 {
-    /// A device of its own, as far as the identity knows.
+    /// A device of its own, as far as the keyring knows.
     Own,
     /// The device of another member: the web app adds the browser extension
     /// that connects to it in the same browser.
@@ -193,7 +193,7 @@ pub struct MemberVaultDek {
     pub members_key_ciphertext: AgeArmoredCiphertext,
 }
 
-/// The identity's name sealed to one member's encryption public key, so a
+/// The keyring's name sealed to one member's encryption public key, so a
 /// member's device can show it while the provider sees only ciphertext.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -205,20 +205,20 @@ pub struct MemberSealedName {
 /// A vault DEK pair at one vault key epoch, wrapped to the member being approved.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub struct IdentityVaultDekGrant {
+pub struct KeyringVaultDekGrant {
     pub store_id: StoreId,
     pub key_epoch: EventId,
     pub secrets_key_ciphertext: AgeArmoredCiphertext,
     pub members_key_ciphertext: AgeArmoredCiphertext,
 }
 
-/// Credential-free replication target of an identity mount.
+/// Credential-free replication target of a keyring mount.
 ///
 /// Google Drive and iCloud mounts are always shared: each installation signs
 /// in with its own authorized account, and no OAuth token enters the log.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum IdentityMountTargetV1 {
+pub enum KeyringMountTargetV1 {
     Github {
         repository: String,
     },
@@ -238,20 +238,20 @@ pub enum IdentityMountTargetV1 {
     S3(S3MountTarget),
 }
 
-pub type IdentityMountTarget = Current<IdentityMountTargetVersions>;
+pub type KeyringMountTarget = Current<KeyringMountTargetVersions>;
 
-impl Versioned for IdentityMountTargetV1 {
-    type Family = IdentityMountTargetVersions;
+impl Versioned for KeyringMountTargetV1 {
+    type Family = KeyringMountTargetVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
-pub enum IdentityMountTargetVersions {
-    V1(IdentityMountTargetV1),
+pub enum KeyringMountTargetVersions {
+    V1(KeyringMountTargetV1),
 }
 
-impl VersionFamily for IdentityMountTargetVersions {
-    const ID: ObjectId = ObjectId::IdentityMountTarget;
-    type Current = IdentityMountTargetV1;
+impl VersionFamily for KeyringMountTargetVersions {
+    const ID: ObjectId = ObjectId::KeyringMountTarget;
+    type Current = KeyringMountTargetV1;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -262,14 +262,14 @@ impl VersionFamily for IdentityMountTargetVersions {
     fn curr(self) -> Current<Self> {
         let Self::V1(target) = self;
         match target {
-            IdentityMountTargetV1::S3(mut s3) => {
+            KeyringMountTargetV1::S3(mut s3) => {
                 s3.key_prefix = S3KeyPrefixVersions::V1(s3.key_prefix).curr();
-                IdentityMountTargetV1::S3(s3)
+                KeyringMountTargetV1::S3(s3)
             }
-            IdentityMountTargetV1::Github { .. }
-            | IdentityMountTargetV1::GoogleDrive { .. }
-            | IdentityMountTargetV1::ICloud { .. }
-            | IdentityMountTargetV1::LocalFolder { .. } => target,
+            KeyringMountTargetV1::Github { .. }
+            | KeyringMountTargetV1::GoogleDrive { .. }
+            | KeyringMountTargetV1::ICloud { .. }
+            | KeyringMountTargetV1::LocalFolder { .. } => target,
         }
     }
 }
@@ -295,13 +295,13 @@ impl S3MountTarget {
     }
 }
 
-/// One sync-provider mount owned by an identity.
+/// One sync-provider mount owned by a keyring.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub struct IdentityProviderMount {
+pub struct KeyringProviderMount {
     pub mount_id: ProviderMountId,
     pub label: String,
-    pub target: IdentityMountTargetV1,
+    pub target: KeyringMountTargetV1,
 }
 
 /// A one-time invitation a member issues with an enrollment code. The code's
@@ -310,26 +310,26 @@ pub struct IdentityProviderMount {
 /// invite is used once.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub struct IdentityInvite {
-    pub invite_id: IdentityInviteId,
+pub struct KeyringInvite {
+    pub invite_id: KeyringInviteId,
     pub signing_public_key: DeviceSigningPublicKeyV1,
     pub expires_at: IsoTimestamp,
 }
 
 /// Named values that bind an invite to the member who uses it.
-pub struct IdentityInviteProof<'a> {
-    pub identity_id: &'a IdentityId,
-    pub invite_id: &'a IdentityInviteId,
-    pub member: &'a IdentityMemberKeys,
+pub struct KeyringInviteProof<'a> {
+    pub keyring_id: &'a KeyringId,
+    pub invite_id: &'a KeyringInviteId,
+    pub member: &'a KeyringMemberKeys,
 }
 
 const INVITE_PROOF_PURPOSE: &str = "nook-identity-invite-join-v1";
 
-impl IdentityInviteProof<'_> {
+impl KeyringInviteProof<'_> {
     fn message(&self) -> EventResult<CanonicalEventBodyBytes> {
         CanonicalEventBodyBytes::from_json(&serde_json::json!({
             "purpose": INVITE_PROOF_PURPOSE,
-            "identity_id": self.identity_id.as_str(),
+            "identity_id": self.keyring_id.as_str(),
             "invite_id": self.invite_id.as_str(),
             "app_id": self.member.app_id.as_str(),
             "encryption_public_key": self.member.encryption_public_key.as_str(),
@@ -343,26 +343,27 @@ impl IdentityInviteProof<'_> {
     }
 
     /// Whether `signature` is the invite key's proof over this member.
-    pub fn verify(&self, invite: &IdentityInvite, signature: &Ed25519Signature) -> EventResult<()> {
+    pub fn verify(&self, invite: &KeyringInvite, signature: &Ed25519Signature) -> EventResult<()> {
         let invite_key =
             SigningIdentity::verifying_key_from_public_key_hex(invite.signing_public_key.as_str())?;
         signature.verify(&self.message()?, &invite_key)
     }
 }
 
-/// Atomic operations recorded in the identity control log.
+/// Atomic operations recorded in the keyring control log.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "kebab-case")]
-pub enum IdentityControlOperationV1 {
-    IdentityCreated {
-        founder: IdentityMemberKeys,
+pub enum KeyringControlOperationV1 {
+    #[serde(rename = "identity-created")]
+    KeyringCreated {
+        founder: KeyringMemberKeys,
     },
     MemberJoinRequested {
-        member: IdentityMemberKeys,
+        member: KeyringMemberKeys,
     },
     MemberApproved {
-        member: IdentityMemberKeys,
-        vault_deks: Vec<IdentityVaultDekGrant>,
+        member: KeyringMemberKeys,
+        vault_deks: Vec<KeyringVaultDekGrant>,
         /// The device it runs on, as the approving member knows it.
         device: MemberDeviceV1,
     },
@@ -371,23 +372,23 @@ pub enum IdentityControlOperationV1 {
     },
     /// A member issued a one-time invite with an enrollment code.
     MemberInvited {
-        invite: IdentityInvite,
+        invite: KeyringInvite,
     },
     /// The holder of an invite joins: it signs the event with its own app
     /// key, proves the invite key over that key, and records the vault DEKs
     /// the code carried, wrapped to itself. No member approves it.
     MemberJoinedByInvite {
-        invite_id: IdentityInviteId,
-        member: IdentityMemberKeys,
+        invite_id: KeyringInviteId,
+        member: KeyringMemberKeys,
         invite_signature: Ed25519Signature,
-        vault_deks: Vec<IdentityVaultDekGrant>,
+        vault_deks: Vec<KeyringVaultDekGrant>,
     },
     /// A member adds a recovery passphrase: a member whose private keys are
     /// sealed under generated words. It receives every vault DEK like any
     /// member, may approve one new app key on its own device at a time, and
     /// is never counted as a device.
     RecoveryKeyAdded {
-        member: IdentityMemberKeys,
+        member: KeyringMemberKeys,
         sealed_secret: RecoverySealedSecret,
         strength: RecoveryStrengthV1,
     },
@@ -408,42 +409,44 @@ pub enum IdentityControlOperationV1 {
         key_epoch: EventId,
         recipients: Vec<MemberVaultDek>,
     },
-    /// The vault is deleted from the identity everywhere. Permanent: later or
+    /// The vault is deleted from the keyring everywhere. Permanent: later or
     /// concurrent grants for the same store do not bring it back.
     VaultRemoved {
         store_id: StoreId,
     },
     ProviderMounted {
-        mount: IdentityProviderMount,
+        mount: KeyringProviderMount,
     },
     ProviderUnmounted {
         mount_id: ProviderMountId,
     },
-    /// The identity's name, sealed to every member. The latest naming
+    /// The keyring's name, sealed to every member. The latest naming
     /// replaces any earlier one.
-    IdentityNamed {
+    #[serde(rename = "identity-named")]
+    KeyringNamed {
         recipients: Vec<MemberSealedName>,
     },
     /// A display name an active app member explicitly publishes to the keyring log.
-    IdentityPublicNameSet {
+    #[serde(rename = "identity-public-name-set")]
+    KeyringPublicNameSet {
         name: PublicKeyringLabel,
     },
 }
 
-pub type IdentityControlOperation = Current<IdentityControlOperationVersions>;
+pub type KeyringControlOperation = Current<KeyringControlOperationVersions>;
 
-impl Versioned for IdentityControlOperationV1 {
-    type Family = IdentityControlOperationVersions;
+impl Versioned for KeyringControlOperationV1 {
+    type Family = KeyringControlOperationVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
-pub enum IdentityControlOperationVersions {
-    V1(IdentityControlOperationV1),
+pub enum KeyringControlOperationVersions {
+    V1(KeyringControlOperationV1),
 }
 
-impl VersionFamily for IdentityControlOperationVersions {
-    const ID: ObjectId = ObjectId::IdentityControlOperation;
-    type Current = IdentityControlOperationV1;
+impl VersionFamily for KeyringControlOperationVersions {
+    const ID: ObjectId = ObjectId::KeyringControlOperation;
+    type Current = KeyringControlOperationV1;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -461,47 +464,48 @@ impl VersionFamily for IdentityControlOperationVersions {
 /// for signature verification and content addressing across envelope revisions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub struct IdentityEventBody {
-    pub schema_version: IdentityEventSchemaVersion,
-    pub identity_id: IdentityId,
+pub struct KeyringEventBody {
+    pub schema_version: KeyringEventSchemaVersion,
+    #[serde(rename = "identity_id")]
+    pub keyring_id: KeyringId,
     pub actor_id: AuthKeyId,
     pub actor_signing_public_key: DeviceSigningPublicKeyV1,
     pub parents: Vec<EventId>,
     pub created_at: IsoTimestamp,
-    pub operations: Vec<IdentityControlOperationV1>,
+    pub operations: Vec<KeyringControlOperationV1>,
 }
 
 /// The envelope revision and provenance stay outside the signed body.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct IdentityEventV2 {
-    pub body: IdentityEventBody,
+pub struct KeyringEventV2 {
+    pub body: KeyringEventBody,
     pub signature: Ed25519Signature,
-    pub provenance: IdentityProvenanceVersions,
+    pub provenance: KeyringProvenanceVersions,
 }
 
-pub type IdentityEvent = Current<IdentityEventVersions>;
+pub type KeyringEvent = Current<KeyringEventVersions>;
 
-impl Versioned for IdentityEventV2 {
-    type Family = IdentityEventVersions;
+impl Versioned for KeyringEventV2 {
+    type Family = KeyringEventVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
-pub enum IdentityEventVersions {
-    V2(IdentityEventV2),
+pub enum KeyringEventVersions {
+    V2(KeyringEventV2),
 }
 
-impl From<IdentityEventV2> for IdentityEventVersions {
-    fn from(event: IdentityEventV2) -> Self {
+impl From<KeyringEventV2> for KeyringEventVersions {
+    fn from(event: KeyringEventV2) -> Self {
         Self::V2(event)
     }
 }
 
-impl VersionFamily for IdentityEventVersions {
-    const ID: ObjectId = ObjectId::IdentityEvent;
-    type Current = IdentityEventV2;
+impl VersionFamily for KeyringEventVersions {
+    const ID: ObjectId = ObjectId::KeyringEvent;
+    type Current = KeyringEventV2;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -517,12 +521,12 @@ impl VersionFamily for IdentityEventVersions {
     }
 }
 
-impl IdentityEventV2 {
+impl KeyringEventV2 {
     pub fn id(&self) -> EventResult<EventId> {
         self.body.event_id()
     }
 
-    pub fn sign(body: IdentityEventBody, signing_key: &SigningKey) -> EventResult<Self> {
+    pub fn sign(body: KeyringEventBody, signing_key: &SigningKey) -> EventResult<Self> {
         let actor = SigningIdentity::actor_id_for_verifying_key(&signing_key.verifying_key())?;
         if actor != body.actor_id {
             return Err(EventError::ActorSigningKeyMismatch {
@@ -535,7 +539,7 @@ impl IdentityEventV2 {
         Ok(Self {
             body,
             signature,
-            provenance: IdentityProvenanceVersions::unrecorded(),
+            provenance: KeyringProvenanceVersions::unrecorded(),
         })
     }
 
@@ -558,20 +562,20 @@ impl IdentityEventV2 {
         self.verify_provenance(&verifying_key)
     }
 
-    /// Validate schema, identity binding, structure, and signature. Causal
-    /// authorization is checked by [`crate::IdentityControlLog`].
-    pub fn validate_envelope(&self, expected: &IdentityId) -> EventResult<EventId> {
+    /// Validate schema, keyring binding, structure, and signature. Causal
+    /// authorization is checked by [`crate::KeyringControlLog`].
+    pub fn validate_envelope(&self, expected: &KeyringId) -> EventResult<EventId> {
         let body = &self.body;
         body.schema_version.require_supported()?;
-        if &body.identity_id != expected {
-            return Err(EventError::IdentityControlInvalid(format!(
-                "event belongs to identity {} instead of {}",
-                body.identity_id, expected
+        if &body.keyring_id != expected {
+            return Err(EventError::KeyringControlInvalid(format!(
+                "event belongs to keyring {} instead of {}",
+                body.keyring_id, expected
             )));
         }
         if body.operations.is_empty() {
-            return Err(EventError::IdentityControlInvalid(
-                "identity events require at least one operation".to_owned(),
+            return Err(EventError::KeyringControlInvalid(
+                "keyring events require at least one operation".to_owned(),
             ));
         }
         for parent in &body.parents {
@@ -589,7 +593,7 @@ impl IdentityEventV2 {
         let beside_itself = self.body.operations.iter().any(|operation| {
             matches!(
                 operation,
-                IdentityControlOperation::MemberApproved {
+                KeyringControlOperation::MemberApproved {
                     member,
                     device: MemberDevice::SameAs { app_id },
                     ..
@@ -597,7 +601,7 @@ impl IdentityEventV2 {
             )
         });
         if beside_itself {
-            return Err(EventError::IdentityControlInvalid(
+            return Err(EventError::KeyringControlInvalid(
                 "a member cannot share a device with itself".to_owned(),
             ));
         }
@@ -607,7 +611,7 @@ impl IdentityEventV2 {
     /// A recovery passphrase is a member tuple like any other.
     fn check_recovery_members(&self) -> EventResult<()> {
         for operation in &self.body.operations {
-            if let IdentityControlOperation::RecoveryKeyAdded { member, .. } = operation {
+            if let KeyringControlOperation::RecoveryKeyAdded { member, .. } = operation {
                 member.signing_actor()?;
             }
         }
@@ -619,65 +623,63 @@ impl IdentityEventV2 {
         let creates = body
             .operations
             .iter()
-            .filter(|operation| {
-                matches!(operation, IdentityControlOperation::IdentityCreated { .. })
-            })
+            .filter(|operation| matches!(operation, KeyringControlOperation::KeyringCreated { .. }))
             .count();
         match (body.is_genesis(), body.operations.as_slice()) {
-            (true, [IdentityControlOperation::IdentityCreated { founder }]) => {
+            (true, [KeyringControlOperation::KeyringCreated { founder }]) => {
                 if founder.signing_actor()? != body.actor_id {
-                    return Err(EventError::IdentityControlInvalid(
-                        "identity genesis must be signed by its founder".to_owned(),
+                    return Err(EventError::KeyringControlInvalid(
+                        "keyring genesis must be signed by its founder".to_owned(),
                     ));
                 }
                 return Ok(());
             }
             (true, _) => {
-                return Err(EventError::IdentityControlInvalid(
-                    "identity genesis must be one identity-created operation".to_owned(),
+                return Err(EventError::KeyringControlInvalid(
+                    "keyring genesis must be one identity-created operation".to_owned(),
                 ));
             }
             (false, _) if creates > 0 => {
-                return Err(EventError::IdentityControlInvalid(
-                    "only the parentless genesis may create an identity".to_owned(),
+                return Err(EventError::KeyringControlInvalid(
+                    "only the parentless genesis may create a keyring".to_owned(),
                 ));
             }
             (false, _) => {}
         }
         for operation in &body.operations {
             match operation {
-                IdentityControlOperation::MemberJoinRequested { member } => {
+                KeyringControlOperation::MemberJoinRequested { member } => {
                     if body.operations.len() != 1 || member.signing_actor()? != body.actor_id {
-                        return Err(EventError::IdentityControlInvalid(
+                        return Err(EventError::KeyringControlInvalid(
                             "a join request must be the sole operation, signed by the joiner"
                                 .to_owned(),
                         ));
                     }
                 }
-                IdentityControlOperation::MemberApproved {
+                KeyringControlOperation::MemberApproved {
                     member, vault_deks, ..
                 } => {
                     member.signing_actor()?;
                     Self::check_one_grant_per_vault(vault_deks)?;
                 }
-                IdentityControlOperation::MemberInvited { invite } => {
+                KeyringControlOperation::MemberInvited { invite } => {
                     SigningIdentity::verifying_key_from_public_key_hex(
                         invite.signing_public_key.as_str(),
                     )?;
                 }
-                IdentityControlOperation::MemberJoinedByInvite {
+                KeyringControlOperation::MemberJoinedByInvite {
                     member, vault_deks, ..
                 } => {
                     if body.operations.len() != 1 || member.signing_actor()? != body.actor_id {
-                        return Err(EventError::IdentityControlInvalid(
+                        return Err(EventError::KeyringControlInvalid(
                             "an invite join must be the sole operation, signed by the joiner"
                                 .to_owned(),
                         ));
                     }
                     Self::check_one_grant_per_vault(vault_deks)?;
                 }
-                IdentityControlOperation::VaultRegistered { recipients, .. }
-                | IdentityControlOperation::VaultDekGranted { recipients, .. } => {
+                KeyringControlOperation::VaultRegistered { recipients, .. }
+                | KeyringControlOperation::VaultDekGranted { recipients, .. } => {
                     let mut apps = recipients
                         .iter()
                         .map(|recipient| &recipient.app_id)
@@ -685,12 +687,12 @@ impl IdentityEventV2 {
                     apps.sort();
                     apps.dedup();
                     if apps.len() != recipients.len() || recipients.is_empty() {
-                        return Err(EventError::IdentityControlInvalid(
+                        return Err(EventError::KeyringControlInvalid(
                             "vault DEK recipients must be non-empty and unique".to_owned(),
                         ));
                     }
                 }
-                IdentityControlOperation::IdentityNamed { recipients } => {
+                KeyringControlOperation::KeyringNamed { recipients } => {
                     let mut apps = recipients
                         .iter()
                         .map(|recipient| &recipient.app_id)
@@ -698,26 +700,26 @@ impl IdentityEventV2 {
                     apps.sort();
                     apps.dedup();
                     if apps.len() != recipients.len() || recipients.is_empty() {
-                        return Err(EventError::IdentityControlInvalid(
-                            "identity name recipients must be non-empty and unique".to_owned(),
+                        return Err(EventError::KeyringControlInvalid(
+                            "keyring name recipients must be non-empty and unique".to_owned(),
                         ));
                     }
                 }
-                IdentityControlOperation::IdentityCreated { .. }
-                | IdentityControlOperation::RecoveryKeyAdded { .. }
-                | IdentityControlOperation::MemberJoinDenied { .. }
-                | IdentityControlOperation::MemberRevoked { .. }
-                | IdentityControlOperation::MemberRenamed { .. }
-                | IdentityControlOperation::IdentityPublicNameSet { .. }
-                | IdentityControlOperation::VaultRemoved { .. }
-                | IdentityControlOperation::ProviderMounted { .. }
-                | IdentityControlOperation::ProviderUnmounted { .. } => {}
+                KeyringControlOperation::KeyringCreated { .. }
+                | KeyringControlOperation::RecoveryKeyAdded { .. }
+                | KeyringControlOperation::MemberJoinDenied { .. }
+                | KeyringControlOperation::MemberRevoked { .. }
+                | KeyringControlOperation::MemberRenamed { .. }
+                | KeyringControlOperation::KeyringPublicNameSet { .. }
+                | KeyringControlOperation::VaultRemoved { .. }
+                | KeyringControlOperation::ProviderMounted { .. }
+                | KeyringControlOperation::ProviderUnmounted { .. } => {}
             }
         }
         Ok(())
     }
 
-    fn check_one_grant_per_vault(vault_deks: &[IdentityVaultDekGrant]) -> EventResult<()> {
+    fn check_one_grant_per_vault(vault_deks: &[KeyringVaultDekGrant]) -> EventResult<()> {
         let mut stores = vault_deks
             .iter()
             .map(|grant| &grant.store_id)
@@ -725,7 +727,7 @@ impl IdentityEventV2 {
         stores.sort();
         stores.dedup();
         if stores.len() != vault_deks.len() {
-            return Err(EventError::IdentityControlInvalid(
+            return Err(EventError::KeyringControlInvalid(
                 "a member is granted each vault at most once".to_owned(),
             ));
         }
@@ -734,12 +736,10 @@ impl IdentityEventV2 {
 
     /// The invite join this event carries, when it is one.
     #[must_use]
-    pub fn invite_join(
-        &self,
-    ) -> Option<(&IdentityInviteId, &IdentityMemberKeys, &Ed25519Signature)> {
+    pub fn invite_join(&self) -> Option<(&KeyringInviteId, &KeyringMemberKeys, &Ed25519Signature)> {
         match self.body.operations.as_slice() {
             [
-                IdentityControlOperation::MemberJoinedByInvite {
+                KeyringControlOperation::MemberJoinedByInvite {
                     invite_id,
                     member,
                     invite_signature,
@@ -756,7 +756,7 @@ impl IdentityEventV2 {
     pub fn is_self_signed_join_request(&self) -> bool {
         matches!(
             self.body.operations.as_slice(),
-            [IdentityControlOperation::MemberJoinRequested { member }]
+            [KeyringControlOperation::MemberJoinRequested { member }]
                 if member.signing_actor().is_ok_and(|actor| actor == self.body.actor_id)
         )
     }
@@ -766,11 +766,61 @@ impl IdentityEventV2 {
 mod tests {
     #![allow(clippy::too_many_lines)]
 
-    use crate::identity_control::test_fixtures::*;
-    use nook_auth2::S3KeyPrefix;
+    use crate::keyring_control::test_fixtures::*;
+    use nook_auth2::{PublicKeyringLabel, S3KeyPrefix};
+    use std::str;
 
     #[test]
-    fn storage_and_remote_union_reject_unknown_identity_schemas() -> anyhow::Result<()> {
+    fn keyring_names_preserve_signed_fields_operation_tags_and_invite_domain() -> anyhow::Result<()>
+    {
+        let fixture = Fixture::new()?;
+        let founder = fixture.founder.keys("Laptop");
+        let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
+            keyring_id: &fixture.keyring_id,
+            founder: founder.clone(),
+            signing: fixture.founder.signing(&fixture.at),
+        })?;
+        let id_field = format!(r#""identity_id":"{}""#, fixture.keyring_id.as_str());
+        let body = genesis.body.to_canonical_bytes()?;
+        let json = str::from_utf8(body.as_ref())?;
+        assert!(json.contains(&id_field));
+        assert!(json.contains(r#""type":"identity-created""#));
+        assert!(!json.contains("keyring_id"));
+
+        let proof = KeyringInviteProof {
+            keyring_id: &fixture.keyring_id,
+            invite_id: &KeyringInviteId::generate()?,
+            member: &founder,
+        }
+        .message()?;
+        let json = str::from_utf8(proof.as_ref())?;
+        assert!(json.contains(&id_field));
+        assert!(json.contains(r#""purpose":"nook-identity-invite-join-v1""#));
+
+        for (operation, tag) in [
+            (
+                KeyringControlOperation::KeyringNamed { recipients: vec![] },
+                "identity-named",
+            ),
+            (
+                KeyringControlOperation::KeyringPublicNameSet {
+                    name: PublicKeyringLabel::parse("Team")?,
+                },
+                "identity-public-name-set",
+            ),
+        ] {
+            let wire = serde_json::to_string(&operation)?;
+            assert!(wire.contains(&format!(r#""type":"{tag}""#)));
+            assert_eq!(
+                serde_json::from_str::<KeyringControlOperation>(&wire)?,
+                operation
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn storage_and_remote_union_reject_unknown_keyring_schemas() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let mut body = fixture
             .log
@@ -779,18 +829,18 @@ mod tests {
                 &fixture.founder.signing(&fixture.at),
             )?
             .body;
-        let future = super::IdentityEventSchemaVersion(99);
+        let future = super::KeyringEventSchemaVersion(99);
         body.schema_version = future;
-        let signed = IdentityEvent::sign(body, &fixture.founder.signer)?;
+        let signed = KeyringEvent::sign(body, &fixture.founder.signer)?;
         let bytes = signed.serialize_storage_yaml()?;
         assert!(matches!(
-            IdentityEvent::parse_storage_bytes(&bytes),
-            Err(EventError::UnsupportedIdentitySchemaVersion { version }) if version == future
+            KeyringEvent::parse_storage_bytes(&bytes),
+            Err(EventError::UnsupportedKeyringSchemaVersion { version }) if version == future
         ));
         assert!(matches!(
             fixture.log.union_storage_bytes(&[bytes]),
-            Err(IdentityControlRejection {
-                cause: EventError::UnsupportedIdentitySchemaVersion { version }, ..
+            Err(KeyringControlRejection {
+                cause: EventError::UnsupportedKeyringSchemaVersion { version }, ..
             }) if version == future
         ));
         Ok(())
@@ -801,30 +851,30 @@ mod tests {
         let fixture = Fixture::new()?;
         let guest = Installation::new()?;
         let request = fixture.log.build_append(
-            vec![IdentityControlOperation::MemberJoinRequested {
+            vec![KeyringControlOperation::MemberJoinRequested {
                 member: guest.keys("Guest"),
             }],
             &guest.signing(&fixture.at),
         )?;
         let stored = request.serialize_storage_yaml()?;
-        let restored = IdentityEvent::parse_storage_bytes(&stored)?;
+        let restored = KeyringEvent::parse_storage_bytes(&stored)?;
         assert_eq!(restored, request);
         assert_eq!(
-            restored.validate_envelope(&fixture.identity_id)?,
+            restored.validate_envelope(&fixture.keyring_id)?,
             request.id()?
         );
         assert!(restored.is_self_signed_join_request());
         assert_eq!(
             fixture.log.insert(restored)?.status,
-            IdentityEventInsertStatus::Applied
+            KeyringEventInsertStatus::Applied
         );
         Ok(())
     }
 
     #[test]
-    fn envelopes_bind_to_one_identity_and_one_founder_genesis() -> anyhow::Result<()> {
+    fn envelopes_bind_to_one_keyring_and_one_founder_genesis() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let other = IdentityControlLog::new(IdentityId::generate()?);
+        let other = KeyringControlLog::new(KeyringId::generate()?);
         let foreign = fixture.log.build_append(
             vec![rename(fixture.founder.app.app_id(), "Elsewhere")],
             &fixture.founder.signing(&fixture.at),
@@ -832,19 +882,19 @@ mod tests {
         assert!(other.insert(foreign).is_err());
 
         let impostor = Installation::new()?;
-        let forged_genesis = IdentityEvent::genesis(IdentityGenesisRequest {
-            identity_id: &fixture.identity_id,
+        let forged_genesis = KeyringEvent::genesis(KeyringGenesisRequest {
+            keyring_id: &fixture.keyring_id,
             founder: fixture.founder.keys("Laptop"),
             signing: impostor.signing(&fixture.at),
         })?;
         assert!(
-            IdentityControlLog::new(fixture.identity_id.clone())
+            KeyringControlLog::new(fixture.keyring_id.clone())
                 .insert(forged_genesis)
                 .is_err()
         );
 
-        let second_genesis = IdentityEvent::genesis(IdentityGenesisRequest {
-            identity_id: &fixture.identity_id,
+        let second_genesis = KeyringEvent::genesis(KeyringGenesisRequest {
+            keyring_id: &fixture.keyring_id,
             founder: impostor.keys("Other"),
             signing: impostor.signing(&fixture.at),
         })?;
@@ -861,7 +911,7 @@ mod tests {
             .collect::<Vec<_>>();
         let tampered = String::from_utf8(Vec::from(bytes.remove(0)))?.replace("Laptop", "Stolen");
         assert!(
-            IdentityControlLog::new(fixture.identity_id.clone())
+            KeyringControlLog::new(fixture.keyring_id.clone())
                 .union_storage_bytes(&[tampered.into_bytes().into()])
                 .is_err()
         );
@@ -889,36 +939,33 @@ mod tests {
             (&team, "key_prefix:\n  state: prefix\n  value: team\n"),
             (&root, "key_prefix:\n  state: bucketRoot\n"),
         ] {
-            let record = IdentityMountTarget::S3(target.clone());
+            let record = KeyringMountTarget::S3(target.clone());
             let yaml = serde_yaml::to_string(&record)?;
             assert_eq!(yaml, format!("{head}{prefix}"));
-            assert_eq!(serde_yaml::from_str::<IdentityMountTarget>(&yaml)?, record);
+            assert_eq!(serde_yaml::from_str::<KeyringMountTarget>(&yaml)?, record);
         }
         // A bare prefix string or any key material is not a mount record.
         for damaged in [
             format!("{head}key_prefix: team\n"),
             format!("{head}key_prefix:\n  state: bucketRoot\naccess_key_id: device-a\n"),
         ] {
-            assert!(serde_yaml::from_str::<IdentityMountTarget>(&damaged).is_err());
+            assert!(serde_yaml::from_str::<KeyringMountTarget>(&damaged).is_err());
         }
-        let mount = IdentityProviderMount {
+        let mount = KeyringProviderMount {
             mount_id: ProviderMountId::generate()?,
             label: "S3 · nook-dev/team".to_owned(),
-            target: IdentityMountTarget::S3(team),
+            target: KeyringMountTarget::S3(team),
         };
         let (event, _) = fixture.append(
             &founder,
-            vec![IdentityControlOperation::ProviderMounted {
+            vec![KeyringControlOperation::ProviderMounted {
                 mount: mount.clone(),
             }],
         )?;
         assert_eq!(fixture.state()?.mounts, vec![mount]);
         let bytes = event.serialize_storage_yaml()?;
-        let current = IdentityEvent::parse_storage_bytes(&bytes)?;
-        assert_eq!(
-            current.validate_envelope(&fixture.identity_id)?,
-            event.id()?
-        );
+        let current = KeyringEvent::parse_storage_bytes(&bytes)?;
+        assert_eq!(current.validate_envelope(&fixture.keyring_id)?, event.id()?);
         assert_eq!(
             current.body.to_canonical_bytes()?,
             event.body.to_canonical_bytes()?
