@@ -5,6 +5,7 @@ mod conversions;
 mod document;
 mod frozen;
 mod nested;
+mod released;
 mod serde_model;
 mod source_span;
 
@@ -13,7 +14,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::{DiscoveredType, HistoricalPayload, TypeKind};
-use document::Graph;
+use document::{Graph, ShapeKind};
 use serde_json::{Value, json};
 
 #[derive(Debug, thiserror::Error)]
@@ -34,70 +35,88 @@ impl From<serde_json::Error> for DiscoveryError {
     }
 }
 
-const ROOTS: &[(&str, &str)] = &[
+#[derive(Clone, Copy, strum::IntoStaticStr)]
+#[strum(serialize_all = "camelCase")]
+enum RootFormat {
+    PendingSimpleGenesis,
+    PendingIdentityReconciliation,
+    LocalIdentityRecovery,
+    IdentityDirectory,
+    DeviceAccessProfile,
+    PasskeySecret,
+    SecretSearchCatalogBucket,
+    GithubCheckpoint,
+    VaultProjection,
+    VaultEvent,
+    IdentityEvent,
+    LocalIdentityKeyring,
+    BrowserVault,
+}
+
+const ROOTS: &[(RootFormat, &str)] = &[
     (
-        "pendingSimpleGenesis",
+        RootFormat::PendingSimpleGenesis,
         "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesis",
     ),
     (
-        "pendingIdentityReconciliation",
+        RootFormat::PendingIdentityReconciliation,
         "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliation",
     ),
     (
-        "localIdentityRecovery",
+        RootFormat::LocalIdentityRecovery,
         "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecovery",
     ),
     (
-        "identityDirectory",
+        RootFormat::IdentityDirectory,
         "nook_auth2::auth::identity_directory::IdentityDirectory",
     ),
     (
-        "deviceAccessProfile",
+        RootFormat::DeviceAccessProfile,
         "nook_core::vault::device_access::DeviceAccessProfile",
     ),
     (
-        "passkeySecret",
+        RootFormat::PasskeySecret,
         "nook_core::secrets::secret_types::PasskeySecret",
     ),
     (
-        "secretSearchCatalogBucket",
+        RootFormat::SecretSearchCatalogBucket,
         "nook_core::vault::vault_search_catalog::SecretSearchCatalogBucket",
     ),
     (
-        "githubCheckpoint",
+        RootFormat::GithubCheckpoint,
         "nook_wasm::storage::github_events::discovery::checkpoint::GitHubCheckpoint",
     ),
     (
-        "vaultProjection",
+        RootFormat::VaultProjection,
         "nook_core::vault::vault_format::vault_yaml::StoredVaultYaml",
     ),
     (
-        "vaultProjection",
+        RootFormat::VaultProjection,
         "nook_auth2::auth::multi_device::state::VaultMetaRecord",
     ),
-    ("vaultEvent", "nook_event_log::event::VaultEvent"),
+    (RootFormat::VaultEvent, "nook_event_log::event::VaultEvent"),
     (
-        "identityEvent",
+        RootFormat::IdentityEvent,
         "nook_event_log::identity_control::wire::IdentityEvent",
     ),
     (
-        "localIdentityKeyring",
+        RootFormat::LocalIdentityKeyring,
         "nook_auth2::auth::local_identity_keyring::LocalIdentityKeyring",
     ),
     (
-        "browserVault",
+        RootFormat::BrowserVault,
         "nook_wasm::storage::generation::GenerationState",
     ),
     (
-        "browserVault",
+        RootFormat::BrowserVault,
         "nook_core::vault::vault_generation::VaultGenerationValue",
     ),
     (
-        "browserVault",
+        RootFormat::BrowserVault,
         "nook_core::vault::vault_generation::VaultGenerationStore",
     ),
     (
-        "browserVault",
+        RootFormat::BrowserVault,
         "nook_core::vault::vault_generation::VaultGenerationFormat",
     ),
 ];
@@ -111,7 +130,7 @@ impl Graph {
             let payload = current
                 .get(family)
                 .ok_or_else(|| err(format!("missing current payload for {family}")))?;
-            roots.push((format, *payload));
+            roots.push((format.into(), *payload));
         }
         inventory(root, self, &roots)
     }
@@ -135,7 +154,7 @@ impl Graph {
             }
             let shape = self.shape(&path)?;
             if stop_at_versioned
-                && shape.kind == "enum"
+                && shape.kind == ShapeKind::Enum
                 && !self.versions.contains_key(&path)
                 && !self.frozen_component((start, &path))
             {
@@ -183,7 +202,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
     let mut families: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for &(family, start) in roots {
         for path in graph.closure(start, false)? {
-            if graph.shape(&path)?.kind == "enum"
+            if graph.shape(&path)?.kind == ShapeKind::Enum
                 && !graph.versions.contains_key(&path)
                 && !graph.frozen_component((start, &path))
             {
@@ -200,10 +219,12 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
     let mut payloads = BTreeMap::new();
     for (path, declaration) in &graph.versions {
         let shape = graph.shape(path)?;
-        let type_kind = match shape.kind.as_str() {
-            "enum" => TypeKind::Enum,
-            "struct" => TypeKind::Struct,
-            _ => return Err(err(format!("expected Versioned struct or enum at {path}"))),
+        let type_kind = match shape.kind {
+            ShapeKind::Enum => TypeKind::Enum,
+            ShapeKind::Struct => TypeKind::Struct,
+            ShapeKind::TypeAlias => {
+                return Err(err(format!("expected Versioned struct or enum at {path}")));
+            }
         };
         let mut definitions = BTreeMap::new();
         for dependency in graph.closure(path, true)? {
@@ -324,8 +345,7 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
             None,
         )?,
     )?;
-    let web = web_graph.current_inventory(root)?;
-    drop(web_graph);
+    let web = web_graph.released_shapes()?.current_inventory(root)?;
     // Include native participants linked by the registry and ordinary library targets of
     // every platform workspace member, even a new crate omitted from the aggregate.
     let host = compiler::host_target()?;
@@ -345,7 +365,7 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
         &mut native_graph,
         compiler::documents(&platform, None, &host, &mut documented, None)?,
     )?;
-    let native = native_graph.current_inventory(root)?;
+    let native = native_graph.released_shapes()?.current_inventory(root)?;
     reconcile_targets(web, native)
 }
 
