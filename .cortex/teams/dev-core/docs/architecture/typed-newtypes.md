@@ -23,11 +23,10 @@ constants, a string newtype or a conversion back to text.
   protocol representations at their boundaries. Keep indispensable
   checks for duplicate keys, lengths, ranges, cross-field relationships
   and authenticity.
-- Retain field-presence or scalar/null alternatives only when a published
-  format has no applicable tag. For example, older
-  [passkey timestamps](../../../../../nook-app/nook-platform/nook-core/src/vault/device_access/passkey_observation.rs)
-  can be a timestamp or null. Decode that shape at the boundary and
-  return typed evidence.
+- Keep field-presence or scalar/null alternatives at an external
+  protocol boundary only when the protocol lacks a suitable tag.
+  Nook's [passkey timestamps](../../../../../nook-app/nook-platform/nook-core/src/vault/device_access/passkey_observation.rs)
+  require `kind`-tagged evidence. Reject bare timestamps and null.
 - Preserve released wire names, signed and authenticated bytes, and
   [numeric and boolean JavaScript contracts](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#closed-choices-at-the-wasm-boundary).
   Verify those contracts independently when changing a Rust type.
@@ -50,9 +49,9 @@ constants, a string newtype or a conversion back to text.
 - **`AuthKeyId`**
   - **Module:** `vault_ids`
   - **Wire / meaning:** `key_{sha256_hex}` actor / auth row
-- **`DeviceId`**
-  - **Module:** `vault_ids`
-  - **Wire / meaning:** 16-hex device fingerprint
+- **`AppId`**
+  - **Module:** `nook_auth2`
+  - **Wire / meaning:** 16-hex installation fingerprint
 - **`EventId`**
   - **Module:** `event_canonical`
   - **Wire / meaning:** `sha256u:{base64url_no_pad}` content-addressed event

@@ -1,14 +1,14 @@
-use nook_companion_core::PairingVaultId;
+use nook_companion_core::StoreId;
 use nook_companion_core::{ExtensionGrantAuthority, ExtensionGrantAuthorityRequest};
 use tsify::Tsify;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Debug, Clone)]
-pub struct NookPairingVaultId(nook_companion_core::PairingVaultId);
+pub struct NookPairingVaultId(nook_companion_core::StoreId);
 
 impl NookPairingVaultId {
-    fn as_core(&self) -> &nook_companion_core::PairingVaultId {
+    fn as_core(&self) -> &nook_companion_core::StoreId {
         &self.0
     }
 }
@@ -17,7 +17,7 @@ impl NookPairingVaultId {
 impl NookPairingVaultId {
     #[wasm_bindgen(constructor)]
     pub fn new(value: &str) -> Result<Self, JsError> {
-        PairingVaultId::parse(value)
+        StoreId::parse(value)
             .map(Self)
             .map_err(|error| JsError::new(&error.to_string()))
     }

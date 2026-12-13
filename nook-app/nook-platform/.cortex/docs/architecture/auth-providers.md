@@ -60,13 +60,12 @@ marker.
 The web layer **re-exports** the semantic types. It does **not** hand-author
 mirror interfaces.
 
-A future incompatible persisted shape must ship an explicit, documented
-forward migration in the same change. A domain-type refactor alone never
+Document the admission policy for each changed shape. Add a migration only
+for an explicitly supported transition. A domain-type refactor alone never
 authorizes a wire format change.
 
-- **Migration decision: none: new format only.** Nook has no released
-  versions, so the provider restructure ships no migration, no old-format
-  reader, and no compatibility branch.
+- **Current format only.** Reject obsolete provider snapshots without
+  converting them.
   - **What changed shape:** the stored row (a common part plus one nested
     `provider` field), the save and active-credential requests, the stored
     `nook_auth` snapshot, the extension pairing manifest digest, and the
@@ -281,9 +280,9 @@ TypeScript handles browser integration.
   - This is the same identity that unwraps `auth:` envelopes.
   - Authorize it with the app's passkey.
   - Seal to the device's public key with age self-recipient
-    `DeviceIdentity::seal_utf8`.
+    `AppKey::seal_utf8`.
   - Unseal with the in-memory device secret through
-    `DeviceIdentity::open_utf8`.
+    `AppKey::open_utf8`.
   - For locked imports, check the complete age envelope for every
     credential. An armor marker alone is insufficient. Structural checks
     cannot prove the recipient or authenticity. Require successful
@@ -837,7 +836,7 @@ Shared components live under
 `nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/`.
 
 - **`DeviceProtectionGate`**
-  - **When shown:** Device-key unlock selected while identity is locked, or identity needs migration
+  - **When shown:** Device-key unlock selected while identity is locked
   - **Purpose:** Require passkey PRF for setup, changes and unlock.
 - **`LoginGate`**
   - **When shown:** Vault locked
@@ -1091,8 +1090,8 @@ Browser OAuth providers are origin-bound.
     produces a `ckWebAuthToken` through the in-memory token store,
     an Apple message or an existing provider cookie.
   - Keep the Nook sign-in handoff in memory and clear it on teardown.
-    Remove old Nook token entries from `sessionStorage` without reading
-    their values. Only Rust-sealed credentials may persist in Nook.
+    Do not scan `sessionStorage` for tokens. Only Rust-sealed credentials
+    may persist in Nook.
     Dropping a JavaScript reference cannot guarantee memory erasure.
   - Nook logs the native click path, control shape, sanitized redirect metadata,
     and token-storage presence under `icloud-oauth`.

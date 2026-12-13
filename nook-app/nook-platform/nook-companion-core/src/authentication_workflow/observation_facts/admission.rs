@@ -23,10 +23,9 @@ impl AuthenticationPageObservationFacts {
 mod tests {
     use super::*;
     use crate::{
-        AuthenticationAdvanceControlDecision, AuthenticationAdvanceControlEvidence,
-        AuthenticationAdvanceControlObservation, AuthenticationCeremonyContextObservation,
-        AuthenticationCeremonyObservationFacts, AuthenticationCredentialSubmissionFacts,
-        AuthenticationCredentialSubmissionObservation,
+        AuthenticationAdvanceControlDecision, AuthenticationAdvanceControlObservation,
+        AuthenticationCeremonyContextObservation, AuthenticationCeremonyObservationFacts,
+        AuthenticationCredentialSubmissionFacts, AuthenticationCredentialSubmissionObservation,
         AuthenticationDetailedAdvanceControlObservation, AuthenticationFieldObservationFacts,
         AuthenticationFormObservationPriority, AuthenticationImplicitSubmitActuationObservation,
         AuthenticationOneTimeCodeProgressionEvidence, AuthenticationPageObservationFactsBatch,
@@ -34,6 +33,59 @@ mod tests {
         AuthenticationWorkflowMatch, PageControlActionability, PageControlOwnership,
         PageControlSemantics, PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
     };
+
+    #[test]
+    fn browser_facts_require_detailed_controls_and_independent_handler_signals()
+    -> anyhow::Result<()> {
+        let facts = OtpChallengeScenario::facts();
+        let encoded = serde_json::to_value(&facts)?;
+        assert_eq!(
+            serde_json::from_value::<AuthenticationPageObservationFacts>(encoded.clone())?,
+            facts
+        );
+        for (path, field) in [
+            ("", "detailedAdvanceControl"),
+            ("/authenticator", "detailedPasskeyControl"),
+            ("/ceremony", "oneTimeCodeHandlerSignals"),
+            ("/ceremony", "implicitSubmissionMethod"),
+            ("/ceremony", "authenticationContext"),
+            ("/detailedAdvanceControl/observations/0", "machineIdentity"),
+            ("/detailedAdvanceControl/observations/0", "submissionMethod"),
+        ] {
+            let mut incomplete = encoded.clone();
+            let fields = incomplete
+                .pointer_mut(path)
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or_else(|| anyhow::anyhow!("missing fixture at {path}"))?;
+            assert!(fields.remove(field).is_some());
+            assert!(
+                serde_json::from_value::<AuthenticationPageObservationFacts>(incomplete).is_err()
+            );
+        }
+        for (path, field, value) in [
+            ("/authenticator", "passkeyControl", "present"),
+            ("/ceremony", "advanceControl", "present"),
+            (
+                "/ceremony",
+                "oneTimeCodeProgression",
+                "auto-submit-observed",
+            ),
+            (
+                "/ceremony",
+                "oneTimeCodeHandlerSignal",
+                "oninput=this.form.submit()",
+            ),
+        ] {
+            let mut reduced = encoded.clone();
+            let fields = reduced
+                .pointer_mut(path)
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or_else(|| anyhow::anyhow!("missing fixture at {path}"))?;
+            fields.insert(field.to_owned(), value.into());
+            assert!(serde_json::from_value::<AuthenticationPageObservationFacts>(reduced).is_err());
+        }
+        Ok(())
+    }
 
     struct OtpChallengeScenario;
 
@@ -110,7 +162,7 @@ mod tests {
             );
             assert_eq!(
                 facts.detailed_advance_control.evidence(facts.fields),
-                AuthenticationAdvanceControlEvidence::Absent
+                AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
             );
             assert_eq!(
                 facts

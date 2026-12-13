@@ -19,9 +19,9 @@ and vaults. None of these names are interchangeable.
 - **Passkey / device key**
   - **Meaning:** A WebAuthn PRF credential protects the local app key.
 - **App key**
-  - **Meaning:** Installation-local asymmetric key for Simple, Sentinel, or the web extension. Replaces the former `DeviceIdentity` name.
+  - **Meaning:** Installation-local asymmetric key for Simple, Sentinel, or the web extension. Use `AppKey` in Rust.
 - **`app_id`**
-  - **Meaning:** Stable id for one app-key installation. Replaces the former `device_id` / `DeviceId` name.
+  - **Meaning:** Stable id for one app-key installation. Use `AppId` in Rust.
 - **Installation**
   - **Meaning:** Browser-origin or extension storage context that holds one app private key.
 - **Sync-provider mount**
@@ -29,9 +29,8 @@ and vaults. None of these names are interchangeable.
 - **Vault**
   - **Meaning:** Encrypted secret event log addressed by `store_id`. It cannot exist without an authorizing identity.
 
-Historical name `DeviceIdentity` means app key.
-Historical name `device_id` means `app_id`.
-Do not introduce those old names in new APIs.
+Preserve `device_id` where a signed wire format uses that field.
+Do not expose a second Rust name for the same installation.
 
 ## Domain map
 
@@ -147,8 +146,7 @@ The directory stores the following values.
 - An explicit `Empty` or `Selected(identity_id)` state.
 - App IDs retired by destructive local recovery.
 
-Each app key belongs to exactly one identity; a directory that breaks this is
-rejected when it is read. A valid directory remains usable without decoding a
+Reject repeated identity IDs and duplicate ownership of an app key. A valid directory remains usable without decoding a
 malformed or future pending-genesis marker.
 
 Each identity member stores its hybrid age recipient (ML-KEM-768 + X25519)
@@ -201,15 +199,13 @@ identity may enroll.
     joined keyring, as
     [recover a keyring from a sync provider](#recover-a-keyring-from-a-sync-provider)
     states. No vault is imported on its own.
-  - If the authorized app key already belongs to an identity, add the arriving
-    vault grant to that identity rather than synthesizing a duplicate owner.
+  - Require the authorized app key to belong to the importing identity.
   - Reject the roster snapshot if its event index names a missing event or an
     invalid event ID.
-  - Reject matching event rows absent from the index. This closes the
-    pre-upgrade two-transaction writer window before authorization is trusted.
+  - Reject matching event rows absent from the index.
   - Parse every event row and require its computed event ID to match the index
     and row key before treating it as authorization evidence.
-- **Legacy-vault reconciliation:** Derive DEK recipients from the signed event
+- **Vault reconciliation:** Derive DEK recipients from the signed event
   graph's active approvals after revocations, not from stale encrypted auth
   rows.
 
@@ -221,9 +217,7 @@ bound to that payload's existing format.
 
 - `pending_simple_genesis_v1` selects `PendingSimpleGenesisV1`.
 - `pending_identity_reconciliation_v2:{store_id}` selects
-  `PendingIdentityReconciliationV2`. Destructive recovery recognizes
-  the retired `pending_identity_reconciliation_v1:` prefix only to remove
-  old markers. No V1 reconciliation reader runs.
+  `PendingIdentityReconciliationV2`. Recovery targets this prefix only.
 - `pending_local_identity_recovery_cleanup_v1` selects
   `LocalIdentityRecoveryV1`. Recovery can resume cleanup for the
   original target after an interruption.
@@ -254,10 +248,11 @@ auth cleanup remains retryable after a partial failure. The exclusive recovery
 lock advances the storage generation on success or failure. The initiating tab
 adopts that generation before it performs another queued storage operation.
 
-Identity DEK grants store the verified observed epoch during import.
-Legacy omissions require verified reconciliation. Locked remote sync
-persists the verified projected epoch before self-enrollment can append
-a membership event. The V2 marker preserves progress across reloads.
+Import requires an enrolled app key, matching authorization and public
+key, a valid DEK grant and a known checkpoint epoch. A new grant can be
+pending its first checkpoint, but cannot authorize an import in that
+state. Locked remote sync persists the verified projected epoch before
+self-enrollment can append a membership event. The V2 marker preserves progress across reloads.
 
 The local directory caches the replicated identity control log. Identity sync
 applies the log's members and DEK envelopes to the matching local record.
@@ -281,9 +276,8 @@ already holds, and a revocation rotates each vault before its next write.
 Rejected model: vault stores identity-versioned DEK blobs that rewrite on every
 key add.
 
-Legacy vault `auth:` and `members:` rows remain a wire-compatibility boundary.
-Loaders synthesize an identity and move DEK envelopes onto identity-held
-records.
+Import requires verified identity membership and the signed vault state.
+Never synthesize an identity from projection `auth:` or `members:` rows.
 
 ## Vault domain
 
@@ -334,9 +328,8 @@ the app-key HKDF label for its signer.
 **Required:** derive the signer from the same PRF output under its own label,
 and refuse a restoration whose listed signer differs.
 
-Target shape: fresh random locally wrapped app key per installation.
-Deterministic passkey-derived app keys remain a compatibility boundary and
-must not define the target model.
+Both locally wrapped random app keys and deterministic passkey-derived
+keys are current protection modes.
 
 ## Onboarding
 

@@ -2,20 +2,20 @@
 //! row actions, and saved names with their catalog fallbacks.
 
 use super::{
-    SiteSecretAction, SiteSecretActionLabels, SiteSecretIdentityHeader, SiteSecretIdentityName,
-    SiteSecretKind, SiteSecretMessageKey, SiteSecretVaultLabel, SiteSecretVaultName,
+    SiteSecretAction, SiteSecretActionLabels, SiteSecretKind, SiteSecretMessageKey,
+    SiteSecretVaultLabel, SiteSecretVaultName,
 };
 use nook_i18n::keys;
 
 /// Whether a saved name is empty prose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SiteSecretNaming {
+enum SiteSecretNaming {
     Named,
     Unnamed,
 }
 
 impl SiteSecretNaming {
-    pub(super) fn of(text: &str) -> Self {
+    fn of(text: &str) -> Self {
         match text.trim() {
             "" => Self::Unnamed,
             _ => Self::Named,
@@ -59,20 +59,6 @@ impl From<SiteSecretVaultName> for SiteSecretVaultLabel {
             SiteSecretNaming::Named => Self::Named { name },
             SiteSecretNaming::Unnamed => Self::Unnamed {
                 message_key: SiteSecretMessageKey::catalog(keys::LoginKey::VaultPickerUnnamed),
-            },
-        }
-    }
-}
-
-impl From<SiteSecretIdentityName> for SiteSecretIdentityHeader {
-    fn from(name: SiteSecretIdentityName) -> Self {
-        let SiteSecretIdentityName(text) = &name;
-        match SiteSecretNaming::of(text) {
-            SiteSecretNaming::Named => Self::Named { name },
-            SiteSecretNaming::Unnamed => Self::Unnamed {
-                message_key: SiteSecretMessageKey::catalog(
-                    keys::ExtensionKey::CompanionOtherVaults,
-                ),
             },
         }
     }

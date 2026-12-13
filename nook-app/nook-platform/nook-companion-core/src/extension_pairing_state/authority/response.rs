@@ -1,5 +1,5 @@
 //! Untrusted offscreen response decoding with requested-vault binding.
-use super::{ExtensionGrantAuthority, PairingVaultId, StoredExtensionPairingGrant};
+use super::{ExtensionGrantAuthority, StoreId, StoredExtensionPairingGrant};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -32,7 +32,7 @@ pub struct GrantAuthorityResponseError;
 impl GrantAuthorityResponseJson {
     pub fn decode(
         self,
-        requested: &PairingVaultId,
+        requested: &StoreId,
     ) -> Result<ExtensionGrantAuthority, GrantAuthorityResponseError> {
         let requested_key = StoredExtensionPairingGrant::storage_key_for(requested);
         let wire: GrantAuthorityResponseWire =
@@ -74,7 +74,7 @@ mod tests {
         ] {
             assert!(
                 GrantAuthorityResponseJson::from(json.to_owned())
-                    .decode(&PairingVaultId::before_genesis_placeholder())
+                    .decode(&StoreId::before_genesis_placeholder())
                     .is_err()
             );
         }
@@ -98,7 +98,7 @@ mod tests {
         ] {
             assert_eq!(
                 GrantAuthorityResponseJson::from(json.to_owned())
-                    .decode(&PairingVaultId::before_genesis_placeholder())?,
+                    .decode(&StoreId::before_genesis_placeholder())?,
                 expected
             );
         }

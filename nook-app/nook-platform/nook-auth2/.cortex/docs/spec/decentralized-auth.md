@@ -2,8 +2,7 @@
 
 ## Overview
 
-Status: Active migration authority. Legacy vault authorization rows
-are compatibility history. The current model uses logical identities,
+Status: Active. Authorization uses logical identities,
 app-key membership, a local identity keyring, and per-store DEKs as defined in
 [Identity, App Keys, Passkeys, and Vault DEKs](../../../../.cortex/docs/architecture/identity-vault-architecture.md).
 
@@ -13,7 +12,7 @@ app-key membership, a local identity keyring, and per-store DEKs as defined in
   through event-sourced auth metadata.
 - **Provider authority:** The immutable event log under
   `meta-secret-nook/{identity_id}/{store_id}/events/` is the source of truth.
-  - `nook-projection.yaml` is only the local projection and import format.
+  - `nook-projection.yaml` is only the local projection cache.
 
 **Related:** [Application architecture](../../../../../.cortex/docs/architecture/system.md) §2 (`nook-auth2` boundary), §4 (storage and cryptographic catalog), §3 (connect flow), [slip39-recovery.md](slip39-recovery.md) (fixed 2-of-3 device quorum recovery).
 

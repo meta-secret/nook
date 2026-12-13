@@ -1,8 +1,8 @@
 #[cfg(test)]
 use super::AuthenticationWorkflowMatch;
 use super::{
-    AuthenticationAdvanceControlEvidence, AuthenticationFormObservationPriority,
-    AuthenticationManualCheckpoint, AuthenticationPageObservation,
+    AuthenticationFormObservationPriority, AuthenticationManualCheckpoint,
+    AuthenticationPageObservation,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -55,8 +55,6 @@ pub struct AuthenticationPageObservationFacts {
     pub authenticator: AuthenticationAuthenticatorObservationFacts,
     /// Exact effective route whose method and actionability were approved for disclosure.
     pub credential_submission: AuthenticationCredentialSubmissionObservation,
-    /// Detailed control evidence is classified in Rust; the reduced ceremony flag stays fail-closed.
-    #[serde(default)]
     pub detailed_advance_control: AuthenticationDetailedAdvanceControlObservation,
 }
 
@@ -84,7 +82,7 @@ impl AuthenticationPageObservationFacts {
     fn has_progression(&self) -> bool {
         matches!(
             self.detailed_advance_control.evidence(self.fields),
-            AuthenticationAdvanceControlEvidence::Present
+            crate::AuthenticationAdvanceControlDecision::AdvancesAuthentication
         ) || self.authenticator.passkey_control_present(self.fields)
             || self.ceremony.has_safe_implicit_submission(self.fields)
             || matches!(
@@ -116,9 +114,10 @@ impl AuthenticationPageObservationFacts {
 pub mod tests {
     use super::*;
     use crate::{
-        AuthenticationAdvanceControlObservation, AuthenticationUsernameEvidence,
-        AuthenticationWorkflowKind, PageControlActionability, PageControlOwnership,
-        PageControlSemantics, PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
+        AuthenticationAdvanceControlEvidence, AuthenticationAdvanceControlObservation,
+        AuthenticationUsernameEvidence, AuthenticationWorkflowKind, PageControlActionability,
+        PageControlOwnership, PageControlSemantics, PageControlSubmissionDestinationSource,
+        PageControlSubmissionMethod,
     };
 
     fn password_login() -> AuthenticationPageObservationFacts {
@@ -267,7 +266,6 @@ pub mod tests {
     fn reduced_and_mismatched_control_claims_fail_closed() {
         let mut reduced = password_login();
         reduced.detailed_advance_control = AuthenticationDetailedAdvanceControlObservation::Absent;
-        reduced.ceremony.advance_control = AuthenticationAdvanceControlEvidence::Present;
         assert_eq!(
             AuthenticationPageObservationFactsBatch {
                 observations: vec![reduced],
@@ -749,7 +747,7 @@ pub mod tests {
                 ..Default::default()
             },
             ceremony: AuthenticationCeremonyObservationFacts {
-                one_time_code_handler_signal: "oninput=this.form.requestSubmit()".to_owned(),
+                one_time_code_handler_signals: vec!["oninput=this.form.requestSubmit()".to_owned()],
                 authentication_context: AuthenticationCeremonyContextObservation {
                     authentication_username: AuthenticationUsernameEvidence::Absent,
                     source_origin: "https://example.test".to_owned(),

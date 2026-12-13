@@ -57,8 +57,7 @@ pub struct SiteSecretSavedHost(String);
 #[serde(transparent)]
 pub struct SiteSecretVaultName(String);
 
-/// Identity name from the pairing grant; empty for grants paired before the
-/// extension recorded identities.
+/// Identity name recorded in the pairing grant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
 #[serde(transparent)]
 pub struct SiteSecretIdentityName(String);
@@ -173,7 +172,7 @@ pub enum SiteSecretEmptyHint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 pub struct SiteSecretSection {
     pub vault_store_id: StoreId,
-    pub identity: SiteSecretIdentityHeader,
+    pub identity: SiteSecretIdentityName,
     pub vault: SiteSecretVaultLabel,
     pub content: SiteSecretSectionContent,
 }
@@ -186,15 +185,6 @@ pub enum SiteSecretSectionContent {
     Listed { rows: Vec<SiteSecretRow> },
     /// The vault holds nothing the page needs for this site.
     Empty { message_key: SiteSecretMessageKey },
-}
-
-/// Identity label of a section header: the saved name, or the catalog's
-/// unnamed label.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
-#[serde(tag = "kind")]
-pub enum SiteSecretIdentityHeader {
-    Named { name: SiteSecretIdentityName },
-    Unnamed { message_key: SiteSecretMessageKey },
 }
 
 /// Vault label of a section header: the saved name, or the catalog's unnamed
@@ -342,7 +332,7 @@ mod tests {
                 identity: "Personal",
                 items: vec![ItemFixture {
                     kind: SiteSecretKind::Login,
-                    id: "secret_personal_login",
+                    id: "secret_LoginHome01",
                     title: "namecheap.com",
                 }],
             }
@@ -356,17 +346,17 @@ mod tests {
                 items: vec![
                     ItemFixture {
                         kind: SiteSecretKind::ApiKey,
-                        id: "secret_personal_api",
+                        id: "secret_ApiHome0001",
                         title: "namecheap.com",
                     },
                     ItemFixture {
                         kind: SiteSecretKind::Authenticator,
-                        id: "secret_personal_totp",
+                        id: "secret_TotpHome001",
                         title: "Namecheap",
                     },
                     ItemFixture {
                         kind: SiteSecretKind::Login,
-                        id: "secret_personal_login",
+                        id: "secret_LoginHome01",
                         title: "namecheap.com",
                     },
                 ],
@@ -380,17 +370,17 @@ mod tests {
                 items: vec![
                     ItemFixture {
                         kind: SiteSecretKind::Passkey,
-                        id: "secret_work_passkey",
+                        id: "secret_PasskeyWork",
                         title: "Namecheap",
                     },
                     ItemFixture {
                         kind: SiteSecretKind::Login,
-                        id: "secret_work_login",
+                        id: "secret_LoginWork01",
                         title: "namecheap.com",
                     },
                     ItemFixture {
                         kind: SiteSecretKind::Authenticator,
-                        id: "secret_work_totp",
+                        id: "secret_TotpWork001",
                         title: "Namecheap",
                     },
                 ],
@@ -465,9 +455,7 @@ mod tests {
         );
         assert_eq!(
             personal.identity,
-            SiteSecretIdentityHeader::Named {
-                name: SiteSecretIdentityName::from("Personal".to_owned()),
-            }
+            SiteSecretIdentityName::from("Personal".to_owned())
         );
         assert_eq!(
             personal.vault,
@@ -487,9 +475,9 @@ mod tests {
                 .map(|row| row.item_id.secret_id.clone())
                 .collect::<Vec<_>>(),
             [
-                "secret_personal_login",
-                "secret_personal_totp",
-                "secret_personal_api"
+                "secret_LoginHome01",
+                "secret_TotpHome001",
+                "secret_ApiHome0001"
             ]
             .map(SecretId::from_vault_record)
         );
@@ -581,9 +569,7 @@ mod tests {
                 },
                 sections: vec![SiteSecretSection {
                     vault_store_id: StoreId::parse("store_SMypl8K0w9a")?,
-                    identity: SiteSecretIdentityHeader::Named {
-                        name: SiteSecretIdentityName::from("Personal".to_owned()),
-                    },
+                    identity: SiteSecretIdentityName::from("Personal".to_owned()),
                     vault: SiteSecretVaultLabel::Named {
                         name: SiteSecretVaultName::from("bynull".to_owned()),
                     },
@@ -662,11 +648,7 @@ mod tests {
                 value: "store_SMypl8K0w9a",
             },
             WireField {
-                pointer: format!("{section}/identity/kind"),
-                value: "Named",
-            },
-            WireField {
-                pointer: format!("{section}/identity/name"),
+                pointer: format!("{section}/identity"),
                 value: "Personal",
             },
             WireField {
@@ -691,7 +673,7 @@ mod tests {
             },
             WireField {
                 pointer: format!("{row}/item_id/secret_id"),
-                value: "secret_personal_totp",
+                value: "secret_TotpHome001",
             },
             WireField {
                 pointer: format!("{row}/type_label_key"),

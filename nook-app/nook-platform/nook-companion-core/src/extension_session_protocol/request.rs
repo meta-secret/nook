@@ -364,8 +364,6 @@ pub enum ExtensionSessionRequest {
     ClassifyGrantAuthority(ClassifyGrantAuthorityPayload),
     #[serde(rename = "nook:extension-session-reset")]
     Reset(EmptyPayload),
-    #[serde(rename = "nook:extension-session-migrate-auth-providers")]
-    MigrateAuthProviders(EmptyPayload),
     #[serde(rename = "nook:extension-session-status")]
     Status(EmptyPayload),
     #[serde(rename = "nook:extension-session-begin-passkey-setup")]
@@ -568,8 +566,9 @@ mod tests {
     }
 
     #[test]
-    fn session_rejects_retired_protection_requests() {
+    fn session_rejects_retired_requests() {
         for request in [
+            r#"{"type":"nook:extension-session-migrate-auth-providers","payload":{"queue":{"kind":"message-default"}}}"#,
             r#"{"type":"nook:extension-session-create-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
             r#"{"type":"nook:extension-session-unlock-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
         ] {
@@ -636,7 +635,7 @@ mod tests {
     #[test]
     fn validates_concrete_provider_and_event_log_elements() {
         let valid_event = serde_json::json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "store_id": "store_testtoken11",
             "actor_id": format!("key_{}", "0".repeat(64)),
             "actor_signing_public_key": "0".repeat(64),
@@ -746,7 +745,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_each_migrated_session_request_family() {
+    fn validates_each_session_request_family() {
         let cases = [
             (
                 "recovery",

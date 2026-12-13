@@ -270,8 +270,9 @@ mod tests {
         let input = nook_companion_core::AuthenticationPageObservationFactsBatch {
             observations: vec![nook_companion_core::AuthenticationPageObservationFacts {
                 ceremony: nook_companion_core::AuthenticationCeremonyObservationFacts {
-                    one_time_code_handler_signal: "x"
-                        .repeat(nook_companion_core::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES + 1),
+                    one_time_code_handler_signals: vec![
+                        "x".repeat(nook_companion_core::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES + 1),
+                    ],
                     ..Default::default()
                 },
                 ..Default::default()

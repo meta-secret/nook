@@ -26,7 +26,7 @@
   - Show the user-provided provider label when one exists.
   - Otherwise show a keeper recognized from typed authenticator evidence.
   - Show when Nook first recorded it and when Nook last used it.
-  - Use explicit unknown or legacy states when evidence is unavailable.
+  - Use explicit unknown states when evidence is unavailable.
 - **Browser extension:** Treat it as another app installation.
   - The website and the extension are separate apps, each with its own app
     key and passkey. The website only ever uses its own app key.
@@ -137,7 +137,9 @@ defines what the picker can disclose before and after a passkey check.
     If protection disappears or membership no longer matches, clear
     the cached public key and stop.
   - Store descriptive dashboard data in a separately versioned access profile.
-  - Key each access profile by its local app ID.
+  - Key each access profile by its local app ID. Require `verifiedVaults`,
+    even when empty. An optional passkey profile must supply all current
+    fields, including typed times and browser observations.
   - Missing descriptive data must not prevent app-key unlock.
   - Key identity-sealed sync-provider snapshots by local app ID. There is no
     singleton provider record.
@@ -165,17 +167,11 @@ defines what the picker can disclose before and after a passkey check.
 - **Local identity directory:** Use `identity_directory_v1`.
   - Represent selection as explicit `Empty` or `Selected(identity_id)`.
   - Apply updates in one IndexedDB read-write transaction.
-  - Normalize legacy identities connected by a shared app key before enforcing
-    unique ownership.
-  - Prefer the selected identity as survivor unless a pending genesis marker
-    durably references another identity in the connected group.
-  - Retain every member and vault grant during the merge.
-  - Repeat that marker-aware normalization inside every directory write
-    transaction, so a pre-upgrade tab cannot race the initial migration.
-  - Do not decode a pending marker for a valid directory without duplicate
-    ownership.
+  - Reject repeated identity IDs and app keys assigned to more than one
+    identity. Never merge owners, members or grants during a read.
   - Persist both encryption and event-signing public keys for members.
-  - Treat missing signing keys from older records as unavailable, not inferred.
+  - A new local member can have an unavailable signing key until setup
+    supplies it. Never infer a signer.
   - Require a verified signing key for every member in new Simple-vault genesis.
   - Require every stored event's computed ID to match its index and row key.
   - Check the envelope structure of declared protected fields before
@@ -204,18 +200,17 @@ defines what the picker can disclose before and after a passkey check.
   - Clear decrypted UI state and sync before showing the failure.
   - Require every event named by the roster index to exist and have a valid
     event ID; missing or malformed evidence fails authorization closed.
-  - Reject event rows absent from the index so a pre-upgrade split write cannot
-    hide newer authorization evidence.
-  - Reconcile legacy-vault DEKs only from active signed approvals after
-    revocation replay.
+  - Reject duplicate index entries and event rows absent from the index.
+  - Import only with a known checkpoint epoch and a verified grant to the
+    enrolled app key. Derive active approvals after replaying revocations.
 - **Identity sync** applies members and DEK envelopes from the replicated
   identity control log to the local directory.
 - **Dashboard persistence:** Store non-secret metadata only.
   - Never persist private app keys, PRF output, vault DEKs,
     recovery passphrase words, or plaintext vault contents.
   - Scope passkey metadata by app ID.
-  - Delete a competing legacy access profile only when it matches the
-    identity-scoped profile.
+  - During explicit recovery, remove a competing profile only when it
+    matches the identity-scoped profile.
   - Preserve both access profiles and fail closed when their values differ.
   - Validate each passkey metadata write against the wrapped credential owned
     by that app ID, not the directory selection shared by other tabs.

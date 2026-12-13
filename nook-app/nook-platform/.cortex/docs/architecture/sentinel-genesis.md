@@ -279,10 +279,9 @@ Do not reuse recovery QR payloads, recovery identifiers, or fixed 2-of-3 policy
 as Sentinel-genesis payloads. Both protocols need separate typed records and domain
 tests.
 
-## Compatibility
+## Share format
 
-Legacy version-1 Sentinel share records remain readable. New genesis writes the
-version-2 root-based format described here. Legacy `replication_type` metadata
-also remains readable, but default personal replication is omitted from new
-architecture serialization and never participates in Sentinel policy, genesis,
-delivery, or unlock decisions.
+Require version-2 root-based shares and the complete genesis roster.
+Reject version-1 shares. Never add a late participant to reconstruct a
+missing genesis share. Replication metadata cannot change Sentinel policy,
+genesis, delivery or unlock decisions.
