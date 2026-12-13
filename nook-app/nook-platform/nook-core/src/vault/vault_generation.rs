@@ -26,8 +26,8 @@ use thiserror::Error;
 use tsify::Tsify;
 
 use crate::{
-    EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, StoreId, VaultEvent,
-    VaultFormatDocument, VaultStoreIdentity,
+    AgeArmoredCiphertext, EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, StoreId,
+    VaultEvent, VaultFormatDocument, VaultStoreIdentity,
 };
 
 /// Format identity is independent of release and save revision. The normal
@@ -382,7 +382,7 @@ impl VaultGenerationImage {
             .stores
             .get(&VaultGenerationStore::Vault)
             .ok_or(VaultGenerationMigrationError::MissingStore)?;
-        if vault.contains_key("signing_seed") {
+        if vault.contains_key("signing_seed") || vault.contains_key("device_identity_secret") {
             return Err(VaultGenerationMigrationError::ProtectionRequired);
         }
         for (key, value) in self.rows(VaultGenerationStore::Outbox) {
@@ -404,13 +404,18 @@ impl VaultGenerationImage {
             if key.starts_with("secret_search:") {
                 return Err(VaultGenerationMigrationError::InvalidRecord);
             }
+            if key.starts_with("secret_search_v2:")
+                && !AgeArmoredCiphertext::is_armored(value.text()?)
+            {
+                return Err(VaultGenerationMigrationError::InvalidRecord);
+            }
             if let Some(id) = key.strip_prefix("vault:") {
                 let document = VaultFormatDocument::new(value.text()?);
                 if document.store_id().ok() != Some(VaultStoreIdentity::Assigned(id.to_owned())) {
                     return Err(VaultGenerationMigrationError::InvalidRecord);
                 }
                 document
-                    .deserialize_yaml()
+                    .validate_for_storage()
                     .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
             }
         }
@@ -422,6 +427,11 @@ impl VaultGenerationImage {
 
     fn validate_identity(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
+        if let Some(value) = vault.get("device_identity_wrapped") {
+            crate::WrappedDeviceIdentity::parse(value.text()?)
+                .and_then(|wrapped| wrapped.validate_for_storage())
+                .map_err(|_| invalid)?;
+        }
         let directory = match vault.get(IdentityDirectoryV1::STORAGE_KEY) {
             Some(value) => IdentityDirectoryV1::decode(value.text()?)
                 .map_err(|_| invalid)?
@@ -453,6 +463,7 @@ impl VaultGenerationImage {
             let store = StoreId::parse(store).map_err(|_| invalid)?;
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
             let event = VaultEvent::parse_event_storage_bytes(&bytes).map_err(|_| invalid)?;
+            event.validate_encrypted_payloads().map_err(|_| invalid)?;
             if event
                 .validate_envelope(&store)
                 .map_err(|_| invalid)?
@@ -466,6 +477,7 @@ impl VaultGenerationImage {
             let identity = IdentityId::parse(identity).map_err(|_| invalid)?;
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
             let event = IdentityEvent::parse_storage_bytes(&bytes).map_err(|_| invalid)?;
+            event.validate_encrypted_payloads().map_err(|_| invalid)?;
             if event
                 .validate_envelope(&identity)
                 .map_err(|_| invalid)?
@@ -565,7 +577,8 @@ mod tests {
             let SecretValue::ApiKey(secret) = &record.data else {
                 anyhow::bail!("wrong migrated secret type");
             };
-            assert_eq!(secret.key, expected);
+            let matching = secret.key == expected;
+            assert!(matching);
         }
         Ok(())
     }
@@ -659,11 +672,14 @@ mod tests {
     #[test]
     fn every_admitted_store_and_value_is_preserved() -> anyhow::Result<()> {
         use VaultGenerationStoreV1::{Events, Outbox, Projections, ProviderReceipts, Vault};
+        let keys = crate::VaultKeys::generate()?;
+        let encrypted =
+            crate::VaultCrypto::for_search_catalog(&keys.secrets_key)?.encrypt_value("{}")?;
         let source = SourceFixture::image(vec![
             (
                 Vault,
                 "secret_search_v2:a:02",
-                SourceFixture::text("encrypted"),
+                SourceFixture::text(encrypted.as_str()),
             ),
             (Projections, "projection:a", SourceFixture::text("state")),
             (Events, "identity_event_index:a", SourceFixture::text("[]")),
@@ -735,7 +751,31 @@ mod tests {
         use VaultGenerationStoreV1::{Events, Outbox, Vault};
         for (store, key, value, error) in [
             (Vault, "signing_seed", "unprotected", ProtectionRequired),
+            (
+                Vault,
+                "device_identity_secret",
+                "unprotected",
+                ProtectionRequired,
+            ),
+            (
+                Vault,
+                "device_identity_wrapped",
+                "unprotected",
+                InvalidRecord,
+            ),
             (Vault, "secret_search:a", "plaintext", InvalidRecord),
+            (
+                Vault,
+                "secret_search_v2:a:02",
+                "private-token BEGIN AGE ENCRYPTED FILE",
+                InvalidRecord,
+            ),
+            (
+                Vault,
+                "vault:store_SMypl8K0w9Y",
+                "schema_version: 1\nvault_version: 1\nstore_id: store_SMypl8K0w9Y\nsecrets:\n- id: github.com\n  type: api-key\n  data: private-token\n",
+                InvalidRecord,
+            ),
             (Outbox, "outbox:drive:abc", "pending", PendingOutbox),
             (Outbox, "outbox_index:drive", r#"["abc"]"#, PendingOutbox),
             (Outbox, "outbox_index:drive", "malformed", InvalidRecord),

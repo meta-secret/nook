@@ -103,6 +103,7 @@ pub enum DeviceAccessProtectionKind {
     CompanionSession,
     PasskeyStandard,
     PasskeyAntiHacker,
+    /// Reports legacy protection on an existing device.
     PinOrPassphrase,
 }
 
@@ -112,6 +113,7 @@ pub enum DeviceAccessCredentialKind {
     Unavailable,
     CompanionSession,
     Passkey,
+    /// Reports legacy protection on an existing device.
     PinOrPassphrase,
 }
 
