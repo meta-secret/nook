@@ -4,6 +4,7 @@ use catalogs::{Application, CatalogError, Catalogs, Locale};
 use flate2::{Compression, write::ZlibEncoder};
 use std::env;
 use std::fs::File;
+use std::io;
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,7 +18,7 @@ enum BuildError {
     #[error("cannot serialize translation catalog")]
     Serialize(#[from] serde_json::Error),
     #[error("cannot write compressed translation catalog")]
-    Write(#[from] std::io::Error),
+    Write(#[from] io::Error),
 }
 
 fn main() -> Result<(), BuildError> {
