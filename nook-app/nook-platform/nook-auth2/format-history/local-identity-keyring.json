@@ -1,18 +1,26 @@
 [
   {
     "version": "2.0.0",
-    "summary": "The keyring uses a V2 version tag and stores its entries under data. Each wrapped app key has its own version tag. Readers preserve wrapped keys and encrypted signing seeds from V1 keyrings.",
+    "summary": "The V2 keyring stores entries under data. Each wrapped app key requires a V2 passkey record. V1 keyrings and PIN-protected keys are unsupported.",
     "enumChanges": [
       {
         "operation": "changed",
         "enumType": "WrappedDeviceIdentity",
         "variants": [
           "PasskeyWrappedLocal",
-          "PasskeyDerived",
-          "Pin"
+          "PasskeyDerived"
         ],
         "before": "The keyring stored the protection record directly.",
-        "after": "Each wrapped identity has a version tag such as V1 and a data field containing the unchanged protection record."
+        "after": "Each wrapped identity stores the passkey record under data with its own V2 tag. Previous readers cannot open this keyring."
+      },
+      {
+        "operation": "removed",
+        "enumType": "WrappedDeviceIdentity",
+        "variants": [
+          "Pin"
+        ],
+        "before": "An app key could use a PIN or passphrase.",
+        "after": "The reader rejects PIN-protected identities."
       }
     ]
   },

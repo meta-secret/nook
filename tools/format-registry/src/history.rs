@@ -386,11 +386,13 @@ fn merge(
                 "the declarations rewrite, omit or downgrade an archived revision",
             ));
         }
-        for (index, payload) in record.historical.iter().enumerate() {
-            match archive.get(index) {
+        // An archived writer can outlive its decoder. Compare every live
+        // historical payload with its own writer, independent of position.
+        for payload in &record.historical {
+            let version = payload.archive_version();
+            match archive.iter().find(|entry| entry.change.version == version) {
                 Some(stored)
-                    if stored.change.version == payload.archive_version()
-                        && stored.rust_type == payload.archive_path
+                    if stored.rust_type == payload.archive_path
                         && stored.type_kind == payload.type_kind
                         && stored.wire == payload.wire => {}
                 _ => {
@@ -627,6 +629,27 @@ mod tests {
         current.historical[0].wire = json!({"variants":["Wrong"]});
         let error = compare(vec![current], &base, Some(&updated)).unwrap_err();
         assert!(error.to_string().contains("historical payload"));
+        Ok(())
+    }
+
+    #[test]
+    fn retained_reader_after_retired_v1_still_matches_its_writer() -> Test {
+        let versions = ["1.0.0", "2.0.0", "3.0.0"];
+        let first = initial(vec![record("keyring", &versions[..1], &["Retired"])]);
+        let second = record("keyring", &versions[..2], &["Supported"]);
+        let base = compare(vec![second.clone()], &first, Some(&first))?;
+        let mut current = record("keyring", &versions, &["Latest"]);
+        current
+            .historical
+            .push(nook_format_registry::HistoricalPayload {
+                archive_path: second.rust_type,
+                type_kind: second.type_kind,
+                version: nook_app_common::ObjectVersion::new(2),
+                wire: second.wire,
+            });
+        let updated = compare(vec![current.clone()], &base, Some(&base))?;
+        current.historical[0].wire = base.objects[0].history[0].wire.clone();
+        assert!(compare(vec![current], &base, Some(&updated)).is_err());
         Ok(())
     }
 

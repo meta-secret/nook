@@ -9,7 +9,7 @@
     "version": "2.0.0",
     "previousVersion": "1.0.0",
     "operation": "changed",
-    "summary": "The V2 envelope stores entries under data. Each entry carries an independently tagged wrapped app key. Reading a V1 keyring preserves the original wrapped ciphertext.",
+    "summary": "The V2 envelope stores entries under data. Each entry carries an independently tagged wrapped app key. Readers reject V1 keyrings.",
     "details": []
   }
 ]

@@ -4,10 +4,9 @@
 use nook_app_common::ObjectId::{
     CreationRpId, DeviceMode, DeviceSigningPublicKey, EpochMetadataState, EpochVaultName,
     IdentityControlOperation, IdentityDirectory, IdentityEvent, IdentityMountTarget,
-    IdentityProvenance, LocalIdentityKeyring, MemberDevice, RecordTypeDeclaration,
-    RecoveryStrength, ReplicationType, S3KeyPrefix, SecretType, SentinelConfiguration,
-    StoredVaultYaml, VaultEvent, VaultMetaRecord, VaultName, VaultOperation, VaultStoreIdentity,
-    VaultType, WrappedDeviceIdentity,
+    IdentityProvenance, MemberDevice, RecordTypeDeclaration, RecoveryStrength, ReplicationType,
+    S3KeyPrefix, SecretType, SentinelConfiguration, StoredVaultYaml, VaultEvent, VaultMetaRecord,
+    VaultName, VaultOperation, VaultStoreIdentity, VaultType,
 };
 use serde_json::Value;
 
@@ -104,7 +103,6 @@ impl Graph {
             }
             // Legacy readers and the projection's original partitioner.
             (IdentityProvenance, 1) => inner == CreationRpId && owner == carrier,
-            (LocalIdentityKeyring, 1) => matches!(inner, WrappedDeviceIdentity),
             (RecordTypeDeclaration, 1) => matches!(inner, SecretType),
             (StoredVaultYaml, 1) => matches!(
                 inner,

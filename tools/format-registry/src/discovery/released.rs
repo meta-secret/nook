@@ -2,7 +2,7 @@
 //! types and their wire conversions. No descriptor is read from the archive here.
 use std::collections::BTreeSet;
 
-use nook_auth2::WrappedDeviceIdentityV1;
+use nook_auth2::WrappedDeviceIdentityV2;
 use serde_json::{Value, json};
 
 use super::document::{Graph, Shape, ShapeKind, array};
@@ -17,7 +17,6 @@ const PARAMETER_CODEC: &str = r#"#[serde(try_from = "String", into = "&'static s
 #[derive(Clone, Copy, strum::AsRefStr)]
 enum Parameter {
     PasskeyKdf,
-    PinKdf,
     DeviceCipher,
     WrappedDeviceMode,
 }
@@ -25,7 +24,7 @@ enum Parameter {
 impl Parameter {
     fn field(self) -> &'static str {
         match self {
-            Self::PasskeyKdf | Self::PinKdf => "kdf",
+            Self::PasskeyKdf => "kdf",
             Self::DeviceCipher => "cipher",
             Self::WrappedDeviceMode => "device_mode",
         }
@@ -58,25 +57,20 @@ impl Graph {
     }
 
     pub(super) fn released_shapes(mut self) -> Result<Self> {
-        use Parameter::{DeviceCipher, PasskeyKdf, PinKdf, WrappedDeviceMode};
+        use Parameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
 
         self.derived(SIGNING_KEY, SIGNING_CODEC, &[STRING])?;
-        let wrapped = format!("{PROTECTED}::WrappedDeviceIdentityV1");
+        let wrapped = format!("{PROTECTED}::WrappedDeviceIdentityV2");
         self.derived(
             &wrapped,
             r#"#[serde(tag = "protection", rename_all = "kebab-case")]"#,
             &[],
         )?;
         check_protection_records()?;
-        for (path, original) in [
-            (SIGNING_KEY, r#"#[serde(try_from = "String")]"#),
-            (wrapped.as_str(), "#[serde(untagged)]"),
-        ] {
-            let Some(Ok(shape)) = self.shapes.get_mut(path) else {
-                return Err(err(format!("missing released type {path}")));
-            };
-            shape.definition["attrs"] = json!([original]);
-        }
+        let Some(Ok(signing)) = self.shapes.get_mut(SIGNING_KEY) else {
+            return Err(err(format!("missing released type {SIGNING_KEY}")));
+        };
+        signing.definition["attrs"] = json!([r#"#[serde(try_from = "String")]"#]);
 
         for (name, parameters) in [
             ("PasskeyDerivedDeviceIdentity", &[PasskeyKdf][..]),
@@ -84,7 +78,6 @@ impl Graph {
                 "PasskeyWrappedLocalDeviceIdentity",
                 &[PasskeyKdf, DeviceCipher, WrappedDeviceMode][..],
             ),
-            ("PinWrappedDeviceIdentity", &[PinKdf, DeviceCipher][..]),
         ] {
             let path = format!("{PROTECTED}::{name}");
             self.derived(
@@ -115,8 +108,8 @@ impl Graph {
 }
 
 impl Shape {
-    // The protection tag used to occupy the field after version. Only the
-    // exact scalar slots validated above can reappear as the old String type.
+    // V2 keeps the protection tag on the enum. Only verified parameter
+    // codecs are represented by their wire scalar.
     fn released_record(mut self, parameters: &[Parameter]) -> Result<Self> {
         let fields = self.definition["body"]["fields"]
             .as_array_mut()
@@ -143,13 +136,11 @@ impl Shape {
             }
             field["ty"] = scalar.clone();
         }
-        fields.insert(1, json!({"name":"protection","attrs":[],"ty":scalar}));
-        self.definition["attrs"] = json!([r#"#[serde(rename_all = "camelCase")]"#]);
         Ok(self)
     }
 }
 
-fn protection_records() -> [Value; 3] {
+fn protection_records() -> [Value; 2] {
     // Public, synthetic field values exercise Serde only. No key is derived.
     let derived = json!({
         "version":3,"protection":"passkey-derived","kdf":"hkdf-sha256",
@@ -160,16 +151,12 @@ fn protection_records() -> [Value; 3] {
         "credentialId":"AQ","userHandle":"Ag","prfInput":"Aw","kdf":"hkdf-sha256",
         "hkdfSalt":"BA","cipher":"aes-256-gcm","nonce":"BQ","ciphertext":"Bg"
     });
-    let pin = json!({
-        "version":2,"protection":"pin","kdf":"pbkdf2-sha256","iterations":600000,
-        "salt":"BA","cipher":"aes-256-gcm","nonce":"BQ","ciphertext":"Bg"
-    });
-    [derived, local, pin]
+    [derived, local]
 }
 
 fn check_protection_records() -> Result<()> {
     for original in protection_records() {
-        let record = serde_json::from_value::<WrappedDeviceIdentityV1>(original.clone())?;
+        let record = serde_json::from_value::<WrappedDeviceIdentityV2>(original.clone())?;
         if serde_json::to_value(record)? != original {
             return Err(err("the released protection fields changed"));
         }
@@ -189,34 +176,33 @@ mod tests {
             let object = json!({(token):null});
             for invalid in [object, json!("unknown"), Value::Null] {
                 record["kdf"] = invalid;
-                assert!(serde_json::from_value::<WrappedDeviceIdentityV1>(record.clone()).is_err());
+                assert!(serde_json::from_value::<WrappedDeviceIdentityV2>(record.clone()).is_err());
             }
         }
         Ok(())
     }
 
     #[test]
-    fn only_the_declared_legacy_scalar_slot_can_be_projected() -> Result<()> {
-        let parameter = Parameter::PinKdf;
+    fn only_the_declared_passkey_scalar_slot_can_be_projected() -> Result<()> {
+        let parameter = Parameter::PasskeyKdf;
         let shape = |ty: String| Shape {
             kind: ShapeKind::Struct,
             links: BTreeSet::from([ty.clone()]),
             definition: json!({
-                "kind":"struct","name":"PinWrappedDeviceIdentity","attrs":[],
+                "kind":"struct","name":"PasskeyDerivedDeviceIdentity","attrs":[],
                 "body":{"style":"struct","fields":[
                     {"name":"version","attrs":[],"ty":{"primitive":"u32"}},
                     {"name":"kdf","attrs":[],"ty":{"path":ty,"args":null}}
                 ]}
             }),
         };
-        for invalid in [STRING.into(), Parameter::PasskeyKdf.path()] {
+        for invalid in [STRING.into(), Parameter::DeviceCipher.path()] {
             assert!(shape(invalid).released_record(&[parameter]).is_err());
         }
         let restored = shape(parameter.path()).released_record(&[parameter])?;
         let descriptor = super::super::serde_model::definition(&restored.definition)?;
-        assert_eq!(descriptor["serdeNames"][1]["write"], "protection");
-        assert_eq!(descriptor["serdeNames"][2]["read"], "kdf");
-        assert_eq!(descriptor["body"]["fields"][2]["ty"]["path"], STRING);
+        assert_eq!(descriptor["serdeNames"][1]["read"], "kdf");
+        assert_eq!(descriptor["body"]["fields"][1]["ty"]["path"], STRING);
         Ok(())
     }
 }
