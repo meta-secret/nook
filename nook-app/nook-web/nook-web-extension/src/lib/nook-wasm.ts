@@ -342,12 +342,8 @@ class ExtensionWasmRuntime {
   }
 
   private byteView(value: ArrayBuffer | ArrayBufferView): Uint8Array {
-    switch (true) {
-      case value instanceof ArrayBuffer:
-        return new Uint8Array(value)
-      case true:
-        return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-    }
+    if (value instanceof ArrayBuffer) return new Uint8Array(value)
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
   }
 
   private credentialId(credential: PublicKeyCredential): number[] {

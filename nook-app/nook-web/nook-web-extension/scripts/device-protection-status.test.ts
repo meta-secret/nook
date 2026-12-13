@@ -248,9 +248,14 @@ test.each([2, 4, 5])(
       [[{ ok: true }], [{ ok: true, status }]],
       [],
     )
-    await expect(
-      extensionWasmRuntime.extensionDeviceProtectionStatus(),
-    ).rejects.toBeInstanceOf(Error)
+    let rejected = false
+    try {
+      await extensionWasmRuntime.extensionDeviceProtectionStatus()
+    } catch (failure) {
+      rejected = true
+      expect(failure).toBeInstanceOf(Error)
+    }
+    expect(rejected).toBe(true)
     expect(
       runtime.sendMessage.mock.calls.map(([message]) => message.type),
     ).toEqual([
@@ -262,9 +267,10 @@ test.each([2, 4, 5])(
 
 test('passkey success and refusal release the browser and message copies of the PRF', async () => {
   const output = new Uint8Array(32).fill(19)
+  let first: ArrayBuffer | ArrayBufferView = output.buffer
   class Assertion {
     getClientExtensionResults() {
-      return { prf: { results: { first: output.buffer } } }
+      return { prf: { results: { first } } }
     }
   }
   const globals = {
@@ -304,7 +310,8 @@ test('passkey success and refusal release the browser and message copies of the 
       type: ExtensionSessionMessageType.UnlockPasskey,
       payload: { prfOutput: [] },
     })
-    output.fill(19)
+    const padded = new Uint8Array(34).fill(19)
+    first = padded.subarray(1, 33)
     const cause = {
       kind: 'crypto',
       detail: { kind: 'deviceKeyProtection', detail: 'decrypt' },
@@ -328,7 +335,8 @@ test('passkey success and refusal release the browser and message copies of the 
       kind: DeviceProtectionFailureKind.Message,
       message: I18N_KEYS.DeviceProtectionPasskeyUnlockFailed,
     })
-    expect(output).toEqual(new Uint8Array(32))
+    expect(padded.subarray(1, 33)).toEqual(new Uint8Array(32))
+    expect([padded[0], padded[33]]).toEqual([19, 19])
     expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
       type: stage,
       payload: { prfOutput: [] },

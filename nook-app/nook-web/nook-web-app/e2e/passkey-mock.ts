@@ -208,14 +208,10 @@ export function installMockPasskeyRuntime() {
       }
       const id = bytesFrom(requested.id)
       const handle = handles.get(id.join(','))
-      switch (true) {
-        case handle instanceof Uint8Array:
-          credentialId = id
-          userHandle = handle
-          return
-        default:
-          throw new DOMException('No matching passkey.', 'NotAllowedError')
-      }
+      if (!(handle instanceof Uint8Array))
+        throw new DOMException('No matching passkey.', 'NotAllowedError')
+      credentialId = id
+      userHandle = handle
     }
     async get(options: {
       publicKey?: {
@@ -245,11 +241,7 @@ export function installMockPasskeyRuntime() {
         )
       }
       const requested = options.publicKey?.allowCredentials?.at(0)
-      switch (requested?.type) {
-        case 'public-key':
-          this.selectCredential(requested)
-          break
-      }
+      if (requested?.type === 'public-key') this.selectCredential(requested)
       const prf = options.publicKey?.extensions?.prf
       if (!isUint8Array(options.publicKey?.challenge)) {
         throw new TypeError('WebAuthn request challenge must be binary')

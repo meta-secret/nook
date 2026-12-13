@@ -49,14 +49,17 @@ export function storeIdOfVaultYaml(yaml: string): string {
   ok(projection.errors.length === 0, 'Invalid local vault YAML')
   const root = projection.contents
   ok(isMap(root), 'Invalid local vault projection')
-  ok(root.get('version') === 'V2', 'Unsupported local vault projection version')
+  ok(
+    root.getIn(['version']) === 'V2',
+    'Unsupported local vault projection version',
+  )
   ok(root.items.length === 2, 'Invalid vault projection envelope')
   const data = root.get('data')
   ok(isMap(data) && !data.has('schema_version'), 'Invalid projection data')
   const field = data.get('store_id')
   ok(isMap(field) && field.items.length === 2, 'Invalid store ID mapping')
-  ok(field.get('version') === 'V1', 'Unsupported store ID version')
-  const id = field.get('data')
+  ok(field.getIn(['version']) === 'V1', 'Unsupported store ID version')
+  const id = field.getIn(['data'])
   ok(typeof id === 'string' && id.trim().length > 0, 'Missing store ID')
   return id
 }
