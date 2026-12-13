@@ -3,13 +3,13 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Identity-scoped persistence for device-access profiles.
+//! Keyring-scoped persistence for device-access profiles.
 
 #[cfg(test)]
 use crate::IdbPutStringRequest;
 use crate::NookDatabase;
 use crate::StoredStringRecord;
-use crate::storage::identity_record::StoredIdentityProtection;
+use crate::storage::keyring::StoredKeyringProtection;
 use crate::{IndexedDbUpdate, NookError};
 use nook_core::AppId;
 
@@ -43,15 +43,15 @@ impl DeviceAccessProfileKey {
 
     pub(crate) async fn selected() -> Result<Self, NookError> {
         Ok(match NookDatabase::load_selected_entry().await? {
-            StoredIdentityProtection::Protected(entry) => Self::scoped(entry.app_id()),
-            StoredIdentityProtection::Unprotected => Self::companion(),
+            StoredKeyringProtection::Protected(entry) => Self::scoped(entry.app_id()),
+            StoredKeyringProtection::Unprotected => Self::companion(),
         })
     }
     pub(crate) async fn for_app_id(app_id: &str) -> Result<Self, NookError> {
         let app_id =
             AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
-        let keyring = NookDatabase::load_keyring().await?;
-        if !keyring
+        let key_store = NookDatabase::load_local_key_store().await?;
+        if !key_store
             .entries()
             .iter()
             .any(|entry| entry.app_id() == &app_id)
@@ -65,8 +65,8 @@ impl DeviceAccessProfileKey {
     pub(super) async fn for_verified_app_id(app_id: &str) -> Result<Self, NookError> {
         let app_id =
             AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
-        let keyring = NookDatabase::load_keyring().await?;
-        if keyring
+        let key_store = NookDatabase::load_local_key_store().await?;
+        if key_store
             .entries()
             .iter()
             .any(|entry| entry.app_id() == &app_id)

@@ -23,13 +23,13 @@ impl CatalogPairingFixture {
         let mut extension = NookVaultManager::new();
         extension.application = VaultApplication::Extension;
         extension
-            .begin_local_identity_creation("Synthetic extension")
+            .begin_local_keyring_creation("Synthetic extension")
             .await
-            .map_err(|_| anyhow::anyhow!("begin independent extension identity"))?;
+            .map_err(|_| anyhow::anyhow!("begin independent extension keyring"))?;
         extension
             .protect_passkey_fixture()
             .await
-            .map_err(|_| anyhow::anyhow!("protect independent extension identity"))?;
+            .map_err(|_| anyhow::anyhow!("protect independent extension keyring"))?;
         let device = extension.device_identity()?;
         let signing_key = extension.ensure_signing_identity().await?.public_key();
         let secrets_key = SymmetricKey::parse(&publisher.vault.secrets_key)?;

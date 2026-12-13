@@ -60,7 +60,7 @@ impl From<&NookError> for NookFailure {
             NookError::KeyringLabel(inner) => Self::from(inner),
             NookError::SecretHistory(inner) => Self::from(inner),
             NookError::PasskeyDetail(inner) => Self::from(inner),
-            NookError::IdentityAppInventory(inner) => Self::from(inner),
+            NookError::KeyringAppInventory(inner) => Self::from(inner),
             NookError::CompanionPairing(inner) => Self::from(inner),
             NookError::VaultHost(inner) => Self::from(inner),
             NookError::LoginObservation(inner) => Self::from(inner),
@@ -103,7 +103,7 @@ impl From<&NookError> for NookFailure {
             NookError::ClientRunMode(_)
             | NookError::VaultConnectIntent(_)
             | NookError::ExtensionSession(_)
-            | NookError::EmptyLocalIdentityLabel
+            | NookError::EmptyLocalKeyringLabel
             | NookError::InvalidSyncTimestamp
             | NookError::Database(_) => Self::Engine(EngineFailure::Precondition(
                 EnginePrecondition::StateInvariant,
@@ -411,7 +411,7 @@ mod tests {
             NookError::from(intent),
             NookError::from(session),
             NookError::InvalidSyncTimestamp,
-            NookError::EmptyLocalIdentityLabel,
+            NookError::EmptyLocalKeyringLabel,
         ] {
             assert_eq!(
                 NookFailure::from(&error),
@@ -475,8 +475,8 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn an_existing_app_key_has_its_own_actionable_failure() -> Result<(), NookRejection> {
-        let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherIdentity {
-            identity_id: "secret-identity".to_owned(),
+        let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
+            keyring_id: "secret-identity".to_owned(),
         });
         assert!(!String::from(rejection.message()).contains("secret-identity"));
         let failure = read_nook_failure(&rejection)?;

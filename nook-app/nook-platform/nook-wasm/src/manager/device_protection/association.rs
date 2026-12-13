@@ -1,6 +1,6 @@
 //! Records the extension's own passkey against its local protected app key.
 use crate::storage::device_access::{self, PasskeyCreationCeremony};
-use crate::storage::identity_record::ProtectedIdentityLookup;
+use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::{NookError, NookVaultManager};
 use nook_core::{
     AppProtectionAppBinding, AppProtectionAppBindingRequest, PasskeyAccessProfile,
@@ -14,8 +14,8 @@ impl NookVaultManager {
         &self,
         passkey_label: String,
     ) -> Result<(), crate::NookRejection> {
-        let ProtectedIdentityLookup::Configured(protected) =
-            self.load_protected_local_identity().await?
+        let ProtectedKeyringLookup::Configured(protected) =
+            self.load_protected_local_keyring().await?
         else {
             return Err(
                 NookError::AppProtection(nook_core::AppProtectionFailure::Unavailable).into(),

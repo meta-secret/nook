@@ -405,18 +405,16 @@ impl OpenedLocalFolder {
         Ok(FolderObject::new(&dir).event_entries().await?.len())
     }
 
-    /// Where this folder already holds one log: an identity log in its own
-    /// folder, a vault in the identity folder that files it.
+    /// Where this folder already holds one log: a keyring log in its own
+    /// folder, a vault in the keyring folder that files it.
     pub(crate) async fn placement(
         &self,
         location: &nook_core::EventLogLocation,
     ) -> Result<nook_core::VaultPlacement, NookError> {
         match location {
-            nook_core::EventLogLocation::Identity(identity) => {
-                Ok(nook_core::VaultPlacement::Filed(
-                    nook_core::PlacedNamespace::identity_log(identity.clone()),
-                ))
-            }
+            nook_core::EventLogLocation::Keyring(keyring) => Ok(nook_core::VaultPlacement::Filed(
+                nook_core::PlacedNamespace::keyring_log(keyring.clone()),
+            )),
             nook_core::EventLogLocation::Vault(store_id) => Ok(nook_core::VaultPlacement::of(
                 store_id,
                 self.list_namespaces(nook_core::EventLogNamespaceKind::Vault)
@@ -426,7 +424,7 @@ impl OpenedLocalFolder {
     }
 
     /// Every namespace of one kind written to this folder, each in the
-    /// identity folder that files it.
+    /// keyring folder that files it.
     pub(crate) async fn list_namespaces(
         &self,
         kind: nook_core::EventLogNamespaceKind,
@@ -441,19 +439,18 @@ impl OpenedLocalFolder {
             return Ok(Vec::new());
         };
         let mut placed = Vec::new();
-        for identity in FolderObject::new(&provider_root).directory_names().await? {
-            let FolderDirectory::Opened(identity_dir) = FolderObject::new(&provider_root)
+        for keyring in FolderObject::new(&provider_root).directory_names().await? {
+            let FolderDirectory::Opened(keyring_dir) = FolderObject::new(&provider_root)
                 .child_directory(ChildLookupRequest {
-                    name: &identity,
+                    name: &keyring,
                     lookup: ChildLookup::Existing,
                 })
                 .await?
             else {
                 continue;
             };
-            for folder in FolderObject::new(&identity_dir).directory_names().await? {
-                if let Some(namespace) =
-                    nook_core::PlacedNamespace::from_folders(&identity, &folder)
+            for folder in FolderObject::new(&keyring_dir).directory_names().await? {
+                if let Some(namespace) = nook_core::PlacedNamespace::from_folders(&keyring, &folder)
                     && namespace.location().kind() == kind
                 {
                     placed.push(namespace);

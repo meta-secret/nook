@@ -13,7 +13,7 @@ use crate::{NookDatabase, VaultSnapshotLookup};
 use super::prepared_provider::S3Pull;
 use crate::{NookError, NookStorageConnection, NookVaultSyncResult};
 use nook_core::{
-    ActiveVaultScope, AppKeyIdentityMembership, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
+    ActiveVaultScope, AppKeyMembership, KeyringVaultAppGrant, KeyringVaultAppGrantKind,
     StorageConnection, StorageMode, StoreId, VaultAccessStatus, VaultFormatDocument,
 };
 use std::mem;
@@ -48,21 +48,19 @@ impl NookVaultManager {
         {
             return Err(refused().into());
         }
-        let directory = NookDatabase::load_identity_directory().await?;
-        let AppKeyIdentityMembership::Enrolled(current) =
-            directory.identity_for_app_key(&app_key)?
-        else {
+        let directory = NookDatabase::load_keyring_directory().await?;
+        let AppKeyMembership::Enrolled(current) = directory.keyring_for_app_key(&app_key)? else {
             return Ok(NookActiveVaultSelectionState::NotSelected);
         };
-        let granted = directory.identities().iter().any(|identity| {
-            identity.identity_id == current
-                && IdentityVaultAppGrant {
-                    identity,
+        let granted = directory.keyrings().iter().any(|keyring| {
+            keyring.keyring_id == current
+                && KeyringVaultAppGrant {
+                    keyring,
                     store_id: &selected,
                     app_id: app_key.app_id(),
                 }
                 .classify()
-                    == IdentityVaultAppGrantKind::Granted
+                    == KeyringVaultAppGrantKind::Granted
         });
         if !granted {
             return Ok(NookActiveVaultSelectionState::NotSelected);
@@ -214,7 +212,7 @@ mod browser_tests {
         let device = owner.unlocked_app_key()?;
         owner.initialize_genesis_vault(&device)?;
         owner.initialize_empty().await?;
-        owner.ensure_identity_after_connect(&device).await?;
+        owner.ensure_keyring_after_connect(&device).await?;
         let held = owner.vault_store_id();
         let other = StoreId::generate()?;
         let mut fresh = NookVaultManager::new();
@@ -224,7 +222,7 @@ mod browser_tests {
             fresh.restore_active_vault_session(other.as_str()).await?,
             NookActiveVaultSelectionState::NotSelected
         );
-        fresh.begin_local_identity_creation("Work").await?;
+        fresh.begin_local_keyring_creation("Work").await?;
         fresh.protect_passkey_fixture().await?;
         assert_ne!(fresh.device_id(), owner.device_id());
         assert_eq!(

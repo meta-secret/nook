@@ -3,7 +3,7 @@
 //! there also needs `drive.readonly`.
 //!
 //! Every Drive provider syncs under the account's one `Nook` root folder in
-//! My Drive, each identity and vault in its own subfolder. The root's Drive
+//! My Drive, each keyring and vault in its own subfolder. The root's Drive
 //! permissions are the provider's authorized accounts: sharing it with an
 //! account lets a device signed in as that account join the vault.
 

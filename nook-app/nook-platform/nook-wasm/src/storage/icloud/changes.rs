@@ -235,9 +235,9 @@ impl ChangedRecord {
         };
         let bytes = content.into_bytes().into();
         let id = match placed.location() {
-            EventLogLocation::Identity(identity) => {
-                nook_core::IdentityEvent::parse_storage_bytes(&bytes)
-                    .and_then(|event| event.validate_envelope(identity))
+            EventLogLocation::Keyring(keyring) => {
+                nook_core::KeyringEvent::parse_storage_bytes(&bytes)
+                    .and_then(|event| event.validate_envelope(keyring))
             }
             EventLogLocation::Vault(store) => {
                 nook_core::VaultEvent::parse_remote_event_storage_bytes(&bytes)
@@ -371,8 +371,8 @@ impl ZoneIndex {
 
     fn listing(&self) -> Result<ICloudListing, NookError> {
         let placement = match &self.location {
-            EventLogLocation::Identity(identity) => {
-                VaultPlacement::Filed(PlacedNamespace::identity_log(identity.clone()))
+            EventLogLocation::Keyring(keyring) => {
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
             }
             EventLogLocation::Vault(store) => {
                 VaultPlacement::of(store, self.records.keys().cloned().collect())?
@@ -433,8 +433,8 @@ impl ICloudLocation<'_> {
     /// The default zone does not expose `CloudKit` change history.
     async fn query_listing(&self, location: &EventLogLocation) -> Result<ICloudListing, NookError> {
         let placement = match location {
-            EventLogLocation::Identity(identity) => {
-                VaultPlacement::Filed(PlacedNamespace::identity_log(identity.clone()))
+            EventLogLocation::Keyring(keyring) => {
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
             }
             EventLogLocation::Vault(store) => VaultPlacement::of(
                 store,
@@ -514,7 +514,7 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::storage::icloud::wire::ICloudTextField;
-    use nook_core::{IdentityId, StoreId};
+    use nook_core::{KeyringId, StoreId};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -578,7 +578,7 @@ mod tests {
                     "guid",
                 )?,
                 vault: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_testtoken11")?,
                 ),
                 event: event.event_id,
@@ -651,9 +651,9 @@ mod tests {
                 .contains(r#""zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"}}"#)
         );
         assert!(!initial.contains("syncToken"));
-        let identity = PlacedNamespace::identity_log(f.vault.identity().clone());
+        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
         let index = index.apply(Fixture::decode(
-            &f.page("next", vec![f.event(&identity), f.event(&f.vault)]),
+            &f.page("next", vec![f.event(&keyring), f.event(&f.vault)]),
         )?)?;
         let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
         let index = ZoneIndex::start(&f.target, f.vault.location(), warm);
@@ -665,9 +665,9 @@ mod tests {
         assert_eq!(index.listing()?.placement, VaultPlacement::Unfiled);
         assert!(index.listing()?.ids.is_empty());
         let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
-        let index = ZoneIndex::start(&f.target, identity.location(), warm);
+        let index = ZoneIndex::start(&f.target, keyring.location(), warm);
         assert!(index.since.is_full());
-        assert_eq!(index.listing()?.placement, VaultPlacement::Filed(identity));
+        assert_eq!(index.listing()?.placement, VaultPlacement::Filed(keyring));
         let mut participant = f.target.clone();
         participant.role = ICloudShareRole::Participant;
         let own_zone: ReturnedZone = serde_json::from_str(r#"{"zoneName":"zone"}"#)?;
@@ -688,7 +688,7 @@ mod tests {
     fn ambiguous_or_incomplete_changes_do_not_produce_a_listing() -> anyhow::Result<()> {
         let f = Fixture::new()?;
         let other = PlacedNamespace::vault(
-            IdentityId::parse("idn_zyxwvutsrqp")?,
+            KeyringId::parse("idn_zyxwvutsrqp")?,
             StoreId::parse("store_testtoken11")?,
         );
         let index = f.start().apply(Fixture::decode(
@@ -915,7 +915,7 @@ mod tests {
             token: &token,
             share: Cow::Borrowed(&target),
         };
-        let identity = PlacedNamespace::identity_log(f.vault.identity().clone());
+        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
         let stub = FetchStub::install(vec![
             FetchRoute::ok(
                 "POST",
@@ -935,7 +935,7 @@ mod tests {
             ),
             FetchRoute::ok("POST", "/records/query", r#"{"records":[]}"#),
         ])?;
-        for location in [f.vault.location(), identity.location(), identity.location()] {
+        for location in [f.vault.location(), keyring.location(), keyring.location()] {
             assert!(
                 cloud
                     .discover(ICloudDiscoveryRequest {
@@ -949,7 +949,7 @@ mod tests {
         }
         let empty = cloud
             .discover(ICloudDiscoveryRequest {
-                location: identity.location(),
+                location: keyring.location(),
                 discovery: &mut discovery,
             })
             .await?;

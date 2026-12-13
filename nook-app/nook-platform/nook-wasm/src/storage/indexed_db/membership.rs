@@ -7,7 +7,7 @@ use super::{
     VaultRegistry,
 };
 use crate::storage::event_db::STORE_PROJECTIONS;
-use crate::storage::identity_log::STORE_EVENTS;
+use crate::storage::keyring_log::STORE_EVENTS;
 use crate::{NookDatabase, NookError};
 use nook_core::{ActiveVaultScope, StoreId};
 use rexie::{Rexie, Store, Transaction, TransactionMode};

@@ -11,7 +11,7 @@ use nook_core::{
 use reqwest::StatusCode;
 
 pub(super) enum PlacementRemoval {
-    IdentityLog,
+    KeyringLog,
     Vault(Box<SignedRequest>),
 }
 
@@ -81,7 +81,7 @@ impl S3EventStore<'_> {
 
     pub(super) async fn placement_removal(&self) -> Result<PlacementRemoval, NookError> {
         let S3Placement::Vault(claim) = self.head_namespace().placement() else {
-            return Ok(PlacementRemoval::IdentityLog);
+            return Ok(PlacementRemoval::KeyringLog);
         };
         let request = self
             .storage

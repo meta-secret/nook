@@ -8,7 +8,7 @@ use crate::storage::icloud::{ICloudCheckpoint, ICloudDiscovery};
 use crate::{NookDatabase, NookError};
 use nook_core::{
     AppKey, CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, EventId,
-    EventLogLocation, IdentityControlState, Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
+    EventLogLocation, KeyringControlState, Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -165,13 +165,13 @@ impl LocalCoverage<'_> {
             return Ok(false);
         }
         match location {
-            EventLogLocation::Identity(id) => {
-                let log = NookDatabase::load_identity_log(id).await?;
+            EventLogLocation::Keyring(id) => {
+                let log = NookDatabase::load_keyring_log(id).await?;
                 if log.validate_manifest(self.ids).is_err() {
                     return Ok(false);
                 }
                 log.validate_manifest(&log.event_ids().into_iter().collect())?;
-                let state = IdentityControlState::project(&log)?;
+                let state = KeyringControlState::project(&log)?;
                 Ok(!state.revoked.contains(self.device.app_id())
                     && state
                         .member(self.device.app_id())

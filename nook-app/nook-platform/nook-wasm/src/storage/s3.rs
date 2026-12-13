@@ -27,7 +27,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use js_sys::Date;
 use nook_core::{
     EventId, EventLogNamespaceKind, EventStorageBytes, PlacedNamespace, S3Connection,
-    S3EventAddress, S3ExistingEvent, S3IdentityFolder, S3ListObjects, S3ListPage, S3ListedEvent,
+    S3EventAddress, S3ExistingEvent, S3KeyringFolder, S3ListObjects, S3ListPage, S3ListedEvent,
     S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing, S3ObjectRead,
     S3ObjectUpload, S3ObjectWrite, S3Request, S3RequestFailure, S3RequestSigner, S3Response,
 };
@@ -100,27 +100,26 @@ impl S3Storage<'_> {
         }
     }
 
-    /// Every namespace of one kind at this location, each in the identity
+    /// Every namespace of one kind at this location, each in the keyring
     /// folder that files it; unrelated folders are ignored.
     pub(crate) async fn namespaces(
         &self,
         kind: EventLogNamespaceKind,
     ) -> Result<Vec<PlacedNamespace>, NookError> {
         let connection = self.connection;
-        let mut identities = BTreeSet::new();
-        self.list(connection.identity_folders_listing(), |page| {
+        let mut keyrings = BTreeSet::new();
+        self.list(connection.keyring_folders_listing(), |page| {
             for folder in &page.folders {
-                if let S3IdentityFolder::Identity(identity) =
-                    connection.listed_identity_folder(folder)
+                if let S3KeyringFolder::Keyring(keyring) = connection.listed_keyring_folder(folder)
                 {
-                    identities.insert(identity);
+                    keyrings.insert(keyring);
                 }
             }
         })
         .await?;
         let mut placed = Vec::new();
-        for identity in identities {
-            self.list(connection.identity_namespaces_listing(&identity), |page| {
+        for keyring in keyrings {
+            self.list(connection.keyring_namespaces_listing(&keyring), |page| {
                 placed.extend(
                     page.folders
                         .iter()
@@ -129,7 +128,7 @@ impl S3Storage<'_> {
                             S3ListedNamespace::Unrelated => None,
                         })
                         .filter(|namespace| {
-                            namespace.identity() == &identity && namespace.location().kind() == kind
+                            namespace.keyring() == &keyring && namespace.location().kind() == kind
                         }),
                 );
             })
@@ -293,7 +292,7 @@ mod browser_tests {
 
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        AppId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3HeadMarker,
+        AppId, EventLogNamespaceKind, KeyringId, PlacedNamespace, S3Connection, S3HeadMarker,
         S3ManifestPage, S3Request, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
     };
     use std::{collections::BTreeSet, mem, str};
@@ -320,7 +319,7 @@ mod browser_tests {
                     S3Connection::try_from(draft)?
                 },
                 vault: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_testtoken11")?,
                 ),
                 event: EventFixture::new()?,
@@ -395,7 +394,7 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn namespaces_are_read_from_identity_folders_and_unrelated_folders_ignored()
+    async fn namespaces_are_read_from_keyring_folders_and_unrelated_folders_ignored()
     -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         fixture.connection = WasmFixture::s3_connection()?;
@@ -432,7 +431,7 @@ mod browser_tests {
         assert_eq!(
             vaults,
             vec![PlacedNamespace::vault(
-                IdentityId::parse("idn_abcdefghijk")?,
+                KeyringId::parse("idn_abcdefghijk")?,
                 StoreId::parse("store_abcdefghijk")?,
             )]
         );

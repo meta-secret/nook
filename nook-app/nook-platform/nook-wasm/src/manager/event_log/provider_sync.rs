@@ -66,11 +66,11 @@ impl VaultPull {
     }
 }
 
-/// During identity opens, admit signed events without unlocking from the
+/// During keyring opens, admit signed events without unlocking from the
 /// cache or projecting any fields before the grant has been verified.
 enum PullPurpose {
     Sync,
-    IdentityOpen,
+    KeyringOpen,
 }
 
 enum Admission<'a> {
@@ -266,7 +266,7 @@ impl NookVaultManager {
             .into_iter()
             .filter_map(|placed| match placed.location() {
                 nook_core::EventLogLocation::Vault(store_id) => Some(store_id.clone()),
-                nook_core::EventLogLocation::Identity(_) => None,
+                nook_core::EventLogLocation::Keyring(_) => None,
             })
             .collect::<Vec<_>>();
         self.choose_discovered_vault(&store_ids).await
@@ -340,7 +340,7 @@ impl NookVaultManager {
         self.pull_provider_events(PullPurpose::Sync).await
     }
 
-    pub(in crate::manager) async fn sync_identity_vault_provider(
+    pub(in crate::manager) async fn sync_keyring_vault_provider(
         &mut self,
     ) -> Result<(), NookError> {
         if self.storage.mode() == StorageMode::Local || self.vault.store_id.is_empty() {
@@ -348,7 +348,7 @@ impl NookVaultManager {
                 nook_core::EnginePrecondition::VaultNotAtProvider,
             ));
         }
-        self.pull_provider_events(PullPurpose::IdentityOpen).await?;
+        self.pull_provider_events(PullPurpose::KeyringOpen).await?;
         Ok(())
     }
 
@@ -461,7 +461,7 @@ impl NookVaultManager {
         };
         let persist_locked_projection = matches!(admission, Admission::LocalFolder);
         self.event_log.heads = heads;
-        if matches!(purpose, PullPurpose::IdentityOpen) {
+        if matches!(purpose, PullPurpose::KeyringOpen) {
             return Ok(());
         }
         let graph = persisted.load_graph(&self.vault.store_id)?;
@@ -522,7 +522,7 @@ impl NookVaultManager {
             .map_err(Into::into)
     }
 
-    pub(in crate::manager) async fn sync_identity_vault_records(
+    pub(in crate::manager) async fn sync_keyring_vault_records(
         &mut self,
         store_id: &StoreId,
         records: Vec<ExternalEventLogRecord>,
@@ -541,12 +541,8 @@ impl NookVaultManager {
             }
         }
         self.vault.store_id = store_id.to_string();
-        self.persist_merged_remote_events(
-            &events,
-            Admission::LocalFolder,
-            PullPurpose::IdentityOpen,
-        )
-        .await
+        self.persist_merged_remote_events(&events, Admission::LocalFolder, PullPurpose::KeyringOpen)
+            .await
     }
 
     pub(in crate::manager) async fn sync_external_event_log_records(
@@ -672,13 +668,12 @@ impl NookVaultManager {
             (nook_core::VaultPlacement::Unfiled, nook_core::EventLogLocation::Vault(store_id)) => {
                 nook_core::VaultPlacement::Unfiled.for_writer(
                     store_id.clone(),
-                    Self::current_identity_id(&self.unlocked_app_key()?).await?,
+                    Self::current_keyring_id(&self.unlocked_app_key()?).await?,
                 )
             }
-            (
-                nook_core::VaultPlacement::Unfiled,
-                nook_core::EventLogLocation::Identity(identity),
-            ) => nook_core::PlacedNamespace::identity_log(identity.clone()),
+            (nook_core::VaultPlacement::Unfiled, nook_core::EventLogLocation::Keyring(keyring)) => {
+                nook_core::PlacedNamespace::keyring_log(keyring.clone())
+            }
         };
         folder.write_events(&placed, &writes).await?;
         Ok(match NookDatabase::load_from_indexed_db().await? {

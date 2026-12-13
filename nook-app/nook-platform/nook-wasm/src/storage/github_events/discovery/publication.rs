@@ -492,7 +492,7 @@ mod tests {
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{IdentityId, PlacedNamespace, StoreId};
+    use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use std::collections::BTreeMap;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -506,7 +506,7 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
                 placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_testtoken11")?,
                 ),
                 event: EventFixture::new()?,

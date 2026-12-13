@@ -24,7 +24,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
     Ok(SimpleGeneration::native_format().lineage().encode()?)
 }
 
-/// Semantic schema and wire version of this build's protected keyring writer.
+/// Semantic schema and wire version of this build's protected key store writer.
 #[wasm_bindgen]
 #[cfg_attr(
     dylint_lib = "nook_domain_api",

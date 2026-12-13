@@ -104,10 +104,10 @@ tasks:
     cmds:
       - task: _rust:test:run
 
-  _rust:test:identity-records:
-    desc: Run the nook-wasm identity record and GitHub checkpoint tests locally on the host.
+  _rust:test:keyrings:
+    desc: Run the nook-wasm keyring and GitHub checkpoint tests locally on the host.
     cmds:
-      - cd "{{.PLATFORM_ROOT}}" && cargo test --locked -p nook-wasm --lib "storage::identity_record::"
+      - cd "{{.PLATFORM_ROOT}}" && cargo test --locked -p nook-wasm --lib "storage::keyring::"
       - cd "{{.PLATFORM_ROOT}}" && cargo test --locked -p nook-wasm --lib "storage::github_events::discovery::checkpoint::"
 
   _rust:test:run:

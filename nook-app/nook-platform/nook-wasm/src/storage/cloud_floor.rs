@@ -5,7 +5,7 @@ mod checkpoint;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 pub(crate) use checkpoint::{CloudCheckpoint, CloudGuard, CloudResume, Restored};
 use js_sys::{JsString, Uint8Array};
-use nook_core::{EventId, EventLogLocation, IdentityId, PlacedNamespace, Sha256Hex};
+use nook_core::{EventId, EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex};
 use rexie::{Store, Transaction, TransactionMode};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 use wasm_bindgen::JsCast;
@@ -82,8 +82,8 @@ impl Keys {
         let target = Sha256Hex::from_bytes(provider.as_bytes());
         let log = match location {
             EventLogLocation::Vault(store) => format!("{target}:vault:{}", store.as_str()),
-            EventLogLocation::Identity(identity) => {
-                format!("{target}:identity:{}", identity.as_str())
+            EventLogLocation::Keyring(keyring) => {
+                format!("{target}:identity:{}", keyring.as_str())
             }
         };
         let key = Sha256Hex::from_bytes(log.as_bytes());
@@ -136,7 +136,7 @@ struct Snapshot {
 pub(crate) struct CloudFloor {
     keys: Keys,
     binding: Sha256Hex,
-    identity: IdentityId,
+    keyring: KeyringId,
     guard: RefCell<Option<CloudGuard>>,
     cached: RefCell<Rc<Snapshot>>,
 }
@@ -158,7 +158,7 @@ impl CloudFloor {
         Self {
             keys: Keys::new(provider, placed.location()),
             binding: Self::binding(provider, placed),
-            identity: placed.identity().clone(),
+            keyring: placed.keyring().clone(),
             cached: RefCell::default(),
             guard: RefCell::default(),
         }
@@ -376,7 +376,7 @@ impl CloudRemoval {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_core::{IdentityId, StoreId};
+    use nook_core::{KeyringId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -390,8 +390,8 @@ mod tests {
     async fn cloud_floor_rechecks_restarts_and_rejects_competing_publication_or_removal()
     -> anyhow::Result<()> {
         let store = StoreId::generate()?;
-        let placed = PlacedNamespace::vault(IdentityId::parse("idn_abcdefghijk")?, store.clone());
-        let moved = PlacedNamespace::vault(IdentityId::parse("idn_zyxwvutsrqp")?, store);
+        let placed = PlacedNamespace::vault(KeyringId::parse("idn_abcdefghijk")?, store.clone());
+        let moved = PlacedNamespace::vault(KeyringId::parse("idn_zyxwvutsrqp")?, store);
         let target = "github:owner/nook:";
         let first = CloudFloor::new(target, &placed);
         let observed = BTreeSet::from([EventId::from_sha256_hex(&"ac".repeat(32))?]);
@@ -449,8 +449,8 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn cloud_floor_rejects_corrupt_or_partial_identity_receipts() -> anyhow::Result<()> {
-        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+    async fn cloud_floor_rejects_corrupt_or_partial_keyring_receipts() -> anyhow::Result<()> {
+        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
         let target = format!("drive:{}", StoreId::generate()?.as_str());
         let floor = CloudFloor::new(&target, &placed);
         let observed = BTreeSet::from([EventId::from_sha256_hex(&"ca".repeat(32))?]);

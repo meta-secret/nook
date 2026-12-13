@@ -1,4 +1,4 @@
-//! Whole-namespace `CloudKit` operations: which identities and vaults a target holds,
+//! Whole-namespace `CloudKit` operations: which keyrings and vaults a target holds,
 //! and deleting every record of one log (a vault deleted everywhere).
 
 use super::diagnostics::{CloudKitRequest, ServerError};
@@ -105,7 +105,7 @@ impl ICloudEventStore<'_> {
     }
 
     /// Where this target files one vault: every namespace whose tag names its
-    /// store id, whichever identity filed it.
+    /// store id, whichever keyring filed it.
     pub(crate) async fn find_icloud_vault(
         web_auth_token: &ProviderSecretText,
         target: &ICloudSharedTarget,
@@ -273,7 +273,7 @@ mod fetch_tests {
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{IdentityId, PlacedNamespace, StoreId};
+    use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const QUERY: &str = "records/query";
@@ -312,17 +312,17 @@ mod fetch_tests {
             EventLogNamespaceKind::Vault,
         )
         .await?;
-        // Each vault is read back with the identity that filed it; a tag
+        // Each vault is read back with the keyring that filed it; a tag
         // without one names no namespace.
         assert_eq!(
             placed,
             [
                 PlacedNamespace::vault(
-                    IdentityId::parse("idn_aaaaaaaaaaa")?,
+                    KeyringId::parse("idn_aaaaaaaaaaa")?,
                     StoreId::parse("store_aaaaaaaaaaa")?
                 ),
                 PlacedNamespace::vault(
-                    IdentityId::parse("idn_bbbbbbbbbbb")?,
+                    KeyringId::parse("idn_bbbbbbbbbbb")?,
                     StoreId::parse("store_bbbbbbbbbbb")?
                 ),
             ]
@@ -335,7 +335,7 @@ mod fetch_tests {
             ICloudEventStore::list_icloud_namespaces(
                 &WasmFixture::secret("web-token")?,
                 &super::super::owner_share_fixture()?,
-                EventLogNamespaceKind::Identity,
+                EventLogNamespaceKind::Keyring,
             )
             .await
             .is_err()
@@ -353,7 +353,7 @@ mod fetch_tests {
     )]
     async fn namespace_deletion_removes_every_record_or_fails() -> anyhow::Result<()> {
         let location = PlacedNamespace::vault(
-            IdentityId::parse("idn_abcdefghijk")?,
+            KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_testtoken11")?,
         );
         let tag = location.cloudkit_tag();

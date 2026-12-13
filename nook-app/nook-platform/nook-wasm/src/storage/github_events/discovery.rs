@@ -100,8 +100,8 @@ struct Inventory {
 impl Inventory {
     fn empty(location: &EventLogLocation) -> Self {
         let placement = match location {
-            EventLogLocation::Identity(id) => {
-                VaultPlacement::Filed(PlacedNamespace::identity_log(id.clone()))
+            EventLogLocation::Keyring(id) => {
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(id.clone()))
             }
             EventLogLocation::Vault(_) => VaultPlacement::Unfiled,
         };
@@ -492,7 +492,7 @@ mod tests {
         use crate::storage::ResumeEvidence;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use crate::test_fixtures::WasmFixture;
-        use nook_core::{IdentityId, StoreId};
+        use nook_core::{KeyringId, StoreId};
 
         struct Revision {
             sha: GitSha,
@@ -505,7 +505,7 @@ mod tests {
                 Ok(Self {
                     sha: GitSha("a".repeat(40)),
                     placed: PlacedNamespace::vault(
-                        IdentityId::parse("idn_abcdefghijk")?,
+                        KeyringId::parse("idn_abcdefghijk")?,
                         StoreId::parse("store_abcdefghijk")?,
                     ),
                     id: EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
@@ -574,7 +574,7 @@ mod tests {
             let moved = Revision {
                 sha: GitSha("b".repeat(40)),
                 placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_zyxwvutsrqp")?,
+                    KeyringId::parse("idn_zyxwvutsrqp")?,
                     StoreId::parse("store_abcdefghijk")?,
                 ),
                 id: EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
@@ -641,16 +641,16 @@ mod tests {
             let mut discovery = GitHubDiscovery::default();
             repository.discover(first.request(&mut discovery)).await?;
             other.discover(first.request(&mut discovery)).await?;
-            let identity = first.placed.identity().clone();
+            let keyring = first.placed.keyring().clone();
             let listing = other
                 .discover(GitHubDiscoveryRequest {
-                    location: &EventLogLocation::Identity(identity.clone()),
+                    location: &EventLogLocation::Keyring(keyring.clone()),
                     discovery: &mut discovery,
                 })
                 .await?;
             assert_eq!(
                 listing.placement,
-                VaultPlacement::Filed(PlacedNamespace::identity_log(identity))
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring))
             );
             assert!(listing.ids.is_empty());
             assert_eq!(stub.calls().len(), 6);
@@ -673,7 +673,7 @@ mod tests {
             mismatch.sha = GitSha("b".repeat(40));
             let mut ambiguous = first.tree();
             let other = PlacedNamespace::vault(
-                IdentityId::parse("idn_zyxwvutsrqp")?,
+                KeyringId::parse("idn_zyxwvutsrqp")?,
                 StoreId::parse("store_abcdefghijk")?,
             );
             ambiguous.tree.push(File {

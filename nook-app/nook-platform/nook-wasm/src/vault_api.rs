@@ -15,9 +15,9 @@ use crate::VaultSnapshotLookup;
 use crate::storage::auth_providers::{
     PresealedProviderMerge, PresealedProviderSnapshotPublication, ProviderSnapshotPublication,
 };
-use crate::storage::identity_record::StoredIdentityProtection;
 #[cfg(all(test, target_arch = "wasm32"))]
 use crate::storage::indexed_db::VaultUnlockHistory;
+use crate::storage::keyring::StoredKeyringProtection;
 use crate::vault_api_local::has_local_vault;
 use crate::{TypedInput, TypedOutput};
 use js_sys::Date;
@@ -321,7 +321,7 @@ impl NookVaultManager {
         let app_id = AppId::parse(app_id)?;
         if matches!(
             NookDatabase::load_entry_for_app_id(&app_id).await?,
-            StoredIdentityProtection::Unprotected
+            StoredKeyringProtection::Unprotected
         ) {
             return Err(NookError::invariant(
                 "Presealed provider snapshot has no protected local app key",
@@ -834,8 +834,7 @@ mod projection_tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    async fn async_storage_adapters_fail_closed_without_a_local_identity() -> Result<(), NookError>
-    {
+    async fn async_storage_adapters_fail_closed_without_a_local_keyring() -> Result<(), NookError> {
         let manager = NookVaultManager::new();
         let empty_snapshot = AuthProvidersSnapshot::default();
 

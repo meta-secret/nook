@@ -5,14 +5,14 @@
 mod display_text;
 mod passkey_metadata;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-use crate::IdentityDbSaveNewProtectedLocalIdentity;
+use crate::KeyringDbSaveNewProtectedLocalKeyring;
 use crate::NookDatabase;
 use crate::NookError;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::SaveVaultBlobRequest;
 use crate::storage::device_access::DeviceAccessProfileKey;
-use crate::storage::identity_record::ProtectedIdentityLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;
+use crate::storage::keyring::ProtectedKeyringLookup;
 use display_text::NookDeviceAccessTextValue;
 pub use display_text::{NookDeviceAccessText, NookDeviceAccessTextKind};
 #[cfg(test)]
@@ -140,14 +140,14 @@ struct LocalAccessProfile {
 }
 
 #[cfg(test)]
-pub(crate) struct BrowserVaultsForIdentity<'a> {
+pub(crate) struct BrowserVaultsForKeyring<'a> {
     pub(crate) vaults: &'a [NookDeviceVaultAccess],
-    pub(crate) identity: &'a nook_core::IdentityRecord,
+    pub(crate) keyring: &'a nook_core::Keyring,
 }
 
-/// Named values required by `NookDeviceVaultAccess::device_vault_access_for_identity`.
-pub(crate) struct BrowserDeviceVaultAccessForIdentity<'a> {
-    pub(crate) identity: &'a nook_core::IdentityRecord,
+/// Named values required by `NookDeviceVaultAccess::device_vault_access_for_keyring`.
+pub(crate) struct BrowserDeviceVaultAccessForKeyring<'a> {
+    pub(crate) keyring: &'a nook_core::Keyring,
     pub(crate) local_app_ids: &'a [nook_core::AppId],
     pub(crate) session_app_id: &'a str,
 }
@@ -155,13 +155,13 @@ pub(crate) struct BrowserDeviceVaultAccessForIdentity<'a> {
 /// Named values required by `NookDeviceVaultAccess::vault_access_rows`.
 pub(crate) enum VaultAccessScope<'a> {
     AllLocalVaults,
-    Identity(&'a nook_core::IdentityRecord),
+    Keyring(&'a nook_core::Keyring),
 }
 
 pub(crate) struct BrowserVaultAccessRows<'a> {
     pub(crate) registry: Vec<indexed_db::VaultRegistryEntry>,
     profiles: &'a [LocalAccessProfile],
-    pub(crate) identity: VaultAccessScope<'a>,
+    pub(crate) keyring: VaultAccessScope<'a>,
 }
 
 #[wasm_bindgen]
@@ -234,7 +234,7 @@ impl NookDeviceAccessSnapshotRequest {
 #[derive(Clone)]
 pub struct NookDeviceAccessSnapshot {
     protection: nook_core::DeviceAccessProtectionKind,
-    identity_state: nook_core::DeviceAccessIdentityState,
+    keyring_state: nook_core::DeviceAccessKeyringState,
     device_id: NookDeviceAccessText,
     credential_id: NookDeviceAccessText,
     user_handle_id: NookDeviceAccessText,
@@ -254,12 +254,12 @@ pub struct NookDeviceAccessSnapshot {
 
 #[cfg(test)]
 impl NookDeviceVaultAccess {
-    fn vaults_for_identity(request: &BrowserVaultsForIdentity<'_>) -> Vec<NookDeviceVaultAccess> {
-        let BrowserVaultsForIdentity { vaults, identity } = request;
+    fn vaults_for_keyring(request: &BrowserVaultsForKeyring<'_>) -> Vec<NookDeviceVaultAccess> {
+        let BrowserVaultsForKeyring { vaults, keyring } = request;
         vaults
             .iter()
             .filter(|vault| {
-                StoreId::parse(&vault.store_id).is_ok_and(|store_id| identity.owns_vault(&store_id))
+                StoreId::parse(&vault.store_id).is_ok_and(|store_id| keyring.owns_vault(&store_id))
             })
             .cloned()
             .collect()
@@ -276,7 +276,7 @@ pub(crate) struct BrowserDeviceAccessSnapshotForSession<'a> {
 pub(crate) struct BrowserDeviceAccessSnapshotForSessionWithProtected<'a> {
     pub(crate) session_device_id: &'a str,
     pub(crate) session_unlocked: nook_core::DeviceSessionLockState,
-    pub(crate) protected: ProtectedIdentityLookup,
+    pub(crate) protected: ProtectedKeyringLookup,
 }
 
 #[wasm_bindgen]
@@ -287,10 +287,10 @@ impl NookDeviceAccessSnapshot {
         self.protection
     }
 
-    #[wasm_bindgen(getter, js_name = identityState)]
+    #[wasm_bindgen(getter, js_name = keyringState)]
     #[must_use]
-    pub fn identity_state(&self) -> nook_core::DeviceAccessIdentityState {
-        self.identity_state
+    pub fn keyring_state(&self) -> nook_core::DeviceAccessKeyringState {
+        self.keyring_state
     }
 
     #[wasm_bindgen(getter, js_name = deviceId)]
@@ -413,41 +413,41 @@ impl NookDeviceAccessSnapshot {
             protected,
         } = request;
         let session_device_id = session_device_id.trim();
-        let identity_state = nook_core::DeviceAccessIdentityObservation {
+        let keyring_state = nook_core::DeviceAccessKeyringObservation {
             session_unlocked,
             session_device_id,
             persisted_identity: match &protected {
-                ProtectedIdentityLookup::Configured(_) => PersistedDeviceIdentityState::Established,
-                ProtectedIdentityLookup::Unconfigured => {
+                ProtectedKeyringLookup::Configured(_) => PersistedDeviceIdentityState::Established,
+                ProtectedKeyringLookup::Unconfigured => {
                     PersistedDeviceIdentityState::NotEstablished
                 }
             },
         }
-        .identity_state();
+        .keyring_state();
         let session_uses_companion = !session_device_id.is_empty()
             && match &protected {
-                ProtectedIdentityLookup::Configured(identity) => {
-                    identity.app_id.as_str() != session_device_id
+                ProtectedKeyringLookup::Configured(keyring) => {
+                    keyring.app_id.as_str() != session_device_id
                 }
-                ProtectedIdentityLookup::Unconfigured => true,
+                ProtectedKeyringLookup::Unconfigured => true,
             };
         let protection = if session_uses_companion {
             DeviceAccessProtectionKind::CompanionSession
         } else {
             match &protected {
-                ProtectedIdentityLookup::Configured(identity) => {
-                    DeviceAccessProtectionKind::classify(&identity.wrapped_identity)
+                ProtectedKeyringLookup::Configured(keyring) => {
+                    DeviceAccessProtectionKind::classify(&keyring.wrapped_identity)
                 }
-                ProtectedIdentityLookup::Unconfigured => DeviceAccessProtectionKind::Missing,
+                ProtectedKeyringLookup::Unconfigured => DeviceAccessProtectionKind::Missing,
             }
         };
         let (device_id, credential_id, user_handle_id) = if session_uses_companion {
             (session_device_id.to_owned(), String::new(), String::new())
         } else {
             match &protected {
-                ProtectedIdentityLookup::Configured(identity) => {
-                    let device_id = &identity.app_id;
-                    let record = &identity.wrapped_identity;
+                ProtectedKeyringLookup::Configured(keyring) => {
+                    let device_id = &keyring.app_id;
+                    let record = &keyring.wrapped_identity;
                     let credential_id = record
                         .credential_id()
                         .map(|bytes| {
@@ -462,7 +462,7 @@ impl NookDeviceAccessSnapshot {
                         .unwrap_or_default();
                     (device_id.as_str().to_owned(), credential_id, user_handle_id)
                 }
-                ProtectedIdentityLookup::Unconfigured => {
+                ProtectedKeyringLookup::Unconfigured => {
                     (String::new(), String::new(), String::new())
                 }
             }
@@ -502,12 +502,12 @@ impl NookDeviceAccessSnapshot {
         let vaults = NookDeviceVaultAccess::vault_access_rows(BrowserVaultAccessRows {
             registry: NookDatabase::list_vault_registry_entries().await?,
             profiles: &profiles,
-            identity: VaultAccessScope::AllLocalVaults,
+            keyring: VaultAccessScope::AllLocalVaults,
         });
 
         Ok(NookDeviceAccessSnapshot {
             protection,
-            identity_state,
+            keyring_state,
             device_id: NookDeviceAccessText::from_string(device_id),
             credential_id: NookDeviceAccessText::from_string(credential_id),
             user_handle_id: NookDeviceAccessText::from_string(user_handle_id),
@@ -542,17 +542,17 @@ impl NookDeviceAccessSnapshot {
 }
 
 impl NookDeviceVaultAccess {
-    pub(crate) async fn device_vault_access_for_identity(
-        request: BrowserDeviceVaultAccessForIdentity<'_>,
+    pub(crate) async fn device_vault_access_for_keyring(
+        request: BrowserDeviceVaultAccessForKeyring<'_>,
     ) -> Result<Vec<NookDeviceVaultAccess>, crate::NookError> {
-        let BrowserDeviceVaultAccessForIdentity {
-            identity,
+        let BrowserDeviceVaultAccessForKeyring {
+            keyring,
             local_app_ids,
             session_app_id,
         } = request;
         let mut profiles = Vec::new();
         for app_id in local_app_ids {
-            if identity.has_app_id(app_id) {
+            if keyring.has_app_id(app_id) {
                 profiles.push(LocalAccessProfile {
                     app_id: app_id.as_str().to_owned(),
                     profile: DeviceAccessProfileKey::for_app_id(app_id.as_str())
@@ -563,7 +563,7 @@ impl NookDeviceVaultAccess {
             }
         }
         if let Ok(session_app_id) = AppId::parse(session_app_id)
-            && identity.has_app_id(&session_app_id)
+            && keyring.has_app_id(&session_app_id)
             && !local_app_ids.contains(&session_app_id)
         {
             profiles.push(LocalAccessProfile {
@@ -575,7 +575,7 @@ impl NookDeviceVaultAccess {
             BrowserVaultAccessRows {
                 registry: NookDatabase::list_vault_registry_entries().await?,
                 profiles: &profiles,
-                identity: VaultAccessScope::Identity(identity),
+                keyring: VaultAccessScope::Keyring(keyring),
             },
         ))
     }
@@ -586,11 +586,11 @@ impl NookDeviceVaultAccess {
         let BrowserVaultAccessRows {
             registry,
             profiles,
-            identity,
+            keyring,
         } = request;
         let mut vaults = Vec::new();
         for entry in registry {
-            if matches!(&identity, VaultAccessScope::Identity(record) if StoreId::parse(&entry.store_id).map_or(true, |store_id| !record.owns_vault(&store_id)))
+            if matches!(&keyring, VaultAccessScope::Keyring(record) if StoreId::parse(&entry.store_id).map_or(true, |store_id| !record.owns_vault(&store_id)))
             {
                 continue;
             }
@@ -598,9 +598,9 @@ impl NookDeviceVaultAccess {
                 .iter()
                 .flat_map(|local| {
                     local.profile.verified_vaults.iter().filter(|access| {
-                        (match &identity {
+                        (match &keyring {
                             VaultAccessScope::AllLocalVaults => true,
-                            VaultAccessScope::Identity(record) => AppId::parse(&local.app_id)
+                            VaultAccessScope::Keyring(record) => AppId::parse(&local.app_id)
                                 .is_ok_and(|app_id| record.has_app_id(&app_id)),
                         }) && access.device_id.as_str() == local.app_id
                             && access.store_id.as_str() == entry.store_id
@@ -652,7 +652,7 @@ pub async fn set_device_access_passkey_provider_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, IdentityRecord, IsoTimestamp};
+    use nook_core::{AppKey, IsoTimestamp, Keyring};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn vault_row(store_id: &nook_core::StoreId, label: &str) -> NookDeviceVaultAccess {
@@ -665,45 +665,41 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn scopes_current_and_companion_identity_vault_rows() -> anyhow::Result<()> {
+    fn scopes_current_and_companion_keyring_vault_rows() -> anyhow::Result<()> {
         let current_key = AppKey::generate()?;
         let companion_key = AppKey::generate()?;
         let current_store = nook_core::StoreId::generate()?;
         let companion_store = nook_core::StoreId::generate()?;
         let unrelated_store = nook_core::StoreId::generate()?;
-        let mut current = IdentityRecord::create_with_app_key(
-            "Personal",
-            &current_key,
-            MemberLabelState::Unnamed,
-        )?;
+        let mut current =
+            Keyring::create_with_app_key("Personal", &current_key, MemberLabelState::Unnamed)?;
         let mut companion =
-            IdentityRecord::create_with_app_key("Work", &companion_key, MemberLabelState::Unnamed)?;
-        let opened_identity = current
+            Keyring::create_with_app_key("Work", &companion_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = current
             .generate_vault_dek(current_store.clone())
             .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-        current = opened_identity.identity;
-        let opened_identity = companion
+        current = opened_keyring.keyring;
+        let opened_keyring = companion
             .generate_vault_dek(companion_store.clone())
             .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-        companion = opened_identity.identity;
+        companion = opened_keyring.keyring;
         let vaults = vec![
             vault_row(&current_store, "Personal vault"),
             vault_row(&companion_store, "Work vault"),
             vault_row(&unrelated_store, "Unrelated vault"),
         ];
 
-        let current_rows = NookDeviceVaultAccess::vaults_for_identity(&BrowserVaultsForIdentity {
+        let current_rows = NookDeviceVaultAccess::vaults_for_keyring(&BrowserVaultsForKeyring {
             vaults: &vaults,
-            identity: &current,
+            keyring: &current,
         });
-        let companion_rows =
-            NookDeviceVaultAccess::vaults_for_identity(&BrowserVaultsForIdentity {
-                vaults: &vaults,
-                identity: &companion,
-            });
+        let companion_rows = NookDeviceVaultAccess::vaults_for_keyring(&BrowserVaultsForKeyring {
+            vaults: &vaults,
+            keyring: &companion,
+        });
         let ([current_row], [companion_row]) = (current_rows.as_slice(), companion_rows.as_slice())
         else {
-            anyhow::bail!("exactly one vault row per identity must be present");
+            anyhow::bail!("exactly one vault row per keyring must be present");
         };
         assert_eq!(current_row.store_id(), current_store.as_str());
         assert_eq!(companion_row.store_id(), companion_store.as_str());
@@ -711,26 +707,22 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn scopes_verified_access_to_each_local_identity_profile() -> anyhow::Result<()> {
+    fn scopes_verified_access_to_each_local_keyring_profile() -> anyhow::Result<()> {
         let personal_key = AppKey::generate()?;
         let work_key = AppKey::generate()?;
         let personal_store = nook_core::StoreId::generate()?;
         let work_store = nook_core::StoreId::generate()?;
-        let mut personal = IdentityRecord::create_with_app_key(
-            "Personal",
-            &personal_key,
-            MemberLabelState::Unnamed,
-        )?;
-        let mut work =
-            IdentityRecord::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
-        let opened_identity = personal
+        let mut personal =
+            Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
+        let mut work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = personal
             .generate_vault_dek(personal_store.clone())
             .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-        personal = opened_identity.identity;
-        let opened_identity = work
+        personal = opened_keyring.keyring;
+        let opened_keyring = work
             .generate_vault_dek(work_store.clone())
             .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-        work = opened_identity.identity;
+        work = opened_keyring.keyring;
         let mut personal_profile = DeviceAccessProfile::default();
         personal_profile = personal_profile.record_verified_vault_access(
             personal_key.app_id(),
@@ -768,16 +760,16 @@ mod tests {
         let personal_rows = NookDeviceVaultAccess::vault_access_rows(BrowserVaultAccessRows {
             registry: registry.clone(),
             profiles: &profiles,
-            identity: VaultAccessScope::Identity(&personal),
+            keyring: VaultAccessScope::Keyring(&personal),
         });
         let work_rows = NookDeviceVaultAccess::vault_access_rows(BrowserVaultAccessRows {
             registry,
             profiles: &profiles,
-            identity: VaultAccessScope::Identity(&work),
+            keyring: VaultAccessScope::Keyring(&work),
         });
 
         let ([personal_row], [work_row]) = (personal_rows.as_slice(), work_rows.as_slice()) else {
-            anyhow::bail!("exactly one access row per identity must be present");
+            anyhow::bail!("exactly one access row per keyring must be present");
         };
         assert_eq!(personal_row.store_id(), personal_store.as_str());
         assert_eq!(
@@ -797,20 +789,20 @@ mod tests {
 mod browser_tests {
     use super::*;
     use crate::NookError;
-    use nook_core::{AppKey, DeviceAccessIdentityState, IdentityRecord};
+    use nook_core::{AppKey, DeviceAccessKeyringState, Keyring};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn locked_session_keeps_its_identity_evidence_after_another_tab_switches()
+    async fn locked_session_keeps_its_keyring_evidence_after_another_tab_switches()
     -> Result<(), crate::NookError> {
-        NookDatabase::clear_keyring_for_test().await?;
-        NookDatabase::clear_identity_directory_for_test().await?;
+        NookDatabase::clear_local_key_store_for_test().await?;
+        NookDatabase::clear_keyring_directory_for_test().await?;
         let first_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
             record: &first_wrapped,
             label: "Personal",
@@ -819,7 +811,7 @@ mod browser_tests {
         let second_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &second_key,
             record: &second_wrapped,
             label: "Work",
@@ -839,7 +831,7 @@ mod browser_tests {
             snapshot.protection(),
             DeviceAccessProtectionKind::PasskeyAntiHacker
         );
-        assert_eq!(snapshot.identity_state(), DeviceAccessIdentityState::Locked);
+        assert_eq!(snapshot.keyring_state(), DeviceAccessKeyringState::Locked);
         assert_eq!(
             snapshot
                 .device_id()
@@ -848,8 +840,8 @@ mod browser_tests {
             first_key.app_id().as_str()
         );
 
-        NookDatabase::clear_keyring_for_test().await?;
-        NookDatabase::clear_identity_directory_for_test().await
+        NookDatabase::clear_local_key_store_for_test().await?;
+        NookDatabase::clear_keyring_directory_for_test().await
     }
 
     #[wasm_bindgen_test]
@@ -859,16 +851,13 @@ mod browser_tests {
         let companion_key = AppKey::generate()?;
         let companion_id = companion_key.app_id().clone();
         let store_id = nook_core::StoreId::generate()?;
-        let mut identity = IdentityRecord::create_with_app_key(
-            "Companion",
-            &companion_key,
-            MemberLabelState::Unnamed,
-        )
-        .map_err(|error| NookError::Database(error.to_string()))?;
-        let opened_identity = identity
+        let mut keyring =
+            Keyring::create_with_app_key("Companion", &companion_key, MemberLabelState::Unnamed)
+                .map_err(|error| NookError::Database(error.to_string()))?;
+        let opened_keyring = keyring
             .generate_vault_dek(store_id.clone())
             .map_err(|error| NookError::Database(error.to_string()))?;
-        identity = opened_identity.identity;
+        keyring = opened_keyring.keyring;
         let snapshot = nook_core::VaultRecordSet::serialize_yaml_with_store(
             &[],
             nook_core::VaultStoreIdentityRef::Assigned(store_id.as_str()),
@@ -890,7 +879,7 @@ mod browser_tests {
             BrowserDeviceAccessSnapshotForSessionWithProtected {
                 session_device_id: companion_id.as_str(),
                 session_unlocked: true.into(),
-                protected: ProtectedIdentityLookup::Unconfigured,
+                protected: ProtectedKeyringLookup::Unconfigured,
             },
         )
         .await
@@ -906,9 +895,9 @@ mod browser_tests {
             .find(|entry| entry.store_id() == store_id.as_str())
             .ok_or_else(|| NookError::Database("Companion vault is missing".to_owned()))?;
         assert_eq!(vault.access_state(), NookDeviceVaultAccessState::Verified);
-        let identity_vault = NookDeviceVaultAccess::device_vault_access_for_identity(
-            BrowserDeviceVaultAccessForIdentity {
-                identity: &identity,
+        let keyring_vault = NookDeviceVaultAccess::device_vault_access_for_keyring(
+            BrowserDeviceVaultAccessForKeyring {
+                keyring: &keyring,
                 local_app_ids: &[],
                 session_app_id: companion_key.app_id().as_str(),
             },
@@ -917,9 +906,9 @@ mod browser_tests {
         .map_err(|error| NookError::Database(format!("{error:?}")))?
         .into_iter()
         .find(|entry| entry.store_id() == store_id.as_str())
-        .ok_or_else(|| NookError::Database("Companion identity vault is missing".to_owned()))?;
+        .ok_or_else(|| NookError::Database("Companion keyring vault is missing".to_owned()))?;
         assert_eq!(
-            identity_vault.access_state(),
+            keyring_vault.access_state(),
             NookDeviceVaultAccessState::Verified
         );
         NookDatabase::clear_vault_db().await
@@ -974,7 +963,7 @@ mod browser_tests {
         let rows = NookDeviceVaultAccess::vault_access_rows(BrowserVaultAccessRows {
             registry: unsorted,
             profiles: &[],
-            identity: VaultAccessScope::AllLocalVaults,
+            keyring: VaultAccessScope::AllLocalVaults,
         });
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].label(), "Alpha");

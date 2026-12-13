@@ -1,13 +1,13 @@
 //! A GitHub repository as the provider vault listing reads it.
 //!
 //! GitHub reports how many event files a namespace holds, not when they were
-//! made, so each vault is observed by its event count. An identity's log is
+//! made, so each vault is observed by its event count. A keyring's log is
 //! named by its path. Nothing is decrypted.
 
 use std::future::{self, Future};
 
 use nook_core::{
-    EventLogNamespaceKind, IdentityId, LocalEventWrite, PlacedNamespace, ProviderVaultObservation,
+    EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace, ProviderVaultObservation,
 };
 
 use super::{
@@ -61,7 +61,7 @@ impl ProviderLocation for GitHubRepository<'_> {
     ) -> Result<ProviderVaultObservation, NookError> {
         let event_count = self.store(&vault.namespace).event_ids().await?.len();
         Ok(CountedVaultNamespace {
-            identity: vault.namespace.identity().clone(),
+            keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,
             event_count,
         }
@@ -94,12 +94,12 @@ impl ProviderLocation for GitHubRepository<'_> {
         Ok(events)
     }
 
-    /// The identity's log, named by its path with no request.
-    fn identity_log(
+    /// The keyring's log, named by its path with no request.
+    fn keyring_log(
         &self,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<PlacedNamespace, NookError>> {
-        future::ready(Ok(PlacedNamespace::identity_log(identity_id.clone())))
+        future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
     }
 
     async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {

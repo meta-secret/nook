@@ -118,7 +118,7 @@ impl NookVaultManager {
                 .revoked
                 .contains(publisher.app_id())
         {
-            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+            return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
         }
         let authorized = match self.vault.architecture.vault_type {
             VaultType::Simple => {
@@ -141,7 +141,7 @@ impl NookVaultManager {
             }
         };
         if !authorized {
-            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+            return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
         }
         Ok(())
     }

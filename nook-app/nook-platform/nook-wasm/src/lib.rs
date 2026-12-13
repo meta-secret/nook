@@ -34,15 +34,15 @@ impl VersionedTypes {
         use nook_app_common::Versioned;
         use storage::generation::GenerationState;
         use storage::github_events::GitHubCheckpoint;
-        use storage::identity_record::{
-            LocalIdentityRecovery, PendingIdentityReconciliation, PendingSimpleGenesis,
+        use storage::keyring::{
+            LocalKeyringRecovery, PendingKeyringReconciliation, PendingSimpleGenesis,
         };
         vec![
             GenerationState::descriptor(),
             GitHubCheckpoint::descriptor(),
             PendingSimpleGenesis::descriptor(),
-            PendingIdentityReconciliation::descriptor(),
-            LocalIdentityRecovery::descriptor(),
+            PendingKeyringReconciliation::descriptor(),
+            LocalKeyringRecovery::descriptor(),
         ]
     }
 }
@@ -54,7 +54,7 @@ mod error;
 mod failure_projection;
 pub use failure_projection::*;
 mod extension_consent;
-mod identity_record;
+mod keyring;
 mod logger;
 mod manager;
 mod passkey_browser;
@@ -164,11 +164,11 @@ mod types;
 pub use device_access::*;
 pub use error::{InviteJoinError, NookError, ProviderSyncError, SwitchBack};
 pub use extension_consent::*;
-pub use identity_record::{
-    NookIdentityDirectorySelectionKind, NookIdentityDirectorySnapshot,
-    NookIdentityDirectorySnapshotRequest, NookIdentitySetupState, NookIdentitySnapshot,
-    NookIdentitySnapshotKind, NookIdentitySnapshotLoad, load_identity_directory_snapshot,
-    load_identity_snapshot, select_identity,
+pub use keyring::{
+    NookKeyringDirectorySelectionKind, NookKeyringDirectorySnapshot,
+    NookKeyringDirectorySnapshotRequest, NookKeyringSetupState, NookKeyringSnapshot,
+    NookKeyringSnapshotKind, NookKeyringSnapshotLoad, load_keyring_directory_snapshot,
+    load_keyring_snapshot, select_keyring,
 };
 pub use logger::{NookLogEntries, log_count, log_dump_page};
 pub use manager::{
@@ -190,10 +190,10 @@ pub use types::{
     NookAuthenticationWorkflowSnapshot, NookBrowserExtensionInstallation,
     NookBrowserExtensionMembership, NookBrowserLocale, NookClientRunMode, NookClientRunModeUtil,
     NookDecryptedEnrollmentPayload, NookDiagnosticEpochState, NookEnrollmentIssueInput,
-    NookEnrollmentProvider, NookGoogleDriveFolder, NookIdentityHealth, NookIdentityHealthStage,
-    NookIdentityNextStep, NookIdentityNudge, NookIdentityProtectionProgress,
-    NookIdentityProtectionStep, NookIdentityProtectionTask, NookIdentityProtectionTaskState,
-    NookImportResult, NookJoinRequest, NookLoginAccount, NookLoginFillCredential,
+    NookEnrollmentProvider, NookGoogleDriveFolder, NookImportResult, NookJoinRequest,
+    NookKeyringHealth, NookKeyringHealthStage, NookKeyringNextStep, NookKeyringNudge,
+    NookKeyringProtectionProgress, NookKeyringProtectionStep, NookKeyringProtectionTask,
+    NookKeyringProtectionTaskState, NookLoginAccount, NookLoginFillCredential,
     NookManualProviderSync, NookManualProviderSyncState, NookOtpauthPreview, NookPasskeyAccount,
     NookPasskeyAssertion, NookPasskeyDetails, NookPasskeyNameState, NookPasskeyRegistration,
     NookPasskeySetup, NookPasskeySkip, NookPasskeyUnlockOptions, NookProviderReplicationCapability,
@@ -299,7 +299,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn typed_vault_identity_exports_are_available_at_the_crate_boundary() -> Result<(), NookError> {
+    fn typed_vault_keyring_exports_are_available_at_the_crate_boundary() -> Result<(), NookError> {
         let store_id = NookStoreId::from(StoreId::before_genesis_placeholder());
         assert_eq!(store_id.value(), "store_abcdefghijk");
         assert_eq!(
@@ -387,19 +387,19 @@ pub(crate) use storage::event_db::{
     EventDbSaveKeyEpoch,
 };
 
-pub(crate) use storage::identity_record::{
-    IdentityDbEnsureLocalIdentityForAppKey, IdentityDbEnsureLocalIdentityInDirectory,
-    IdentityDbGenerateVaultDekForIdentity, IdentityDbLocalKeyringEntryForAppIdFromStore,
-    IdentityDbSetIdentityMemberSigningPublicKey, IdentityDbWriteIdentityDirectory,
+pub(crate) use storage::keyring::{
+    KeyringDbEnsureLocalKeyringForAppKey, KeyringDbEnsureLocalKeyringInDirectory,
+    KeyringDbGenerateVaultDekForKeyring, KeyringDbLocalKeyEntryForAppIdFromStore,
+    KeyringDbSetKeyringMemberSigningPublicKey, KeyringDbWriteKeyringDirectory,
 };
 #[cfg(test)]
-pub(crate) use storage::identity_record::{
-    IdentityDbSaveNewProtectedLocalIdentity, IdentityDbSaveProtectedLocalIdentity,
+pub(crate) use storage::keyring::{
+    KeyringDbSaveNewProtectedLocalKeyring, KeyringDbSaveProtectedLocalKeyring,
 };
 
-pub(crate) use storage::identity_record::{
-    KeyringDbKeyringReadString, KeyringDbLoadKeyringForStore,
-    KeyringDbValidateKeyringDirectoryBinding, KeyringDbWriteKeyring,
+pub(crate) use storage::keyring::{
+    LocalKeyStoreDbLoadForStore, LocalKeyStoreDbReadString,
+    LocalKeyStoreDbValidateDirectoryBinding, LocalKeyStoreDbWrite,
 };
 
 pub(crate) use storage::indexed_db::{
@@ -438,10 +438,10 @@ pub use application::ConfiguredVaultApplication;
 
 pub(crate) use storage::session::VaultSessionLock;
 
-pub(crate) use identity_record::BrowserSelectedVaultContextKind;
+pub(crate) use keyring::BrowserSelectedVaultContextKind;
 
 pub(crate) use device_access::{
-    BrowserDeviceAccessSnapshotForSessionWithProtected, BrowserDeviceVaultAccessForIdentity,
+    BrowserDeviceAccessSnapshotForSessionWithProtected, BrowserDeviceVaultAccessForKeyring,
 };
 
 pub(crate) use passkey_browser::PasskeyPrfRequirement;

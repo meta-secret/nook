@@ -244,8 +244,8 @@ mod tests {
     impl PublicationFixture {
         async fn new(credential: &str) -> anyhow::Result<Self> {
             AuthProviderDatabase::clear_auth_providers_db().await?;
-            NookDatabase::clear_keyring_for_test().await?;
-            NookDatabase::clear_identity_directory_for_test().await?;
+            NookDatabase::clear_local_key_store_for_test().await?;
+            NookDatabase::clear_keyring_directory_for_test().await?;
             Ok(Self {
                 identity: AppKey::generate()?,
                 snapshot: AuthProvidersSnapshot {
@@ -632,7 +632,7 @@ mod tests {
         Ok(())
     }
 
-    /// Browser rows of two vaults and one identity mount.
+    /// Browser rows of two vaults and one keyring mount.
     struct VaultRowsFixture {
         providers: Vec<StorageProvider>,
     }
@@ -656,7 +656,7 @@ mod tests {
             })
         }
 
-        fn snapshot(self, identity: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
+        fn snapshot(self, keyring: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
             AuthProvidersSnapshot {
                 providers: self.providers,
                 active_vault_store_id: ActiveVaultScope::StoreId("store-incoming".to_owned()),
@@ -665,7 +665,7 @@ mod tests {
             .map_err(|rejection| rejection.into_cause().into())
         }
 
-        async fn stored(identity: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
+        async fn stored(keyring: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
             let raw = AuthProviderDatabase::read_raw_snapshot_at(
                 &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             )

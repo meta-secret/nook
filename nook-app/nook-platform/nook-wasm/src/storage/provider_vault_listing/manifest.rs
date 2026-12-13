@@ -3,7 +3,7 @@ use crate::NookError;
 use nook_core::PlacedNamespace;
 use nook_core::{
     EventError, EventGraph, EventGraphInsert, EventGraphRejection, EventId, EventLogLocation,
-    IdentityControlLog, IdentityEvent, LocalEventWrite, VaultEvent,
+    KeyringControlLog, KeyringEvent, LocalEventWrite, VaultEvent,
 };
 use std::collections::BTreeSet;
 
@@ -23,10 +23,10 @@ impl DirectLog<'_> {
             .map(|entry| entry.event_id.clone())
             .collect::<BTreeSet<_>>();
         match self.placed.location() {
-            EventLogLocation::Identity(identity_id) => {
-                let mut log = IdentityControlLog::new(identity_id.clone());
+            EventLogLocation::Keyring(keyring_id) => {
+                let mut log = KeyringControlLog::new(keyring_id.clone());
                 for entry in events {
-                    let event = IdentityEvent::parse_storage_bytes(&entry.bytes)?;
+                    let event = KeyringEvent::parse_storage_bytes(&entry.bytes)?;
                     if event.id()? != entry.event_id {
                         return Err(EventError::RemoteEventIdMismatch {
                             event_id: entry.event_id.to_string(),
@@ -67,9 +67,8 @@ mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use nook_core::{
-        AppKey, IdentityControlOperation, IdentityEventSigning, IdentityGenesisRequest, IdentityId,
-        IdentityMemberKeys, IsoTimestamp, MemberLabel, PublicKeyringLabel, SigningIdentity,
-        StoreId,
+        AppKey, IsoTimestamp, KeyringControlOperation, KeyringEventSigning, KeyringGenesisRequest,
+        KeyringId, KeyringMemberKeys, MemberLabel, PublicKeyringLabel, SigningIdentity, StoreId,
     };
     use std::slice;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -82,20 +81,20 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    fn direct_provider_log_requires_correct_addresses_and_signed_identity_ancestors()
+    fn direct_provider_log_requires_correct_addresses_and_signed_keyring_ancestors()
     -> anyhow::Result<()> {
-        let id = IdentityId::generate()?;
-        let namespace = PlacedNamespace::identity_log(id.clone());
+        let id = KeyringId::generate()?;
+        let namespace = PlacedNamespace::keyring_log(id.clone());
         let app = AppKey::generate()?;
         let (signer, _) = SigningIdentity::generate()?;
         let at = IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned());
-        let signing = || IdentityEventSigning {
+        let signing = || KeyringEventSigning {
             signing_key: signer.signing_key(),
             created_at: &at,
         };
-        let root = IdentityEvent::genesis(IdentityGenesisRequest {
-            identity_id: &id,
-            founder: IdentityMemberKeys {
+        let root = KeyringEvent::genesis(KeyringGenesisRequest {
+            keyring_id: &id,
+            founder: KeyringMemberKeys {
                 app_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
                 signing_public_key: signer.public_key(),
@@ -103,17 +102,17 @@ mod tests {
             },
             signing: signing(),
         })?;
-        let log = IdentityControlLog::new(id.clone())
+        let log = KeyringControlLog::new(id.clone())
             .insert(root.clone())
             .map_err(|rejection| rejection.cause)?
             .log;
         let child = log.build_append(
-            vec![IdentityControlOperation::IdentityPublicNameSet {
+            vec![KeyringControlOperation::KeyringPublicNameSet {
                 name: PublicKeyringLabel::parse("Team")?,
             }],
             &signing(),
         )?;
-        let stored = |event: IdentityEvent| -> anyhow::Result<LocalEventWrite> {
+        let stored = |event: KeyringEvent| -> anyhow::Result<LocalEventWrite> {
             Ok(LocalEventWrite {
                 event_id: event.id()?,
                 bytes: event.serialize_storage_yaml()?,
@@ -138,7 +137,7 @@ mod tests {
             .validate()?,
             expected
         );
-        let other = PlacedNamespace::identity_log(IdentityId::generate()?);
+        let other = PlacedNamespace::keyring_log(KeyringId::generate()?);
         assert!(
             DirectLog {
                 placed: &other,

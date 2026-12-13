@@ -244,7 +244,7 @@ impl GitHubEventStore<'_> {
     }
 
     /// Every namespace of one kind among the repository's blobs, each in
-    /// the identity folder that files it.
+    /// the keyring folder that files it.
     fn namespaces_from_tree(
         entries: &[GitTreeEntry],
         kind: nook_core::EventLogNamespaceKind,
@@ -696,13 +696,13 @@ mod namespace_tests {
     fn namespaced_listing_never_sees_another_namespace() -> anyhow::Result<()> {
         let digest = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
         let store = nook_core::StoreId::parse("store_abcdefghijk")?;
-        let identity = nook_core::IdentityId::parse("idn_abcdefghijk")?;
-        let vault_root = nook_core::PlacedNamespace::vault(identity.clone(), store).root();
-        let identity_root = nook_core::PlacedNamespace::identity_log(identity.clone()).root();
+        let keyring = nook_core::KeyringId::parse("idn_abcdefghijk")?;
+        let vault_root = nook_core::PlacedNamespace::vault(keyring.clone(), store).root();
+        let keyring_root = nook_core::PlacedNamespace::keyring_log(keyring.clone()).root();
         let entries: Vec<GitTreeEntry> = serde_json::from_str(&format!(
             r#"[
                 {{"path":"{vault_root}/{digest}.yaml","type":"blob"}},
-                {{"path":"{identity_root}/{digest}.yaml","type":"blob"}}
+                {{"path":"{keyring_root}/{digest}.yaml","type":"blob"}}
             ]"#
         ))?;
         let expected = vec![format!("sha256u:{digest}")];
@@ -711,11 +711,11 @@ mod namespace_tests {
             expected
         );
         assert_eq!(
-            GitHubEventStore::event_ids_from_tree(&entries, &identity_root),
+            GitHubEventStore::event_ids_from_tree(&entries, &keyring_root),
             expected
         );
         let other_vault = nook_core::PlacedNamespace::vault(
-            identity,
+            keyring,
             nook_core::StoreId::parse("store_zyxwvutsrqp")?,
         )
         .root();
@@ -743,19 +743,19 @@ mod namespace_tests {
                 {"path":"nook-log/v1/vaults/store_bbbbbbbbbbb/events/a.yaml","type":"blob"}
             ]"#,
         )?;
-        let first = nook_core::IdentityId::parse("idn_aaaaaaaaaaa")?;
-        let second = nook_core::IdentityId::parse("idn_bbbbbbbbbbb")?;
+        let first = nook_core::KeyringId::parse("idn_aaaaaaaaaaa")?;
+        let second = nook_core::KeyringId::parse("idn_bbbbbbbbbbb")?;
         assert_eq!(
             GitHubEventStore::namespaces_from_tree(
                 &entries,
-                nook_core::EventLogNamespaceKind::Identity
+                nook_core::EventLogNamespaceKind::Keyring
             ),
             vec![
-                nook_core::PlacedNamespace::identity_log(first.clone()),
-                nook_core::PlacedNamespace::identity_log(second),
+                nook_core::PlacedNamespace::keyring_log(first.clone()),
+                nook_core::PlacedNamespace::keyring_log(second),
             ]
         );
-        // A vault is listed in the identity folder that files it; the old
+        // A vault is listed in the keyring folder that files it; the old
         // flat layout is no namespace at all.
         assert_eq!(
             GitHubEventStore::namespaces_from_tree(
@@ -778,14 +778,14 @@ mod fetch_tests {
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-    use nook_core::{IdentityId, PlacedNamespace, StoreId};
+    use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const CONTENTS: &str = "contents/meta-secret-nook";
 
     fn location() -> anyhow::Result<PlacedNamespace> {
         Ok(PlacedNamespace::vault(
-            IdentityId::parse("idn_abcdefghijk")?,
+            KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_testtoken11")?,
         ))
     }

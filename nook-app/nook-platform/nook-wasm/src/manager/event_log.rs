@@ -3,8 +3,8 @@
 use crate::EventDbSaveHeads;
 use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
-use crate::storage::identity_record::LocalIdentitySigner;
 use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, VaultSnapshotLookup};
+use crate::storage::keyring::LocalKeyringSigner;
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventError, IsoTimestamp, StoreId, VaultError, VaultMetaGraphProjection,
@@ -169,7 +169,7 @@ impl NookVaultManager {
         // sign with a stale seed or mint a replacement for a missing member.
         self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
         let app_key = self.device_identity()?;
-        let seed = LocalIdentitySigner { app_key: &app_key }
+        let seed = LocalKeyringSigner { app_key: &app_key }
             .load_protected()
             .await?;
         let signing = SigningIdentity::from_seed_hex_stored(&seed)?;

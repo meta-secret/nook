@@ -14,7 +14,7 @@
 //! - `pending_new_local_vault` — when set, local load returns empty so
 //!   `connect_fresh` can bootstrap a second vault without overwriting the
 //!   previous active blob.
-//! - `local_identity_keyring_v1` — current passkey-protected local identities.
+//! - `local_keyring_keyring_v1` — current passkey-protected local identities.
 //! - `secret_search_v2:{store_id}:{bucket}` — independently encrypted search
 //!   catalog buckets. Searchable metadata is decrypted only while unlocked.
 //! - `sentinel_genesis_share:{store_id}:{device_id}` — a core-verified encrypted

@@ -138,7 +138,7 @@ impl SegmentCache {
     }
 }
 
-/// The key covers the connected provider and logical log, not the identity
+/// The key covers the connected provider and logical log, not the keyring
 /// filing a vault. Each *value* includes the exact placement and publisher,
 /// so moving a vault or dropping one writer cannot bypass a remembered tip.
 #[derive(PartialEq, Eq, Default)]
@@ -346,7 +346,7 @@ mod tests {
     use crate::storage::s3::S3Storage;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        AppId, EventId, IdentityId, PlacedNamespace, S3ManifestPage, S3Response, S3SegmentWrite,
+        AppId, EventId, KeyringId, PlacedNamespace, S3ManifestPage, S3Response, S3SegmentWrite,
     };
     use reqwest::StatusCode;
     use std::{iter, str};
@@ -365,7 +365,7 @@ mod tests {
             Ok(Self {
                 connection: WasmFixture::s3_connection()?,
                 placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     store_id.clone(),
                 ),
                 store_id,
@@ -507,8 +507,7 @@ mod tests {
         let other = S3Connection::try_from(other)?;
         SegmentCache::require_unfiled(&other, &f.store_id).await?;
         let orig = f.placed.clone();
-        f.placed =
-            PlacedNamespace::vault(IdentityId::parse("idn_zyxwvutsrqp")?, f.store_id.clone());
+        f.placed = PlacedNamespace::vault(KeyringId::parse("idn_zyxwvutsrqp")?, f.store_id.clone());
         let moved = f.first("0123456789abcdef")?.segment();
         assert!(
             SegmentCache::pin(&f.store(), iter::once(&moved), iter::once(&moved))

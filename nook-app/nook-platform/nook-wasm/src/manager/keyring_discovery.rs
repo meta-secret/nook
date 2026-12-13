@@ -1,6 +1,6 @@
 //! The keyrings a staged sync provider keeps, for recovering one.
 //!
-//! A provider keeps keyrings, not vaults: each identity's control log and
+//! A provider keeps keyrings, not vaults: each keyring's control log and
 //! the event log of every vault it owns, each in its own namespace
 //! subdirectory. Recovering from a provider therefore lists its keyrings,
 //! with the vaults filed under them for their cards (created, last
@@ -26,7 +26,7 @@ use crate::storage::opened_location::OpenedLocation;
 #[wasm_bindgen]
 impl NookVaultManager {
     /// The keyrings a staged sync provider keeps, read without requiring or
-    /// decrypting a device identity. Discovery runs with no vault open.
+    /// decrypting a device keyring. Discovery runs with no vault open.
     #[wasm_bindgen]
     pub async fn discover_provider_keyrings(
         &mut self,
@@ -47,7 +47,7 @@ impl NookVaultManager {
     }
 
     /// The keyrings a chosen backup folder keeps, read without requiring or
-    /// decrypting a device identity.
+    /// decrypting a device keyring.
     #[wasm_bindgen]
     pub async fn discover_backup_folder_keyrings(
         &mut self,

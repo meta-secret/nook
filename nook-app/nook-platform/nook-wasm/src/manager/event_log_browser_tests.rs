@@ -1,21 +1,21 @@
 use super::*;
 use crate::EventDbRemoveEventFixture;
 use crate::VaultSnapshotLookup;
-use crate::identity_record::NookIdentityDirectorySelectionKind;
+use crate::keyring::NookKeyringDirectorySelectionKind;
 use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
-use crate::storage::identity_record::StoredIdentityProtection;
+use crate::storage::keyring::StoredKeyringProtection;
 use crate::test_fixtures::WasmFixture;
 use crate::{
     DeviceProtectionDeviceModeState, IdbPutStringRequest, ImportVaultBlobRequest, NookDatabase,
 };
 use nook_core::ActiveVaultScope;
-use nook_core::AppKeyIdentityMembership;
+use nook_core::AppKeyMembership;
 
-use crate::storage::identity_record;
+use crate::storage::keyring;
 use crate::vault_api_local::list_local_vaults;
 use nook_core::{
-    AppKey, ConnectAccessStatus, DeviceAccessIdentityState, DeviceKeyProtectionSetup, DeviceMode,
-    DeviceProtectionStatus, IdentityId, IdentitySelection, SigningIdentity, VaultApplication,
+    AppKey, ConnectAccessStatus, DeviceAccessKeyringState, DeviceKeyProtectionSetup, DeviceMode,
+    DeviceProtectionStatus, KeyringId, KeyringSelection, SigningIdentity, VaultApplication,
     VaultArchitecture, VaultNameRef, VaultOperation, VaultStoreIdentity, VaultStoreIdentityRef,
     VaultType, VaultVersionWrite,
 };
@@ -28,21 +28,21 @@ wasm_bindgen_test_configure!(run_in_browser);
 #[wasm_bindgen_test]
 async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
-    NookDatabase::clear_identity_directory_for_test().await?;
-    let identity = AppKey::generate()?;
-    manager.protect_test_identity(&identity).await?;
+    NookDatabase::clear_keyring_directory_for_test().await?;
+    let app_key = AppKey::generate()?;
+    manager.protect_test_identity(&app_key).await?;
     let established = manager.ensure_signing_identity().await?.public_key();
     let mut reopened = NookVaultManager::new();
-    reopened.set_test_app_key(&identity);
+    reopened.set_test_app_key(&app_key);
     assert_eq!(
         reopened.ensure_signing_identity().await?.public_key(),
         established
     );
-    NookDatabase::clear_identity_directory_for_test().await?;
+    NookDatabase::clear_keyring_directory_for_test().await?;
     assert!(manager.ensure_signing_identity().await.is_err());
     assert!(matches!(
-        NookDatabase::load_entry_for_app_id(identity.app_id()).await?,
-        StoredIdentityProtection::Unprotected
+        NookDatabase::load_entry_for_app_id(app_key.app_id()).await?,
+        StoredKeyringProtection::Unprotected
     ));
     assert_eq!(
         manager.event_log.signing_public_key,
@@ -52,7 +52,7 @@ async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
 }
 
 #[wasm_bindgen_test]
-async fn wrapped_passkey_protection_bootstraps_the_initial_identity() -> anyhow::Result<()> {
+async fn wrapped_passkey_protection_bootstraps_the_initial_keyring() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     manager
         .delete_local_browser_data()
@@ -64,22 +64,22 @@ async fn wrapped_passkey_protection_bootstraps_the_initial_identity() -> anyhow:
         .await
         .map_err(|error| anyhow::anyhow!("protect device: {error:?}"))?;
     let request = manager
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build identity snapshot request: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build keyring snapshot request: {error:?}"))?;
     let snapshot = request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve identity snapshot: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("resolve keyring snapshot: {error:?}"))?;
 
     assert_eq!(snapshot.length(), 1);
     assert_eq!(
         snapshot.selection_kind(),
-        NookIdentityDirectorySelectionKind::Selected
+        NookKeyringDirectorySelectionKind::Selected
     );
     assert_eq!(
         snapshot
-            .identity(0)
-            .map_err(|error| anyhow::anyhow!("read initial identity: {error:?}"))?
+            .keyring(0)
+            .map_err(|error| anyhow::anyhow!("read initial keyring: {error:?}"))?
             .label(),
         "Personal"
     );
@@ -91,7 +91,7 @@ async fn wrapped_passkey_protection_bootstraps_the_initial_identity() -> anyhow:
 }
 
 #[wasm_bindgen_test]
-async fn passkey_protection_bootstraps_the_initial_identity() -> anyhow::Result<()> {
+async fn passkey_protection_bootstraps_the_initial_keyring() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     manager
         .delete_local_browser_data()
@@ -109,18 +109,18 @@ async fn passkey_protection_bootstraps_the_initial_identity() -> anyhow::Result<
         .await
         .map_err(|error| anyhow::anyhow!("protect device with passkey: {error:?}"))?;
     let request = manager
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build identity snapshot request: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build keyring snapshot request: {error:?}"))?;
     let snapshot = request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve identity snapshot: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("resolve keyring snapshot: {error:?}"))?;
 
     assert_eq!(snapshot.length(), 1);
     assert_eq!(
         snapshot
-            .identity(0)
-            .map_err(|error| anyhow::anyhow!("read initial identity: {error:?}"))?
+            .keyring(0)
+            .map_err(|error| anyhow::anyhow!("read initial keyring: {error:?}"))?
             .label(),
         "Personal"
     );
@@ -132,7 +132,7 @@ async fn passkey_protection_bootstraps_the_initial_identity() -> anyhow::Result<
 }
 
 #[wasm_bindgen_test]
-async fn local_identities_reopen_only_their_own_protected_signer() -> anyhow::Result<()> {
+async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     manager
         .delete_local_browser_data()
@@ -141,54 +141,54 @@ async fn local_identities_reopen_only_their_own_protected_signer() -> anyhow::Re
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect first identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("protect first keyring: {error:?}"))?;
     let first_request = manager
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build first identity snapshot: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build first keyring snapshot: {error:?}"))?;
     let first_snapshot = first_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve first identity snapshot: {error:?}"))?;
-    let first_identity_id = first_snapshot
-        .identity(0)
-        .map_err(|error| anyhow::anyhow!("read first identity: {error:?}"))?
-        .identity_id();
+        .map_err(|error| anyhow::anyhow!("resolve first keyring snapshot: {error:?}"))?;
+    let first_keyring_id = first_snapshot
+        .keyring(0)
+        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?
+        .keyring_id();
     let first_app_id = manager.device_id();
     let first_signing_public_key = manager.ensure_signing_identity().await?.public_key();
 
     manager
-        .begin_local_identity_creation("Work")
+        .begin_local_keyring_creation("Work")
         .await
-        .map_err(|error| anyhow::anyhow!("begin second identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("begin second keyring: {error:?}"))?;
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect second identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("protect second keyring: {error:?}"))?;
     let second_request = manager
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build second identity snapshot: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build second keyring snapshot: {error:?}"))?;
     let second_snapshot = second_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve second identity snapshot: {error:?}"))?;
-    let second_identity_id = second_snapshot
-        .selected_identity_id()
-        .map_err(|error| anyhow::anyhow!("read second identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("resolve second keyring snapshot: {error:?}"))?;
+    let second_keyring_id = second_snapshot
+        .selected_keyring_id()
+        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?;
     let second_app_id = manager.device_id();
 
     let observer = NookVaultManager::new();
     let observer_request = observer
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build observer identity snapshot: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build observer keyring snapshot: {error:?}"))?;
     let observer_snapshot = observer_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve observer identity snapshot: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("resolve observer keyring snapshot: {error:?}"))?;
     assert_eq!(
         observer_snapshot
-            .selected_identity_id()
-            .map_err(|error| anyhow::anyhow!("read observer identity: {error:?}"))?,
-        second_identity_id
+            .selected_keyring_id()
+            .map_err(|error| anyhow::anyhow!("read observer keyring: {error:?}"))?,
+        second_keyring_id
     );
     assert_eq!(
         observer_snapshot
@@ -202,14 +202,14 @@ async fn local_identities_reopen_only_their_own_protected_signer() -> anyhow::Re
     assert_ne!(first_signing_public_key, second_signing_public_key);
 
     manager
-        .activate_local_identity(first_identity_id.clone())
+        .activate_local_keyring(first_keyring_id.clone())
         .await
-        .map_err(|error| anyhow::anyhow!("select first identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("select first keyring: {error:?}"))?;
     assert_eq!(manager.device_id(), first_app_id);
-    NookDatabase::select_local_identity(IdentityId::parse(&second_identity_id)?).await?;
+    NookDatabase::select_local_keyring(KeyringId::parse(&second_keyring_id)?).await?;
     assert_eq!(
         manager
-            .local_identity_recovery_app_id()
+            .local_keyring_recovery_app_id()
             .await
             .map_err(|error| anyhow::anyhow!("read first recovery app id: {error:?}"))?,
         first_app_id
@@ -217,7 +217,7 @@ async fn local_identities_reopen_only_their_own_protected_signer() -> anyhow::Re
     manager
         .unlock_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("unlock first identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("unlock first keyring: {error:?}"))?;
     assert_eq!(
         manager.ensure_signing_identity().await?.public_key(),
         first_signing_public_key
@@ -226,7 +226,7 @@ async fn local_identities_reopen_only_their_own_protected_signer() -> anyhow::Re
     assert_eq!(manager.device_id(), first_app_id);
     assert_eq!(
         manager
-            .local_identity_recovery_app_id()
+            .local_keyring_recovery_app_id()
             .await
             .map_err(|error| anyhow::anyhow!("read retained recovery app id: {error:?}"))?,
         first_app_id
@@ -234,7 +234,7 @@ async fn local_identities_reopen_only_their_own_protected_signer() -> anyhow::Re
     manager
         .unlock_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("unlock retained first identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("unlock retained first keyring: {error:?}"))?;
     assert_eq!(manager.device_id(), first_app_id);
 
     manager
@@ -245,7 +245,7 @@ async fn local_identities_reopen_only_their_own_protected_signer() -> anyhow::Re
 }
 
 #[wasm_bindgen_test]
-async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_identity()
+async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_keyring()
 -> anyhow::Result<()> {
     let mut first_tab = NookVaultManager::new();
     first_tab
@@ -255,42 +255,42 @@ async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_identit
     first_tab
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect first identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("protect first keyring: {error:?}"))?;
     let first_key = first_tab.device_identity()?;
-    let first_identity_id = match NookDatabase::load_identity_directory()
+    let first_keyring_id = match NookDatabase::load_keyring_directory()
         .await?
-        .identity_for_app_key(&first_key)?
+        .keyring_for_app_key(&first_key)?
     {
-        AppKeyIdentityMembership::Enrolled(identity_id) => identity_id,
-        AppKeyIdentityMembership::Unenrolled => {
-            return Err(anyhow::anyhow!("first identity is missing"));
+        AppKeyMembership::Enrolled(keyring_id) => keyring_id,
+        AppKeyMembership::Unenrolled => {
+            return Err(anyhow::anyhow!("first keyring is missing"));
         }
     };
 
     let mut second_tab = NookVaultManager::new();
     second_tab
-        .begin_local_identity_creation("Work")
+        .begin_local_keyring_creation("Work")
         .await
-        .map_err(|error| anyhow::anyhow!("begin second identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("begin second keyring: {error:?}"))?;
     second_tab
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect second identity: {error:?}"))?;
-    let selected_by_second_tab = NookDatabase::load_identity_directory()
+        .map_err(|error| anyhow::anyhow!("protect second keyring: {error:?}"))?;
+    let selected_by_second_tab = NookDatabase::load_keyring_directory()
         .await?
         .selected()?
-        .identity_id
+        .keyring_id
         .clone();
-    assert_ne!(selected_by_second_tab, first_identity_id);
+    assert_ne!(selected_by_second_tab, first_keyring_id);
 
     let pending = first_tab
-        .initialize_genesis_vault_with_identity(&first_key)
+        .initialize_genesis_vault_with_keyring(&first_key)
         .await?;
 
-    assert_eq!(pending.identity_id, first_identity_id);
+    assert_eq!(pending.keyring_id, first_keyring_id);
     assert_eq!(
-        NookDatabase::load_identity_directory().await?.selection(),
-        &IdentitySelection::Selected(selected_by_second_tab),
+        NookDatabase::load_keyring_directory().await?.selection(),
+        &KeyringSelection::Selected(selected_by_second_tab),
     );
     first_tab
         .delete_local_browser_data()
@@ -318,60 +318,60 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
             first_prf_output.clone(),
         )
         .await
-        .map_err(|error| anyhow::anyhow!("protect first passkey identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("protect first passkey keyring: {error:?}"))?;
     let first_app_id = manager.device_id();
     let first_request = manager
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build first identity snapshot: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build first keyring snapshot: {error:?}"))?;
     let first_snapshot = first_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve first identity snapshot: {error:?}"))?;
-    let first_identity_id = first_snapshot
-        .selected_identity_id()
-        .map_err(|error| anyhow::anyhow!("read first identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("resolve first keyring snapshot: {error:?}"))?;
+    let first_keyring_id = first_snapshot
+        .selected_keyring_id()
+        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?;
 
     manager
-        .begin_local_identity_creation("Work")
+        .begin_local_keyring_creation("Work")
         .await
-        .map_err(|error| anyhow::anyhow!("begin second identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("begin second keyring: {error:?}"))?;
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect second wrapped passkey identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("protect second wrapped passkey keyring: {error:?}"))?;
     let second_request = manager
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build second identity snapshot: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build second keyring snapshot: {error:?}"))?;
     let second_snapshot = second_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve second identity snapshot: {error:?}"))?;
-    let second_identity_id = second_snapshot
-        .selected_identity_id()
-        .map_err(|error| anyhow::anyhow!("read second identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("resolve second keyring snapshot: {error:?}"))?;
+    let second_keyring_id = second_snapshot
+        .selected_keyring_id()
+        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?;
 
     manager
-        .activate_local_identity(first_identity_id.clone())
+        .activate_local_keyring(first_keyring_id.clone())
         .await
-        .map_err(|error| anyhow::anyhow!("select first passkey identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("select first passkey keyring: {error:?}"))?;
     manager
         .unlock_device_identity(first_prf_output.clone())
         .await
-        .map_err(|error| anyhow::anyhow!("unlock first passkey identity: {error:?}"))?;
-    NookDatabase::select_local_identity(IdentityId::parse(&second_identity_id)?).await?;
+        .map_err(|error| anyhow::anyhow!("unlock first passkey keyring: {error:?}"))?;
+    NookDatabase::select_local_keyring(KeyringId::parse(&second_keyring_id)?).await?;
     manager.lock_device_identity();
     let retained_request = manager
-        .identity_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build retained identity snapshot: {error:?}"))?;
+        .keyring_directory_snapshot_request()
+        .map_err(|error| anyhow::anyhow!("build retained keyring snapshot: {error:?}"))?;
     let retained_snapshot = retained_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve retained identity snapshot: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("resolve retained keyring snapshot: {error:?}"))?;
     assert_eq!(
         retained_snapshot
-            .selected_identity_id()
-            .map_err(|error| anyhow::anyhow!("read retained identity: {error:?}"))?,
-        first_identity_id
+            .selected_keyring_id()
+            .map_err(|error| anyhow::anyhow!("read retained keyring: {error:?}"))?,
+        first_keyring_id
     );
     assert_eq!(
         retained_snapshot
@@ -382,8 +382,8 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
         first_app_id
     );
     assert_eq!(
-        retained_snapshot.device_access().identity_state(),
-        DeviceAccessIdentityState::Locked
+        retained_snapshot.device_access().keyring_state(),
+        DeviceAccessKeyringState::Locked
     );
 
     assert_eq!(
@@ -408,7 +408,7 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
     assert_eq!(options.prf_input(), first_prf_input);
     assert_eq!(
         manager
-            .local_identity_recovery_app_id()
+            .local_keyring_recovery_app_id()
             .await
             .map_err(|error| anyhow::anyhow!("read retained recovery app id: {error:?}"))?,
         first_app_id
@@ -416,7 +416,7 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
     manager
         .unlock_device_identity(first_prf_output)
         .await
-        .map_err(|error| anyhow::anyhow!("unlock retained passkey identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("unlock retained passkey keyring: {error:?}"))?;
     assert_eq!(manager.device_id(), first_app_id);
 
     manager
@@ -436,22 +436,22 @@ async fn simple_genesis_preserves_the_keyrings_signer() -> anyhow::Result<()> {
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect identity: {error:?}"))?;
-    let identity = manager.device_identity()?;
+        .map_err(|error| anyhow::anyhow!("protect keyring: {error:?}"))?;
+    let app_key = manager.device_identity()?;
     let pending = manager
-        .initialize_genesis_vault_with_identity(&identity)
+        .initialize_genesis_vault_with_keyring(&app_key)
         .await?;
 
     manager.bootstrap_simple_event_log_genesis(&pending).await?;
 
-    let entry = match NookDatabase::load_entry_for_app_id(identity.app_id()).await? {
-        StoredIdentityProtection::Protected(value) => Ok(value),
-        StoredIdentityProtection::Unprotected => Err(anyhow::anyhow!(
-            "protected identity keyring entry is missing"
-        )),
+    let entry = match NookDatabase::load_entry_for_app_id(app_key.app_id()).await? {
+        StoredKeyringProtection::Protected(value) => Ok(value),
+        StoredKeyringProtection::Unprotected => {
+            Err(anyhow::anyhow!("protected key store entry is missing"))
+        }
     }?;
     assert_eq!(
-        entry.signing_public_key(&identity)?,
+        entry.signing_public_key(&app_key)?,
         manager.ensure_signing_identity().await?.public_key()
     );
     manager
@@ -471,9 +471,9 @@ async fn failed_reprotection_zeroizes_the_existing_local_app_key() -> anyhow::Re
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect identity: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("protect keyring: {error:?}"))?;
     NookDatabase::idb_put_string(IdbPutStringRequest {
-        key: identity_record::PENDING_SIMPLE_GENESIS_KEY,
+        key: keyring::PENDING_SIMPLE_GENESIS_KEY,
         value: "pending",
     })
     .await?;
@@ -498,7 +498,7 @@ async fn failed_reprotection_zeroizes_the_existing_local_app_key() -> anyhow::Re
             ))?,
         DeviceProtectionStatus::Passkey
     );
-    NookDatabase::idb_delete_key(identity_record::PENDING_SIMPLE_GENESIS_KEY).await?;
+    NookDatabase::idb_delete_key(keyring::PENDING_SIMPLE_GENESIS_KEY).await?;
     manager
         .delete_local_browser_data()
         .await
@@ -522,13 +522,13 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
     source
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser-WASM identity fixture: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("clear browser-WASM keyring fixture: {error:?}"))?;
     source
         .protect_passkey_fixture()
         .await
         .map_err(|error| anyhow::anyhow!("protect extension device identity: {error:?}"))?;
-    let identity = source.device_identity()?;
-    source.initialize_genesis_vault(&identity)?;
+    let app_key = source.device_identity()?;
+    source.initialize_genesis_vault(&app_key)?;
     source.vault.store_id = nook_core::StoreId::generate()?.to_string();
     source.bootstrap_event_log_genesis().await?;
     source.persist_projection_cache().await?;
@@ -554,7 +554,7 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
         store_id: source.vault.store_id.clone(),
         device_id: source.device.id.clone(),
         device_secret: source.device.identity_private_key.clone(),
-        device_public_key: identity.public_key(),
+        device_public_key: app_key.public_key(),
         signing_public_key,
         signer,
     })
@@ -668,19 +668,19 @@ async fn extension_repair_import_replaces_sentinel_vault_and_preserves_device() 
 }
 
 #[wasm_bindgen_test]
-async fn extension_import_rejects_a_grant_for_an_inactive_identity() -> anyhow::Result<()> {
+async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::Result<()> {
     let fixture = import_fixture(false).await?;
-    let mut other_identity = NookVaultManager::new();
-    other_identity
-        .begin_local_identity_creation("Other")
+    let mut other_keyring = NookVaultManager::new();
+    other_keyring
+        .begin_local_keyring_creation("Other")
         .await
-        .map_err(|error| anyhow::anyhow!("begin other identity: {error:?}"))?;
-    other_identity
+        .map_err(|error| anyhow::anyhow!("begin other keyring: {error:?}"))?;
+    other_keyring
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect other identity: {error:?}"))?;
-    let selected_device_id = other_identity.device.id.clone();
-    let selected_device_secret = other_identity.device.identity_private_key.clone();
+        .map_err(|error| anyhow::anyhow!("protect other keyring: {error:?}"))?;
+    let selected_device_id = other_keyring.device.id.clone();
+    let selected_device_secret = other_keyring.device.identity_private_key.clone();
     assert_ne!(selected_device_id, fixture.device_id);
 
     let (mut importer, _) = replacement_manager(&fixture).await?;
@@ -815,8 +815,8 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
         .protect_passkey_fixture()
         .await
         .map_err(|error| anyhow::anyhow!("protect device: {error:?}"))?;
-    let identity = source.device_identity()?;
-    source.initialize_genesis_vault(&identity)?;
+    let app_key = source.device_identity()?;
+    source.initialize_genesis_vault(&app_key)?;
     source.vault.store_id = nook_core::StoreId::generate()?.to_string();
     source.bootstrap_event_log_genesis().await?;
     let imported_store_id = source.vault.store_id.clone();

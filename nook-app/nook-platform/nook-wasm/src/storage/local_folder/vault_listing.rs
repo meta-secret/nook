@@ -1,13 +1,13 @@
 //! A local folder as the provider vault listing reads it.
 //!
 //! A folder reports how many event files a namespace holds, so each vault is
-//! observed by its event count. An identity's log is named by its path; a
+//! observed by its event count. A keyring's log is named by its path; a
 //! log the folder does not hold reads as empty. Nothing is decrypted.
 
 use std::future::{self, Future};
 
 use nook_core::{
-    EventId, EventLogNamespaceKind, IdentityId, LocalEventWrite, PlacedNamespace,
+    EventId, EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace,
     ProviderVaultObservation,
 };
 
@@ -44,7 +44,7 @@ impl ProviderLocation for LocalFolderLocation {
     ) -> Result<ProviderVaultObservation, NookError> {
         let event_count = self.folder.count_events(&vault.namespace).await?;
         Ok(CountedVaultNamespace {
-            identity: vault.namespace.identity().clone(),
+            keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,
             event_count,
         }
@@ -65,12 +65,12 @@ impl ProviderLocation for LocalFolderLocation {
             .collect()
     }
 
-    /// The identity's log, named by its path with no request.
-    fn identity_log(
+    /// The keyring's log, named by its path with no request.
+    fn keyring_log(
         &self,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<PlacedNamespace, NookError>> {
-        future::ready(Ok(PlacedNamespace::identity_log(identity_id.clone())))
+        future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
     }
 
     async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {

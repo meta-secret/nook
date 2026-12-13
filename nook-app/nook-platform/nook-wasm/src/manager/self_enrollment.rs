@@ -1,7 +1,7 @@
 //! Self-enrollment of a key holder into a Simple vault's log.
 //!
-//! An identity-approved installation already holds the vault keys from its
-//! identity envelope, so it writes its own membership directly instead of
+//! A keyring-approved installation already holds the vault keys from its
+//! keyring envelope, so it writes its own membership directly instead of
 //! leaving a pending `JoinRequested` for an owner to approve.
 
 use super::NookVaultManager;

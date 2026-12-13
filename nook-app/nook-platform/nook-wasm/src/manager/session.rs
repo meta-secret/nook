@@ -256,9 +256,9 @@ impl VaultSessionState {
 }
 
 #[derive(Clone, Default)]
-pub(in crate::manager) enum LocalIdentityCreation {
+pub(in crate::manager) enum LocalKeyringCreation {
     #[default]
-    ExistingIdentity,
+    ExistingKeyring,
     Creating(String),
     BesideApplicant {
         label: String,
@@ -272,7 +272,7 @@ pub(in crate::manager) struct DeviceSessionState {
     pub(in crate::manager) ceremony_rp: nook_core::CreationRpId,
     pub(in crate::manager) id: String,
     pub(in crate::manager) identity_private_key: SecretString,
-    pub(in crate::manager) pending_local_identity_label: LocalIdentityCreation,
+    pub(in crate::manager) pending_local_keyring_label: LocalKeyringCreation,
 }
 
 impl DeviceSessionState {

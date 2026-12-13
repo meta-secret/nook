@@ -5,7 +5,7 @@ use super::{ChangeToken, DiscoveryState, DriveChecksum, DriveDiscovery, DriveInd
 use crate::storage::provider_request::ProviderRequestExt;
 use crate::{NookError, storage::ResumeEvidence};
 use nook_core::{
-    DriveEventParent, EventId, EventLogLocation, IdentityId, PlacedNamespace, Sha256Hex, StoreId,
+    DriveEventParent, EventId, EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex, StoreId,
 };
 use nook_core::{DriveRequest, ProtocolViolation};
 use serde::{Deserialize, Serialize};
@@ -23,14 +23,15 @@ pub(crate) struct DriveCheckpoint {
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 enum CheckpointLog {
     Vault(StoreId),
-    Identity(IdentityId),
+    #[serde(rename = "Identity")]
+    Keyring(KeyringId),
 }
 
 impl From<&EventLogLocation> for CheckpointLog {
     fn from(location: &EventLogLocation) -> Self {
         match location {
             EventLogLocation::Vault(id) => Self::Vault(id.clone()),
-            EventLogLocation::Identity(id) => Self::Identity(id.clone()),
+            EventLogLocation::Keyring(id) => Self::Keyring(id.clone()),
         }
     }
 }
@@ -145,10 +146,19 @@ mod tests {
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
 
+    #[wasm_bindgen_test]
+    fn keyring_checkpoint_keeps_its_persisted_tag() -> anyhow::Result<()> {
+        let encoded = r#"{"Identity":"idn_abcdefghijk"}"#;
+        let log: CheckpointLog = serde_json::from_str(encoded)?;
+        assert!(matches!(&log, CheckpointLog::Keyring(id) if id.as_str() == "idn_abcdefghijk"));
+        assert_eq!(serde_json::to_string(&log)?, encoded);
+        Ok(())
+    }
+
     impl Fixture {
         pub(in super::super) fn placement() -> anyhow::Result<PlacedNamespace> {
             Ok(PlacedNamespace::vault(
-                IdentityId::parse("idn_abcdefghijk")?,
+                KeyringId::parse("idn_abcdefghijk")?,
                 StoreId::parse("store_testtoken11")?,
             ))
         }
@@ -315,7 +325,7 @@ mod tests {
         let fixture = Fixture::new()?;
         let placed = Fixture::placement()?;
         let ids = Fixture::ids(&[FIRST])?;
-        let other = PlacedNamespace::identity_log(placed.identity().clone());
+        let other = PlacedNamespace::keyring_log(placed.keyring().clone());
         assert!(DriveDiscovery::restore(fixture.snapshot().await?, &other, &ids).is_err());
         assert!(
             DriveDiscovery::restore(fixture.snapshot().await?, &placed, &BTreeSet::new()).is_err()

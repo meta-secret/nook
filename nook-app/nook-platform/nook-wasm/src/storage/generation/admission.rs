@@ -3,11 +3,11 @@ use super::{
     NookDatabase, NookError, SimpleGeneration, VaultGenerationImage, VaultGenerationStore,
     VaultGenerationValue,
 };
-use crate::storage::identity_record::{
-    IdentityReconciliationStore, LocalIdentityRecovery,
-    PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY, PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis,
-};
 use crate::storage::indexed_db::{VAULT_REGISTRY_KEY, VaultRegistry};
+use crate::storage::keyring::{
+    KeyringReconciliationStore, LocalKeyringRecovery, PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
+    PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis,
+};
 use js_sys::JsString;
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -37,12 +37,12 @@ impl SimpleGeneration {
             NookDatabase::check_vault_key(key)?;
             if key == VAULT_REGISTRY_KEY {
                 VaultRegistry::decode(Self::journal_text(row)?)?;
-            } else if key == PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY {
-                LocalIdentityRecovery::decode(Self::journal_text(row)?)?;
+            } else if key == PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY {
+                LocalKeyringRecovery::decode(Self::journal_text(row)?)?;
             } else if key == PENDING_SIMPLE_GENESIS_KEY {
                 PendingSimpleGenesis::decode(Self::journal_text(row)?)?.validate_for_storage()?;
-            } else if IdentityReconciliationStore::matches_key(key) {
-                IdentityReconciliationStore::validate_transfer(key, Self::journal_text(row)?)?;
+            } else if KeyringReconciliationStore::matches_key(key) {
+                KeyringReconciliationStore::validate_transfer(key, Self::journal_text(row)?)?;
             } else if NookDatabase::is_sentinel_row(key) {
                 NookDatabase::validate_sentinel_row(key, Self::journal_text(row)?)?;
             }
@@ -71,7 +71,7 @@ mod tests {
         for key in [
             "unknown_vault_row",
             VAULT_REGISTRY_KEY,
-            PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY,
+            PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
             PENDING_SIMPLE_GENESIS_KEY,
             "pending_identity_reconciliation_v2:store_requestvlt1",
             SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
@@ -109,7 +109,7 @@ mod browser_tests {
         for (key, value) in [
             ("device_access_profile", r#"{"version":0}"#),
             (
-                PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY,
+                PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
                 r#"{"has_remaining_local_identities":false}"#,
             ),
             (

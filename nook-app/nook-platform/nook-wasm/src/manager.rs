@@ -47,10 +47,10 @@ mod device_protection;
 mod diagnostics;
 mod event_log;
 mod genesis;
-mod identity;
-mod identity_control;
+mod keyring;
+mod keyring_control;
 mod keyring_discovery;
-mod local_identity;
+mod local_keyring;
 mod login_fill;
 mod login_save;
 mod member_lifecycle;
@@ -386,8 +386,8 @@ impl NookVaultManager {
         identity: &nook_core::AppKey,
     ) -> Result<(), NookError> {
         let record = NookDatabase::passkey_fixture(identity)?;
-        let saved = NookDatabase::save_new_protected_local_identity(
-            crate::storage::identity_record::IdentityDbSaveNewProtectedLocalIdentity {
+        let saved = NookDatabase::save_new_protected_local_keyring(
+            crate::storage::keyring::KeyringDbSaveNewProtectedLocalKeyring {
                 app_key: identity,
                 record: &record,
                 label: "Test identity",

@@ -5,7 +5,7 @@
 )]
 //! Non-secret, versioned metadata for the Devices & access dashboard.
 //!
-//! This companion record is separate from the local identity keyring.
+//! This companion record is separate from the local key store.
 //! Corrupt or future descriptive metadata must never block device-key unlock.
 
 use crate::NookError;
@@ -237,7 +237,7 @@ impl AppPasskeyNameUpdate<'_> {
 #[cfg(test)]
 mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
-    use crate::IdentityDbSaveNewProtectedLocalIdentity;
+    use crate::KeyringDbSaveNewProtectedLocalKeyring;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::{IdbPutStringRequest, StoredStringRecord};
     use crate::{NookDatabase, SaveWrappedDeviceIdentityRequest};
@@ -507,7 +507,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn verified_access_is_scoped_by_identity_and_store_and_refreshes_one_pair() -> anyhow::Result<()>
+    fn verified_access_is_scoped_by_keyring_and_store_and_refreshes_one_pair() -> anyhow::Result<()>
     {
         let mut profile = DeviceAccessProfile::default();
         let device_a = AppId::parse("0123456789abcdef")
@@ -642,7 +642,7 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn stale_passkey_ceremony_cannot_overwrite_replaced_identity_metadata()
+    async fn stale_passkey_ceremony_cannot_overwrite_replaced_keyring_metadata()
     -> Result<(), NookError> {
         drop(Rexie::delete("nook_db").await);
         let setup = DeviceKeyProtectionSetup::generate()?;
@@ -720,7 +720,7 @@ mod tests {
                 prf_input: first_setup.prf_input(),
                 prf_output: &output,
             })?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
             record: &first_wrapped,
             label: "Personal",
@@ -748,7 +748,7 @@ mod tests {
         let second_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &second_key,
             record: &second_wrapped,
             label: "Work",

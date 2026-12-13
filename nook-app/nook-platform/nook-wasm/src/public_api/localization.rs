@@ -13,10 +13,10 @@ use crate::types::NookAppLocale;
 use crate::{
     NookAuthenticationOutcomeObservation, NookAuthenticationOutcomeVerdict,
     NookAuthenticationPageObservations, NookAuthenticationWorkflowMatch,
-    NookBrowserExtensionInstallation, NookBrowserExtensionMembership, NookIdentityHealth,
+    NookBrowserExtensionInstallation, NookBrowserExtensionMembership, NookKeyringHealth,
 };
 use nook_core::AuthenticationWorkflowMatch;
-use nook_core::{IdentityHealth, IdentityHealthAssessment};
+use nook_core::{KeyringHealth, KeyringHealthAssessment};
 use nook_i18n::TranslationLookup;
 use nook_i18n::{AppLocale, SupportedAppLocale};
 use nook_i18n::{
@@ -67,15 +67,15 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
         reason = "FFI boundary: projects the `assess_identity_health` counts through JavaScript Number scalars"
     )
 )]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn assess_identity_health(
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn assess_keyring_health(
     copy_provider_count: u32,
     device_join_provider_count: u32,
     device_count: u32,
     stored_item_count: u32,
     extension_installation: NookBrowserExtensionInstallation,
     extension_membership: NookBrowserExtensionMembership,
-) -> NookIdentityHealth {
-    NookIdentityHealth::from_core(IdentityHealth::assess(IdentityHealthAssessment {
+) -> NookKeyringHealth {
+    NookKeyringHealth::from_core(KeyringHealth::assess(KeyringHealthAssessment {
         copy_provider_count: (copy_provider_count as usize).into(),
         device_join_provider_count: (device_join_provider_count as usize).into(),
         device_count: (device_count as usize).into(),
