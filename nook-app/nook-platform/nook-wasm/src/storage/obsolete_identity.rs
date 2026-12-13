@@ -4,7 +4,7 @@ use crate::NookError;
 use futures_util::lock::Mutex;
 use idb::{Database, Event, Factory, Query, Request, TransactionMode};
 use js_sys::{JsString, Object};
-use nook_core::VaultGenerationStore;
+use nook_core::{VaultGenerationImage, VaultGenerationStore};
 use std::{cell::Cell, rc::Rc};
 use wasm_bindgen::JsValue;
 
@@ -17,16 +17,8 @@ thread_local! {
 pub(super) struct ObsoleteIdentity;
 
 impl ObsoleteIdentity {
-    pub(super) const KEYS: [&'static str; 5] = [
-        "signing_seed",
-        "device_identity_secret",
-        "device_identity_wrapped",
-        "device_id",
-        "identity_record_v1",
-    ];
-
     pub(super) fn check_key(key: &str) -> Result<(), NookError> {
-        if Self::KEYS.contains(&key) {
+        if VaultGenerationImage::OBSOLETE_IDENTITY_KEYS.contains(&key) {
             return Err(Self::rejected());
         }
         Ok(())
@@ -43,7 +35,7 @@ impl ObsoleteIdentity {
         keys: &[JsValue],
     ) -> Result<(), NookError> {
         if store == VaultGenerationStore::Vault {
-            let obsolete = Self::KEYS.map(JsString::from);
+            let obsolete = VaultGenerationImage::OBSOLETE_IDENTITY_KEYS.map(JsString::from);
             if keys
                 .iter()
                 .any(|key| obsolete.iter().any(|name| Object::is(key, name)))
@@ -130,7 +122,7 @@ impl ObsoleteIdentity {
             .transaction(&["vault"], TransactionMode::ReadWrite)
             .map_err(|_| ())?;
         let store = transaction.object_store("vault").map_err(|_| ())?;
-        for key in Self::KEYS {
+        for key in VaultGenerationImage::OBSOLETE_IDENTITY_KEYS {
             store
                 .delete(Query::Key(JsString::from(key).into()))
                 .map_err(|_| ())?
@@ -174,7 +166,7 @@ mod tests {
         ] {
             let tx = db.transaction(&["vault"], rexie::TransactionMode::ReadWrite)?;
             let store = tx.store("vault")?;
-            for key in ObsoleteIdentity::KEYS
+            for key in VaultGenerationImage::OBSOLETE_IDENTITY_KEYS
                 .into_iter()
                 .chain(retained.iter().copied())
             {
@@ -191,7 +183,7 @@ mod tests {
             }
             let tx = db.transaction(&["vault"], rexie::TransactionMode::ReadOnly)?;
             let store = tx.store("vault")?;
-            for key in ObsoleteIdentity::KEYS {
+            for key in VaultGenerationImage::OBSOLETE_IDENTITY_KEYS {
                 assert!(!store.key_exists(key.into()).await?);
                 assert!(ObsoleteIdentity::check_key(key).is_err());
                 assert!(
