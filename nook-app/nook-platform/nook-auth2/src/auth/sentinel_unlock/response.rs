@@ -118,8 +118,10 @@ impl CheckedSentinelUnlockRequest {
             participant_signing_public_key: participant_signing_public_key.clone(),
             opened_share,
         };
-        let plaintext = serde_json::to_vec(&contribution)
-            .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)?;
+        let plaintext = zeroize::Zeroizing::new(
+            serde_json::to_vec(&contribution)
+                .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)?,
+        );
         let mut response = SentinelUnlockResponse {
             version: UNLOCK_VERSION,
             session_id: request.session_id.clone(),

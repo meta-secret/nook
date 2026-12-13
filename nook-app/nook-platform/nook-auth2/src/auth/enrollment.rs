@@ -608,10 +608,10 @@ pub struct EnrollmentCodeEnvelope {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct EnrollmentProviderPayload {
-    providers: EnrollmentProviders,
+struct EnrollmentProviderPayload<P = EnrollmentProviders, I = EnrollmentInvite> {
+    providers: P,
     identity: EnrollmentIdentityTarget,
-    invite: EnrollmentInvite,
+    invite: I,
 }
 
 impl EnrollmentProvider {

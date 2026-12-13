@@ -112,7 +112,8 @@ impl CheckedEnrollmentEnvelope {
             iterations: envelope.iterations,
         }
         .derive();
-        let cipher = Aes256Gcm::new(&Array(key));
+        let cipher = Aes256Gcm::new_from_slice(key.as_slice())
+            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
         // The payload holds vault DEKs and the invite seed: wipe it once parsed.
         let plaintext = zeroize::Zeroizing::new(
             cipher

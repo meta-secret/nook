@@ -1,7 +1,7 @@
 use super::secret_sharing::{IndexedShare, SentinelSecretSplit, SentinelShareThreshold};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use super::{DeviceIdentity, VaultKeys, VaultMetaRecord};
 use crate::auth::slip39;
@@ -33,13 +33,13 @@ pub struct SentinelShareEnvelope {
     pub ciphertext: AgeArmoredCiphertext,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Serialize, Deserialize)]
 struct SentinelSharePlaintext {
     version: SentinelShareVersion,
     threshold: SentinelThreshold,
     required_participants: SentinelParticipantCount,
     share_index: SentinelShareIndex,
-    share: String,
+    share: Zeroizing<String>,
 }
 
 /// Internal opened Sentinel share used only inside the Rust-owned unlock protocol.
@@ -47,15 +47,21 @@ struct SentinelSharePlaintext {
 /// This type contains plaintext share material. Browser/WASM APIs must wrap it
 /// in a signed, session-bound encrypted [`crate::SentinelUnlockResponse`] and must
 /// never serialize it directly to JavaScript.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OpenedSentinelShare {
     pub version: SentinelShareVersion,
     pub threshold: SentinelThreshold,
     pub required_participants: SentinelParticipantCount,
     pub share_index: SentinelShareIndex,
-    /// Base64url of share bytes (same encoding as the decrypted share plaintext).
-    pub share: String,
+    /// Historical base64url share or current SLIP-0039 mnemonic.
+    pub share: Zeroizing<String>,
     pub device_id: String,
+}
+
+impl std::fmt::Debug for OpenedSentinelShare {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("OpenedSentinelShare([REDACTED])")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
@@ -91,10 +97,10 @@ impl TryFrom<u32> for SentinelShareVersion {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct SentinelVaultKeysPlaintext {
-    secrets_key: String,
-    members_key: String,
+#[derive(Serialize, Deserialize)]
+struct SentinelVaultKeysPlaintext<K = crate::SymmetricKey> {
+    secrets_key: K,
+    members_key: K,
 }
 
 /// Named values required by SentinelShareEnvelope::create_sentinel_share_records.
@@ -168,11 +174,13 @@ impl SentinelShareEnvelope {
             threshold: threshold.into(),
             required_participants: required_participants.into(),
         })?;
-        let payload = serde_json::to_vec(&SentinelVaultKeysPlaintext {
-            secrets_key: keys.secrets_key.as_str().to_owned(),
-            members_key: keys.members_key.as_str().to_owned(),
-        })
-        .map_err(MultiDeviceError::SentinelSharePayload)?;
+        let payload = Zeroizing::new(
+            serde_json::to_vec(&SentinelVaultKeysPlaintext {
+                secrets_key: &keys.secrets_key,
+                members_key: &keys.members_key,
+            })
+            .map_err(|_| MultiDeviceError::SentinelSharePayload)?,
+        );
         let shares = IndexedShare::split_secret_bytes(SentinelSecretSplit {
             secret: &payload,
             threshold: threshold.into(),
@@ -187,10 +195,12 @@ impl SentinelShareEnvelope {
                     threshold,
                     required_participants,
                     share_index: share.index.into(),
-                    share: URL_SAFE_NO_PAD.encode(&share.bytes),
+                    share: Zeroizing::new(URL_SAFE_NO_PAD.encode(&share.bytes)),
                 };
-                let json = serde_json::to_vec(&plaintext)
-                    .map_err(MultiDeviceError::SentinelSharePayload)?;
+                let json = Zeroizing::new(
+                    serde_json::to_vec(&plaintext)
+                        .map_err(|_| MultiDeviceError::SentinelSharePayload)?,
+                );
                 let envelope = SentinelShareEnvelope {
                     version: SentinelShareVersion::LEGACY,
                     threshold,
@@ -224,20 +234,20 @@ impl SentinelShareEnvelope {
             threshold: threshold.into(),
             required_participants: required_participants.into(),
         })?;
-        let mut root = [0_u8; 32];
-        getrandom::fill(&mut root)
+        let mut root = Zeroizing::new([0_u8; 32]);
+        getrandom::fill(root.as_mut_slice())
             .map_err(|error| MultiDeviceError::GenerateKey(error.to_string()))?;
         let keys = SentinelVaultKeyDerivation::new(&root).derive()?;
-        let shares = slip39::SentinelSecretSplitRequest::new(
+        let mut shares = slip39::SentinelSecretSplitRequest::new(
             &root,
             threshold.into(),
             required_participants.into(),
         )
         .issue()?;
-        root.zeroize();
+        drop(root);
         let records = recipients
             .iter()
-            .zip(shares)
+            .zip(shares.iter_mut())
             .enumerate()
             .map(|(offset, ((device_id, public_key), share))| {
                 let share_index = SentinelShareIndex::from(
@@ -249,10 +259,12 @@ impl SentinelShareEnvelope {
                     threshold,
                     required_participants,
                     share_index,
-                    share,
+                    share: Zeroizing::new(std::mem::take(share)),
                 };
-                let json = serde_json::to_vec(&plaintext)
-                    .map_err(MultiDeviceError::SentinelSharePayload)?;
+                let json = Zeroizing::new(
+                    serde_json::to_vec(&plaintext)
+                        .map_err(|_| MultiDeviceError::SentinelSharePayload)?,
+                );
                 let envelope = SentinelShareEnvelope {
                     version: SentinelShareVersion::CURRENT,
                     threshold,
@@ -362,6 +374,10 @@ mod tests {
 
         let opened_first = SentinelShareOpening::new(&records, &first).open()?;
         let opened_second = SentinelShareOpening::new(&records, &second).open()?;
+        assert_eq!(
+            format!("{opened_first:?}"),
+            "OpenedSentinelShare([REDACTED])"
+        );
         assert_eq!(opened_first.device_id, first.device_id().as_str());
         assert_eq!(u8::from(opened_second.threshold), 2);
 

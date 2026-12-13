@@ -235,18 +235,30 @@ impl SentinelGenesisShareDelivery {
         &'a self,
         recipient: &SentinelGenesisDeliveryRecipient<'_>,
     ) -> MultiDeviceResult<CheckedSentinelGenesisDelivery<'a>> {
-        self.policy.validate()?;
-        self.validate_session(recipient.expected_request)?;
         self.validate_recipient(recipient.identity)?;
+        self.validate_for_storage(recipient.expected_request)?;
+        Ok(CheckedSentinelGenesisDelivery { delivery: self })
+    }
+
+    /// Verify the signed request and delivery without opening a recipient's share.
+    pub fn validate_for_storage(
+        &self,
+        expected_request: &SentinelGenesisRequest,
+    ) -> MultiDeviceResult<()> {
+        expected_request.validate()?;
+        self.validate_session(expected_request)?;
         self.validate_share_policy()?;
+        if self.device_id != self.encryption_public_key.try_app_id()?
+            || !crate::AgeArmoredCiphertext::is_recipient_envelope(self.share.ciphertext.as_str())
+        {
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+        }
         GenesisSignature {
             public_key: &self.initiator_signing_public_key,
             signature: &self.signature,
             bytes: &self.signing_bytes()?,
         }
-        .verify()?;
-
-        Ok(CheckedSentinelGenesisDelivery { delivery: self })
+        .verify()
     }
 
     fn validate_session(&self, expected_request: &SentinelGenesisRequest) -> MultiDeviceResult<()> {
@@ -322,7 +334,7 @@ impl SentinelGenesisRequest {
     }
 }
 impl SentinelGenesisParticipant {
-    fn validate_for(&self, session_id: &CompactToken) -> MultiDeviceResult<()> {
+    pub fn validate_for(&self, session_id: &CompactToken) -> MultiDeviceResult<()> {
         let participant = self;
         if participant.encryption_public_key.try_app_id()? != participant.device_id
             || participant.signing_public_key.is_empty()
@@ -598,6 +610,14 @@ mod tests {
             .iter()
             .find(|delivery| delivery.device_id == *peer.device_id())
             .ok_or_else(|| IoError::other("peer delivery must exist"))?;
+        delivery.validate_for_storage(&request)?;
+        let mut unsealed = delivery.clone();
+        unsealed.share.ciphertext =
+            crate::AgeArmoredCiphertext::from_trusted("plaintext".to_owned());
+        assert!(matches!(
+            unsealed.validate_for_storage(&request),
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+        ));
         let checked = delivery.check(&SentinelGenesisDeliveryRecipient {
             expected_request: &request,
             identity: &peer,
@@ -622,6 +642,7 @@ mod tests {
         assert_eq!(delivery, &before);
         let mut tampered = delivery.clone();
         tampered.signature.clear();
+        assert!(tampered.validate_for_storage(&request).is_err());
         match tampered.check(&SentinelGenesisDeliveryRecipient {
             expected_request: &request,
             identity: &owner,

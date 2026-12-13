@@ -3,7 +3,7 @@ use super::{
     PRF_OUTPUT_LEN, USER_HANDLE_MAX_LEN,
 };
 use std::fmt;
-use zeroize::Zeroize;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebAuthnCredentialId(Vec<u8>);
@@ -117,18 +117,12 @@ impl AsRef<[u8]> for WebAuthnPrfInput {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct WebAuthnPrfOutput([u8; PRF_OUTPUT_LEN]);
 
 impl fmt::Debug for WebAuthnPrfOutput {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("WebAuthnPrfOutput(<redacted>)")
-    }
-}
-
-impl Drop for WebAuthnPrfOutput {
-    fn drop(&mut self) {
-        self.0.zeroize();
     }
 }
 
@@ -143,7 +137,9 @@ impl TryFrom<Vec<u8>> for WebAuthnPrfOutput {
         )
     )]
     fn try_from(value: Vec<u8>) -> DeviceKeyProtectionResult<Self> {
-        value
+        let bytes = Zeroizing::new(value);
+        bytes
+            .as_slice()
             .try_into()
             .map(Self)
             .map_err(|_| DeviceKeyProtectionError::PrfOutputInvalid)
@@ -160,5 +156,22 @@ impl AsRef<[u8]> for WebAuthnPrfOutput {
     )]
     fn as_ref(&self) -> &[u8] {
         &self.0
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prf_material_stays_redacted_at_the_length_boundary() -> anyhow::Result<()> {
+        let output = WebAuthnPrfOutput::try_from(vec![42; PRF_OUTPUT_LEN])?;
+        assert_eq!(format!("{output:?}"), "WebAuthnPrfOutput(<redacted>)");
+        for length in [0, PRF_OUTPUT_LEN - 1, PRF_OUTPUT_LEN + 1] {
+            assert!(matches!(
+                WebAuthnPrfOutput::try_from(vec![42; length]),
+                Err(DeviceKeyProtectionError::PrfOutputInvalid)
+            ));
+        }
+        Ok(())
     }
 }

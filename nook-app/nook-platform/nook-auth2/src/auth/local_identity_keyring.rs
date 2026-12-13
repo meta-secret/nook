@@ -77,9 +77,35 @@ impl From<LocalIdentityKeyringEntry> for LocalIdentityKeyringEntryV2 {
 
 impl LocalIdentityKeyringEntryV2 {
     fn validate_protection(key: &WrappedDeviceIdentity) -> MultiDeviceResult<()> {
-        key.validate_protection_metadata().map_err(|_| {
+        key.validate_for_storage().map_err(|_| {
             MultiDeviceError::InvalidDeviceIdentity("invalid wrapped app key metadata".to_owned())
         })
+    }
+
+    fn require_passkey(key: &WrappedDeviceIdentity) -> MultiDeviceResult<()> {
+        if matches!(key, WrappedDeviceIdentity::Pin(_)) {
+            return Err(MultiDeviceError::InvalidDeviceIdentity(
+                "new app key protection requires a passkey".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_replacement(&self, key: &WrappedDeviceIdentity) -> MultiDeviceResult<()> {
+        if self.wrapped_app_key() != key {
+            Self::require_passkey(key)?;
+        }
+        Ok(())
+    }
+
+    fn validate_for_storage(&self) -> MultiDeviceResult<()> {
+        Self::validate_protection(self.wrapped_app_key())?;
+        if !AgeArmoredCiphertext::is_recipient_envelope(self.signing_seed_envelope.as_str()) {
+            return Err(MultiDeviceError::Validation(
+                crate::ValidationError::AgeArmoredInvalid,
+            ));
+        }
+        Ok(())
     }
 
     #[must_use]
@@ -94,6 +120,8 @@ impl LocalIdentityKeyringEntryV2 {
         wrapped_app_key: WrappedDeviceIdentity,
         signing_seed: &str,
     ) -> MultiDeviceResult<Self> {
+        #[cfg(not(any(test, feature = "legacy-pin-fixtures")))]
+        Self::require_passkey(&wrapped_app_key)?;
         Self::validate_protection(&wrapped_app_key)?;
         let signing_public_key = DeviceSigningPublicKey::derive_from_seed(signing_seed)?;
         let signing_seed_envelope = app_key.seal_utf8(signing_seed)?;
@@ -131,7 +159,7 @@ impl LocalIdentityKeyringEntryV2 {
     pub fn open_signing_seed(&self, app_key: &AppKey) -> MultiDeviceResult<SigningSeedHex> {
         self.require_matching_app_key(app_key)?;
         Ok(SigningSeedHex::try_from(
-            app_key.open_utf8(&self.signing_seed_envelope)?,
+            app_key.open_utf8(&self.signing_seed_envelope)?.into_inner(),
         )?)
     }
 
@@ -154,7 +182,9 @@ impl LocalIdentityKeyringEntryV2 {
                 ),
             });
         }
-        if let Err(cause) = Self::validate_protection(&request.wrapped_app_key) {
+        if let Err(cause) = Self::validate_protection(&request.wrapped_app_key)
+            .and_then(|()| self.validate_replacement(&request.wrapped_app_key))
+        {
             return Err(KeyringEntryRejection { entry: self, cause });
         }
         self.wrapped_app_key = request.wrapped_app_key.into();
@@ -174,14 +204,10 @@ impl LocalIdentityKeyringEntryV2 {
 impl DeviceSigningPublicKeyV1 {
     fn derive_from_seed(signing_seed: &str) -> MultiDeviceResult<Self> {
         let seed = SigningSeedHex::parse(signing_seed)?;
-        let bytes = hex::decode(seed.as_str()).map_err(|_| {
+        let mut seed_bytes = zeroize::Zeroizing::new([0u8; 32]);
+        hex::decode_to_slice(seed.as_str(), seed_bytes.as_mut_slice()).map_err(|_| {
             MultiDeviceError::InvalidDeviceIdentity(
                 "event signing seed is not hexadecimal".to_owned(),
-            )
-        })?;
-        let seed_bytes: [u8; 32] = bytes.try_into().map_err(|_| {
-            MultiDeviceError::InvalidDeviceIdentity(
-                "event signing seed has the wrong length".to_owned(),
             )
         })?;
         Ok(Self::from_trusted(hex::encode(
@@ -299,6 +325,10 @@ impl LocalIdentityKeyringV2 {
     }
 
     pub fn from_entries(entries: Vec<LocalIdentityKeyringEntryV2>) -> MultiDeviceResult<Self> {
+        #[cfg(not(any(test, feature = "legacy-pin-fixtures")))]
+        for entry in &entries {
+            LocalIdentityKeyringEntryV2::require_passkey(entry.wrapped_app_key())?;
+        }
         let keyring = Self { entries };
         keyring.validate()?;
         Ok(keyring)
@@ -308,7 +338,7 @@ impl LocalIdentityKeyringV2 {
         let mut identity_ids = HashSet::with_capacity(self.entries.len());
         let mut app_ids = HashSet::with_capacity(self.entries.len());
         for entry in &self.entries {
-            LocalIdentityKeyringEntryV2::validate_protection(entry.wrapped_app_key())?;
+            entry.validate_for_storage()?;
             if !identity_ids.insert(entry.identity_id()) {
                 return Err(MultiDeviceError::DuplicateIdentity {
                     identity_id: entry.identity_id().to_string(),
@@ -372,6 +402,12 @@ impl LocalIdentityKeyringV2 {
                         ),
                     });
                 };
+                if let Err(cause) = entry.validate_replacement(&request.wrapped_app_key) {
+                    return Err(KeyringRejection {
+                        keyring: self,
+                        cause,
+                    });
+                }
                 entry.wrapped_app_key = request.wrapped_app_key.into();
                 Ok(self)
             }
@@ -392,7 +428,9 @@ impl LocalIdentityKeyringV2 {
     }
 
     fn admit_insertion(&self, entry: &LocalIdentityKeyringEntryV2) -> MultiDeviceResult<()> {
-        LocalIdentityKeyringEntryV2::validate_protection(entry.wrapped_app_key())?;
+        #[cfg(not(any(test, feature = "legacy-pin-fixtures")))]
+        LocalIdentityKeyringEntryV2::require_passkey(entry.wrapped_app_key())?;
+        entry.validate_for_storage()?;
         match self.entry(entry.identity_id()) {
             LocalIdentityProtection::Protected(_) => Err(MultiDeviceError::DuplicateIdentity {
                 identity_id: entry.identity_id().to_string(),
@@ -434,18 +472,17 @@ impl LocalIdentityKeyringV2 {
     }
 
     fn admit_replacement(&self, entry: &LocalIdentityKeyringEntryV2) -> MultiDeviceResult<usize> {
-        LocalIdentityKeyringEntryV2::validate_protection(entry.wrapped_app_key())?;
+        entry.validate_for_storage()?;
         self.validate()?;
         let index = self.entry_index(entry.identity_id())?;
-        if self
-            .entries
-            .get(index)
-            .ok_or_else(|| MultiDeviceError::IdentityNotFound {
-                identity_id: entry.identity_id().to_string(),
-            })?
-            .app_id()
-            != entry.app_id()
-        {
+        let existing =
+            self.entries
+                .get(index)
+                .ok_or_else(|| MultiDeviceError::IdentityNotFound {
+                    identity_id: entry.identity_id().to_string(),
+                })?;
+        existing.validate_replacement(entry.wrapped_app_key())?;
+        if existing.app_id() != entry.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
                 "cannot replace a local identity keyring entry with a different app id".to_owned(),
             ));
@@ -824,6 +861,22 @@ mod tests {
     }
 
     #[test]
+    fn storage_rejects_a_plaintext_prefix_on_a_sealed_seed() -> anyhow::Result<()> {
+        let mut entry = ProtectedEntryFixture::new()?.entry;
+        entry.signing_seed_envelope = AgeArmoredCiphertext::from_trusted(format!(
+            "unexpected-prefix{}",
+            entry.signing_seed_envelope.as_str()
+        ));
+        assert!(matches!(
+            LocalIdentityKeyring::from_entries(vec![entry]),
+            Err(MultiDeviceError::Validation(
+                ValidationError::AgeArmoredInvalid
+            ))
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn entries_without_a_protected_signing_seed_are_rejected() -> anyhow::Result<()> {
         let ProtectedEntryFixture {
             entry,
@@ -851,8 +904,15 @@ mod tests {
             app_key,
             signing_public_key,
         } = ProtectedEntryFixture::new()?;
-        let replacement = DeviceIdentityProtection::new(&app_key.secret_string())
-            .with_pin("replacement browser protection")?;
+        let previous = entry.wrapped_app_key().clone();
+        let replacement = DeviceIdentityProtection::new(&app_key.secret_string()).with_passkey(
+            &crate::PasskeyProtectionInput {
+                credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 48])?,
+                user_handle: &crate::WebAuthnUserHandle::try_from(vec![8; 32])?,
+                prf_input: &crate::WebAuthnPrfInput::deterministic(),
+                prf_output: &crate::WebAuthnPrfOutput::try_from(vec![10; 32])?,
+            },
+        )?;
 
         entry = entry.replace_wrapped_app_key(WrappedAppKeyReplacement {
             app_id: app_key.app_id(),
@@ -860,6 +920,15 @@ mod tests {
         })?;
 
         assert_eq!(entry.wrapped_app_key(), &replacement);
+        assert!(
+            entry
+                .clone()
+                .replace_wrapped_app_key(WrappedAppKeyReplacement {
+                    app_id: app_key.app_id(),
+                    wrapped_app_key: previous,
+                })
+                .is_err()
+        );
         assert_eq!(entry.signing_public_key(&app_key)?, signing_public_key);
         assert!(
             entry

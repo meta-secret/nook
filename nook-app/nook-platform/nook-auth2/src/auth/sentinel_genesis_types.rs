@@ -39,7 +39,7 @@ impl TryFrom<u32> for SentinelGenesisVersion {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisPolicy {
     pub participant_count: SentinelParticipantCount,
     pub threshold: SentinelThreshold,
@@ -59,7 +59,7 @@ impl SentinelGenesisPolicy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisRequest {
     pub version: SentinelGenesisVersion,
     pub session_id: CompactToken,
@@ -70,7 +70,7 @@ pub struct SentinelGenesisRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisParticipant {
     pub device_id: DeviceId,
     pub encryption_public_key: DevicePublicKey,
@@ -119,7 +119,7 @@ pub struct SentinelGenesisPublicKeyAnnouncement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisShareDelivery {
     pub version: SentinelGenesisVersion,
     pub session_id: CompactToken,

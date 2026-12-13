@@ -57,6 +57,23 @@ impl<'de> Visitor<'de> for DirectoryObject {
 impl IdentityDirectoryV1 {
     pub const STORAGE_KEY: &'static str = "identity_directory_v1";
 
+    fn validate_envelopes(&self) -> MultiDeviceResult<()> {
+        for vault in self.identities.iter().flat_map(|record| &record.vault_deks) {
+            for key in vault
+                .secrets_envelopes
+                .iter()
+                .chain(&vault.members_envelopes)
+            {
+                if !crate::AgeArmoredCiphertext::is_recipient_envelope(key.envelope.as_str()) {
+                    return Err(crate::MultiDeviceError::Validation(
+                        crate::ValidationError::AgeArmoredInvalid,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Only this concrete schema can be read from or written to this slot.
     pub fn decode(raw: &str) -> serde_json::Result<IdentityDirectoryVersions> {
         let mut decoder = serde_json::Deserializer::from_str(raw);
@@ -66,6 +83,8 @@ impl IdentityDirectoryV1 {
     }
 
     pub fn encode(&self) -> serde_json::Result<String> {
+        self.validate_envelopes()
+            .map_err(<serde_json::Error as serde::ser::Error>::custom)?;
         serde_json::to_string(self)
     }
 }
@@ -74,6 +93,7 @@ impl IdentityDirectoryVersions {
     pub fn into_validated(self) -> MultiDeviceResult<IdentityDirectory> {
         let directory = self.curr();
         directory.validate()?;
+        directory.validate_envelopes()?;
         Ok(directory)
     }
 }
@@ -81,6 +101,44 @@ impl IdentityDirectoryVersions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_storage_requires_sealed_member_and_secret_keys() -> anyhow::Result<()> {
+        use crate::{AppKey, IdentityCreation, IdentityVaultKeyOpening, MemberLabelState, StoreId};
+        let app_key = AppKey::generate()?;
+        let created = IdentityDirectory::empty().create_identity(IdentityCreation {
+            label: "Personal",
+            app_key: &app_key,
+            member_label: MemberLabelState::Unnamed,
+        })?;
+        let mut directory = created
+            .directory
+            .open_or_generate_vault_dek(IdentityVaultKeyOpening {
+                app_key: &app_key,
+                store_id: StoreId::generate()?,
+            })?
+            .directory;
+        IdentityDirectory::decode(&directory.encode()?)?.into_validated()?;
+        let vault = directory
+            .identities
+            .iter_mut()
+            .flat_map(|record| &mut record.vault_deks)
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("missing vault"))?;
+        let key = vault
+            .members_envelopes
+            .first_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing envelope"))?;
+        key.envelope =
+            crate::AgeArmoredCiphertext::from_trusted(format!("prefix{}", key.envelope.as_str()));
+        assert!(directory.encode().is_err());
+        assert!(
+            IdentityDirectory::decode(&serde_json::to_string(&directory)?)?
+                .into_validated()
+                .is_err()
+        );
+        Ok(())
+    }
 
     #[test]
     fn directory_slot_requires_one_named_object() {

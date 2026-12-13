@@ -383,7 +383,7 @@ impl ContextBoundSentinelUnlock<'_> {
             response.validate_binding(&request)?;
             response.verify_signature()?;
             let plaintext = requester_identity.open_utf8(&response.ciphertext)?;
-            let contribution: SentinelUnlockContribution = serde_json::from_str(&plaintext)
+            let contribution: SentinelUnlockContribution = serde_json::from_str(plaintext.as_str())
                 .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)?;
             if contribution.version != response.version
                 || contribution.session_id != response.session_id
@@ -477,7 +477,7 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("fixture must contain its first participant"))?;
         let local_plaintext = SentinelShareOpening::new(&fixture.records, participant).open()?;
-        assert!(!serde_json::to_string(&first)?.contains(&local_plaintext.share));
+        assert!(!serde_json::to_string(&first)?.contains(local_plaintext.share.as_str()));
         session = Fixture::collect(session, first)?;
         assert_eq!(
             session.status(),

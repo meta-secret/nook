@@ -11,9 +11,9 @@ use super::{
     PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PASSKEY_WRAPPED_AAD_CONTEXT,
     PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION, PASSKEY_WRAPPING_HKDF_INFO,
     PASSKEY_WRAPPING_SALT_LEN, PIN_AAD_CONTEXT, PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_MIN_LEN,
-    PIN_PBKDF2_ITERATIONS, PIN_SALT_LEN, PasskeyDeviceProtectionMode, Payload, Pbkdf2Sha256,
-    Serialize, Sha256, URL_SAFE_NO_PAD, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
-    WebAuthnUserHandle, Zeroize, Zeroizing,
+    PIN_SALT_LEN, PasskeyDeviceProtectionMode, Payload, Pbkdf2Sha256, Serialize, Sha256,
+    URL_SAFE_NO_PAD, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
+    Zeroize, Zeroizing,
 };
 use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{
@@ -255,7 +255,7 @@ impl WrappedDeviceIdentityV1 {
 
     /// Product `device_mode` for passkey-backed protection.
     ///
-    /// PIN fallback is not a `device_mode` value (`standard` / `anti-hacker`);
+    /// Legacy PIN protection is not a `device_mode` value (`standard` / `anti-hacker`);
     /// callers that need the storage kind should use [`Self::protection_mode`].
     pub fn device_mode(&self) -> DeviceKeyProtectionResult<PasskeyDeviceProtectionMode> {
         match self {
@@ -276,17 +276,17 @@ pub(super) use cipher::DeviceIdentitySecretEncoding;
 /// Each operation borrows the caller's secret; a separate attempt can be constructed explicitly.
 ///
 /// ```
-/// use nook_auth2::{DeviceIdentityProtection, DeviceIdentitySecret};
-/// let wrap = |identity: &DeviceIdentitySecret| -> anyhow::Result<_> {
-///     Ok(DeviceIdentityProtection::new(identity).with_pin("123456")?)
+/// use nook_auth2::{DeviceIdentityProtection, DeviceIdentitySecret, PasskeyProtectionInput};
+/// let wrap = |identity: &DeviceIdentitySecret, input: &PasskeyProtectionInput<'_>| {
+///     DeviceIdentityProtection::new(identity).with_passkey(input)
 /// };
 /// ```
 ///
 /// ```compile_fail,E0382
-/// use nook_auth2::DeviceIdentityProtection;
-/// let twice = |protection: DeviceIdentityProtection<'_>| -> anyhow::Result<_> {
-///     protection.with_pin("123456")?;
-///     Ok(protection.with_pin("123456")?)
+/// use nook_auth2::{DeviceIdentityProtection, PasskeyProtectionInput};
+/// let twice = |protection: DeviceIdentityProtection<'_>, input: &PasskeyProtectionInput<'_>| -> anyhow::Result<_> {
+///     protection.with_passkey(input)?;
+///     Ok(protection.with_passkey(input)?)
 /// };
 /// ```
 ///

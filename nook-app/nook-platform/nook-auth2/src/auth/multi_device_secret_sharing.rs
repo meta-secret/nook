@@ -1,6 +1,6 @@
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use std::fmt;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(PartialEq, Eq)]
 pub(super) struct IndexedShare {
@@ -75,13 +75,13 @@ impl IndexedShare {
             .collect();
         let degree = usize::from(threshold - 1);
         for &byte in secret {
-            let mut coefficients = vec![0u8; degree];
+            let mut coefficients = Zeroizing::new(vec![0u8; degree]);
             getrandom::fill(&mut coefficients)
                 .map_err(|error| MultiDeviceError::GenerateKey(error.to_string()))?;
             for share in &mut shares {
                 let mut y = byte;
                 let mut power = 1u8;
-                for coefficient in &coefficients {
+                for coefficient in coefficients.iter() {
                     power = IndexedShare::gf_mul(ShareFieldProduct {
                         a: power,
                         b: share.index,
@@ -101,7 +101,7 @@ impl IndexedShare {
 impl IndexedShare {
     pub(super) fn reconstruct_secret_bytes(
         request: SentinelSecretReconstruction<'_>,
-    ) -> MultiDeviceResult<Vec<u8>> {
+    ) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
         let SentinelSecretReconstruction { shares, threshold } = request;
         if shares.len() < usize::from(threshold) {
             return Err(MultiDeviceError::NotEnoughSentinelShares {
@@ -119,7 +119,7 @@ impl IndexedShare {
         {
             return Err(MultiDeviceError::InvalidSentinelShareEncoding);
         }
-        let mut secret = vec![0u8; length];
+        let mut secret = Zeroizing::new(vec![0u8; length]);
         for (byte_index, secret_byte) in secret.iter_mut().enumerate().take(length) {
             let mut value = 0u8;
             for (i, share_i) in shares.iter().take(usize::from(threshold)).enumerate() {
@@ -233,7 +233,7 @@ mod tests {
             shares: admitted,
             threshold: 2,
         })?;
-        assert_eq!(restored, secret);
+        assert_eq!(restored.as_slice().cmp(secret), std::cmp::Ordering::Equal);
         Ok(())
     }
 

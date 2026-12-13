@@ -26,13 +26,13 @@ struct EnrollmentKeyDerivation<'a> {
     iterations: EnrollmentKeyDerivationIterations,
 }
 impl EnrollmentKeyDerivation<'_> {
-    fn derive(self) -> [u8; KEY_LEN] {
-        let mut key = [0u8; KEY_LEN];
+    fn derive(self) -> zeroize::Zeroizing<[u8; KEY_LEN]> {
+        let mut key = zeroize::Zeroizing::new([0u8; KEY_LEN]);
         pbkdf2_hmac::<Sha256>(
             self.password.as_bytes(),
             self.salt,
             self.iterations.into(),
-            &mut key,
+            key.as_mut_slice(),
         );
         key
     }

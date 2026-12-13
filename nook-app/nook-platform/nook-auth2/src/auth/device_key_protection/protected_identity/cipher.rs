@@ -16,6 +16,19 @@ use super::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::str;
 
+/// Authenticated labels use the same wire spelling as their Serde representation.
+trait AuthenticatedLabel: Copy + Into<&'static str> {
+    fn as_bytes(&self) -> &'static [u8] {
+        let label: &'static str = (*self).into();
+        label.as_bytes()
+    }
+}
+
+impl AuthenticatedLabel for PinKdf {}
+impl AuthenticatedLabel for super::PasskeyKdf {}
+impl AuthenticatedLabel for super::DeviceCipher {}
+impl AuthenticatedLabel for super::WrappedDeviceMode {}
+
 struct PreparedIdentityDecryption {
     key: Zeroizing<[u8; 32]>,
     nonce: [u8; AES_GCM_NONCE_LEN],
@@ -51,6 +64,48 @@ impl PreparedIdentityDecryption {
     }
 }
 impl WrappedDeviceIdentityV1 {
+    /// Validate framing before storage. Authentication still requires the owning credential.
+    pub fn validate_for_storage(&self) -> DeviceKeyProtectionResult<()> {
+        // The writer seals the 77-byte Bech32 age PQ identity and appends a 16-byte GCM tag.
+        const SEALED_IDENTITY_LEN: usize = 77 + 16;
+        self.validate_protection_metadata()?;
+        if matches!(self, Self::PasskeyDerived(_) | Self::PasskeyWrappedLocal(_)) {
+            self.credential_id()?;
+            self.user_handle()?;
+            self.prf_input()?;
+        }
+        let (nonce, ciphertext) = match self {
+            Self::PasskeyDerived(_) => return Ok(()),
+            Self::PasskeyWrappedLocal(record) => {
+                ProtectionField {
+                    name: "hkdfSalt",
+                    encoded: &record.hkdf_salt,
+                }
+                .fixed::<PASSKEY_WRAPPING_SALT_LEN>()?;
+                (&record.nonce, &record.ciphertext)
+            }
+            Self::Pin(record) => {
+                ProtectionField {
+                    name: "salt",
+                    encoded: &record.salt,
+                }
+                .fixed::<PIN_SALT_LEN>()?;
+                (&record.nonce, &record.ciphertext)
+            }
+        };
+        ProtectionField {
+            name: "nonce",
+            encoded: nonce,
+        }
+        .fixed::<AES_GCM_NONCE_LEN>()?;
+        ProtectionField {
+            name: "ciphertext",
+            encoded: ciphertext,
+        }
+        .fixed::<SEALED_IDENTITY_LEN>()?;
+        Ok(())
+    }
+
     pub fn unwrap_pin(&self, pin: &str) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
         self.prepare_pin(pin)?.decrypt()
     }
@@ -160,15 +215,14 @@ impl ProtectionField<'_> {
     pub(super) fn fixed<const N: usize>(&self) -> DeviceKeyProtectionResult<[u8; N]> {
         let Self { name, encoded } = *self;
 
-        let mut bytes = (ProtectionField { name, encoded }).decode()?;
-        if bytes.len() != N {
-            bytes.zeroize();
-            return Err(DeviceKeyProtectionError::InvalidField(name));
-        }
         let mut fixed = [0u8; N];
-        fixed.copy_from_slice(&bytes);
-        bytes.zeroize();
-        Ok(fixed)
+        match URL_SAFE_NO_PAD.decode_slice(encoded, &mut fixed) {
+            Ok(length) if length == N => Ok(fixed),
+            Ok(_) | Err(_) => {
+                fixed.zeroize();
+                Err(DeviceKeyProtectionError::InvalidField(name))
+            }
+        }
     }
 }
 pub(super) struct DeviceIdentityAssociatedData(Zeroizing<Vec<u8>>);
@@ -190,7 +244,7 @@ impl DeviceIdentityAssociatedData {
         )));
         aad.0.extend_from_slice(PIN_AAD_CONTEXT);
         aad = aad.append(&PIN_DEVICE_KEY_PROTECTION_VERSION.to_be_bytes());
-        aad = aad.append(<&'static str>::from(PinKdf::Pbkdf2Sha256).as_bytes());
+        aad = aad.append(PinKdf::Pbkdf2Sha256.as_bytes());
         aad = aad.append(&iterations.to_be_bytes());
         aad = aad.append(salt);
         aad = aad.append(nonce);
@@ -202,13 +256,13 @@ impl DeviceIdentityAssociatedData {
         aad = aad.append(&record.version.to_be_bytes());
         // Frozen AAD includes the parent variant tag, without JSON quoting.
         aad = aad.append(b"passkey-wrapped-local");
-        aad = aad.append(<&'static str>::from(record.device_mode).as_bytes());
+        aad = aad.append(record.device_mode.as_bytes());
         aad = aad.append(record.credential_id.as_bytes());
         aad = aad.append(record.user_handle.as_bytes());
         aad = aad.append(record.prf_input.as_bytes());
-        aad = aad.append(<&'static str>::from(record.kdf).as_bytes());
+        aad = aad.append(record.kdf.as_bytes());
         aad = aad.append(record.hkdf_salt.as_bytes());
-        aad = aad.append(<&'static str>::from(record.cipher).as_bytes());
+        aad = aad.append(record.cipher.as_bytes());
         aad = aad.append(record.nonce.as_bytes());
         aad.0
     }
@@ -225,7 +279,7 @@ pub(in super::super) struct DeviceIdentitySecretEncoding<'a> {
     pub(in super::super) bytes: &'a [u8],
 }
 impl DeviceIdentitySecretEncoding<'_> {
-    pub(in super::super) fn encode(&self) -> DeviceKeyProtectionResult<String> {
+    pub(in super::super) fn encode(&self) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
         let secret_bytes = self.bytes;
 
         let hrp = Hrp::parse(AGE_SECRET_KEY_PREFIX)
@@ -233,7 +287,8 @@ impl DeviceIdentitySecretEncoding<'_> {
         let mut encoded = bech32::encode::<Bech32>(hrp, secret_bytes)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
         encoded.make_ascii_uppercase();
-        Ok(encoded)
+        DeviceIdentitySecret::try_from(encoded)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)
     }
 }
 #[cfg(test)]
@@ -343,6 +398,22 @@ mod tests {
               \0\0\0\x0dpbkdf2-sha256\0\0\0\x04\0\0\0\x01\
               \0\0\0\x01s\0\0\0\x01n"
         );
+    }
+
+    #[test]
+    fn storage_requires_framed_ciphertext_without_deriving_a_key() -> anyhow::Result<()> {
+        let fixture = EncryptedIdentityFixture::new()?;
+        let mut protected = WrappedDeviceIdentity::PasskeyWrappedLocal(fixture.record);
+        protected.validate_for_storage()?;
+        let WrappedDeviceIdentity::PasskeyWrappedLocal(record) = &mut protected else {
+            anyhow::bail!("expected wrapped identity")
+        };
+        record.ciphertext = URL_SAFE_NO_PAD.encode([42; 32]);
+        assert!(matches!(
+            protected.validate_for_storage(),
+            Err(DeviceKeyProtectionError::InvalidField("ciphertext"))
+        ));
+        Ok(())
     }
 
     #[test]
@@ -499,7 +570,9 @@ mod tests {
                 bytes: &secret_bytes
             })
             .encode()?,
-            "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR"
+            DeviceIdentitySecret::parse(
+                "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR"
+            )?
         );
         Ok(())
     }

@@ -94,7 +94,7 @@ pub enum MultiDeviceError {
     MemberEntrySerialize(#[source] serde_json::Error),
 
     #[error("Invalid member entry JSON")]
-    MemberEntryJson(#[source] serde_json::Error),
+    MemberEntryJson,
 
     #[error("Member record key mismatch: expected {expected_key}, got {actual_key}")]
     MemberRecordKeyMismatch {
@@ -192,7 +192,7 @@ pub enum MultiDeviceError {
     SentinelShareSerialize(#[source] serde_json::Error),
 
     #[error("Invalid sentinel share payload")]
-    SentinelSharePayload(#[source] serde_json::Error),
+    SentinelSharePayload,
 
     #[error("Invalid sentinel share encoding.")]
     InvalidSentinelShareEncoding,

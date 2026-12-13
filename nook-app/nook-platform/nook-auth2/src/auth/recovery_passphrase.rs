@@ -21,7 +21,7 @@ use nook_app_common::{
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 pub use seal::{RecoverySealedSecret, RecoverySecret};
 pub use words::{
@@ -115,7 +115,7 @@ pub enum RecoveryPassphraseError {
 /// never printed.
 pub struct RecoveryPhrase {
     strength: RecoveryStrength,
-    words: Vec<RecoveryWord>,
+    words: Zeroizing<Vec<RecoveryWord>>,
 }
 
 impl fmt::Debug for RecoveryPhrase {
@@ -127,18 +127,14 @@ impl fmt::Debug for RecoveryPhrase {
     }
 }
 
-impl Drop for RecoveryPhrase {
-    fn drop(&mut self) {
-        self.words.zeroize();
-    }
-}
-
 impl RecoveryPhrase {
     /// Draw every word uniformly from the list.
     pub fn generate(strength: RecoveryStrength) -> Result<Self, RecoveryPassphraseError> {
-        let words = (0..strength.word_count().into())
-            .map(|_: u32| RecoveryWord::generate())
-            .collect::<Result<Vec<_>, _>>()?;
+        let count = strength.word_count().len();
+        let mut words = Zeroizing::new(Vec::with_capacity(count));
+        for _ in 0..count {
+            words.push(RecoveryWord::generate()?);
+        }
         Ok(Self { strength, words })
     }
 
@@ -182,8 +178,8 @@ impl RecoveryPhrase {
 
     /// The canonical text scrypt runs on: the list words, lowercase, one
     /// space apart. However the words were typed, the same words give it.
-    fn scrypt_passphrase(&self) -> Zeroizing<String> {
-        Zeroizing::new(self.words().join(" "))
+    fn scrypt_passphrase(&self) -> age::secrecy::SecretString {
+        self.words().join(" ").into()
     }
 }
 
