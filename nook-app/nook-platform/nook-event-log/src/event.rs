@@ -497,8 +497,8 @@ impl VaultEventV1 {
         let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("event storage bytes are not UTF-8: {e}"))
         })?;
-        let stored = serde_yaml::from_str::<VaultEventV1>(text)
-            .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
+        let stored =
+            serde_yaml::from_str::<VaultEventV1>(text).map_err(EventError::invalid_event_yaml)?;
         stored.body.schema_version.require_supported()?;
         Ok(VaultEventVersions::V1(stored).curr())
     }
