@@ -170,9 +170,9 @@ tasks:
       - task: _rust:test:run
 
   _rust:lint:
-    desc: Lint portable Rust crates on host and nook-wasm for wasm32.
+    desc: Lint portable crates, companion WASM and composition tests on the host, plus both WASM crates on wasm32.
     cmds:
-      - cd "{{.PLATFORM_ROOT}}" && cargo clippy -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-companion-core -p nook-core -p nook-auth2 -p nook-replication -p nook-event-log --all-targets -- -D warnings
+      - cd "{{.PLATFORM_ROOT}}" && cargo clippy -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-companion-core -p nook-core -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-wasm -p nook-wasm-composition-tests --all-targets -- -D warnings
       - cd "{{.PLATFORM_ROOT}}" && cargo clippy --release --target wasm32-unknown-unknown -p nook-wasm -p nook-companion-wasm -- -D warnings
 
   sccache:ensure:

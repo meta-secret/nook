@@ -42,26 +42,29 @@ mod tests {
     {
         assert!(ExtensionEventLogRecordAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionEventLogRecord::DECL.contains("eventId"));
-        let valid = serde_json::json!({
-            "eventId": "event-1",
-            "event": {
-                "schema_version": 3,
-                "store_id": "store_testtoken11",
-                "actor_id": format!("key_{}", "0".repeat(64)),
-                "actor_signing_public_key": "0".repeat(64),
-                "parents": [],
-                "created_at": "2026-08-10T00:00:00Z",
-                "key_epoch": "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo",
-                "operations": [{"type":"vault-cleared"}],
-                "signature": format!("ed25519:{}", "0".repeat(128))
-            }
-        });
+        let record = |schema_version| {
+            serde_json::json!({
+                "eventId": "event-1",
+                "event": {
+                    "schema_version": schema_version,
+                    "store_id": "store_testtoken11",
+                    "actor_id": format!("key_{}", "0".repeat(64)),
+                    "actor_signing_public_key": "0".repeat(64),
+                    "parents": [],
+                    "created_at": "2026-08-10T00:00:00Z",
+                    "key_epoch": "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo",
+                    "operations": [{"type":"vault-cleared"}],
+                    "signature": format!("ed25519:{}", "0".repeat(128))
+                }
+            })
+        };
         for unsupported in [2, 4] {
-            let mut record = valid.clone();
-            record["event"]["schema_version"] = unsupported.into();
-            assert!(serde_json::from_value::<ExtensionEventLogRecordAdmission>(record).is_err());
+            assert!(
+                serde_json::from_value::<ExtensionEventLogRecordAdmission>(record(unsupported))
+                    .is_err()
+            );
         }
-        let admission: ExtensionEventLogRecordAdmission = serde_json::from_value(valid)?;
+        let admission: ExtensionEventLogRecordAdmission = serde_json::from_value(record(3))?;
         let decoded = admission.0;
         assert_eq!(decoded.event_id, "event-1");
         assert!(
