@@ -3,7 +3,8 @@
 use crate::EventLookup;
 use crate::MemberLabelState;
 use crate::{
-    EventGraph, MemberLabel, StoredSecretRecord, SymmetricKey, VaultMetaRecord, VaultOperation,
+    EventGraph, EventGraphVaultArchitecture, MemberLabel, StoredSecretRecord, SymmetricKey,
+    VaultMetaRecord, VaultOperation,
 };
 use nook_auth2::{
     AppId, AuthEnvelopes, AuthKeyId, DevicePublicKey, DeviceSigningPublicKey, IsoTimestamp,
@@ -232,10 +233,6 @@ impl<'a> VaultMetaGraphProjection<'a> {
         state: &VaultMetaState,
         members_key: &SymmetricKey,
     ) -> MultiDeviceResult<MemberRecordProjection> {
-        if self.graph.classify_vault_architecture() == crate::EventGraphVaultArchitecture::Sentinel
-        {
-            return Ok(MemberRecordProjection::Unchanged);
-        }
         self.replay()?.project_member_records(state, members_key)
     }
 
@@ -245,10 +242,6 @@ impl<'a> VaultMetaGraphProjection<'a> {
         state: &mut VaultMetaState,
         members_key: &SymmetricKey,
     ) -> MultiDeviceResult<()> {
-        if self.graph.classify_vault_architecture() == crate::EventGraphVaultArchitecture::Sentinel
-        {
-            return self.materialize(state);
-        }
         let mut replay = self.replay()?;
         if let MemberRecordProjection::Updated(records) =
             replay.project_member_records(&replay.state, members_key)?
@@ -268,6 +261,8 @@ impl<'a> VaultMetaGraphProjection<'a> {
         let mut state = VaultMetaState::default();
         let mut active = BTreeMap::<AppId, ApprovedMember>::new();
         let mut checkpoint: &[StoredSecretRecord] = &[];
+        // Quarantined and pending operations cannot select the replay policy.
+        let mut architecture = EventGraphVaultArchitecture::Simple;
         let order = self
             .graph
             .topological_order()
@@ -318,10 +313,17 @@ impl<'a> VaultMetaGraphProjection<'a> {
                         ..
                     } => {
                         checkpoint = rotated_meta_records.records();
+                        if !state.sentinel_shares.is_empty() {
+                            architecture = EventGraphVaultArchitecture::Sentinel;
+                        }
                         active.retain(|_, approved| {
                             approved.source = MemberSource::Checkpoint;
                             state.auth.contains_key(&approved.member.auth_id)
                         });
+                    }
+                    VaultOperation::SentinelParticipantEnrolled { .. }
+                    | VaultOperation::SentinelSharesIssued { .. } => {
+                        architecture = EventGraphVaultArchitecture::Sentinel;
                     }
                     VaultOperation::MemberRenamed { device_id, label } => {
                         if let Some(approved) = active.get_mut(device_id) {
@@ -343,27 +345,28 @@ impl<'a> VaultMetaGraphProjection<'a> {
                     && signed.signing_public_key == approved.signing_public_key
             })
         });
-        if self.graph.classify_vault_architecture() == crate::EventGraphVaultArchitecture::Simple {
-            state.enrolled_devices.clear();
-            for (id, approved) in &active {
-                state.enrolled_devices.insert(
-                    id.clone(),
-                    JoinRequest {
-                        device_id: id.clone(),
-                        public_key: approved.member.public_key.clone(),
-                        signing_public_key: approved.signing_public_key.clone(),
-                        requested_at: approved.member.enrolled_at.clone(),
-                    },
-                );
-            }
-            state.auth.retain(|id, _| {
-                active
-                    .values()
-                    .any(|approved| &approved.member.auth_id == id)
-            });
+        state.enrolled_devices.clear();
+        for (id, approved) in &active {
+            state.enrolled_devices.insert(
+                id.clone(),
+                JoinRequest {
+                    device_id: id.clone(),
+                    public_key: approved.member.public_key.clone(),
+                    signing_public_key: approved.signing_public_key.clone(),
+                    requested_at: approved.member.enrolled_at.clone(),
+                },
+            );
+        }
+        state.auth.retain(|id, _| {
+            active
+                .values()
+                .any(|approved| &approved.member.auth_id == id)
+        });
+        if architecture == EventGraphVaultArchitecture::Simple {
             state.members.retain(|id, _| state.auth.contains_key(id));
         }
         Ok(ApprovedProjection {
+            architecture,
             state,
             active,
             checkpoint,
@@ -379,6 +382,7 @@ pub enum MemberRecordProjection {
 }
 
 struct ApprovedProjection<'a> {
+    architecture: EventGraphVaultArchitecture,
     state: VaultMetaState,
     active: BTreeMap<AppId, ApprovedMember>,
     checkpoint: &'a [StoredSecretRecord],
@@ -390,6 +394,9 @@ impl ApprovedProjection<'_> {
         state: &VaultMetaState,
         members_key: &SymmetricKey,
     ) -> MultiDeviceResult<MemberRecordProjection> {
+        if self.architecture == EventGraphVaultArchitecture::Sentinel {
+            return Ok(MemberRecordProjection::Unchanged);
+        }
         if self.state.auth != state.auth {
             return Err(MultiDeviceError::InvalidMemberId);
         }
