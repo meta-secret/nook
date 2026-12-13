@@ -10,13 +10,14 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebsitePasskeyAccountWire {
-    credential_id: String,
-    user_name: String,
-    user_display_name: String,
+    credential_id: Zeroizing<String>,
+    user_name: Zeroizing<String>,
+    user_display_name: Zeroizing<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -29,9 +30,12 @@ pub struct WebsitePasskeyAccountListWire {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct WebsitePasskeyAccount {
-    pub credential_id: String,
-    pub user_name: String,
-    pub user_display_name: String,
+    #[tsify(type = "string")]
+    pub credential_id: Zeroizing<String>,
+    #[tsify(type = "string")]
+    pub user_name: Zeroizing<String>,
+    #[tsify(type = "string")]
+    pub user_display_name: Zeroizing<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]

@@ -13,17 +13,19 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 /// Opaque generation supplied by the existing extension authorization lifecycle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
-pub struct GoogleLoginAuthorizationGeneration(String);
+pub struct GoogleLoginAuthorizationGeneration(Zeroizing<String>);
 
 impl TryFrom<String> for GoogleLoginAuthorizationGeneration {
     type Error = GoogleLoginContinuationError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
+        let value = Zeroizing::new(value);
         match value.len() {
             1..=512 => Ok(Self(value)),
             _ => Err(GoogleLoginContinuationError::InvalidObservation),
@@ -33,8 +35,8 @@ impl TryFrom<String> for GoogleLoginAuthorizationGeneration {
 
 impl From<GoogleLoginAuthorizationGeneration> for String {
     fn from(value: GoogleLoginAuthorizationGeneration) -> Self {
-        let GoogleLoginAuthorizationGeneration(value) = value;
-        value
+        let GoogleLoginAuthorizationGeneration(mut value) = value;
+        std::mem::take(&mut *value)
     }
 }
 
@@ -744,7 +746,7 @@ mod tests {
                 AuthenticationAuthenticatorSetupObservation::Present;
             let mut recovery = observation;
             recovery.facts.authenticator.backup_codes_copy =
-                "Save your backup codes in a secure place".into();
+                "Save your backup codes in a secure place".to_owned().into();
             for alternative in [&setup, &recovery] {
                 assert!(matches!(
                     (AuthenticationPageObservationFactsBatch {

@@ -1,10 +1,12 @@
 //! Structured-clone passkey response schemas. Byte admission never coerces or wraps numbers.
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
-pub struct PasskeyByteMaterial(Vec<u8>);
+#[tsify(type = "number[]")]
+pub struct PasskeyByteMaterial(Zeroizing<Vec<u8>>);
 impl PasskeyByteMaterial {
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -18,13 +20,13 @@ impl PasskeyByteMaterial {
         &self.0
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeySetupMaterial {
     pub user_handle: PasskeyByteMaterial,
     pub prf_input: PasskeyByteMaterial,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyUnlockMaterial {
     pub credential_id: PasskeyByteMaterial,
@@ -64,7 +66,9 @@ mod tests {
             assert!(serde_json::from_str::<PasskeyByteMaterial>(input).is_err());
         }
         let material: PasskeyByteMaterial = serde_json::from_str("[0,255]")?;
-        assert_eq!(material.as_bytes(), &[0, 255]);
+        assert!(material.as_bytes() == [0, 255]);
+        assert!(!format!("{material:?}").contains("255"));
+        assert!(serde_json::to_string(&material)? == "[0,255]");
         assert!(
             serde_json::from_str::<PasskeyByteMaterial>("[]")?
                 .as_bytes()

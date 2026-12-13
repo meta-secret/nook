@@ -58,7 +58,8 @@ impl AuthenticationBackupCodesObservation {
 pub struct AuthenticationAuthenticatorObservationFacts {
     pub authenticator_setup: AuthenticationAuthenticatorSetupObservation,
     /// Bounded, non-secret heading/action copy; recovery candidates are never transported here.
-    pub backup_codes_copy: String,
+    #[tsify(type = "string")]
+    pub backup_codes_copy: zeroize::Zeroizing<String>,
     pub passkey_control: AuthenticationPasskeyControlObservation,
     pub passkey_account_availability: AuthenticationPasskeyAccountAvailability,
     pub matching_passkey_account_count: AuthenticationPasskeyAccountCount,

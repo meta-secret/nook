@@ -62,7 +62,7 @@ pub enum ExtensionSessionRequestValidation {
     Rejected,
 }
 
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
+#[derive(PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 pub struct SessionSecretText(String);
 
@@ -92,9 +92,15 @@ impl Drop for SessionSecretText {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
+#[derive(PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 pub struct SessionSecretBytes(Vec<u8>);
+
+impl Debug for SessionSecretBytes {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+        formatter.write_str("[REDACTED]")
+    }
+}
 
 impl Zeroize for SessionSecretBytes {
     fn zeroize(&mut self) {
@@ -148,7 +154,7 @@ pub struct ClassifyGrantAuthorityPayload {
     queue: MessageDefaultQueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FinishPasskeySetupPayload {
     credential_id: SessionSecretBytes,
@@ -160,7 +166,7 @@ pub struct FinishPasskeySetupPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RecoverPasskeyPayload {
     credential_id: SessionSecretBytes,
@@ -169,14 +175,14 @@ pub struct RecoverPasskeyPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct UnlockPasskeyPayload {
     prf_output: SessionSecretBytes,
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct PinPayload {
     pin: SessionSecretText,
@@ -289,14 +295,14 @@ pub struct SecretIdGrantPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct OtpauthPayload {
     otpauth_uri: SessionSecretText,
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct OtpauthGrantPayload {
     vault_store_id: String,
@@ -310,7 +316,7 @@ pub struct OtpauthGrantPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BackupAttachPayload {
     vault_store_id: String,
@@ -346,7 +352,7 @@ pub struct DirectRequestPayload {
     queue: MessageDefaultQueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PasskeyCeremonyPayload {
     vault_store_id: String,
@@ -358,7 +364,7 @@ pub struct PasskeyCeremonyPayload {
     queue: PasskeyCeremonyQueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, tag = "type", content = "payload")]
 pub enum ExtensionSessionRequest {
     #[serde(rename = "nook:extension-session-classify-grant-authority")]
@@ -449,87 +455,17 @@ pub enum ExtensionSessionRequest {
 /// A concrete session request decoded directly from the browser value.
 ///
 /// The generated boundary exposes the exact request union rather than a generic
-/// JavaScript value. Every Rust-owned sensitive allocation is erased when its
-/// validation or typed-projection copy is dropped; the browser remains
-/// responsible for clearing the projected transport value after staging.
+/// JavaScript value. Secret fields own their cleanup, including on decode
+/// failure. Projection transfers ownership and the browser clears its transport
+/// value after staging.
 #[derive(Debug, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 pub struct ExtensionSessionRequestWire(ExtensionSessionRequest);
 
 impl ExtensionSessionRequestWire {
     #[must_use]
-    pub fn decoded(&self) -> ExtensionSessionRequest {
-        self.0.clone()
-    }
-}
-
-impl Drop for ExtensionSessionRequestWire {
-    fn drop(&mut self) {
-        match &mut self.0 {
-            ExtensionSessionRequest::FinishPasskeySetup(payload) => {
-                payload.credential_id.zeroize();
-                payload.user_handle.zeroize();
-                payload.prf_input.zeroize();
-                payload.prf_output.zeroize();
-            }
-            ExtensionSessionRequest::RecoverPasskey(payload) => {
-                payload.credential_id.zeroize();
-                payload.user_handle.zeroize();
-                payload.prf_output.zeroize();
-            }
-            ExtensionSessionRequest::UnlockPasskey(payload) => payload.prf_output.zeroize(),
-            ExtensionSessionRequest::CreatePin(payload)
-            | ExtensionSessionRequest::UnlockPin(payload) => payload.pin.zeroize(),
-            ExtensionSessionRequest::AuthenticatorEnrollPreview(payload)
-            | ExtensionSessionRequest::AuthenticatorEnrollCode(payload) => {
-                payload.otpauth_uri.zeroize();
-            }
-            ExtensionSessionRequest::AuthenticatorEnrollConfirm(payload) => {
-                payload.otpauth_uri.zeroize();
-            }
-            ExtensionSessionRequest::AuthenticatorBackupAttach(payload) => {
-                payload.codes.zeroize();
-            }
-            ExtensionSessionRequest::PlanLoginSave(payload) => {
-                payload.username.zeroize();
-                payload.password.zeroize();
-                payload.captured_values.zeroize();
-            }
-            ExtensionSessionRequest::RegisterPasskey(payload)
-            | ExtensionSessionRequest::AssertPasskey(payload) => {
-                payload.request_json.zeroize();
-            }
-            ExtensionSessionRequest::Reset(_)
-            | ExtensionSessionRequest::ClassifyGrantAuthority(_)
-            | ExtensionSessionRequest::MigrateAuthProviders(_)
-            | ExtensionSessionRequest::Status(_)
-            | ExtensionSessionRequest::BeginPasskeySetup(_)
-            | ExtensionSessionRequest::UnlockOptions(_)
-            | ExtensionSessionRequest::ImportVault(_)
-            | ExtensionSessionRequest::JoinIdentity(_)
-            | ExtensionSessionRequest::ConnectIdentityVault(_)
-            | ExtensionSessionRequest::RefreshIdentityVaults(_)
-            | ExtensionSessionRequest::BeginIdentityConnection(_)
-            | ExtensionSessionRequest::CancelIdentityConnection(_)
-            | ExtensionSessionRequest::ActivateIdentity(_)
-            | ExtensionSessionRequest::UpdateVault(_)
-            | ExtensionSessionRequest::ExportVaultEventLog(_)
-            | ExtensionSessionRequest::VaultSummary(_)
-            | ExtensionSessionRequest::ListPasskeys(_)
-            | ExtensionSessionRequest::ListLogins(_)
-            | ExtensionSessionRequest::ListSiteSecrets(_)
-            | ExtensionSessionRequest::RevealLogin(_)
-            | ExtensionSessionRequest::RevealFocusedLogin(_)
-            | ExtensionSessionRequest::ListPersonalRecords(_)
-            | ExtensionSessionRequest::RevealPersonalFill(_)
-            | ExtensionSessionRequest::ListAuthenticators(_)
-            | ExtensionSessionRequest::AuthenticatorCode(_)
-            | ExtensionSessionRequest::PendingLoginSave(_)
-            | ExtensionSessionRequest::CommitLoginSave(_)
-            | ExtensionSessionRequest::DismissLoginSave(_)
-            | ExtensionSessionRequest::CancelPasskey(_)
-            | ExtensionSessionRequest::Lock(_) => {}
-        }
+    pub fn decoded(self) -> ExtensionSessionRequest {
+        self.0
     }
 }
 
@@ -643,18 +579,36 @@ mod tests {
     }
 
     #[test]
-    fn decoded_request_owns_its_copy_and_secret_values_remain_zeroizable() -> anyhow::Result<()> {
+    fn decoded_request_moves_the_redacted_pin_and_supports_explicit_cleanup() -> anyhow::Result<()>
+    {
         let wire: ExtensionSessionRequestWire = serde_json::from_str(
             r#"{"type":"nook:extension-session-create-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
         )?;
+        let ExtensionSessionRequest::CreatePin(original) = &wire.0 else {
+            anyhow::bail!("missing original pin");
+        };
+        let allocation = original.pin.as_str().as_ptr();
+        assert!(!format!("{wire:?}").contains("123456"));
         let mut decoded = wire.decoded();
-        drop(wire);
         let ExtensionSessionRequest::CreatePin(payload) = &mut decoded else {
             anyhow::bail!("decoded request must preserve its concrete variant");
         };
-        assert_eq!(payload.pin.0, "123456");
+        assert_eq!(payload.pin.as_str().as_ptr(), allocation);
+        assert!(payload.pin.as_str() == "123456");
         payload.pin.zeroize();
-        assert!(payload.pin.0.is_empty());
+        assert!(payload.pin.as_str().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn prf_output_is_redacted_and_preserves_the_byte_array_wire() -> anyhow::Result<()> {
+        let mut bytes = SessionSecretBytes(vec![191, 242, 238]);
+        let rendering = format!("{bytes:?}");
+        assert!(rendering.contains("[REDACTED]"));
+        assert!(!rendering.contains("191"));
+        assert!(serde_json::to_string(&bytes)? == "[191,242,238]");
+        bytes.zeroize();
+        assert!(bytes.0.is_empty());
         Ok(())
     }
 

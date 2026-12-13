@@ -24,7 +24,7 @@ pub struct SubmittedWebsiteLoginSaveRequest {
     pub evidence: crate::LoginSaveOutcomeObservation,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(try_from = "LoginSavePlanPayloadWire", rename_all = "camelCase")]
 pub struct LoginSavePlanPayload {
     pub(super) vault_store_id: String,

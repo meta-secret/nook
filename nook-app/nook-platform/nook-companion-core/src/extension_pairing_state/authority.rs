@@ -14,17 +14,19 @@ enum StoredGrantEntry {
     Invalid(IgnoredAny),
 }
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
 mod response;
 pub use response::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
-pub struct PairingStorageJson(String);
+#[tsify(type = "string")]
+pub struct PairingStorageJson(Zeroizing<String>);
 
 impl From<String> for PairingStorageJson {
     fn from(value: String) -> Self {
-        Self(value)
+        Self(Zeroizing::new(value))
     }
 }
 

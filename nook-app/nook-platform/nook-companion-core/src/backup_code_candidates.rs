@@ -4,7 +4,7 @@
 //! recovery codes versus prose, URLs, or hint copy.
 
 use crate::recovery_code_language::{AuthenticationCodeHint, AuthenticationCodeSubject};
-use std::collections::BTreeSet;
+use zeroize::Zeroizing;
 
 /// Borrowed page copy used for recovery-code discovery and extraction.
 pub struct BackupCodePageText<'a> {
@@ -23,9 +23,8 @@ const MAX_CANDIDATES: usize = 64;
 const MAX_CODE_LEN: usize = 64;
 const MIN_CODE_LEN: usize = 6;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 enum BackupCodeCandidate {
-    Accepted(String),
+    Accepted(Zeroizing<String>),
     Rejected,
 }
 
@@ -61,16 +60,23 @@ impl BackupCodePageText<'_> {
 impl BackupCodePageText<'_> {
     #[must_use]
     pub fn extract_backup_code_candidates(&self) -> Vec<String> {
+        self.protected_candidates()
+            .into_iter()
+            .map(|mut candidate| std::mem::take(&mut *candidate))
+            .collect()
+    }
+
+    fn protected_candidates(&self) -> Vec<Zeroizing<String>> {
         let text = self.as_str();
         let mut candidates = Vec::new();
-        let mut seen = BTreeSet::new();
         for line in text.split(['\n', '\r']) {
             let BackupCodeCandidate::Accepted(value) =
                 BackupCodePageText::new(line).normalize_candidate()
             else {
                 continue;
             };
-            if !seen.insert(value.clone()) {
+            // At most 64 entries. Avoid retaining a second copy of each code.
+            if candidates.contains(&value) {
                 continue;
             }
             candidates.push(value);
@@ -130,14 +136,14 @@ impl BackupCodePageText<'_> {
             .count();
         compact_len >= MIN_CODE_LEN
             && trimmed.chars().any(|c| c.is_ascii_digit())
-            && !trimmed.to_ascii_lowercase().ends_with("-digit")
+            && !Zeroizing::new(trimmed.to_ascii_lowercase()).ends_with("-digit")
     }
 }
 
 impl BackupCodePageText<'_> {
-    fn collapse_whitespace(&self) -> String {
+    fn collapse_whitespace(&self) -> Zeroizing<String> {
         let value = self.as_str();
-        let mut out = String::with_capacity(value.len());
+        let mut out = Zeroizing::new(String::with_capacity(value.len()));
         let mut previous_space = false;
         for c in value.chars() {
             if c.is_whitespace() {
@@ -200,6 +206,20 @@ impl BackupCodePageText<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidate_deduplication_retains_first_order_and_redacts_debug() {
+        let text = "ALPHA-1234\nBRAVO-5678\nALPHA-1234";
+        let codes = BackupCodePageText::new(text).protected_candidates();
+        assert_eq!(codes.len(), 2);
+        assert!(!format!("{codes:?}").contains("ALPHA"));
+        assert!(
+            codes
+                .iter()
+                .map(|code| code.as_str())
+                .eq(["ALPHA-1234", "BRAVO-5678"])
+        );
+    }
 
     #[test]
     fn extracts_recovery_looking_lines_and_ignores_prose() {
