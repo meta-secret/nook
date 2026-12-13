@@ -59,7 +59,6 @@
   "crypto.x25519": "Nook combines X25519 and ML-KEM-768 to encrypt a vault key or recovery share for each device. Only the matching identity can open it.",
   "crypto.ed25519": "Ed25519 signs canonical vault-event bodies so peers can verify who authorized each immutable event.",
   "crypto.aes": "AES-256-GCM protects local device-identity records while detecting ciphertext or authenticated-metadata modification.",
-  "crypto.pbkdf2": "For existing PIN-protected keys, Nook uses PBKDF2-SHA256 to derive the local wrapping key. New protection requires a passkey.",
   "crypto.scrypt": "A keyring recovery passphrase is generated words; age scrypt seals the keyring recovery key under them, which can add a new device to the keyring.",
   "crypto.epochs": "Removing a device or a recovery passphrase starts new cryptographic epochs for future private event payloads.",
   "crypto.zeroize": "Sensitive roots, shares, PRF output, private identities, vault keys, and tokens are explicitly cleared when their Rust-owned lifetime ends.",

@@ -28,11 +28,6 @@ import {
 
 const log = browserLogRuntime.createLogger("vault-device-protection");
 
-interface AuthorizedDeviceInitialization {
-  readonly mode: DeviceProtectionStatus;
-  readonly initializeSession: boolean;
-}
-
 interface FailedDeviceAuthorization {
   readonly deviceIdentityUnlocked: boolean;
 }
@@ -56,11 +51,6 @@ class DeviceProtectionDiagnostics {
 interface VaultDeviceProtectionSetupRequest {
   readonly passkeyLabel: string;
   readonly deviceMode: DeviceMode;
-  readonly initializeSession: boolean;
-}
-
-interface PinDeviceProtectionUnlockRequest {
-  readonly pin: string;
   readonly initializeSession: boolean;
 }
 
@@ -127,10 +117,6 @@ enum AuthorizedDeviceInitializationOutcome {
 }
 
 enum DeviceProtectionCeremonyOutcome {
-  Authorized = "authorized",
-}
-
-enum DeviceIdentityAuthorizationOutcome {
   Authorized = "authorized",
 }
 
@@ -208,9 +194,8 @@ export class DeviceProtectionActions {
   }
 
   private async finishAuthorizedInitialization({
-    mode,
     initializeSession,
-  }: AuthorizedDeviceInitialization): Promise<
+  }: DeviceProtectionUnlockRequest): Promise<
     Result<
       AuthorizedDeviceInitializationOutcome,
       StorageOperationFailure | OAuthFailure
@@ -218,7 +203,7 @@ export class DeviceProtectionActions {
   > {
     const state = this.state;
     state.deviceAuthorizationInProgress = true;
-    state.deviceProtectionLockedStatus = mode;
+    state.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
     if (initializeSession) {
       const initialized = await state.continueInitializationAfterDeviceUnlock();
       if (initialized.isErr()) return storageErr(initialized.error);
@@ -302,7 +287,7 @@ export class DeviceProtectionActions {
       deviceIdentityUnlocked = true;
       const finishAuthorizedInitializationArgs: Parameters<
         DeviceProtectionActions["finishAuthorizedInitialization"]
-      >[0] = { mode: DeviceProtectionStatus.Passkey, initializeSession };
+      >[0] = { initializeSession };
       const initialized = await this.finishAuthorizedInitialization(
         finishAuthorizedInitializationArgs,
       );
@@ -407,7 +392,6 @@ export class DeviceProtectionActions {
       const finishAuthorizedInitializationArgs2: Parameters<
         DeviceProtectionActions["finishAuthorizedInitialization"]
       >[0] = {
-        mode: DeviceProtectionStatus.Passkey,
         initializeSession: true,
       };
       const initialized = await this.finishAuthorizedInitialization(
@@ -477,7 +461,6 @@ export class DeviceProtectionActions {
       const finishAuthorizedInitializationArgs4: Parameters<
         DeviceProtectionActions["finishAuthorizedInitialization"]
       >[0] = {
-        mode: DeviceProtectionStatus.Passkey,
         initializeSession,
       };
       const initialized = await this.finishAuthorizedInitialization(
@@ -511,72 +494,6 @@ export class DeviceProtectionActions {
     }
     return DeviceProtectionActionOutcome.Incomplete;
   }
-
-  async unlockPinDeviceProtection({
-    pin,
-    initializeSession,
-  }: PinDeviceProtectionUnlockRequest): Promise<DeviceProtectionActionOutcome> {
-    const state = this.state;
-    if (!state.hasManager || state.isVerifying)
-      return DeviceProtectionActionOutcome.Incomplete;
-    state.isVerifying = true;
-    state.errorMsg = "";
-    let deviceIdentityUnlocked = false;
-    try {
-      const authorization = await state.enqueueStorage(async () => {
-        const admittedManager = state.admitManager();
-        if (admittedManager.isErr()) return storageErr(admittedManager.error);
-        try {
-          await admittedManager.value.unlock_pin_device_identity(pin);
-          return storageOk(DeviceIdentityAuthorizationOutcome.Authorized);
-        } catch (nativeFailure) {
-          return storageErr(new NativeVaultStorageFailure(nativeFailure));
-        }
-      });
-      if (authorization.isErr()) {
-        this.presentFailure(
-          authorization.error.report(I18N_KEYS.DeviceProtectionPinUnlockFailed),
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      deviceIdentityUnlocked = true;
-      const finishAuthorizedInitializationArgs5: Parameters<
-        DeviceProtectionActions["finishAuthorizedInitialization"]
-      >[0] = {
-        mode: DeviceProtectionStatus.Pin,
-        initializeSession,
-      };
-      const initialized = await this.finishAuthorizedInitialization(
-        finishAuthorizedInitializationArgs5,
-      );
-      if (initialized.isErr()) {
-        const failedAuthorization: FailedDeviceAuthorization = {
-          deviceIdentityUnlocked,
-        };
-        this.lockFailedAuthorization(failedAuthorization);
-        this.presentFailure(
-          initialized.error.report(initialized.error.translationKey),
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      return DeviceProtectionActionOutcome.Ready;
-    } catch (error) {
-      const lockFailedAuthorizationArgs5: Parameters<
-        DeviceProtectionActions["lockFailedAuthorization"]
-      >[0] = { deviceIdentityUnlocked };
-      this.lockFailedAuthorization(lockFailedAuthorizationArgs5);
-      this.presentFailure(
-        OperationFailure.caught(error).report(
-          I18N_KEYS.DeviceProtectionPinUnlockFailed,
-        ),
-      );
-    } finally {
-      state.deviceAuthorizationInProgress = false;
-      state.isVerifying = false;
-      state.isInitializing = false;
-    }
-    return DeviceProtectionActionOutcome.Incomplete;
-  }
 }
 
 export class DeviceProtectionRecoveryActions {
@@ -598,10 +515,7 @@ export class DeviceProtectionRecoveryActions {
   }: PersistedProtectionStatusRequest): void {
     const state = this.state;
     state.deviceProtectionStatus = status;
-    state.deviceProtectionLockedStatus =
-      status === DeviceProtectionStatus.Pin
-        ? DeviceProtectionStatus.Pin
-        : DeviceProtectionStatus.Passkey;
+    state.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
   }
 
   private async refreshPersistedProtectionStatus(): Promise<

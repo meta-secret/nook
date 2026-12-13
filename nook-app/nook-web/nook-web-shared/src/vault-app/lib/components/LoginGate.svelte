@@ -76,12 +76,9 @@
     WorkspaceSection,
   } from '$lib/vault/state/ui.svelte'
   import type { CloudSetupTarget } from '$lib/components/identities/protection-step'
-  import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
   import {
-    PinPromptKind,
     UnlockPageKind,
     unlockLocation,
-    type PinPrompt,
     type UnlockDestination,
     type UnlockPage,
   } from '$lib/components/identities/card-unlock'
@@ -260,7 +257,6 @@
   /** Close what is open beside the card (New vault, keyring recovery,
    * provider setup) when another panel opens there. */
   function closeSidePanels(): void {
-    pinPrompt = { kind: PinPromptKind.Closed }
     newVaultOpen = false
     endBackup()
     if (vault.keyringRecoveryOpen) {
@@ -321,10 +317,6 @@
     void unlockTo(destination)
   }
 
-  let pinPrompt = $state<PinPrompt>({ kind: PinPromptKind.Closed })
-  const pinProtected = $derived(
-    vault.deviceProtectionStatus === DeviceProtectionStatus.Pin,
-  )
   /** This browser has no protected key to unlock yet: it is set up first. */
   const setupNeeded = $derived(
     deviceKeySetupNeeded(vault.deviceProtectionStatus),
@@ -334,41 +326,16 @@
    * a vault opens from its row. */
   async function unlockIdentity(): Promise<void> {
     if (vault.deviceProtectionReady || isVerifying) return
-    if (pinProtected) {
-      pinPrompt = { kind: PinPromptKind.Identity }
-      void focusAfterRender('card-pin-input')
-      return
-    }
     const identityOnly: Parameters<
       DeviceProtectionActions['unlockDeviceProtection']
     >[0] = { initializeSession: false }
     await new DeviceProtectionActions(vault).unlockDeviceProtection(
       identityOnly,
     )
-    await loadUnlockedIdentityProviders()
+    await identitySwitch.loadProvidersOnceUnlocked()
   }
 
   const identitySwitch = new LockedIdentitySwitch(untrack(() => vault))
-  const loadUnlockedIdentityProviders = () =>
-    identitySwitch.loadProvidersOnceUnlocked()
-
-  async function unlockWithPin(pin: string): Promise<void> {
-    const prompt = pinPrompt
-    const pinRequest: Parameters<
-      DeviceProtectionActions['unlockPinDeviceProtection']
-    >[0] = { pin, initializeSession: false }
-    await new DeviceProtectionActions(vault).unlockPinDeviceProtection(
-      pinRequest,
-    )
-    if (!vault.deviceProtectionReady) return
-    pinPrompt = { kind: PinPromptKind.Closed }
-    await loadUnlockedIdentityProviders()
-    if (prompt.kind === PinPromptKind.FirstVault && confirmedFirstVault)
-      vault.firstRun = FirstRunStage.Vault
-    if (prompt.kind === PinPromptKind.Vault) {
-      await openSelectedVault(prompt.destination)
-    }
-  }
 
   /** Lock on a card whose identity is unlocked without an open vault. */
   const lockIdentity = (): void => vault.lockIdentityKey()
@@ -436,10 +403,6 @@
       if (selectBeforeUnlock) return onUnlockOnCard()
     }
     if (!vault.deviceProtectionReady && !setupNeeded) {
-      if (pinProtected) {
-        pinPrompt = { kind: PinPromptKind.Vault, destination }
-        return
-      }
       if (destination.storeId !== selectedCardStoreId) {
         await unlockIdentity()
         if (!vault.deviceProtectionReady) return
@@ -463,10 +426,6 @@
   async function resumeLocalSetup(): Promise<void> {
     if (isVerifying) return
     if (!vault.deviceProtectionReady) {
-      if (pinProtected) {
-        pinPrompt = { kind: PinPromptKind.FirstVault }
-        return
-      }
       await unlockIdentity()
     }
     if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
@@ -528,7 +487,7 @@
   const choosingStorage = $derived(standaloneSetup && vault.deviceProtectionReady && setupCatalog.provisional)
   const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
   const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
-  const lockedMethod = $derived(pinProtected || vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey)
+  const lockedMethod = $derived(vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey)
   const discovering = $derived(standaloneSetup && lockedMethod &&
     vault.identityDirectory.kind !== IdentityDirectoryLoadKind.Ready)
   $effect(() => {
@@ -551,10 +510,6 @@
     } finally {
       continuingUnlock = false
     }
-  }
-  async function unlockGuidedPin(pin: string): Promise<void> {
-    continuingUnlock = true
-    try { await unlockWithPin(pin) } finally { continuingUnlock = false }
   }
   const deliveringShares = $derived(vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares)
   const showLocalUnlock = $derived(
@@ -715,18 +670,6 @@
 {/snippet}
 {#snippet sentinelCeremony()}
   <SentinelCeremonyPanel {vault} {isVerifying} {isInitializing} />
-{/snippet}
-{#snippet cardPinUnlock()}
-  <CardPinUnlock
-    {vault}
-    {isVerifying}
-    onUnlock={unlockWithPin}
-    onCancel={() => {
-      const fromIdentity = pinPrompt.kind === PinPromptKind.Identity
-      pinPrompt = { kind: PinPromptKind.Closed }
-      if (fromIdentity) void focusAfterRender('identity-unlock-action')
-    }}
-  />
 {/snippet}
 {#snippet vaultPicker()}
   <LoginVaultPicker
@@ -921,11 +864,6 @@
       {...showLocalUnlock && !newVaultOpen && showSentinelCeremony
         ? { unlockPanel: sentinelCeremony }
         : {}}
-      {...pinPrompt.kind !== PinPromptKind.Closed &&
-      pinPrompt.kind !== PinPromptKind.FirstVault &&
-      !vault.deviceProtectionReady
-        ? { identityPrompt: cardPinUnlock }
-        : {}}
       {...showVaultPicker && !newVaultOpen ? { vaultPicker } : {}}
       {...showVaultSetup
         ? { vaultSetup: vaultSetupPanel }
@@ -980,15 +918,11 @@
       {vault}
       {isVerifying}
       {isInitializing}
-      {pinProtected}
       discovering={setupCatalog.readingProtection ? !setupCatalog.protectionReadFailed : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading}
       {...setupCatalog.protectionReadFailed ? { onRetry: () => vault.init() }
         : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Failed
           ? { onRetry: () => setupDirectory.reload() } : {}}
       onUnlock={unlockStandalone}
-      pinOpen={pinPrompt.kind === PinPromptKind.FirstVault || pinPrompt.kind === PinPromptKind.Vault}
-      onUnlockPin={unlockGuidedPin}
-      onCancelPin={() => (pinPrompt = { kind: PinPromptKind.Closed })}
       {...onLockScreen ? { onVisibility: onLockScreen } : {}}
     />
   {:else}

@@ -21,8 +21,6 @@ export enum IdentityCardStatus {
 export enum IdentityKeyKind {
   None = "none",
   Passkey = "passkey",
-  Pin = "pin",
-  Mixed = "mixed",
 }
 
 export enum IdentityVaultRowState {
@@ -109,29 +107,6 @@ type IdentityVaultRowsRequest = {
   readonly current: boolean;
 };
 
-function keyKind(entry: IdentityDirectoryEntry): IdentityKeyKind {
-  let passkeys = 0;
-  let pins = 0;
-  for (const member of entry.members) {
-    switch (member.localProtection) {
-      case DeviceAccessProtectionKind.PasskeyStandard:
-      case DeviceAccessProtectionKind.PasskeyAntiHacker:
-        passkeys += 1;
-        break;
-      case DeviceAccessProtectionKind.PinOrPassphrase:
-        pins += 1;
-        break;
-      case DeviceAccessProtectionKind.Missing:
-      case DeviceAccessProtectionKind.CompanionSession:
-        break;
-    }
-  }
-  if (passkeys > 0 && pins > 0) return IdentityKeyKind.Mixed;
-  if (passkeys > 0) return IdentityKeyKind.Passkey;
-  if (pins > 0) return IdentityKeyKind.Pin;
-  return IdentityKeyKind.None;
-}
-
 type IdentityVaultOwnership = {
   readonly storeId: string;
   readonly identityId: string;
@@ -150,6 +125,20 @@ export class IdentityCardProjection {
 
   constructor(private readonly source: IdentityCardSource) {
     this.owners = this.vaultOwners();
+  }
+
+  private keyKind(entry: IdentityDirectoryEntry): IdentityKeyKind {
+    for (const member of entry.members) {
+      switch (member.localProtection) {
+        case DeviceAccessProtectionKind.PasskeyStandard:
+        case DeviceAccessProtectionKind.PasskeyAntiHacker:
+          return IdentityKeyKind.Passkey;
+        case DeviceAccessProtectionKind.Missing:
+        case DeviceAccessProtectionKind.CompanionSession:
+          break;
+      }
+    }
+    return IdentityKeyKind.None;
   }
 
   private vaultOwners(): Map<string, string> {
@@ -376,7 +365,7 @@ export class IdentityCardProjection {
       fingerprint: entry.words,
       setupState: entry.setupState,
       keyCount: entry.members.length,
-      keyKind: keyKind(entry),
+      keyKind: this.keyKind(entry),
       status: this.status(entry),
       current,
       vaults: this.vaultRows(rowsRequest),

@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { Asterisk, Fingerprint, Lock } from '@lucide/svelte'
+  import { Fingerprint, Lock } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { StatusMark, StatusTag, StatusTone } from '$lib/components/ui/status-tag'
   import type { VaultState } from '$lib/vault.svelte'
-  import { IdentityCardStatus, IdentityKeyKind, type IdentityCardView } from './identity-card-model'
+  import { IdentityCardStatus, type IdentityCardView } from './identity-card-model'
   import { IdentityCardLabels } from './identity-card-labels'
   import VaultActivityStatus from './VaultActivityStatus.svelte'
 
@@ -41,11 +41,7 @@
       {card.monogram}
     </span>
     <span class="nk-key-badge" aria-hidden="true">
-      {#if card.keyKind === IdentityKeyKind.Pin}
-        <Asterisk class="size-3" />
-      {:else}
-        <Fingerprint class="size-3" />
-      {/if}
+      <Fingerprint class="size-3" />
     </span>
   </span>
   <div class="min-w-0 flex-1 pr-1">

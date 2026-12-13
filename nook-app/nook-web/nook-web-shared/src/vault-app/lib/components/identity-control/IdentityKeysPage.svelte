@@ -1,7 +1,7 @@
 <!--
 Keys of the unlocked identity: what can unlock it, read as one fact per key.
-Each app that opens the identity has its own key (a passkey or a PIN on that
-device); the page says how many there are, whether that is enough, and for
+Each app that opens the identity has its own device key.
+The page says how many there are, whether that is enough, and for
 each key which app it unlocks, where it is kept and when it was last used.
 Technical identifiers stay behind "Details". The keyring's recovery
 passphrases follow as keys of their own, kept on paper.
@@ -12,7 +12,6 @@ passphrases follow as keys of their own, kept on paper.
   import { onMount } from "svelte";
   import { err, ok } from "neverthrow";
   import {
-    Asterisk,
     Fingerprint,
     KeyRound,
     MonitorSmartphone,
@@ -323,7 +322,7 @@ passphrases follow as keys of their own, kept on paper.
                 {#if row.passkeySummary.kind === PasskeyCardSummaryKind.Present || row.renamable}
                   <Fingerprint class="size-4" />
                 {:else}
-                  <Asterisk class="size-4" />
+                  <KeyRound class="size-4" />
                 {/if}
               </span>
               {#if renaming === row.key}

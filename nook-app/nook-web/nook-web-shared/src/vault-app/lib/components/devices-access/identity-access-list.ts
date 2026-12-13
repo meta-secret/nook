@@ -16,7 +16,6 @@ import {
 
 export enum IdentityAccessKeyKind {
   Passkey = "passkey",
-  PinOrPassphrase = "pin-or-passphrase",
   CompanionSession = "companion-session",
   AppKey = "app-key",
 }
@@ -74,17 +73,6 @@ export class IdentityAccessPresentation {
         },
       };
       cards.push(passkeyCard);
-    } else if (view.protection === DeviceAccessProtectionKind.PinOrPassphrase) {
-      const pinCard: IdentityAccessCard = {
-        key: "pin",
-        kind: IdentityAccessKeyKind.PinOrPassphrase,
-        stage: AccessChainStage.Unlock,
-        title: vault.t(I18N_KEYS.DevicesAccessPinOrPassphrase),
-        typeLabel: vault.t(I18N_KEYS.DevicesAccessKeyTypePin),
-        lastUsedLabel: lastUsed,
-        passkeySummary: PASSKEY_CARD_SUMMARY_ABSENT,
-      };
-      cards.push(pinCard);
     } else if (
       view.protection === DeviceAccessProtectionKind.CompanionSession
     ) {

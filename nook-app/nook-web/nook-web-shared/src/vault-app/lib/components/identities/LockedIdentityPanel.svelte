@@ -12,13 +12,10 @@
   // A keyring can have several members. Only describe this browser's method.
   const tip = $derived.by(() => {
     switch (vault.deviceProtectionStatus) {
-      case DeviceProtectionStatus.Pin:
-        return { title: I18N_KEYS.WorkspaceTipPinTitle, body: I18N_KEYS.WorkspaceTipPin }
       case DeviceProtectionStatus.Passkey:
         return { title: I18N_KEYS.WorkspaceTipPasskeyTitle, body: I18N_KEYS.WorkspaceTipPasskey }
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
-      case DeviceProtectionStatus.Plaintext:
       case DeviceProtectionStatus.Unlocked:
       case DeviceProtectionStatus.Error:
         return { title: I18N_KEYS.WorkspaceTipProfileTitle, body: I18N_KEYS.WorkspaceTipProfile }

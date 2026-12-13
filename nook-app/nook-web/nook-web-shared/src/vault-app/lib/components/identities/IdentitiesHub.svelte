@@ -82,7 +82,6 @@
     vaultExtension,
     vaultImport,
     requestPanel,
-    identityPrompt,
     vaultSetup,
     vaultSetupOpen = false,
     vaultPicker,
@@ -137,8 +136,6 @@
     /** A request waiting on the current identity (a browser extension
      * asking to connect), beside its card. */
     requestPanel?: Snippet<[IdentityCardView]>
-    /** The current identity's own unlock prompt (its PIN), on its card. */
-    identityPrompt?: Snippet
     /** First-vault setup. It belongs to the current identity, or to the
      * identity about to be created when this browser has none yet. */
     vaultSetup?: Snippet<[utilities?: Snippet]>
@@ -299,7 +296,7 @@
     }
     if (unlockPanel && unlockingIdentityId)
       return cards.find((card) => card.identityId === unlockingIdentityId)
-    if (previewId && !identityPrompt && !requestPanel && !accessPanel) {
+    if (previewId && !requestPanel && !accessPanel) {
       const remote = cards.find(
         (card) =>
           card.identityId === previewId &&
@@ -722,11 +719,9 @@
                     setupShown &&
                     card.identityId === setupIdentityId
                   ? { unlockPanel: vaultSetup }
-                  : identityPrompt && card.current
-                    ? { unlockPanel: identityPrompt, pinPromptOpen: true }
-                    : unlockPanel && card.identityId === unlockingIdentityId
-                      ? { unlockPanel }
-                      : {}}
+                  : unlockPanel && card.identityId === unlockingIdentityId
+                    ? { unlockPanel }
+                    : {}}
               {...vaultImport && card.current ? { vaultImport } : {}}
               {...vaultExtension ? { vaultExtension } : {}}
               {...requestPanel && card.current ? { requestPanel } : {}}

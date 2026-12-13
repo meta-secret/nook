@@ -6,10 +6,8 @@
   import { RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
-  import { focusAfterRender } from './focus-after-render'
   import './device-setup-layout.css'
 
   let {
@@ -18,11 +16,7 @@
     isInitializing,
     discovering = false,
     onRetry,
-    pinProtected,
-    pinOpen,
     onUnlock,
-    onUnlockPin,
-    onCancelPin,
     onVisibility,
   }: {
     vault: VaultState
@@ -30,11 +24,7 @@
     isInitializing: boolean
     discovering?: boolean
     onRetry?: () => Promise<void>
-    pinProtected: boolean
-    pinOpen: boolean
     onUnlock: () => Promise<void>
-    onUnlockPin: (pin: string) => Promise<void>
-    onCancelPin: () => void
     onVisibility?: (visible: boolean) => void
   } = $props()
 
@@ -66,7 +56,6 @@
     } finally {
       pending = false
     }
-    if (pinOpen) await focusAfterRender('card-pin-input')
   }
   async function retry(): Promise<void> {
     if (!onRetry || pending) return
@@ -76,12 +65,6 @@
     } finally {
       pending = false
     }
-  }
-  async function cancelPin(): Promise<void> {
-    attempted = false
-    vault.dismissError()
-    onCancelPin()
-    await focusAfterRender('setup-unlock-device')
   }
 </script>
 
@@ -99,11 +82,7 @@
       </h1>
       {#if !discovering && !onRetry && !vault.deviceProtectionReady}
         <p id="setup-unlock-method">
-          {vault.t(
-            pinProtected
-              ? I18N_KEYS.FirstRunUnlockDevicePin
-              : I18N_KEYS.FirstRunUnlockDevicePasskey,
-          )}
+          {vault.t(I18N_KEYS.FirstRunUnlockDevicePasskey)}
         </p>
       {/if}
     </div>
@@ -125,14 +104,6 @@
         {@attach focusUnlock}
         onclick={retry}>{vault.t(I18N_KEYS.FirstRunConnectRetry)}</Button
       >
-    {:else if pinOpen}
-      <CardPinUnlock
-        {vault}
-        guided
-        {isVerifying}
-        onUnlock={onUnlockPin}
-        onCancel={cancelPin}
-      />
     {:else}
       <Button
         variant="setup"

@@ -3,10 +3,7 @@
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { DeviceProtectionStatus } from '$app-wasm'
-  import {
-    deviceKeySetupNeeded,
-    offersFirstRunPasskeyChoices,
-  } from '$lib/vault/device-key-unlock'
+  import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     ArrowDown,
@@ -22,8 +19,6 @@
   import * as deviceProtectionActions from '$lib/vault/device-protection.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { Button } from '$lib/components/ui/button'
-  import DeviceProtectionPinForm from './DeviceProtectionPinForm.svelte'
-  import type { DeviceProtectionPinEntry } from './device-protection-gate-state'
   import OptionDivider from './provider-vaults/OptionDivider.svelte'
   import DeviceModeSelect from '$lib/components/DeviceModeSelect.svelte'
   import DeviceRecoveryAction from '$lib/components/DeviceRecoveryAction.svelte'
@@ -69,12 +64,12 @@
   const invited = $derived(
     frame === DeviceProtectionGateFrame.Invitation &&
       !creationOnly &&
-      offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
+      deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
   const firstRunChoices = $derived(
     frame === DeviceProtectionGateFrame.FirstRun &&
       !creationOnly &&
-      offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
+      deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
   const existingChoice = new FormControlFocus<HTMLButtonElement>()
   const addDeviceChoice = new FormControlFocus<HTMLButtonElement>()
@@ -181,17 +176,6 @@
       ).recoverDeviceProtectionWithPasskey(),
     )
   }
-
-  function submitPin({ pin }: DeviceProtectionPinEntry): Promise<void> {
-    return completeProtectionAction(() => {
-      const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
-      const request: Parameters<typeof actions.unlockPinDeviceProtection>[0] = {
-        pin,
-        initializeSession,
-      }
-      return actions.unlockPinDeviceProtection(request)
-    })
-  }
 </script>
 
 <Card
@@ -224,11 +208,7 @@
         {vault.t(I18N_KEYS.DeviceProtectionTitle)}
       </CardTitle>
       <CardDescription class="leading-snug">
-        {#if vault.deviceProtectionStatus === DeviceProtectionStatus.Plaintext}
-          {vault.t(I18N_KEYS.DeviceProtectionMigrationDescription)}
-        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
-          {vault.t(I18N_KEYS.DeviceProtectionPinUnlockDescription)}
-        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
+        {#if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
           {vault.t(I18N_KEYS.DeviceProtectionUnlockDescription)}
         {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
           {vault.t(I18N_KEYS.DeviceProtectionUnavailableDescription)}
@@ -245,17 +225,7 @@
       ? 'px-0'
       : ''}"
   >
-    {#if !creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
-      {#key vault.sessionEpoch}
-        <DeviceProtectionPinForm {vault} {onboarding} onSubmit={submitPin} />
-      {/key}
-      <DeviceRecoveryAction
-        {vault}
-        {onboarding}
-        kind={DeviceRecoveryKind.Pin}
-        {recoveryAppId}
-      />
-    {:else if needsSetup}
+    {#if needsSetup}
       {#if setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
         <div
           class="space-y-4"
