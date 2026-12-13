@@ -68,10 +68,16 @@ The variant supplies `protection` exactly once. Each record type admits
 only its own fields and algorithms. Require `WrappedDeviceIdentityVersions::V2`
 and check the inner numeric record version separately.
 
-| `protection` | Record version | `deviceMode` | `kdf` | `cipher` |
-| --- | --- | --- | --- | --- |
-| `passkey-wrapped-local` | 4 | `anti-hacker` | `hkdf-sha256` | `aes-256-gcm` |
-| `passkey-derived` | 3 | Absent | `hkdf-sha256` | Absent |
+- **`passkey-wrapped-local`**
+  - Use record version `4`.
+  - Set `deviceMode` to `anti-hacker`.
+  - Set `kdf` to `hkdf-sha256`.
+  - Set `cipher` to `aes-256-gcm`.
+- **`passkey-derived`**
+  - Use record version `3`.
+  - Omit `deviceMode`.
+  - Set `kdf` to `hkdf-sha256`.
+  - Omit `cipher`.
 
 The Rust field `device_mode` uses `WrappedDeviceMode::AntiHacker`.
 Both records use `PasskeyKdf::HkdfSha256`. Only the wrapped record uses
@@ -164,27 +170,27 @@ parameters are not the production defaults.
 Implemented crypto records validate version, declared algorithm names, lengths,
 work factors, and bound metadata before opening protected material.
 
-Use secret-specific types that redact formatting and wipe owned storage
-on drop. For example, pass `age::secrecy::SecretString` to age scrypt.
-Guard temporary plaintext with `Zeroizing<String>`,
-`Zeroizing<Vec<u8>>` or a zeroizing fixed array before fallible work.
-Move or borrow the guarded value. Avoid cloning, collecting or formatting
-it into a second unguarded buffer.
+- Use secret-specific types that redact formatting and wipe owned storage
+  on drop. For example, pass `age::secrecy::SecretString` to age scrypt.
+- Guard temporary plaintext with `Zeroizing<String>`,
+  `Zeroizing<Vec<u8>>` or a zeroizing fixed array before fallible work.
+- Move or borrow the guarded value. Avoid cloning, collecting or formatting
+  it into a second unguarded buffer.
 
 Keep diagnostics redacted even when borrowing or dereferencing a guarded
 buffer. Omit or redact `Debug` for secret-bearing fields and their
 containers. Map parser and library errors to safe failures before they
 can expose input, even in test diagnostics.
 
-Logs and errors must not include:
+Keep the following values out of logs and errors.
 
-- secret plaintext;
-- private app identities;
-- event-signing seeds;
-- WebAuthn PRF output;
-- passwords;
-- vault keys; or
-- unsealed provider credentials.
+- Secret plaintext
+- Private app identities
+- Event-signing seeds
+- WebAuthn PRF output
+- Passwords
+- Vault keys
+- Unsealed provider credentials
 
 ## Import-only cryptography
 
