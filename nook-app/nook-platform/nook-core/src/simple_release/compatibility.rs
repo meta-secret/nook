@@ -152,7 +152,8 @@ impl SimpleReleaseCapabilities {
         row: &SimpleReleaseRow,
         historical: &HistoricalReaders,
     ) -> Option<Self> {
-        if row.tag == "v3.0.1" && (row.commit != Release::BASELINE_COMMIT || !row.baseline) {
+        let baseline = Release::parse(&row.tag)?.is_baseline();
+        if baseline && (row.commit != Release::BASELINE_COMMIT || !row.baseline) {
             return None;
         }
         let profile: Self = serde_json::from_value(entry.vault_capabilities.clone()).ok()?;

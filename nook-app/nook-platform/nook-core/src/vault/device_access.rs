@@ -574,7 +574,7 @@ mod tests {
         )?;
         assert_eq!(
             anti_hacker.device_mode()?,
-            PasskeyDeviceProtectionMode::AntiHacker.as_str()
+            PasskeyDeviceProtectionMode::AntiHacker
         );
         let pin = DeviceIdentityProtection::new(&identity.secret_string()).with_pin("six words")?;
 

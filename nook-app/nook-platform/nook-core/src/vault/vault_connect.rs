@@ -20,7 +20,8 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Connect pre-flight status shared by every host adapter.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum VaultAccessStatus {
     NewVault,
     Ready,
@@ -33,13 +34,7 @@ pub enum VaultAccessStatus {
 impl VaultAccessStatus {
     #[must_use]
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NewVault => "new_vault",
-            Self::Ready => "ready",
-            Self::NeedsEnrollment => "needs_enrollment",
-            Self::JoinPending => "join_pending",
-            Self::RemoteMissing => "remote_missing",
-        }
+        self.into()
     }
 }
 

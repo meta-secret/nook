@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Encoded ceremony data and ES256 credential material.
+use super::PasskeyRequestField;
 use super::{
     DecodePrivateKey, Digest, ES256_ALGORITHM, MAX_CHALLENGE_BYTES, MIN_CHALLENGE_BYTES,
     PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyPrivateKeyPkcs8,
@@ -13,7 +14,7 @@ use super::{
 use base64::Engine;
 use coset::{CborSerializable, CoseKeyBuilder, iana};
 pub(super) struct CanonicalPasskeyField<'a> {
-    pub(super) name: &'static str,
+    pub(super) name: PasskeyRequestField,
     pub(super) value: &'a str,
     pub(super) min: usize,
     pub(super) max: usize,
@@ -38,10 +39,18 @@ impl CanonicalPasskeyField<'_> {
     }
 }
 #[derive(Serialize)]
+pub(super) enum CeremonyType {
+    #[serde(rename = "webauthn.create")]
+    Create,
+    #[serde(rename = "webauthn.get")]
+    Get,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ClientData<'a> {
     #[serde(rename = "type")]
-    pub(super) ceremony_type: &'static str,
+    pub(super) ceremony_type: CeremonyType,
     pub(super) challenge: &'a str,
     pub(super) origin: &'a str,
     pub(super) cross_origin: bool,
@@ -51,7 +60,7 @@ impl ClientData<'_> {
     pub(super) fn encode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
         let challenge = self.challenge;
         CanonicalPasskeyField {
-            name: "challenge",
+            name: PasskeyRequestField::Challenge,
             value: challenge,
             min: MIN_CHALLENGE_BYTES,
             max: MAX_CHALLENGE_BYTES,
@@ -199,8 +208,9 @@ impl RegistrationAuthenticatorData<'_> {
         data.push(AuthenticatorDataKind::Registration.flags(user_verified));
         data.extend_from_slice(&0_u32.to_be_bytes());
         data.extend_from_slice(&NOOK_PASSKEY_AAGUID);
-        let credential_id_len = u16::try_from(credential_id.len())
-            .map_err(|_| PasskeyAuthenticatorError::InvalidRequest("credential id"))?;
+        let credential_id_len = u16::try_from(credential_id.len()).map_err(|_| {
+            PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::CredentialId)
+        })?;
         data.extend_from_slice(&credential_id_len.to_be_bytes());
         data.extend_from_slice(credential_id);
         data.extend_from_slice(cose_key);
@@ -262,7 +272,7 @@ mod tests {
             let encoded = Engine::encode(&URL_SAFE_NO_PAD, &expected);
             assert_eq!(
                 CanonicalPasskeyField {
-                    name: "challenge",
+                    name: PasskeyRequestField::Challenge,
                     value: &encoded,
                     min: MIN_CHALLENGE_BYTES,
                     max: MAX_CHALLENGE_BYTES
@@ -281,13 +291,15 @@ mod tests {
         for value in malformed {
             assert_eq!(
                 CanonicalPasskeyField {
-                    name: "challenge",
+                    name: PasskeyRequestField::Challenge,
                     value,
                     min: MIN_CHALLENGE_BYTES,
                     max: MAX_CHALLENGE_BYTES
                 }
                 .decode(),
-                Err(PasskeyAuthenticatorError::InvalidRequest("challenge"))
+                Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Challenge
+                ))
             );
         }
     }

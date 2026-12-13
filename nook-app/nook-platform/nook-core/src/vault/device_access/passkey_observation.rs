@@ -33,7 +33,10 @@ pub enum PasskeyObservedPlatform {
 }
 
 #[wasm_bindgen]
-#[derive(Clone, Copy, Debug, Deserialize, Ord, PartialEq, PartialOrd, Eq, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Ord, PartialEq, PartialOrd, Eq, Serialize, strum::EnumString,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum PasskeyTransport {
     Ble,
@@ -43,7 +46,8 @@ pub enum PasskeyTransport {
     Usb,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, strum::EnumString)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum PasskeyAuthenticatorAttachment {
     #[default]

@@ -147,12 +147,13 @@ pub use dashlane_import::{DashlaneExport, DashlaneImportError, DashlaneImportPla
 pub use database::{Database, SecretRemoval};
 pub use device_key_protection::{
     AwaitingPasskeyAssertion, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-    DeviceKeyProtectionVersion, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
-    PasskeyDeviceProtectionMode, PasskeyIdentityUnlock, PasskeyMemberSigner,
-    PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest,
-    PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationOutcome,
-    PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution, WebAuthnCredentialId,
-    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    DeviceKeyProtectionVersion, DeviceProtectionMode, PasskeyAssertionRequest,
+    PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock,
+    PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
+    PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
+    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
+    WrappedDeviceIdentity,
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
@@ -246,8 +247,8 @@ pub use passkey_authenticator::{
     CheckedPasskeyAssertion, CheckedPasskeyRegistration,
     PasskeyAssertionRequest as WebsitePasskeyAssertionRequest, PasskeyAssertionResult,
     PasskeyAuthenticatorError, PasskeyCredentialDescriptor, PasskeyOrigin,
-    PasskeyRegistrationRequest, PasskeyRegistrationResult, PasskeyRelyingParty, PasskeyUser,
-    PasskeyUserVerification,
+    PasskeyRegistrationRequest, PasskeyRegistrationResult, PasskeyRelyingParty,
+    PasskeyRequestField, PasskeyUser, PasskeyUserVerification,
 };
 pub use personal_data::{
     AddressFields, AddressSecret, CalendarDate, CalendarDateError, CalendarMonth,
@@ -414,11 +415,12 @@ pub use password::{
 
 pub use authorized_accounts::{
     AuthorizedAccount, AuthorizedAccountEmail, AuthorizedAccountList, AuthorizedAccountRole,
-    AuthorizedAccountStatus, DrivePermissionObservation, ICloudParticipantObservation,
-    ICloudShareObservation, JoinerAccountCheck,
+    AuthorizedAccountStatus, DrivePermissionObservation, DrivePermissionRole, DrivePermissionType,
+    ICloudAcceptanceStatus, ICloudParticipantObservation, ICloudParticipantPermission,
+    ICloudParticipantType, ICloudShareObservation, JoinerAccountCheck,
 };
 pub use drive_vault_folder::{
-    DRIVE_FOLDER_MIME_TYPE, DriveVaultFolderLookup, DriveVaultFolderObservation,
+    DRIVE_FOLDER_MIME_TYPE, DriveMimeType, DriveVaultFolderLookup, DriveVaultFolderObservation,
     DriveVaultFolderSelection,
 };
 pub use key_in_use_addition::{

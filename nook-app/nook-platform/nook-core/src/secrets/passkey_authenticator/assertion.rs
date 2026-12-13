@@ -4,6 +4,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Assertion selection binds the credential, counter, and request before signing.
+use super::PasskeyRequestField;
+use super::encoding::CeremonyType;
 use super::{
     AssertionAuthenticatorData, CanonicalPasskeyField, ClientData, DecodePrivateKey, Digest,
     HashSet, MAX_CREDENTIAL_ID_BYTES, PasskeyAssertionRequest, PasskeyAssertionResult,
@@ -70,7 +72,7 @@ impl PasskeyAssertionRequest {
         })
         .validate()?;
         let client_data = ClientData {
-            ceremony_type: "webauthn.get",
+            ceremony_type: CeremonyType::Get,
             challenge: &request.challenge,
             origin: &request.origin,
             cross_origin: false,
@@ -81,7 +83,7 @@ impl PasskeyAssertionRequest {
             .iter()
             .map(|descriptor| {
                 CanonicalPasskeyField {
-                    name: "allowed credential id",
+                    name: PasskeyRequestField::AllowedCredentialId,
                     value: &descriptor.id,
                     min: 16,
                     max: MAX_CREDENTIAL_ID_BYTES,
@@ -233,13 +235,15 @@ mod tests {
         request.origin = "https://example.com".to_owned();
         AssertionRejection {
             request: request.clone(),
-            expected: PasskeyAuthenticatorError::InvalidRequest("challenge"),
+            expected: PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::Challenge),
         }
         .check()?;
         request.challenge = Engine::encode(&URL_SAFE_NO_PAD, [2_u8; 16]);
         AssertionRejection {
             request: request.clone(),
-            expected: PasskeyAuthenticatorError::InvalidRequest("allowed credential id"),
+            expected: PasskeyAuthenticatorError::InvalidRequest(
+                PasskeyRequestField::AllowedCredentialId,
+            ),
         }
         .check()?;
         request.allow_credentials.clear();
@@ -391,7 +395,7 @@ mod tests {
                 .prepare(slice::from_ref(&credential))
                 .and_then(CheckedPasskeyAssertion::sign),
             Err(PasskeyAuthenticatorError::InvalidRequest(
-                "allowed credential id"
+                PasskeyRequestField::AllowedCredentialId
             ))
         );
 

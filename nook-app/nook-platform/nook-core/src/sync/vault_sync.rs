@@ -16,7 +16,8 @@ use crate::{VaultFormatDocument, VaultStoreIdentity};
 type VaultSyncResult<T> = Result<T, VaultSyncError>;
 
 /// Outcome of comparing a local vault blob against a remote one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum VaultSyncAction {
     /// Both sides are empty or byte-identical at the same version.
     Unchanged,
@@ -38,13 +39,8 @@ pub enum CommonContentHash<'a> {
 impl VaultSyncAction {
     /// Stable tag returned to the web layer after blob reconciliation.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Unchanged => "unchanged",
-            Self::AdoptRemote => "adopt_remote",
-            Self::PushLocal => "push_local",
-            Self::Conflict => "conflict",
-        }
+    pub fn label(self) -> &'static str {
+        self.into()
     }
 }
 

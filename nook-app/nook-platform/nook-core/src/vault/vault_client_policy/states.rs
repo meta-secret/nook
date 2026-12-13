@@ -2,8 +2,7 @@
 
 //! Independent observations and intents for vault client policy.
 
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use thiserror::Error;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -54,7 +53,8 @@ impl From<bool> for VaultSessionLockIntent {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "u32")]
 pub enum LocalVaultPresence {
     Absent,
     Present,
@@ -63,12 +63,21 @@ pub enum LocalVaultPresence {
 #[error("invalid local vault presence")]
 pub struct InvalidLocalVaultPresence;
 
-impl<'de> Deserialize<'de> for LocalVaultPresence {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match u32::deserialize(deserializer)? {
+impl TryFrom<u32> for LocalVaultPresence {
+    type Error = InvalidLocalVaultPresence;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: accepts the wasm-bindgen presence discriminant"
+        )
+    )]
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        match value {
             value if value == Self::Absent as u32 => Ok(Self::Absent),
             value if value == Self::Present as u32 => Ok(Self::Present),
-            _ => Err(D::Error::custom(InvalidLocalVaultPresence)),
+            _ => Err(InvalidLocalVaultPresence),
         }
     }
 }

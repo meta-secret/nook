@@ -138,7 +138,7 @@ impl PasskeyPrivateKeyPkcs8 {
     pub fn parse(encoded: impl Into<String>) -> SecretPayloadResult<Self> {
         let key = Self(encoded.into());
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
-            name: "ES256 private key",
+            name: PasskeyFieldName::PrivateKey,
             encoded: key.encoded(),
             minimum: 1,
             maximum: PASSKEY_PRIVATE_KEY_MAX_LEN,
@@ -148,7 +148,7 @@ impl PasskeyPrivateKeyPkcs8 {
 
     fn validate(&self) -> SecretPayloadResult<()> {
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
-            name: "ES256 private key",
+            name: PasskeyFieldName::PrivateKey,
             encoded: &self.0,
             minimum: 1,
             maximum: PASSKEY_PRIVATE_KEY_MAX_LEN,
@@ -188,7 +188,7 @@ impl PasskeyPublicKeyCose {
     pub fn parse(encoded: impl Into<String>) -> SecretPayloadResult<Self> {
         let encoded = encoded.into();
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
-            name: "ES256 public key",
+            name: PasskeyFieldName::PublicKey,
             encoded: &encoded,
             minimum: 1,
             maximum: PASSKEY_PUBLIC_KEY_MAX_LEN,
@@ -198,7 +198,7 @@ impl PasskeyPublicKeyCose {
 
     fn validate(&self) -> SecretPayloadResult<()> {
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
-            name: "ES256 public key",
+            name: PasskeyFieldName::PublicKey,
             encoded: &self.0,
             minimum: 1,
             maximum: PASSKEY_PUBLIC_KEY_MAX_LEN,
@@ -330,10 +330,30 @@ impl fmt::Debug for PasskeySecretV1 {
     }
 }
 
+#[derive(Clone, Copy, strum::Display)]
+enum PasskeyFieldName {
+    #[strum(serialize = "ES256 private key")]
+    PrivateKey,
+    #[strum(serialize = "ES256 public key")]
+    PublicKey,
+    #[strum(serialize = "RP id")]
+    RpId,
+    #[strum(serialize = "RP name")]
+    RpName,
+    #[strum(serialize = "user name")]
+    UserName,
+    #[strum(serialize = "user display name")]
+    UserDisplayName,
+    #[strum(serialize = "credential id")]
+    CredentialId,
+    #[strum(serialize = "user handle")]
+    UserHandle,
+}
+
 /// Named values required by `PasskeySecret::validate_text_field`.
 #[derive(Clone, Copy)]
 struct PasskeyTextField<'a> {
-    name: &'static str,
+    name: PasskeyFieldName,
     value: &'a str,
     minimum: usize,
     maximum: usize,
@@ -342,7 +362,7 @@ struct PasskeyTextField<'a> {
 /// Named values required by `PasskeySecret::validate_base64url_field`.
 #[derive(Clone, Copy)]
 struct PasskeyEncodedField<'a> {
-    name: &'static str,
+    name: PasskeyFieldName,
     encoded: &'a str,
     minimum: usize,
     maximum: usize,
@@ -384,35 +404,35 @@ impl PasskeySecretV1 {
     pub(crate) fn check(&self) -> Result<(), PasskeyRecordRejection> {
         PasskeySecret::validate_rp_id(&self.rp_id).map_err(PasskeyRecordField::RpId.rejects())?;
         PasskeySecret::validate_text_field(PasskeyTextField {
-            name: "RP name",
+            name: PasskeyFieldName::RpName,
             value: &self.rp_name,
             minimum: 1,
             maximum: 256,
         })
         .map_err(PasskeyRecordField::RpName.rejects())?;
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
-            name: "credential id",
+            name: PasskeyFieldName::CredentialId,
             encoded: &self.credential_id,
             minimum: 16,
             maximum: PASSKEY_CREDENTIAL_ID_MAX_LEN,
         })
         .map_err(PasskeyRecordField::CredentialId.rejects())?;
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
-            name: "user handle",
+            name: PasskeyFieldName::UserHandle,
             encoded: &self.user_handle,
             minimum: 1,
             maximum: PASSKEY_USER_HANDLE_MAX_LEN,
         })
         .map_err(PasskeyRecordField::UserHandle.rejects())?;
         PasskeySecret::validate_text_field(PasskeyTextField {
-            name: "user name",
+            name: PasskeyFieldName::UserName,
             value: &self.user_name,
             minimum: 1,
             maximum: 256,
         })
         .map_err(PasskeyRecordField::UserName.rejects())?;
         PasskeySecret::validate_text_field(PasskeyTextField {
-            name: "user display name",
+            name: PasskeyFieldName::UserDisplayName,
             value: &self.user_display_name,
             minimum: 1,
             maximum: 256,
@@ -509,7 +529,7 @@ impl PasskeySecretV1 {
 impl PasskeySecretV1 {
     fn validate_rp_id(rp_id: &str) -> SecretPayloadResult<()> {
         PasskeySecret::validate_text_field(PasskeyTextField {
-            name: "RP id",
+            name: PasskeyFieldName::RpId,
             value: rp_id,
             minimum: 1,
             maximum: 253,

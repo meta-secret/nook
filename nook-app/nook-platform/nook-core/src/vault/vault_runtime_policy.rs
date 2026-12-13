@@ -15,22 +15,24 @@ pub const MIN_VAULT_IDLE_TIMEOUT_MS: u32 = 1_000;
 pub const DEFAULT_VAULT_SYNC_INTERVAL_MS: u32 = 60_000;
 pub const MIN_VAULT_SYNC_INTERVAL_MS: u32 = 250;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ClientRunMode {
+    #[serde(alias = "localDev", alias = "development", alias = "test")]
     Local,
     Dev,
+    #[serde(alias = "production")]
     Prod,
 }
 
 impl TryFrom<&str> for ClientRunMode {
     type Error = String;
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "localDev" | "local" | "development" | "test" => Ok(Self::Local),
-            "dev" => Ok(Self::Dev),
-            "prod" | "production" => Ok(Self::Prod),
-            unknown => Err(format!("unknown client run mode: {unknown}")),
-        }
+        use serde::Deserialize;
+        use serde::de::value::{Error, StrDeserializer};
+
+        Self::deserialize(StrDeserializer::<Error>::new(value))
+            .map_err(|_| format!("unknown client run mode: {value}"))
     }
 }
 

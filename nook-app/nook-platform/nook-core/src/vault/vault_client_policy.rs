@@ -24,7 +24,19 @@ pub use sync_policy::{
 };
 
 #[wasm_bindgen]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    strum::IntoStaticStr,
+    serde::Deserialize,
+    serde::Serialize,
+)]
+#[strum(serialize_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
 pub enum DeviceProtectionStatus {
     #[default]
     Loading,
@@ -69,29 +81,33 @@ pub enum ProviderSyncFreshness {
 #[error("unknown persisted device protection status")]
 pub struct InvalidDeviceProtectionStatus;
 
+impl From<crate::DeviceProtectionMode> for DeviceProtectionStatus {
+    fn from(mode: crate::DeviceProtectionMode) -> Self {
+        match mode {
+            crate::DeviceProtectionMode::Passkey => Self::Passkey,
+            crate::DeviceProtectionMode::Pin => Self::Pin,
+        }
+    }
+}
+
 impl DeviceProtectionStatus {
     pub fn from_persisted(value: &str) -> Result<Self, InvalidDeviceProtectionStatus> {
-        match value {
-            "missing" => Ok(Self::Missing),
-            "plaintext" => Ok(Self::Plaintext),
-            "passkey" => Ok(Self::Passkey),
-            "pin" => Ok(Self::Pin),
-            _ => Err(InvalidDeviceProtectionStatus),
+        use serde::Deserialize;
+        use serde::de::value::{Error, StrDeserializer};
+
+        let status = Self::deserialize(StrDeserializer::<Error>::new(value))
+            .map_err(|_| InvalidDeviceProtectionStatus)?;
+        match status {
+            Self::Missing | Self::Plaintext | Self::Passkey | Self::Pin => Ok(status),
+            Self::Loading | Self::PinSetup | Self::Unlocked | Self::Error => {
+                Err(InvalidDeviceProtectionStatus)
+            }
         }
     }
 
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Loading => "loading",
-            Self::Missing => "missing",
-            Self::Plaintext => "plaintext",
-            Self::Passkey => "passkey",
-            Self::Pin => "pin",
-            Self::PinSetup => "pin-setup",
-            Self::Unlocked => "unlocked",
-            Self::Error => "error",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 
@@ -455,6 +471,17 @@ mod tests {
             DeviceProtectionStatus::from_persisted("future"),
             Err(InvalidDeviceProtectionStatus)
         );
+        for transient in [
+            DeviceProtectionStatus::Loading,
+            DeviceProtectionStatus::PinSetup,
+            DeviceProtectionStatus::Unlocked,
+            DeviceProtectionStatus::Error,
+        ] {
+            assert_eq!(
+                DeviceProtectionStatus::from_persisted(transient.as_str()),
+                Err(InvalidDeviceProtectionStatus)
+            );
+        }
         assert_eq!(DeviceProtectionStatus::Unlocked.as_str(), "unlocked");
     }
 
