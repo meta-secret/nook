@@ -20,7 +20,7 @@ pub use builder::{
 };
 pub use graph::{
     KeyringControlInsertion, KeyringControlLog, KeyringControlRejection, KeyringEventInsertStatus,
-    KeyringQuarantineReason, KeyringRejection,
+    KeyringEventRejection, KeyringQuarantineReason,
 };
 pub use projection::{
     KeyringControlMember, KeyringControlState, KeyringControlVault, KeyringJoinRequest,

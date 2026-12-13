@@ -16,10 +16,10 @@ use super::wire::{KeyringControlOperation, KeyringEvent, MemberDevice};
 use crate::graph::ManifestClosure;
 use crate::{EventCopyComparison, EventError, EventId, EventResult, EventStorageBytes};
 
-pub type KeyringQuarantineReason = nook_replication::CausalQuarantineReason<KeyringRejection>;
+pub type KeyringQuarantineReason = nook_replication::CausalQuarantineReason<KeyringEventRejection>;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum KeyringRejection {
+pub enum KeyringEventRejection {
     #[error("A recovery passphrase must be a new member of the keyring")]
     RecoveryAlreadyMember,
     #[error("Keyring actor {0} was not a keyring member in causal history")]
@@ -57,7 +57,7 @@ pub enum KeyringEventInsertStatus {
 pub struct KeyringControlLog {
     keyring_id: KeyringId,
     events: BTreeMap<EventId, KeyringEvent>,
-    causal: CausalGraph<EventId, KeyringRejection>,
+    causal: CausalGraph<EventId, KeyringEventRejection>,
 }
 
 /// A rejected insertion returns the unchanged log with its cause.
@@ -407,12 +407,12 @@ impl KeyringControlLog {
     fn validate_member_action(
         event: &KeyringEvent,
         members: &BTreeMap<AppId, EffectiveMember>,
-    ) -> Result<(), KeyringRejection> {
+    ) -> Result<(), KeyringEventRejection> {
         let actor = &event.body.actor_id;
         let (acting_app, acting) = members
             .iter()
             .find(|(_, member)| member.actors.contains(actor))
-            .ok_or_else(|| KeyringRejection::NonMember(actor.clone()))?;
+            .ok_or_else(|| KeyringEventRejection::NonMember(actor.clone()))?;
         let mut operations = event.body.operations.iter();
         match acting.role {
             MemberRole::Recovery => operations
@@ -424,7 +424,9 @@ impl KeyringControlLog {
                     })
                 })
                 .map_or(Ok(()), |_| {
-                    Err(KeyringRejection::RecoveryActionDenied(acting_app.clone()))
+                    Err(KeyringEventRejection::RecoveryActionDenied(
+                        acting_app.clone(),
+                    ))
                 }),
             MemberRole::App => operations
                 .find(|operation| match operation {
@@ -447,7 +449,9 @@ impl KeyringControlLog {
                     | KeyringControlOperation::KeyringNamed { .. }
                     | KeyringControlOperation::KeyringPublicNameSet { .. } => false,
                 })
-                .map_or(Ok(()), |_| Err(KeyringRejection::RecoveryAlreadyMember)),
+                .map_or(Ok(()), |_| {
+                    Err(KeyringEventRejection::RecoveryAlreadyMember)
+                }),
         }
     }
 
@@ -483,7 +487,7 @@ impl KeyringControlLog {
         }
     }
 
-    fn validate_authorization(&self, id: &EventId) -> Result<(), KeyringRejection> {
+    fn validate_authorization(&self, id: &EventId) -> Result<(), KeyringEventRejection> {
         let Some(event) = self.events.get(id) else {
             return Ok(());
         };
@@ -495,7 +499,7 @@ impl KeyringControlLog {
         }
         let members = self
             .effective_members(&self.ancestry(&event.body.parents))
-            .map_err(|error| KeyringRejection::InvalidHistory(error.to_string()))?;
+            .map_err(|error| KeyringEventRejection::InvalidHistory(error.to_string()))?;
         Self::validate_member_action(event, &members)?;
         self.validate_recovery_authority(id, event, &members)
     }
@@ -510,7 +514,7 @@ impl KeyringControlLog {
         id: &EventId,
         event: &KeyringEvent,
         members: &BTreeMap<AppId, EffectiveMember>,
-    ) -> Result<(), KeyringRejection> {
+    ) -> Result<(), KeyringEventRejection> {
         let actor = &event.body.actor_id;
         let Some((recovery, _)) = members.iter().find(|(_, member)| {
             member.actors.contains(actor) && matches!(member.role, MemberRole::Recovery)
@@ -534,11 +538,11 @@ impl KeyringControlLog {
             // Only a revocation its signer was entitled to make counts.
             let signer_was_member = self
                 .effective_members(&self.ancestry(&revocation.body.parents))
-                .map_err(|error| KeyringRejection::InvalidHistory(error.to_string()))?
+                .map_err(|error| KeyringEventRejection::InvalidHistory(error.to_string()))?
                 .values()
                 .any(|member| member.actors.contains(&revocation.body.actor_id));
             if signer_was_member {
-                return Err(KeyringRejection::RecoveryRevoked {
+                return Err(KeyringEventRejection::RecoveryRevoked {
                     recovery: recovery.clone(),
                     revocation: revocation_id.clone(),
                 });
@@ -629,7 +633,7 @@ mod tests {
         assert!(matches!(
             status,
             KeyringEventInsertStatus::Quarantined {
-                reason: KeyringQuarantineReason::Policy(KeyringRejection::NonMember(_))
+                reason: KeyringQuarantineReason::Policy(KeyringEventRejection::NonMember(_))
             }
         ));
         assert_eq!(
