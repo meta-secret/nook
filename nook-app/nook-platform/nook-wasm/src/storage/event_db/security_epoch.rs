@@ -115,6 +115,7 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: EventAppend<'b>,
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
+        request.validate_storage()?;
         let transaction = EventTransaction::begin(AppendKind::Single).await?;
         let (ids, local) = TransactionEvents {
             store: &transaction.events,
@@ -139,6 +140,8 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: EpochPairAppend<'b>,
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
+        request.trigger.validate_storage()?;
+        request.checkpoint.validate_storage()?;
         let transaction = EventTransaction::begin(AppendKind::EpochPair).await?;
         let (ids, local) = TransactionEvents {
             store: &transaction.events,
@@ -196,6 +199,7 @@ impl<'a> VaultEventPersistence<'a> {
             }
         }?;
         let graph = local.load_graph(store_id)?;
+        RemoteEventUnion::validate_imported(&graph, &imported)?;
         if !nook_core::VaultProjection::from_graph(&graph, store_id)?
             .security_conflicts
             .is_empty()

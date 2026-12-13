@@ -10,6 +10,7 @@ use nook_core::LocalIdentityProtection;
 
 use crate::NookDatabase;
 use crate::NookError;
+use nook_core::DeviceSigningPublicKey;
 use nook_core::{IdentitySelection, LocalIdentityKeyring, MultiDeviceError, VaultGenerationValue};
 use rexie::TransactionMode;
 
@@ -27,7 +28,7 @@ pub(crate) const LOCAL_IDENTITY_KEYRING_KEY: &str = "local_identity_keyring_v1";
 
 pub(crate) struct ProtectedLocalIdentitySave {
     pub(crate) identity: nook_core::IdentityRecord,
-    pub(crate) signing_seed: String,
+    pub(crate) signing_public_key: DeviceSigningPublicKey,
 }
 
 /// Named values required by `NookDatabase::keyring_read_string`.
@@ -91,7 +92,7 @@ impl NookDatabase {
             }
             Some(value) => serde_wasm_bindgen::from_value::<String>(value)
                 .map(StoredStringRecord::Stored)
-                .map_err(|error| NookError::IndexedDb(format!("{context} value error: {error:?}"))),
+                .map_err(|_| NookError::IndexedDb(format!("{context} value error"))),
         }
     }
 }
@@ -510,6 +511,7 @@ impl NookDatabase {
     pub(crate) async fn save_added_passkey_identity(
         request: KeyringDbSaveAddedPasskeyIdentity<'_>,
     ) -> Result<nook_core::AddedIdentitySelection, NookError> {
+        Self::require_passkey_protection(request.record)?;
         let KeyringDbSaveAddedPasskeyIdentity {
             app_key,
             record,

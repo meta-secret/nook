@@ -171,6 +171,18 @@ impl NookDatabase {
     pub(crate) async fn queue_outbox_entry(
         request: EventDbQueueOutboxEntry<'_>,
     ) -> Result<(), NookError> {
+        Self::checked_vault_event(request.bytes)?;
+        Self::persist_outbox_entry(request).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn install_corrupt_outbox_fixture(
+        request: EventDbQueueOutboxEntry<'_>,
+    ) -> Result<(), NookError> {
+        Self::persist_outbox_entry(request).await
+    }
+
+    async fn persist_outbox_entry(request: EventDbQueueOutboxEntry<'_>) -> Result<(), NookError> {
         let EventDbQueueOutboxEntry {
             provider_id,
             event_id,
@@ -221,10 +233,44 @@ mod tests {
         SIGNING_SEED_KEY, STORE_VAULT, StoredKeyEpoch,
     };
     use super::*;
+    use crate::IdbPutStringRequest;
+    use crate::storage::checked_event_write::tests::EventFixture;
     use nook_core::{StoreId, StoredSigningSeed};
     use wasm_bindgen_test::*;
+    use zeroize::Zeroizing;
+    impl NookDatabase {
+        /// Install an invalid historic row for corruption-handling tests only.
+        pub(crate) async fn install_corrupt_event_fixture(
+            request: crate::EventDbSaveEventBytes<'_>,
+        ) -> Result<(), NookError> {
+            use super::super::{EventDbStorePut, STORE_EVENTS};
+            let crate::EventDbSaveEventBytes {
+                store_id,
+                event_id,
+                bytes,
+            } = request;
+            let value =
+                str::from_utf8(bytes).map_err(|_| NookError::invariant("Invalid fixture text"))?;
+            Self::store_put(EventDbStorePut {
+                store_name: STORE_EVENTS,
+                key: &format!("event:{store_id}:{event_id}"),
+                value,
+            })
+            .await?;
+            let ids = serde_json::to_string(&[event_id])
+                .map_err(|_| NookError::invariant("Invalid fixture index"))?;
+            Self::store_put(EventDbStorePut {
+                store_name: STORE_EVENTS,
+                key: &format!("event_index:{store_id}"),
+                value: &ids,
+            })
+            .await
+        }
+    }
     #[wasm_bindgen_test]
-    async fn event_log_and_outbox_projections_round_trip() -> Result<(), NookError> {
+    async fn event_log_and_outbox_projections_round_trip() -> anyhow::Result<()> {
+        let first = EventFixture::new()?;
+        let second = EventFixture::new()?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_VAULT,
             key: EVENT_LOG_MODE_KEY,
@@ -234,10 +280,15 @@ mod tests {
         NookDatabase::set_event_log_mode().await?;
         assert!(NookDatabase::is_event_log_mode().await?);
 
-        NookDatabase::save_signing_seed("seed-material").await?;
+        // Synthetic pre-keyring row for the legacy reader.
+        NookDatabase::idb_put_string(IdbPutStringRequest {
+            key: SIGNING_SEED_KEY,
+            value: "seed-material",
+        })
+        .await?;
         assert_eq!(
             NookDatabase::load_signing_seed().await?,
-            StoredSigningSeed::Stored("seed-material".to_owned())
+            StoredSigningSeed::Stored(Zeroizing::new("seed-material".to_owned()))
         );
 
         let store_id = "projection-round-trip";
@@ -261,20 +312,20 @@ mod tests {
         NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
             provider_id: "drive",
             event_id: "event-2",
-            bytes: b"encrypted-two",
+            bytes: &second.bytes,
         })
         .await?;
         NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
             provider_id: "drive",
             event_id: "event-1",
-            bytes: b"encrypted-one",
+            bytes: &first.bytes,
         })
         .await?;
         assert_eq!(
             NookDatabase::load_outbox("drive").await?,
             vec![
-                ("event-2".to_owned(), b"encrypted-two".to_vec()),
-                ("event-1".to_owned(), b"encrypted-one".to_vec()),
+                ("event-2".to_owned(), second.bytes.clone()),
+                ("event-1".to_owned(), first.bytes.clone()),
             ]
         );
         NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
@@ -284,7 +335,7 @@ mod tests {
         .await?;
         assert_eq!(
             NookDatabase::load_outbox("drive").await?,
-            vec![("event-1".to_owned(), b"encrypted-one".to_vec())]
+            vec![("event-1".to_owned(), first.bytes.clone())]
         );
 
         NookDatabase::clear_local_event_store(store_id).await?;
@@ -325,17 +376,18 @@ mod tests {
     -> anyhow::Result<()> {
         let provider_id = &StoreId::generate()?.to_string();
         let event_id = "event";
+        let fixture = EventFixture::new()?;
         for _ in 0..2 {
             NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
                 provider_id,
                 event_id,
-                bytes: b"encrypted",
+                bytes: &fixture.bytes,
             })
             .await?;
         }
         assert_eq!(
             NookDatabase::load_outbox(provider_id).await?,
-            [(event_id.to_owned(), b"encrypted".to_vec())]
+            [(event_id.to_owned(), fixture.bytes)]
         );
         NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
             provider_id,

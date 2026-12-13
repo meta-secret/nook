@@ -60,9 +60,17 @@ impl<'a> IdentityReconciliationStore<'a> {
         Self { store_id }
     }
     #[must_use]
-    pub(super) fn matches_key(key: &str) -> bool {
+    pub(in crate::storage) fn matches_key(key: &str) -> bool {
         key.starts_with(PENDING_IDENTITY_RECONCILIATION_PREFIX)
             || key.starts_with(LEGACY_IDENTITY_RECONCILIATION_PREFIX)
+    }
+    pub(in crate::storage) fn validate_transfer(key: &str, raw: &str) -> Result<(), NookError> {
+        // The retired V1 prefix is cleanup-only. Never stage an opaque V1 record.
+        let pending = PendingIdentityReconciliation::decode(raw)?;
+        if IdentityReconciliationStore::new(&pending.store_id).key() != key {
+            return Err(NookError::invariant("Unrecognized reconciliation journal"));
+        }
+        pending.validate_for_storage()
     }
     fn key(&self) -> String {
         let store_id = self.store_id;

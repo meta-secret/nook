@@ -14,10 +14,11 @@ use crate::{NookError, storage::indexed_db};
 use indexed_db::{StringUpdateGuard, StringUpdateResult};
 use nook_core::{AgeArmoredCiphertext, AppKey};
 use std::{cell::RefCell, rc::Rc};
+use zeroize::Zeroizing;
 pub(crate) struct SimpleGenesisEventInput<'a> {
     pub(crate) app_key: &'a AppKey,
     pub(crate) proposed_yaml: String,
-    pub(crate) proposed_signing_seed: String,
+    pub(crate) proposed_signing_seed: Zeroizing<String>,
 }
 /// Prepared ciphertext is private and consumed by the original guarded journal
 /// update. The pending report itself remains cloneable and is not a capability.
@@ -29,7 +30,7 @@ struct PreparedSimpleGenesisEvent {
     app_key: AppKey,
     expected: PendingSimpleGenesis,
     proposed_yaml: String,
-    proposed_signing_seed: String,
+    proposed_signing_seed: Zeroizing<String>,
     proposed_signing_seed_envelope: AgeArmoredCiphertext,
 }
 impl PendingSimpleGenesisV1 {
@@ -101,11 +102,11 @@ impl PreparedSimpleGenesisEvent {
                     PendingSimpleGenesisEvent::AwaitingEvent {} => {
                         current.event_state = PendingSimpleGenesisEvent::EventPinned {
                             event_yaml: proposed_yaml.clone(),
-                            signing_seed_envelope: proposed_signing_seed_envelope.clone(),
+                            signing_seed_envelope: proposed_signing_seed_envelope,
                         };
                         PinnedSimpleGenesisEvent {
-                            event_yaml: proposed_yaml.clone(),
-                            signing_seed: proposed_signing_seed.clone(),
+                            event_yaml: proposed_yaml,
+                            signing_seed: proposed_signing_seed,
                         }
                     }
                     PendingSimpleGenesisEvent::EventPinned {
@@ -113,9 +114,12 @@ impl PreparedSimpleGenesisEvent {
                         signing_seed_envelope,
                     } => PinnedSimpleGenesisEvent {
                         event_yaml,
-                        signing_seed: app_key
-                            .open_utf8(&signing_seed_envelope)
-                            .map_err(|error| NookError::Database(error.to_string()))?,
+                        signing_seed: Zeroizing::new(
+                            app_key
+                                .open_utf8(&signing_seed_envelope)
+                                .map_err(|error| NookError::Database(error.to_string()))?
+                                .into_inner(),
+                        ),
                     },
                 };
                 *captured.borrow_mut() = Ok(pinned);
@@ -138,12 +142,14 @@ mod tests {
     use super::{
         NookError, PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis, SimpleGenesisEventInput,
     };
+    use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::identity_record;
 
     use crate::{IdbPutStringRequest, NookDatabase, StoredStringRecord};
     use identity_record::OrdinarySimpleGenesisRequest;
     use nook_core::{AppKey, IdentityId, IsoTimestamp};
     use wasm_bindgen_test::wasm_bindgen_test;
+    use zeroize::Zeroizing;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -164,8 +170,8 @@ mod tests {
         let first = pending
             .pin_event(SimpleGenesisEventInput {
                 app_key: &app_key,
-                proposed_yaml: "first-event\n".to_owned(),
-                proposed_signing_seed: "first-seed".to_owned(),
+                proposed_yaml: PinningFixture::event_yaml()?,
+                proposed_signing_seed: Zeroizing::new("first-seed".to_owned()),
             })
             .await?;
         let stored = match NookDatabase::idb_get_string(PENDING_SIMPLE_GENESIS_KEY).await? {
@@ -179,20 +185,28 @@ mod tests {
         let resumed = pending
             .pin_event(SimpleGenesisEventInput {
                 app_key: &app_key,
-                proposed_yaml: "other-event\n".to_owned(),
-                proposed_signing_seed: "other-seed".to_owned(),
+                proposed_yaml: PinningFixture::event_yaml()?,
+                proposed_signing_seed: Zeroizing::new("other-seed".to_owned()),
             })
             .await?;
         assert_eq!(resumed.event_yaml, first.event_yaml);
-        assert_eq!(resumed.signing_seed, first.signing_seed);
+        let same_signer = resumed.signing_seed == first.signing_seed;
+        assert!(same_signer);
         NookDatabase::clear_identity_directory_for_test().await
     }
 
     struct PinningFixture {
         app_key: AppKey,
         pending: PendingSimpleGenesis,
+        event_yaml: String,
     }
     impl PinningFixture {
+        fn event_yaml() -> Result<String, NookError> {
+            let event =
+                EventFixture::new().map_err(|_| NookError::invariant("Invalid fixture event"))?;
+            String::from_utf8(event.bytes)
+                .map_err(|_| NookError::invariant("Invalid fixture encoding"))
+        }
         async fn new() -> Result<Self, NookError> {
             let app_key = AppKey::generate()?;
             let pending = OrdinarySimpleGenesisRequest {
@@ -201,13 +215,17 @@ mod tests {
             }
             .begin_or_resume()
             .await?;
-            Ok(Self { app_key, pending })
+            Ok(Self {
+                app_key,
+                pending,
+                event_yaml: Self::event_yaml()?,
+            })
         }
         fn input(&self) -> SimpleGenesisEventInput<'_> {
             SimpleGenesisEventInput {
                 app_key: &self.app_key,
-                proposed_yaml: "opaque-proposed-event\n".to_owned(),
-                proposed_signing_seed: "fixture-signer-content".to_owned(),
+                proposed_yaml: self.event_yaml.clone(),
+                proposed_signing_seed: Zeroizing::new("fixture-signer-content".to_owned()),
             }
         }
         async fn marker(&self) -> Result<String, NookError> {
@@ -293,8 +311,9 @@ mod tests {
             .prepare_event(fixture.input())?
             .persist()
             .await?;
-        assert_eq!(pinned.event_yaml, "opaque-proposed-event\n");
-        assert_eq!(pinned.signing_seed, "fixture-signer-content");
+        assert_eq!(pinned.event_yaml, fixture.event_yaml);
+        let exact_signer = pinned.signing_seed.as_str() == "fixture-signer-content";
+        assert!(exact_signer);
         let stored = fixture.marker().await?;
         assert!(!stored.contains("fixture-signer-content"));
         let resumed = fixture
@@ -303,7 +322,8 @@ mod tests {
             .persist()
             .await?;
         assert_eq!(resumed.event_yaml, pinned.event_yaml);
-        assert_eq!(resumed.signing_seed, pinned.signing_seed);
+        let same_signer = resumed.signing_seed == pinned.signing_seed;
+        assert!(same_signer);
         assert_eq!(fixture.marker().await?, stored);
         NookDatabase::clear_identity_directory_for_test().await
     }

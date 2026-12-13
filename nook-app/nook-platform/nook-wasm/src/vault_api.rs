@@ -870,7 +870,7 @@ mod projection_tests {
         manager.delete_local_browser_data().await?;
 
         let identity = DeviceIdentity::generate()?;
-        manager.set_test_device_identity(&identity);
+        manager.protect_test_identity(&identity).await?;
         manager
             .connect_fresh(&tsify::Tsify::into_ts(
                 &nook_core::StorageConnection::Local,

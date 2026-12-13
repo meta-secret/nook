@@ -26,7 +26,7 @@ impl ExtensionPairingStorageProviderAdmission {
         {
             return Err(ExtensionPairingStorageProviderFailure::PlaintextCredential);
         }
-        Ok(ExtensionPairingStorageProviderPayload(self.0.clone()))
+        Ok(ExtensionPairingStorageProviderPayload(self.0))
     }
 }
 
@@ -160,15 +160,17 @@ mod wasm_tests {
 #[cfg(test)]
 mod extension_pairing_provider_tests {
     use super::*;
+    use serde_json::Value;
 
-    const ARMORED_SECRET: &str = "-----BEGIN AGE ENCRYPTED FILE-----\\nfixture";
+    const MARKER_ONLY: &str = "-----BEGIN AGE ENCRYPTED FILE-----\nfixture";
 
     struct ProviderFixture;
 
     impl ProviderFixture {
         fn json(token: &str) -> String {
+            let token = Value::String(token.to_owned());
             format!(
-                r#"{{"id":"github","label":"GitHub","storeId":{{"state":"unscoped"}},"syncCheckpoint":{{"state":"neverSynced"}},"createdAt":"2026-08-08T00:00:00.000Z","provider":{{"type":"github","repository":{{"state":"repository","value":"repo"}},"token":"{token}"}}}}"#
+                r#"{{"id":"github","label":"GitHub","storeId":{{"state":"unscoped"}},"syncCheckpoint":{{"state":"neverSynced"}},"createdAt":"2026-08-08T00:00:00.000Z","provider":{{"type":"github","repository":{{"state":"repository","value":"repo"}},"token":{token}}}}}"#
             )
         }
     }
@@ -177,8 +179,10 @@ mod extension_pairing_provider_tests {
     fn pairing_provider_admission_is_unknown_and_returns_generated_payload() -> anyhow::Result<()> {
         assert!(ExtensionPairingStorageProviderAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionPairingStorageProviderPayload::DECL.contains("StorageProvider"));
+        let identity = nook_core::DeviceIdentity::generate()?;
+        let sealed = identity.seal_utf8("fixture")?;
         let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(
-            &ProviderFixture::json(ARMORED_SECRET),
+            &ProviderFixture::json(sealed.as_str()),
         )?;
         let payload = admission
             .decode()
@@ -190,11 +194,10 @@ mod extension_pairing_provider_tests {
     #[test]
     fn pairing_provider_admission_rejects_unknown_missing_and_wrong_fields() {
         for damaged in [
-            ProviderFixture::json(ARMORED_SECRET)
+            ProviderFixture::json(MARKER_ONLY)
                 .replace("\"createdAt\"", "\"futureField\":true,\"createdAt\""),
-            ProviderFixture::json(ARMORED_SECRET).replace("\"label\":\"GitHub\",", ""),
-            ProviderFixture::json(ARMORED_SECRET)
-                .replace("\"label\":\"GitHub\"", "\"label\":false"),
+            ProviderFixture::json(MARKER_ONLY).replace("\"label\":\"GitHub\",", ""),
+            ProviderFixture::json(MARKER_ONLY).replace("\"label\":\"GitHub\"", "\"label\":false"),
         ] {
             assert!(
                 serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(&damaged).is_err()
@@ -204,13 +207,15 @@ mod extension_pairing_provider_tests {
 
     #[test]
     fn pairing_provider_decoder_rejects_plaintext() -> anyhow::Result<()> {
-        let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(
-            &ProviderFixture::json("plaintext-token"),
-        )?;
-        assert!(matches!(
-            admission.decode(),
-            Err(ExtensionPairingStorageProviderFailure::PlaintextCredential)
-        ));
+        for token in ["plaintext-token", MARKER_ONLY] {
+            let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(
+                &ProviderFixture::json(token),
+            )?;
+            assert!(matches!(
+                admission.decode(),
+                Err(ExtensionPairingStorageProviderFailure::PlaintextCredential)
+            ));
+        }
         Ok(())
     }
 }

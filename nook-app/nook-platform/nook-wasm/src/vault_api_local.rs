@@ -8,6 +8,7 @@ use crate::{ImportVaultBlobRequest, NookDatabase, SetLocalVaultLabelRequest};
 use nook_core::ActiveVaultScope;
 use nook_core::{VaultApplication, VaultConnectIntent, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
@@ -314,6 +315,7 @@ impl NookActiveVaultSelection {
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn import_local_vault_blob(content: String) -> Result<String, crate::NookRejection> {
+    let content = Zeroizing::new(content);
     ConfiguredVaultApplication::validate_configured_application_for_content(&content)?;
     NookDatabase::import_vault_blob(ImportVaultBlobRequest {
         content: &content,

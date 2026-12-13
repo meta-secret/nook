@@ -20,6 +20,7 @@ use nook_core::{
     DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening, IdentityCreation,
     IdentityMemberSigningUpdate, IdentityVaultKeyOpening,
 };
+use nook_core::{Refusal, WrappedDeviceIdentity};
 use rexie::TransactionMode;
 mod join_reservation;
 pub(crate) use join_reservation::JoinReservation;
@@ -64,6 +65,7 @@ pub(crate) struct IdentityDbWriteIdentityDirectory<'a> {
 }
 
 /// Named values required by `NookDatabase::save_protected_local_identity`.
+#[cfg(test)]
 pub(crate) struct IdentityDbSaveProtectedLocalIdentity<'a> {
     pub(crate) app_key: &'a nook_core::AppKey,
     pub(crate) record: &'a nook_core::WrappedDeviceIdentity,
@@ -330,6 +332,7 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
+    #[cfg(test)]
     pub(crate) async fn save_protected_local_identity(
         request: IdentityDbSaveProtectedLocalIdentity<'_>,
     ) -> Result<ProtectedLocalIdentitySave, NookError> {
@@ -338,7 +341,7 @@ impl NookDatabase {
             record,
             label,
         } = request;
-        NookDatabase::save_protected_member(IdentityDbSaveProtectedMember {
+        NookDatabase::save_legacy_member_fixture(IdentityDbSaveProtectedMember {
             app_key,
             record,
             label,
@@ -359,7 +362,7 @@ impl NookDatabase {
             record,
             label,
         } = request;
-        NookDatabase::save_protected_member(IdentityDbSaveProtectedMember {
+        NookDatabase::save_legacy_member_fixture(IdentityDbSaveProtectedMember {
             app_key,
             record,
             label,
@@ -372,6 +375,31 @@ impl NookDatabase {
     /// Protect an app key under a local identity with the member signer the
     /// request names, in one transaction.
     pub(crate) async fn save_protected_member(
+        request: IdentityDbSaveProtectedMember<'_>,
+    ) -> Result<ProtectedLocalIdentitySave, NookError> {
+        Self::require_passkey_protection(request.record)?;
+        Self::persist_protected_member(request).await
+    }
+
+    fn require_passkey_protection(record: &WrappedDeviceIdentity) -> Result<(), NookError> {
+        match record {
+            WrappedDeviceIdentity::PasskeyDerived(_)
+            | WrappedDeviceIdentity::PasskeyWrappedLocal(_) => Ok(()),
+            WrappedDeviceIdentity::Pin(_) => Err(NookError::Refusal(
+                Refusal::DeviceProtectionAuthorizationRequired,
+            )),
+        }
+    }
+
+    /// Reconstruct a protected installation that predates passkey-only provisioning.
+    #[cfg(test)]
+    pub(crate) async fn save_legacy_member_fixture(
+        request: IdentityDbSaveProtectedMember<'_>,
+    ) -> Result<ProtectedLocalIdentitySave, NookError> {
+        Self::persist_protected_member(request).await
+    }
+
+    async fn persist_protected_member(
         request: IdentityDbSaveProtectedMember<'_>,
     ) -> Result<ProtectedLocalIdentitySave, NookError> {
         let IdentityDbSaveProtectedMember {

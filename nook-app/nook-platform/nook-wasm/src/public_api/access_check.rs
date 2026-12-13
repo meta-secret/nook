@@ -16,13 +16,12 @@ use nook_core::{
     CheckedVaultEvents, CredentialCheckReport, DeviceIdentity, LocalFolderHandleId,
     PasskeyAccessCheck, PasskeyAccessProfile, PasskeyMemberSigner, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, ProviderIdentityLogEvents, ProviderSecretText, SigningSeedHex, StoreId,
-    WebAuthnCredentialId, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    WebAuthnCredentialId, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
 
 /// Where a check reads identity logs and vaults from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -203,13 +202,10 @@ impl CheckedPasskey<'_> {
         let user_handle = WebAuthnUserHandle::try_from(
             BrowserPasskeyClient::assertion_user_handle(&credential)?,
         )?;
-        let mut prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
-        let typed_prf_output = WebAuthnPrfOutput::try_from(prf_output.clone());
-        prf_output.zeroize();
         let material = PasskeyRecoveryRequest::deterministic().recover(&PasskeyRecoveryInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
-            prf_output: &typed_prf_output?,
+            prf_output: &BrowserPasskeyClient::require_prf_output(&credential)?,
         })?;
         let PasskeyMemberSigner::Derived(signer) = material.signer() else {
             return Err(NookError::invariant(
@@ -436,7 +432,7 @@ mod browser_tests {
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         WasmFixture::js(
             manager
-                .finish_pin_device_protection("access check pin".to_owned())
+                .legacy_pin_fixture("access check pin".to_owned())
                 .await,
         )?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;

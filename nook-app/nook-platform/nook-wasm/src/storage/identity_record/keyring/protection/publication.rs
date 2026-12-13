@@ -1,7 +1,7 @@
 //! Commit prepared identity and signing material in transaction order.
 use super::{
-    IdentityDbWriteIdentityDirectory, KeyringDbKeyringDeleteKey, KeyringDbWriteKeyring,
-    NookDatabase, NookError, PreparedProtectedIdentity, ProtectedLocalIdentitySave, event_db,
+    IdentityDbWriteIdentityDirectory, KeyringDbWriteKeyring, NookDatabase, NookError,
+    PreparedProtectedIdentity, ProtectedLocalIdentitySave,
 };
 #[cfg(test)]
 use crate::storage::identity_record::StoredIdentityProtection;
@@ -18,12 +18,7 @@ impl PreparedProtectedIdentity<'_> {
             directory: &self.directory,
         })
         .await?;
-        NookDatabase::keyring_delete_key(KeyringDbKeyringDeleteKey {
-            store: self.store,
-            key: event_db::SIGNING_SEED_KEY,
-            context: "Legacy signing seed",
-        })
-        .await?;
+        self.signing.retire_matching_legacy_seed(self.store).await?;
         let identity = self
             .directory
             .identities()
@@ -33,7 +28,7 @@ impl PreparedProtectedIdentity<'_> {
             .ok_or_else(|| NookError::Database("Protected identity disappeared".to_owned()))?;
         Ok(ProtectedLocalIdentitySave {
             identity,
-            signing_seed: self.signing.into_seed(),
+            signing_public_key: self.signing.public_key().clone(),
         })
     }
 }
@@ -42,7 +37,7 @@ impl PreparedProtectedIdentity<'_> {
 mod tests {
     use super::*;
     use crate::IdentityDbSaveNewProtectedLocalIdentity;
-    use nook_core::{AppKey, DeviceIdentityProtection, SigningIdentity};
+    use nook_core::{AppKey, DeviceIdentityProtection};
     use wasm_bindgen_test::wasm_bindgen_test;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -111,9 +106,7 @@ mod tests {
             selected
                 .signing_public_key(&first_key)
                 .map_err(|error| NookError::Database(error.to_string()))?,
-            SigningIdentity::from_seed_hex_stored(&first.signing_seed)
-                .map_err(|error| NookError::Database(error.to_string()))?
-                .public_key()
+            first.signing_public_key
         );
 
         NookDatabase::clear_keyring_for_test().await?;

@@ -11,7 +11,10 @@ use super::STORE;
 use crate::AuthProviderDatabase;
 use crate::NookError;
 use crate::ProviderDbReadRawSnapshotFromStore;
-use nook_core::{AppId, AuthProvidersSnapshot, DeviceIdentity, ProviderCredentialStorageAdmission};
+use nook_core::{
+    AppId, AuthProvidersSnapshot, DeviceIdentity, EnginePrecondition,
+    ProviderCredentialStorageAdmission,
+};
 use rexie::{Store, Transaction, TransactionMode};
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
@@ -161,6 +164,13 @@ impl PreparedProviderSnapshotWrite {
             snapshot,
             completion,
         } = self;
+        if snapshot.credential_storage_admission()
+            != ProviderCredentialStorageAdmission::MarkerCompatible
+        {
+            return Err(NookError::Precondition(
+                EnginePrecondition::ProviderCredentialUnencrypted,
+            ));
+        }
         ProviderSnapshotStore {
             store: &store,
             state_key: &state_key,
@@ -359,22 +369,10 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn marker_only_import_stays_unverified_and_failed_load_preserves_bytes()
-    -> anyhow::Result<()> {
+    async fn marker_only_import_is_rejected_before_storage() -> anyhow::Result<()> {
         let fixture = PublicationFixture::new(AGE_ARMOR_MARKER).await?;
-        fixture.import().save().await?;
-        let before = fixture.scoped().await?;
-        assert_eq!(
-            AuthProviderDatabase::decode_stored_snapshot(before.clone())?,
-            fixture.snapshot
-        );
-        assert!(
-            AuthProviderDatabase::load_auth_providers(&fixture.identity)
-                .await
-                .is_err()
-        );
-        assert_eq!(fixture.scoped().await?, before);
-        Ok(())
+        PublicationFixture::expect_plaintext_rejection(fixture.import().save().await)?;
+        fixture.assert_absent().await
     }
 
     #[cfg_attr(

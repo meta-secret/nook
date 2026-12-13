@@ -28,7 +28,7 @@ impl<'a> DriveStorageClient<'a> {
     /// `OauthAccessTokenEmpty`, as before.
     pub(crate) fn access_token(raw: &str) -> Result<ProviderSecretText, NookError> {
         let token = nook_core::OauthAccessToken::parse(raw)?;
-        Ok(ProviderSecretText::try_from(token.as_ref().to_owned())?)
+        Ok(ProviderSecretText::try_from(token.into_inner())?)
     }
 }
 

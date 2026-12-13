@@ -79,14 +79,14 @@ impl AuthProviderDatabase {
             None => Ok(Value::Null),
             Some(value) if value.is_undefined() || value.is_null() => Ok(Value::Null),
             Some(value) => serde_wasm_bindgen::from_value(value)
-                .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth parse error", e))),
+                .map_err(|_| NookError::IndexedDb("nook_auth parse error".to_owned())),
         }
     }
 
     /// Decode a stored snapshot; anything but the current shape is rejected.
     fn decode_stored_snapshot(raw: Value) -> Result<AuthProvidersSnapshot, NookError> {
-        AuthProvidersSnapshot::from_storage(raw).map_err(|error| {
-            NookError::Serialization(format!("Stored sync providers are unreadable: {error}"))
+        AuthProvidersSnapshot::from_storage(raw).map_err(|_| {
+            NookError::Serialization("Stored sync providers are unreadable".to_owned())
         })
     }
 }
@@ -303,6 +303,10 @@ mod wasm_idb_tests {
         assert!(
             AuthProviderDatabase::decode_stored_snapshot(serde_json::json!({"providers": 1}))
                 .is_err()
+        );
+        let malformed = serde_json::json!({"providers": "private-provider-payload"});
+        assert!(
+            matches!(AuthProviderDatabase::decode_stored_snapshot(malformed), Err(NookError::Serialization(message)) if !message.contains("private-provider-payload"))
         );
         Ok(())
     }

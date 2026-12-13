@@ -13,8 +13,8 @@
 use std::collections::BTreeSet;
 
 use nook_core::{
-    AppKey, EventId, EventStorageBytes, FreshIdentityNaming, IdentityControlLog, IdentityId,
-    LocalIdentityLog, PublicKeyringLabel,
+    AppKey, EventId, EventStorageBytes, FreshIdentityNaming, IdentityControlLog, IdentityEvent,
+    IdentityId, LocalIdentityLog, PublicKeyringLabel,
 };
 use rexie::TransactionMode;
 
@@ -256,19 +256,22 @@ impl NookDatabase {
             identity_id,
             events,
         } = request;
+        for (_, bytes) in events {
+            IdentityEvent::parse_storage_bytes(bytes)?.validate_encrypted_payloads()?;
+        }
         let mut index = Self::read_identity_index(store, identity_id)
             .await?
             .into_iter()
             .collect::<BTreeSet<_>>();
         for (event_id, bytes) in events {
-            let text = String::from_utf8(Vec::from(bytes.clone())).map_err(|error| {
+            let text = str::from_utf8(bytes.as_ref()).map_err(|error| {
                 NookError::Serialization(format!("Identity event bytes are not UTF-8: {error}"))
             })?;
             let key = Self::identity_event_key(IdentityEventKey {
                 identity_id,
                 event_id: event_id.as_str(),
             });
-            let value = serde_wasm_bindgen::to_value(&text).map_err(|error| {
+            let value = serde_wasm_bindgen::to_value(text).map_err(|error| {
                 NookError::IndexedDb(format!("Identity event value error: {error:?}"))
             })?;
             store
