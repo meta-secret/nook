@@ -150,7 +150,6 @@ const BOOTSTRAP: &[(&str, &str)] = &[
     ("migrationWorking", "vault_migration.working"),
     ("migrationReleases", "vault_migration.releases"),
     ("migrationFailed", "vault_migration.failed"),
-    ("migrationProtectDevice", "vault_migration.protect_device"),
     ("migrationSyncPending", "vault_migration.sync_pending"),
     ("migrationCheckFailed", "vault_migration.check_failed"),
 ];
