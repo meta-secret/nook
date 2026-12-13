@@ -146,11 +146,8 @@ mod tests {
             anyhow::bail!("the joiner holds the vault's current DEK");
         };
         assert_eq!(
-            joiner
-                .app
-                .decrypt_envelope(&dek.secrets_key_ciphertext)?
-                .as_str(),
-            keys.secrets_key.as_str()
+            joiner.app.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+            keys.secrets_key
         );
         // Now a member, the joiner may act on the identity.
         let (_, status) = fixture.append(&joiner, vec![rename(joiner.app.app_id(), "Phone 2")])?;

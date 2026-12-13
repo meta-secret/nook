@@ -32,8 +32,8 @@ impl IdentityEventVersions {
         let input = std::str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("identity event bytes are not UTF-8: {e}"))
         })?;
-        let invalid = |error| EventError::ParseStoredEvent(format!("YAML parse failed: {error}"));
-        let fields: Mapping = serde_yaml::from_str(input).map_err(invalid)?;
+        let fields: Mapping =
+            serde_yaml::from_str(input).map_err(EventError::invalid_event_yaml)?;
         if !fields.contains_key("version") && !fields.contains_key("data") {
             if fields.len() != BODY_FIELDS + 1 {
                 return Err(EventError::ParseStoredEvent(
@@ -42,10 +42,10 @@ impl IdentityEventVersions {
             }
             return serde_yaml::from_str::<IdentityEventV1>(input)
                 .map(Self::V1)
-                .map_err(invalid);
+                .map_err(EventError::invalid_event_yaml);
         }
         let data = Self::tagged_data(&fields)?;
-        match serde_yaml::from_str::<Self>(input).map_err(invalid)? {
+        match serde_yaml::from_str::<Self>(input).map_err(EventError::invalid_event_yaml)? {
             Self::V1(_) => Err(EventError::ParseStoredEvent(
                 "legacy identity events must be flat".to_owned(),
             )),

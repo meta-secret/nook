@@ -415,7 +415,7 @@ mod tests {
         let sealed = state
             .sealed_name_for(founder.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the founder must hold the name"))?;
-        assert_eq!(founder.app.open_utf8(sealed)?, "Personal");
+        assert!(founder.app.open_utf8(sealed)?.as_str() == "Personal");
         assert!(!sealed.as_str().contains("Personal"));
 
         // Approval re-seals the name so the joining member can read it too.
@@ -440,7 +440,7 @@ mod tests {
             let sealed = state
                 .sealed_name_for(member.app.app_id())
                 .ok_or_else(|| anyhow::anyhow!("every member must hold the name"))?;
-            assert_eq!(member.app.open_utf8(sealed)?, "Family");
+            assert!(member.app.open_utf8(sealed)?.as_str() == "Family");
         }
 
         // A stranger cannot rename the identity.
@@ -458,7 +458,7 @@ mod tests {
         let sealed = state
             .sealed_name_for(founder.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the founder must still hold the name"))?;
-        assert_eq!(founder.app.open_utf8(sealed)?, "Family");
+        assert!(founder.app.open_utf8(sealed)?.as_str() == "Family");
         Ok(())
     }
 

@@ -6,9 +6,10 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::fmt;
 
 /// Byte storage membership retains a stored empty event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReplicaEventBytes<'a> {
     UnknownEvent,
     Stored(
@@ -29,6 +30,15 @@ pub enum ReplicaInsertStatus {
     Inserted,
     Duplicate,
     Conflict,
+}
+
+impl fmt::Debug for ReplicaEventBytes<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownEvent => formatter.write_str("UnknownEvent"),
+            Self::Stored(_) => formatter.write_str("Stored([REDACTED])"),
+        }
+    }
 }
 
 impl ReplicaEventBytes<'_> {
@@ -73,7 +83,7 @@ pub struct ReplicaDequeue<Id> {
 }
 
 /// Removing an outbox entry preserves empty stored payloads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ReplicaOutboxRemovalResult {
     NotQueued,
     Removed(
@@ -86,6 +96,15 @@ pub enum ReplicaOutboxRemovalResult {
         )]
         Vec<u8>,
     ),
+}
+
+impl fmt::Debug for ReplicaOutboxRemovalResult {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotQueued => formatter.write_str("NotQueued"),
+            Self::Removed(_) => formatter.write_str("Removed([REDACTED])"),
+        }
+    }
 }
 
 /// Provider event-set classification before a connect or sync path mutates
@@ -107,10 +126,20 @@ pub enum RemoteEventLogClassification {
 
 /// Provider-neutral in-memory representation of immutable event bytes and
 /// durable outbox entries.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ReplicaStore<Id> {
     events: BTreeMap<Id, Vec<u8>>,
     outbox: BTreeMap<String, BTreeMap<Id, Vec<u8>>>,
+}
+
+impl<Id> fmt::Debug for ReplicaStore<Id> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReplicaStore")
+            .field("event_count", &self.events.len())
+            .field("provider_count", &self.outbox.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<Id> Default for ReplicaStore<Id> {
@@ -282,6 +311,20 @@ mod tests {
     use super::*;
     use proptest::collection;
     use proptest::prelude::*;
+
+    #[test]
+    fn diagnostics_omit_replica_payloads() {
+        let bytes = [37, 49, 58];
+        let written = ReplicaStore::new().put_event(ReplicaEventWrite {
+            event_id: 1_u8,
+            bytes: bytes.to_vec(),
+        });
+        let stored = ReplicaEventBytes::Stored(&bytes);
+        let removed = ReplicaOutboxRemovalResult::Removed(bytes.to_vec());
+        assert_eq!(format!("{stored:?}"), "Stored([REDACTED])");
+        assert_eq!(format!("{removed:?}"), "Removed([REDACTED])");
+        assert!(!format!("{written:?}").contains(&format!("{bytes:?}")));
+    }
 
     #[test]
     fn empty_payload_is_present_and_immutable_after_insertion() {
