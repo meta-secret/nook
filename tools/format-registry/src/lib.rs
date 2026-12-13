@@ -4,6 +4,8 @@ mod custom_events;
 mod discovery;
 mod model;
 
+pub use custom::CodecError;
+pub use discovery::DiscoveryError;
 pub use model::{
     ChangeOperation, DiscoveredType, HistoricalPayload, Registry, TypeChange, TypeKind, TypeRecord,
     VariantChange,
@@ -14,24 +16,31 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
 };
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum RegistryError {
-    #[error(transparent)]
-    Discovery(#[from] discovery::DiscoveryError),
+    #[error("{0}")]
+    Discovery(#[from] DiscoveryError),
     #[error("format registry I/O: {0}")]
     Io(#[from] std::io::Error),
+    #[error("{path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
     #[error("{0}")]
     Invalid(String),
 }
 
 // Compiler membership determines which of the two released file shapes to read.
 fn read_history<T: DeserializeOwned>(path: &Path) -> Result<T, RegistryError> {
-    serde_json::from_slice(&fs::read(path)?)
-        .map_err(|e| RegistryError::Invalid(format!("{}: {e}", path.display())))
+    serde_json::from_slice(&fs::read(path)?).map_err(|source| RegistryError::Parse {
+        path: path.to_owned(),
+        source,
+    })
 }
 
 /// A retired ID keeps its last qualified type and kind after its Rust definition disappears.
@@ -363,7 +372,10 @@ mod tests {
         assert_eq!(snapshot.types[0].changes.len(), 2);
 
         fs::write(&active, "invalid JSON")?;
-        assert!(CompiledTypes(vec![]).read_histories(dir.path()).is_err());
+        assert!(matches!(
+            CompiledTypes(vec![]).read_histories(dir.path()),
+            Err(RegistryError::Parse {path,source}) if path == active && source.is_syntax()
+        ));
         fs::rename(active, dir.path().join("Unknown.json"))?;
         assert!(CompiledTypes(vec![]).read_histories(dir.path()).is_err());
         Ok(())

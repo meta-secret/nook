@@ -1,13 +1,14 @@
 //! Witnesses come from the production readers and writers of custom scalar and omitted fields.
+use crate::custom::CodecError;
 use nook_auth2::{DeviceSigningPublicKey, OpaqueCiphertext, Sha256Hex};
 use nook_event_log::{
     Ed25519Signature, EpochMetadataState, EpochVaultName, EventId, VaultOperation,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{error::Error, path::Path};
+use std::path::Path;
 
-pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Box<dyn Error>> {
+pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, CodecError> {
     let value = match rust_type {
         "nook_auth2::wire::metadata::DeviceSigningPublicKey" => {
             let key = "aF".repeat(32);
@@ -48,7 +49,7 @@ fn rejects<T: DeserializeOwned>(input: &str) -> bool {
     serde_json::from_value::<T>(json!(input)).is_err()
 }
 
-fn checkpoint_field(name: EpochVaultName, key: &str) -> Result<Value, Box<dyn Error>> {
+fn checkpoint_field(name: EpochVaultName, key: &'static str) -> Result<Value, CodecError> {
     let operation = VaultOperation::EpochCheckpoint {
         secrets: Vec::new(),
         members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
@@ -58,7 +59,7 @@ fn checkpoint_field(name: EpochVaultName, key: &str) -> Result<Value, Box<dyn Er
     let encoded = serde_json::to_value(&operation)?;
     let decoded: VaultOperation = serde_json::from_value(encoded.clone())?;
     if decoded != operation {
-        return Err(format!("checkpoint field {key} failed round trip").into());
+        return Err(CodecError::CheckpointRoundTrip { key });
     }
     Ok(match encoded.get(key) {
         Some(value) => json!({"stored":value}),
@@ -71,7 +72,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn checkpoints_require_an_explicit_metadata_replacement() -> Result<(), Box<dyn Error>> {
+    fn checkpoints_require_an_explicit_metadata_replacement() -> Result<(), CodecError> {
         let field = checkpoint_field(EpochVaultName::Unnamed, "rotated_meta_records")?;
         assert_eq!(field, json!({"stored":[]}));
         Ok(())

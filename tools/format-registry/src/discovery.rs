@@ -3,6 +3,7 @@
 mod compiler;
 mod conversions;
 mod document;
+mod error;
 mod frozen;
 mod nested;
 mod released;
@@ -17,23 +18,8 @@ use crate::{DiscoveredType, HistoricalPayload, TypeKind};
 use document::{Graph, ShapeKind};
 use serde_json::{Value, json};
 
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct DiscoveryError(String);
+pub use error::DiscoveryError;
 type Result<T> = std::result::Result<T, DiscoveryError>;
-fn err(msg: impl Into<String>) -> DiscoveryError {
-    DiscoveryError(msg.into())
-}
-impl From<std::io::Error> for DiscoveryError {
-    fn from(error: std::io::Error) -> Self {
-        err(error.to_string())
-    }
-}
-impl From<serde_json::Error> for DiscoveryError {
-    fn from(error: serde_json::Error) -> Self {
-        err(error.to_string())
-    }
-}
 
 #[derive(Clone, Copy, strum::IntoStaticStr)]
 #[strum(serialize_all = "camelCase")]
@@ -127,9 +113,12 @@ impl Graph {
         let current = self.check_families()?;
         let mut roots = Vec::with_capacity(ROOTS.len());
         for &(format, family) in ROOTS {
-            let payload = current
-                .get(family)
-                .ok_or_else(|| err(format!("missing current payload for {family}")))?;
+            let payload =
+                current
+                    .get(family)
+                    .ok_or_else(|| DiscoveryError::MissingCurrentPayload {
+                        family: family.to_string(),
+                    })?;
             roots.push((format.into(), *payload));
         }
         inventory(root, self, &roots)
@@ -138,9 +127,14 @@ impl Graph {
     fn shape(&self, path: &str) -> Result<&document::Shape> {
         self.shapes
             .get(path)
-            .ok_or_else(|| err(format!("no compiler descriptor for {path}")))?
+            .ok_or_else(|| DiscoveryError::MissingDescriptor {
+                path: path.to_string(),
+            })?
             .as_ref()
-            .map_err(|e| err(format!("{path}: {e}")))
+            .map_err(|source| DiscoveryError::Shape {
+                path: path.into(),
+                source: source.clone(),
+            })
     }
     fn closure(&self, start: &str, stop_at_versioned: bool) -> Result<BTreeSet<String>> {
         let mut seen = BTreeSet::new();
@@ -158,9 +152,10 @@ impl Graph {
                 && !self.versions.contains_key(&path)
                 && !self.frozen_component((start, &path))
             {
-                return Err(err(format!(
-                    "unregistered durable enum {path} in payload {start}"
-                )));
+                return Err(DiscoveryError::UnregisteredPayloadEnum {
+                    path: path.to_string(),
+                    start: start.to_string(),
+                });
             }
             let conversions = self.conversions.links(&path, &shape.definition["attrs"])?;
             for dependency in shape.links.iter().chain(&conversions) {
@@ -173,9 +168,10 @@ impl Graph {
                     continue;
                 }
                 if dependency == "nook_app_common::versioned::Current" {
-                    return Err(err(format!(
-                        "durable type {start} reaches projected alias {path}; store the family enum"
-                    )));
+                    return Err(DiscoveryError::ProjectedAlias {
+                        start: start.to_string(),
+                        path: path.to_string(),
+                    });
                 }
                 if stop_at_versioned && self.versions.contains_key(dependency) {
                     self.fixed_child((start, &path, dependency))?;
@@ -206,9 +202,11 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                 && !graph.versions.contains_key(&path)
                 && !graph.frozen_component((start, &path))
             {
-                return Err(err(format!(
-                    "unregistered durable enum {path} reachable from {family} via {start}: implement Versioned and list it in its owning crate"
-                )));
+                return Err(DiscoveryError::UnregisteredDurableEnum {
+                    path: path.to_string(),
+                    family: family.to_string(),
+                    start: start.to_string(),
+                });
             }
             if !graph.predates_directory_registration((family, start, &path))? {
                 families.entry(path).or_default().insert(family.into());
@@ -223,7 +221,9 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             ShapeKind::Enum => TypeKind::Enum,
             ShapeKind::Struct => TypeKind::Struct,
             ShapeKind::TypeAlias => {
-                return Err(err(format!("expected Versioned struct or enum at {path}")));
+                return Err(DiscoveryError::PayloadKind {
+                    path: path.to_string(),
+                });
             }
         };
         let mut definitions = BTreeMap::new();
@@ -241,12 +241,16 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                 value
             } else {
                 let sh = graph.shape(&dependency)?;
-                let custom = crate::custom::wire(root, archived)
-                    .map_err(|e| err(format!("{dependency}: {e}")))?;
+                let custom = crate::custom::wire(root, archived).map_err(|source| {
+                    DiscoveryError::Codec {
+                        path: dependency.clone(),
+                        source,
+                    }
+                })?;
                 if graph.handwritten.contains(&dependency) && custom.is_none() {
-                    return Err(err(format!(
-                        "handwritten Serde implementation for {dependency} requires an explicit wire adapter"
-                    )));
+                    return Err(DiscoveryError::MissingAdapter {
+                        dependency: dependency.to_string(),
+                    });
                 }
                 serde_model::check_hooks(archived, &sh.definition)?;
                 let mut value = serde_model::definition(&sh.definition)?;
@@ -267,7 +271,10 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             wire["envelope"] = tag;
         } else if let Some(namespace) = crate::custom::RecordNamespace(root)
             .describe((path, declaration.version))
-            .map_err(|error| err(format!("{path}: {error}")))?
+            .map_err(|source| DiscoveryError::Codec {
+                path: path.clone(),
+                source,
+            })?
         {
             wire["envelope"] = namespace;
         }
@@ -292,12 +299,12 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             .map(|&member| {
                 payloads
                     .remove(member)
-                    .ok_or_else(|| err(format!("missing payload {member}")))
+                    .ok_or_else(|| DiscoveryError::MissingPayload {
+                        member: member.to_string(),
+                    })
             })
             .collect::<Result<Vec<_>>>()?;
-        let current = historical
-            .pop()
-            .ok_or_else(|| err("missing live payload"))?;
+        let current = historical.pop().ok_or(DiscoveryError::MissingLivePayload)?;
         // A signed ancestor can still reference V1 while a newly written
         // projection reaches this same identity through a family enum.
         let formats = members
@@ -325,8 +332,12 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
 fn extend_graph(graph: &mut Graph, documents: Vec<compiler::Document>) -> Result<()> {
     for document in documents {
         let value: Value = serde_json::from_slice(&fs::read(&document.file)?)?;
-        document::add_document(graph, (&value, &document.workspace))
-            .map_err(|e| err(format!("{}: {e}", document.file.display())))?;
+        document::add_document(graph, (&value, &document.workspace)).map_err(|source| {
+            DiscoveryError::Document {
+                path: document.file,
+                source: source.into(),
+            }
+        })?;
     }
     Ok(())
 }
@@ -385,10 +396,9 @@ fn reconcile_targets(
                 || first.historical != item.historical
                 || first.formats != item.formats
             {
-                return Err(err(format!(
-                    "native and WebAssembly contracts disagree for {}",
-                    item.rust_type
-                )));
+                return Err(DiscoveryError::TargetMismatch {
+                    rust_type: item.rust_type,
+                });
             }
         } else {
             all.insert(item.rust_type.clone(), item);
@@ -423,13 +433,9 @@ mod tests {
         let conflict = reconcile_targets(
             vec![model("shared", "contract")],
             vec![model("shared", "other")],
-        )
-        .err()
-        .ok_or_else(|| err("expected mismatched target descriptor error"))?;
+        );
         assert!(
-            conflict
-                .to_string()
-                .contains("native and WebAssembly contracts disagree for shared")
+            matches!(conflict, Err(DiscoveryError::TargetMismatch {rust_type}) if rust_type == "shared")
         );
         Ok(())
     }
@@ -438,7 +444,7 @@ mod tests {
         let path = root.join(path);
         fs::create_dir_all(
             path.parent()
-                .ok_or_else(|| err("missing fixture directory"))?,
+                .ok_or(DiscoveryError::MissingFixtureDirectory)?,
         )?;
         fs::write(path, body)?;
         Ok(())
@@ -738,7 +744,7 @@ pub type Children = Option<Vec<UnregisteredV1>>;
 #[derive(serde::Serialize,serde::Deserialize)] struct ReadOnly { #[serde(skip_serializing)] hidden:Option<OnlyOnWire> }
 #[derive(serde::Deserialize)] struct Wire(OnlyOnWire);
 #[derive(serde::Deserialize)] #[serde(try_from="Wire")] pub struct Converted;
-impl TryFrom<Wire> for Converted {type Error=String; fn try_from(_:Wire)->Result<Self,String>{Ok(Self)} }
+impl TryFrom<Wire> for Converted {type Error=std::convert::Infallible; fn try_from(_:Wire)->Result<Self,Self::Error>{Ok(Self)} }
 
 pub mod unrelated {pub trait Versioned {} impl Versioned for super::UnregisteredV1 {}}
 "#,
@@ -822,24 +828,14 @@ impl VersionFamily for RootVersions {
                 .closure("models::ReadOnly", false)?
                 .contains("models::OnlyOnWire")
         );
-        let converted = inventory(root, &graph, &[("fixture", "models::Converted")])
-            .err()
-            .ok_or_else(|| err("expected missing converter enum"))?;
+        let converted = inventory(root, &graph, &[("fixture", "models::Converted")]);
         assert!(
-            converted
-                .to_string()
-                .contains("unregistered durable enum models::OnlyOnWire"),
-            "{converted}"
+            matches!(converted, Err(DiscoveryError::UnregisteredDurableEnum {path,..}) if path == "models::OnlyOnWire")
         );
         let roots = [("fixture", "nook_wasm::RootV1")];
-        let failure = inventory(root, &graph, &roots)
-            .err()
-            .ok_or_else(|| err("expected coverage error"))?;
+        let failure = inventory(root, &graph, &roots);
         assert!(
-            failure
-                .to_string()
-                .contains("unregistered durable enum models::UnregisteredV1"),
-            "{failure}"
+            matches!(failure, Err(DiscoveryError::UnregisteredDurableEnum{path,..}) if path == "models::UnregisteredV1")
         );
         let models = fs::read_to_string(root.join("models/src/lib.rs"))?;
         let fixed = format!(
@@ -857,7 +853,7 @@ impl VersionFamily for UnregisteredVersions {{
         let current = baseline
             .iter()
             .find(|item| item.id == ObjectId::IdentityMountTarget)
-            .ok_or_else(|| err("missing versioned root"))?;
+            .ok_or(DiscoveryError::MissingLivePayload)?;
         assert_eq!(current.rust_type, "nook_wasm::RootV1");
         assert_eq!(current.wire["root"], "nook_wasm::Root");
         assert_eq!(
@@ -929,7 +925,7 @@ impl From<RootV1> for RootV2 {
         let root = objects
             .iter()
             .find(|item| item.id == ObjectId::IdentityMountTarget)
-            .ok_or_else(|| err("missing live root"))?;
+            .ok_or(DiscoveryError::MissingLivePayload)?;
         assert_eq!(root.version, ObjectVersion::new(2));
         assert_eq!(root.archive_path, "nook_wasm::RootV2");
         assert_eq!(root.historical.len(), 1);
@@ -939,38 +935,26 @@ impl From<RootV1> for RootV2 {
         );
 
         let family = "nook_wasm::RootVersions";
-        let mut declaration = graph
-            .families
-            .remove(family)
-            .ok_or_else(|| err("missing family"))?;
+        let missing = || DiscoveryError::MissingFamily {
+            path: family.into(),
+        };
+        let mut declaration = graph.families.remove(family).ok_or_else(missing)?;
         assert!(graph.check_families().is_err());
         declaration.current = "nook_wasm::RootV1".into();
         graph.families.insert(family.into(), declaration);
         assert!(graph.check_families().is_err());
         let v1 = "nook_wasm::RootV1";
-        graph
-            .families
-            .get_mut(family)
-            .ok_or_else(|| err("missing family"))?
-            .current = "nook_wasm::RootV2".into();
+        graph.families.get_mut(family).ok_or_else(missing)?.current = "nook_wasm::RootV2".into();
         graph.check_families()?;
         let identity = graph.family(family)?.id;
-        graph
-            .families
-            .get_mut(family)
-            .ok_or_else(|| err("missing family"))?
-            .id = ObjectId::VaultName;
+        graph.families.get_mut(family).ok_or_else(missing)?.id = ObjectId::VaultName;
         assert!(graph.check_families().is_err());
-        graph
-            .families
-            .get_mut(family)
-            .ok_or_else(|| err("missing family"))?
-            .id = identity;
+        graph.families.get_mut(family).ok_or_else(missing)?.id = identity;
         graph.check_families()?;
         graph
             .versions
             .get_mut(v1)
-            .ok_or_else(|| err("missing payload"))?
+            .ok_or_else(|| DiscoveryError::MissingPayload { member: v1.into() })?
             .version = ObjectVersion::new(2);
         assert!(graph.check_families().is_err());
         Ok(())

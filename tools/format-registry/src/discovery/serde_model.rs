@@ -5,19 +5,15 @@ use serde_json::{Value, json};
 use syn::{Meta, Token, parse::Parser, punctuated::Punctuated};
 
 use super::document::{array, string};
-use super::{Result, err};
+use super::{DiscoveryError, Result};
 
 pub(super) fn skipped(attrs: &[String]) -> Result<bool> {
     let mut write = false;
     let mut read = false;
     for attr in attrs {
-        let meta = syn::Attribute::parse_outer
-            .parse_str(attr)
-            .map_err(|e| err(e.to_string()))?;
+        let meta = syn::Attribute::parse_outer.parse_str(attr)?;
         for attr in meta {
-            let args = attr
-                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                .map_err(|e| err(e.to_string()))?;
+            let args = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
             for option in args {
                 let name = option.path();
                 write |= name.is_ident("skip") || name.is_ident("skip_serializing");
@@ -54,7 +50,7 @@ fn body(value: &Value) -> Result<String> {
         Some("tuple") => Ok(format!("({material})")),
         Some("struct") => Ok(format!("{{{material}}}")),
         Some("unit") => Ok(String::new()),
-        _ => Err(err("unknown field style")),
+        _ => Err(DiscoveryError::FieldStyle),
     }
 }
 fn names(fields: &[ast::Field<'_>]) -> Vec<Value> {
@@ -95,12 +91,20 @@ pub(super) fn definition(value: &Value) -> Result<Value> {
         format!("{attrs} struct r#{name} {material}{end}")
     };
     let item: syn::DeriveInput =
-        syn::parse_str(&decl).map_err(|e| err(format!("Serde descriptor for {name}: {e}")))?;
+        syn::parse_str(&decl).map_err(|source| DiscoveryError::SerdeDescriptor {
+            name: name.into(),
+            source,
+        })?;
     let ctx = Ctxt::new();
     let parsed = ast::Container::from_ast(&ctx, &item, Derive::Serialize);
     ctx.check()
-        .map_err(|e| err(format!("Serde descriptor for {name}: {e}")))?;
-    let parsed = parsed.ok_or_else(|| err(format!("missing Serde descriptor for {name}")))?;
+        .map_err(|source| DiscoveryError::SerdeDescriptor {
+            name: name.into(),
+            source,
+        })?;
+    let parsed = parsed.ok_or_else(|| DiscoveryError::MissingSerdeDescriptor {
+        name: name.to_string(),
+    })?;
     let mut out = value.clone();
     out["serdeNames"]=match parsed.data {
         ast::Data::Enum(vs)=>Value::Array(vs.iter().map(|v|{
@@ -120,13 +124,10 @@ pub(super) fn check_hooks(owner: &str, node: &Value) -> Result<()> {
         Value::Object(fields) => {
             if let Some(attrs) = fields.get("attrs") {
                 for attr in array(attrs)? {
-                    let meta = syn::Attribute::parse_outer
-                        .parse_str(string(attr)?)
-                        .map_err(|e| err(e.to_string()))?;
+                    let meta = syn::Attribute::parse_outer.parse_str(string(attr)?)?;
                     for item in meta {
-                        for option in item
-                            .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                            .map_err(|e| err(e.to_string()))?
+                        for option in
+                            item.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?
                         {
                             let Meta::NameValue(pair) = option else {
                                 continue;
@@ -141,20 +142,20 @@ pub(super) fn check_hooks(owner: &str, node: &Value) -> Result<()> {
                                 continue;
                             }
                             let syn::Expr::Lit(expr) = pair.value else {
-                                return Err(err("expected a literal Serde codec path"));
+                                return Err(DiscoveryError::ExpectedCodecLiteral);
                             };
                             let syn::Lit::Str(hook) = expr.lit else {
-                                return Err(err("expected a string Serde codec path"));
+                                return Err(DiscoveryError::ExpectedCodecPath);
                             };
                             let known = owner == "nook_event_log::event::VaultOperationV2"
                                 && option == "serialize_with"
                                 && hook.value()
                                     == "crate::EpochVaultName::serialize_epoch_vault_name";
                             if !known {
-                                return Err(err(format!(
-                                    "custom Serde field codec {owner} {} requires an explicit wire adapter",
-                                    hook.value()
-                                )));
+                                return Err(DiscoveryError::UnsupportedHook {
+                                    owner: owner.into(),
+                                    hook: hook.value(),
+                                });
                             }
                         }
                     }
@@ -191,16 +192,12 @@ mod tests {
     }
 
     #[test]
-    fn new_custom_field_codec_requires_a_corresponding_adapter() -> Result<()> {
+    fn new_custom_field_codec_requires_a_corresponding_adapter() {
         let node = json!({"body":{"fields":[{"attrs":["#[serde(with = \"legacy_wire\")]"]}]}});
-        let error = check_hooks("models::Stored", &node)
-            .err()
-            .ok_or_else(|| err("expected an unknown codec error"))?;
-        assert!(
-            error
-                .to_string()
-                .contains("legacy_wire requires an explicit wire adapter")
-        );
-        Ok(())
+        assert!(matches!(
+            check_hooks("models::Stored", &node),
+            Err(DiscoveryError::UnsupportedHook { owner, hook })
+                if owner == "models::Stored" && hook == "legacy_wire"
+        ));
     }
 }

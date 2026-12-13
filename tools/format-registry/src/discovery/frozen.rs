@@ -9,7 +9,7 @@ use nook_app_common::ObjectId::{
 use serde_json::Value;
 
 use super::document::Graph;
-use super::{Result, err};
+use super::{DiscoveryError, Result};
 
 const DIRECTORY_V1: &str = "nook_auth2::auth::identity_directory::IdentityDirectoryV1";
 const DIRECTORY_MEMBER: &str = "nook_auth2::auth::identity::IdentityMember";
@@ -57,23 +57,25 @@ impl Graph {
         let member = self.shape(DIRECTORY_MEMBER)?;
         let fields = super::document::array(&member.definition["body"]["fields"])?;
         if !Self::directory_signing_slot(fields) {
-            return Err(err(
-                "expected a single identity_directory_v1 member signing key",
-            ));
+            return Err(DiscoveryError::DirectorySigningKey);
         }
         Ok(true)
     }
 
     pub(super) fn fixed_child(&self, edge: (&str, &str, &str)) -> Result<()> {
         let (owner, carrier, child) = edge;
-        let parent = self
-            .versions
-            .get(owner)
-            .ok_or_else(|| err(format!("no payload {owner}")))?;
-        let payload = self
-            .versions
-            .get(child)
-            .ok_or_else(|| err(format!("no payload {child}")))?;
+        let parent =
+            self.versions
+                .get(owner)
+                .ok_or_else(|| DiscoveryError::MissingParentPayload {
+                    owner: owner.to_string(),
+                })?;
+        let payload =
+            self.versions
+                .get(child)
+                .ok_or_else(|| DiscoveryError::MissingChildPayload {
+                    child: child.to_string(),
+                })?;
         let outer = self.family(&parent.family)?.id;
         let inner = self.family(&payload.family)?.id;
         let fixed = match (outer, parent.version.get(), inner, payload.version.get()) {
@@ -106,9 +108,10 @@ impl Graph {
         if fixed {
             return Ok(());
         }
-        Err(err(format!(
-            "{owner} directly embeds {child}; use the registered child family enum"
-        )))
+        Err(DiscoveryError::UntaggedChild {
+            owner: owner.to_string(),
+            child: child.to_string(),
+        })
     }
 
     // These pre-existing components have no independent discriminator. Their

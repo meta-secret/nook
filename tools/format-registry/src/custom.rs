@@ -1,13 +1,118 @@
 //! Manual storage codecs do not have Serde tags to reflect. Inspect the
 //! owning writer's exhaustive match to obtain the physical wire names. An
 //! unrecognized writer expression requires an explicit new adapter.
-use std::{collections::BTreeMap, error::Error, fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 use nook_app_common::ObjectVersion;
 use serde_json::{Value, json};
 use syn::{Arm, Expr, ExprMatch, Item, Lit, Pat, Stmt, Type, visit::Visit};
+use thiserror::Error;
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, CodecError>;
+
+#[derive(Debug, Error)]
+pub enum CodecError {
+    #[cfg(test)]
+    #[error("missing fixture directory")]
+    MissingFixtureDirectory,
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Rust(#[from] syn::Error),
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    Event(#[from] nook_event_log::EventError),
+    #[error("checkpoint field {key} failed round trip")]
+    CheckpointRoundTrip { key: &'static str },
+    #[error("storage key {key} does not identify revision {revision}")]
+    StorageRevision {
+        key: String,
+        revision: ObjectVersion,
+    },
+    #[error("missing stored key {name}")]
+    MissingStorageKey { name: String },
+    #[error("missing exhaustive {enum_path} writer in {ty}::{function}")]
+    MissingWriter {
+        enum_path: String,
+        ty: String,
+        function: String,
+    },
+    #[error("missing codec {owner}::{method}")]
+    MissingCodec { owner: String, method: String },
+    #[error("missing physical database name")]
+    MissingDatabaseName,
+    #[error("missing state variant")]
+    MissingStateVariant,
+    #[error("expected YAML section insertion")]
+    YamlSectionInsertion,
+    #[error("expected YAML section field")]
+    YamlSectionField,
+    #[error("missing YAML field name")]
+    MissingYamlFieldName,
+    #[error("unsupported YAML section codec")]
+    UnsupportedYamlSection,
+    #[error("unknown serialized YAML field")]
+    UnknownYamlField,
+    #[error("missing type")]
+    MissingType,
+    #[error("missing scalar reader")]
+    MissingScalarReader,
+    #[error("unexpected scalar reader")]
+    InvalidScalarReader,
+    #[error("missing scalar variant")]
+    MissingScalarVariant,
+    #[error("duplicate architecture scalar variant")]
+    DuplicateScalarVariant,
+    #[error("unsupported scalar read outcome")]
+    UnsupportedScalarOutcome,
+    #[error("expected one nonempty architecture scalar")]
+    InvalidScalarSpelling,
+    #[error("missing serialized struct")]
+    MissingSerializedStruct,
+    #[error("invalid Serde struct")]
+    InvalidSerdeStruct,
+    #[error("expected record fields")]
+    MissingRecordFields,
+    #[error("expected stable literal name")]
+    ExpectedLiteralName,
+    #[error("unexpected state encoding")]
+    InvalidStateEncoding,
+    #[error("unsupported state constructor")]
+    UnsupportedStateConstructor,
+    #[error("expected string literal")]
+    ExpectedStringLiteral,
+    #[error("unknown retained digest framing")]
+    UnknownDigestFraming,
+    #[error("unrecognized generation state writer")]
+    UnknownStateWriter,
+    #[error("missing structured-clone conversion")]
+    MissingCloneConversion,
+    #[error("unknown structured-clone conversion")]
+    UnknownCloneConversion,
+    #[error("unknown structured-clone constructor")]
+    UnknownCloneConstructor,
+    #[error("unknown structured-clone scalar")]
+    UnknownCloneScalar,
+    #[error("missing array type")]
+    MissingArrayType,
+    #[error("missing item encoder")]
+    MissingItemEncoder,
+    #[error("unknown array item encoder")]
+    UnknownArrayEncoder,
+    #[error("unrecognized list element constructor")]
+    UnknownElementConstructor,
+    #[error("unrecognized list element type")]
+    UnknownElementType,
+    #[error("unsupported structured-clone array")]
+    UnsupportedCloneArray,
+    #[error("unsupported structured-clone type")]
+    UnsupportedCloneType,
+    #[error("empty variant pattern")]
+    EmptyVariantPattern,
+    #[error("ambiguous writer body")]
+    AmbiguousWriterBody,
+}
 
 const STORAGE: &str = "nook-wasm/src/storage/generation.rs";
 const GENERATION: &str = "nook-core/src/vault/vault_generation.rs";
@@ -58,7 +163,7 @@ impl RecordNamespace<'_> {
         };
         let delimiter = if prefix { ":" } else { "" };
         if !key.ends_with(&format!("_v{revision}{delimiter}")) {
-            return Err(format!("storage key {key} does not identify revision {revision}").into());
+            return Err(CodecError::StorageRevision { key, revision });
         }
         Ok(Some(if prefix {
             json!({"recordKeyPrefix":key})
@@ -93,7 +198,7 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             )? {
                 let name = path_tail(&arm.body)
                     .and_then(|key| names.get(&key))
-                    .ok_or("missing physical database name")?;
+                    .ok_or(CodecError::MissingDatabaseName)?;
                 for variant in variant_names(&arm.pat)? {
                     formats.insert(variant, name);
                 }
@@ -106,7 +211,7 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             for arm in writer(&storage, "GenerationStateV2", "stored", "Self")? {
                 let name = variant_names(&arm.pat)?
                     .pop()
-                    .ok_or("missing state variant")?;
+                    .ok_or(CodecError::MissingStateVariant)?;
                 variants
                     .entry(name)
                     .or_default()
@@ -143,20 +248,20 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
                 "VaultMetaRecord",
             )? {
                 let Expr::MethodCall(push) = single_expression(&arm.body)? else {
-                    return Err("expected YAML section insertion".into());
+                    return Err(CodecError::YamlSectionInsertion);
                 };
                 let Expr::Field(field) = &*push.receiver else {
-                    return Err("expected YAML section field".into());
+                    return Err(CodecError::YamlSectionField);
                 };
                 let syn::Member::Named(field) = &field.member else {
-                    return Err("missing YAML field name".into());
+                    return Err(CodecError::MissingYamlFieldName);
                 };
                 if push.method != "push" {
-                    return Err("unsupported YAML section codec".into());
+                    return Err(CodecError::UnsupportedYamlSection);
                 }
                 let section = names
                     .get(&field.to_string())
-                    .ok_or("unknown serialized YAML field")?;
+                    .ok_or(CodecError::UnknownYamlField)?;
                 for variant in variant_names(&arm.pat)? {
                     sections.insert(variant, section);
                 }
@@ -166,17 +271,20 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         "nook_core::vault::vault_architecture::VaultTypeV2"
         | "nook_core::vault::vault_architecture::ReplicationTypeV2"
         | "nook_core::vault::vault_architecture::device_mode::DeviceModeV2" => {
-            let name = rust_type.rsplit("::").next().ok_or("missing type")?;
+            let name = rust_type
+                .rsplit("::")
+                .next()
+                .ok_or(CodecError::MissingType)?;
             let source = read(if name == "DeviceModeV2" { MODE } else { ARCH })?;
             let mut spellings = BTreeMap::new();
             for arm in matches_in(&source, name, "parse")?
                 .first()
-                .ok_or("missing scalar reader")?
+                .ok_or(CodecError::MissingScalarReader)?
                 .arms
                 .iter()
             {
                 let Expr::Call(ok) = &*arm.body else {
-                    return Err("unexpected scalar reader".into());
+                    return Err(CodecError::InvalidScalarReader);
                 };
                 match path_tail(&ok.func).as_deref() {
                     Some("Ok") => {
@@ -184,14 +292,14 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
                             .args
                             .first()
                             .and_then(path_tail)
-                            .ok_or("missing scalar variant")?;
+                            .ok_or(CodecError::MissingScalarVariant)?;
                         let spelling = scalar_spelling(&arm.pat)?;
                         if spellings.insert(variant, [spelling]).is_some() {
-                            return Err("duplicate architecture scalar variant".into());
+                            return Err(CodecError::DuplicateScalarVariant);
                         }
                     }
                     Some("Err") => {}
-                    _ => return Err("unsupported scalar read outcome".into()),
+                    _ => return Err(CodecError::UnsupportedScalarOutcome),
                 }
             }
             Ok(Some(json!({"acceptedStrings":spellings})))
@@ -208,7 +316,7 @@ fn string_constant(source: &syn::File, name: &str) -> Result<String> {
             Item::Const(item) if item.ident == name => literal(&item.expr),
             _ => None,
         })
-        .ok_or_else(|| format!("missing stored key {name}").into())
+        .ok_or_else(|| CodecError::MissingStorageKey { name: name.into() })
 }
 
 fn serialized_fields(file: &syn::File, ty: &str) -> Result<BTreeMap<String, String>> {
@@ -224,16 +332,16 @@ fn serialized_fields(file: &syn::File, ty: &str) -> Result<BTreeMap<String, Stri
             Item::Struct(s) if s.ident == ty => Some(s),
             _ => None,
         })
-        .ok_or("missing serialized struct")?;
+        .ok_or(CodecError::MissingSerializedStruct)?;
     let input = parse_quote!(#model);
     let cx = Ctxt::new();
     let container = Container::from_ast(&cx, &input, Derive::Serialize);
     cx.check()?;
     let Some(container) = container else {
-        return Err("invalid Serde struct".into());
+        return Err(CodecError::InvalidSerdeStruct);
     };
     let Data::Struct(_, fields) = container.data else {
-        return Err("expected record fields".into());
+        return Err(CodecError::MissingRecordFields);
     };
     Ok(fields
         .into_iter()
@@ -251,7 +359,7 @@ fn serialized_fields(file: &syn::File, ty: &str) -> Result<BTreeMap<String, Stri
 fn literal_names(arms: &[Arm]) -> Result<BTreeMap<String, String>> {
     let mut names = BTreeMap::new();
     for arm in arms {
-        let value = literal(&arm.body).ok_or("expected stable literal name")?;
+        let value = literal(&arm.body).ok_or(CodecError::ExpectedLiteralName)?;
         for variant in variant_names(&arm.pat)? {
             names.insert(variant, value.clone());
         }
@@ -264,39 +372,39 @@ fn state_value(body: &Expr) -> Result<Value> {
         return Ok(json!({"type":"absent"}));
     }
     let Expr::Call(call) = body else {
-        return Err("unexpected state encoding".into());
+        return Err(CodecError::InvalidStateEncoding);
     };
     if path_tail(&call.func).as_deref() != Some("Some") {
-        return Err("unsupported state constructor".into());
+        return Err(CodecError::UnsupportedStateConstructor);
     }
     match call.args.first() {
         Some(Expr::MethodCall(method)) if method.method == "to_owned" => Ok(
-            json!({"type":"string","literal":literal(&method.receiver).ok_or("expected string literal")?}),
+            json!({"type":"string","literal":literal(&method.receiver).ok_or(CodecError::ExpectedStringLiteral)?}),
         ),
         Some(Expr::Macro(mac)) if mac.mac.path.is_ident("format") => {
             let template: syn::LitStr = syn::parse2(mac.mac.tokens.clone())?;
             let prefix = template
                 .value()
                 .strip_suffix("{seal}")
-                .ok_or("unknown retained digest framing")?
+                .ok_or(CodecError::UnknownDigestFraming)?
                 .to_owned();
             Ok(json!({"type":"string","prefix":prefix,"payload":"Sha256Hex"}))
         }
-        _ => Err("unrecognized generation state writer".into()),
+        _ => Err(CodecError::UnknownStateWriter),
     }
 }
 
 fn clone_shape(body: &Expr) -> Result<&'static str> {
     let Expr::MethodCall(into) = body else {
-        return Err("missing structured-clone conversion".into());
+        return Err(CodecError::MissingCloneConversion);
     };
     if into.method != "into" {
-        return Err("unknown structured-clone conversion".into());
+        return Err(CodecError::UnknownCloneConversion);
     }
     match &*into.receiver {
         Expr::Call(call) => {
             let Expr::Path(path) = &*call.func else {
-                return Err("unknown structured-clone constructor".into());
+                return Err(CodecError::UnknownCloneConstructor);
             };
             let constructor = path
                 .path
@@ -309,25 +417,25 @@ fn clone_shape(body: &Expr) -> Result<&'static str> {
             } else if constructor == ["Uint8Array", "from"] {
                 Ok("Uint8Array")
             } else {
-                Err("unknown structured-clone scalar".into())
+                Err(CodecError::UnknownCloneScalar)
             }
         }
         Expr::MethodCall(collect) if collect.method == "collect" => {
             let generic = collect.turbofish.as_ref().and_then(|g| g.args.first());
             let Some(syn::GenericArgument::Type(Type::Path(ty))) = generic else {
-                return Err("missing array type".into());
+                return Err(CodecError::MissingArrayType);
             };
             let Expr::MethodCall(map) = &*collect.receiver else {
-                return Err("missing item encoder".into());
+                return Err(CodecError::MissingItemEncoder);
             };
             let Some(Expr::Closure(closure)) = map.args.first() else {
-                return Err("unknown array item encoder".into());
+                return Err(CodecError::UnknownArrayEncoder);
             };
             let Expr::Call(item) = &*closure.body else {
-                return Err("unrecognized list element constructor".into());
+                return Err(CodecError::UnknownElementConstructor);
             };
             let Expr::Path(path) = &*item.func else {
-                return Err("unrecognized list element type".into());
+                return Err(CodecError::UnknownElementType);
             };
             let constructor: Vec<_> = path
                 .path
@@ -341,10 +449,10 @@ fn clone_shape(body: &Expr) -> Result<&'static str> {
             {
                 Ok("Array<string>")
             } else {
-                Err("unsupported structured-clone array".into())
+                Err(CodecError::UnsupportedCloneArray)
             }
         }
-        _ => Err("unsupported structured-clone type".into()),
+        _ => Err(CodecError::UnsupportedCloneType),
     }
 }
 
@@ -361,7 +469,11 @@ fn writer<'a>(file: &'a syn::File, ty: &str, function: &str, enum_path: &str) ->
             })
         })
         .map(|m| m.arms.as_slice())
-        .ok_or_else(|| format!("missing exhaustive {enum_path} writer in {ty}::{function}").into())
+        .ok_or_else(|| CodecError::MissingWriter {
+            enum_path: enum_path.into(),
+            ty: ty.into(),
+            function: function.into(),
+        })
 }
 
 #[derive(Default)]
@@ -395,7 +507,10 @@ fn matches_in<'a>(file: &'a syn::File, owner: &str, method: &str) -> Result<Vec<
         }
     }
     if found.0.is_empty() {
-        Err(format!("missing codec {owner}::{method}").into())
+        Err(CodecError::MissingCodec {
+            owner: owner.into(),
+            method: method.into(),
+        })
     } else {
         Ok(found.0)
     }
@@ -417,7 +532,7 @@ fn variant_names(pat: &Pat) -> Result<Vec<String>> {
             p.segments
                 .last()
                 .map(|s| s.ident.to_string())
-                .ok_or_else(|| "empty variant pattern".into())
+                .ok_or(CodecError::EmptyVariantPattern)
         })
         .collect()
 }
@@ -431,7 +546,7 @@ fn scalar_spelling(pat: &Pat) -> Result<String> {
             return Ok(spelling);
         }
     }
-    Err("expected one nonempty architecture scalar".into())
+    Err(CodecError::InvalidScalarSpelling)
 }
 
 fn path_tail(value: &Expr) -> Option<String> {
@@ -459,7 +574,7 @@ fn single_expression(expr: &Expr) -> Result<&Expr> {
     match expr {
         Expr::Block(block) => match block.block.stmts.as_slice() {
             [Stmt::Expr(inner, _)] => Ok(inner),
-            _ => Err("ambiguous writer body".into()),
+            _ => Err(CodecError::AmbiguousWriterBody),
         },
         other => Ok(other),
     }
@@ -487,10 +602,13 @@ mod tests {
                 json!({"Standard":["standard"], "AntiHacker":["anti-hacker"]}),
             ),
         ] {
-            let contract = wire(&root, path)?.ok_or("missing architecture scalar")?;
+            let contract = wire(&root, path)?.ok_or(CodecError::MissingScalarReader)?;
             assert_eq!(contract["acceptedStrings"], expected);
         }
-        assert!(scalar_spelling(&syn::parse_quote!("")).is_err());
+        assert!(matches!(
+            scalar_spelling(&syn::parse_quote!("")),
+            Err(CodecError::InvalidScalarSpelling)
+        ));
         assert!(scalar_spelling(&syn::parse_quote!("" | "standard")).is_err());
         Ok(())
     }
@@ -541,7 +659,7 @@ mod tests {
         let source = fs::read_to_string(root.join(&path))?;
         let scratch = tempdir()?;
         let target = scratch.path().join(path);
-        fs::create_dir_all(target.parent().ok_or("missing storage directory")?)?;
+        fs::create_dir_all(target.parent().ok_or(CodecError::MissingFixtureDirectory)?)?;
         let state = "nook_wasm::storage::generation::GenerationStateV2";
         let format = "nook_core::vault::vault_generation::VaultGenerationFormat";
         let value = "nook_core::vault::vault_generation::VaultGenerationValue";
@@ -555,7 +673,7 @@ mod tests {
                 "\"renamed_physical_database\"",
             );
         fs::write(&target, &writer)?;
-        let changed = wire(scratch.path(), state)?.ok_or("missing state codec")?;
+        let changed = wire(scratch.path(), state)?.ok_or(CodecError::UnknownStateWriter)?;
         assert_eq!(
             changed["indexedDbControlValues"]["Retained"],
             json!([{"type":"string","prefix":"retained:","payload":"Sha256Hex"}])
@@ -564,7 +682,7 @@ mod tests {
             changed["indexedDbControlValues"]["Staged"][0]["literal"],
             "pending"
         );
-        let changed = wire(scratch.path(), format)?.ok_or("missing layout")?;
+        let changed = wire(scratch.path(), format)?.ok_or(CodecError::MissingDatabaseName)?;
         assert_eq!(
             changed["indexedDbNamespaces"]["Isolated"],
             "renamed_physical_database"
@@ -587,7 +705,7 @@ mod tests {
         let source = fs::read_to_string(root.join(&path))?;
         let scratch = tempdir()?;
         let target = scratch.path().join(path);
-        fs::create_dir_all(target.parent().ok_or("missing model directory")?)?;
+        fs::create_dir_all(target.parent().ok_or(CodecError::MissingFixtureDirectory)?)?;
         fs::write(
             &target,
             source.replace(
@@ -599,7 +717,7 @@ mod tests {
             scratch.path(),
             "nook_auth2::auth::multi_device::state::VaultMetaRecordV2",
         )?
-        .ok_or("missing YAML sections")?;
+        .ok_or(CodecError::UnsupportedYamlSection)?;
         assert_eq!(value["yamlSections"]["SentinelShare"], "quorum_shares");
         Ok(())
     }

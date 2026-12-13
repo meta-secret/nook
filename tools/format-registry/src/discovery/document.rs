@@ -4,7 +4,7 @@ use nook_app_common::{ObjectId, ObjectVersion};
 use serde_json::{Value, json};
 use std::path::Path;
 
-use super::{Result, conversions::Conversion, err};
+use super::{DiscoveryError, Result, conversions::Conversion};
 
 pub(super) const OBJECT_VERSION: &str = "nook_app_common::versioned::ObjectVersion";
 
@@ -38,13 +38,15 @@ impl Family {
         value
             .strip_prefix("ObjectId::")
             .and_then(|variant| variant.parse().ok())
-            .ok_or_else(|| err(format!("expected a known ObjectId variant, got {value}")))
+            .ok_or_else(|| DiscoveryError::UnknownObjectId {
+                value: value.to_string(),
+            })
     }
 }
 
 #[derive(Default)]
 pub(super) struct Graph {
-    pub shapes: BTreeMap<String, Result<Shape>>,
+    pub shapes: BTreeMap<String, std::result::Result<Shape, std::sync::Arc<DiscoveryError>>>,
     pub versions: BTreeMap<String, Declaration>,
     pub families: BTreeMap<String, Family>,
     pub conversions_from: BTreeSet<(String, String)>,
@@ -61,7 +63,7 @@ impl Graph {
         let shape = self.shape(OBJECT_VERSION)?;
         let definition = &shape.definition;
         let [field] = array(&definition["body"]["fields"])?.as_slice() else {
-            return Err(err("expected one ObjectVersion field"));
+            return Err(DiscoveryError::ObjectVersionFieldCount);
         };
         if shape.kind != ShapeKind::Struct
             || definition["attrs"] != json!(["#[serde(transparent)]"])
@@ -72,9 +74,9 @@ impl Graph {
             || !self.deserializers.contains(OBJECT_VERSION)
             || self.handwritten.contains(OBJECT_VERSION)
         {
-            return Err(err(format!(
-                "expected transparent NonZeroU32 ObjectVersion, found {definition}"
-            )));
+            return Err(DiscoveryError::ObjectVersionShape {
+                definition: definition.to_string(),
+            });
         }
         Ok(())
     }
@@ -82,7 +84,9 @@ impl Graph {
     pub(super) fn family(&self, path: &str) -> Result<&Family> {
         self.families
             .get(path)
-            .ok_or_else(|| err(format!("missing family {path}")))
+            .ok_or_else(|| DiscoveryError::MissingFamily {
+                path: path.to_string(),
+            })
     }
 
     // The payload's declared ObjectVersion determines age and adjacency.
@@ -92,25 +96,37 @@ impl Graph {
             .rsplit("::")
             .next()
             .and_then(|s| s.strip_suffix("Versions"))
-            .ok_or_else(|| err(format!("expected a named version family at {name}")))?;
+            .ok_or_else(|| DiscoveryError::FamilyName {
+                name: name.to_string(),
+            })?;
         let shape = self.shape(name)?;
         if shape.kind != ShapeKind::Enum {
-            return Err(err(format!("expected a version enum at {name}")));
+            return Err(DiscoveryError::FamilyKind {
+                name: name.to_string(),
+            });
         }
         let mut payloads = BTreeMap::new();
         for variant in array(&shape.definition["variants"])? {
             let body = &variant["body"];
             let [field] = array(&body["fields"])?.as_slice() else {
-                return Err(err(format!("expected one payload per variant of {name}")));
+                return Err(DiscoveryError::PayloadCount {
+                    name: name.to_string(),
+                });
             };
             let payload = string(&field["ty"]["path"])?;
-            let declaration = self
-                .versions
-                .get(payload)
-                .ok_or_else(|| err(format!("unregistered payload {payload} in {name}")))?;
+            let declaration =
+                self.versions
+                    .get(payload)
+                    .ok_or_else(|| DiscoveryError::UnregisteredPayload {
+                        payload: payload.to_string(),
+                        name: name.to_string(),
+                    })?;
             let version = declaration.version;
             if payloads.insert(version, payload).is_some() {
-                return Err(err(format!("duplicate revision {version} in {name}")));
+                return Err(DiscoveryError::DuplicateRevision {
+                    version,
+                    name: name.to_string(),
+                });
             }
             let suffix = format!("V{version}");
             let leaf = payload.rsplit("::").next();
@@ -120,9 +136,11 @@ impl Graph {
                 || string(&variant["name"])? != suffix
                 || leaf != Some(format!("{stem}{suffix}").as_str())
             {
-                return Err(err(format!(
-                    "invalid revision {version} for {payload} in {name}"
-                )));
+                return Err(DiscoveryError::InvalidRevision {
+                    version,
+                    payload: payload.to_string(),
+                    name: name.to_string(),
+                });
             }
         }
         Ok(payloads.into_values().collect())
@@ -139,7 +157,7 @@ impl Graph {
             Some(payload) if payload.family == name && payload.version.get() == 1 => {
                 Ok(Some(SCALAR))
             }
-            _ => Err(err("missing signed checkpoint declaration")),
+            _ => Err(DiscoveryError::MissingSignedDeclaration),
         }
     }
 
@@ -156,50 +174,63 @@ impl Graph {
             .collect::<BTreeSet<_>>();
         for (name, family) in &self.families {
             if !ids.insert(family.id) {
-                return Err(err(format!("duplicate family ID {}", family.id.wire_id())));
+                return Err(DiscoveryError::DuplicateFamilyId {
+                    id: family.id.wire_id(),
+                });
             }
             let payloads = self.payloads(name)?;
             let latest = family.current.as_str();
             if payloads.last().copied() != Some(latest) {
-                return Err(err(format!(
-                    "{name} must select its highest revision as Current"
-                )));
+                return Err(DiscoveryError::OutdatedCurrent {
+                    name: name.to_string(),
+                });
             }
             if payloads.len() > 1 && !family.advances {
-                return Err(err(format!("missing advance implementation for {name}")));
+                return Err(DiscoveryError::MissingAdvance {
+                    name: name.to_string(),
+                });
             }
             for (&from, &to) in payloads.iter().zip(payloads.iter().skip(1)) {
                 if !edges.remove(&(from, to)) {
-                    return Err(err(format!("missing adjacent From<{from}> for {to}")));
+                    return Err(DiscoveryError::MissingUpgrade {
+                        from: from.to_string(),
+                        to: to.to_string(),
+                    });
                 }
             }
             if let Some(scalar) = self.signed_scalar(name)? {
                 if payloads.contains(&scalar) {
-                    return Err(err(
-                        "signed checkpoint scalar cannot be a projection variant",
-                    ));
+                    return Err(DiscoveryError::SignedDeclarationTag);
                 }
                 owned.insert(scalar);
             }
             owned.extend(payloads);
             let stem = latest
                 .strip_suffix(&format!("V{}", self.versions[latest].version))
-                .ok_or_else(|| err(format!("unexpected current name {latest}")))?;
+                .ok_or_else(|| DiscoveryError::CurrentName {
+                    latest: latest.to_string(),
+                })?;
             if let Some(other) = current.insert(stem.to_owned(), latest) {
-                return Err(err(format!("duplicate family {name} for {other}")));
+                return Err(DiscoveryError::ConflictingFamily {
+                    name: name.to_string(),
+                    other: other.to_string(),
+                });
             }
         }
         if let Some((from, to)) = edges.first() {
-            return Err(err(format!(
-                "non-adjacent or foreign conversion From<{from}> for {to}"
-            )));
+            return Err(DiscoveryError::ForeignConversion {
+                from: from.to_string(),
+                to: to.to_string(),
+            });
         }
         if let Some(path) = self
             .versions
             .keys()
             .find(|path| !owned.contains(path.as_str()))
         {
-            return Err(err(format!("no family owns {path}")));
+            return Err(DiscoveryError::UnownedPayload {
+                path: path.to_string(),
+            });
         }
         Ok(current)
     }
@@ -222,7 +253,9 @@ impl Graph {
                     && self.families.contains_key(path)
                 {
                     if fields.len() != 2 || fields.get("args") != Some(&Value::Null) {
-                        return Err(err(format!("expected concrete family {path}")));
+                        return Err(DiscoveryError::GenericFamily {
+                            path: path.to_string(),
+                        });
                     }
                     let id = self.tagged_family(path)?.id;
                     *ty = json!({"nested": id.wire_id(), "encoding": "{version:Vn,data}"});
@@ -231,7 +264,7 @@ impl Graph {
                 if let Some(Value::String(path)) = fields.get_mut("path") {
                     if path == OBJECT_VERSION {
                         if fields.len() != 2 || fields.get("args") != Some(&Value::Null) {
-                            return Err(err("unexpected ObjectVersion arguments"));
+                            return Err(DiscoveryError::ObjectVersionArguments);
                         }
                         *ty = json!({"primitive":"u32"});
                         return Ok(());
@@ -258,7 +291,7 @@ impl Doc<'_> {
     fn index(&self, id: &Value) -> Result<&Value> {
         self.0["index"]
             .get(id.to_string())
-            .ok_or_else(|| err(format!("missing private rustdoc item {id}")))
+            .ok_or_else(|| DiscoveryError::MissingRustdocItem { id: id.to_string() })
     }
     fn path(&self, id: &Value) -> Result<String> {
         let parts = array(&self.0["paths"][id.to_string()]["path"])?;
@@ -279,7 +312,7 @@ impl Doc<'_> {
                 let mut out = serde_json::Map::new();
                 for (k, v) in obj {
                     if k == "id" {
-                        return Err(err("unsupported compiler reference inside durable type"));
+                        return Err(DiscoveryError::UnsupportedCompilerReference);
                     }
                     out.insert(k.clone(), self.ty(v, links)?);
                 }
@@ -303,15 +336,15 @@ impl Doc<'_> {
             let body = kind
                 .get("plain")
                 .or_else(|| kind.get("struct"))
-                .ok_or_else(|| err("unknown rustdoc field shape"))?;
+                .ok_or(DiscoveryError::UnknownFieldShape)?;
             if body["has_stripped_fields"] != false {
-                return Err(err("incomplete private field inventory"));
+                return Err(DiscoveryError::IncompleteFields);
             }
             ("struct", array(&body["fields"])?)
         };
         let fields=fields.iter().map(|id| {
             let field=self.index(id)?;
-            let ty=field["inner"].get("struct_field").ok_or_else(||err("expected rustdoc field"))?;
+            let ty=field["inner"].get("struct_field").ok_or(DiscoveryError::ExpectedField)?;
             let attrs=serde_attrs(field)?;
             // A field skipped in both directions has no serialized children.
             let ignored = super::serde_model::skipped(&attrs)?;
@@ -329,7 +362,7 @@ impl Doc<'_> {
             ShapeKind::Struct => definition["body"] = self.fields(&inner["kind"], &mut links)?,
             ShapeKind::Enum => {
                 if inner["has_stripped_variants"] != false {
-                    return Err(err("incomplete private enum inventory"));
+                    return Err(DiscoveryError::IncompleteVariants);
                 }
                 let variants=array(&inner["variants"])?.iter().map(|id| {
                     let v=self.index(id)?;
@@ -443,9 +476,9 @@ impl Doc<'_> {
         }
         let owner = self.path(&imp["for"]["resolved_path"]["id"])?;
         if !array(&imp["generics"]["params"])?.is_empty() {
-            return Err(err(format!(
-                "generic implementation needs a concrete descriptor: {owner}"
-            )));
+            return Err(DiscoveryError::GenericImplementation {
+                owner: owner.to_string(),
+            });
         }
         let members = array(&imp["items"])?
             .iter()
@@ -456,21 +489,26 @@ impl Doc<'_> {
                 .iter()
                 .find(|item| item["name"] == name)
                 .copied()
-                .ok_or_else(|| err(format!("missing {name} on {owner}")))
+                .ok_or_else(|| DiscoveryError::MissingMember {
+                    name: name.to_string(),
+                    owner: owner.to_string(),
+                })
         };
         match path.as_str() {
             "nook_app_common::versioned::VersionFamily" => {
                 member("curr")?;
                 if members.iter().any(|item| item["name"] == "CURRENT") {
-                    return Err(err(format!(
-                        "{owner} must derive CURRENT from its Current payload"
-                    )));
+                    return Err(DiscoveryError::ExplicitCurrentVersion {
+                        owner: owner.to_string(),
+                    });
                 }
                 let id =
                     Family::identity(string(&member("ID")?["inner"]["assoc_const"]["value"])?)?;
                 let selected = &member("Current")?["inner"]["assoc_type"]["type"]["resolved_path"];
                 if !selected["args"].is_null() {
-                    return Err(err(format!("expected a concrete Current on {owner}")));
+                    return Err(DiscoveryError::GenericCurrent {
+                        owner: owner.to_string(),
+                    });
                 }
                 let current = self.path(&selected["id"])?;
                 let advances = members.iter().any(|item| {
@@ -488,7 +526,9 @@ impl Doc<'_> {
                     )
                     .is_some()
                 {
-                    return Err(err(format!("duplicate family {owner}")));
+                    return Err(DiscoveryError::DuplicateFamily {
+                        owner: owner.to_string(),
+                    });
                 }
             }
             _ => {
@@ -498,9 +538,9 @@ impl Doc<'_> {
                 let version = self.version((item, member("VERSION")?))?;
                 let declaration = Declaration { family, version };
                 if graph.versions.insert(owner.clone(), declaration).is_some() {
-                    return Err(err(format!(
-                        "duplicate Versioned implementation for {owner}"
-                    )));
+                    return Err(DiscoveryError::DuplicateImplementation {
+                        owner: owner.to_string(),
+                    });
                 }
             }
         }
@@ -514,7 +554,7 @@ impl Doc<'_> {
             || self.path(&reference["id"])? != OBJECT_VERSION
             || !reference["args"].is_null()
         {
-            return Err(err("VERSION must use nook_app_common::ObjectVersion"));
+            return Err(DiscoveryError::VersionType);
         }
         let implementation: super::source_span::SourceSpan =
             serde_json::from_value(owner["span"].clone())?;
@@ -526,12 +566,12 @@ impl Doc<'_> {
 pub(super) fn add_document(graph: &mut Graph, input: (&Value, &Path)) -> Result<()> {
     let (value, workspace) = input;
     if value["format_version"] != 61 || value["includes_private"] != true {
-        return Err(err("expected format 61 rustdoc JSON with private items"));
+        return Err(DiscoveryError::RustdocFormat);
     }
     let doc = Doc(value, workspace);
     for item in value["index"]
         .as_object()
-        .ok_or_else(|| err("missing rustdoc index"))?
+        .ok_or(DiscoveryError::MissingIndex)?
         .values()
     {
         if item["crate_id"] != 0 {
@@ -550,10 +590,12 @@ pub(super) fn add_document(graph: &mut Graph, input: (&Value, &Path)) -> Result<
             };
             if graph
                 .shapes
-                .insert(path.clone(), doc.shape(item, kind))
+                .insert(path.clone(), doc.shape(item, kind).map_err(Into::into))
                 .is_some()
             {
-                return Err(err(format!("ambiguous Rust type path {path}")));
+                return Err(DiscoveryError::AmbiguousPath {
+                    path: path.to_string(),
+                });
             }
         }
     }
@@ -561,14 +603,10 @@ pub(super) fn add_document(graph: &mut Graph, input: (&Value, &Path)) -> Result<
 }
 
 pub(super) fn array(value: &Value) -> Result<&Vec<Value>> {
-    value
-        .as_array()
-        .ok_or_else(|| err("expected compiler list"))
+    value.as_array().ok_or(DiscoveryError::ExpectedList)
 }
 pub(super) fn string(value: &Value) -> Result<&str> {
-    value
-        .as_str()
-        .ok_or_else(|| err("expected compiler string"))
+    value.as_str().ok_or(DiscoveryError::ExpectedString)
 }
 fn serde_attrs(item: &Value) -> Result<Vec<String>> {
     Ok(array(&item["attrs"])?
@@ -632,15 +670,15 @@ mod tests {
         graph
             .families
             .get_mut(name)
-            .expect("registered family")
+            .ok_or_else(|| DiscoveryError::MissingFamily { path: name.into() })?
             .advances = true;
         graph
             .conversions_from
             .insert((scalar.into(), current.into()));
-        let error = graph
-            .check_families()
-            .expect_err("signed scalar exposed via tag");
-        assert!(error.to_string().contains("cannot be a projection variant"));
+        assert!(matches!(
+            graph.check_families(),
+            Err(DiscoveryError::SignedDeclarationTag)
+        ));
         Ok(())
     }
 

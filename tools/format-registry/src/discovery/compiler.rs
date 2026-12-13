@@ -57,10 +57,10 @@ struct DependencyKind {
 fn run(command: &mut Command) -> Result<Vec<u8>> {
     let output = command.output()?;
     if !output.status.success() {
-        return Err(DiscoveryError(format!(
-            "compiler inventory command {command:?} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )));
+        return Err(DiscoveryError::Compiler {
+            command: format!("{command:?}"),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        });
     }
     Ok(output.stdout)
 }
@@ -74,9 +74,7 @@ pub(super) fn documents(
     documented: &mut BTreeSet<String>,
     cache_root: Option<&Path>,
 ) -> Result<Vec<Document>> {
-    let directory = manifest
-        .parent()
-        .ok_or_else(|| DiscoveryError("manifest has no parent".into()))?;
+    let directory = manifest.parent().ok_or(DiscoveryError::ManifestParent)?;
     let mut metadata = Command::new("cargo");
     metadata
         .current_dir(directory)
@@ -112,9 +110,9 @@ pub(super) fn documents(
                 .map(|p| p.id.as_str())
                 .collect::<Vec<_>>();
             if found.len() != 1 {
-                return Err(DiscoveryError(format!(
-                    "expected one local root package {root}"
-                )));
+                return Err(DiscoveryError::RootPackage {
+                    root: root.to_string(),
+                });
             }
             found
         }
@@ -132,7 +130,7 @@ pub(super) fn documents(
         }
         let node = nodes
             .get(id)
-            .ok_or_else(|| DiscoveryError(format!("missing Cargo node {id}")))?;
+            .ok_or_else(|| DiscoveryError::MissingNode { id: id.to_string() })?;
         pending.extend(
             node.deps
                 .iter()
@@ -141,7 +139,7 @@ pub(super) fn documents(
         );
         let package = packages
             .get(id)
-            .ok_or_else(|| DiscoveryError(format!("missing Cargo package {id}")))?;
+            .ok_or_else(|| DiscoveryError::MissingPackage { id: id.to_string() })?;
         if package.source.is_some() || documented.contains(id) {
             continue;
         }
@@ -156,10 +154,9 @@ pub(super) fn documents(
         if let Some(target) = target
             && libs.insert(target.name.replace('-', "_"), id).is_some()
         {
-            return Err(DiscoveryError(format!(
-                "ambiguous local library target {}",
-                target.name
-            )));
+            return Err(DiscoveryError::AmbiguousTarget {
+                name: target.name.clone(),
+            });
         }
     }
     if libs.is_empty() {
@@ -201,5 +198,5 @@ pub(super) fn host_target() -> Result<String> {
         .lines()
         .find_map(|line| line.strip_prefix("host: "))
         .map(str::to_owned)
-        .ok_or_else(|| DiscoveryError("missing rustc host triple".into()))
+        .ok_or(DiscoveryError::HostTriple)
 }
