@@ -12,7 +12,7 @@ use crate::{
 };
 use device_wrapper::DeviceWrapper;
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationVersions;
 use serde::{Deserialize, Serialize};
@@ -154,7 +154,7 @@ impl VersionFamily for StoredVaultYamlVersions {
     type Current = StoredVaultYamlV2;
     const ID: ObjectId = ObjectId::StoredVaultYaml;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

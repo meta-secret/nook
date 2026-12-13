@@ -182,8 +182,21 @@ pub struct Migration {
     pub to: ObjectVersion,
 }
 
+/// The selected current revision must cover every payload its family can hold.
+#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
+pub enum VersionError {
+    #[error("{family:?} current version {current} is older than payload version {payload}")]
+    CurrentTooOld {
+        family: ObjectId,
+        current: ObjectVersion,
+        payload: ObjectVersion,
+    },
+}
+
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
 pub enum MigrationError {
+    #[error(transparent)]
+    Version(#[from] VersionError),
     #[error("declared source {declared} differs from the decoded version {actual}")]
     SourceMismatch {
         declared: ObjectVersion,
@@ -205,8 +218,9 @@ pub trait VersionFamily: Sized {
     type Current: Versioned<Family = Self>;
     const CURRENT: ObjectVersion = Current::<Self>::VERSION;
 
-    #[must_use]
-    fn version(&self) -> ObjectVersion;
+    /// # Errors
+    /// Reject a payload newer than this family's current revision.
+    fn version(&self) -> Result<ObjectVersion, VersionError>;
 
     /// Move one step forward. Families with a single version are already current.
     #[must_use]
@@ -219,9 +233,9 @@ pub trait VersionFamily: Sized {
     fn curr(self) -> Current<Self>;
 
     /// # Errors
-    /// Reject a mismatched source, unsupported path or wrong destination.
+    /// Reject a stale current revision, mismatched source, unsupported path or wrong destination.
     fn migrate(self, migration: Migration) -> Result<Self, MigrationError> {
-        let mut actual = self.version();
+        let mut actual = self.version()?;
         match actual.cmp(&migration.from) {
             Ordering::Equal => {}
             Ordering::Less | Ordering::Greater => {
@@ -244,7 +258,7 @@ pub trait VersionFamily: Sized {
             }
             let previous = actual;
             value = value.advance();
-            actual = value.version();
+            actual = value.version()?;
             match actual.cmp(&previous) {
                 Ordering::Greater => {}
                 Ordering::Less | Ordering::Equal => {
@@ -341,47 +355,20 @@ pub struct VersionedObject {
 
 impl VersionedObject {
     /// Read the discriminator from the exact payload type in a family variant.
-    /// The current payload must be at least as new as every supported variant.
     ///
-    /// ```compile_fail,E0080
-    /// use nook_app_common::{ObjectId, ObjectVersion, Versioned, VersionedObject, VersionFamily};
-    /// struct First;
-    /// struct Second(First);
-    /// enum Family { V1(First), V2(Second) }
-    /// impl Versioned for First {
-    ///     const VERSION: ObjectVersion = ObjectVersion::new(1);
-    ///     type Family = Family;
-    /// }
-    /// impl Versioned for Second {
-    ///     const VERSION: ObjectVersion = ObjectVersion::new(2);
-    ///     type Family = Family;
-    /// }
-    /// impl VersionFamily for Family {
-    ///     const ID: ObjectId = ObjectId::DeviceMode;
-    ///     type Current = First;
-    ///     fn version(&self) -> ObjectVersion {
-    ///         match self {
-    ///             Self::V1(first) => VersionedObject::version_of(first),
-    ///             Self::V2(second) => VersionedObject::version_of(second),
-    ///         }
-    ///     }
-    ///     fn curr(self) -> Self::Current {
-    ///         match self {
-    ///             Self::V1(first) | Self::V2(Second(first)) => first,
-    ///         }
-    ///     }
-    /// }
-    /// const _: ObjectVersion = VersionedObject::version_of(&Second(First));
-    /// ```
-    #[must_use]
-    pub const fn version_of<T: Versioned>(_: &T) -> ObjectVersion {
-        const {
-            assert!(
-                T::VERSION.get() <= Current::<T::Family>::VERSION.get(),
-                "current payload is older than a supported version"
-            );
+    /// # Errors
+    /// Returns [`VersionError::CurrentTooOld`] if the payload is newer than the
+    /// family's selected current type.
+    pub const fn version_of<T: Versioned>(_: &T) -> Result<ObjectVersion, VersionError> {
+        let current = Current::<T::Family>::VERSION;
+        if T::VERSION.get() > current.get() {
+            return Err(VersionError::CurrentTooOld {
+                family: T::Family::ID,
+                current,
+                payload: T::VERSION,
+            });
         }
-        T::VERSION
+        Ok(T::VERSION)
     }
 
     #[must_use]
@@ -452,6 +439,99 @@ mod tests {
         assert_eq!(descriptor.rust_type().name(), type_name::<ProfileV1>());
     }
 
+    // A deliberately stale family lets us exercise both version checks in migrate.
+    #[derive(Debug, Eq, PartialEq)]
+    struct DraftV1;
+
+    #[derive(Debug, Eq, PartialEq)]
+    struct DraftV2;
+
+    #[derive(Debug, Eq, PartialEq)]
+    struct DraftV3(DraftV2);
+
+    impl Versioned for DraftV1 {
+        const VERSION: ObjectVersion = ObjectVersion::new(1);
+        type Family = DraftVersions;
+    }
+
+    impl Versioned for DraftV2 {
+        const VERSION: ObjectVersion = ObjectVersion::new(2);
+        type Family = DraftVersions;
+    }
+
+    impl Versioned for DraftV3 {
+        const VERSION: ObjectVersion = ObjectVersion::new(3);
+        type Family = DraftVersions;
+    }
+
+    #[derive(Debug, Eq, PartialEq)]
+    enum DraftVersions {
+        V1(DraftV1),
+        V2(DraftV2),
+        V3(DraftV3),
+    }
+
+    impl VersionFamily for DraftVersions {
+        const ID: ObjectId = ObjectId::VaultName;
+        type Current = DraftV2;
+
+        fn version(&self) -> Result<ObjectVersion, VersionError> {
+            match self {
+                Self::V1(value) => VersionedObject::version_of(value),
+                Self::V2(value) => VersionedObject::version_of(value),
+                Self::V3(value) => VersionedObject::version_of(value),
+            }
+        }
+
+        fn advance(self) -> Self {
+            match self {
+                // A broken step skips the declared current revision.
+                Self::V1(_) => Self::V3(DraftV3(DraftV2)),
+                current @ (Self::V2(_) | Self::V3(_)) => current,
+            }
+        }
+
+        fn curr(self) -> Current<Self> {
+            match self {
+                Self::V1(_) => DraftV2,
+                Self::V2(value) | Self::V3(DraftV3(value)) => value,
+            }
+        }
+    }
+
+    const STALE_CURRENT: VersionError = VersionError::CurrentTooOld {
+        family: ObjectId::VaultName,
+        current: DraftV2::VERSION,
+        payload: DraftV3::VERSION,
+    };
+
+    #[test]
+    fn const_version_lookup_checks_the_concrete_payload_against_current() {
+        const OLDER: Result<ObjectVersion, VersionError> = VersionedObject::version_of(&DraftV1);
+        const NEWER: Result<ObjectVersion, VersionError> =
+            VersionedObject::version_of(&DraftV3(DraftV2));
+        assert_eq!(OLDER, Ok(DraftV1::VERSION));
+        assert_eq!(DraftVersions::V2(DraftV2).version(), Ok(DraftV2::VERSION));
+        assert_eq!(NEWER, Err(STALE_CURRENT));
+    }
+
+    #[test]
+    fn migration_propagates_version_errors_before_and_after_advancing() {
+        let request = Migration {
+            from: DraftV1::VERSION,
+            to: DraftV2::VERSION,
+        };
+        for source in [
+            DraftVersions::V3(DraftV3(DraftV2)),
+            DraftVersions::V1(DraftV1),
+        ] {
+            assert_eq!(
+                source.migrate(request),
+                Err(MigrationError::Version(STALE_CURRENT))
+            );
+        }
+    }
+
     // A test-only storage format. The parent keeps its schema and each nested
     // object retains its own version, even when they differ in the same record.
     #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -481,7 +561,7 @@ mod tests {
         const ID: ObjectId = ObjectId::EpochVaultName;
         type Current = LabelV1;
 
-        fn version(&self) -> ObjectVersion {
+        fn version(&self) -> Result<ObjectVersion, VersionError> {
             match self {
                 Self::V1(label) => VersionedObject::version_of(label),
             }
@@ -508,7 +588,7 @@ mod tests {
         const ID: ObjectId = ObjectId::StoredVaultYaml;
         type Current = ProfileV1;
 
-        fn version(&self) -> ObjectVersion {
+        fn version(&self) -> Result<ObjectVersion, VersionError> {
             match self {
                 Self::V1(value) => VersionedObject::version_of(value),
             }
@@ -607,7 +687,7 @@ mod tests {
             }
         }
 
-        fn version(&self) -> ObjectVersion {
+        fn version(&self) -> Result<ObjectVersion, VersionError> {
             match self {
                 Self::V1(value) => VersionedObject::version_of(value),
                 Self::V2(value) => VersionedObject::version_of(value),
@@ -677,7 +757,7 @@ mod tests {
             r#"{"version":"V1","data":{"mode":{"version":"V4","data":{"location":"Local"}},"label":{"version":"V1","data":"Shared"}}}"#
         );
         let reloaded: ProfileVersions = serde_json::from_str(&rewritten)?;
-        assert_eq!(reloaded.version(), ProfileV1::VERSION);
+        assert_eq!(reloaded.version()?, ProfileV1::VERSION);
         let unchanged = ProfileVersions::V1(reloaded.curr());
         assert_eq!(serde_json::to_string(&unchanged)?, rewritten);
         Ok(())

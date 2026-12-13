@@ -12,7 +12,7 @@ use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -61,7 +61,7 @@ impl VersionFamily for SecretTypeVersions {
     type Current = SecretTypeV1;
     const ID: ObjectId = ObjectId::SecretType;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -239,7 +239,7 @@ impl VersionFamily for RecordTypeDeclarationVersions {
     type Current = RecordTypeDeclarationV2;
     const ID: ObjectId = ObjectId::RecordTypeDeclaration;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

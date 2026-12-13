@@ -16,7 +16,7 @@
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -68,7 +68,7 @@ impl VersionFamily for VaultTypeVersions {
     type Current = VaultTypeV2;
     const ID: ObjectId = ObjectId::VaultType;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }
@@ -142,7 +142,7 @@ impl VersionFamily for ReplicationTypeVersions {
     type Current = ReplicationTypeV2;
     const ID: ObjectId = ObjectId::ReplicationType;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }
@@ -240,7 +240,7 @@ impl VersionFamily for SentinelConfigurationVersions {
     type Current = SentinelConfigurationV1;
     const ID: ObjectId = ObjectId::SentinelConfiguration;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

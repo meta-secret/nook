@@ -1,7 +1,7 @@
 //! Vault event envelope, typed domain operations, and signing helpers.
 
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationV1;
 use std::{fmt, str};
@@ -221,7 +221,7 @@ impl VersionFamily for VaultOperationVersions {
     const ID: ObjectId = ObjectId::VaultOperation;
     type Current = VaultOperationV2;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }
@@ -376,7 +376,7 @@ impl VersionFamily for VaultEventVersions {
     const ID: ObjectId = ObjectId::VaultEvent;
     type Current = VaultEventV2;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }
