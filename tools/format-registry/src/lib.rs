@@ -275,13 +275,21 @@ mod tests {
     }
 
     #[test]
-    fn only_the_two_keyring_families_keep_an_archive_only_v1() {
+    fn archive_only_v1_is_limited_to_retired_readers() {
         let v1 = ObjectVersion::new(1);
         let v2 = ObjectVersion::new(2);
         let mut payload = Unused::discovered();
         payload.version = v2;
         for id in [
+            ObjectId::BrowserGenerationState,
+            ObjectId::EpochMetadataState,
+            ObjectId::IdentityEvent,
+            ObjectId::IdentityProvenance,
             ObjectId::LocalIdentityKeyring,
+            ObjectId::StoredVaultYaml,
+            ObjectId::VaultEvent,
+            ObjectId::VaultMetaRecord,
+            ObjectId::VaultOperation,
             ObjectId::WrappedDeviceIdentity,
         ] {
             payload.id = id;
@@ -291,7 +299,7 @@ mod tests {
                     .eq([v1, v2].map(TypeRecord::archive_version))
             );
         }
-        payload.id = ObjectId::StoredVaultYaml;
+        payload.id = ObjectId::RecordTypeDeclaration;
         assert!(
             payload
                 .archive_versions()

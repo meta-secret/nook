@@ -113,7 +113,7 @@ pub(super) fn definition(value: &Value) -> Result<Value> {
 }
 
 /// Field-level custom serializers bypass the field type's normal Serde implementation.
-/// The epoch field adapters describe the two paths used by today's format; new hooks
+/// The vault-name adapter describes the signed checkpoint field. New hooks
 /// must be bound explicitly to an adapter which validates their implementation.
 pub(super) fn check_hooks(owner: &str, node: &Value) -> Result<()> {
     match node {
@@ -146,13 +146,10 @@ pub(super) fn check_hooks(owner: &str, node: &Value) -> Result<()> {
                             let syn::Lit::Str(hook) = expr.lit else {
                                 return Err(err("expected a string Serde codec path"));
                             };
-                            let known = owner == "nook_event_log::event::VaultOperation"
+                            let known = owner == "nook_event_log::event::VaultOperationV2"
                                 && option == "serialize_with"
-                                && matches!(
-                                    hook.value().as_str(),
-                                    "EpochMetadataState::serialize_epoch_metadata_state"
-                                        | "crate::EpochVaultName::serialize_epoch_vault_name"
-                                );
+                                && hook.value()
+                                    == "crate::EpochVaultName::serialize_epoch_vault_name";
                             if !known {
                                 return Err(err(format!(
                                     "custom Serde field codec {owner} {} requires an explicit wire adapter",

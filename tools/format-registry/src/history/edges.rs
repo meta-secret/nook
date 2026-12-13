@@ -165,7 +165,7 @@ fn every_independent_child_is_tagged_and_signed_inputs_stay_fixed()
             ("vault-operation", "epoch-metadata-state"),
             ("vault-operation", "epoch-vault-name"),
             ("epoch-metadata-state", "record-type-declaration"),
-            // Classification sees V1 records before conversion to projection V2.
+            // The partitioner classifies records before projection encoding.
             ("vault-meta-record", "secret-type"),
             ("vault-meta-record", "device-signing-public-key"),
         ])

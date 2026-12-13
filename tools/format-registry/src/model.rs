@@ -79,12 +79,22 @@ pub struct DiscoveredType {
 }
 
 impl DiscoveredType {
-    /// Both V1 writers stay in the permanent history. Neither has a live
-    /// decoder. All subsequent revisions still require a compiled payload.
+    /// These V1 writers remain archived after their readers were removed.
+    /// Every other revision must still have a compiled payload, including
+    /// the signed record declaration used by current checkpoints.
     pub(crate) fn archive_versions(&self) -> impl Iterator<Item = Version> {
         let retired = matches!(
             self.id,
-            ObjectId::LocalIdentityKeyring | ObjectId::WrappedDeviceIdentity
+            ObjectId::BrowserGenerationState
+                | ObjectId::EpochMetadataState
+                | ObjectId::IdentityEvent
+                | ObjectId::IdentityProvenance
+                | ObjectId::LocalIdentityKeyring
+                | ObjectId::StoredVaultYaml
+                | ObjectId::VaultEvent
+                | ObjectId::VaultMetaRecord
+                | ObjectId::VaultOperation
+                | ObjectId::WrappedDeviceIdentity
         )
         .then_some(ObjectVersion::new(1));
         retired

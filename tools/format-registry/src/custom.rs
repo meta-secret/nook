@@ -100,10 +100,10 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             }
             Ok(Some(json!({"indexedDbNamespaces":formats})))
         }
-        "nook_wasm::storage::generation::GenerationState" => {
+        "nook_wasm::storage::generation::GenerationStateV2" => {
             let storage = read(STORAGE)?;
             let mut variants = BTreeMap::<String, Vec<Value>>::new();
-            for arm in writer(&storage, "GenerationStateV1", "stored", "Self")? {
+            for arm in writer(&storage, "GenerationStateV2", "stored", "Self")? {
                 let name = variant_names(&arm.pat)?
                     .pop()
                     .ok_or("missing state variant")?;
@@ -132,13 +132,13 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             }
             Ok(Some(json!({"structuredCloneTypes":variants})))
         }
-        "nook_auth2::auth::multi_device::state::VaultMetaRecord" => {
+        "nook_auth2::auth::multi_device::state::VaultMetaRecordV2" => {
             let yaml = read(YAML)?;
-            let names = serialized_fields(&yaml, "StoredVaultYamlV1")?;
+            let names = serialized_fields(&yaml, "StoredVaultYamlV2")?;
             let mut sections = BTreeMap::new();
             for arm in writer(
                 &yaml,
-                "StoredVaultYamlV1",
+                "StoredVaultYamlV2",
                 "from_records",
                 "VaultMetaRecord",
             )? {
@@ -472,7 +472,7 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn physical_keys_identify_their_payload_and_ignore_the_cleanup_only_prefix() -> Result<()> {
+    fn physical_keys_identify_their_current_payload() -> Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let namespace = RecordNamespace(&root);
         for (path, revision, envelope) in [
@@ -518,7 +518,7 @@ mod tests {
         let scratch = tempdir()?;
         let target = scratch.path().join(path);
         fs::create_dir_all(target.parent().ok_or("missing storage directory")?)?;
-        let state = "nook_wasm::storage::generation::GenerationState";
+        let state = "nook_wasm::storage::generation::GenerationStateV2";
         let format = "nook_core::vault::vault_generation::VaultGenerationFormat";
         let value = "nook_core::vault::vault_generation::VaultGenerationValue";
         let writer = source
@@ -532,6 +532,10 @@ mod tests {
             );
         fs::write(&target, &writer)?;
         let changed = wire(scratch.path(), state)?.ok_or("missing state codec")?;
+        assert_eq!(
+            changed["indexedDbControlValues"]["Retained"],
+            json!([{"type":"string","prefix":"retained:","payload":"Sha256Hex"}])
+        );
         assert_eq!(
             changed["indexedDbControlValues"]["Staged"][0]["literal"],
             "pending"
@@ -560,10 +564,16 @@ mod tests {
         let scratch = tempdir()?;
         let target = scratch.path().join(path);
         fs::create_dir_all(target.parent().ok_or("missing model directory")?)?;
-        fs::write(&target,source.replace("pub(super) sentinel_shares: Vec<StoredSecretRecord>", "#[serde(rename = \"quorum_shares\")] pub(super) sentinel_shares: Vec<StoredSecretRecord>"))?;
+        fs::write(
+            &target,
+            source.replace(
+                "sentinel_shares: Vec<ProjectionRecord>",
+                "#[serde(rename = \"quorum_shares\")] sentinel_shares: Vec<ProjectionRecord>",
+            ),
+        )?;
         let value = wire(
             scratch.path(),
-            "nook_auth2::auth::multi_device::state::VaultMetaRecord",
+            "nook_auth2::auth::multi_device::state::VaultMetaRecordV2",
         )?
         .ok_or("missing YAML sections")?;
         assert_eq!(value["yamlSections"]["SentinelShare"], "quorum_shares");

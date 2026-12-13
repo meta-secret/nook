@@ -4,5 +4,21 @@
     "operation": "baseline",
     "summary": "The YAML writer places each classified record into secrets, auth, joins, members, or sentinel_shares. Section membership supplies the discriminator.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "The projection classifies records by app ID. Join requests require a signing key and secrets require a declared type.",
+    "details": [
+      {
+        "variants": [
+          "Join",
+          "Secret"
+        ],
+        "before": "Readers could accept a missing signing key or infer a secret kind.",
+        "after": "The reader rejects incomplete join requests and untyped secrets."
+      }
+    ]
   }
 ]
