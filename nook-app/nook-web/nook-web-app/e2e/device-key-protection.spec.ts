@@ -206,19 +206,19 @@ async function readActiveIdentityKeyringEntry(
   )
 
   const keyringRecord = requireRecord(parseJson(rawKeyring), 'identity keyring')
-  expect(keyringRecord.version).toBe(2)
-  const entriesValue = keyringRecord.entries
+  expect(keyringRecord.version).toBe('V2')
+  const keyringData = requireRecord(keyringRecord.data, 'identity keyring data')
+  const entriesValue = keyringData.entries
   if (!Array.isArray(entriesValue)) {
     throw new Error('Identity keyring entries were not an array.')
   }
   const entries: LocalIdentityKeyringEntrySnapshot[] = []
   for (const entryValue of entriesValue) {
     const entryRecord = requireRecord(entryValue, 'identity keyring entry')
-    const wrapped = entryRecord.wrappedAppKey
-    ok(Array.isArray(wrapped) && wrapped.length === 2)
-    ok(wrapped[0] === 1, 'Expected wrapped app key schema 1')
     const label = 'identity keyring wrapped app key'
-    const wrappedRecord = requireRecord(wrapped[1], label)
+    const wrapped = requireRecord(entryRecord.wrappedAppKey, label)
+    ok(wrapped.version === 'V1', 'Expected wrapped app key V1')
+    const wrappedRecord = requireRecord(wrapped.data, label)
     const protection = readStringProperty(wrappedRecord, 'protection', label)
     const wrappedAppKey =
       'ciphertext' in wrappedRecord

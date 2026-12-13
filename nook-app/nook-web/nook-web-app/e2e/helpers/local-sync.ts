@@ -1,6 +1,6 @@
 import { ok } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { isCollection, parseDocument, YAMLMap, YAMLSeq } from 'yaml'
+import { isMap, parseDocument } from 'yaml'
 import {
   githubBlobSha,
   githubCommitRepository,
@@ -47,31 +47,28 @@ export type E2eOauthFileStub =
 export function storeIdOfVaultYaml(yaml: string): string {
   const projection = parseDocument(yaml)
   ok(projection.errors.length === 0, 'Invalid local vault YAML')
-  const field = projection.get('store_id')
+  const root = projection.contents
+  ok(isMap(root), 'Invalid local vault projection')
   let id: unknown
-  switch (projection.get('schema_version')) {
-    case 1:
-      id = field
+  switch (root.get('version')) {
+    case 'V2': {
+      ok(root.items.length === 2, 'Invalid vault projection envelope')
+      const data = root.get('data')
+      ok(isMap(data) && !data.has('schema_version'), 'Invalid projection data')
+      const field = data.get('store_id')
+      ok(isMap(field) && field.items.length === 2, 'Invalid store ID mapping')
+      ok(field.get('version') === 'V1', 'Unsupported store ID version')
+      id = field.get('data')
       break
-    case 2:
-      ok(isCollection(field), 'Invalid versioned store ID')
-      switch (field.constructor) {
-        case YAMLMap:
-          ok(field.items.length === 2, 'Invalid store ID mapping')
-          ok(field.get('version') === 'V1', 'Unsupported store ID version')
-          id = field.get('data')
-          break
-        case YAMLSeq:
-          ok(field.items.length === 2, 'Invalid store ID tuple')
-          ok(field.get(0) === 1, 'Unsupported store ID version')
-          id = field.get(1)
-          break
-        default:
-          throw new Error('Invalid versioned store ID')
-      }
-      break
+    }
     default:
-      throw new Error('Unsupported local vault projection version')
+      ok(
+        !root.has('version') &&
+          !root.has('data') &&
+          root.get('schema_version') === 1,
+        'Unsupported local vault projection version',
+      )
+      id = root.get('store_id')
   }
   ok(typeof id === 'string' && id.trim().length > 0, 'Missing store ID')
   return id

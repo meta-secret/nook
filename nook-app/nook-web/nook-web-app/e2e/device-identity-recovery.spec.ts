@@ -117,22 +117,30 @@ async function readRecoveryStorage(
           transaction.onerror = () => reject(transaction.error)
           transaction.oncomplete = () => {
             db.close()
-            const keyringValue: unknown =
+            const field = (value: unknown, name: string): unknown =>
+              value &&
+              typeof value === 'object' &&
+              Object.getOwnPropertyDescriptor(value, name)?.value
+            const keyring: unknown =
               typeof identityKeyring.result === 'string'
                 ? JSON.parse(identityKeyring.result)
                 : {}
-            const entriesValue: unknown =
-              typeof keyringValue === 'object' &&
-              Object(keyringValue) === keyringValue
-                ? Object.getOwnPropertyDescriptor(keyringValue, 'entries')
-                    ?.value
-                : {}
-            const entryCount = Array.isArray(entriesValue)
-              ? entriesValue.length
-              : 0
+            let payload: unknown
+            switch (field(keyring, 'version')) {
+              case 'V2':
+                payload = field(keyring, 'data')
+                break
+              case 1:
+                payload = keyring
+                break
+            }
+            const entries = field(payload, 'entries')
+            const keyringStored =
+              typeof identityKeyring.result === 'string' &&
+              (!Array.isArray(entries) || entries.length > 0)
             resolve({
               wrappedIdentityStored: Boolean(
-                legacyWrapped.result || appKeyWrapped.result || entryCount > 0,
+                legacyWrapped.result || appKeyWrapped.result || keyringStored,
               ),
               registryStored: Boolean(registry.result),
             })
