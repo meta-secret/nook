@@ -6,7 +6,10 @@ pub(crate) use checkpoint::{GitHubCheckpoint, GitHubCheckpointVersions};
 mod compare;
 mod publication;
 
-use super::{GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead};
+use super::{
+    EntryKind, FileMode, GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead,
+    TreeConflict,
+};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
 use crate::storage::provider_request::ProviderRequestExt;
@@ -124,7 +127,7 @@ impl Inventory {
         let Some(id) = placed.event_id_from_path(&file.path) else {
             return Ok(());
         };
-        if !matches!(file.mode.as_str(), "100644" | "100755")
+        if !matches!(file.mode, FileMode::Regular | FileMode::Executable)
             || !matches!(file.kind, EntryKind::Blob)
             || file.path != placed.event_path(&id)
             || self.blobs.insert(id, file.sha).is_some()
@@ -235,19 +238,11 @@ struct PinnedTree {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
 struct File {
-    mode: String,
+    mode: FileMode,
     path: String,
     sha: GitSha,
     #[serde(rename = "type")]
     kind: EntryKind,
-}
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(serde::Serialize))]
-#[serde(rename_all = "lowercase")]
-enum EntryKind {
-    Blob,
-    Tree,
-    Commit,
 }
 
 enum DefaultBranch {
@@ -266,7 +261,7 @@ impl DefaultBranch {
             }
             StatusCode::CONFLICT
                 if serde_json::from_str::<GitHubTreeConflict>(text)
-                    .is_ok_and(|body| body.message == "Git Repository is empty.") =>
+                    .is_ok_and(|body| matches!(body.message, TreeConflict::EmptyRepository)) =>
             {
                 Ok(Self::Empty)
             }
@@ -533,7 +528,7 @@ mod tests {
                         path: self.placed.event_path(&self.id),
                         kind: EntryKind::Blob,
                         sha: GitSha("f".repeat(40)),
-                        mode: "100644".to_owned(),
+                        mode: FileMode::Regular,
                     }],
                     truncated: false,
                 }
@@ -678,7 +673,7 @@ mod tests {
                 path: other.event_path(&first.id),
                 kind: EntryKind::Blob,
                 sha: GitSha("f".repeat(40)),
-                mode: "100644".to_owned(),
+                mode: FileMode::Regular,
             });
             let stub = FetchStub::install(vec![
                 FetchRoute::failing("GET", "/commits?", 403),
@@ -722,7 +717,7 @@ mod tests {
         async fn empty_repository_does_not_hide_a_later_legacy_write() -> anyhow::Result<()> {
             let first = Revision::original()?;
             let empty = GitHubTreeConflict {
-                message: "Git Repository is empty.".to_owned(),
+                message: TreeConflict::EmptyRepository,
             };
             let stub = FetchStub::install(vec![
                 FetchRoute {

@@ -13,10 +13,7 @@ use nook_app_common::{
 use rexie::TransactionMode;
 
 use super::RetiredInstallation;
-use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer as _, Serialize};
-use serde_json::Deserializer;
-use std::fmt;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum RecoveryCleanupState {
@@ -63,26 +60,14 @@ impl VersionFamily for LocalIdentityRecoveryVersions {
 }
 
 // A positional array cannot identify the target of a destructive cleanup.
-struct CleanupObject;
-
-impl<'de> Visitor<'de> for CleanupObject {
-    type Value = LocalIdentityRecoveryV1;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a local identity recovery object")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        LocalIdentityRecoveryV1::deserialize(MapAccessDeserializer::new(map))
-    }
-}
-
 impl LocalIdentityRecoveryV1 {
     fn decode(raw: &str) -> Result<LocalIdentityRecovery, NookError> {
-        let mut decoder = Deserializer::from_str(raw);
-        let stored = decoder
-            .deserialize_map(CleanupObject)
-            .and_then(|stored| decoder.end().map(|()| stored))
+        if !raw.trim_start().starts_with('{') {
+            return Err(NookError::IndexedDb(
+                "Recovery cleanup decode error.".to_owned(),
+            ));
+        }
+        let stored = serde_json::from_str(raw)
             .map_err(|_| NookError::IndexedDb("Recovery cleanup decode error.".to_owned()))?;
         Ok(LocalIdentityRecoveryVersions::V1(stored).curr())
     }

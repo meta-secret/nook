@@ -199,7 +199,7 @@ impl NookEnrollmentProvider {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 joiner_identity_kind,
                 ..
-            }) => Ok(joiner_identity_kind.clone()),
+            }) => Ok(joiner_identity_kind.as_str().to_owned()),
             _ => Err(NookError::invariant(
                 "enrollment provider does not require a shared joiner identity",
             )

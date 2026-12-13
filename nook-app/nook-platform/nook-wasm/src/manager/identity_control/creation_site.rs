@@ -21,7 +21,10 @@ impl<'a> SiteObservation<'a> {
         };
         // The origin carries no page data. In particular, skip extension IDs.
         let location = window.location();
-        let Ok("https:" | "http:") = location.protocol().as_deref() else {
+        let Ok(protocol) = location.protocol() else {
+            return CreationSite::Unavailable;
+        };
+        let Ok(_) = protocol.parse::<crate::passkey_browser::WebProtocol>() else {
             return CreationSite::Unavailable;
         };
         let Ok(raw) = location.origin() else {

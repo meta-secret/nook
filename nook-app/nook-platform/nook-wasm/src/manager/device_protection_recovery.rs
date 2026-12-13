@@ -96,12 +96,7 @@ impl NookVaultManager {
             wrapped_identity: wrapped,
             ..
         } = *identity;
-        DeviceProtectionStatus::from_persisted(wrapped.protection_mode()).map_err(|_| {
-            NookError::IndexedDb(format!(
-                "Unsupported persisted device-protection status: {}",
-                wrapped.protection_mode()
-            ))
-        })
+        Ok(DeviceProtectionStatus::from(wrapped.protection_mode()))
     }
 
     pub(super) fn clear_failed_device_protection(&mut self) {

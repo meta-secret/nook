@@ -65,7 +65,8 @@ impl GenerationDatabase {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, strum::AsRefStr, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub(crate) enum GenerationStateV1 {
     Empty,
     Staged,
@@ -86,11 +87,10 @@ impl GenerationStateV1 {
     fn stored(&self) -> Option<String> {
         match self {
             Self::Empty => None,
-            Self::Staged => Some("staged".to_owned()),
-            Self::Active => Some("active".to_owned()),
-            Self::Retained(None) => Some("retained".to_owned()),
-            Self::Retained(Some(seal)) => Some(format!("retained:{seal}")),
-            Self::Retired => Some("retired".to_owned()),
+            Self::Staged | Self::Active | Self::Retained(None) | Self::Retired => {
+                Some(self.as_ref().to_owned())
+            }
+            Self::Retained(Some(seal)) => Some(format!("{}:{seal}", self.as_ref())),
         }
     }
 }

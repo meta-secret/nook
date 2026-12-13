@@ -203,7 +203,11 @@ impl ICloudDiscovery {
         placed: &PlacedNamespace,
         ids: &BTreeSet<EventId>,
     ) -> Result<Self, NookError> {
-        if checkpoint.target.zone_name == "_defaultZone"
+        if checkpoint
+            .target
+            .zone_name
+            .parse::<super::ReservedZone>()
+            .is_ok()
             || checkpoint.scope != ICloudCheckpoint::scope(&checkpoint.target, placed, ids)?
         {
             return Err(NookError::CloudInventoryConflict);

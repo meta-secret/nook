@@ -21,14 +21,14 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 struct DriveFolderCreateRequest<'a> {
     name: &'a str,
-    mime_type: &'static str,
+    mime_type: nook_core::DriveMimeType,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DriveFolderPermissionRequest<'a> {
     #[serde(rename = "type")]
-    permission_type: &'static str,
-    role: &'static str,
+    permission_type: nook_core::DrivePermissionType,
+    role: nook_core::DrivePermissionRole,
     email_address: &'a str,
 }
 
@@ -158,7 +158,7 @@ impl DriveStorageClient<'_> {
                     .header("Content-Type", "application/json")
                     .json(&DriveFolderCreateRequest {
                         name: folder_name,
-                        mime_type: nook_core::DRIVE_FOLDER_MIME_TYPE,
+                        mime_type: nook_core::DriveMimeType::Folder,
                     }),
             )
             .await?;
@@ -199,8 +199,8 @@ impl DriveStorageClient<'_> {
                     .bearer_auth(token)
                     .header("Content-Type", "application/json")
                     .json(&DriveFolderPermissionRequest {
-                        permission_type: "user",
-                        role: "writer",
+                        permission_type: nook_core::DrivePermissionType::User,
+                        role: nook_core::DrivePermissionRole::Writer,
                         email_address: email,
                     }),
             )

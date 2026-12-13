@@ -347,6 +347,14 @@ impl NookLocalFolderConfig {
     }
 }
 
+#[derive(strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+enum FolderPermission {
+    Granted,
+    Prompt,
+    Denied,
+}
+
 impl FolderObject<'_> {
     pub(super) async fn observe_write_permission(&self) -> Result<(), NookError> {
         let handle = self.object;
@@ -367,7 +375,10 @@ impl FolderObject<'_> {
         .resolve("queryPermission failed")
         .await?
         .as_string();
-        if current.as_deref().is_none_or(|state| state == "granted") {
+        if current
+            .as_deref()
+            .is_none_or(|state| matches!(state.parse(), Ok(FolderPermission::Granted)))
+        {
             return Ok(());
         }
 
@@ -390,7 +401,10 @@ impl FolderObject<'_> {
         .resolve("requestPermission failed")
         .await?
         .as_string();
-        if requested.as_deref() != Some("granted") {
+        if !requested
+            .as_deref()
+            .is_some_and(|state| matches!(state.parse(), Ok(FolderPermission::Granted)))
+        {
             return Err(NookError::Database(
                 "Folder permission was not granted.".to_owned(),
             ));

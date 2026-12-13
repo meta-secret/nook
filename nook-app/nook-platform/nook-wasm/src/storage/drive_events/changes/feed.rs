@@ -94,7 +94,7 @@ impl From<Option<ChangedFile>> for ChangeDetails {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ChangedFile {
-    mime_type: String,
+    mime_type: nook_core::DriveMimeType,
     trashed: bool,
     // Drive can omit parents when the user cannot see the containing folder.
     #[serde(default)]
@@ -136,7 +136,7 @@ impl DriveIndex {
             (true, ChangeDetails::Removed) if known => {}
             (true, ChangeDetails::Removed) => return Ok(FeedResult::InspectFolder(self)),
             (false, ChangeDetails::Present(file)) if file.metadata.id == file_id => {
-                if file.mime_type == "application/vnd.google-apps.folder"
+                if file.mime_type == nook_core::DriveMimeType::Folder
                     || file_id == self.parent.folder_id
                     || file.parents.is_empty()
                 {

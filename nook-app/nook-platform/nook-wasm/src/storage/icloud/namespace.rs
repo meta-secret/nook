@@ -34,7 +34,7 @@ const DELETE_BATCH: usize = 200;
 struct RecordQuery<'a> {
     web_auth_token: &'a str,
     target: &'a ICloudSharedTarget,
-    comparator: &'static str,
+    comparator: super::wire::Comparator,
     location: &'a str,
 }
 
@@ -131,7 +131,7 @@ impl ICloudEventStore<'_> {
         let records = Self::query_records(RecordQuery {
             web_auth_token: token,
             target,
-            comparator: "BEGINS_WITH",
+            comparator: super::wire::Comparator::BeginsWith,
             location: prefix,
         })
         .await?;
@@ -178,7 +178,7 @@ impl ICloudEventStore<'_> {
                     operations: batch
                         .iter()
                         .map(|name| ICloudDeleteOperation {
-                            operation_type: "forceDelete",
+                            operation_type: super::wire::RecordOperation::ForceDelete,
                             record: ICloudRecordReference {
                                 record_name: name.clone(),
                             },

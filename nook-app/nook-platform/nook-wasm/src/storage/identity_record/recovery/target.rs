@@ -36,3 +36,25 @@ impl RecoveryScope {
         matches!(self, Self::LocalIdentity(retired) if &retired.identity_id == identity_id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_the_released_nullable_app_id() -> anyhow::Result<()> {
+        for (raw, expected) in [
+            ("null", RetiredInstallation::Unattributed),
+            (
+                r#""0123456789abcdef""#,
+                RetiredInstallation::App(AppId::parse("0123456789abcdef")?),
+            ),
+        ] {
+            let target: RetiredInstallation = serde_json::from_str(raw)?;
+            assert_eq!(target, expected);
+            assert_eq!(serde_json::to_string(&target)?, raw);
+        }
+        assert!(serde_json::from_str::<RetiredInstallation>(r#""bad-id""#).is_err());
+        Ok(())
+    }
+}

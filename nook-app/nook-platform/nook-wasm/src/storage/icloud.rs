@@ -60,7 +60,7 @@ const ICLOUD_ENVIRONMENT: &str = match option_env!("NOOK_ICLOUD_ENVIRONMENT") {
     Some(value) => value,
     None => "production",
 };
-const ICLOUD_EVENT_RECORD_TYPE: &str = "NookLogEvent";
+const ICLOUD_EVENT_RECORD_TYPE: wire::RecordKind = wire::RecordKind::NookLogEvent;
 const ICLOUD_CONTENT_FIELD: &str = "content";
 const ICLOUD_EVENT_ID_FIELD: &str = "event_id";
 /// Queryable field naming the log a record belongs to: `vault:<store>` or
@@ -195,7 +195,7 @@ impl ICloudEventStore<'_> {
                     query: ICloudQuery {
                         record_type: ICLOUD_EVENT_RECORD_TYPE,
                         filter_by: vec![ICloudFilter {
-                            comparator: "EQUALS",
+                            comparator: wire::Comparator::Equals,
                             field_name: ICLOUD_LOCATION_FIELD,
                             field_value: ICloudTextField {
                                 value: namespace.clone(),

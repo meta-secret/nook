@@ -92,7 +92,7 @@ impl Comparison {
             }
             next.insert(
                 File {
-                    mode: "100644".into(),
+                    mode: super::FileMode::Regular,
                     path: file.filename,
                     sha: file.sha,
                     kind: super::EntryKind::Blob,

@@ -100,6 +100,13 @@ pub(crate) struct LocalFolderEventFile {
 pub(crate) struct OpenedLocalFolder {
     root: Object,
 }
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+enum FolderEntryKind {
+    File,
+    Directory,
+}
+
 struct LocalFolderEventName<'a> {
     name: &'a str,
 }
@@ -249,18 +256,17 @@ impl FolderObject<'_> {
         Ok(children)
     }
 
-    fn is_kind(handle: &Object, kind: &str) -> Result<bool, NookError> {
+    fn is_kind(handle: &Object, kind: FolderEntryKind) -> Result<bool, NookError> {
         Ok(FolderObject::new(handle)
             .property("kind")?
             .as_string()
-            .as_deref()
-            == Some(kind))
+            .is_some_and(|value| value.parse::<FolderEntryKind>() == Ok(kind)))
     }
 
     async fn event_entries(&self) -> Result<Vec<(String, Object)>, NookError> {
         let mut entries = Vec::new();
         for (name, handle) in self.named_children().await? {
-            if Self::is_kind(&handle, "file")?
+            if Self::is_kind(&handle, FolderEntryKind::File)?
                 && matches!(
                     LocalFolderEventName::new(&name).event_id(),
                     FolderEventName::Event(_)
@@ -276,7 +282,7 @@ impl FolderObject<'_> {
     async fn directory_names(&self) -> Result<Vec<String>, NookError> {
         let mut names = Vec::new();
         for (name, handle) in self.named_children().await? {
-            if Self::is_kind(&handle, "directory")? && !name.is_empty() {
+            if Self::is_kind(&handle, FolderEntryKind::Directory)? && !name.is_empty() {
                 names.push(name);
             }
         }

@@ -17,6 +17,30 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions, PublicKeyCredential};
 
+#[derive(strum::EnumString)]
+pub(crate) enum WebProtocol {
+    #[strum(serialize = "https:")]
+    Https,
+    #[strum(serialize = "http:")]
+    Http,
+}
+
+#[derive(strum::EnumString)]
+enum CeremonyException {
+    #[strum(serialize = "NotAllowedError")]
+    NotAllowed,
+    #[strum(serialize = "SecurityError")]
+    Security,
+    #[strum(serialize = "AbortError")]
+    Abort,
+    #[strum(serialize = "InvalidStateError")]
+    InvalidState,
+    #[strum(serialize = "NotSupportedError")]
+    NotSupported,
+    #[strum(serialize = "ConstraintError")]
+    Constraint,
+}
+
 /// Browser property reports retain undefined versus explicit null at the JS edge.
 pub(crate) enum BrowserObjectProperty {
     Undefined,
@@ -276,14 +300,14 @@ impl BrowserPasskeyClient {
         let name = Reflect::get(error, &JsString::from("name"))
             .ok()
             .and_then(|value| value.as_string());
-        let refusal = match name.as_deref() {
-            Some("NotAllowedError") => PasskeyRefusal::CeremonyNotAllowed,
-            Some("SecurityError") => PasskeyRefusal::CeremonyBlocked,
-            Some("AbortError") => PasskeyRefusal::CeremonyAborted,
-            Some("InvalidStateError") => PasskeyRefusal::CredentialExcluded,
-            Some("NotSupportedError") => PasskeyRefusal::CeremonyUnsupported,
-            Some("ConstraintError") => PasskeyRefusal::CeremonyConstraint,
-            _ => PasskeyRefusal::AuthenticatorFailed,
+        let refusal = match name.and_then(|name| name.parse::<CeremonyException>().ok()) {
+            Some(CeremonyException::NotAllowed) => PasskeyRefusal::CeremonyNotAllowed,
+            Some(CeremonyException::Security) => PasskeyRefusal::CeremonyBlocked,
+            Some(CeremonyException::Abort) => PasskeyRefusal::CeremonyAborted,
+            Some(CeremonyException::InvalidState) => PasskeyRefusal::CredentialExcluded,
+            Some(CeremonyException::NotSupported) => PasskeyRefusal::CeremonyUnsupported,
+            Some(CeremonyException::Constraint) => PasskeyRefusal::CeremonyConstraint,
+            None => PasskeyRefusal::AuthenticatorFailed,
         };
         NookError::Refusal(Refusal::Passkey(refusal))
     }

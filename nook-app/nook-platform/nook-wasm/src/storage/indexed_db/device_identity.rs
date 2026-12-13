@@ -38,12 +38,7 @@ impl NookDatabase {
             wrapped_identity: wrapped,
             ..
         } = *identity;
-        DeviceProtectionStatus::from_persisted(wrapped.protection_mode()).map_err(|_| {
-            NookError::IndexedDb(format!(
-                "Unsupported persisted device-protection status: {}",
-                wrapped.protection_mode()
-            ))
-        })
+        Ok(DeviceProtectionStatus::from(wrapped.protection_mode()))
     }
 }
 
@@ -184,8 +179,14 @@ mod tests {
                 "wrapped device identity record should exist",
             )),
         }?;
-        assert_eq!(reloaded.protection_mode(), "passkey");
-        assert_eq!(reloaded.device_mode()?, "standard");
+        assert_eq!(
+            reloaded.protection_mode(),
+            nook_core::DeviceProtectionMode::Passkey
+        );
+        assert_eq!(
+            reloaded.device_mode()?,
+            nook_core::PasskeyDeviceProtectionMode::Standard
+        );
         assert_eq!(
             NookDatabase::device_identity_device_mode().await?,
             DeviceProtectionDeviceModeState::Standard

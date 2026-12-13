@@ -22,7 +22,11 @@ use nook_core::{EventId, LocalEventStore};
 
 const EVENT_LOG_MODE_KEY: &str = "event_log:mode";
 pub(crate) const SIGNING_SEED_KEY: &str = "signing_seed";
-const EVENT_LOG_ACTIVE: &str = "event_log";
+#[derive(strum::EnumString, strum::AsRefStr)]
+#[strum(serialize_all = "snake_case")]
+enum StorageMode {
+    EventLog,
+}
 const STORE_VAULT: &str = "vault";
 const STORE_EVENTS: &str = "events";
 pub(super) const STORE_PROJECTIONS: &str = "projections";
@@ -279,7 +283,7 @@ impl NookDatabase {
 impl NookDatabase {
     pub(crate) async fn is_event_log_mode() -> Result<bool, NookError> {
         Ok(
-            matches!(NookDatabase::vault_get(EVENT_LOG_MODE_KEY).await?, StoredStringRecord::Stored(value) if value == EVENT_LOG_ACTIVE),
+            matches!(NookDatabase::vault_get(EVENT_LOG_MODE_KEY).await?, StoredStringRecord::Stored(value) if value.parse::<StorageMode>().is_ok()),
         )
     }
 }
@@ -288,7 +292,7 @@ impl NookDatabase {
     pub(crate) async fn set_event_log_mode() -> Result<(), NookError> {
         NookDatabase::vault_put(EventDbVaultPut {
             key: EVENT_LOG_MODE_KEY,
-            value: EVENT_LOG_ACTIVE,
+            value: StorageMode::EventLog.as_ref(),
         })
         .await
     }

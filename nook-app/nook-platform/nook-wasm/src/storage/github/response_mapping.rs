@@ -50,11 +50,28 @@ struct GitHubFileResponse {
     content: String,
 }
 
+#[derive(Deserialize, Debug, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+#[serde(from = "String")]
+enum ContentsKind {
+    File,
+    Dir,
+    Symlink,
+    Submodule,
+    Other,
+}
+
+impl From<String> for ContentsKind {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Other)
+    }
+}
+
 #[derive(Deserialize)]
 struct GitHubDirEntry {
     name: String,
     #[serde(rename = "type")]
-    entry_type: String,
+    entry_type: ContentsKind,
 }
 
 #[derive(Deserialize)]
@@ -132,7 +149,7 @@ impl GitHubApiResponses {
         Ok(
             if entries
                 .iter()
-                .any(|item| item.name == path && item.entry_type == "file")
+                .any(|item| item.name == path && item.entry_type == ContentsKind::File)
             {
                 GitHubDirectoryListing::FileListed
             } else {
@@ -209,8 +226,8 @@ mod tests {
             anyhow::bail!("file and directory fixtures must be present");
         };
         assert_eq!(first.name, "vault.yaml");
-        assert_eq!(first.entry_type, "file");
-        assert_eq!(second.entry_type, "dir");
+        assert_eq!(first.entry_type, ContentsKind::File);
+        assert_eq!(second.entry_type, ContentsKind::Dir);
 
         Ok(())
     }
