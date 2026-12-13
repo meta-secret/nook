@@ -5,14 +5,14 @@ import initNookWasm, {
   NookVaultManager,
   s3_provider_draft,
   type AuthProvidersSnapshot,
-  type IdentityControlSnapshot,
+  type KeyringControlSnapshot,
   type StorageProvider,
 } from '$app-wasm'
 import { en } from '../../fixtures/locales'
 import {
-  IdentitySwitch,
-  IdentitySwitchOutcome,
-} from '$lib/components/identities/identity-switch'
+  KeyringSwitch,
+  KeyringSwitchOutcome,
+} from '$lib/components/keyrings/keyring-switch'
 import {
   DeviceProtectionActionOutcome,
   DeviceProtectionActions,
@@ -20,7 +20,7 @@ import {
 import { WorkspaceLocation } from '$lib/app/workspace-route'
 import { GuidedKeyringInviteActions } from '$lib/vault/guided-keyring-invite'
 import { saveCurrentKeyringCloud } from '$lib/vault/guided-keyring-cloud'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { ProviderRowFixture } from '../provider-fixtures'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
@@ -33,9 +33,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const member: IdentityControlSnapshot = {
-  identityId: 'idn_familyabc',
-  identityLabel: 'Family',
+const member: KeyringControlSnapshot = {
+  keyringId: 'idn_familyabc',
+  keyringLabel: 'Family',
   standing: 'member',
   members: [],
   devices: [],
@@ -74,13 +74,13 @@ function keyring(rows: StorageProvider[] = [savedCloud, sibling]) {
     .mockImplementation(async (snapshot) => {
       sealed = snapshot
     })
-  vi.spyOn(manager, 'identity_control_snapshot').mockResolvedValue(member)
-  vi.spyOn(manager, 'identity_replication_providers').mockImplementation(
+  vi.spyOn(manager, 'keyring_control_snapshot').mockResolvedValue(member)
+  vi.spyOn(manager, 'keyring_replication_providers').mockImplementation(
     async (snapshot) => snapshot,
   )
   const publish = vi
-    .spyOn(vault.identityControl, 'syncWithMounts')
-    .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    .spyOn(vault.keyringControl, 'syncWithMounts')
+    .mockResolvedValue(ok(KeyringActionOutcome.Completed))
   const actions = new GuidedKeyringInviteActions(vault)
   return { actions, vault, manager, persist, publish, read: () => sealed }
 }
@@ -88,7 +88,7 @@ function keyring(rows: StorageProvider[] = [savedCloud, sibling]) {
 test('restoring a scoped room unlocks only on demand, verifies its mounted member, and performs no writes', async () => {
   const { actions, vault, persist, publish } = keyring()
   const invite: Parameters<typeof WorkspaceLocation.keyringInvite>[0] = {
-    identityId: member.identityId,
+    keyringId: member.keyringId,
     mountId: savedCloud.id,
   }
   WorkspaceLocation.keyringInvite(invite).navigate()
@@ -96,7 +96,7 @@ test('restoring a scoped room unlocks only on demand, verifies its mounted membe
   await actions.restore()
   expect(vault.guidedKeyringInvite).toMatchObject({
     phase: 'unlock',
-    identityId: member.identityId,
+    keyringId: member.keyringId,
   })
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   const opened = vi.spyOn(vault, 'openActiveVault')
@@ -104,7 +104,7 @@ test('restoring a scoped room unlocks only on demand, verifies its mounted membe
   expect(vault.guidedKeyringInvite).toMatchObject({
     phase: 'ready',
     mountId: savedCloud.id,
-    label: member.identityLabel,
+    label: member.keyringLabel,
   })
   expect(opened).not.toHaveBeenCalled()
   expect(vault.issuedEnrollment).toBe(false)
@@ -114,13 +114,13 @@ test('restoring a scoped room unlocks only on demand, verifies its mounted membe
 
 test.each([
   ['idn_otherkeyring', savedCloud.id],
-  [member.identityId, 'unsealed'],
+  [member.keyringId, 'unsealed'],
 ])(
   'a URL naming a different keyring or mount cannot publish or issue',
-  async (identityId, mountId) => {
+  async (keyringId, mountId) => {
     const { actions, vault, persist, publish } = keyring()
     const invite: Parameters<typeof WorkspaceLocation.keyringInvite>[0] = {
-      identityId,
+      keyringId,
       mountId,
     }
     WorkspaceLocation.keyringInvite(invite).navigate()
@@ -137,7 +137,7 @@ test('selecting a configured cloud keeps its ID, every sibling row, and the loca
   const configuration = S3ConnectionFixture.configuration()
   const selected: Parameters<typeof saveCurrentKeyringCloud>[0] = {
     vault,
-    identityId: member.identityId,
+    keyringId: member.keyringId,
     draft: s3_provider_draft(configuration),
     source: { kind: 's3', configuration },
     current: () => true,
@@ -155,9 +155,9 @@ test('leaving Step 02 during the native read discards the selected cloud and the
   const { actions, vault, manager, persist, publish } = keyring()
   const configuration = S3ConnectionFixture.configuration()
   const cloud: Parameters<GuidedKeyringInviteActions['begin']>[0] = {
-    identityId: member.identityId,
-    label: member.identityLabel,
-    switchIdentity: false,
+    keyringId: member.keyringId,
+    label: member.keyringLabel,
+    switchKeyring: false,
     cloud: {
       draft: s3_provider_draft(configuration),
       source: { kind: 's3', configuration },
@@ -193,7 +193,7 @@ test('an additional selected cloud is sealed once and retry preserves the origin
   const configuration = S3ConnectionFixture.configuration()
   const selection: Parameters<typeof saveCurrentKeyringCloud>[0] = {
     vault,
-    identityId: member.identityId,
+    keyringId: member.keyringId,
     draft: s3_provider_draft(configuration),
     source: { kind: 's3', configuration },
     current: () => true,
@@ -206,13 +206,13 @@ test('an additional selected cloud is sealed once and retry preserves the origin
 })
 
 function selectedMember(
-  switchIdentity = false,
+  switchKeyring = false,
 ): Parameters<GuidedKeyringInviteActions['begin']>[0] {
   const configuration = S3ConnectionFixture.configuration()
   return {
-    identityId: member.identityId,
-    label: member.identityLabel,
-    switchIdentity,
+    keyringId: member.keyringId,
+    label: member.keyringLabel,
+    switchKeyring,
     cloud: {
       draft: s3_provider_draft(configuration),
       source: { kind: 's3', configuration },
@@ -251,11 +251,11 @@ test('a refused invitation URL leaves a retryable saved mount and changes route 
 
 test('the initial requested ceremony remains pending only while the real assertion runs, and dismissal leaves an explicit unlock', async () => {
   const { actions, vault, persist } = keyring()
-  vi.spyOn(IdentitySwitch.prototype, 'select').mockImplementation(
+  vi.spyOn(KeyringSwitch.prototype, 'select').mockImplementation(
     async ({ transition }) => {
       transition?.selected()
       vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
-      return IdentitySwitchOutcome.Locked
+      return KeyringSwitchOutcome.Locked
     },
   )
   let dismiss: () => void = () => {
@@ -288,13 +288,13 @@ test('the initial requested ceremony remains pending only while the real asserti
 
 test('a rejected handoff never leaves the general access gate pending or clears someone else’s transition', async () => {
   const { actions, vault } = keyring()
-  vi.spyOn(IdentitySwitch.prototype, 'select').mockRejectedValue(
+  vi.spyOn(KeyringSwitch.prototype, 'select').mockRejectedValue(
     new Error('internal test diagnostics'),
   )
   for (const pending of [false, true]) {
-    vault.identityTransitionPending = pending
+    vault.keyringTransitionPending = pending
     await actions.begin(selectedMember(true))
     expect(vault.guidedKeyringInvite).toMatchObject({ phase: 'failed' })
-    expect(vault.identityTransitionPending).toBe(pending)
+    expect(vault.keyringTransitionPending).toBe(pending)
   }
 })

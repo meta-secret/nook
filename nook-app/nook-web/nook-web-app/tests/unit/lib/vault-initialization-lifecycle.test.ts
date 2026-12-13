@@ -417,7 +417,7 @@ describe('vault initialization lifecycle', () => {
     try {
       fixture.prepareManagerStartup()
       vi.spyOn(fixture.manager, 'device_protection_status').mockRejectedValue(
-        new Error('identity directory cannot be read'),
+        new Error('keyring directory cannot be read'),
       )
 
       await fixture.lifecycle.initOnce()
@@ -427,7 +427,7 @@ describe('vault initialization lifecycle', () => {
       )
       expect(fixture.state.errorMsg).toBe(
         new NativeVaultStorageFailure(
-          new Error('identity directory cannot be read'),
+          new Error('keyring directory cannot be read'),
         ).translationKey,
       )
     } finally {

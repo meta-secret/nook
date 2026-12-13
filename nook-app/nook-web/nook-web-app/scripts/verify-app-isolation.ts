@@ -315,7 +315,7 @@ const sharedBindings = await readFile(
 for (const requiredExport of [
   'configure_vault_application',
   'configured_vault_application',
-  'add_identity_member',
+  'add_keyring_member',
 ]) {
   if (!sharedBindings.includes(requiredExport)) {
     throw new Error(`Shared WASM is missing ${requiredExport}.`)

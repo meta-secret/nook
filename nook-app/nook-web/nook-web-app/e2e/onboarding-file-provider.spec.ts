@@ -6,11 +6,11 @@ import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
   beginAddSyncProvider,
   addSecret,
-  expectIdentityMembers,
+  expectKeyringMembers,
   assertVaultReady,
-  E2E_IDENTITY_PASSPHRASE,
-  openVaultAfterIdentityJoin,
-  redeemIdentityEnrollmentCode,
+  E2E_KEYRING_PASSPHRASE,
+  openVaultAfterKeyringJoin,
+  redeemKeyringEnrollmentCode,
   waitForVaultAppMount,
   connectGoogleDriveGenesisDevice,
   createLocalVaultOnLogin,
@@ -146,7 +146,7 @@ test.describe('file sync provider onboarding', () => {
     await openOnboardDevicePanel(deviceA)
     const linkInput = await submitOnboardEnrollmentCode(
       deviceA,
-      E2E_IDENTITY_PASSPHRASE,
+      E2E_KEYRING_PASSPHRASE,
       { inviteAccount: E2E_GOOGLE_ACCOUNT_EMAIL },
     )
     const enrollmentLink = (await linkInput.inputValue()).trim()
@@ -157,10 +157,10 @@ test.describe('file sync provider onboarding', () => {
     await installSyncRemote(deviceB, target)
     await deviceB.goto(localizeAppLinkForE2e(deviceA, enrollmentLink))
     await waitForVaultAppMount(deviceB)
-    await redeemIdentityEnrollmentCode(deviceB, E2E_IDENTITY_PASSPHRASE)
+    await redeemKeyringEnrollmentCode(deviceB, E2E_KEYRING_PASSPHRASE)
     await Promise.all([
-      expectIdentityMembers(deviceA, 2),
-      openVaultAfterIdentityJoin(deviceB),
+      expectKeyringMembers(deviceA, 2),
+      openVaultAfterKeyringJoin(deviceB),
     ])
     await assertVaultReady(deviceB)
     // The vault name travels encrypted in the vault's event log, so the joined
@@ -238,9 +238,9 @@ test.describe('Google Drive authorized accounts', () => {
     await expect(
       accounts.getByTestId(`authorized-account-${ownerEmail}`),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-    await owner.getByTestId('identity-page-back').click()
+    await owner.getByTestId('keyring-page-back').click()
     await expect(
-      owner.getByTestId('identity-panel-provider-oauth-file'),
+      owner.getByTestId('keyring-panel-provider-oauth-file'),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await openStorageSettings(owner)
     await expect(
@@ -271,7 +271,7 @@ test.describe('Google Drive authorized accounts', () => {
       accounts.getByTestId(`authorized-account-remove-${collaboratorEmail}`),
     ).toBeVisible()
 
-    // The identity-namespaced row keeps each vault in its own child folder.
+    // The keyring-namespaced row keeps each vault in its own child folder.
     await expect
       .poll(() => driveStub.getEventFileCount(), {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -295,7 +295,7 @@ test.describe('Google Drive authorized accounts', () => {
     ).toBeEnabled()
     const linkInput = await submitOnboardEnrollmentCode(
       owner,
-      E2E_IDENTITY_PASSPHRASE,
+      E2E_KEYRING_PASSPHRASE,
       { inviteAccount: collaboratorEmail },
     )
     const enrollmentLink = (await linkInput.inputValue()).trim()
@@ -322,7 +322,7 @@ test.describe('Google Drive authorized accounts', () => {
       await expect(stranger.getByTestId('join-this-device')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await unlockInviteForCloud(stranger, E2E_IDENTITY_PASSPHRASE)
+      await unlockInviteForCloud(stranger, E2E_KEYRING_PASSPHRASE)
       await connectInvitedCloud(
         stranger,
         stranger.getByTestId('join-cloud-error'),
@@ -352,10 +352,10 @@ test.describe('Google Drive authorized accounts', () => {
       await expect(collaborator.getByTestId('join-this-device')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await redeemIdentityEnrollmentCode(collaborator, E2E_IDENTITY_PASSPHRASE)
+      await redeemKeyringEnrollmentCode(collaborator, E2E_KEYRING_PASSPHRASE)
       await Promise.all([
-        expectIdentityMembers(owner, 2),
-        openVaultAfterIdentityJoin(collaborator),
+        expectKeyringMembers(owner, 2),
+        openVaultAfterKeyringJoin(collaborator),
       ])
       await assertVaultReady(collaborator)
       await waitForSecretOnDevice(collaborator, secretKey)
@@ -568,7 +568,7 @@ test.describe('iCloud provider setup', () => {
 
     const linkInput = await submitOnboardEnrollmentCode(
       page,
-      E2E_IDENTITY_PASSPHRASE,
+      E2E_KEYRING_PASSPHRASE,
       { inviteAccount: memberEmail },
     )
     expect((await linkInput.inputValue()).trim()).toContain('#enroll=')

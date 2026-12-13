@@ -62,8 +62,8 @@ async function keepSecret(page: Page, flow: string): Promise<KeptVault> {
   return kept
 }
 
-/** The identity log events a folder snapshot holds. */
-function identityLogEvents(records: readonly LocalFolderRecord[]): number {
+/** The keyring log events a folder snapshot holds. */
+function keyringLogEvents(records: readonly LocalFolderRecord[]): number {
   return records.filter((record) =>
     /^meta-secret-nook\/idn_[^/]+\/log\/events\//.test(record.path),
   ).length
@@ -195,12 +195,12 @@ test.describe('recovering a keyring with its passphrase on every sync provider',
     await connectLocalFolderProviderFromSettings(page)
     const kept = await keepSecret(page, 'recovery-folder')
     await waitForLocalFolderEventRecords(page)
-    const logged = identityLogEvents(await localFolderSnapshot(page))
+    const logged = keyringLogEvents(await localFolderSnapshot(page))
     const words = await addRecoveryPassphrase(page)
     await syncKeyringNow(page)
-    // The passphrase reaches the folder as one more identity log event.
+    // The passphrase reaches the folder as one more keyring log event.
     await expect
-      .poll(async () => identityLogEvents(await localFolderSnapshot(page)), {
+      .poll(async () => keyringLogEvents(await localFolderSnapshot(page)), {
         timeout: 30_000,
       })
       .toBeGreaterThan(logged)

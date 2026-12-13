@@ -22,10 +22,10 @@ import {
   createFirstLocalVault,
   createFirstCloudVault,
   openCloudSetupFromKeyring,
-  openIdentitiesPage,
+  openKeyringsPage,
   openManagePage,
   openOpenVaultPanel,
-  openVaultAfterIdentityJoin,
+  openVaultAfterKeyringJoin,
   openReturningVaultRoutes,
   readLocalVaultYamlFromIdb,
   reconnectSyncVault,
@@ -97,8 +97,8 @@ async function expectWorkspaceDevices(
   page: Page,
   expected: typeof linkedDevices,
 ): Promise<void> {
-  await openIdentitiesPage(page)
-  const toggle = page.getByTestId('identity-protection-toggle')
+  await openKeyringsPage(page)
+  const toggle = page.getByTestId('keyring-protection-toggle')
   await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(toggle).toContainText(expected.checklist)
   // Returning from an explicitly selected vault can leave its panel active.
@@ -106,15 +106,15 @@ async function expectWorkspaceDevices(
     await toggle.click()
   }
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  const protection = page.getByTestId('identity-protection')
+  const protection = page.getByTestId('keyring-protection')
   await expect(protection.locator('[data-task="device"]')).toHaveAttribute(
     'data-state',
     expected.deviceStep,
   )
-  await expect(protection.getByTestId('identity-protection-risk')).toHaveCount(
+  await expect(protection.getByTestId('keyring-protection-risk')).toHaveCount(
     expected.risks,
   )
-  await protection.getByTestId('identity-protection-close').click()
+  await protection.getByTestId('keyring-protection-close').click()
   await openManagePage(page, ManagePage.Devices)
   await expect(page.getByTestId('vault-member-row')).toHaveCount(
     expected.members,
@@ -128,8 +128,8 @@ async function expectLinkedPhone(page: Page): Promise<void> {
   await openOpenVaultPanel(page)
   const install = page.getByTestId('vault-extension-install')
   await expect(install).toHaveCount(0)
-  await expect(page.getByTestId('identity-protection-toggle')).toHaveCount(0)
-  await expect(page.getByTestId('identity-protection')).toHaveCount(0)
+  await expect(page.getByTestId('keyring-protection-toggle')).toHaveCount(0)
+  await expect(page.getByTestId('keyring-protection')).toHaveCount(0)
 
   // Widen the same workspace to verify the two completed tasks and roster.
   await page.setViewportSize({ width: 1280, height: 844 })
@@ -193,7 +193,7 @@ test('hands the same invitation to a second device and counts it only after join
   await chosen.click()
   await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible()
   expect(shared.getSharedFolders()).toHaveLength(0)
-  expect(shared.getIdentityEventFileCount()).toBe(0)
+  expect(shared.getKeyringEventFileCount()).toBe(0)
   expect(shared.getEventFileCount()).toBe(0)
   await guide.getByTestId('guided-inventory-backup').click()
   const accountPicker = guide.getByTestId('guided-account-picker')
@@ -308,7 +308,7 @@ test('hands the same invitation to a second device and counts it only after join
     await shared.install(receiver, drive)
     await receiver.goto(new URL('/app/', sender.url()).href)
     await openReturningVaultRoutes(receiver)
-    await receiver.getByTestId('login-join-identity-btn').click()
+    await receiver.getByTestId('login-join-keyring-btn').click()
     const receivingProgress = receiver.getByTestId('receiver-steps')
     await expect(
       receivingProgress.locator('[aria-current="step"]'),
@@ -321,7 +321,7 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(receiver.getByTestId('receiver-connect-cloud')).toHaveCount(0)
     await expect(receiver.getByTestId('receiver-protect-device')).toBeVisible()
     await receiver.getByTestId('join-back').click()
-    await expect(receiver.getByTestId('login-join-identity-btn')).toBeFocused()
+    await expect(receiver.getByTestId('login-join-keyring-btn')).toBeFocused()
     await expect(receiver.getByTestId('returning-vault-routes')).toBeVisible()
     await receiver.goto('about:blank')
     await receiver.goto(localizeAppLinkForE2e(sender, invitation))
@@ -428,7 +428,7 @@ test('hands the same invitation to a second device and counts it only after join
     expect(encrypted.length).toBeGreaterThan(0)
     expect(encrypted.includes(secret.value)).toBe(false)
     // Reload the served application while the original vault's cloud and
-    // identity services are completely unavailable.
+    // keyring services are completely unavailable.
     const appOrigin = new URL(receiver.url()).origin
     await receiver.route('**/*', (route) =>
       new URL(route.request().url()).origin === appOrigin
@@ -455,8 +455,8 @@ test('hands the same invitation to a second device and counts it only after join
     await sender.reload()
     await reconnectSyncVault(sender)
     await expectWorkspaceDevices(sender, linkedDevices)
-    await openIdentitiesPage(sender)
-    await expect(sender.getByTestId('identities-hub')).toBeVisible()
+    await openKeyringsPage(sender)
+    await expect(sender.getByTestId('keyrings-hub')).toBeVisible()
     await expect(guide).toHaveCount(0)
 
     const replayContext = await newReceiver()
@@ -474,7 +474,7 @@ test('hands the same invitation to a second device and counts it only after join
       ).toContainText('Connect this device')
       await expect(replay.getByTestId('receiver-save-offline')).toHaveCount(0)
       expect((await listLocalVaultEntries(replay)).length).toBe(0)
-      await expect(sender.getByTestId('identities-hub')).toBeVisible()
+      await expect(sender.getByTestId('keyrings-hub')).toBeVisible()
       await expect(guide).toHaveCount(0)
     })
   })
@@ -523,7 +523,7 @@ async function joinWithSyncedPasskey(
     receiver,
     receiver.getByTestId('receiver-save-offline'),
   )
-  await openVaultAfterIdentityJoin(receiver)
+  await openVaultAfterKeyringJoin(receiver)
 }
 
 async function expectDevicesAcrossReload(

@@ -33,7 +33,7 @@ import {
 import { ExtensionPairingDeliveryKind } from '$lib/extension/extension-pairing-delivery'
 import { I18N_KEYS } from '$web-shared/generated/i18n-keys'
 import { DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 const idle: ExtensionConsentActivity = {
@@ -50,8 +50,8 @@ class ConsentActivity {
     vault.openManager(new NookVaultManager())
     // Only the keyring has to be unlocked; no vault is open.
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-    vi.spyOn(vault.identityControl, 'loadSnapshot').mockResolvedValue(
-      ok(IdentityActionOutcome.Completed),
+    vi.spyOn(vault.keyringControl, 'loadSnapshot').mockResolvedValue(
+      ok(KeyringActionOutcome.Completed),
     )
     const request: ExtensionConnectRequest = {
       follow: { kind: ExtensionConnectFollowKind.Unnamed },
@@ -88,7 +88,7 @@ class ConsentActivity {
 describe('consent activity while an approval runs', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    grantPort.authorize.mockResolvedValue(ok({ identityId: 'identity-1' }))
+    grantPort.authorize.mockResolvedValue(ok({ keyringId: 'keyring-1' }))
     grantPort.prepareAuthorizedGrant.mockResolvedValue(ok({}))
     grantPort.admitCompletion.mockReturnValue(ok())
     grantPort.releaseAuthorization.mockImplementation(() => {})

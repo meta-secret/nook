@@ -30,14 +30,14 @@ test.describe('idle session auto-lock', () => {
     // its idle timer: the app starts on real time too, so its vault row is
     // shown before the clock pauses. A future instant avoids racing the
     // clock's current time.
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible({
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await page.clock.pauseAt(new Date(clockStart.getTime() + 60 * 60 * 1000))
   })
 
   test('locks after inactivity and allows unlock again', async ({ page }) => {
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible({
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
     await unlockVaultOnLogin(page)
@@ -49,7 +49,7 @@ test.describe('idle session auto-lock', () => {
     await page.clock.runFor(IDLE_LOCK_MS)
 
     await expect(page.getByTestId('login-session-expired')).toBeVisible()
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible()
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible()
 
     await waitForPersistedAppLog(page, {
       scope: 'vault-session',
@@ -71,7 +71,7 @@ test.describe('idle session auto-lock', () => {
   })
 
   test('user activity resets the idle timer', async ({ page }) => {
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible({
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
     await unlockVaultOnLogin(page)
@@ -96,6 +96,6 @@ test.describe('idle session auto-lock', () => {
     await expect(page.getByTestId('authenticated-shell')).toBeVisible()
     await page.clock.runFor(1)
     await expect(page.getByTestId('login-session-expired')).toBeVisible()
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible()
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible()
   })
 })

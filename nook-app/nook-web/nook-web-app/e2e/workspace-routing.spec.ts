@@ -16,7 +16,7 @@ import {
   openVaultPage,
   openKeysPage,
   openOpenVaultPanel,
-  openIdentitiesPage,
+  openKeyringsPage,
 } from './helpers'
 
 test.describe('persistent workspace routing', () => {
@@ -30,7 +30,7 @@ test.describe('persistent workspace routing', () => {
       await page.goto('/setup?' + query)
       await expect(page).toHaveURL(/\/setup$/)
       await expect(
-        page.getByTestId('first-run-create-identity-btn'),
+        page.getByTestId('first-run-create-keyring-btn'),
       ).toBeEnabled()
     })
   }
@@ -62,7 +62,7 @@ test.describe('persistent workspace routing', () => {
     await expect(
       guide.getByRole('button', { name: 'Lock', exact: true }),
     ).toHaveCount(0)
-    await expect(page.getByTestId('identities-hub')).toHaveCount(0)
+    await expect(page.getByTestId('keyrings-hub')).toHaveCount(0)
     await expect(page.getByTestId('setup-manage-vaults')).toHaveCount(0)
     await open.click()
     const draft = guide.getByTestId('login-vault-name-input')
@@ -73,13 +73,13 @@ test.describe('persistent workspace routing', () => {
     await expect(draft).toHaveValue(name)
     await guide.getByTestId('login-create-device-vault-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
-    const checklist = page.getByTestId('identity-protection')
+    const checklist = page.getByTestId('keyring-protection')
     await expect(checklist).toBeVisible()
-    await expect(page.getByTestId('identity-vault-row')).toContainText(name)
+    await expect(page.getByTestId('keyring-vault-row')).toContainText(name)
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
-    const row = page.getByTestId('identity-vault-row')
+    const row = page.getByTestId('keyring-vault-row')
     const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
-    await checklist.getByTestId('identity-protection-action').click()
+    await checklist.getByTestId('keyring-protection-action').click()
     await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
     await expect(guide.getByTestId('provider-option-oauth-file')).toBeEnabled()
     await expect(page.getByTestId('storage-providers-section')).toHaveCount(0)
@@ -87,7 +87,7 @@ test.describe('persistent workspace routing', () => {
     await expect(page).toHaveURL(/\/identities$/)
     await expect(checklist).toBeVisible()
     await expect(row).toHaveAttribute('data-store-id', storeId)
-    await checklist.getByTestId('identity-protection-close').click()
+    await checklist.getByTestId('keyring-protection-close').click()
     await expect(checklist).toHaveCount(0)
     await openVaultPage(page)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
@@ -146,16 +146,16 @@ test.describe('persistent workspace routing', () => {
       true,
     )
 
-    await page.getByTestId('header-identities-btn').click()
+    await page.getByTestId('header-keyrings-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
-    const hub = page.getByTestId('identities-hub')
-    await expect(hub.getByTestId('identity-vault-row')).toHaveAttribute(
+    const hub = page.getByTestId('keyrings-hub')
+    await expect(hub.getByTestId('keyring-vault-row')).toHaveAttribute(
       'data-store-id',
       storeId,
     )
     await expect(guide).toHaveCount(0)
-    await hub.getByTestId('identity-overview-toggle').click()
-    await expect(page.getByTestId('identity-overview')).toBeVisible()
+    await hub.getByTestId('keyring-overview-toggle').click()
+    await expect(page.getByTestId('keyring-overview')).toBeVisible()
   })
 
   test('routes between primary pages', async ({ page }) => {
@@ -174,26 +174,26 @@ test.describe('persistent workspace routing', () => {
       })
     })
 
-    // The identity panel opens beside the current card; each action and
+    // The keyring panel opens beside the current card; each action and
     // detail opens a page with its own address, and Back returns to it.
-    await page.getByTestId('header-identities-btn').click()
+    await page.getByTestId('header-keyrings-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await openIdentitiesPage(page)
-    await page.getByTestId('identity-overview-toggle').first().click()
+    await openKeyringsPage(page)
+    await page.getByTestId('keyring-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identity$/)
-    await expect(page.getByTestId('identity-overview')).toBeVisible()
-    await expect(page.getByTestId('identity-action-add-sync')).toHaveAttribute(
+    await expect(page.getByTestId('keyring-overview')).toBeVisible()
+    await expect(page.getByTestId('keyring-action-add-sync')).toHaveAttribute(
       'data-lead',
       'true',
     )
-    await page.getByTestId('identity-action-add-sync').click()
+    await page.getByTestId('keyring-action-add-sync').click()
     await expect(page).toHaveURL(/\/setup\?step=cloud&from=overview$/)
     await expect(page.getByTestId('setup-cloud-overview')).toBeVisible()
     await page.getByTestId('setup-back-to-ready').click()
     await expect(page).toHaveURL(/\/identity$/)
-    await expect(page.getByTestId('identity-overview')).toBeVisible()
+    await expect(page.getByTestId('keyring-overview')).toBeVisible()
     for (const [row, address, marker] of [
-      ['overview-keys', /\/identity\/keys$/, 'identity-keys'],
+      ['overview-keys', /\/identity\/keys$/, 'keyring-keys'],
       ['overview-open-devices', /\/identity\/devices$/, 'vault-devices-panel'],
       ['overview-open-sync', /\/identity\/sync$/, 'storage-providers-section'],
     ] as const) {
@@ -208,16 +208,16 @@ test.describe('persistent workspace routing', () => {
           page.getByTestId('provider-option-local-folder'),
         ).toBeVisible()
       }
-      await page.getByTestId('identity-page-back').click()
-      await expect(page.getByTestId('identity-overview')).toBeVisible()
+      await page.getByTestId('keyring-page-back').click()
+      await expect(page.getByTestId('keyring-overview')).toBeVisible()
     }
-    await page.getByTestId('identity-overview-close').click()
+    await page.getByTestId('keyring-overview-close').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identity-overview')).toHaveCount(0)
+    await expect(page.getByTestId('keyring-overview')).toHaveCount(0)
 
-    await page.getByTestId('header-identities-btn').click()
+    await page.getByTestId('header-keyrings-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-workspace')).toBeVisible()
+    await expect(page.getByTestId('keyrings-workspace')).toBeVisible()
 
     await page.getByTestId('help-open-btn').click()
     await expect(page).toHaveURL(/\/help$/)
@@ -254,7 +254,7 @@ test.describe('persistent workspace routing', () => {
         }),
     )
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-workspace')).toBeVisible()
+    await expect(page.getByTestId('keyrings-workspace')).toBeVisible()
     expect(new URL(page.url()).search).toBe('')
   })
 
@@ -309,14 +309,14 @@ test.describe('persistent workspace routing', () => {
     // deep-link target explicitly keeps Playwright from losing the SPA URL
     // while the locked WASM session tears down during reload.
     await page.goto('/identity/keys')
-    // A locked identity shows the hub; the URL is kept and unlocking resumes it.
-    await expect(page.getByTestId('identities-hub')).toBeVisible({
+    // A locked keyring shows the hub; the URL is kept and unlocking resumes it.
+    await expect(page.getByTestId('keyrings-hub')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page).toHaveURL(/\/identity\/keys$/)
     await authorizeDeviceProtection(page)
 
-    await expect(page.getByTestId('identity-keys')).toBeVisible({
+    await expect(page.getByTestId('keyring-keys')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page).toHaveURL(/\/identity\/keys$/)
@@ -327,14 +327,14 @@ test.describe('persistent workspace routing', () => {
   }) => {
     await connectLocalVault(page)
 
-    const headerIdentities = page.getByTestId('header-identities-btn')
+    const headerKeyrings = page.getByTestId('header-keyrings-btn')
     const mobileToolsButton = page.getByTestId('header-mobile-tools-btn')
 
     for (const width of [320, 390, 640, 708]) {
       await page.setViewportSize({ width, height: 844 })
 
-      await expect(headerIdentities).toBeVisible()
-      await expect(headerIdentities).toBeInViewport()
+      await expect(headerKeyrings).toBeVisible()
+      await expect(headerKeyrings).toBeInViewport()
       await expect(page.getByTestId('header-lock-vault-btn')).toBeHidden()
       await expect(page.getByTestId('header-language-select')).toBeHidden()
       await expect(page.getByTestId('theme-toggle-btn')).toBeHidden()
@@ -388,14 +388,14 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('vault-panel')).toBeVisible()
     await expect(mobileToolsButton).toBeFocused()
 
-    await headerIdentities.click()
-    await expect(page.getByTestId('identities-workspace')).toBeVisible({
+    await headerKeyrings.click()
+    await expect(page.getByTestId('keyrings-workspace')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     const versions = page.getByTestId('dashboard-nook-versions')
     await expect(page.getByTestId('header-releases-link')).toHaveCount(0)
     await expect(versions).toHaveCount(0)
-    const switcher = page.getByTestId('identity-switcher')
+    const switcher = page.getByTestId('keyring-switcher')
     await switcher.press('Enter')
     await expect(page.getByTestId('keyring-more-options')).toHaveCount(0)
     if (await versions.count()) {
@@ -410,7 +410,7 @@ test.describe('persistent workspace routing', () => {
       const chooser = page.getByTestId('dashboard-release-panel')
       await expect(chooser).toBeVisible()
       await expect(page).toHaveURL(/\/identities\?panel=versions$/)
-      await expect(page.getByTestId('identity-card')).toBeVisible()
+      await expect(page.getByTestId('keyring-card')).toBeVisible()
       await chooser.getByTestId('release-return').click()
       await expect(versions).toBeFocused()
       await page.goForward()
@@ -432,7 +432,7 @@ test.describe('persistent workspace routing', () => {
       }, route)
 
       await expect(page).toHaveURL(route)
-      await expect(page.getByTestId('header-identities-btn')).toHaveCount(0)
+      await expect(page.getByTestId('header-keyrings-btn')).toHaveCount(0)
       await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
       await expect(page.getByTestId('header-lock-vault-btn')).toBeEnabled()
 
@@ -445,7 +445,7 @@ test.describe('persistent workspace routing', () => {
       await expect(
         page.getByTestId('header-mobile-lock-vault-btn'),
       ).toBeEnabled()
-      await expect(page.getByTestId('header-identities-btn')).toHaveCount(0)
+      await expect(page.getByTestId('header-keyrings-btn')).toHaveCount(0)
       await page.keyboard.press('Escape')
       await page.setViewportSize({ width: 1280, height: 720 })
 
@@ -453,7 +453,7 @@ test.describe('persistent workspace routing', () => {
 
       await expect(page).toHaveURL(/\/vault$/)
       await expect(page.getByTestId('vault-panel')).toBeVisible()
-      await expect(page.getByTestId('header-identities-btn')).toBeVisible()
+      await expect(page.getByTestId('header-keyrings-btn')).toBeVisible()
     }
   })
 
@@ -475,7 +475,7 @@ test.describe('persistent workspace routing', () => {
     await expect(
       page.getByTestId('sentinel-genesis-participant-step'),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-    await expect(page.getByTestId('header-identities-btn')).toHaveCount(0)
+    await expect(page.getByTestId('header-keyrings-btn')).toHaveCount(0)
     await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
     await expect(page.getByTestId('header-lock-vault-btn')).toBeEnabled()
 
@@ -484,7 +484,7 @@ test.describe('persistent workspace routing', () => {
     await page.getByTestId('header-mobile-tools-btn').click()
     await expect(page.getByTestId('header-mobile-lock-vault-btn')).toBeVisible()
     await expect(page.getByTestId('header-mobile-lock-vault-btn')).toBeEnabled()
-    await expect(page.getByTestId('header-identities-btn')).toHaveCount(0)
+    await expect(page.getByTestId('header-keyrings-btn')).toHaveCount(0)
     await page.keyboard.press('Escape')
 
     await page.evaluate(() => {
@@ -493,8 +493,8 @@ test.describe('persistent workspace routing', () => {
 
     await expect(page).toHaveURL(/\/vault$/)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
-    await expect(page.getByTestId('header-identities-btn')).toBeVisible()
-    await expect(page.getByTestId('identity-keys')).toHaveCount(0)
+    await expect(page.getByTestId('header-keyrings-btn')).toBeVisible()
+    await expect(page.getByTestId('keyring-keys')).toHaveCount(0)
   })
 
   test('returns from management to the page it was opened from', async ({
@@ -508,22 +508,22 @@ test.describe('persistent workspace routing', () => {
     await expect(page).toHaveURL(/\/identities$/)
     await expect(
       page
-        .getByTestId('identity-card-vault')
+        .getByTestId('keyring-card-vault')
         .getByTestId('import-category-managers'),
     ).toBeVisible()
     await page.getByTestId('dashboard-import-back').click()
     await expect(page.getByTestId('vault-panel-import')).toBeFocused()
-    await expect(page.getByTestId('identities-workspace')).toBeVisible()
+    await expect(page.getByTestId('keyrings-workspace')).toBeVisible()
 
-    await openIdentitiesPage(page)
-    await page.getByTestId('identity-overview-toggle').first().click()
+    await openKeyringsPage(page)
+    await page.getByTestId('keyring-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identity$/)
-    await expect(page.getByTestId('identity-overview')).toBeVisible({
+    await expect(page.getByTestId('keyring-overview')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await page.getByTestId('identity-overview-toggle').first().click()
+    await page.getByTestId('keyring-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-workspace')).toBeVisible()
+    await expect(page.getByTestId('keyrings-workspace')).toBeVisible()
   })
 
   test('leaves an active secret draft cleanly before opening header access', async ({
@@ -547,10 +547,10 @@ test.describe('persistent workspace routing', () => {
     )
 
     await openKeysPage(page)
-    await expect(page.getByTestId('identity-keys')).toBeVisible({
+    await expect(page.getByTestId('keyring-keys')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await page.getByTestId('identity-page-back').click()
+    await page.getByTestId('keyring-page-back').click()
     await openVaultPage(page)
 
     await expect(page.getByTestId('vault-panel')).toBeVisible()

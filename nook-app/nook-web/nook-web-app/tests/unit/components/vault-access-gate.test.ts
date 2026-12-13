@@ -20,9 +20,9 @@ import {
   EnrollmentPresentation,
 } from '$lib/components/join/enrollment-presentation'
 import {
-  IdentityDirectoryLoadKind,
-  IdentityDirectorySelectionKind,
-} from '$lib/components/devices-access/identity-directory-view'
+  KeyringDirectoryLoadKind,
+  KeyringDirectorySelectionKind,
+} from '$lib/components/devices-access/keyring-directory-view'
 import type { VaultState } from '$lib/vault.svelte'
 import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import {
@@ -221,11 +221,11 @@ describe('vault access gate', () => {
       vault.isInitializing = false
       vault.providersLoaded = true
       vault.deviceProtectionStatus = protection
-      vault.identityDirectory = {
-        kind: IdentityDirectoryLoadKind.Ready,
+      vault.keyringDirectory = {
+        kind: KeyringDirectoryLoadKind.Ready,
         view: {
-          selection: { kind: IdentityDirectorySelectionKind.Empty },
-          identities: [],
+          selection: { kind: KeyringDirectorySelectionKind.Empty },
+          keyrings: [],
         },
       }
       vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
@@ -235,7 +235,7 @@ describe('vault access gate', () => {
       try {
         const view = gate(vault, true)
         await fireEvent.click(await view.findByTestId('welcome-returning'))
-        await fireEvent.click(view.getByTestId('login-join-identity-btn'))
+        await fireEvent.click(view.getByTestId('login-join-keyring-btn'))
         const field = view.getByTestId('enrollment-code-input')
         await fireEvent.input(field, { target: { value: 'unrecognized' } })
         await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
@@ -318,7 +318,7 @@ describe('vault access gate', () => {
     await fireEvent.click(view.getByTestId('join-back'))
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        view.getByTestId('login-join-identity-btn'),
+        view.getByTestId('login-join-keyring-btn'),
       ),
     )
     expect(view.getByTestId('returning-vault-routes')).toBeTruthy()

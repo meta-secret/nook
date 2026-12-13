@@ -8,7 +8,7 @@ import {
   triggerVaultSyncRefresh,
   UI_TIMEOUT_MS,
   waitForLoadedSyncProviders,
-  openIdentitiesPage,
+  openKeyringsPage,
   e2eAccount,
   storeIdOfVaultYaml,
 } from './helpers'
@@ -78,7 +78,7 @@ test.describe('sync conflict resolution', () => {
     })
   })
 
-  test('a second vault of the identity syncs beside the first through its provider', async ({
+  test('a second vault of the keyring syncs beside the first through its provider', async ({
     page,
   }) => {
     const fileName = 'nook-e2e-shared-vault-file.yaml'
@@ -117,27 +117,27 @@ test.describe('sync conflict resolution', () => {
     const vaultAEvents = stub.getEventFileContents()
 
     await page.getByTestId('header-lock-vault-btn').click()
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible({
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
 
-    // New vault waits for the identity to be unlocked.
-    const card = page.getByTestId('identity-card').first()
-    await expect(page.getByTestId('identity-new-vault')).toHaveCount(0)
-    await card.getByTestId('identity-unlock').click()
+    // New vault waits for the keyring to be unlocked.
+    const card = page.getByTestId('keyring-card').first()
+    await expect(page.getByTestId('keyring-new-vault')).toHaveCount(0)
+    await card.getByTestId('keyring-unlock').click()
     await expect(card).toHaveAttribute('data-status', 'unlocked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
 
     // Keyrings, not vaults, come from a sync provider: the keyrings page
     // recovers one.
-    await page.getByTestId('identity-switcher').click()
-    await page.getByTestId('identity-recover').click()
+    await page.getByTestId('keyring-switcher').click()
+    await page.getByTestId('keyring-recover').click()
     await expect(page.getByTestId('provider-picker-list')).toBeVisible()
     await page.getByTestId('login-back-to-get-started').click()
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible()
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible()
 
-    await page.getByTestId('identity-new-vault').click()
+    await page.getByTestId('keyring-new-vault').click()
     await page.getByTestId('login-vault-name-input').fill('test-2')
     await page.getByTestId('login-create-additional-vault-btn').click()
     await expect(page.getByTestId('vault-panel')).toBeVisible({
@@ -147,7 +147,7 @@ test.describe('sync conflict resolution', () => {
     const storeB = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
     expect(storeB).not.toEqual(storeA)
 
-    // The provider mounts the identity: the new vault gets its own folder
+    // The provider mounts the keyring: the new vault gets its own folder
     // there, and the first vault's events stay as they were.
     await waitForLoadedSyncProviders(page)
     await runFanOutSync(page)
@@ -159,12 +159,12 @@ test.describe('sync conflict resolution', () => {
     for (const event of vaultAEvents)
       expect(stub.getEventFileContents()).toContain(event)
 
-    await openIdentitiesPage(page)
-    await expect(page.getByTestId('identity-vault-row')).toHaveCount(2)
+    await openKeyringsPage(page)
+    await expect(page.getByTestId('keyring-vault-row')).toHaveCount(2)
     for (const storeId of [storeA, storeB])
       await expect(
         page.locator(
-          `[data-testid="identity-vault-row"][data-store-id="${storeId}"]`,
+          `[data-testid="keyring-vault-row"][data-store-id="${storeId}"]`,
         ),
       ).toBeVisible()
   })

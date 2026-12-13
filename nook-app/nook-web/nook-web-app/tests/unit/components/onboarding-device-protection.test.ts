@@ -380,7 +380,7 @@ test('an interrupted passkey unlock can be retried without creating a new key', 
   expect(ready).toHaveBeenCalledOnce()
 })
 
-test('adding an identity offers a separate passkey beside an existing one', () => {
+test('adding a keyring offers a separate passkey beside an existing one', () => {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(en)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey

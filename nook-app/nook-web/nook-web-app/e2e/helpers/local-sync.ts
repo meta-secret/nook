@@ -146,12 +146,12 @@ export async function stubGithubVaultForLocalE2e(
   await stub.install(page, opts)
 }
 
-/** Every identity and vault lives under one root; an identity's control log
+/** Every keyring and vault lives under one root; a keyring's control log
  * sits in its folder's `log`, apart from its vaults. */
 // Only fall through to another installed local repository, never a live GraphQL write.
 const githubRepos = new WeakMap<BrowserContext, Set<string>>()
 const GITHUB_PROVIDER_ROOT_PREFIX = 'meta-secret-nook/'
-const GITHUB_IDENTITY_LOG_PATH = /^meta-secret-nook\/[^/]+\/log\//
+const GITHUB_KEYRING_LOG_PATH = /^meta-secret-nook\/[^/]+\/log\//
 
 export enum ListGithubStubDirResultType {
   File = 'file',
@@ -226,11 +226,9 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
     revision += 1
     sha = `e2e-stub-sha-${revision}`
   }
-  /** Vault events in any identity's folder, never identity logs. */
+  /** Vault events in any keyring's folder, never keyring logs. */
   const vaultEventPaths = () =>
-    [...eventFiles.keys()].filter(
-      (path) => !GITHUB_IDENTITY_LOG_PATH.test(path),
-    )
+    [...eventFiles.keys()].filter((path) => !GITHUB_KEYRING_LOG_PATH.test(path))
 
   return {
     getVaultYaml: () => vaultYaml,
@@ -246,7 +244,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
         const content = eventFiles.get(path)
         return typeof content === 'string' ? [content] : []
       }),
-    getIdentityEventFileCount: () => eventFiles.size - vaultEventPaths().length,
+    getKeyringEventFileCount: () => eventFiles.size - vaultEventPaths().length,
     getFailureResponses: () => [...failureResponses],
     setFailureScenario: (scenario: GithubStubFailureScenario) => {
       failureScenario = scenario

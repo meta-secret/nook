@@ -5,7 +5,7 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   installPasskeyMock,
   ManagePage,
-  openIdentitiesPage,
+  openKeyringsPage,
   openManagePage,
   readLocalVaultYamlFromIdb,
   UI_TIMEOUT_MS,
@@ -18,7 +18,7 @@ function vaultAdminEntry(page: Page, storeId: string) {
   )
 }
 
-test('Manage → Vaults lists only the vaults the identity in use owns', async ({
+test('Manage → Vaults lists only the vaults the keyring in use owns', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -28,27 +28,27 @@ test('Manage → Vaults lists only the vaults the identity in use owns', async (
   await connectLocalVault(page)
   const firstStoreId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
 
-  // The first identity's Vaults page lists its own vault.
+  // The first keyring's Vaults page lists its own vault.
   await openManagePage(page, ManagePage.Vaults)
   await expect(vaultAdminEntry(page, firstStoreId)).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 
-  // A second passkey protects the Travel identity and its own vault.
-  await openIdentitiesPage(page)
-  await page.getByTestId('identity-switcher').click()
-  await page.getByTestId('identity-new').click()
-  await page.getByTestId('new-identity-name-input').fill('Travel')
-  await page.getByTestId('new-identity-continue').click()
-  await expect(page.getByTestId('new-identity-key')).toBeVisible({
+  // A second passkey protects the Travel keyring and its own vault.
+  await openKeyringsPage(page)
+  await page.getByTestId('keyring-switcher').click()
+  await page.getByTestId('keyring-new').click()
+  await page.getByTestId('new-keyring-name-input').fill('Travel')
+  await page.getByTestId('new-keyring-continue').click()
+  await expect(page.getByTestId('new-keyring-key')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
   await page.getByTestId('device-protection-setup-btn').click()
-  await expect(page.getByTestId('new-identity-ready')).toBeVisible({
+  await expect(page.getByTestId('new-keyring-ready')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await page.getByTestId('new-identity-vault-input').fill('Trip')
-  await page.getByTestId('new-identity-create-vault').click()
+  await page.getByTestId('new-keyring-vault-input').fill('Trip')
+  await page.getByTestId('new-keyring-create-vault').click()
   await expect
     .poll(
       async () => storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page)),
@@ -58,14 +58,14 @@ test('Manage → Vaults lists only the vaults the identity in use owns', async (
     )
     .not.toBe(firstStoreId)
   const tripStoreId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
-  await openIdentitiesPage(page)
-  await expect(page.getByTestId('identity-switcher')).toBeVisible({
+  await openKeyringsPage(page)
+  await expect(page.getByTestId('keyring-switcher')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await expect(page.getByTestId('identity-card')).toHaveCount(1)
-  await expect(page.getByTestId('identity-card-label')).toHaveText('Travel')
+  await expect(page.getByTestId('keyring-card')).toHaveCount(1)
+  await expect(page.getByTestId('keyring-card-label')).toHaveText('Travel')
 
-  // Travel's Vaults page lists Trip only: the first identity's vault is
+  // Travel's Vaults page lists Trip only: the first keyring's vault is
   // stored on this browser too, but it is not Travel's to rename or delete
   // everywhere.
   await openManagePage(page, ManagePage.Vaults)
@@ -81,7 +81,7 @@ test('Manage → Vaults lists only the vaults the identity in use owns', async (
   await expect(page.getByTestId('vault-admin-entry')).toHaveCount(1)
 
   // The open vault renames from its row; the name is recorded in the vault's
-  // event log, so every device of the identity shows it.
+  // event log, so every device of the keyring shows it.
   const tripRename = page.locator(
     `[data-testid="vault-admin-rename-btn"][data-store-id="${tripStoreId}"]`,
   )

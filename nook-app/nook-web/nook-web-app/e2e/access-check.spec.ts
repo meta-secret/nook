@@ -5,7 +5,7 @@ import {
   disableVaultIdleLock,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  openIdentitiesPage,
+  openKeyringsPage,
   startFirstRun,
 } from './helpers'
 
@@ -18,7 +18,7 @@ async function runCheck(page: Page, cards: number) {
 }
 
 test.describe('check access', () => {
-  test('the identity passkey proves it opens its vault, read-only', async ({
+  test('the keyring passkey proves it opens its vault, read-only', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -37,19 +37,19 @@ test.describe('check access', () => {
     await expectFirstVaultOpen(page, 'Passkey vault')
     await disableVaultIdleLock(page)
 
-    await openIdentitiesPage(page)
-    await page.getByTestId('identity-switcher').click()
+    await openKeyringsPage(page)
+    await page.getByTestId('keyring-switcher').click()
     await page.getByTestId('access-check-open-btn').click()
     await expect(page.getByTestId('access-check-page')).toBeVisible()
     await runCheck(page, 1)
 
-    // The passkey opens this browser's identity, and with it its vault.
-    const identity = page.getByTestId('access-check-identity')
-    await expect(identity).toHaveCount(1)
-    await expect(identity.getByTestId('access-check-vault')).toContainText(
+    // The passkey opens this browser's keyring, and with it its vault.
+    const keyring = page.getByTestId('access-check-keyring')
+    await expect(keyring).toHaveCount(1)
+    await expect(keyring.getByTestId('access-check-vault')).toContainText(
       'Passkey vault',
     )
-    await expect(identity).toHaveAttribute('data-outcome', 'opens')
+    await expect(keyring).toHaveAttribute('data-outcome', 'opens')
 
     // Back leaves the check without having changed anything.
     await page.getByTestId('access-check-back-btn').click()
@@ -57,7 +57,7 @@ test.describe('check access', () => {
     await expect(page.getByTestId('vault-panel')).toBeVisible()
   })
 
-  test('opens its standalone route before any identity exists', async ({
+  test('opens its standalone route before any keyring exists', async ({
     page,
   }) => {
     await page.goto('/app/')

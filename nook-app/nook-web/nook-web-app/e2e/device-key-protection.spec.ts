@@ -84,7 +84,7 @@ async function createSentinelParticipantResponse(
 
 async function unlockExistingVaultWithPasskey(page: Page) {
   await expect(page.getByTestId('passkey-auth-overlay')).toBeHidden()
-  const unlockVaultButton = page.getByTestId('identity-vault-row').first()
+  const unlockVaultButton = page.getByTestId('keyring-vault-row').first()
   await expect(unlockVaultButton).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -111,8 +111,8 @@ interface RequiredVaultStringInput {
   key: string
 }
 
-interface LocalIdentityKeyringEntrySnapshot {
-  identityId: string
+interface LocalKeyStoreEntrySnapshot {
+  keyringId: string
   appId: string
   wrappedAppKey: {
     protection: string
@@ -120,7 +120,7 @@ interface LocalIdentityKeyringEntrySnapshot {
   }
 }
 
-enum IdentityDirectorySelectionKind {
+enum KeyringDirectorySelectionKind {
   Empty = 'empty',
   Selected = 'selected',
 }
@@ -154,55 +154,61 @@ async function readRequiredVaultString({
   )
 }
 
-async function readActiveIdentityKeyringEntry(
+async function readActiveLocalKeyStoreEntry(
   page: Page,
-): Promise<LocalIdentityKeyringEntrySnapshot> {
+): Promise<LocalKeyStoreEntrySnapshot> {
   const rawDirectory = await readRequiredVaultString({
     page,
     key: 'identity_directory_v1',
   })
-  const rawKeyring = await readRequiredVaultString({
+  const rawKeyStore = await readRequiredVaultString({
     page,
     key: 'local_identity_keyring_v1',
   })
   const directoryRecord = requireRecord(
     parseJson(rawDirectory),
-    'identity directory',
+    'keyring directory',
   )
   const selectionRecord = requireRecord(
     directoryRecord.selection,
-    'identity directory selection',
+    'keyring directory selection',
   )
   const kind = readStringProperty(
     selectionRecord,
     'kind',
-    'identity directory selection',
+    'keyring directory selection',
   )
   if (
-    kind !== IdentityDirectorySelectionKind.Empty &&
-    kind !== IdentityDirectorySelectionKind.Selected
+    kind !== KeyringDirectorySelectionKind.Empty &&
+    kind !== KeyringDirectorySelectionKind.Selected
   ) {
-    throw new Error(`Unknown identity directory selection kind: ${kind}`)
+    throw new Error(`Unknown keyring directory selection kind: ${kind}`)
   }
-  if (kind === IdentityDirectorySelectionKind.Empty)
-    throw new Error('No local identity keyring entry is selected.')
-  const selectedIdentityId = readStringProperty(
+  if (kind === KeyringDirectorySelectionKind.Empty)
+    throw new Error('No local key store entry is selected.')
+  const selectedKeyringId = readStringProperty(
     selectionRecord,
     'identityId',
-    'identity directory selection',
+    'keyring directory selection',
   )
 
-  const keyringRecord = requireRecord(parseJson(rawKeyring), 'identity keyring')
-  expect(keyringRecord.version).toBe('V2')
-  const keyringData = requireRecord(keyringRecord.data, 'identity keyring data')
-  const entriesValue = keyringData.entries
+  const keyStoreRecord = requireRecord(
+    parseJson(rawKeyStore),
+    'local key store',
+  )
+  expect(keyStoreRecord.version).toBe('V2')
+  const keyStoreData = requireRecord(
+    keyStoreRecord.data,
+    'local key store data',
+  )
+  const entriesValue = keyStoreData.entries
   if (!Array.isArray(entriesValue)) {
-    throw new Error('Identity keyring entries were not an array.')
+    throw new Error('Local key store entries were not an array.')
   }
-  const entries: LocalIdentityKeyringEntrySnapshot[] = []
+  const entries: LocalKeyStoreEntrySnapshot[] = []
   for (const entryValue of entriesValue) {
-    const entryRecord = requireRecord(entryValue, 'identity keyring entry')
-    const label = 'identity keyring wrapped app key'
+    const entryRecord = requireRecord(entryValue, 'local key store entry')
+    const label = 'local key store wrapped app key'
     const wrapped = requireRecord(entryRecord.wrappedAppKey, label)
     ok(wrapped.version === 'V2', 'Expected wrapped app key V2')
     const wrappedRecord = requireRecord(wrapped.data, label)
@@ -215,33 +221,33 @@ async function readActiveIdentityKeyringEntry(
           }
         : { protection }
     entries.push({
-      identityId: readStringProperty(
+      keyringId: readStringProperty(
         entryRecord,
         'identityId',
-        'identity keyring entry',
+        'local key store entry',
       ),
-      appId: readStringProperty(entryRecord, 'appId', 'identity keyring entry'),
+      appId: readStringProperty(entryRecord, 'appId', 'local key store entry'),
       wrappedAppKey,
     })
   }
   const entry = entries.find(
-    (candidate) => candidate.identityId === selectedIdentityId,
+    (candidate) => candidate.keyringId === selectedKeyringId,
   )
   if (!entry) {
     throw new Error(
-      `Selected local identity keyring entry is missing: ${selectedIdentityId}`,
+      `Selected local key store entry is missing: ${selectedKeyringId}`,
     )
   }
   return entry
 }
 
 async function readPersistedDeviceIdentity(page: Page): Promise<string> {
-  const entry = await readActiveIdentityKeyringEntry(page)
+  const entry = await readActiveLocalKeyStoreEntry(page)
   return JSON.stringify(entry.wrappedAppKey)
 }
 
 async function readDeviceId(page: Page): Promise<string> {
-  const entry = await readActiveIdentityKeyringEntry(page)
+  const entry = await readActiveLocalKeyStoreEntry(page)
   return entry.appId
 }
 
@@ -305,9 +311,7 @@ test.describe('passkey device-key protection', () => {
     await options.press('Enter')
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
     await back.press('Enter')
-    await expect(
-      page.getByTestId('first-run-create-identity-btn'),
-    ).toBeFocused()
+    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeFocused()
     await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
   })
 
@@ -324,7 +328,7 @@ test.describe('passkey device-key protection', () => {
       await page.getByTestId('get-started-path-sentinel').click()
       await page.getByTestId('sentinel-dashboard-card-stack').click()
       await expect(
-        page.getByTestId('sentinel-onboarding-identity'),
+        page.getByTestId('sentinel-onboarding-keyring'),
       ).toBeVisible()
       await expect(
         page.getByTestId('sentinel-genesis-policy-step'),
@@ -629,7 +633,7 @@ test.describe('passkey device-key protection', () => {
     ).toHaveCount(0)
     // Participant protection alone must not create a personal keyring.
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
-    await expect(page.getByTestId('identity-card')).toHaveCount(0)
+    await expect(page.getByTestId('keyring-card')).toHaveCount(0)
   })
 
   test('derives the device identity and requires passkey authorization after reload', async ({
@@ -714,9 +718,9 @@ test.describe('passkey device-key protection', () => {
     // Existing vault stays in the app unlock workflow while device recovery is
     // deferred until the user explicitly asks to unlock it.
     await expectLoginGateAfterLoad(page)
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible()
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible()
     await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
-    await expect(page.getByTestId('identity-vault-row').first()).toBeEnabled()
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeEnabled()
 
     await openVaultPanelAndUnlock(page, originalStoreId)
     await expect(page.getByTestId('passkey-auth-overlay')).toBeVisible()

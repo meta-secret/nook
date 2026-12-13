@@ -51,13 +51,13 @@ class SiteListingInputs {
 
   static vault(
     vaultStoreId: string,
-    identityName: string,
+    keyringName: string,
     items: SiteSecretItem[],
   ): SiteSecretVault {
     return {
       vault_store_id: vaultStoreId,
       vault_name: 'www',
-      identity: { device_id: `${identityName}-device`, name: identityName },
+      keyring: { device_id: `${keyringName}-device`, name: keyringName },
       matches: { items },
     }
   }
@@ -110,7 +110,7 @@ describe('companion site-secret listing WASM ABI', () => {
     expect(site_page_need(noMatch)).toBe(SitePageNeed.AnySiteSecret)
   })
 
-  test('present_site_secret_listing shows one identity:vault section per vault in grant order and filters by need', () => {
+  test('present_site_secret_listing shows one keyring:vault section per vault in grant order and filters by need', () => {
     const listing = present_site_secret_listing(
       SitePageNeed.AnySiteSecret,
       SiteListingInputs.vaults(),
@@ -119,7 +119,7 @@ describe('companion site-secret listing WASM ABI', () => {
     expect(
       listing.sections.map((section) => [
         section.vault_store_id,
-        section.identity,
+        section.keyring,
         section.vault,
       ]),
     ).toEqual([
@@ -183,7 +183,7 @@ describe('companion site-secret listing WASM ABI', () => {
       sections: [
         {
           vault_store_id: 'store_personalvlt',
-          identity: { kind: 'Named', name: 'Personal' },
+          keyring: { kind: 'Named', name: 'Personal' },
           vault: { kind: 'Named', name: 'www' },
           content: {
             kind: 'Empty',

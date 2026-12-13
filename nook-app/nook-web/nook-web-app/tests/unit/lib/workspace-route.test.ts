@@ -10,7 +10,7 @@ import {
   unlockLocation,
   UnlockPageKind,
   type UnlockPage,
-} from '$lib/components/identities/card-unlock'
+} from '$lib/components/keyrings/card-unlock'
 import { VaultWorkspaceActions } from '$lib/vault/ui'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import {
@@ -108,7 +108,7 @@ describe('workspace routes', () => {
     ['/vault', WorkspaceRoute.Vault],
     ['/setup/', WorkspaceRoute.Setup],
     ['/simple/setup', WorkspaceRoute.Setup],
-    ['/identities', WorkspaceRoute.Identities],
+    ['/identities', WorkspaceRoute.Keyrings],
     ['/identity/keys', WorkspaceRoute.Keys],
     ['/identity/vaults/', WorkspaceRoute.Vaults],
     ['/identity/settings', WorkspaceRoute.Settings],
@@ -150,7 +150,7 @@ describe('workspace routes', () => {
   test.each([
     [WorkspaceRoute.Vault, '/vault'],
     [WorkspaceRoute.Setup, '/setup'],
-    [WorkspaceRoute.Identities, '/identities'],
+    [WorkspaceRoute.Keyrings, '/identities'],
     [WorkspaceRoute.Keys, '/identity/keys'],
     [WorkspaceRoute.Vaults, '/identity/vaults'],
     [WorkspaceRoute.Settings, '/identity/settings'],
@@ -282,7 +282,7 @@ describe('workspace navigation', () => {
     const origin = vault.enteringManagement(direct)
     expect(WorkspaceLocation.keyringImport.navigate().isOk()).toBe(true)
     const keyring = imports.back(origin)
-    expect(keyring.section).toBe(WorkspaceSection.Identities)
+    expect(keyring.section).toBe(WorkspaceSection.Keyrings)
     expect(keyring.labelKey).toBe(I18N_KEYS.WorkspaceBackToIdentities)
   })
 
@@ -291,8 +291,8 @@ describe('workspace navigation', () => {
     const invite = new WorkspaceNavigation(WorkspaceSection.AddDevice)
     const overview = new WorkspaceNavigation(WorkspaceSection.Overview)
     const origin = overview.enteringManagement(direct)
-    expect(sync.back(direct).section).toBe(WorkspaceSection.Identities)
-    expect(invite.back(origin).section).toBe(WorkspaceSection.Identities)
+    expect(sync.back(direct).section).toBe(WorkspaceSection.Keyrings)
+    expect(invite.back(origin).section).toBe(WorkspaceSection.Keyrings)
     const resumed = sync.back(invite.enteringManagement(origin))
     expect(resumed.section).toBe(WorkspaceSection.Overview)
     expect(resumed.labelKey).toBe(I18N_KEYS.CommonBack)
@@ -309,7 +309,7 @@ describe('workspace navigation', () => {
     const back = settings.back(devices.enteringManagement(origin))
     expect(back.section).toBe(WorkspaceSection.Setup)
     expect(back.labelKey).toBe(I18N_KEYS.CommonBack)
-    expect(settings.page.scope).toBe(WorkspacePageScope.Identity)
+    expect(settings.page.scope).toBe(WorkspacePageScope.Keyring)
     expect(settings.page).toHaveProperty(
       'titleKey',
       I18N_KEYS.IdentityMenuBrowser,

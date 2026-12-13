@@ -12,27 +12,27 @@ import {
   clearBrowserVault,
   submitFirstRunS3Connection,
   inspectS3InGuidedSetup,
-  switchToVaultFromIdentities,
+  switchToVaultFromKeyrings,
   connectS3OnRecoveryScreen,
   openLoginProviderSetup,
   createFirstRunKey,
   createIsolatedContext,
-  E2E_IDENTITY_PASSPHRASE,
+  E2E_KEYRING_PASSPHRASE,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  expectIdentityMembers,
-  joinIdentityThroughCode,
+  expectKeyringMembers,
+  joinKeyringThroughCode,
   keepSecretOnS3,
-  keepIdentityWithoutVault,
-  unlockVaultlessIdentity,
+  keepKeyringWithoutVault,
+  unlockVaultlessKeyring,
   localizeAppLinkForE2e,
   ManagePage,
-  openIdentityPanel,
+  openKeyringPanel,
   openManagePage,
   openOnboardDevicePanel,
   openStoreId,
-  openVaultAfterIdentityJoin,
+  openVaultAfterKeyringJoin,
   openVaultPage,
-  redeemIdentityEnrollmentCode,
+  redeemKeyringEnrollmentCode,
   revealSecretValue,
   submitOnboardEnrollmentCode,
   uniqueS3KeyPrefix,
@@ -169,7 +169,7 @@ function observeSync(page: Page) {
     vaultAttempts: 0,
     unconditionalWrites: 0,
     vaultPublishers: new Set<string>(),
-    identityPublishers: new Set<string>(),
+    keyringPublishers: new Set<string>(),
   }
   page.on('request', (request) => {
     const url = new URL(request.url())
@@ -204,7 +204,7 @@ function observeSync(page: Page) {
       traffic.publications.uploaded(path, response.request().postData() || '')
     if (!path.includes('/manifests/')) return
     const publishers = path.includes('/log/manifests/')
-      ? traffic.identityPublishers
+      ? traffic.keyringPublishers
       : traffic.vaultPublishers
     publishers.add(path)
   })
@@ -242,7 +242,7 @@ async function issueS3Invite(page: Page, keyChoice: string): Promise<string> {
   await chip.click({ timeout: UI_TIMEOUT_MS })
   await expect(chip).toBeChecked()
   await settings.click()
-  const field = await submitOnboardEnrollmentCode(page, E2E_IDENTITY_PASSPHRASE)
+  const field = await submitOnboardEnrollmentCode(page, E2E_KEYRING_PASSPHRASE)
   const link = await field.inputValue()
   expect(link).toContain('#enroll=')
   return localizeAppLinkForE2e(page, link.trim())
@@ -300,7 +300,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     try {
       const peer = await context.newPage()
       const peerTraffic = observeSync(peer)
-      await joinIdentityThroughCode({
+      await joinKeyringThroughCode({
         member: page,
         joiner: peer,
         expectedMembers: 2,
@@ -400,7 +400,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     try {
       const peer = await context.newPage()
       const joiner = observeSync(peer)
-      await joinIdentityThroughCode({
+      await joinKeyringThroughCode({
         member: page,
         joiner: peer,
         expectedMembers: 2,
@@ -502,7 +502,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       const peer = observeSync(joiner)
       const joinerMarkers = peer.vaultPublishers
 
-      await joinIdentityThroughCode({
+      await joinKeyringThroughCode({
         member: page,
         joiner,
         expectedMembers: 2,
@@ -526,8 +526,8 @@ test.describe('S3-compatible storage as the sync provider', () => {
       expect(folders.size).toBe(1)
       expectManifestSync(owner)
       expectManifestSync(peer)
-      expect(owner.identityPublishers.size).toBe(1)
-      expect(peer.identityPublishers.size).toBe(1)
+      expect(owner.keyringPublishers.size).toBe(1)
+      expect(peer.keyringPublishers.size).toBe(1)
     } finally {
       await joinerContext.close()
     }
@@ -569,7 +569,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     try {
       const joiner = await keylessContext.newPage()
       await openInviteOnFreshApp(joiner, keylessLink)
-      await unlockInviteForCloud(joiner, E2E_IDENTITY_PASSPHRASE)
+      await unlockInviteForCloud(joiner, E2E_KEYRING_PASSPHRASE)
       const keys = joiner.getByTestId('join-provider-keys')
       await connectInvitedCloud(joiner, keys)
       // The location is named; no key from the invite is on screen.
@@ -584,13 +584,13 @@ test.describe('S3-compatible storage as the sync provider', () => {
         .getByTestId('join-s3-secret-access-key-input')
         .fill(deviceB.secretAccessKey)
       await joiner.getByTestId('submit-enrollment-code-btn').click()
-      await openVaultAfterIdentityJoin(joiner)
+      await openVaultAfterKeyringJoin(joiner)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
     } finally {
       await keylessContext.close()
     }
-    await expectIdentityMembers(page, 2)
+    await expectKeyringMembers(page, 2)
 
     // An invite carrying the saved spare key joins with no key typed, and
     // the new device signs with that key.
@@ -599,9 +599,9 @@ test.describe('S3-compatible storage as the sync provider', () => {
     try {
       const joiner = await spareContext.newPage()
       await openInviteOnFreshApp(joiner, spareLink)
-      await redeemIdentityEnrollmentCode(joiner, E2E_IDENTITY_PASSPHRASE)
+      await redeemKeyringEnrollmentCode(joiner, E2E_KEYRING_PASSPHRASE)
       await expect(joiner.getByTestId('join-provider-keys')).toHaveCount(0)
-      await openVaultAfterIdentityJoin(joiner)
+      await openVaultAfterKeyringJoin(joiner)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
       await openManagePage(joiner, ManagePage.Sync)
@@ -634,7 +634,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
         keyPrefix,
         identity: LocalS3Identity.DeviceB,
       })
-      const listed = joiner.getByTestId('provider-identity')
+      const listed = joiner.getByTestId('provider-keyring')
       await listed.locator('[data-decision="askToJoin"]').click()
       const pending = listed.and(
         joiner.locator('[data-standing="joinRequested"]'),
@@ -644,23 +644,23 @@ test.describe('S3-compatible storage as the sync provider', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
 
-      const requestedId = await pending.getAttribute('data-identity-id')
+      const requestedId = await pending.getAttribute('data-keyring-id')
       if (!requestedId)
-        throw new Error('Pending request has no keyring identity')
+        throw new Error('Pending request has no keyring keyring')
 
       // The member reads and approves the request. Its success message
       // appears after the approval has reached every mount.
       await openManagePage(page, ManagePage.Devices)
-      const syncNow = page.getByTestId('identity-sync-now-btn')
+      const syncNow = page.getByTestId('keyring-sync-now-btn')
       await expect(syncNow).toBeEnabled({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       await syncNow.click()
-      const request = page.getByTestId('identity-join-request')
+      const request = page.getByTestId('keyring-join-request')
       await expect(request).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      const approve = request.getByTestId('identity-join-request-approve')
+      const approve = request.getByTestId('keyring-join-request-approve')
       await expect(approve).toBeEnabled({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
@@ -687,28 +687,28 @@ test.describe('S3-compatible storage as the sync provider', () => {
         keyPrefix,
         identity: LocalS3Identity.DeviceB,
       })
-      const approved = joiner.getByTestId('setup-identity')
-      await expect(approved).toHaveAttribute('data-identity-id', requestedId, {
+      const approved = joiner.getByTestId('setup-keyring')
+      await expect(approved).toHaveAttribute('data-keyring-id', requestedId, {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       await expect(approved).toHaveAttribute('data-setup', 'continue')
       await approved.getByTestId('inventory-keyring-toggle').click()
-      await expect(approved.getByTestId('setup-identity-join')).toHaveCount(0)
-      await approved.getByTestId('setup-identity-continue').click()
+      await expect(approved.getByTestId('setup-keyring-join')).toHaveCount(0)
+      await approved.getByTestId('setup-keyring-continue').click()
       await expect(joiner.getByTestId('invite-row-link')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       await joiner.getByTestId('add-device-skip').click()
-      await expect(joiner.getByTestId('identity-card')).toHaveAttribute(
-        'data-identity-id',
+      await expect(joiner.getByTestId('keyring-card')).toHaveAttribute(
+        'data-keyring-id',
         requestedId,
         { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
       )
-      await switchToVaultFromIdentities(joiner, storeId)
+      await switchToVaultFromKeyrings(joiner, storeId)
       expect(await openStoreId(joiner)).toBe(storeId)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
-      await expectIdentityMembers(joiner, 2)
+      await expectKeyringMembers(joiner, 2)
     } finally {
       await joinerContext.close()
     }
@@ -748,7 +748,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
   }) => {
     // A keyring kept on this browser only, with no vault, then S3 from its
     // card's "Secure your Nook" checklist.
-    const card = await keepIdentityWithoutVault(page)
+    const card = await keepKeyringWithoutVault(page)
     await addS3FromProtection(page, {
       keyPrefix: uniqueS3KeyPrefix('protect'),
       identity: LocalS3Identity.DeviceA,
@@ -766,14 +766,14 @@ test.describe('S3-compatible storage as the sync provider', () => {
           { exact: true },
         ),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-    const protection = card.getByTestId('identity-protection-toggle')
+    const protection = card.getByTestId('keyring-protection-toggle')
     await expect(protection).toContainText('1 of 3 done', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await openIdentityPanel(page)
+    await openKeyringPanel(page)
     const s3Row = page
-      .getByTestId('identity-overview')
-      .getByTestId('identity-panel-provider-s3')
+      .getByTestId('keyring-overview')
+      .getByTestId('keyring-panel-provider-s3')
     await expect(s3Row).toBeVisible()
 
     // A reload locks the keyring (e2e skips its automatic passkey unlock, as a
@@ -783,9 +783,9 @@ test.describe('S3-compatible storage as the sync provider', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await page.reload()
-    await unlockVaultlessIdentity(page)
+    await unlockVaultlessKeyring(page)
     await expect(protection).toContainText('1 of 3 done')
-    await openIdentityPanel(page)
+    await openKeyringPanel(page)
     await expect(s3Row).toBeVisible()
   })
 })

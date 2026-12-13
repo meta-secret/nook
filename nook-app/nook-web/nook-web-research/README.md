@@ -46,9 +46,9 @@ different layout or visual direction.
 - **`keys-management`** — Frozen-era Devices & access studies of passkeys,
   device keys, and vaults. These sketches remain useful for possession and
   evidence interactions, but they do not define the virtual-identity model.
-- **`identity-management`** — the current research direction: virtual
+- **`keyring-management`** — the current research direction: virtual
   identities keep installation keys and receive independent vault grants.
-- **`identity-onboarding`** — identity setup before vaults: create or use a
+- **`keyring-onboarding`** — identity setup before vaults: create or use a
   passkey, connect Google Drive, and Nook reads its folder. A passkey that is
   a member continues and syncs events; otherwise it sends a join request, or
   a new named identity is created there. Passkeys and Drive are

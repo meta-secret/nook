@@ -188,7 +188,7 @@ test('offers backup on returning when this client cannot redeem invitations', as
   await fireEvent.click(
     view.getByRole('button', { name: enLocale.first_run.already_use_nook }),
   )
-  expect(view.queryAllByTestId('login-join-identity-btn')).toHaveLength(0)
+  expect(view.queryAllByTestId('login-join-keyring-btn')).toHaveLength(0)
   await fireEvent.click(
     view.getByRole('button', { name: enLocale.first_run.path_recover }),
   )

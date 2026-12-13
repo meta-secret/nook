@@ -18,12 +18,12 @@ function coordinator(isSimpleApplication = true) {
 }
 
 describe('leaving the extension connect page', () => {
-  test('approving or declining returns to the identities, not into a vault', () => {
+  test('approving or declining returns to the keyrings, not into a vault', () => {
     const { vault, routes } = coordinator()
 
     routes.finishExtensionConnect()
 
-    expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
+    expect(vault.workspaceSection).toBe(WorkspaceSection.Keyrings)
     expect(window.location.pathname).toMatch(/\/identities$/)
     expect(routes.extensionConnectRoute).toBe(false)
   })

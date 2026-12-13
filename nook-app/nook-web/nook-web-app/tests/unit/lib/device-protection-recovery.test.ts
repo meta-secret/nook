@@ -36,9 +36,9 @@ describe('device protection recovery', () => {
     vi.clearAllMocks()
   })
 
-  test('adopts a surviving identity protection status after cleanup fails', async () => {
+  test('adopts a surviving keyring protection status after cleanup fails', async () => {
     const manager = {
-      local_identity_recovery_app_id: vi.fn(async () => '0123456789abcdef'),
+      local_keyring_recovery_app_id: vi.fn(async () => '0123456789abcdef'),
       reset_device_protection_for_recovery: vi.fn(async () => {
         throw new Error('provider cleanup failed')
       }),

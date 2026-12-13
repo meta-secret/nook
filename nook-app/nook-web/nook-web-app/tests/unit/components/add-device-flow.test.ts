@@ -12,7 +12,7 @@ import {
 import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
-  type IdentityControlSnapshot,
+  type KeyringControlSnapshot,
 } from '$app-wasm'
 import { type StorageProvider } from '$lib/auth/providers'
 import { ProviderRowFixture } from '../provider-fixtures'
@@ -25,10 +25,10 @@ import { InviteProviderChoices } from '$lib/vault/invite-provider-choice'
 import { OAuthOperationOutcome, VaultOAuthActions } from '$lib/vault/oauth'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
-  IdentityActionOutcome,
-  IdentityControlViewKind,
-  type IdentityControlView,
-} from '$lib/vault/identity-control.svelte'
+  KeyringActionOutcome,
+  KeyringControlViewKind,
+  type KeyringControlView,
+} from '$lib/vault/keyring-control.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import GuidedKeyringInviteStep from '$lib/components/login/GuidedKeyringInviteStep.svelte'
 import type { GuidedKeyringInvite } from '$lib/vault/guided-keyring-invite'
@@ -43,7 +43,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const IDENTITY = 'Personal'
+const KEYRING = 'Personal'
 
 function cloudMount(): StorageProvider {
   return {
@@ -53,11 +53,11 @@ function cloudMount(): StorageProvider {
 }
 
 function snapshot(
-  standing: IdentityControlSnapshot['standing'],
-): IdentityControlSnapshot {
+  standing: KeyringControlSnapshot['standing'],
+): KeyringControlSnapshot {
   return {
-    identityId: 'idn_test',
-    identityLabel: IDENTITY,
+    keyringId: 'idn_test',
+    keyringLabel: KEYRING,
     standing,
     members: [],
     devices: [],
@@ -72,25 +72,25 @@ function snapshot(
 }
 
 function renderFlow(
-  standing: IdentityControlSnapshot['standing'],
+  standing: KeyringControlSnapshot['standing'],
   guided = false,
   mount = cloudMount(),
 ) {
   const vault = VaultStateTestFixture.create()
-  const ready: IdentityControlView = {
-    kind: IdentityControlViewKind.Ready,
+  const ready: KeyringControlView = {
+    kind: KeyringControlViewKind.Ready,
     snapshot: snapshot(standing),
   }
-  vault.identityControl.view = ready
-  vault.identityControl.mounts = [mount]
+  vault.keyringControl.view = ready
+  vault.keyringControl.mounts = [mount]
   vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey
   vault.openActiveVault('store_vault')
-  vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
-    ok(IdentityActionOutcome.Completed),
+  vi.spyOn(vault.keyringControl, 'followOpenVault').mockResolvedValue(
+    ok(KeyringActionOutcome.Completed),
   )
   const props = {
     vault,
-    identityName: IDENTITY,
+    keyringName: KEYRING,
     vaultName: 'Work vault',
     ...(guided
       ? {
@@ -128,7 +128,7 @@ describe('add a device', () => {
     expect(screen.getByTestId('add-device-not-member').textContent).toContain(
       vault.t({
         key: I18N_KEYS.AddDeviceNotMemberBrowser,
-        replacements: { identity: IDENTITY },
+        replacements: { identity: KEYRING },
       }),
     )
     expect(screen.queryAllByTestId('onboard-device-submit')).toHaveLength(0)
@@ -138,17 +138,17 @@ describe('add a device', () => {
     const vault = VaultStateTestFixture.create()
     const mount = cloudMount()
     const member = { ...snapshot('member'), deviceCount: 3 }
-    vault.identityControl.view = {
-      kind: IdentityControlViewKind.Ready,
+    vault.keyringControl.view = {
+      kind: KeyringControlViewKind.Ready,
       snapshot: member,
     }
-    vault.identityControl.mounts = [mount]
-    const follow = vi.spyOn(vault.identityControl, 'followOpenVault')
+    vault.keyringControl.mounts = [mount]
+    const follow = vi.spyOn(vault.keyringControl, 'followOpenVault')
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const view = render(AddDeviceFlow, {
       vault,
-      keyringId: member.identityId,
-      identityName: 'Family keyring',
+      keyringId: member.keyringId,
+      keyringName: 'Family keyring',
       preferredMountId: mount.id,
       selectedCloud: mount.label,
       deviceCount: member.deviceCount,
@@ -295,7 +295,7 @@ describe('add a device', () => {
 
   test('suggests four hyphen-separated words each time and preserves a manual phrase through issuance', async () => {
     const { vault, view } = renderFlow('member', true)
-    const suggest = vi.spyOn(vault.identityControl, 'newPassphrase')
+    const suggest = vi.spyOn(vault.keyringControl, 'newPassphrase')
     const issue = vi
       .spyOn(vault, 'issueEnrollmentCode')
       .mockImplementation(async ({ passphrase }) => {
@@ -389,7 +389,7 @@ describe('add a device', () => {
       throw new Error('Random source unavailable')
     }
     const generate = vi
-      .spyOn(vault.identityControl, 'newPassphrase')
+      .spyOn(vault.keyringControl, 'newPassphrase')
       .mockImplementationOnce(fail)
     await fireEvent.click(view.getByTestId('setup-prepare-invite'))
     const editor = phraseEditor()
@@ -585,7 +585,7 @@ describe('add a device', () => {
     expect(view.queryByTestId('onboard-error')).toBeFalsy()
     if (mount.provider.type !== 'oauth-file')
       throw new Error('Expected an OAuth file mount')
-    vault.identityControl.mounts = [
+    vault.keyringControl.mounts = [
       { ...mount, provider: { ...mount.provider } },
     ]
     await tick()
@@ -703,11 +703,11 @@ describe('add a device', () => {
   test('leaving the issuer cannot restore a late invitation receipt', async () => {
     const { vault, view } = renderFlow('member')
     vault.openManager(new NookVaultManager())
-    vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
-      ok(IdentityActionOutcome.Completed),
+    vi.spyOn(vault.keyringControl, 'syncWithMounts').mockResolvedValue(
+      ok(KeyringActionOutcome.Completed),
     )
     const issue = vi
-      .spyOn(vault.identityControl, 'issueInvite')
+      .spyOn(vault.keyringControl, 'issueInvite')
       .mockImplementation(async () => {
         view.unmount()
         return ok('late-code')
@@ -756,13 +756,13 @@ describe('add a device', () => {
 
   test('shows a failure on the page', () => {
     const vault = VaultStateTestFixture.create()
-    vault.errorMsg = 'Could not load the identity.'
-    vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
-      ok(IdentityActionOutcome.Completed),
+    vault.errorMsg = 'Could not load the keyring.'
+    vi.spyOn(vault.keyringControl, 'followOpenVault').mockResolvedValue(
+      ok(KeyringActionOutcome.Completed),
     )
     render(AddDeviceFlow, {
       vault,
-      identityName: IDENTITY,
+      keyringName: KEYRING,
       vaultName: 'Work vault',
       onBack: vi.fn(),
       onOpenSync: vi.fn(),
@@ -772,7 +772,7 @@ describe('add a device', () => {
     expect(screen.queryAllByTestId('setup-guide')).toHaveLength(0)
     expect(screen.getByTestId('add-device-back')).toBeTruthy()
     expect(screen.getByTestId('add-device-error').textContent).toContain(
-      'Could not load the identity.',
+      'Could not load the keyring.',
     )
   })
 })
@@ -783,21 +783,21 @@ test('skipping an adopted keyring invitation leaves setup for the dashboard', as
   const member = snapshot('member')
   const origin = window.location.href
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-  vault.identityControl.view = {
-    kind: IdentityControlViewKind.Ready,
+  vault.keyringControl.view = {
+    kind: KeyringControlViewKind.Ready,
     snapshot: member,
   }
-  vault.identityControl.mounts = [mount]
+  vault.keyringControl.mounts = [mount]
   const step: GuidedKeyringInvite = {
     phase: GuidedKeyringInvitePhase.Ready,
-    identityId: member.identityId,
-    label: member.identityLabel,
+    keyringId: member.keyringId,
+    label: member.keyringLabel,
     mountId: mount.id,
     failure: '',
     epoch: vault.sessionEpoch,
     origin,
     cloud: false,
-    switchIdentity: false,
+    switchKeyring: false,
     restoreOnly: false,
   }
   vault.guidedKeyringInvite = step
@@ -823,14 +823,14 @@ test('reports the selected keyring operation and leaves failed or invalid scopes
   const vault = VaultStateTestFixture.create()
   const step: GuidedKeyringInvite = {
     phase: GuidedKeyringInvitePhase.Opening,
-    identityId: 'idn_test',
+    keyringId: 'idn_test',
     label: '',
     mountId: '',
     failure: '',
     epoch: vault.sessionEpoch,
     origin: window.location.href,
     cloud: false,
-    switchIdentity: false,
+    switchKeyring: false,
     restoreOnly: false,
   }
   const view = render(GuidedKeyringInviteStep, { vault, step })

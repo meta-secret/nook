@@ -30,7 +30,7 @@ const DEFAULT_FILE_NAME = 'nook-e2e-file-sync'
 const EVENT_LOG_DIR = path.join('nook-log', 'v1', 'events')
 const EVENT_FILE_NAME_PATTERN = new RegExp(`^(${EVENT_DIGEST_PATTERN})\\.yaml$`)
 
-/** Event-log namespace folder (identity log or namespaced vault) below a parent. */
+/** Event-log namespace folder (keyring log or namespaced vault) below a parent. */
 type NamespaceFolderResource = {
   id: string
   name: string
@@ -38,10 +38,10 @@ type NamespaceFolderResource = {
   parent: string
 }
 
-/** Folders below a vault root: one per identity, holding its control log
+/** Folders below a vault root: one per keyring, holding its control log
  * in `log` and each vault it filed in a folder named by the store id. */
 const VAULT_FOLDER_PREFIX = 'store_'
-const IDENTITY_LOG_FOLDER_NAME = 'log'
+const KEYRING_LOG_FOLDER_NAME = 'log'
 const NAMESPACE_FOLDER_NAME = /^(idn_[A-Za-z0-9_-]+|store_[A-Za-z0-9_-]+|log)$/
 const NAMESPACE_LOOKUP_PATTERN =
   /^name = '((?:[^'\\]|\\.)*)' and mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
@@ -110,7 +110,7 @@ export function createLocalE2eFileSyncVaultStub(
     return namespaceFolder(parentId) ? namespaceDir(parentId) : eventsDir()
   }
 
-  /** Legacy root plus namespaced vault folders; identity logs stay apart. */
+  /** Legacy root plus namespaced vault folders; keyring logs stay apart. */
   function vaultEventDirs() {
     return [
       eventsDir(),
@@ -227,9 +227,9 @@ export function createLocalE2eFileSyncVaultStub(
             .map((folder) => folder.name),
         ),
       ].sort(),
-    getIdentityEventFileCount: () =>
+    getKeyringEventFileCount: () =>
       namespaceFolders
-        .filter((folder) => folder.name === IDENTITY_LOG_FOLDER_NAME)
+        .filter((folder) => folder.name === KEYRING_LOG_FOLDER_NAME)
         .flatMap((folder) => eventDigests(namespaceDir(folder.id))).length,
     /** Vault folders on the provider with the emails that can write to them. */
     getSharedFolders: () =>

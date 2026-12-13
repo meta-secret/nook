@@ -622,7 +622,7 @@ describe('Sentinel quorum completion presentation', () => {
       fixture.openVault.mockClear()
       const view = fixture.renderLogin(surface)
       expect(view.queryAllByTestId('sentinel-ceremony-panel')).toHaveLength(0)
-      // The vault opens from its identity card, never on its own.
+      // The vault opens from its keyring card, never on its own.
       expect(fixture.openVault).not.toHaveBeenCalled()
       view.unmount()
     }

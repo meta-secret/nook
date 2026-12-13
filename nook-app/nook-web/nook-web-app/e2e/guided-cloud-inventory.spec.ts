@@ -23,9 +23,9 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   listLocalVaultEntries,
   openCloudSetupFromKeyring,
-  openIdentitiesPage,
+  openKeyringsPage,
   openVaultPage,
-  switchToVaultFromIdentities,
+  switchToVaultFromKeyrings,
   openStoreId,
   revealSecretValue,
   saveApiKeyInVault,
@@ -56,7 +56,7 @@ async function keepRemoteSecret(page: Page, label: string) {
   return openStoreId(page)
 }
 
-/** Both stores are created and filed under one identity through the ordinary UI. */
+/** Both stores are created and filed under one keyring through the ordinary UI. */
 async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
   await connectGoogleDriveGenesisDevice(
     page,
@@ -66,8 +66,8 @@ async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
   )
   const first = await keepRemoteSecret(page, 'North')
   await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 1)
-  await openIdentitiesPage(page)
-  await page.getByTestId('identity-new-vault').click()
+  await openKeyringsPage(page)
+  await page.getByTestId('keyring-new-vault').click()
   const secondName = 'Reference library'
   await page.getByTestId('login-vault-name-input').fill(secondName)
   await page.getByTestId('login-create-additional-vault-btn').click()
@@ -86,7 +86,7 @@ async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
   await expect(page.getByTestId('login-new-vault-panel')).toBeHidden({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await switchToVaultFromIdentities(page, second)
+  await switchToVaultFromKeyrings(page, second)
   await expect(
     page.getByRole('heading', { name: secondName, exact: true }),
   ).toBeVisible()
@@ -96,7 +96,7 @@ async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
   return { first, second }
 }
 
-/** All three store IDs and both identity logs come from signed records. */
+/** All three store IDs and both keyring logs come from signed records. */
 async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
   const { first, second } = await keepTwoVaults(page, target)
   await connectGoogleDriveGenesisDevice(
@@ -123,18 +123,18 @@ test('backs up the first local vault from its checklist and reopens the same vau
   const label = 'Local notebook'
   await nameFirstVault(page, label)
 
-  const card = page.getByTestId('identity-card')
-  const checklist = card.getByTestId('identity-protection')
+  const card = page.getByTestId('keyring-card')
+  const checklist = card.getByTestId('keyring-protection')
   await expect(checklist).toBeVisible(timeout)
   const storeId = await openStoreId(page)
-  const identityId = await card.getAttribute('data-identity-id')
-  ok(identityId, 'Expected the local keyring')
-  await expect(card.getByTestId('identity-vault-row')).toHaveAttribute(
+  const keyringId = await card.getAttribute('data-keyring-id')
+  ok(keyringId, 'Expected the local keyring')
+  await expect(card.getByTestId('keyring-vault-row')).toHaveAttribute(
     'data-store-id',
     storeId,
   )
   const writes = watchDriveWrites(page)
-  await checklist.getByTestId('identity-protection-action').click()
+  await checklist.getByTestId('keyring-protection-action').click()
   await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
   const guide = page.getByTestId('setup-guide')
   await guide.getByTestId('provider-option-oauth-file').click()
@@ -145,11 +145,11 @@ test('backs up the first local vault from its checklist and reopens the same vau
   await expect(backup).toBeEnabled()
   await backup.click()
   await expect(guide.getByTestId('add-device-skip')).toBeEnabled(timeout)
-  expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+  expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
   await guide.getByTestId('add-device-skip').click()
   // Skipping the device invite leads to the keyrings; the vault opens there.
-  await expect(page.getByTestId('identities-workspace')).toBeVisible(timeout)
+  await expect(page.getByTestId('keyrings-workspace')).toBeVisible(timeout)
   await expect(page).toHaveURL(/\/identities$/)
   await openVaultPage(page)
   await expect(page.getByTestId('vault-panel')).toBeVisible(timeout)
@@ -165,16 +165,16 @@ test('backs up the first local vault from its checklist and reopens the same vau
     { store_id: storeId, label },
   ])
   expect(await revealSecretValue(page, item.label)).toBe(item.value)
-  await openIdentitiesPage(page)
-  await expect(card).toHaveAttribute('data-identity-id', identityId, timeout)
-  await expect(card.getByTestId('identity-protection-toggle')).toContainText(
+  await openKeyringsPage(page)
+  await expect(card).toHaveAttribute('data-keyring-id', keyringId, timeout)
+  await expect(card.getByTestId('keyring-protection-toggle')).toContainText(
     '1 of 3 done',
     timeout,
   )
   expect(target.stub.getSharedFolders()).toHaveLength(1)
 })
 
-test('inspects two cloud identities and their vaults before syncing the local vault or requesting access', async ({
+test('inspects two cloud keyrings and their vaults before syncing the local vault or requesting access', async ({
   page,
   browser,
 }) => {
@@ -207,7 +207,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
     const guide = reader.getByTestId('setup-guide')
     await guide.getByTestId('provider-option-oauth-file').click()
     const inventory = guide.getByTestId('guided-cloud-inventory')
-    const groups = inventory.getByTestId('setup-identity')
+    const groups = inventory.getByTestId('setup-keyring')
     await expect(groups).toHaveCount(2, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
@@ -236,8 +236,8 @@ test('inspects two cloud identities and their vaults before syncing the local va
     const separate = groups.filter({ has: cloudVault(stores.third) })
     await expect(separate).toHaveAttribute('data-setup', 'requestToJoin')
     await separate.getByTestId('inventory-keyring-toggle').click()
-    await expect(separate.getByTestId('setup-identity-join')).toBeEnabled()
-    await expect(separate.getByTestId('setup-identity-continue')).toHaveCount(0)
+    await expect(separate.getByTestId('setup-keyring-join')).toBeEnabled()
+    await expect(separate.getByTestId('setup-keyring-continue')).toHaveCount(0)
     await expect(inventory.getByTestId('inventory-open-vault')).toHaveCount(0)
     const backup = inventory.getByTestId('guided-inventory-backup')
     await expect(backup).toBeEnabled()
@@ -257,16 +257,16 @@ test('inspects two cloud identities and their vaults before syncing the local va
       const joiningLocal = await openStoreId(joining)
       await openCloudSetupFromKeyring(joining)
       await joining.getByTestId('provider-option-oauth-file').click()
-      const chosenId = await separate.getAttribute('data-identity-id')
+      const chosenId = await separate.getAttribute('data-keyring-id')
       expect(chosenId).toBeTruthy()
       const chosen = joining
         .getByTestId('guided-cloud-inventory')
-        .locator(`[data-identity-id="${chosenId}"]`)
+        .locator(`[data-keyring-id="${chosenId}"]`)
       await chosen.getByTestId('inventory-keyring-toggle').click()
-      await chosen.getByTestId('setup-identity-join').click()
+      await chosen.getByTestId('setup-keyring-join').click()
       // The browser's existing key belongs to its local vault. Requesting
-      // this other identity uses the ordinary protected-key consent route.
-      await expect(joining.getByTestId('new-identity-key')).toBeVisible({
+      // this other keyring uses the ordinary protected-key consent route.
+      await expect(joining.getByTestId('new-keyring-key')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       expect(
@@ -278,7 +278,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
 
     // Checking this account can be abandoned without saving a provider or
     // affecting the offline vault.
-    await guide.getByTestId('identity-page-back').click()
+    await guide.getByTestId('keyring-page-back').click()
     await guide.getByTestId('setup-back-to-ready').click()
     await openVaultPage(reader)
     expect(await openStoreId(reader)).toBe(localId)
@@ -377,8 +377,8 @@ test('the ordinary keyring workspace opens a granted store through its saved clo
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id)
     expect(await localIds()).toEqual([first])
 
-    await openIdentitiesPage(reader)
-    await switchToVaultFromIdentities(reader, second)
+    await openKeyringsPage(reader)
+    await switchToVaultFromKeyrings(reader, second)
     expect(await openStoreId(reader)).toBe(second)
     expect(await revealSecretValue(reader, 'East')).toBe(
       'Remote fixture secret East',
@@ -440,12 +440,12 @@ test('skips the device invite after creating or adopting a cloud keyring', async
     page,
     enLocale.add_device.skip_to_keyrings,
   )
-  await expect(page.getByTestId('identities-workspace')).toBeVisible(timeout)
+  await expect(page.getByTestId('keyrings-workspace')).toBeVisible(timeout)
   await expect(page).toHaveURL(/\/identities$/)
   const storeId = await openStoreId(page)
   expect(createdWrites).toEqual([])
   await page.reload()
-  await expect(page.getByTestId('identity-vault-row')).toHaveAttribute(
+  await expect(page.getByTestId('keyring-vault-row')).toHaveAttribute(
     'data-store-id',
     storeId,
     timeout,
@@ -465,30 +465,30 @@ test('skips the device invite after creating or adopting a cloud keyring', async
       .getByTestId('setup-start-cloud')
       .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await reader.getByTestId('provider-option-oauth-file').click()
-    const row = reader.getByTestId('setup-identity')
+    const row = reader.getByTestId('setup-keyring')
     await expect(row).toHaveAttribute('data-setup', 'continue', timeout)
-    const chosenId = await row.getAttribute('data-identity-id')
+    const chosenId = await row.getAttribute('data-keyring-id')
     ok(chosenId, 'Expected a cloud keyring')
     await row.getByTestId('inventory-keyring-toggle').click()
-    await row.getByTestId('setup-identity-continue').click()
+    await row.getByTestId('setup-keyring-continue').click()
     const adoptedWrites = await skipInvite(
       reader,
       enLocale.add_device.skip_to_dashboard,
     )
-    const card = reader.getByTestId('identity-card')
-    await expect(card).toHaveAttribute('data-identity-id', chosenId, timeout)
+    const card = reader.getByTestId('keyring-card')
+    await expect(card).toHaveAttribute('data-keyring-id', chosenId, timeout)
     await expect(reader).toHaveURL(/\/identities$/)
     await expect(reader.getByTestId('vault-panel')).toHaveCount(0)
     expect(adoptedWrites).toEqual([])
-    await expect(card.getByTestId('identity-vault-row')).toHaveAttribute(
+    await expect(card.getByTestId('keyring-vault-row')).toHaveAttribute(
       'data-store-id',
       storeId,
       timeout,
     )
     await reader.reload()
-    await expect(card).toHaveAttribute('data-identity-id', chosenId, timeout)
+    await expect(card).toHaveAttribute('data-keyring-id', chosenId, timeout)
     await expect(reader.getByTestId('setup-guide')).toHaveCount(0)
-    await expect(card.getByTestId('identity-vault-row')).toHaveAttribute(
+    await expect(card.getByTestId('keyring-vault-row')).toHaveAttribute(
       'data-store-id',
       storeId,
       timeout,
@@ -519,12 +519,12 @@ test('discovers a signed keyring before creation and adopts it without a second 
   const draft = page.getByTestId('login-vault-name-input')
   await expect(draft).toHaveValue('citadel')
   await draft.fill('Cloud library')
-  await page.getByTestId('identity-page-back').click()
+  await page.getByTestId('keyring-page-back').click()
   await page.getByTestId('guided-inventory-backup').click()
   await expect(draft).toHaveValue('Cloud library')
   expect(await listLocalVaultEntries(page)).toHaveLength(0)
   expect(target.stub.getSharedFolders()).toHaveLength(0)
-  expect(target.stub.getIdentityEventFileCount()).toBe(0)
+  expect(target.stub.getKeyringEventFileCount()).toBe(0)
   expect(target.stub.getEventFileCount()).toBe(0)
   await page.getByTestId('guided-create-cloud-vault').click()
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
@@ -545,8 +545,8 @@ test('discovers a signed keyring before creation and adopts it without a second 
     const storage = reader.getByTestId('first-run-storage-step')
     await expect(storage).toBeVisible(timeout)
     const writes = watchDriveWrites(reader)
-    const row = reader.getByTestId('setup-identity')
-    const use = row.getByTestId('setup-identity-continue')
+    const row = reader.getByTestId('setup-keyring')
+    const use = row.getByTestId('setup-keyring-continue')
     const discover = async () => {
       await reader.getByTestId('setup-start-cloud').click()
       await reader.getByTestId('provider-option-oauth-file').click()
@@ -557,9 +557,9 @@ test('discovers a signed keyring before creation and adopts it without a second 
       expect(writes).toEqual([])
     }
     await discover()
-    const chosenId = await row.getAttribute('data-identity-id')
+    const chosenId = await row.getAttribute('data-keyring-id')
     if (!chosenId) throw new Error('Missing cloud keyring ID')
-    await reader.getByTestId('identity-page-back').click()
+    await reader.getByTestId('keyring-page-back').click()
     await reader.getByTestId('setup-back-to-ready').click()
     await expect(storage).toBeVisible()
     await disableLoginAutoUnlock(reader)
@@ -574,8 +574,8 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await expect(reader.getByTestId('vault-panel')).toHaveCount(0)
     await expect(reader.getByTestId('add-device-back')).toHaveCount(0)
     await reader.getByTestId('add-device-skip').click()
-    await expect(reader.getByTestId('identity-card')).toHaveAttribute(
-      'data-identity-id',
+    await expect(reader.getByTestId('keyring-card')).toHaveAttribute(
+      'data-keyring-id',
       chosenId,
       timeout,
     )
@@ -583,13 +583,13 @@ test('discovers a signed keyring before creation and adopts it without a second 
       const manager = window.__nookVault?.admitManager()
       if (!manager || manager.isErr())
         throw new Error('Expected an unlocked device')
-      const request = manager.value.identity_directory_snapshot_request()
+      const request = manager.value.keyring_directory_snapshot_request()
       try {
         const snapshot = await request.resolve()
         try {
           return {
             count: snapshot.length,
-            selected: snapshot.selectedIdentityId,
+            selected: snapshot.selectedKeyringId,
           }
         } finally {
           snapshot.free()
@@ -599,11 +599,11 @@ test('discovers a signed keyring before creation and adopts it without a second 
       }
     })
     expect(directory).toEqual({ count: 1, selected: chosenId })
-    await reader.getByTestId('identity-switcher').click()
-    await expect(reader.getByTestId('identity-recover')).toBeVisible()
-    await expect(reader.getByTestId('identity-switch-option')).toHaveCount(0)
-    await reader.getByTestId('identity-switcher').click()
-    await switchToVaultFromIdentities(reader, original.store_id)
+    await reader.getByTestId('keyring-switcher').click()
+    await expect(reader.getByTestId('keyring-recover')).toBeVisible()
+    await expect(reader.getByTestId('keyring-switch-option')).toHaveCount(0)
+    await reader.getByTestId('keyring-switcher').click()
+    await switchToVaultFromKeyrings(reader, original.store_id)
     expect(
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
     ).toEqual([original.store_id])
@@ -615,9 +615,9 @@ test('discovers a signed keyring before creation and adopts it without a second 
 async function approvePendingRequest(owner: Page): Promise<void> {
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
   await syncKeyringNow(owner)
-  const pending = owner.getByTestId('identity-join-request')
+  const pending = owner.getByTestId('keyring-join-request')
   await expect(pending).toHaveCount(1, timeout)
-  const approve = pending.getByTestId('identity-join-request-approve')
+  const approve = pending.getByTestId('keyring-join-request-approve')
   await expect(approve).toBeEnabled(timeout)
   await approve.click()
   await expect(
@@ -651,7 +651,7 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
   await expect(page.getByTestId('guided-account-picker')).toBeVisible(timeout)
   const [shared] = await listLocalVaultEntries(page)
   ok(shared?.store_id, 'Expected the original vault')
-  await openIdentitiesPage(page)
+  await openKeyringsPage(page)
   const other = await createIsolatedContext(browser)
   try {
     const reader = await other.newPage()
@@ -661,32 +661,29 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     const writes = watchDriveWrites(reader)
     await reader.getByTestId('setup-start-cloud').click()
     await reader.getByTestId('provider-option-oauth-file').click()
-    const row = reader.getByTestId('setup-identity')
+    const row = reader.getByTestId('setup-keyring')
     await expect(row).toHaveAttribute('data-setup', 'requestToJoin', timeout)
     await row.getByTestId('inventory-keyring-toggle').click()
-    await expect(row.getByTestId('setup-identity-continue')).toHaveCount(0)
+    await expect(row.getByTestId('setup-keyring-continue')).toHaveCount(0)
     expect(writes).toEqual([])
-    await row.getByTestId('setup-identity-join').click()
-    await expect(row.getByTestId('setup-identity-check')).toBeEnabled(timeout)
+    await row.getByTestId('setup-keyring-join').click()
+    await expect(row.getByTestId('setup-keyring-check')).toBeEnabled(timeout)
     expect(writes.length).toBeGreaterThan(0)
     expect(await listLocalVaultEntries(reader)).toHaveLength(0)
-    const requestedId = await row.getAttribute('data-identity-id')
+    const requestedId = await row.getAttribute('data-keyring-id')
     ok(requestedId, 'Expected the requested keyring')
     const inventory = reader.getByTestId('guided-cloud-inventory')
     const create = inventory.getByTestId('guided-inventory-backup')
     await expect(
       inventory
-        .getByTestId('setup-identity-list')
+        .getByTestId('setup-keyring-list')
         .getByTestId('guided-inventory-backup'),
     ).toBeVisible()
     await expect(create).toBeEnabled(timeout)
     await reader.getByTestId('guided-inventory-refresh').click()
     await expect(row).toHaveCount(1, timeout)
-    await expect(row.getByTestId('setup-identity-join')).toHaveCount(0)
-    await expect(row.getByTestId('setup-identity-check')).toHaveCount(
-      1,
-      timeout,
-    )
+    await expect(row.getByTestId('setup-keyring-join')).toHaveCount(0)
+    await expect(row.getByTestId('setup-keyring-check')).toHaveCount(1, timeout)
     expect(await listLocalVaultEntries(reader)).toHaveLength(0)
     await expect(create).toBeEnabled(timeout)
     const beforeDraft = writes.length
@@ -695,13 +692,10 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     await expect(
       reader.getByText(enLocale.workspace.separate_key_notice, { exact: true }),
     ).toBeVisible(timeout)
-    await reader.getByTestId('identity-page-back').click()
-    await expect(row).toHaveAttribute('data-identity-id', requestedId, timeout)
-    await expect(row.getByTestId('setup-identity-check')).toHaveCount(
-      1,
-      timeout,
-    )
-    await expect(row.getByTestId('setup-identity-join')).toHaveCount(0)
+    await reader.getByTestId('keyring-page-back').click()
+    await expect(row).toHaveAttribute('data-keyring-id', requestedId, timeout)
+    await expect(row.getByTestId('setup-keyring-check')).toHaveCount(1, timeout)
+    await expect(row.getByTestId('setup-keyring-join')).toHaveCount(0)
     expect(await listLocalVaultEntries(reader)).toHaveLength(0)
     expect(writes).toHaveLength(beforeDraft)
 
@@ -728,19 +722,19 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     ok(independent?.store_id, 'Expected an independent vault')
     expect(independent.label).toBe('Independent vault')
     expect(independent.store_id).not.toBe(shared.store_id)
-    await openIdentitiesPage(reader)
-    const card = reader.getByTestId('identity-card')
+    await openKeyringsPage(reader)
+    const card = reader.getByTestId('keyring-card')
     await expect(card).toBeVisible(timeout)
-    const createdId = await card.getAttribute('data-identity-id')
+    const createdId = await card.getAttribute('data-keyring-id')
     ok(createdId, 'Expected an independent keyring')
     expect(createdId).not.toBe(requestedId)
     await reader.reload()
     await keepVaultIdleLockDisabled(reader)
-    await expect(card).toHaveAttribute('data-identity-id', createdId, timeout)
+    await expect(card).toHaveAttribute('data-keyring-id', createdId, timeout)
 
     // Collect the original request using the pending setup's own device key.
-    const menu = reader.getByTestId('identity-switcher')
-    const options = reader.getByTestId('identity-switch-option')
+    const menu = reader.getByTestId('keyring-switcher')
+    const options = reader.getByTestId('keyring-switch-option')
     await expect(menu).toBeEnabled(timeout)
     await menu.click()
     await expect(options).toHaveCount(2, timeout)
@@ -750,12 +744,12 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     await resume.click()
     await reader.getByTestId('provider-option-oauth-file').click()
     const pending = row.and(
-      reader.locator(`[data-identity-id="${requestedId}"]`),
+      reader.locator(`[data-keyring-id="${requestedId}"]`),
     )
     await expect(pending).toBeVisible(timeout)
     await pending.getByTestId('inventory-keyring-toggle').click()
-    await expect(pending.getByTestId('setup-identity-join')).toHaveCount(0)
-    const check = pending.getByTestId('setup-identity-check')
+    await expect(pending.getByTestId('setup-keyring-join')).toHaveCount(0)
+    const check = pending.getByTestId('setup-keyring-check')
     await expect(check).toBeEnabled(timeout)
     await approvePendingRequest(page)
     await check.click()
@@ -763,28 +757,28 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
       timeout,
     )
     await reader.getByTestId('add-device-skip').click()
-    await expect(card).toHaveAttribute('data-identity-id', requestedId, timeout)
-    const vaults = card.getByTestId('identity-vault-row')
+    await expect(card).toHaveAttribute('data-keyring-id', requestedId, timeout)
+    const vaults = card.getByTestId('keyring-vault-row')
     await expect(vaults).toHaveAttribute(
       'data-store-id',
       shared.store_id,
       timeout,
     )
-    await switchToVaultFromIdentities(reader, shared.store_id)
+    await switchToVaultFromKeyrings(reader, shared.store_id)
     expect(await openStoreId(reader)).toBe(shared.store_id)
-    await openIdentitiesPage(reader)
+    await openKeyringsPage(reader)
     await menu.click()
     await expect(options).toHaveCount(2, timeout)
     await options
-      .and(reader.locator(`[data-identity-id="${createdId}"]`))
+      .and(reader.locator(`[data-keyring-id="${createdId}"]`))
       .click()
-    await expect(card).toHaveAttribute('data-identity-id', createdId, timeout)
+    await expect(card).toHaveAttribute('data-keyring-id', createdId, timeout)
     await expect(vaults).toHaveAttribute(
       'data-store-id',
       independent.store_id,
       timeout,
     )
-    await switchToVaultFromIdentities(reader, independent.store_id)
+    await switchToVaultFromKeyrings(reader, independent.store_id)
     expect(await openStoreId(reader)).toBe(independent.store_id)
   } finally {
     await other.close()
@@ -857,7 +851,7 @@ test('finishes cloud setup while Drive has yet to report its new event files', a
     await expect(page.getByTestId('guided-account-picker')).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+    expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
     expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
     expect(
       (await listLocalVaultEntries(page)).map((entry) => entry.label),
@@ -877,7 +871,7 @@ for (const resume of ['retry', 'reload']) {
       const local = await listLocalVaultEntries(page)
       expect(local).toHaveLength(1)
       expect(local[0]?.label).toBe('Local survivor')
-      expect(drive.getIdentityEventFileCount()).toBe(0)
+      expect(drive.getKeyringEventFileCount()).toBe(0)
       expect(drive.getEventFileCount()).toBe(0)
       if (resume === 'retry') {
         await page.unroute(upload)
@@ -900,7 +894,7 @@ for (const resume of ['retry', 'reload']) {
       await expect(page.getByTestId('guided-account-picker')).toBeEnabled(
         timeout,
       )
-      expect(drive.getIdentityEventFileCount()).toBeGreaterThan(0)
+      expect(drive.getKeyringEventFileCount()).toBeGreaterThan(0)
       expect(drive.getEventFileCount()).toBeGreaterThan(0)
       expect(drive.getSharedFolders()).toHaveLength(1)
       expect(

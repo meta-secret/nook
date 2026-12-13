@@ -32,7 +32,7 @@ test.describe('authenticated shell height', () => {
 
     await openManagePage(page, ManagePage.Import)
     await expect(page.getByTestId('dashboard-vault-import')).toBeVisible()
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('keyrings-hub')).toBeVisible()
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
@@ -85,7 +85,7 @@ test.describe('authenticated shell height', () => {
     }
   })
 
-  test('keeps an identity page and its status line reachable in a short viewport', async ({
+  test('keeps a keyring page and its status line reachable in a short viewport', async ({
     page,
   }) => {
     const viewport = { width: 1280, height: 600 }
@@ -132,7 +132,7 @@ test.describe('authenticated shell height', () => {
       .toEqual({ clientWidth: 390, scrollWidth: 390 })
 
     await openManagePage(page, ManagePage.Sync)
-    await expect(page.getByTestId('identity-page')).toBeVisible()
+    await expect(page.getByTestId('keyring-page')).toBeVisible()
     await expect(page.getByTestId('vault-admin-panel')).toBeVisible()
     await openVaultPage(page)
     await expect(page.getByTestId('vault-panel')).toBeVisible()

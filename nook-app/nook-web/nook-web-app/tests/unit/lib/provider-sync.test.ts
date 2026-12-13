@@ -31,7 +31,7 @@ import {
 } from '$lib/vault/sync.svelte'
 import { VaultSyncTick, VaultSyncTrigger } from '$lib/vault/sync-schedule'
 import { EventOutboxRequestKind } from '$lib/vault/sync-operation-state'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { VaultState } from '$lib/vault.svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { VaultAccessStatus } from '$lib/nook'
@@ -169,8 +169,8 @@ function providerRound() {
   state.hydrateMultiDeviceState =
     VaultState.prototype.hydrateMultiDeviceState.bind(state)
   const follow = vi
-    .spyOn(state.identityControl, 'followOpenVault')
-    .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    .spyOn(state.keyringControl, 'followOpenVault')
+    .mockResolvedValue(ok(KeyringActionOutcome.Completed))
   const eventLog = vi.spyOn(manager, 'event_log_mode').mockReturnValue(true)
   const merge = vi
     .spyOn(manager, 'merge_remote_joins_from_provider')
@@ -356,7 +356,7 @@ describe('provider synchronization', () => {
     expect(follow).not.toHaveBeenCalled()
   })
 
-  test('an unchanged S3 wake still checks identity without certifying a sync or reading joins twice', async () => {
+  test('an unchanged S3 wake still checks keyring without certifying a sync or reading joins twice', async () => {
     const { state, hint, merge, follow, request } = wakeRound()
     const mark = vi.spyOn(state, 'markSynced')
     expect(await state.syncFromSyncProviders(request)).toEqual(
