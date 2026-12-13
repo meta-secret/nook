@@ -225,7 +225,6 @@
     "working": "Copying and verifying…",
     "releases": "Choose an earlier release",
     "failed": "Nook could not finish the upgrade. Your original local data is still available.",
-    "protect_device": "Protect this browser’s device key in an earlier release, then return here to upgrade.",
     "sync_pending": "Open the earlier release and finish syncing pending changes, then return here to upgrade.",
     "check_failed": "Nook could not check the format of this browser’s vault storage. Reload to try again."
   },

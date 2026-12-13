@@ -56,8 +56,6 @@
     {#if status === SimpleVaultMigrationStatus.MigrationRequired}
       <p class="text-foreground">{messages.migrationDescription}</p>
       <p class="text-sm text-muted-foreground">{messages.migrationRetained}</p>
-    {:else if status === SimpleVaultMigrationStatus.DeviceProtectionRequired}
-      <p class="text-sm font-medium">{messages.migrationProtectDevice}</p>
     {:else if status === SimpleVaultMigrationStatus.PendingOutbox}
       <p class="text-sm font-medium">{messages.migrationSyncPending}</p>
     {:else if status === SimpleVaultMigrationStatus.Retired}
