@@ -25,32 +25,38 @@ impl<'a> BackupCodeInput<'a> {
         Self { codes }
     }
 
-    /// Trim, drop empties, and dedupe without enforcing enrollment bounds.
-    #[must_use]
-    pub(super) fn soft_normalized(&self) -> Vec<String> {
-        let codes = self.codes;
-        let mut normalized = Vec::new();
-        for code in codes {
-            let trimmed = code.trim();
-            if !trimmed.is_empty() && !normalized.iter().any(|existing| existing == trimmed) {
-                normalized.push(trimmed.to_owned());
-            }
-        }
-        normalized
+    /// Trim, deduplicate and enforce the recovery-code bounds in input order.
+    pub fn normalize(&self) -> Result<Vec<String>, ValidationError> {
+        self.normalize_with(&[])
     }
 
-    /// Normalize recovery codes and reject oversized values or sets.
-    pub fn normalize(&self) -> Result<Vec<String>, ValidationError> {
-        let mut normalized = Zeroizing::new(self.soft_normalized());
-        if normalized.len() > MAX_AUTHENTICATOR_BACKUP_CODES {
-            return Err(ValidationError::AuthenticatorBackupCodesInvalid);
-        }
-        for code in normalized.iter() {
-            if code.chars().count() > MAX_AUTHENTICATOR_BACKUP_CODE_LEN {
-                return Err(ValidationError::AuthenticatorBackupCodesInvalid);
+    fn normalize_with(&self, additional: &[String]) -> Result<Vec<String>, ValidationError> {
+        let mut normalized = Zeroizing::new(Vec::<String>::new());
+        for code in self.codes.iter().chain(additional) {
+            match code.trim() {
+                "" => continue,
+                trimmed if normalized.iter().any(|existing| existing == trimmed) => continue,
+                trimmed => {
+                    Self::check_bounds(normalized.len() + 1, trimmed)?;
+                    normalized.push(trimmed.to_owned());
+                }
             }
         }
         Ok(mem::take(&mut *normalized))
+    }
+
+    pub(super) fn validate_bounds(&self) -> Result<(), ValidationError> {
+        for code in self.codes {
+            Self::check_bounds(self.codes.len(), code)?;
+        }
+        Ok(())
+    }
+
+    fn check_bounds(count: usize, code: &str) -> Result<(), ValidationError> {
+        match (count, code.chars().count()) {
+            (..=MAX_AUTHENTICATOR_BACKUP_CODES, ..=MAX_AUTHENTICATOR_BACKUP_CODE_LEN) => Ok(()),
+            _ => Err(ValidationError::AuthenticatorBackupCodesInvalid),
+        }
     }
 }
 
@@ -63,14 +69,10 @@ pub struct BackupCodeApplication<'a> {
 
 impl BackupCodeApplication<'_> {
     pub fn apply(self) -> Result<Vec<String>, ValidationError> {
-        let mut incoming = Zeroizing::new(BackupCodeInput::new(self.incoming).normalize()?);
         match self.mode {
-            BackupCodeAttachMode::Replace => Ok(mem::take(&mut *incoming)),
+            BackupCodeAttachMode::Replace => BackupCodeInput::new(self.incoming).normalize(),
             BackupCodeAttachMode::Merge => {
-                let mut combined =
-                    Zeroizing::new(BackupCodeInput::new(self.existing).soft_normalized());
-                combined.extend(mem::take(&mut *incoming));
-                BackupCodeInput::new(&combined).normalize()
+                BackupCodeInput::new(self.existing).normalize_with(self.incoming)
             }
         }
     }
@@ -208,22 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn soft_normalization_keeps_oversized_legacy_codes() {
-        let codes = vec!["x".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)];
-        let input = BackupCodeInput::new(&codes);
-        assert_eq!(input.soft_normalized(), codes);
-        assert!(matches!(
-            input.normalize(),
-            Err(ValidationError::AuthenticatorBackupCodesInvalid)
-        ));
-        assert_eq!(
-            codes.first().map(String::len),
-            Some(MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)
-        );
-    }
-
-    #[test]
-    fn replace_ignores_invalid_legacy_values_but_merge_checks_the_union() -> anyhow::Result<()> {
+    fn replace_checks_only_incoming_codes_and_merge_checks_the_union() -> anyhow::Result<()> {
         let existing = vec!["x".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)];
         let incoming = vec![" valid ".to_owned()];
         assert_eq!(

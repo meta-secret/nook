@@ -693,7 +693,10 @@ impl SecretValue {
                 value.validate()?;
                 serde_yaml::to_string(value)
             }
-            Self::Authenticator(value) => serde_yaml::to_string(value),
+            Self::Authenticator(value) => {
+                value.validate()?;
+                serde_yaml::to_string(value)
+            }
             Self::CreditCard(value) => serde_yaml::to_string(value),
             Self::FileAttachment(value) => {
                 value.validate()?;
