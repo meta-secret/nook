@@ -105,12 +105,7 @@ async function readRecoveryStorage(
     () =>
       new Promise<RecoveryStorageSnapshot>((resolve, reject) => {
         const hasStoredKeyStore = (raw: unknown): boolean => {
-          switch (typeof raw) {
-            case 'string':
-              break
-            default:
-              return false
-          }
+          if (typeof raw !== 'string') return false
           const keyStore: unknown = JSON.parse(raw)
           const keyringField = (name: string): unknown =>
             keyStore &&

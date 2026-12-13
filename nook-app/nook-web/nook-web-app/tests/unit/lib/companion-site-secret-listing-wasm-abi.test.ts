@@ -66,13 +66,17 @@ class SiteListingInputs {
     return {
       vaults: [
         SiteListingInputs.vault('store_personalvlt', 'Personal', [
-          SiteListingInputs.item('Passkey', 'secret_passkey01', 'Namecheap'),
-          SiteListingInputs.item('Login', 'secret_login0001', 'namecheap.com'),
+          SiteListingInputs.item('Passkey', 'secret_passkey0001', 'Namecheap'),
+          SiteListingInputs.item(
+            'Login',
+            'secret_login000001',
+            'namecheap.com',
+          ),
         ]),
         SiteListingInputs.vault('store_workvaultxx', 'work', [
           SiteListingInputs.item(
             'Authenticator',
-            'secret_totp00001',
+            'secret_totp0000001',
             'Namecheap',
           ),
         ]),
@@ -123,16 +127,8 @@ describe('companion site-secret listing WASM ABI', () => {
         section.vault,
       ]),
     ).toEqual([
-      [
-        'store_personalvlt',
-        { kind: 'Named', name: 'Personal' },
-        { kind: 'Named', name: 'www' },
-      ],
-      [
-        'store_workvaultxx',
-        { kind: 'Named', name: 'work' },
-        { kind: 'Named', name: 'www' },
-      ],
+      ['store_personalvlt', 'Personal', { kind: 'Named', name: 'www' }],
+      ['store_workvaultxx', 'work', { kind: 'Named', name: 'www' }],
     ])
     expect(
       listing.sections.map((section) =>
@@ -183,7 +179,7 @@ describe('companion site-secret listing WASM ABI', () => {
       sections: [
         {
           vault_store_id: 'store_personalvlt',
-          keyring: { kind: 'Named', name: 'Personal' },
+          keyring: 'Personal',
           vault: { kind: 'Named', name: 'www' },
           content: {
             kind: 'Empty',
@@ -224,6 +220,17 @@ describe('companion site-secret listing WASM ABI', () => {
     }
     expect(() =>
       present_site_secret_listing(SitePageNeed.AnySiteSecret, invalidId),
+    ).toThrow('Invalid site secret vault matches.')
+  })
+
+  test('present_site_secret_listing rejects a short secret id', () => {
+    const vaults = [
+      SiteListingInputs.vault('store_personalvlt', 'Personal', [
+        SiteListingInputs.item('Login', 'secret_login0001', 'namecheap.com'),
+      ]),
+    ]
+    expect(() =>
+      present_site_secret_listing(SitePageNeed.AnySiteSecret, { vaults }),
     ).toThrow('Invalid site secret vault matches.')
   })
 })
