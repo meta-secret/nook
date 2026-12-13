@@ -1,4 +1,4 @@
-//! Every vault of an identity opened at its current key epoch through one
+//! Every vault of a keyring opened at its current key epoch through one
 //! member's own envelopes: what an approving member, a member adding an app,
 //! or a recovery passphrase wraps to the app it admits.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
@@ -9,30 +9,30 @@
 
 use nook_auth2::{AppKey, StoreId, VaultKeys};
 use nook_event_log::{
-    EventError, EventId, IdentityControlState, IdentityVaultDekLookup, OpenedVaultDek,
+    EventError, EventId, KeyringControlState, KeyringVaultDekLookup, OpenedVaultDek,
 };
 
 use crate::errors::VaultResult;
 
 /// One vault's DEK at its current key epoch.
-pub(crate) struct OpenedIdentityVault {
+pub(crate) struct OpenedKeyringVault {
     pub(crate) store_id: StoreId,
     pub(crate) key_epoch: EventId,
     pub(crate) keys: VaultKeys,
 }
 
-/// Every vault of the identity, opened.
-pub(crate) struct OpenedIdentityVaults(Vec<OpenedIdentityVault>);
+/// Every vault of the keyring, opened.
+pub(crate) struct OpenedKeyringVaults(Vec<OpenedKeyringVault>);
 
-impl OpenedIdentityVaults {
+impl OpenedKeyringVaults {
     /// Open each vault with the member's own envelope. A vault it holds no
     /// current envelope for fails closed: the member cannot admit anyone.
-    pub(crate) fn open(state: &IdentityControlState, app_key: &AppKey) -> VaultResult<Self> {
+    pub(crate) fn open(state: &KeyringControlState, app_key: &AppKey) -> VaultResult<Self> {
         state
             .vaults
             .iter()
             .map(|vault| match vault.current_dek_for(app_key.app_id()) {
-                IdentityVaultDekLookup::Granted(dek) => Ok(OpenedIdentityVault {
+                KeyringVaultDekLookup::Granted(dek) => Ok(OpenedKeyringVault {
                     store_id: vault.store_id.clone(),
                     key_epoch: vault.current_key_epoch.clone(),
                     keys: VaultKeys {
@@ -40,7 +40,7 @@ impl OpenedIdentityVaults {
                         members_key: app_key.decrypt_envelope(&dek.members_key_ciphertext)?,
                     },
                 }),
-                IdentityVaultDekLookup::NotGranted => Err(EventError::IdentityApprovalIncomplete {
+                KeyringVaultDekLookup::NotGranted => Err(EventError::KeyringApprovalIncomplete {
                     store_id: vault.store_id.as_str().to_owned(),
                 }
                 .into()),
@@ -61,7 +61,7 @@ impl OpenedIdentityVaults {
             .collect()
     }
 
-    pub(crate) fn vaults(&self) -> &[OpenedIdentityVault] {
+    pub(crate) fn vaults(&self) -> &[OpenedKeyringVault] {
         let Self(vaults) = self;
         vaults
     }

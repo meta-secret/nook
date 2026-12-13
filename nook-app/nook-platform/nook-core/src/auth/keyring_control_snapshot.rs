@@ -1,4 +1,4 @@
-//! Presentation snapshot of a replicated identity for the Devices and Sync pages.
+//! Presentation snapshot of a replicated keyring for the Devices and Sync pages.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -7,27 +7,27 @@
 
 use std::iter;
 
-use nook_auth2::{IdentityId, RecoveryStrength};
+use nook_auth2::{KeyringId, RecoveryStrength};
 use nook_event_log::{
-    IdentityControlMember, IdentityControlState, IdentityJoinRequest, IdentityMemberApprover,
-    IdentityMountTarget, IdentityProviderMount, IdentityVaultDekLookup, MemberDevice,
+    KeyringControlMember, KeyringControlState, KeyringJoinRequest, KeyringMemberApprover,
+    KeyringMountTarget, KeyringProviderMount, KeyringVaultDekLookup, MemberDevice,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use super::identity_control::ReplicatedIdentityStanding;
+use super::keyring_control::ReplicatedKeyringStanding;
 use crate::errors::VaultResult;
 use crate::provider_keyring_details::VerifiedKeyring;
 use crate::{
-    AppKey, BrowserExtensionMembership, IdentityControlLog, IdentityMountCapability,
-    KeyringCreation, StorageProvider,
+    AppKey, BrowserExtensionMembership, KeyringControlLog, KeyringMountCapability,
+    ProviderKeyringCreation, StorageProvider,
 };
 
-/// This installation's standing in its identity.
+/// This installation's standing in its keyring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub enum IdentityControlStanding {
-    /// The identity has no replicated control log yet.
+pub enum KeyringControlStanding {
+    /// The keyring has no replicated control log yet.
     NotReplicated,
     Member,
     PendingJoin,
@@ -36,20 +36,20 @@ pub enum IdentityControlStanding {
     NotListed,
 }
 
-impl From<ReplicatedIdentityStanding> for IdentityControlStanding {
-    fn from(standing: ReplicatedIdentityStanding) -> Self {
+impl From<ReplicatedKeyringStanding> for KeyringControlStanding {
+    fn from(standing: ReplicatedKeyringStanding) -> Self {
         match standing {
-            ReplicatedIdentityStanding::ActiveMember => Self::Member,
-            ReplicatedIdentityStanding::Revoked => Self::Revoked,
-            ReplicatedIdentityStanding::PendingJoin => Self::PendingJoin,
-            ReplicatedIdentityStanding::NotListed => Self::NotListed,
+            ReplicatedKeyringStanding::ActiveMember => Self::Member,
+            ReplicatedKeyringStanding::Revoked => Self::Revoked,
+            ReplicatedKeyringStanding::PendingJoin => Self::PendingJoin,
+            ReplicatedKeyringStanding::NotListed => Self::NotListed,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityMemberView {
+pub struct KeyringMemberView {
     pub app_id: String,
     pub label: String,
     pub is_current_installation: bool,
@@ -57,18 +57,18 @@ pub struct IdentityMemberView {
     /// device, as the browser extension in the web app's browser.
     pub on_current_device: bool,
     /// Who let this app in.
-    pub approved_by: IdentityMemberApprovalView,
+    pub approved_by: KeyringMemberApprovalView,
 }
 
-/// Who let an app into the identity.
+/// Who let an app into the keyring.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum IdentityMemberApprovalView {
-    /// It founded the identity.
+pub enum KeyringMemberApprovalView {
+    /// It founded the keyring.
     Founder,
     /// It joined with a one-time invite.
     Invite,
-    /// Another app of the identity approved or added it.
+    /// Another app of the keyring approved or added it.
     #[serde(rename_all = "camelCase")]
     App { app_id: String },
     /// A recovery passphrase approved it on a new device; the label stays
@@ -77,15 +77,15 @@ pub enum IdentityMemberApprovalView {
     RecoveryPassphrase { app_id: String, label: String },
 }
 
-impl From<&IdentityMemberApprover> for IdentityMemberApprovalView {
-    fn from(approver: &IdentityMemberApprover) -> Self {
+impl From<&KeyringMemberApprover> for KeyringMemberApprovalView {
+    fn from(approver: &KeyringMemberApprover) -> Self {
         match approver {
-            IdentityMemberApprover::Founder => Self::Founder,
-            IdentityMemberApprover::Invite => Self::Invite,
-            IdentityMemberApprover::App { app_id } => Self::App {
+            KeyringMemberApprover::Founder => Self::Founder,
+            KeyringMemberApprover::Invite => Self::Invite,
+            KeyringMemberApprover::App { app_id } => Self::App {
                 app_id: app_id.as_str().to_owned(),
             },
-            IdentityMemberApprover::RecoveryPassphrase { app_id, label } => {
+            KeyringMemberApprover::RecoveryPassphrase { app_id, label } => {
                 Self::RecoveryPassphrase {
                     app_id: app_id.as_str().to_owned(),
                     label: label.as_str().to_owned(),
@@ -99,17 +99,17 @@ impl From<&IdentityMemberApprover> for IdentityMemberApprovalView {
 /// has. Its words and keys never leave Rust.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityRecoveryPassphraseView {
+pub struct KeyringRecoveryPassphraseView {
     /// The recovery member's id, which removing it names.
     pub id: String,
     pub label: String,
     pub strength: RecoveryStrength,
 }
 
-impl IdentityRecoveryPassphraseView {
+impl KeyringRecoveryPassphraseView {
     /// Every recovery passphrase on the keyring.
     #[must_use]
-    pub fn list(state: &IdentityControlState) -> Vec<Self> {
+    pub fn list(state: &KeyringControlState) -> Vec<Self> {
         state
             .recovery_members()
             .map(|(member, recovery)| Self {
@@ -121,29 +121,29 @@ impl IdentityRecoveryPassphraseView {
     }
 }
 
-/// One device the identity's apps run on, with every app on it. Each app
+/// One device the keyring's apps run on, with every app on it. Each app
 /// holds its own key; apps in one browser, as the web app and the extension
 /// it added, are one device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityDeviceView {
+pub struct KeyringDeviceView {
     /// The app that brought the device first, then the apps added beside it.
-    pub apps: Vec<IdentityMemberView>,
+    pub apps: Vec<KeyringMemberView>,
     /// This installation runs on it.
     pub current: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityJoinRequestView {
+pub struct KeyringJoinRequestView {
     pub app_id: String,
     pub label: String,
     /// When the asking device wrote its request; audit time only.
     pub requested_at: String,
 }
 
-impl From<&IdentityJoinRequest> for IdentityJoinRequestView {
-    fn from(request: &IdentityJoinRequest) -> Self {
+impl From<&KeyringJoinRequest> for KeyringJoinRequestView {
+    fn from(request: &KeyringJoinRequest) -> Self {
         Self {
             app_id: request.member.app_id.as_str().to_owned(),
             label: request.member.label.as_str().to_owned(),
@@ -154,7 +154,7 @@ impl From<&IdentityJoinRequest> for IdentityJoinRequestView {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityVaultView {
+pub struct KeyringVaultView {
     pub store_id: String,
     /// Whether this installation holds the vault's current DEK envelope.
     pub granted_to_current_installation: bool,
@@ -164,7 +164,7 @@ pub struct IdentityVaultView {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub enum IdentityMountProvider {
+pub enum KeyringMountProvider {
     Github,
     GoogleDrive,
     #[serde(rename = "icloud")]
@@ -175,10 +175,10 @@ pub enum IdentityMountProvider {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityMountView {
+pub struct KeyringMountView {
     pub mount_id: String,
     pub label: String,
-    pub provider: IdentityMountProvider,
+    pub provider: KeyringMountProvider,
     /// Credential-free routing shown to the user (repository, folder, share).
     pub target: String,
     /// Whether this installation saved credentials for this mount.
@@ -187,15 +187,15 @@ pub struct IdentityMountView {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct IdentityControlSnapshot {
-    pub identity_id: String,
-    /// The local name of the identity. Names never enter the replicated log.
-    pub identity_label: String,
-    pub standing: IdentityControlStanding,
-    pub creation: KeyringCreation,
-    pub members: Vec<IdentityMemberView>,
+pub struct KeyringControlSnapshot {
+    pub keyring_id: String,
+    /// The local name of the keyring. Names never enter the replicated log.
+    pub keyring_label: String,
+    pub standing: KeyringControlStanding,
+    pub creation: ProviderKeyringCreation,
+    pub members: Vec<KeyringMemberView>,
     /// The members grouped by the device they run on.
-    pub devices: Vec<IdentityDeviceView>,
+    pub devices: Vec<KeyringDeviceView>,
     /// Devices the members run on: apps sharing one device count once.
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -209,39 +209,39 @@ pub struct IdentityControlSnapshot {
     /// is a member: the extension joins as an app on the web app's device.
     pub extension_on_this_device: BrowserExtensionMembership,
     /// Devices asking to join, which this installation can answer as a member.
-    pub join_requests: Vec<IdentityJoinRequestView>,
-    pub vaults: Vec<IdentityVaultView>,
-    pub mounts: Vec<IdentityMountView>,
+    pub join_requests: Vec<KeyringJoinRequestView>,
+    pub vaults: Vec<KeyringVaultView>,
+    pub mounts: Vec<KeyringMountView>,
     /// The recovery passphrases on the keyring. They are members on no
     /// device, so `members` and `devices` leave them out.
-    pub recovery_passphrases: Vec<IdentityRecoveryPassphraseView>,
+    pub recovery_passphrases: Vec<KeyringRecoveryPassphraseView>,
 }
 
 /// Named values required to project a snapshot for one installation.
-pub struct IdentityControlSnapshotRequest<'a> {
-    pub log: &'a IdentityControlLog,
-    pub identity_label: &'a str,
+pub struct KeyringControlSnapshotRequest<'a> {
+    pub log: &'a KeyringControlLog,
+    pub keyring_label: &'a str,
     pub app_key: &'a AppKey,
     pub providers: &'a [StorageProvider],
 }
 
-impl IdentityMountView {
-    fn from_mount(mount: &IdentityProviderMount, providers: &[StorageProvider]) -> Self {
+impl KeyringMountView {
+    fn from_mount(mount: &KeyringProviderMount, providers: &[StorageProvider]) -> Self {
         let (provider, target) = match &mount.target {
-            IdentityMountTarget::Github { repository } => {
-                (IdentityMountProvider::Github, repository.clone())
+            KeyringMountTarget::Github { repository } => {
+                (KeyringMountProvider::Github, repository.clone())
             }
-            IdentityMountTarget::GoogleDrive { folder_id } => {
-                (IdentityMountProvider::GoogleDrive, folder_id.clone())
+            KeyringMountTarget::GoogleDrive { folder_id } => {
+                (KeyringMountProvider::GoogleDrive, folder_id.clone())
             }
-            IdentityMountTarget::ICloud { share_target } => {
-                (IdentityMountProvider::ICloud, share_target.clone())
+            KeyringMountTarget::ICloud { share_target } => {
+                (KeyringMountProvider::ICloud, share_target.clone())
             }
-            IdentityMountTarget::LocalFolder { directory_name } => {
-                (IdentityMountProvider::LocalFolder, directory_name.clone())
+            KeyringMountTarget::LocalFolder { directory_name } => {
+                (KeyringMountProvider::LocalFolder, directory_name.clone())
             }
-            IdentityMountTarget::S3(location) => {
-                (IdentityMountProvider::S3, location.location_identity())
+            KeyringMountTarget::S3(location) => {
+                (KeyringMountProvider::S3, location.location_identity())
             }
         };
         Self {
@@ -250,22 +250,22 @@ impl IdentityMountView {
             provider,
             target,
             connected_here: providers.iter().any(|provider| {
-                provider.identity_mount_capability()
-                    == IdentityMountCapability::Mountable(mount.target.clone())
+                provider.keyring_mount_capability()
+                    == KeyringMountCapability::Mountable(mount.target.clone())
             }),
         }
     }
 }
 
-impl IdentityControlSnapshot {
-    /// A local identity whose control log has not been created or adopted.
+impl KeyringControlSnapshot {
+    /// A local keyring whose control log has not been created or adopted.
     #[must_use]
-    pub fn not_replicated(identity_id: &IdentityId, identity_label: &str) -> Self {
+    pub fn not_replicated(keyring_id: &KeyringId, keyring_label: &str) -> Self {
         Self {
-            identity_id: identity_id.as_str().to_owned(),
-            identity_label: identity_label.to_owned(),
-            standing: IdentityControlStanding::NotReplicated,
-            creation: KeyringCreation::Unavailable,
+            keyring_id: keyring_id.as_str().to_owned(),
+            keyring_label: keyring_label.to_owned(),
+            standing: KeyringControlStanding::NotReplicated,
+            creation: ProviderKeyringCreation::Unavailable,
             members: Vec::new(),
             devices: Vec::new(),
             device_count: 0,
@@ -277,33 +277,33 @@ impl IdentityControlSnapshot {
         }
     }
 
-    pub fn project(request: &IdentityControlSnapshotRequest<'_>) -> VaultResult<Self> {
-        let IdentityControlSnapshotRequest {
+    pub fn project(request: &KeyringControlSnapshotRequest<'_>) -> VaultResult<Self> {
+        let KeyringControlSnapshotRequest {
             log,
-            identity_label,
+            keyring_label,
             app_key,
             providers,
         } = request;
         let verified = VerifiedKeyring::read(log)?;
         let state = verified.state();
-        let identity_label = state.public_name.display_or(identity_label);
+        let keyring_label = state.public_name.display_or(keyring_label);
         let current_app_id = app_key.app_id();
         let standing =
-            IdentityControlStanding::from(ReplicatedIdentityStanding::of(state, current_app_id));
+            KeyringControlStanding::from(ReplicatedKeyringStanding::of(state, current_app_id));
         let creation = verified.creation(app_key)?;
-        if let KeyringCreation::Unavailable = creation {
+        if let ProviderKeyringCreation::Unavailable = creation {
             return Ok(Self {
                 standing,
-                ..Self::not_replicated(&state.identity_id, identity_label)
+                ..Self::not_replicated(&state.keyring_id, keyring_label)
             });
         }
-        let view = |member: &IdentityControlMember| IdentityMemberView {
+        let view = |member: &KeyringControlMember| KeyringMemberView {
             app_id: member.keys.app_id.as_str().to_owned(),
             label: member.keys.label.as_str().to_owned(),
             is_current_installation: &member.keys.app_id == current_app_id,
             on_current_device: &member.keys.app_id == current_app_id
                 || state.share_a_device(&member.keys.app_id, current_app_id),
-            approved_by: IdentityMemberApprovalView::from(&member.approved_by),
+            approved_by: KeyringMemberApprovalView::from(&member.approved_by),
         };
         let devices = state
             .device_members()
@@ -318,7 +318,7 @@ impl IdentityControlSnapshot {
                     .chain(beside)
                     .map(view)
                     .collect::<Vec<_>>();
-                IdentityDeviceView {
+                KeyringDeviceView {
                     current: apps.iter().any(|app| app.on_current_device),
                     apps,
                 }
@@ -336,8 +336,8 @@ impl IdentityControlSnapshot {
             BrowserExtensionMembership::NotJoined
         };
         Ok(Self {
-            identity_id: state.identity_id.as_str().to_owned(),
-            identity_label: identity_label.to_owned(),
+            keyring_id: state.keyring_id.as_str().to_owned(),
+            keyring_label: keyring_label.to_owned(),
             standing,
             creation,
             members: state
@@ -350,16 +350,16 @@ impl IdentityControlSnapshot {
             join_requests: state
                 .pending_joins
                 .iter()
-                .map(IdentityJoinRequestView::from)
+                .map(KeyringJoinRequestView::from)
                 .collect(),
             vaults: state
                 .vaults
                 .iter()
-                .map(|vault| IdentityVaultView {
+                .map(|vault| KeyringVaultView {
                     store_id: vault.store_id.as_str().to_owned(),
                     granted_to_current_installation: matches!(
                         vault.current_dek_for(current_app_id),
-                        IdentityVaultDekLookup::Granted(_)
+                        KeyringVaultDekLookup::Granted(_)
                     ),
                     members_missing_dek: state
                         .members_missing_current_dek(&vault.store_id)
@@ -371,9 +371,9 @@ impl IdentityControlSnapshot {
             mounts: state
                 .mounts
                 .iter()
-                .map(|mount| IdentityMountView::from_mount(mount, providers))
+                .map(|mount| KeyringMountView::from_mount(mount, providers))
                 .collect(),
-            recovery_passphrases: IdentityRecoveryPassphraseView::list(state),
+            recovery_passphrases: KeyringRecoveryPassphraseView::list(state),
         })
     }
 }
@@ -382,31 +382,31 @@ impl IdentityControlSnapshot {
 mod tests {
     use std::slice;
 
-    use super::{IdentityMountProvider, IdentityMountView};
+    use super::{KeyringMountProvider, KeyringMountView};
     use crate::{
-        IdentityProviderMount, ProviderMountId, S3Connection, StorageProvider, StoredProvider,
+        KeyringProviderMount, ProviderMountId, S3Connection, StorageProvider, StoredProvider,
     };
 
     #[test]
     fn an_s3_mount_shows_its_location_and_whether_this_app_connects_it() -> anyhow::Result<()> {
         let config = S3Connection::fixture()?;
-        let mount = IdentityProviderMount {
+        let mount = KeyringProviderMount {
             mount_id: ProviderMountId::generate()?,
             label: "S3 · nook-dev/e2e/run-1".to_owned(),
             target: config.mount_target(),
         };
         let mut row = StorageProvider::fixture("s3", StoredProvider::S3(config));
-        let view = IdentityMountView::from_mount(&mount, slice::from_ref(&row));
-        assert_eq!(view.provider, IdentityMountProvider::S3);
+        let view = KeyringMountView::from_mount(&mount, slice::from_ref(&row));
+        assert_eq!(view.provider, KeyringMountProvider::S3);
         assert_eq!(view.target, "http://127.0.0.1:8333/nook-dev/e2e/run-1");
         assert!(view.connected_here);
-        assert!(!IdentityMountView::from_mount(&mount, &[]).connected_here);
+        assert!(!KeyringMountView::from_mount(&mount, &[]).connected_here);
         // A row that signs for the same location in another region connects it.
         let StoredProvider::S3(config) = &mut row.provider else {
             anyhow::bail!("an S3 row carries its connection");
         };
         config.region = "eu-central-1".to_owned();
-        assert!(IdentityMountView::from_mount(&mount, slice::from_ref(&row)).connected_here);
+        assert!(KeyringMountView::from_mount(&mount, slice::from_ref(&row)).connected_here);
         Ok(())
     }
 }

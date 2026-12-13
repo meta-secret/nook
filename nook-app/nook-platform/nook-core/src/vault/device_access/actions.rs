@@ -5,78 +5,78 @@
 )]
 
 use super::{
-    DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS, DeviceAccessIdentityState,
+    DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS, DeviceAccessKeyringState,
     DeviceAccessProfileDecodeResult, DeviceAccessProfileV1, DeviceAccessProfileVersionEnvelope,
     DeviceAccessProfileVersions, DeviceAccessProtectionKind, DeviceAccessProviderLabelError,
     DeviceCredentialProfile, PasskeyAccessProfile,
 };
 use crate::{
-    AppId, IdentityDirectory, IdentityRecord, IdentityVaultBinding, StoreId, WrappedDeviceIdentity,
+    AppId, Keyring, KeyringDirectory, KeyringVaultBinding, StoreId, WrappedDeviceIdentity,
 };
 use nook_app_common::VersionFamily;
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IdentityVaultAppGrantKind {
+pub enum KeyringVaultAppGrantKind {
     NotLinked,
     NotGranted,
     Granted,
 }
 
-/// Inputs for selecting identities linked to one vault.
-pub struct IdentityVaultLinksRequest<'a> {
-    pub directory: &'a IdentityDirectory,
+/// Inputs for selecting keyrings linked to one vault.
+pub struct KeyringVaultLinksRequest<'a> {
+    pub directory: &'a KeyringDirectory,
     pub store_id: &'a StoreId,
 }
 
-/// Owns the identity-directory lookup for a selected vault.
-pub struct IdentityVaultLinks<'a> {
-    directory: &'a IdentityDirectory,
+/// Owns the keyring-directory lookup for a selected vault.
+pub struct KeyringVaultLinks<'a> {
+    directory: &'a KeyringDirectory,
     store_id: &'a StoreId,
 }
 
-impl<'a> IdentityVaultLinks<'a> {
+impl<'a> KeyringVaultLinks<'a> {
     #[must_use]
-    pub fn new(request: &IdentityVaultLinksRequest<'a>) -> Self {
+    pub fn new(request: &KeyringVaultLinksRequest<'a>) -> Self {
         Self {
             directory: request.directory,
             store_id: request.store_id,
         }
     }
 
-    /// Return identities whose typed DEK grants link them to the selected vault.
+    /// Return keyrings whose typed DEK grants link them to the selected vault.
     #[must_use]
-    pub fn collect(&self) -> Vec<&'a IdentityRecord> {
+    pub fn collect(&self) -> Vec<&'a Keyring> {
         self.directory
-            .identities()
+            .keyrings()
             .iter()
-            .filter(|identity| identity.owns_vault(self.store_id))
+            .filter(|keyring| keyring.owns_vault(self.store_id))
             .collect()
     }
 }
 
-/// Owns one identity/app/vault grant classification query.
-pub struct IdentityVaultAppGrant<'a> {
-    pub identity: &'a IdentityRecord,
+/// Owns one keyring/app/vault grant classification query.
+pub struct KeyringVaultAppGrant<'a> {
+    pub keyring: &'a Keyring,
     pub store_id: &'a StoreId,
     pub app_id: &'a AppId,
 }
 
-impl IdentityVaultAppGrant<'_> {
+impl KeyringVaultAppGrant<'_> {
     #[must_use]
-    pub fn classify(&self) -> IdentityVaultAppGrantKind {
-        let IdentityVaultBinding::Bound(vault) = self.identity.vault_dek(self.store_id) else {
-            return IdentityVaultAppGrantKind::NotLinked;
+    pub fn classify(&self) -> KeyringVaultAppGrantKind {
+        let KeyringVaultBinding::Bound(vault) = self.keyring.vault_dek(self.store_id) else {
+            return KeyringVaultAppGrantKind::NotLinked;
         };
-        if !self.identity.has_app_id(self.app_id) {
-            return IdentityVaultAppGrantKind::NotGranted;
+        if !self.keyring.has_app_id(self.app_id) {
+            return KeyringVaultAppGrantKind::NotGranted;
         }
         match vault.app_envelopes(self.app_id) {
-            nook_auth2::IdentityVaultAppEnvelopes::Granted { .. } => {
-                IdentityVaultAppGrantKind::Granted
+            nook_auth2::KeyringVaultAppEnvelopes::Granted { .. } => {
+                KeyringVaultAppGrantKind::Granted
             }
-            nook_auth2::IdentityVaultAppEnvelopes::NotGranted => {
-                IdentityVaultAppGrantKind::NotGranted
+            nook_auth2::KeyringVaultAppEnvelopes::NotGranted => {
+                KeyringVaultAppGrantKind::NotGranted
             }
         }
     }
@@ -125,27 +125,27 @@ pub enum PersistedDeviceIdentityState {
     Established,
 }
 
-/// Captures the browser/session observations used to classify device identity state.
-pub struct DeviceAccessIdentityObservation<'a> {
+/// Captures the browser/session observations used to classify device keyring state.
+pub struct DeviceAccessKeyringObservation<'a> {
     pub session_unlocked: DeviceSessionLockState,
     pub session_device_id: &'a str,
     pub persisted_identity: PersistedDeviceIdentityState,
 }
 
-impl DeviceAccessIdentityObservation<'_> {
+impl DeviceAccessKeyringObservation<'_> {
     #[must_use]
-    pub fn identity_state(&self) -> DeviceAccessIdentityState {
+    pub fn keyring_state(&self) -> DeviceAccessKeyringState {
         if matches!(self.session_unlocked, DeviceSessionLockState::Unlocked) {
-            DeviceAccessIdentityState::Unlocked
+            DeviceAccessKeyringState::Unlocked
         } else if !self.session_device_id.trim().is_empty()
             || matches!(
                 self.persisted_identity,
                 PersistedDeviceIdentityState::Established
             )
         {
-            DeviceAccessIdentityState::Locked
+            DeviceAccessKeyringState::Locked
         } else {
-            DeviceAccessIdentityState::Missing
+            DeviceAccessKeyringState::Missing
         }
     }
 }
@@ -199,7 +199,7 @@ impl PasskeyAccessProfile {
     }
 }
 
-/// Non-secret session evidence; this value does not authorize identity access.
+/// Non-secret session evidence; this value does not authorize keyring access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceSessionLockState {
     Locked,

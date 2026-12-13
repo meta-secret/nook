@@ -1,4 +1,4 @@
-//! What an identity's control log tells anyone who can read the provider
+//! What a keyring's control log tells anyone who can read the provider
 //! folder.
 //!
 //! A provider can already read the public keys and labels in the signed
@@ -16,8 +16,8 @@ use tsify::Tsify;
 use crate::errors::VaultResult;
 use crate::provider_keyring_details::VerifiedKeyring;
 use crate::{
-    AppId, EventStorageBytes, IdentityControlLog, IdentityControlState, IdentityId,
-    IdentityJoinProgress, IdentityPublicName, IdentitySession, ProviderInstant,
+    AppId, EventStorageBytes, KeyringControlLog, KeyringControlState, KeyringId,
+    KeyringJoinProgress, KeyringPublicName, KeyringSession, ProviderInstant,
     ProviderKeyringDetails, ProviderVaultTime,
 };
 
@@ -38,11 +38,11 @@ impl ProviderLogCount {
     }
 }
 
-/// An identity's public facts, as its control log on the provider tells them.
+/// A keyring's public facts, as its control log on the provider tells them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "state", rename_all = "camelCase")]
-pub enum ProviderIdentityLog {
-    /// The provider holds no control log for the identity.
+pub enum ProviderKeyringLog {
+    /// The provider holds no control log for the keyring.
     Absent,
     #[serde(rename_all = "camelCase")]
     Read {
@@ -52,7 +52,7 @@ pub enum ProviderIdentityLog {
         devices: ProviderLogCount,
         /// When the most recently approved device joined.
         newest_device: ProviderVaultTime,
-        /// Vaults the identity keeps; removed ones are not counted.
+        /// Vaults the keyring keeps; removed ones are not counted.
         #[tsify(type = "number")]
         vaults: ProviderLogCount,
         /// Recovery passphrases on the keyring, any of which can add a new
@@ -60,121 +60,121 @@ pub enum ProviderIdentityLog {
         #[tsify(type = "number")]
         recovery_passphrases: ProviderLogCount,
         /// This browser's own app key is one of its devices and this browser
-        /// holds the identity, so it and every vault it keeps open here.
+        /// holds the keyring, so it and every vault it keeps open here.
         this_browser: bool,
-        /// Where this browser's request to join the identity stands.
-        join: ProviderIdentityJoin,
+        /// Where this browser's request to join the keyring stands.
+        join: ProviderKeyringJoin,
     },
 }
 
-/// Where this browser's request to join an identity stands in its log.
+/// Where this browser's request to join a keyring stands in its log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub enum ProviderIdentityJoin {
-    /// This browser did not ask, or already holds the identity.
+pub enum ProviderKeyringJoin {
+    /// This browser did not ask, or already holds the keyring.
     NotAsked,
     /// The available app key is absent from the active members of the signed log.
     DeviceKeyNotMember,
-    /// This browser asked; no device of the identity answered yet.
+    /// This browser asked; no device of the keyring answered yet.
     Requested,
-    /// A device of the identity denied the request.
+    /// A device of the keyring denied the request.
     Denied,
     /// A device approved it: the key is a member, and this browser has not
-    /// added the identity yet.
+    /// added the keyring yet.
     Approved,
-    /// The key is a member, but here it already holds the identity in use,
-    /// which has its own log or vaults: one key holds one identity, so this
+    /// The key is a member, but here it already holds the keyring in use,
+    /// which has its own log or vaults: one key holds one keyring, so this
     /// one gets a new key here, protected by the same passkey, which that
     /// member key adds.
     KeyInUse,
 }
 
-/// Whether the identity in use can still take another identity's id, as
+/// Whether the keyring in use can still take another keyring's id, as
 /// finishing an approved join does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListingLocalIdentity {
-    /// Nothing ties it to an identity yet: a join a device approved finishes
+pub enum ListingLocalKeyring {
+    /// Nothing ties it to a keyring yet: a join a device approved finishes
     /// here.
     Fresh,
-    /// It holds its own log or vaults: its key cannot take another identity.
+    /// It holds its own log or vaults: its key cannot take another keyring.
     InUse,
 }
 
-/// The app key of the identity in use on this browser, and that identity.
+/// The app key of the keyring in use on this browser, and that keyring.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListingAppKey {
     pub app_id: AppId,
-    /// The local identity the key belongs to on this browser.
-    pub identity_id: IdentityId,
-    /// Whether that identity can still take another identity's id.
-    pub local: ListingLocalIdentity,
+    /// The local keyring the key belongs to on this browser.
+    pub keyring_id: KeyringId,
+    /// Whether that keyring can still take another keyring's id.
+    pub local: ListingLocalKeyring,
 }
 
 impl ListingAppKey {
-    /// Whether this browser holds the identity, and where its join stands.
-    fn standing_in(&self, state: &IdentityControlState) -> (bool, ProviderIdentityJoin) {
-        match IdentityJoinProgress::of(state, &self.app_id) {
-            IdentityJoinProgress::Approved if self.identity_id == state.identity_id => {
-                (true, ProviderIdentityJoin::NotAsked)
+    /// Whether this browser holds the keyring, and where its join stands.
+    fn standing_in(&self, state: &KeyringControlState) -> (bool, ProviderKeyringJoin) {
+        match KeyringJoinProgress::of(state, &self.app_id) {
+            KeyringJoinProgress::Approved if self.keyring_id == state.keyring_id => {
+                (true, ProviderKeyringJoin::NotAsked)
             }
-            IdentityJoinProgress::Approved => match self.local {
-                ListingLocalIdentity::Fresh => (false, ProviderIdentityJoin::Approved),
-                ListingLocalIdentity::InUse => (false, ProviderIdentityJoin::KeyInUse),
+            KeyringJoinProgress::Approved => match self.local {
+                ListingLocalKeyring::Fresh => (false, ProviderKeyringJoin::Approved),
+                ListingLocalKeyring::InUse => (false, ProviderKeyringJoin::KeyInUse),
             },
-            IdentityJoinProgress::Pending => (false, ProviderIdentityJoin::Requested),
-            IdentityJoinProgress::Denied => (false, ProviderIdentityJoin::Denied),
-            IdentityJoinProgress::Revoked | IdentityJoinProgress::NotRequested => {
-                (false, ProviderIdentityJoin::DeviceKeyNotMember)
+            KeyringJoinProgress::Pending => (false, ProviderKeyringJoin::Requested),
+            KeyringJoinProgress::Denied => (false, ProviderKeyringJoin::Denied),
+            KeyringJoinProgress::Revoked | KeyringJoinProgress::NotRequested => {
+                (false, ProviderKeyringJoin::DeviceKeyNotMember)
             }
         }
     }
 }
 
-/// What a listing relates every identity's log and every vault to on this
+/// What a listing relates every keyring's log and every vault to on this
 /// browser.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ListingIdentity {
-    /// No identity is in use here, so no app key was checked.
-    NoIdentityInUse,
-    /// The identity in use and this browser's app key under it.
+pub enum ListingKeyring {
+    /// No keyring is in use here, so no app key was checked.
+    NoKeyringInUse,
+    /// The keyring in use and this browser's app key under it.
     InUse(ListingAppKey),
 }
 
-impl ListingIdentity {
-    /// Whether an identity is in use on this browser.
+impl ListingKeyring {
+    /// Whether a keyring is in use on this browser.
     #[must_use]
-    pub fn session(&self) -> IdentitySession {
+    pub fn session(&self) -> KeyringSession {
         match self {
-            Self::NoIdentityInUse => IdentitySession::NoIdentity,
-            Self::InUse(_) => IdentitySession::IdentityInUse,
+            Self::NoKeyringInUse => KeyringSession::NoKeyring,
+            Self::InUse(_) => KeyringSession::KeyringInUse,
         }
     }
 }
 
-/// One identity's control log events, as a provider holds them.
+/// One keyring's control log events, as a provider holds them.
 #[derive(Clone, Debug)]
-pub struct ProviderIdentityLogEvents {
-    pub identity_id: IdentityId,
+pub struct ProviderKeyringLogEvents {
+    pub keyring_id: KeyringId,
     pub events: Vec<EventStorageBytes>,
 }
 
-/// One listed identity with its public facts.
+/// One listed keyring with its public facts.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListedIdentityLog {
+pub struct ListedKeyringLog {
     /// An approved membership can also be a founder's synced passkey.
     /// Reserve an applicant only when its signed request is in the log.
     pub request_events: Vec<crate::EventId>,
-    pub identity_id: IdentityId,
-    pub log: ProviderIdentityLog,
-    pub(crate) public_name: IdentityPublicName,
+    pub keyring_id: KeyringId,
+    pub log: ProviderKeyringLog,
+    pub(crate) public_name: KeyringPublicName,
     pub(crate) details: ProviderKeyringDetails,
 }
 
-impl ListedIdentityLog {
+impl ListedKeyringLog {
     /// Only signed requests contained in this verified snapshot can be
     /// answered by its denial. An older replica cannot release a retry.
     pub fn applicant_events(
-        log: &IdentityControlLog,
+        log: &KeyringControlLog,
         app_id: &AppId,
     ) -> VaultResult<Vec<crate::EventId>> {
         Ok(log
@@ -182,7 +182,7 @@ impl ListedIdentityLog {
             .into_iter()
             .filter(|(_, event)| {
                 matches!(event.body.operations.as_slice(),
-                [crate::IdentityControlOperation::MemberJoinRequested { member }]
+                [crate::KeyringControlOperation::MemberJoinRequested { member }]
                     if &member.app_id == app_id && event.is_self_signed_join_request())
             })
             .map(|(id, _)| id.clone())
@@ -190,24 +190,21 @@ impl ListedIdentityLog {
     }
 }
 
-impl ProviderIdentityLogEvents {
+impl ProviderKeyringLogEvents {
     /// Verify the log and read its facts. Every event must parse and carry a
-    /// valid signature, as when the identity syncs its own log.
-    pub fn read(self, this_browser: &ListingIdentity) -> VaultResult<ListedIdentityLog> {
-        let Self {
-            identity_id,
-            events,
-        } = self;
+    /// valid signature, as when the keyring syncs its own log.
+    pub fn read(self, this_browser: &ListingKeyring) -> VaultResult<ListedKeyringLog> {
+        let Self { keyring_id, events } = self;
         if events.is_empty() {
-            return Ok(ListedIdentityLog {
+            return Ok(ListedKeyringLog {
                 request_events: Vec::new(),
-                identity_id,
-                log: ProviderIdentityLog::Absent,
-                public_name: IdentityPublicName::Unpublished,
+                keyring_id,
+                log: ProviderKeyringLog::Absent,
+                public_name: KeyringPublicName::Unpublished,
                 details: ProviderKeyringDetails::default(),
             });
         }
-        let log = IdentityControlLog::new(identity_id.clone())
+        let log = KeyringControlLog::new(keyring_id.clone())
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
         let verified = VerifiedKeyring::read(&log)?;
@@ -221,19 +218,19 @@ impl ProviderIdentityLogEvents {
             }
         }
         let (held_here, join) = match this_browser {
-            ListingIdentity::NoIdentityInUse => (false, ProviderIdentityJoin::NotAsked),
-            ListingIdentity::InUse(key) => key.standing_in(state),
+            ListingKeyring::NoKeyringInUse => (false, ProviderKeyringJoin::NotAsked),
+            ListingKeyring::InUse(key) => key.standing_in(state),
         };
         let request_events = match this_browser {
-            ListingIdentity::InUse(key)
+            ListingKeyring::InUse(key)
                 if matches!(
                     join,
-                    ProviderIdentityJoin::Approved | ProviderIdentityJoin::Denied
+                    ProviderKeyringJoin::Approved | ProviderKeyringJoin::Denied
                 ) =>
             {
-                ListedIdentityLog::applicant_events(&log, &key.app_id)?
+                ListedKeyringLog::applicant_events(&log, &key.app_id)?
             }
-            ListingIdentity::InUse(key) if join == ProviderIdentityJoin::Requested => state
+            ListingKeyring::InUse(key) if join == ProviderKeyringJoin::Requested => state
                 .pending_joins
                 .iter()
                 .filter(|request| request.member.app_id == key.app_id)
@@ -241,10 +238,10 @@ impl ProviderIdentityLogEvents {
                 .collect(),
             _ => Vec::new(),
         };
-        Ok(ListedIdentityLog {
+        Ok(ListedKeyringLog {
             request_events,
-            identity_id,
-            log: ProviderIdentityLog::Read {
+            keyring_id,
+            log: ProviderKeyringLog::Read {
                 devices: ProviderLogCount::of(state.device_members().count()),
                 newest_device: joining_time
                     .into_iter()
@@ -267,24 +264,24 @@ impl ProviderIdentityLogEvents {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, IdentityApprovalRequest, IdentityControlOperation, IdentityEvent,
-        IdentityEventSigning, IdentityGenesisRequest, IdentityMemberAddition, IdentityMemberKeys,
-        IdentityRecoveryAddition, IdentityVaultRegistration, MemberDevice, OpenedVaultDek,
-        ProviderKeyringDevice, ProviderKeyringDevices, SigningIdentity, StoreId,
+        AppKey, KeyringApprovalRequest, KeyringControlOperation, KeyringEvent, KeyringEventSigning,
+        KeyringGenesisRequest, KeyringMemberAddition, KeyringMemberKeys, KeyringRecoveryAddition,
+        KeyringVaultRegistration, MemberDevice, OpenedVaultDek, ProviderKeyringDevice,
+        ProviderKeyringDevices, SigningIdentity, StoreId,
     };
     use crate::{
-        BrowserNames, KnownIdentityName, ProviderVaultKeyholding, ProviderVaultListingRequest,
+        BrowserNames, KnownKeyringName, ProviderVaultKeyholding, ProviderVaultListingRequest,
         ProviderVaultName, ProviderVaultObservation, PublicKeyringLabel,
     };
     use crate::{
-        CreationOrigin, CreationRpId, CreatorDevice, IdentityCreationEvidence, ObservedRpId,
+        CreationOrigin, CreationRpId, CreatorDevice, KeyringCreationEvidence, ObservedRpId,
         PasskeyObservedPlatform, ProviderSiteHint, ProviderVaultRegistrar,
         VaultRegistrationEvidence,
     };
     use nook_auth2::{
         IsoTimestamp, MemberLabel, RecoveryPhrase, RecoverySecret, RecoveryStrength, VaultKeys,
     };
-    use nook_event_log::{EventId, IdentityNaming};
+    use nook_event_log::{EventId, KeyringNaming};
 
     struct Device {
         app: AppKey,
@@ -299,8 +296,8 @@ mod tests {
             })
         }
 
-        fn keys(&self) -> IdentityMemberKeys {
-            IdentityMemberKeys {
+        fn keys(&self) -> KeyringMemberKeys {
+            KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
@@ -310,12 +307,12 @@ mod tests {
     }
 
     /// A founder registers one vault on Oct 12; a second device joins on Oct 27.
-    fn two_device_log() -> anyhow::Result<(IdentityControlLog, AppId, StoreId)> {
+    fn two_device_log() -> anyhow::Result<(KeyringControlLog, AppId, StoreId)> {
         let founder = Device::new()?;
         let joiner = Device::new()?;
         let founding_time = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
         let joining_time = IsoTimestamp::from_trusted("2026-10-27T17:28:00Z".to_owned());
-        let identity_id = IdentityId::generate()?;
+        let keyring_id = KeyringId::generate()?;
         let store_id = StoreId::generate()?;
         let keys = VaultKeys::generate()?;
         let epoch = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
@@ -324,42 +321,42 @@ mod tests {
             key_epoch: &epoch,
             keys: &keys,
         };
-        let at_founding = IdentityEventSigning {
+        let at_founding = KeyringEventSigning {
             signing_key: founder.signer.signing_key(),
             created_at: &founding_time,
         };
-        let mut log = IdentityControlLog::new(identity_id.clone())
-            .insert(IdentityEvent::genesis(IdentityGenesisRequest {
-                identity_id: &identity_id,
+        let mut log = KeyringControlLog::new(keyring_id.clone())
+            .insert(KeyringEvent::genesis(KeyringGenesisRequest {
+                keyring_id: &keyring_id,
                 founder: founder.keys(),
-                signing: IdentityEventSigning {
+                signing: KeyringEventSigning {
                     signing_key: founder.signer.signing_key(),
                     created_at: &founding_time,
                 },
             })?)?
             .log;
-        let register = IdentityControlState::project(&log)?
-            .vault_registration_operation(IdentityVaultRegistration { dek })?;
+        let register = KeyringControlState::project(&log)?
+            .vault_registration_operation(KeyringVaultRegistration { dek })?;
         log = log
             .clone()
             .insert(log.build_append(vec![register], &at_founding)?)?
             .log;
         let request = log.build_append(
-            vec![IdentityControlOperation::MemberJoinRequested {
+            vec![KeyringControlOperation::MemberJoinRequested {
                 member: joiner.keys(),
             }],
-            &IdentityEventSigning {
+            &KeyringEventSigning {
                 signing_key: joiner.signer.signing_key(),
                 created_at: &joining_time,
             },
         )?;
         log = log.insert(request)?.log;
         let approve =
-            IdentityControlState::project(&log)?.approval_operation(&IdentityApprovalRequest {
+            KeyringControlState::project(&log)?.approval_operation(&KeyringApprovalRequest {
                 app_id: joiner.app.app_id(),
                 vaults: &[dek],
             })?;
-        let at_joining = IdentityEventSigning {
+        let at_joining = KeyringEventSigning {
             signing_key: founder.signer.signing_key(),
             created_at: &joining_time,
         };
@@ -373,9 +370,9 @@ mod tests {
         ))
     }
 
-    fn provider_events(log: &IdentityControlLog) -> anyhow::Result<ProviderIdentityLogEvents> {
-        Ok(ProviderIdentityLogEvents {
-            identity_id: log.identity_id().clone(),
+    fn provider_events(log: &KeyringControlLog) -> anyhow::Result<ProviderKeyringLogEvents> {
+        Ok(ProviderKeyringLogEvents {
+            keyring_id: log.keyring_id().clone(),
             events: log
                 .storage_bytes()?
                 .into_iter()
@@ -387,11 +384,11 @@ mod tests {
     #[test]
     fn a_signed_log_tells_its_devices_their_newest_join_and_its_vaults() -> anyhow::Result<()> {
         let (log, founder, store_id) = two_device_log()?;
-        let listed = provider_events(&log)?.read(&ListingIdentity::NoIdentityInUse)?;
+        let listed = provider_events(&log)?.read(&ListingKeyring::NoKeyringInUse)?;
 
         assert_eq!(
             listed.log,
-            ProviderIdentityLog::Read {
+            ProviderKeyringLog::Read {
                 devices: ProviderLogCount::from(2),
                 newest_device: ProviderVaultTime::Reported {
                     at: ProviderInstant::parse_rfc3339("2026-10-27T17:28:00Z")?,
@@ -399,10 +396,10 @@ mod tests {
                 vaults: ProviderLogCount::from(1),
                 recovery_passphrases: ProviderLogCount::from(0),
                 this_browser: false,
-                join: ProviderIdentityJoin::NotAsked,
+                join: ProviderKeyringJoin::NotAsked,
             }
         );
-        assert_eq!(&listed.identity_id, log.identity_id());
+        assert_eq!(&listed.keyring_id, log.keyring_id());
         assert_eq!(
             listed.details.created_at,
             ProviderVaultTime::Reported {
@@ -418,16 +415,16 @@ mod tests {
         // A browser whose app key is one of the devices opens it.
         let key = ListingAppKey {
             app_id: founder,
-            identity_id: log.identity_id().clone(),
-            local: ListingLocalIdentity::InUse,
+            keyring_id: log.keyring_id().clone(),
+            local: ListingLocalKeyring::InUse,
         };
-        let here = provider_events(&log)?.read(&ListingIdentity::InUse(key))?;
+        let here = provider_events(&log)?.read(&ListingKeyring::InUse(key))?;
         assert_eq!(here.details.devices, ProviderKeyringDevices::Locked);
         assert!(matches!(
             here.log,
-            ProviderIdentityLog::Read {
+            ProviderKeyringLog::Read {
                 this_browser: true,
-                join: ProviderIdentityJoin::NotAsked,
+                join: ProviderKeyringJoin::NotAsked,
                 ..
             }
         ));
@@ -436,17 +433,17 @@ mod tests {
 
     /// Where the log tells one asking key's join stands.
     fn join_of(
-        log: &IdentityControlLog,
+        log: &KeyringControlLog,
         key: &ListingAppKey,
-    ) -> anyhow::Result<(bool, ProviderIdentityJoin)> {
+    ) -> anyhow::Result<(bool, ProviderKeyringJoin)> {
         match provider_events(log)?
-            .read(&ListingIdentity::InUse(key.clone()))?
+            .read(&ListingKeyring::InUse(key.clone()))?
             .log
         {
-            ProviderIdentityLog::Read {
+            ProviderKeyringLog::Read {
                 this_browser, join, ..
             } => Ok((this_browser, join)),
-            ProviderIdentityLog::Absent => anyhow::bail!("the log must be read"),
+            ProviderKeyringLog::Absent => anyhow::bail!("the log must be read"),
         }
     }
 
@@ -454,7 +451,7 @@ mod tests {
     struct AskedLog {
         founder: Device,
         asking: Device,
-        log: IdentityControlLog,
+        log: KeyringControlLog,
         at: IsoTimestamp,
     }
 
@@ -462,12 +459,12 @@ mod tests {
         fn founded() -> anyhow::Result<Self> {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-28T08:00:00Z".to_owned());
-            let identity_id = IdentityId::generate()?;
-            let log = IdentityControlLog::new(identity_id.clone())
-                .insert(IdentityEvent::genesis(IdentityGenesisRequest {
-                    identity_id: &identity_id,
+            let keyring_id = KeyringId::generate()?;
+            let log = KeyringControlLog::new(keyring_id.clone())
+                .insert(KeyringEvent::genesis(KeyringGenesisRequest {
+                    keyring_id: &keyring_id,
                     founder: founder.keys(),
-                    signing: IdentityEventSigning {
+                    signing: KeyringEventSigning {
                         signing_key: founder.signer.signing_key(),
                         created_at: &at,
                     },
@@ -484,7 +481,7 @@ mod tests {
         fn append(
             &mut self,
             signer: Signer,
-            operation: IdentityControlOperation,
+            operation: KeyringControlOperation,
         ) -> anyhow::Result<()> {
             let device = match signer {
                 Signer::Founder => &self.founder,
@@ -492,7 +489,7 @@ mod tests {
             };
             let event = self.log.build_append(
                 vec![operation],
-                &IdentityEventSigning {
+                &KeyringEventSigning {
                     signing_key: device.signer.signing_key(),
                     created_at: &self.at,
                 },
@@ -501,8 +498,8 @@ mod tests {
             Ok(())
         }
 
-        fn state(&self) -> anyhow::Result<IdentityControlState> {
-            Ok(IdentityControlState::project(&self.log)?)
+        fn state(&self) -> anyhow::Result<KeyringControlState> {
+            Ok(KeyringControlState::project(&self.log)?)
         }
     }
 
@@ -515,24 +512,24 @@ mod tests {
     #[test]
     fn the_log_tells_this_browser_where_its_join_request_stands() -> anyhow::Result<()> {
         let mut asked = AskedLog::founded()?;
-        // The asking key sits under a fresh local identity of its own.
+        // The asking key sits under a fresh local keyring of its own.
         let key = ListingAppKey {
             app_id: asked.asking.app.app_id().clone(),
-            identity_id: IdentityId::generate()?,
-            local: ListingLocalIdentity::Fresh,
+            keyring_id: KeyringId::generate()?,
+            local: ListingLocalKeyring::Fresh,
         };
         assert_eq!(
             join_of(&asked.log, &key)?,
-            (false, ProviderIdentityJoin::DeviceKeyNotMember)
+            (false, ProviderKeyringJoin::DeviceKeyNotMember)
         );
 
-        let request = IdentityControlOperation::MemberJoinRequested {
+        let request = KeyringControlOperation::MemberJoinRequested {
             member: asked.asking.keys(),
         };
         asked.append(Signer::Asking, request)?;
         assert_eq!(
             join_of(&asked.log, &key)?,
-            (false, ProviderIdentityJoin::Requested)
+            (false, ProviderKeyringJoin::Requested)
         );
 
         // A denial is told apart from a key that never asked.
@@ -554,15 +551,15 @@ mod tests {
         denied.append(Signer::Founder, denial)?;
         assert_eq!(
             join_of(&denied.log, &key)?,
-            (false, ProviderIdentityJoin::Denied)
+            (false, ProviderKeyringJoin::Denied)
         );
 
         // A delayed denial snapshot can only release the original request.
-        let browser = ListingIdentity::InUse(key.clone());
+        let browser = ListingKeyring::InUse(key.clone());
         let stale = provider_events(&denied.log)?.read(&browser)?;
         denied.append(
             Signer::Asking,
-            IdentityControlOperation::MemberJoinRequested {
+            KeyringControlOperation::MemberJoinRequested {
                 member: denied.asking.keys(),
             },
         )?;
@@ -572,22 +569,20 @@ mod tests {
         assert_ne!(stale.request_events, retry.request_events);
 
         // Approved, the key is a device, but this browser has not added the
-        // identity under its id yet.
-        let approval = asked
-            .state()?
-            .approval_operation(&IdentityApprovalRequest {
-                app_id: asked.asking.app.app_id(),
-                vaults: &[],
-            })?;
+        // keyring under its id yet.
+        let approval = asked.state()?.approval_operation(&KeyringApprovalRequest {
+            app_id: asked.asking.app.app_id(),
+            vaults: &[],
+        })?;
         asked.append(Signer::Founder, approval)?;
         assert_eq!(
             join_of(&asked.log, &key)?,
-            (false, ProviderIdentityJoin::Approved)
+            (false, ProviderKeyringJoin::Approved)
         );
 
         assert_eq!(
             provider_events(&asked.log)?
-                .read(&ListingIdentity::InUse(key.clone()))?
+                .read(&ListingKeyring::InUse(key.clone()))?
                 .request_events
                 .len(),
             1
@@ -598,31 +593,31 @@ mod tests {
         };
         assert!(
             provider_events(&asked.log)?
-                .read(&ListingIdentity::InUse(founder_key))?
+                .read(&ListingKeyring::InUse(founder_key))?
                 .request_events
                 .is_empty()
         );
 
-        // The same member key whose identity here already has a log or
-        // vaults cannot take this identity too: nothing offers to finish.
+        // The same member key whose keyring here already has a log or
+        // vaults cannot take this keyring too: nothing offers to finish.
         let in_use = ListingAppKey {
-            local: ListingLocalIdentity::InUse,
+            local: ListingLocalKeyring::InUse,
             ..key.clone()
         };
         assert_eq!(
             join_of(&asked.log, &in_use)?,
-            (false, ProviderIdentityJoin::KeyInUse)
+            (false, ProviderKeyringJoin::KeyInUse)
         );
 
-        // Once the key's local identity takes the identity's id, it is held.
+        // Once the key's local keyring takes the keyring's id, it is held.
         let added = ListingAppKey {
             app_id: key.app_id.clone(),
-            identity_id: asked.log.identity_id().clone(),
-            local: ListingLocalIdentity::InUse,
+            keyring_id: asked.log.keyring_id().clone(),
+            local: ListingLocalKeyring::InUse,
         };
         assert_eq!(
             join_of(&asked.log, &added)?,
-            (true, ProviderIdentityJoin::NotAsked)
+            (true, ProviderKeyringJoin::NotAsked)
         );
         Ok(())
     }
@@ -643,13 +638,13 @@ mod tests {
             (revoked.keys(), &own_device, "Old phone"),
         ];
         for (keys, device, label) in member_rows {
-            let member = IdentityMemberKeys {
+            let member = KeyringMemberKeys {
                 label: MemberLabel::from_trusted(label.to_owned()),
                 ..keys
             };
             let addition = fixture
                 .state()?
-                .addition_operation(&IdentityMemberAddition {
+                .addition_operation(&KeyringMemberAddition {
                     member: &member,
                     device,
                     vaults: &[],
@@ -662,7 +657,7 @@ mod tests {
         fixture.append(Signer::Founder, revoke)?;
         fixture.append(
             Signer::Asking,
-            IdentityControlOperation::MemberJoinRequested {
+            KeyringControlOperation::MemberJoinRequested {
                 member: fixture.asking.keys(),
             },
         )?;
@@ -673,8 +668,8 @@ mod tests {
         let recovery_ops =
             fixture
                 .state()?
-                .recovery_addition_operations(&IdentityRecoveryAddition {
-                    member: &IdentityMemberKeys {
+                .recovery_addition_operations(&KeyringRecoveryAddition {
+                    member: &KeyringMemberKeys {
                         app_id: backup.app_key().app_id().clone(),
                         encryption_public_key: backup.app_key().public_key(),
                         signing_public_key: backup_signer.public_key(),
@@ -688,7 +683,7 @@ mod tests {
             fixture.append(Signer::Founder, operation)?;
         }
 
-        let listed = provider_events(&fixture.log)?.read(&ListingIdentity::NoIdentityInUse)?;
+        let listed = provider_events(&fixture.log)?.read(&ListingKeyring::NoKeyringInUse)?;
         assert_eq!(listed.details.devices, ProviderKeyringDevices::Locked);
         let serialized = serde_json::to_string(&listed.details)?;
         assert!(!serialized.contains(laptop.app.app_id().as_str()));
@@ -731,7 +726,7 @@ mod tests {
         let registration =
             fixture
                 .state()?
-                .vault_registration_operation(IdentityVaultRegistration {
+                .vault_registration_operation(KeyringVaultRegistration {
                     dek: OpenedVaultDek {
                         store_id: &store_id,
                         key_epoch: &epoch,
@@ -739,13 +734,13 @@ mod tests {
                     },
                 })?;
         fixture.append(Signer::Founder, registration)?;
-        let sealed = fixture.state()?.naming_operation(&IdentityNaming {
+        let sealed = fixture.state()?.naming_operation(&KeyringNaming {
             name: "Private name",
             joining: None,
         })?;
         fixture.append(Signer::Founder, sealed)?;
-        let unpublished = provider_events(&fixture.log)?.read(&ListingIdentity::NoIdentityInUse)?;
-        assert_eq!(unpublished.public_name, IdentityPublicName::Unpublished);
+        let unpublished = provider_events(&fixture.log)?.read(&ListingKeyring::NoKeyringInUse)?;
+        assert_eq!(unpublished.public_name, KeyringPublicName::Unpublished);
         let [vault] = unpublished.details.vaults.as_slice() else {
             anyhow::bail!("the verified registry retains the vault while locked");
         };
@@ -753,72 +748,72 @@ mod tests {
         let initial = PublicKeyringLabel::parse("Shared")?;
         fixture.append(
             Signer::Founder,
-            IdentityControlOperation::IdentityPublicNameSet { name: initial },
+            KeyringControlOperation::KeyringPublicNameSet { name: initial },
         )?;
         let current = PublicKeyringLabel::parse("Team")?;
         fixture.append(
             Signer::Founder,
-            IdentityControlOperation::IdentityPublicNameSet {
+            KeyringControlOperation::KeyringPublicNameSet {
                 name: current.clone(),
             },
         )?;
-        let verified = provider_events(&fixture.log)?.read(&ListingIdentity::NoIdentityInUse)?;
-        let locals = [KnownIdentityName {
-            identity_id: verified.identity_id.clone(),
+        let verified = provider_events(&fixture.log)?.read(&ListingKeyring::NoKeyringInUse)?;
+        let locals = [KnownKeyringName {
+            keyring_id: verified.keyring_id.clone(),
             name: "Stale local name".to_owned(),
         }];
         let listing = ProviderVaultListingRequest {
             observations: vec![ProviderVaultObservation {
                 store_id,
-                identity: verified.identity_id.clone(),
+                keyring: verified.keyring_id.clone(),
                 namespace_created: ProviderVaultTime::Unreported,
                 events: Vec::new(),
             }],
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames {
                 vaults: &[],
-                identities: &locals,
+                keyrings: &locals,
             },
-            identity_logs: &[verified],
+            keyring_logs: &[verified],
         }
         .listing();
-        let [entry] = listing.identities.as_slice() else {
+        let [entry] = listing.keyrings.as_slice() else {
             anyhow::bail!("the signed keyring is listed");
         };
         let [vault] = listing.vaults.as_slice() else {
             anyhow::bail!("the provider has one vault");
         };
         assert_eq!(
-            entry.identity.name,
+            entry.keyring.name,
             ProviderVaultName::named(current.as_str())
         );
-        assert_eq!(vault.identity, entry.identity);
+        assert_eq!(vault.keyring, entry.keyring);
         assert_eq!(vault.name, ProviderVaultName::Unknown);
         Ok(())
     }
 
     impl Device {
-        fn keyring_on_localhost(&self) -> anyhow::Result<IdentityControlLog> {
-            let identity_id = IdentityId::generate()?;
+        fn keyring_on_localhost(&self) -> anyhow::Result<KeyringControlLog> {
+            let keyring_id = KeyringId::generate()?;
             let created = IsoTimestamp::parse("2026-10-12T00:00:00Z")?;
-            let genesis = IdentityEvent::genesis(IdentityGenesisRequest {
-                identity_id: &identity_id,
+            let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
+                keyring_id: &keyring_id,
                 founder: self.keys(),
-                signing: IdentityEventSigning {
+                signing: KeyringEventSigning {
                     signing_key: self.signer.signing_key(),
                     created_at: &created,
                 },
             })?;
             let origin = CreationOrigin::try_from("http://localhost:4173".to_owned())?;
             let rp_id = ObservedRpId::try_from("localhost".to_owned())?;
-            let recorded = IdentityCreationEvidence {
+            let recorded = KeyringCreationEvidence {
                 origin,
                 rp_id: CreationRpId::Observed(rp_id),
                 platform: PasskeyObservedPlatform::Linux,
                 signer: &self.signer,
             }
             .record(genesis)?;
-            Ok(IdentityControlLog::new(identity_id).insert(recorded)?.log)
+            Ok(KeyringControlLog::new(keyring_id).insert(recorded)?.log)
         }
     }
 
@@ -826,9 +821,9 @@ mod tests {
     fn verified_sites_are_public_but_platforms_require_the_opening_member() -> anyhow::Result<()> {
         let founder = Device::new()?;
         let log = founder.keyring_on_localhost()?;
-        let state = IdentityControlState::project(&log)?;
+        let state = KeyringControlState::project(&log)?;
         let store_id = StoreId::generate()?;
-        let operation = state.vault_registration_operation(IdentityVaultRegistration {
+        let operation = state.vault_registration_operation(KeyringVaultRegistration {
             dek: OpenedVaultDek {
                 store_id: &store_id,
                 key_epoch: &EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
@@ -838,13 +833,13 @@ mod tests {
         let registered = IsoTimestamp::parse("2026-10-27T17:28:00Z")?;
         let event = log.build_append(
             vec![operation],
-            &IdentityEventSigning {
+            &KeyringEventSigning {
                 signing_key: founder.signer.signing_key(),
                 created_at: &registered,
             },
         )?;
         let vault_origin = CreationOrigin::try_from("https://app.nokey.sh".to_owned())?;
-        let registration = IdentityCreationEvidence {
+        let registration = KeyringCreationEvidence {
             origin: vault_origin.clone(),
             rp_id: CreationRpId::Unrecorded,
             platform: PasskeyObservedPlatform::Android,
@@ -855,7 +850,7 @@ mod tests {
             state: &state,
         })?;
         let log = log.insert(registration)?.log;
-        let listed = provider_events(&log)?.read(&ListingIdentity::NoIdentityInUse)?;
+        let listed = provider_events(&log)?.read(&ListingKeyring::NoKeyringInUse)?;
         assert_eq!(
             listed.details.site,
             ProviderSiteHint::RecordedWithPasskey {
@@ -924,21 +919,21 @@ mod tests {
 
     #[test]
     fn a_folder_without_log_events_has_no_facts_and_a_damaged_log_fails() -> anyhow::Result<()> {
-        let identity_id = IdentityId::generate()?;
-        let empty = ProviderIdentityLogEvents {
-            identity_id: identity_id.clone(),
+        let keyring_id = KeyringId::generate()?;
+        let empty = ProviderKeyringLogEvents {
+            keyring_id: keyring_id.clone(),
             events: Vec::new(),
         }
-        .read(&ListingIdentity::NoIdentityInUse)?;
-        assert_eq!(empty.log, ProviderIdentityLog::Absent);
+        .read(&ListingKeyring::NoKeyringInUse)?;
+        assert_eq!(empty.log, ProviderKeyringLog::Absent);
         assert_eq!(empty.details.devices, ProviderKeyringDevices::Unavailable);
 
         // A log event that does not parse is reported, not skipped.
         let mut damaged = provider_events(&two_device_log()?.0)?;
-        damaged.events.push(EventStorageBytes::from(
-            b"not: an identity event\n".to_vec(),
-        ));
-        assert!(damaged.read(&ListingIdentity::NoIdentityInUse).is_err());
+        damaged
+            .events
+            .push(EventStorageBytes::from(b"not: a keyring event\n".to_vec()));
+        assert!(damaged.read(&ListingKeyring::NoKeyringInUse).is_err());
         Ok(())
     }
 }

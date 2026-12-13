@@ -68,11 +68,11 @@ pub enum InviteRefusal {
     AlreadyUsed,
     /// The joining account cannot see the shared keyring at the provider.
     KeyringNotVisible,
-    /// The identity log at the provider does not hold the issued invite yet.
+    /// The keyring log at the provider does not hold the issued invite yet.
     NotPublished,
-    /// The identity log rejected, or did not keep, this device's join.
+    /// The keyring log rejected, or did not keep, this device's join.
     NotAccepted,
-    /// The identity log revoked this installation.
+    /// The keyring log revoked this installation.
     InstallationRemoved,
     /// This browser's app key already holds another keyring, and one passkey
     /// holds one keyring.

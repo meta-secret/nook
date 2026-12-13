@@ -11,7 +11,7 @@
 )]
 
 use nook_auth2::AppId;
-use nook_event_log::IdentityControlState;
+use nook_event_log::KeyringControlState;
 
 use crate::{
     ActiveVaultScope, AuthProvidersSnapshot, ProviderCredentialRejection, StorageProvider,
@@ -30,7 +30,7 @@ impl AuthProvidersSnapshot {
     /// with the member's key from the keyring's log.
     pub fn shares_for_keyring_apps(
         &self,
-        state: &IdentityControlState,
+        state: &KeyringControlState,
         own: &AppId,
     ) -> Result<Vec<AppProviderShare>, ProviderCredentialRejection> {
         let remote = Self {
@@ -87,8 +87,8 @@ impl AuthProvidersSnapshot {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, EventId, GithubProvider, IdentityControlMember, IdentityId, IdentityMemberApprover,
-        IdentityMemberKeys, IdentityMemberKind, MemberDevice, MemberLabel, SigningIdentity,
+        AppKey, EventId, GithubProvider, KeyringControlMember, KeyringId, KeyringMemberApprover,
+        KeyringMemberKeys, KeyringMemberKind, MemberDevice, MemberLabel, SigningIdentity,
     };
     use std::slice;
 
@@ -134,27 +134,27 @@ mod tests {
     }
 
     /// A keyring whose log lists these apps as members.
-    fn keyring(apps: &[&AppKey]) -> anyhow::Result<IdentityControlState> {
+    fn keyring(apps: &[&AppKey]) -> anyhow::Result<KeyringControlState> {
         let members = apps
             .iter()
             .map(|app| {
-                Ok(IdentityControlMember {
-                    keys: IdentityMemberKeys {
+                Ok(KeyringControlMember {
+                    keys: KeyringMemberKeys {
                         app_id: app.app_id().clone(),
                         encryption_public_key: app.public_key(),
                         signing_public_key: SigningIdentity::generate()?.0.public_key(),
                         label: MemberLabel::from_trusted("app".to_owned()),
                     },
                     approved_in: EventId::parse(&format!("sha256u:{}A", "a".repeat(42)))?,
-                    kind: IdentityMemberKind::App {
+                    kind: KeyringMemberKind::App {
                         device: MemberDevice::Own,
                     },
-                    approved_by: IdentityMemberApprover::Founder,
+                    approved_by: KeyringMemberApprover::Founder,
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(IdentityControlState {
-            identity_id: IdentityId::generate()?,
+        Ok(KeyringControlState {
+            keyring_id: KeyringId::generate()?,
             members,
             revoked: Vec::new(),
             pending_joins: Vec::new(),
@@ -163,7 +163,7 @@ mod tests {
             removed_vaults: Vec::new(),
             mounts: Vec::new(),
             sealed_name: Vec::new(),
-            public_name: nook_auth2::IdentityPublicName::Unpublished,
+            public_name: nook_auth2::KeyringPublicName::Unpublished,
             heads: Vec::new(),
         })
     }

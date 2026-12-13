@@ -1,4 +1,4 @@
-//! Keyring recovery passphrases between the identity control log and the
+//! Keyring recovery passphrases between the keyring control log and the
 //! devices that add and use them.
 //!
 //! A member's device adds one: it generates the words and the recovery
@@ -14,17 +14,17 @@
 )]
 
 use nook_auth2::{
-    AdoptedIdentityLabel, AppId, AppKey, IdentityPublicName, IsoTimestamp, MemberLabel,
+    AdoptedKeyringLabel, AppId, AppKey, IsoTimestamp, KeyringPublicName, MemberLabel,
     RecoveryPassphraseError, RecoveryPhrase, RecoverySecret, RecoveryStrength, TypedRecoveryWords,
 };
 use nook_event_log::{
-    EventError, IdentityControlLog, IdentityControlOperation, IdentityControlState, IdentityEvent,
-    IdentityEventInsertStatus, IdentityEventSigning, IdentityMemberKeys, IdentityNaming,
-    IdentityRecoveryAddition, IdentityRecoveryApproval, SigningIdentity,
+    EventError, KeyringControlLog, KeyringControlOperation, KeyringControlState, KeyringEvent,
+    KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringNaming,
+    KeyringRecoveryAddition, KeyringRecoveryApproval, SigningIdentity,
 };
 
-use super::identity_join::IdentityJoinProgress;
-use super::opened_identity_vaults::OpenedIdentityVaults;
+use super::keyring_join::KeyringJoinProgress;
+use super::opened_keyring_vaults::OpenedKeyringVaults;
 use crate::errors::VaultResult;
 
 /// The member keys a recovery secret publishes, under its label.
@@ -34,9 +34,9 @@ struct RecoveryMemberKeys<'a> {
 }
 
 impl RecoveryMemberKeys<'_> {
-    fn keys(&self) -> VaultResult<IdentityMemberKeys> {
+    fn keys(&self) -> VaultResult<KeyringMemberKeys> {
         let signer = SigningIdentity::from_seed_hex_stored(self.secret.signing_seed().as_str())?;
-        Ok(IdentityMemberKeys {
+        Ok(KeyringMemberKeys {
             app_id: self.secret.app_key().app_id().clone(),
             encryption_public_key: self.secret.app_key().public_key(),
             signing_public_key: signer.public_key(),
@@ -62,7 +62,7 @@ pub struct PendingRecoveryPassphrase {
 
 /// Named values a member's device needs to record a confirmed passphrase.
 pub struct RecoveryPassphraseRecording<'a> {
-    pub state: &'a IdentityControlState,
+    pub state: &'a KeyringControlState,
     /// The adding member's app key, which opens every vault to wrap it.
     pub adder: &'a AppKey,
 }
@@ -99,8 +99,8 @@ impl PendingRecoveryPassphrase {
     pub fn recording(
         &self,
         recording: &RecoveryPassphraseRecording<'_>,
-    ) -> VaultResult<Vec<IdentityControlOperation>> {
-        let vaults = OpenedIdentityVaults::open(recording.state, recording.adder)?;
+    ) -> VaultResult<Vec<KeyringControlOperation>> {
+        let vaults = OpenedKeyringVaults::open(recording.state, recording.adder)?;
         let member = RecoveryMemberKeys {
             secret: &self.secret,
             label: &self.label,
@@ -108,7 +108,7 @@ impl PendingRecoveryPassphrase {
         .keys()?;
         Ok(recording
             .state
-            .recovery_addition_operations(&IdentityRecoveryAddition {
+            .recovery_addition_operations(&KeyringRecoveryAddition {
                 member: &member,
                 sealed_secret: &self.secret.seal(&self.phrase)?,
                 strength: self.phrase.strength(),
@@ -120,13 +120,13 @@ impl PendingRecoveryPassphrase {
 /// Named values a new device needs to approve its own app key with a
 /// recovery passphrase.
 pub struct RecoveryPassphraseUse<'a> {
-    /// The identity's log, as the provider holds it.
-    pub log: &'a IdentityControlLog,
+    /// The keyring's log, as the provider holds it.
+    pub log: &'a KeyringControlLog,
     /// The recovery passphrase chosen by its label.
     pub recovery: &'a AppId,
     pub typed: &'a TypedRecoveryWords,
     /// The new device's fresh app key.
-    pub member: &'a IdentityMemberKeys,
+    pub member: &'a KeyringMemberKeys,
     /// The new device's own event signer, which re-seals the keyring's name.
     pub device_signer: &'a SigningIdentity,
     pub created_at: &'a IsoTimestamp,
@@ -166,12 +166,12 @@ pub enum RecoveredKeyring {
     /// every member, itself included, so it reads the name with every other
     /// device lost.
     Named {
-        approval: IdentityEvent,
-        naming: Box<IdentityEvent>,
+        approval: KeyringEvent,
+        naming: Box<KeyringEvent>,
         name: RecoveredKeyringName,
     },
     /// No member named the keyring: the approval alone.
-    Unnamed { approval: IdentityEvent },
+    Unnamed { approval: KeyringEvent },
     /// This device's app key already is a member, as when it joined with a
     /// passkey before: the words opened the passphrase, and nothing is
     /// written.
@@ -181,7 +181,7 @@ pub enum RecoveredKeyring {
 impl RecoveredKeyring {
     /// The events to write, in causal order.
     #[must_use]
-    pub fn events(&self) -> Vec<&IdentityEvent> {
+    pub fn events(&self) -> Vec<&KeyringEvent> {
         match self {
             Self::Named {
                 approval, naming, ..
@@ -191,41 +191,41 @@ impl RecoveredKeyring {
         }
     }
 
-    /// The local identity's name once the device joins: the keyring's own
+    /// The local keyring's name once the device joins: the keyring's own
     /// name when it has one.
     #[must_use]
-    pub fn adopted_label(&self) -> AdoptedIdentityLabel<'_> {
+    pub fn adopted_label(&self) -> AdoptedKeyringLabel<'_> {
         match self {
             Self::Named { name, .. }
             | Self::AlreadyMember {
                 label: RecoveredKeyringLabel::Named(name),
-            } => AdoptedIdentityLabel::Invited(name.as_str()),
+            } => AdoptedKeyringLabel::Invited(name.as_str()),
             Self::Unnamed { .. }
             | Self::AlreadyMember {
                 label: RecoveredKeyringLabel::Unnamed,
-            } => AdoptedIdentityLabel::Kept,
+            } => AdoptedKeyringLabel::Kept,
         }
     }
 }
 
 /// An event that must apply to the log it extends.
 struct AppliedAppend<'a> {
-    log: &'a IdentityControlLog,
-    event: &'a IdentityEvent,
+    log: &'a KeyringControlLog,
+    event: &'a KeyringEvent,
 }
 
 impl AppliedAppend<'_> {
-    fn insert(&self) -> VaultResult<IdentityControlLog> {
+    fn insert(&self) -> VaultResult<KeyringControlLog> {
         let inserted = self
             .log
             .clone()
             .insert(self.event.clone())
             .map_err(|rejection| rejection.cause)?;
         match inserted.status {
-            IdentityEventInsertStatus::Applied => Ok(inserted.log),
-            IdentityEventInsertStatus::Pending { .. }
-            | IdentityEventInsertStatus::Quarantined { .. }
-            | IdentityEventInsertStatus::Duplicate => Err(EventError::IdentityControlInvalid(
+            KeyringEventInsertStatus::Applied => Ok(inserted.log),
+            KeyringEventInsertStatus::Pending { .. }
+            | KeyringEventInsertStatus::Quarantined { .. }
+            | KeyringEventInsertStatus::Duplicate => Err(EventError::KeyringControlInvalid(
                 format!("the recovery event did not apply: {:?}", inserted.status),
             )
             .into()),
@@ -243,9 +243,9 @@ impl RecoveryPassphraseUse<'_> {
     /// [`RecoveryPassphraseError::WrongWords`]; every event must apply to the
     /// log.
     pub fn approval(&self) -> VaultResult<RecoveredKeyring> {
-        let state = IdentityControlState::project(self.log)?;
+        let state = KeyringControlState::project(self.log)?;
         let (member, recovery) = state.recovery_member(self.recovery).ok_or_else(|| {
-            EventError::IdentityControlInvalid(format!(
+            EventError::KeyringControlInvalid(format!(
                 "{} is not a recovery passphrase of this keyring",
                 self.recovery
             ))
@@ -267,18 +267,18 @@ impl RecoveryPassphraseUse<'_> {
             secret: &secret,
         }
         .label()?;
-        if IdentityJoinProgress::of(&state, &self.member.app_id) == IdentityJoinProgress::Approved {
+        if KeyringJoinProgress::of(&state, &self.member.app_id) == KeyringJoinProgress::Approved {
             return Ok(RecoveredKeyring::AlreadyMember { label });
         }
-        let vaults = OpenedIdentityVaults::open(&state, secret.app_key())?;
-        let operation = state.recovery_approval_operation(&IdentityRecoveryApproval {
+        let vaults = OpenedKeyringVaults::open(&state, secret.app_key())?;
+        let operation = state.recovery_approval_operation(&KeyringRecoveryApproval {
             recovery: self.recovery,
             member: self.member,
             vaults: &vaults.deks(),
         })?;
         let approval = self.log.build_append(
             vec![operation],
-            &IdentityEventSigning {
+            &KeyringEventSigning {
                 signing_key: signer.signing_key(),
                 created_at: self.created_at,
             },
@@ -293,12 +293,12 @@ impl RecoveryPassphraseUse<'_> {
         };
         let naming = approved.build_append(
             vec![
-                IdentityControlState::project(&approved)?.naming_operation(&IdentityNaming {
+                KeyringControlState::project(&approved)?.naming_operation(&KeyringNaming {
                     name: name.as_str(),
                     joining: None,
                 })?,
             ],
-            &IdentityEventSigning {
+            &KeyringEventSigning {
                 signing_key: self.device_signer.signing_key(),
                 created_at: self.created_at,
             },
@@ -318,14 +318,14 @@ impl RecoveryPassphraseUse<'_> {
 
 /// The recovery member opens the keyring's name sealed to it.
 struct RecoveryNameOpening<'a> {
-    state: &'a IdentityControlState,
+    state: &'a KeyringControlState,
     recovery: &'a AppId,
     secret: &'a RecoverySecret,
 }
 
 impl RecoveryNameOpening<'_> {
     fn label(&self) -> VaultResult<RecoveredKeyringLabel> {
-        if let IdentityPublicName::Published(_) = self.state.public_name {
+        if let KeyringPublicName::Published(_) = self.state.public_name {
             return Ok(RecoveredKeyringLabel::Unnamed);
         }
         let Some(sealed) = self.state.sealed_name_for(self.recovery) else {
@@ -347,13 +347,13 @@ mod tests {
     use super::*;
     use crate::VaultError;
     use crate::{
-        IdentityGenesisRequest, IdentityRecoveryPassphraseView, IdentityVaultRegistration,
-        ProviderIdentityLogEvents, VaultHolderRotation, VaultRevokedHolders,
+        KeyringGenesisRequest, KeyringRecoveryPassphraseView, KeyringVaultRegistration,
+        ProviderKeyringLogEvents, VaultHolderRotation, VaultRevokedHolders,
     };
-    use nook_auth2::IdentityId;
+    use nook_auth2::KeyringId;
     use nook_auth2::{StoreId, VaultKeys};
-    use nook_event_log::IdentityMemberApprover;
-    use nook_event_log::{EventId, IdentityVaultDekLookup, OpenedVaultDek};
+    use nook_event_log::KeyringMemberApprover;
+    use nook_event_log::{EventId, KeyringVaultDekLookup, OpenedVaultDek};
 
     struct Device {
         app: AppKey,
@@ -368,8 +368,8 @@ mod tests {
             })
         }
 
-        fn keys(&self, label: &str) -> IdentityMemberKeys {
-            IdentityMemberKeys {
+        fn keys(&self, label: &str) -> KeyringMemberKeys {
+            KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
@@ -383,19 +383,19 @@ mod tests {
         laptop: Device,
         at: IsoTimestamp,
         vaults: Vec<(StoreId, VaultKeys)>,
-        log: IdentityControlLog,
+        log: KeyringControlLog,
     }
 
     impl Keyring {
         fn founded() -> anyhow::Result<Self> {
             let laptop = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-11-05T00:00:00Z".to_owned());
-            let identity_id = IdentityId::generate()?;
-            let log = IdentityControlLog::new(identity_id.clone())
-                .insert(IdentityEvent::genesis(IdentityGenesisRequest {
-                    identity_id: &identity_id,
+            let keyring_id = KeyringId::generate()?;
+            let log = KeyringControlLog::new(keyring_id.clone())
+                .insert(KeyringEvent::genesis(KeyringGenesisRequest {
+                    keyring_id: &keyring_id,
                     founder: laptop.keys("Laptop"),
-                    signing: IdentityEventSigning {
+                    signing: KeyringEventSigning {
                         signing_key: laptop.signer.signing_key(),
                         created_at: &at,
                     },
@@ -410,20 +410,20 @@ mod tests {
             keyring.register_vault()?.register_vault()
         }
 
-        fn state(&self) -> anyhow::Result<IdentityControlState> {
-            Ok(IdentityControlState::project(&self.log)?)
+        fn state(&self) -> anyhow::Result<KeyringControlState> {
+            Ok(KeyringControlState::project(&self.log)?)
         }
 
-        fn append(mut self, operations: Vec<IdentityControlOperation>) -> anyhow::Result<Self> {
+        fn append(mut self, operations: Vec<KeyringControlOperation>) -> anyhow::Result<Self> {
             let event = self.log.build_append(
                 operations,
-                &IdentityEventSigning {
+                &KeyringEventSigning {
                     signing_key: self.laptop.signer.signing_key(),
                     created_at: &self.at,
                 },
             )?;
             let inserted = self.log.clone().insert(event)?;
-            assert_eq!(inserted.status, IdentityEventInsertStatus::Applied);
+            assert_eq!(inserted.status, KeyringEventInsertStatus::Applied);
             self.log = inserted.log;
             Ok(self)
         }
@@ -434,7 +434,7 @@ mod tests {
             let key_epoch = epoch(store_id.as_str())?;
             let register =
                 self.state()?
-                    .vault_registration_operation(IdentityVaultRegistration {
+                    .vault_registration_operation(KeyringVaultRegistration {
                         dek: OpenedVaultDek {
                             store_id: &store_id,
                             key_epoch: &key_epoch,
@@ -460,9 +460,9 @@ mod tests {
         }
 
         /// The provider's copy of the log, as a new device reads it.
-        fn on_provider(&self) -> anyhow::Result<IdentityControlLog> {
-            let events = ProviderIdentityLogEvents {
-                identity_id: self.log.identity_id().clone(),
+        fn on_provider(&self) -> anyhow::Result<KeyringControlLog> {
+            let events = ProviderKeyringLogEvents {
+                keyring_id: self.log.keyring_id().clone(),
                 events: self
                     .log
                     .storage_bytes()?
@@ -470,13 +470,13 @@ mod tests {
                     .map(|(_, bytes)| bytes)
                     .collect(),
             };
-            Ok(IdentityControlLog::new(events.identity_id)
+            Ok(KeyringControlLog::new(events.keyring_id)
                 .union_storage_bytes(&events.events)
                 .map_err(|rejection| rejection.cause)?)
         }
 
         fn passphrase_id(&self, label: &str) -> anyhow::Result<AppId> {
-            IdentityRecoveryPassphraseView::list(&self.state()?)
+            KeyringRecoveryPassphraseView::list(&self.state()?)
                 .into_iter()
                 .find(|listed| listed.label == label)
                 .map(|listed| AppId::parse(&listed.id))
@@ -536,7 +536,7 @@ mod tests {
             adder: &keyring.laptop.app,
         })?;
         let keyring = keyring.append(operations)?;
-        let listed = IdentityRecoveryPassphraseView::list(&keyring.state()?);
+        let listed = KeyringRecoveryPassphraseView::list(&keyring.state()?);
         let [passphrase] = listed.as_slice() else {
             anyhow::bail!("the keyring lists one passphrase");
         };
@@ -561,7 +561,7 @@ mod tests {
         let recovery = keyring.passphrase_id("Paper in the safe")?;
         // The laptop names the keyring; the name is sealed to every member,
         // the passphrase included.
-        let naming = keyring.state()?.naming_operation(&IdentityNaming {
+        let naming = keyring.state()?.naming_operation(&KeyringNaming {
             name: "Personal",
             joining: None,
         })?;
@@ -589,14 +589,14 @@ mod tests {
             .try_fold(provider_log, |log, event| {
                 log.insert(event.clone()).map(|inserted| inserted.log)
             })?;
-        let state = IdentityControlState::project(&recovered)?;
+        let state = KeyringControlState::project(&recovered)?;
         // The phone reads the name with every other device lost.
         let sealed = state
             .sealed_name_for(phone.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the name is sealed to the phone"))?;
         assert_eq!(phone.app.open_utf8(sealed)?.as_str(), "Personal");
         assert_eq!(state.vaults.len(), 3);
-        let opened = OpenedIdentityVaults::open(&state, &phone.app)?;
+        let opened = OpenedKeyringVaults::open(&state, &phone.app)?;
         let opened = opened.vaults();
         for (store_id, keys) in &keyring.vaults {
             let vault = opened
@@ -610,7 +610,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("the phone is a member"))?;
         assert_eq!(
             member.approved_by,
-            IdentityMemberApprover::RecoveryPassphrase {
+            KeyringMemberApprover::RecoveryPassphrase {
                 app_id: recovery.clone(),
                 label: MemberLabel::from_trusted("Paper in the safe".to_owned()),
             }
@@ -673,7 +673,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            IdentityControlState::project(&provider_log)?
+            KeyringControlState::project(&provider_log)?
                 .member(phone.app.app_id())
                 .is_none()
         );
@@ -690,7 +690,7 @@ mod tests {
     -> anyhow::Result<()> {
         let (keyring, pending) = Keyring::founded()?.add_passphrase("Paper in the safe")?;
         let recovery = keyring.passphrase_id("Paper in the safe")?;
-        let naming = keyring.state()?.naming_operation(&IdentityNaming {
+        let naming = keyring.state()?.naming_operation(&KeyringNaming {
             name: "Personal",
             joining: None,
         })?;
@@ -727,7 +727,7 @@ mod tests {
         assert!(recovered.events().is_empty());
         assert_eq!(
             recovered.adopted_label(),
-            AdoptedIdentityLabel::Invited("Personal")
+            AdoptedKeyringLabel::Invited("Personal")
         );
         Ok(())
     }
@@ -741,7 +741,7 @@ mod tests {
         let remove = keyring.state()?.revocation_operation(&recovery)?;
         let mut keyring = keyring.append(vec![remove])?;
         let state = keyring.state()?;
-        assert_eq!(IdentityRecoveryPassphraseView::list(&state).len(), 1);
+        assert_eq!(KeyringRecoveryPassphraseView::list(&state).len(), 1);
 
         // Each vault is due to rotate: the removed passphrase still knows the
         // DEK of its current epoch, though it is on no vault roster.
@@ -784,11 +784,11 @@ mod tests {
         for vault in &state.vaults {
             assert!(matches!(
                 vault.current_dek_for(&drawer),
-                IdentityVaultDekLookup::Granted(_)
+                KeyringVaultDekLookup::Granted(_)
             ));
             assert!(matches!(
                 vault.current_dek_for(&recovery),
-                IdentityVaultDekLookup::NotGranted
+                KeyringVaultDekLookup::NotGranted
             ));
         }
         let phone = Device::new()?;

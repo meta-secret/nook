@@ -11,7 +11,7 @@ pub enum VaultCountMessage {
     Devices,
     SyncProviders,
     LinkedDevices,
-    IdentityKeys,
+    KeyringMemberKeys,
 }
 
 impl VaultCountMessage {
@@ -28,8 +28,8 @@ impl VaultCountMessage {
         match (self, count) {
             (Self::LinkedDevices, 1) => FirstRunKey::GuideDeviceLinked.as_str(),
             (Self::LinkedDevices, _) => FirstRunKey::GuideDevicesLinked.as_str(),
-            (Self::IdentityKeys, 1) => IdentityKeysKey::CountOne.as_str(),
-            (Self::IdentityKeys, _) => IdentityKeysKey::CountMany.as_str(),
+            (Self::KeyringMemberKeys, 1) => IdentityKeysKey::CountOne.as_str(),
+            (Self::KeyringMemberKeys, _) => IdentityKeysKey::CountMany.as_str(),
             (Self::KeyringKeys, 1) => WorkspaceKey::CardKeyCountSingular.as_str(),
             (Self::KeyringKeys, _) => WorkspaceKey::CardKeyCountPlural.as_str(),
             (Self::Devices, 1) => SettingsKey::DeviceCountSingular.as_str(),
@@ -46,9 +46,9 @@ mod tests {
     use crate::{CatalogApplication, SupportedAppLocale};
 
     #[test]
-    fn device_sync_and_identity_counts_keep_each_legacy_form() {
+    fn device_sync_and_keyring_counts_keep_each_legacy_form() {
         use crate::keys::{FirstRunKey, IdentityKeysKey, SettingsKey, StatusBarKey};
-        use VaultCountMessage::{Devices, IdentityKeys, LinkedDevices, SyncProviders};
+        use VaultCountMessage::{Devices, KeyringMemberKeys, LinkedDevices, SyncProviders};
         for (kind, one, other) in [
             (
                 Devices,
@@ -56,7 +56,7 @@ mod tests {
                 SettingsKey::DeviceCountPlural.as_str(),
             ),
             (
-                IdentityKeys,
+                KeyringMemberKeys,
                 IdentityKeysKey::CountOne.as_str(),
                 IdentityKeysKey::CountMany.as_str(),
             ),

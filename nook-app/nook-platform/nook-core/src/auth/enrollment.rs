@@ -2,8 +2,8 @@
 
 pub use nook_auth2::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
-    EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIdentityTarget, EnrollmentInvite,
-    EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput, EnrollmentLinkInput,
+    EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentInviteVault,
+    EnrollmentIssuance, EnrollmentIssueInput, EnrollmentKeyringTarget, EnrollmentLinkInput,
     EnrollmentProvider, EnrollmentProviderDataRef, EnrollmentProviders, EnrollmentState,
     GithubEnrollmentToken, InviteSigningSeed, OAuthAccountIdentity, OAuthFileEnrollment,
     PersonalCredentialTransfer, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,

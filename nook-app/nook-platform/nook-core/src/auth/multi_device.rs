@@ -1,4 +1,4 @@
-//! Build Simple-vault authorizations from the current identity roster.
+//! Build Simple-vault authorizations from the current keyring roster.
 
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
@@ -8,45 +8,44 @@
 
 use crate::MemberLabelState;
 use crate::{MemberLabel, VaultOperation};
-use nook_auth2::{IdentityRecord, IdentityVaultGenesisRecordsRequest, MultiDeviceError};
+use nook_auth2::{Keyring, KeyringVaultGenesisRecordsRequest, MultiDeviceError};
 
 pub use nook_auth2::multi_device_api::*;
 
-/// Inputs for the immutable Simple-vault identity roster written at genesis.
-pub struct SimpleIdentityGenesisOperationsInput<'a> {
-    pub identity: &'a crate::IdentityRecord,
+/// Inputs for the immutable Simple-vault keyring roster written at genesis.
+pub struct SimpleKeyringGenesisOperationsInput<'a> {
+    pub keyring: &'a crate::Keyring,
     pub keys: &'a VaultKeys,
     pub current_app_id: &'a crate::AppId,
     pub current_signing_public_key: &'a crate::DeviceSigningPublicKey,
     pub created_at: &'a str,
 }
 
-impl SimpleIdentityGenesisOperationsInput<'_> {
-    /// Build one signed-log authorization operation for every identity app key.
+impl SimpleKeyringGenesisOperationsInput<'_> {
+    /// Build one signed-log authorization operation for every keyring app key.
     ///
-    /// Identity membership is portable ownership state. The event log must
+    /// Keyring membership is portable ownership state. The event log must
     /// carry the complete roster because encrypted metadata projections are
     /// disposable.
     pub fn operations(&self) -> nook_auth2::MultiDeviceResult<Vec<VaultOperation>> {
-        let identity = self.identity;
+        let keyring = self.keyring;
         let keys = self.keys;
         let current_app_id = self.current_app_id;
         let current_signing_public_key = self.current_signing_public_key;
         let created_at = self.created_at;
-        if identity
+        if keyring
             .members
             .iter()
             .all(|member| &member.app_id != current_app_id)
         {
-            return Err(MultiDeviceError::IdentityEnrollmentRequired);
+            return Err(MultiDeviceError::KeyringEnrollmentRequired);
         }
-        let records =
-            IdentityRecord::identity_vault_genesis_records(IdentityVaultGenesisRecordsRequest {
-                identity,
-                keys,
-                enrolled_at: created_at,
-            })?;
-        identity
+        let records = Keyring::keyring_vault_genesis_records(KeyringVaultGenesisRecordsRequest {
+            keyring,
+            keys,
+            enrolled_at: created_at,
+        })?;
+        keyring
             .members
             .iter()
             .map(|member| {
@@ -60,8 +59,7 @@ impl SimpleIdentityGenesisOperationsInput<'_> {
                     .find(|record| record.key.as_str() == member.auth_id.as_str())
                     .ok_or_else(|| {
                         MultiDeviceError::InvalidDeviceIdentity(
-                            "identity genesis is missing a member authorization envelope"
-                                .to_owned(),
+                            "keyring genesis is missing a member authorization envelope".to_owned(),
                         )
                     })?;
                 let envelopes = crate::AuthEnvelopes::parse(record.value.as_str())?;
@@ -72,13 +70,14 @@ impl SimpleIdentityGenesisOperationsInput<'_> {
                         current_signing_public_key.clone()
                     } else if member.signing_public_key.is_empty() {
                         return Err(MultiDeviceError::InvalidDeviceIdentity(
-                            "identity member is missing its event signing public key".to_owned(),
+                            "keyring member is missing its event signing public key".to_owned(),
                         ));
                     } else {
                         member.signing_public_key.clone()
                     },
                     label: MemberLabel::from_trusted(match member.label.clone() {
                         MemberLabelState::Named(label) => label,
+                        // This default label is part of the signed genesis operation.
                         MemberLabelState::Unnamed => "Identity app key".to_owned(),
                     }),
                     secrets_key_ciphertext: envelopes.secrets_key,
@@ -98,8 +97,8 @@ mod tests {
     }
 
     use crate::{
-        AppId, AppKey, EpochMetadataState, IdentityRecord, SecretId, SecretType,
-        StoredRecordPayload, StoredSecretRecord,
+        AppId, AppKey, EpochMetadataState, Keyring, SecretId, SecretType, StoredRecordPayload,
+        StoredSecretRecord,
     };
 
     use std::{io, mem};
@@ -501,17 +500,17 @@ mod tests {
     }
 
     #[test]
-    fn simple_identity_genesis_retains_every_app_key_authorization() -> anyhow::Result<()> {
+    fn simple_keyring_genesis_retains_every_app_key_authorization() -> anyhow::Result<()> {
         let current = AppKey::generate()?;
         let second = AppKey::generate()?;
         let (current_signing, _) = SigningIdentity::generate()?;
         let (second_signing, _) = SigningIdentity::generate()?;
-        let mut identity = IdentityRecord::create_with_app_key(
+        let mut keyring = Keyring::create_with_app_key(
             "Personal",
             &current,
             MemberLabelState::Named("Browser".to_owned()),
         )?;
-        identity = identity.add_member(crate::IdentityMember {
+        keyring = keyring.add_member(crate::KeyringMember {
             app_id: second.app_id().clone(),
             auth_id: second.auth_id(),
             public_key: second.public_key(),
@@ -519,8 +518,8 @@ mod tests {
             label: MemberLabelState::Named("Phone".to_owned()),
         })?;
         let keys = crate::VaultKeys::generate()?;
-        let operations = (SimpleIdentityGenesisOperationsInput {
-            identity: &identity,
+        let operations = (SimpleKeyringGenesisOperationsInput {
+            keyring: &keyring,
             keys: &keys,
             current_app_id: current.app_id(),
             current_signing_public_key: &current_signing.public_key(),

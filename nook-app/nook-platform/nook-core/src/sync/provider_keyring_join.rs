@@ -1,8 +1,8 @@
-//! Asking an identity this browser cannot open to let one app key in.
+//! Asking a keyring this browser cannot open to let one app key in.
 //!
 //! The request is a self-signed `member-join-requested` carrying the asking
-//! app key's public member keys only. It goes on top of the identity log's
-//! applicable heads at the provider, so a device of the identity that syncs
+//! app key's public member keys only. It goes on top of the keyring log's
+//! applicable heads at the provider, so a device of the keyring that syncs
 //! the log sees it and answers it. Until a member approves it, the request
 //! opens nothing.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
@@ -13,27 +13,27 @@
 
 use crate::errors::VaultResult;
 use crate::{
-    EventError, EventId, EventStorageBytes, IdentityControlLog, IdentityControlOperation,
-    IdentityControlState, IdentityEventInsertStatus, IdentityEventSigning, IdentityId,
-    IdentityMemberKeys, IsoTimestamp, ReplicatedIdentityStanding, SigningIdentity,
+    EventError, EventId, EventStorageBytes, IsoTimestamp, KeyringControlLog,
+    KeyringControlOperation, KeyringControlState, KeyringEventInsertStatus, KeyringEventSigning,
+    KeyringId, KeyringMemberKeys, ReplicatedKeyringStanding, SigningIdentity,
 };
 use std::collections::BTreeSet;
 
-/// One identity's log at a provider and the app key asking to join it.
-pub struct ProviderIdentityJoinRequest<'a> {
-    pub identity_id: &'a IdentityId,
-    /// The identity's control log events, as the provider holds them.
+/// One keyring's log at a provider and the app key asking to join it.
+pub struct ProviderKeyringJoinRequest<'a> {
+    pub keyring_id: &'a KeyringId,
+    /// The keyring's control log events, as the provider holds them.
     pub events: &'a [EventStorageBytes],
     /// The asking app key's public member keys.
-    pub member: &'a IdentityMemberKeys,
+    pub member: &'a KeyringMemberKeys,
     /// The asking app key's event signer; it signs its own request.
     pub signing: &'a SigningIdentity,
     pub created_at: &'a IsoTimestamp,
 }
 
-/// The signed request to put into the identity's log at the provider.
+/// The signed request to put into the keyring's log at the provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentityJoinRequestWrite {
+pub struct KeyringJoinRequestWrite {
     /// Verified provider inventory before this write, for detecting concurrent changes.
     pub approved: BTreeSet<EventId>,
     pub event_id: EventId,
@@ -43,9 +43,9 @@ pub struct IdentityJoinRequestWrite {
 
 /// What asking to join writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IdentityJoinRequestPlan {
-    /// Put this self-signed request into the identity's log.
-    Write(IdentityJoinRequestWrite),
+pub enum KeyringJoinRequestPlan {
+    /// Put this self-signed request into the keyring's log.
+    Write(KeyringJoinRequestWrite),
     /// The app key already asked, and no member answered yet.
     AlreadyPending {
         requested_at: IsoTimestamp,
@@ -53,49 +53,47 @@ pub enum IdentityJoinRequestPlan {
     },
 }
 
-impl ProviderIdentityJoinRequest<'_> {
+impl ProviderKeyringJoinRequest<'_> {
     fn refused(reason: &str) -> EventError {
-        EventError::IdentityControlInvalid(reason.to_owned())
+        EventError::KeyringControlInvalid(reason.to_owned())
     }
 
     /// Verify the provider's log and sign the request on its heads. A member,
     /// a removed app key, or a log the provider does not hold is refused.
-    pub fn plan(&self) -> VaultResult<IdentityJoinRequestPlan> {
+    pub fn plan(&self) -> VaultResult<KeyringJoinRequestPlan> {
         if self.events.is_empty() {
-            return Err(
-                Self::refused("the provider holds no control log for this identity").into(),
-            );
+            return Err(Self::refused("the provider holds no control log for this keyring").into());
         }
-        let log = IdentityControlLog::new(self.identity_id.clone())
+        let log = KeyringControlLog::new(self.keyring_id.clone())
             .union_storage_bytes(self.events)
             .map_err(|rejection| rejection.cause)?;
-        let state = IdentityControlState::project(&log)?;
+        let state = KeyringControlState::project(&log)?;
         let app_id = &self.member.app_id;
-        match ReplicatedIdentityStanding::of(&state, app_id) {
-            ReplicatedIdentityStanding::ActiveMember => {
+        match ReplicatedKeyringStanding::of(&state, app_id) {
+            ReplicatedKeyringStanding::ActiveMember => {
                 return Err(
-                    Self::refused("this app key is already a member of the identity").into(),
+                    Self::refused("this app key is already a member of the keyring").into(),
                 );
             }
-            ReplicatedIdentityStanding::Revoked => {
-                return Err(Self::refused("this app key was removed from the identity").into());
+            ReplicatedKeyringStanding::Revoked => {
+                return Err(Self::refused("this app key was removed from the keyring").into());
             }
-            ReplicatedIdentityStanding::PendingJoin => {
+            ReplicatedKeyringStanding::PendingJoin => {
                 let request = state
                     .pending_join(app_id)
                     .ok_or_else(|| Self::refused("the pending join request disappeared"))?;
-                return Ok(IdentityJoinRequestPlan::AlreadyPending {
+                return Ok(KeyringJoinRequestPlan::AlreadyPending {
                     requested_at: request.requested_at.clone(),
                     event_id: request.request_event.clone(),
                 });
             }
-            ReplicatedIdentityStanding::NotListed => {}
+            ReplicatedKeyringStanding::NotListed => {}
         }
         let event = log.build_append(
-            vec![IdentityControlOperation::MemberJoinRequested {
+            vec![KeyringControlOperation::MemberJoinRequested {
                 member: self.member.clone(),
             }],
-            &IdentityEventSigning {
+            &KeyringEventSigning {
                 signing_key: self.signing.signing_key(),
                 created_at: self.created_at,
             },
@@ -104,12 +102,10 @@ impl ProviderIdentityJoinRequest<'_> {
         let bytes = event.serialize_storage_yaml()?;
         let approved = log.event_ids().into_iter().collect();
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
-        if inserted.status != IdentityEventInsertStatus::Applied {
-            return Err(
-                Self::refused("the join request does not apply to the identity log").into(),
-            );
+        if inserted.status != KeyringEventInsertStatus::Applied {
+            return Err(Self::refused("the join request does not apply to the keyring log").into());
         }
-        Ok(IdentityJoinRequestPlan::Write(IdentityJoinRequestWrite {
+        Ok(KeyringJoinRequestPlan::Write(KeyringJoinRequestWrite {
             approved,
             event_id,
             bytes,
@@ -121,7 +117,7 @@ impl ProviderIdentityJoinRequest<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AppKey, IdentityEvent, IdentityGenesisRequest};
+    use crate::{AppKey, KeyringEvent, KeyringGenesisRequest};
     use nook_auth2::MemberLabel;
 
     struct Device {
@@ -137,8 +133,8 @@ mod tests {
             })
         }
 
-        fn keys(&self) -> IdentityMemberKeys {
-            IdentityMemberKeys {
+        fn keys(&self) -> KeyringMemberKeys {
+            KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
@@ -149,7 +145,7 @@ mod tests {
 
     struct ProviderLog {
         founder: Device,
-        log: IdentityControlLog,
+        log: KeyringControlLog,
         at: IsoTimestamp,
     }
 
@@ -157,12 +153,12 @@ mod tests {
         fn founded() -> anyhow::Result<Self> {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-27T09:00:00Z".to_owned());
-            let identity_id = IdentityId::generate()?;
-            let log = IdentityControlLog::new(identity_id.clone())
-                .insert(IdentityEvent::genesis(IdentityGenesisRequest {
-                    identity_id: &identity_id,
+            let keyring_id = KeyringId::generate()?;
+            let log = KeyringControlLog::new(keyring_id.clone())
+                .insert(KeyringEvent::genesis(KeyringGenesisRequest {
+                    keyring_id: &keyring_id,
                     founder: founder.keys(),
-                    signing: IdentityEventSigning {
+                    signing: KeyringEventSigning {
                         signing_key: founder.signer.signing_key(),
                         created_at: &at,
                     },
@@ -180,9 +176,9 @@ mod tests {
                 .collect())
         }
 
-        fn ask(&self, device: &Device) -> anyhow::Result<IdentityJoinRequestPlan> {
-            Ok(ProviderIdentityJoinRequest {
-                identity_id: self.log.identity_id(),
+        fn ask(&self, device: &Device) -> anyhow::Result<KeyringJoinRequestPlan> {
+            Ok(ProviderKeyringJoinRequest {
+                keyring_id: self.log.keyring_id(),
                 events: &self.events()?,
                 member: &device.keys(),
                 signing: &device.signer,
@@ -191,8 +187,8 @@ mod tests {
             .plan()?)
         }
 
-        fn put(&mut self, write: &IdentityJoinRequestWrite) -> anyhow::Result<()> {
-            let event = IdentityEvent::parse_storage_bytes(&write.bytes)?;
+        fn put(&mut self, write: &KeyringJoinRequestWrite) -> anyhow::Result<()> {
+            let event = KeyringEvent::parse_storage_bytes(&write.bytes)?;
             assert_eq!(event.id()?, write.event_id);
             self.log = self.log.clone().insert(event)?.log;
             Ok(())
@@ -204,8 +200,8 @@ mod tests {
         let mut provider = ProviderLog::founded()?;
         let asking = Device::new()?;
 
-        let IdentityJoinRequestPlan::Write(write) = provider.ask(&asking)? else {
-            anyhow::bail!("a browser outside the identity must write its request");
+        let KeyringJoinRequestPlan::Write(write) = provider.ask(&asking)? else {
+            anyhow::bail!("a browser outside the keyring must write its request");
         };
         assert_eq!(
             write.approved,
@@ -213,7 +209,7 @@ mod tests {
         );
         assert!(!write.approved.contains(&write.event_id));
         provider.put(&write)?;
-        let state = IdentityControlState::project(&provider.log)?;
+        let state = KeyringControlState::project(&provider.log)?;
         let pending = state
             .pending_join(asking.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the request must be pending"))?;
@@ -225,7 +221,7 @@ mod tests {
         // Asking again reports the unanswered request instead of a second one.
         assert_eq!(
             provider.ask(&asking)?,
-            IdentityJoinRequestPlan::AlreadyPending {
+            KeyringJoinRequestPlan::AlreadyPending {
                 requested_at: write.requested_at,
                 event_id: write.event_id,
             }
@@ -239,8 +235,8 @@ mod tests {
         assert!(provider.ask(&provider.founder).is_err());
 
         let asking = Device::new()?;
-        let missing = ProviderIdentityJoinRequest {
-            identity_id: provider.log.identity_id(),
+        let missing = ProviderKeyringJoinRequest {
+            keyring_id: provider.log.keyring_id(),
             events: &[],
             member: &asking.keys(),
             signing: &asking.signer,
@@ -256,8 +252,8 @@ mod tests {
         let provider = ProviderLog::founded()?;
         let asking = Device::new()?;
         let impostor = Device::new()?;
-        let forged = ProviderIdentityJoinRequest {
-            identity_id: provider.log.identity_id(),
+        let forged = ProviderKeyringJoinRequest {
+            keyring_id: provider.log.keyring_id(),
             events: &provider.events()?,
             member: &asking.keys(),
             signing: &impostor.signer,

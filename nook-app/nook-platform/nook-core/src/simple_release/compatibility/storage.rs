@@ -1,7 +1,7 @@
 //! Independent evidence for the local vault snapshot layout and protected keyring envelope.
-use crate::{LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring, VaultGenerationFormat};
+use crate::{LOCAL_KEY_STORE_VERSION, LocalKeyStore, VaultGenerationFormat};
 use nook_app_common::{ObjectVersion, Versioned};
-use nook_auth2::LocalIdentityKeyringV2;
+use nook_auth2::LocalKeyStoreV2;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -50,7 +50,7 @@ pub enum SimpleLocalMigration {
 #[serde(deny_unknown_fields)]
 pub struct SimpleLocalGeneration {
     #[serde(rename = "identityEvidence")]
-    pub identity_evidence: SimpleIdentityEvidence,
+    pub keyring_evidence: SimpleKeyringEvidence,
     pub migration: SimpleLocalMigration,
     pub format: VaultGenerationFormat,
     pub state: SimpleLocalState,
@@ -65,7 +65,7 @@ pub struct SimpleLocalGeneration {
 pub struct KeyringEnvelopeVersion(ObjectVersion);
 
 impl KeyringEnvelopeVersion {
-    pub(super) const V2: Self = Self(LocalIdentityKeyringV2::VERSION);
+    pub(super) const V2: Self = Self(LocalKeyStoreV2::VERSION);
 }
 
 impl From<KeyringEnvelopeVersion> for SimpleKeyringHeader {
@@ -86,7 +86,7 @@ impl From<ObjectVersion> for KeyringEnvelopeVersion {
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub enum SimpleIdentityEvidence {
+pub enum SimpleKeyringEvidence {
     /// An older inventory did not probe control records.
     #[default]
     Unchecked,
@@ -133,8 +133,8 @@ impl SimpleKeyringSchema {
     #[must_use]
     pub fn compiled() -> Self {
         Self {
-            version: LocalIdentityKeyring::SCHEMA_SEMVER.to_string(),
-            envelope_version: LOCAL_IDENTITY_KEYRING_VERSION.into(),
+            version: LocalKeyStore::SCHEMA_SEMVER.to_string(),
+            envelope_version: LOCAL_KEY_STORE_VERSION.into(),
         }
     }
 }
@@ -156,20 +156,20 @@ impl SimpleLocalContents {
 }
 
 impl SimpleKeyringHeader {
-    pub(super) fn storage(self, identity: SimpleIdentityEvidence) -> SimpleKeyringStorage {
+    pub(super) fn storage(self, keyring: SimpleKeyringEvidence) -> SimpleKeyringStorage {
         match self {
             SimpleKeyringHeader::V2 => SimpleKeyringStorage::Observed {
-                version: LocalIdentityKeyringV2::SCHEMA_SEMVER.to_string(),
+                version: LocalKeyStoreV2::SCHEMA_SEMVER.to_string(),
                 envelope_version: KeyringEnvelopeVersion::V2,
             },
             SimpleKeyringHeader::Other(envelope_version) => {
                 SimpleKeyringStorage::Unsupported { envelope_version }
             }
             SimpleKeyringHeader::Unknown => SimpleKeyringStorage::Unknown,
-            SimpleKeyringHeader::Absent => match identity {
-                SimpleIdentityEvidence::ControlLog => SimpleKeyringStorage::Unversioned,
-                SimpleIdentityEvidence::Absent => SimpleKeyringStorage::Absent,
-                SimpleIdentityEvidence::Directory | SimpleIdentityEvidence::Unchecked => {
+            SimpleKeyringHeader::Absent => match keyring {
+                SimpleKeyringEvidence::ControlLog => SimpleKeyringStorage::Unversioned,
+                SimpleKeyringEvidence::Absent => SimpleKeyringStorage::Absent,
+                SimpleKeyringEvidence::Directory | SimpleKeyringEvidence::Unchecked => {
                     SimpleKeyringStorage::Unknown
                 }
             },

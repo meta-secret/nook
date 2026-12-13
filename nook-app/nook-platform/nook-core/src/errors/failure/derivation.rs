@@ -75,8 +75,8 @@ mod tests {
     fn membership_refusals_a_person_acts_on_become_refusals() {
         for (error, failure) in [
             (
-                MultiDeviceError::AppKeyBelongsToAnotherIdentity {
-                    identity_id: "idn_private".to_owned(),
+                MultiDeviceError::AppKeyBelongsToAnotherKeyring {
+                    keyring_id: "idn_private".to_owned(),
                 },
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
             ),

@@ -176,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn local_rows_belong_to_one_vault_and_remote_rows_to_the_identity() -> anyhow::Result<()> {
+    fn local_rows_belong_to_one_vault_and_remote_rows_to_the_keyring() -> anyhow::Result<()> {
         let local_a = local("local-a", "store-a");
         let local_b = local("local-b", "store-b");
         let github = github("github", "owner-a", "pat-a")?;

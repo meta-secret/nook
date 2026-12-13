@@ -1,11 +1,11 @@
 //! What a sync provider already holds, summarized without decrypting it.
 //!
-//! A provider keeps one Nook root per account. Inside it, the identity log
+//! A provider keeps one Nook root per account. Inside it, the keyring log
 //! and every vault live in their own namespace subdirectory, so the events
 //! of different vaults never share a folder and vaults coexist safely. A
 //! listing summarizes each vault namespace from transport metadata alone:
 //! when its files were created, how many event files it holds, and a short
-//! id. It then relates each vault to the identity on this device. Vault names
+//! id. It then relates each vault to the keyring on this device. Vault names
 //! travel only encrypted under each vault's key, so a listed vault shows its
 //! name only when this browser already keeps it for a vault it holds.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
@@ -19,8 +19,8 @@ use std::cmp::Ordering;
 use crate::errors::{ValidationError, ValidationResult};
 use crate::provider_vault_access::{ProviderVaultAccess, ProviderVaultKeyholding};
 use crate::{
-    IdentityId, IdentityPublicName, IdentityWords, ListedIdentityLog, ProviderIdentityLog,
-    ProviderListedIdentity, StoreId,
+    KeyringId, KeyringPublicName, KeyringWords, ListedKeyringLog, ProviderKeyringLog,
+    ProviderListedKeyring, StoreId,
 };
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
@@ -92,8 +92,8 @@ impl ProviderEventCount {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderVaultObservation {
     pub store_id: StoreId,
-    /// The identity whose folder files the vault.
-    pub identity: IdentityId,
+    /// The keyring whose folder files the vault.
+    pub keyring: KeyringId,
     /// When the namespace subdirectory was created, where reported.
     pub namespace_created: ProviderVaultTime,
     /// One entry per event file in the namespace.
@@ -145,56 +145,56 @@ impl ProviderVaultName {
     }
 }
 
-/// An identity's label as this browser keeps it, for an identity it holds.
+/// A keyring's label as this browser keeps it, for a keyring it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KnownIdentityName {
-    pub identity_id: IdentityId,
+pub struct KnownKeyringName {
+    pub keyring_id: KeyringId,
     pub name: String,
 }
 
-/// The names this browser keeps for the vaults and identities it holds.
+/// The names this browser keeps for the vaults and keyrings it holds.
 #[derive(Clone, Copy, Debug)]
 pub struct BrowserNames<'a> {
     pub vaults: &'a [KnownVaultName],
-    pub identities: &'a [KnownIdentityName],
+    pub keyrings: &'a [KnownKeyringName],
 }
 
 impl BrowserNames<'_> {
-    /// A browser that holds no vault and no identity.
+    /// A browser that holds no vault and no keyring.
     pub const NONE: BrowserNames<'static> = BrowserNames {
         vaults: &[],
-        identities: &[],
+        keyrings: &[],
     };
 }
 
-/// What a listing knows about the identities that file its vaults.
+/// What a listing knows about the keyrings that file its vaults.
 #[derive(Clone, Copy, Debug)]
-struct KnownIdentity<'a> {
-    names: &'a [KnownIdentityName],
-    logs: &'a [ListedIdentityLog],
+struct KnownKeyring<'a> {
+    names: &'a [KnownKeyringName],
+    logs: &'a [ListedKeyringLog],
 }
 
-/// An identity the provider holds: one whose folder files a listed vault (the
-/// vault came from it, whichever identities share the vault since), or whose
+/// A keyring the provider holds: one whose folder files a listed vault (the
+/// vault came from it, whichever keyrings share the vault since), or whose
 /// control log the provider keeps.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct FilingIdentity {
+pub struct FilingKeyring {
     #[tsify(type = "string")]
-    pub identity_id: IdentityId,
-    /// The first characters of the identity token, to tell identities apart.
+    pub keyring_id: KeyringId,
+    /// The first characters of the keyring token, to tell keyrings apart.
     pub short_id: String,
-    /// Its label when an identity on this browser is that identity.
+    /// Its label when a keyring on this browser is that keyring.
     pub name: ProviderVaultName,
-    /// Three words derived from its id, the same ones its identity card shows.
-    pub words: IdentityWords,
+    /// Three words derived from its id, the same ones its keyring card shows.
+    pub words: KeyringWords,
     /// What its public control log on the provider tells.
-    pub log: ProviderIdentityLog,
+    pub log: ProviderKeyringLog,
 }
 
-impl FilingIdentity {
-    fn of(identity_id: IdentityId, known: KnownIdentity<'_>) -> Self {
-        let raw = identity_id.as_str();
+impl FilingKeyring {
+    fn of(keyring_id: KeyringId, known: KnownKeyring<'_>) -> Self {
+        let raw = keyring_id.as_str();
         let short_id = raw
             .strip_prefix("idn_")
             .unwrap_or(raw)
@@ -204,21 +204,21 @@ impl FilingIdentity {
         let listed = known
             .logs
             .iter()
-            .find(|listed| listed.identity_id == identity_id);
+            .find(|listed| listed.keyring_id == keyring_id);
         let name = match listed.map(|listed| &listed.public_name) {
-            Some(IdentityPublicName::Published(name)) => ProviderVaultName::named(name.as_str()),
-            Some(IdentityPublicName::Unpublished) | None => known
+            Some(KeyringPublicName::Published(name)) => ProviderVaultName::named(name.as_str()),
+            Some(KeyringPublicName::Unpublished) | None => known
                 .names
                 .iter()
-                .find(|known| known.identity_id == identity_id)
+                .find(|known| known.keyring_id == keyring_id)
                 .map_or(ProviderVaultName::Unknown, |known| {
                     ProviderVaultName::named(&known.name)
                 }),
         };
         Self {
-            words: IdentityWords::of(&identity_id),
-            log: listed.map_or(ProviderIdentityLog::Absent, |listed| listed.log),
-            identity_id,
+            words: KeyringWords::of(&keyring_id),
+            log: listed.map_or(ProviderKeyringLog::Absent, |listed| listed.log),
+            keyring_id,
             short_id,
             name,
         }
@@ -235,8 +235,8 @@ pub struct ProviderVaultSummary {
     pub short_id: String,
     /// What this browser calls it.
     pub name: ProviderVaultName,
-    /// The identity whose folder files it.
-    pub identity: FilingIdentity,
+    /// The keyring whose folder files it.
+    pub keyring: FilingKeyring,
     pub created: ProviderVaultTime,
     pub last_activity: ProviderVaultTime,
     #[tsify(type = "number")]
@@ -259,11 +259,11 @@ impl ProviderVaultSummary {
         observation: ProviderVaultObservation,
         keys: &ProviderVaultKeyholding<'_>,
         names: BrowserNames<'_>,
-        identity_logs: &[ListedIdentityLog],
+        keyring_logs: &[ListedKeyringLog],
     ) -> Self {
         let ProviderVaultObservation {
             store_id,
-            identity,
+            keyring,
             namespace_created,
             events,
         } = observation;
@@ -285,11 +285,11 @@ impl ProviderVaultSummary {
         Self {
             short_id: Self::short_id(&store_id),
             name: ProviderVaultName::of(&store_id, names.vaults),
-            identity: FilingIdentity::of(
-                identity,
-                KnownIdentity {
-                    names: names.identities,
-                    logs: identity_logs,
+            keyring: FilingKeyring::of(
+                keyring,
+                KnownKeyring {
+                    names: names.keyrings,
+                    logs: keyring_logs,
                 },
             ),
             store_id,
@@ -320,19 +320,19 @@ impl ProviderVaultSummary {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderVaultListing {
     pub vaults: Vec<ProviderVaultSummary>,
-    /// Every identity whose control log the provider holds, in the order
+    /// Every keyring whose control log the provider holds, in the order
     /// the logs were listed, each with what its log tells.
-    pub identities: Vec<ProviderListedIdentity>,
+    pub keyrings: Vec<ProviderListedKeyring>,
 }
 
 /// The transport's observations and the keys this device holds.
 pub struct ProviderVaultListingRequest<'a> {
     pub observations: Vec<ProviderVaultObservation>,
     pub keys: ProviderVaultKeyholding<'a>,
-    /// The names this browser keeps for the vaults and identities it holds.
+    /// The names this browser keeps for the vaults and keyrings it holds.
     pub names: BrowserNames<'a>,
-    /// The public control logs of the listed identities, where read.
-    pub identity_logs: &'a [ListedIdentityLog],
+    /// The public control logs of the listed keyrings, where read.
+    pub keyring_logs: &'a [ListedKeyringLog],
 }
 
 impl ProviderVaultListingRequest<'_> {
@@ -343,29 +343,29 @@ impl ProviderVaultListingRequest<'_> {
             observations,
             keys,
             names,
-            identity_logs,
+            keyring_logs,
         } = self;
         let mut vaults = observations
             .into_iter()
             .map(|observation| {
-                ProviderVaultSummary::summarize(observation, &keys, names, identity_logs)
+                ProviderVaultSummary::summarize(observation, &keys, names, keyring_logs)
             })
             .collect::<Vec<_>>();
         vaults.sort_by(ProviderVaultSummary::listing_order);
-        let identities = identity_logs
+        let keyrings = keyring_logs
             .iter()
-            .map(|listed| ProviderListedIdentity {
-                identity: FilingIdentity::of(
-                    listed.identity_id.clone(),
-                    KnownIdentity {
-                        names: names.identities,
-                        logs: identity_logs,
+            .map(|listed| ProviderListedKeyring {
+                keyring: FilingKeyring::of(
+                    listed.keyring_id.clone(),
+                    KnownKeyring {
+                        names: names.keyrings,
+                        logs: keyring_logs,
                     },
                 ),
                 details: listed.details.named(names.vaults),
             })
             .collect();
-        ProviderVaultListing { vaults, identities }
+        ProviderVaultListing { vaults, keyrings }
     }
 }
 
@@ -383,7 +383,7 @@ pub enum ProviderKeyringDiscovery {
     /// them for each card's vault count.
     Listed {
         vaults: Vec<ProviderVaultSummary>,
-        identities: Vec<ProviderListedIdentity>,
+        keyrings: Vec<ProviderListedKeyring>,
     },
 }
 
@@ -391,11 +391,11 @@ impl ProviderVaultListing {
     /// The keyrings this listing offers to recover, or none.
     #[must_use]
     pub fn keyring_discovery(self) -> ProviderKeyringDiscovery {
-        let Self { vaults, identities } = self;
-        if identities.is_empty() {
+        let Self { vaults, keyrings } = self;
+        if keyrings.is_empty() {
             ProviderKeyringDiscovery::Empty
         } else {
-            ProviderKeyringDiscovery::Listed { vaults, identities }
+            ProviderKeyringDiscovery::Listed { vaults, keyrings }
         }
     }
 }
@@ -404,7 +404,7 @@ impl ProviderVaultListing {
 mod tests {
     use super::*;
     use crate::{
-        ProviderIdentityJoin, ProviderKeyringDetails, ProviderKeyringDevices, ProviderKeyringVault,
+        ProviderKeyringDetails, ProviderKeyringDevices, ProviderKeyringJoin, ProviderKeyringVault,
         ProviderLogCount, ProviderSiteHint,
     };
     use std::slice;
@@ -419,9 +419,9 @@ mod tests {
         Ok(StoreId::parse(token)?)
     }
 
-    /// The identity whose folder files every listed test vault.
-    fn filer() -> anyhow::Result<IdentityId> {
-        Ok(IdentityId::parse("idn_filerfilerf")?)
+    /// The keyring whose folder files every listed test vault.
+    fn filer() -> anyhow::Result<KeyringId> {
+        Ok(KeyringId::parse("idn_filerfilerf")?)
     }
 
     #[test]
@@ -475,7 +475,7 @@ mod tests {
         let listing = ProviderVaultListingRequest {
             observations: vec![ProviderVaultObservation {
                 store_id: store_id.clone(),
-                identity: filer()?,
+                keyring: filer()?,
                 namespace_created: at("2024-01-02T00:00:00Z")?,
                 events: vec![
                     at("2024-03-01T00:00:00Z")?,
@@ -485,7 +485,7 @@ mod tests {
             }],
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames::NONE,
-            identity_logs: &[],
+            keyring_logs: &[],
         }
         .listing();
         assert_eq!(
@@ -494,12 +494,12 @@ mod tests {
                 store_id,
                 short_id: "SMypl8K0".to_owned(),
                 name: ProviderVaultName::Unknown,
-                identity: FilingIdentity {
-                    identity_id: filer()?,
+                keyring: FilingKeyring {
+                    keyring_id: filer()?,
                     short_id: "filerfil".to_owned(),
                     name: ProviderVaultName::Unknown,
-                    words: IdentityWords::of(&filer()?),
-                    log: ProviderIdentityLog::Absent,
+                    words: KeyringWords::of(&filer()?),
+                    log: ProviderKeyringLog::Absent,
                 },
                 created: at("2024-01-01T00:00:00Z")?,
                 last_activity: at("2024-03-01T00:00:00Z")?,
@@ -515,13 +515,13 @@ mod tests {
         let listing = ProviderVaultListingRequest {
             observations: vec![ProviderVaultObservation {
                 store_id: store("store_abcdefghijk")?,
-                identity: filer()?,
+                keyring: filer()?,
                 namespace_created: ProviderVaultTime::Unreported,
                 events: vec![ProviderVaultTime::Unreported; 2],
             }],
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames::NONE,
-            identity_logs: &[],
+            keyring_logs: &[],
         }
         .listing();
         let [vault] = listing.vaults.as_slice() else {
@@ -538,13 +538,13 @@ mod tests {
         let listing = ProviderVaultListingRequest {
             observations: vec![ProviderVaultObservation {
                 store_id: store("store_abcdefghijk")?,
-                identity: filer()?,
+                keyring: filer()?,
                 namespace_created: at("2024-01-02T00:00:00Z")?,
                 events: vec![],
             }],
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames::NONE,
-            identity_logs: &[],
+            keyring_logs: &[],
         }
         .listing();
         let [vault] = listing.vaults.as_slice() else {
@@ -566,7 +566,7 @@ mod tests {
         let observation = |store_id: &StoreId, time: &str| -> anyhow::Result<_> {
             Ok(ProviderVaultObservation {
                 store_id: store_id.clone(),
-                identity: filer()?,
+                keyring: filer()?,
                 namespace_created: ProviderVaultTime::Unreported,
                 events: vec![at(time)?],
             })
@@ -579,13 +579,13 @@ mod tests {
                 observation(&own, "2020-01-01T00:00:00Z")?,
             ],
             keys: ProviderVaultKeyholding {
-                identity_vaults: slice::from_ref(&own),
+                keyring_vaults: slice::from_ref(&own),
                 granted_vaults: slice::from_ref(&granted),
-                session: crate::IdentitySession::IdentityInUse,
+                session: crate::KeyringSession::KeyringInUse,
                 ..ProviderVaultKeyholding::NONE
             },
             names: BrowserNames::NONE,
-            identity_logs: &[],
+            keyring_logs: &[],
         }
         .listing();
         let ranked = listing
@@ -620,10 +620,10 @@ mod tests {
                 name: "   ".to_owned(),
             },
         ];
-        let identity = filer()?;
+        let keyring = filer()?;
         let observation = |store_id: &StoreId| ProviderVaultObservation {
             store_id: store_id.clone(),
-            identity: identity.clone(),
+            keyring: keyring.clone(),
             namespace_created: ProviderVaultTime::Unreported,
             events: vec![],
         };
@@ -632,9 +632,9 @@ mod tests {
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames {
                 vaults: &names,
-                identities: &[],
+                keyrings: &[],
             },
-            identity_logs: &[],
+            keyring_logs: &[],
         }
         .listing();
         let name_of = |store_id: &StoreId| {
@@ -650,33 +650,33 @@ mod tests {
                 name: "Family".to_owned()
             })
         );
-        // Another identity's vault keeps its name sealed; a blank name is none.
+        // Another keyring's vault keeps its name sealed; a blank name is none.
         assert_eq!(name_of(&other), Some(ProviderVaultName::Unknown));
         assert_eq!(name_of(&blank), Some(ProviderVaultName::Unknown));
         Ok(())
     }
 
     #[test]
-    fn each_vault_names_the_identity_whose_folder_files_it() -> anyhow::Result<()> {
-        let mine = IdentityId::parse("idn_personalide")?;
-        let theirs = IdentityId::parse("idn_strangerabc")?;
-        let identities = [KnownIdentityName {
-            identity_id: mine.clone(),
+    fn each_vault_names_the_keyring_whose_folder_files_it() -> anyhow::Result<()> {
+        let mine = KeyringId::parse("idn_personalide")?;
+        let theirs = KeyringId::parse("idn_strangerabc")?;
+        let keyrings = [KnownKeyringName {
+            keyring_id: mine.clone(),
             name: " Personal ".to_owned(),
         }];
         // Only the stranger's control log was read from the provider.
-        let theirs_facts = ProviderIdentityLog::Read {
+        let theirs_facts = ProviderKeyringLog::Read {
             devices: ProviderLogCount::from(2),
             newest_device: at("2026-10-27T17:28:00Z")?,
             vaults: ProviderLogCount::from(1),
             recovery_passphrases: ProviderLogCount::from(0),
             this_browser: false,
-            join: ProviderIdentityJoin::NotAsked,
+            join: ProviderKeyringJoin::NotAsked,
         };
-        let theirs_log = [ListedIdentityLog {
+        let theirs_log = [ListedKeyringLog {
             request_events: Vec::new(),
-            public_name: IdentityPublicName::Unpublished,
-            identity_id: theirs.clone(),
+            public_name: KeyringPublicName::Unpublished,
+            keyring_id: theirs.clone(),
             log: theirs_facts,
             details: ProviderKeyringDetails {
                 devices: ProviderKeyringDevices::Locked,
@@ -688,10 +688,10 @@ mod tests {
                 ..ProviderKeyringDetails::default()
             },
         }];
-        let observation = |identity: &IdentityId, token: &str| -> anyhow::Result<_> {
+        let observation = |keyring: &KeyringId, token: &str| -> anyhow::Result<_> {
             Ok(ProviderVaultObservation {
                 store_id: store(token)?,
-                identity: identity.clone(),
+                keyring: keyring.clone(),
                 namespace_created: ProviderVaultTime::Unreported,
                 events: vec![],
             })
@@ -704,48 +704,48 @@ mod tests {
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames {
                 vaults: &[],
-                identities: &identities,
+                keyrings: &keyrings,
             },
-            identity_logs: &theirs_log,
+            keyring_logs: &theirs_log,
         }
         .listing();
-        let identity_of = |token: &str| {
+        let keyring_of = |token: &str| {
             listing
                 .vaults
                 .iter()
                 .find(|vault| vault.store_id.as_str() == token)
-                .map(|vault| vault.identity.clone())
+                .map(|vault| vault.keyring.clone())
         };
         assert_eq!(
-            identity_of("store_ownvault001"),
-            Some(FilingIdentity {
-                words: IdentityWords::of(&mine),
-                log: ProviderIdentityLog::Absent,
-                identity_id: mine,
+            keyring_of("store_ownvault001"),
+            Some(FilingKeyring {
+                words: KeyringWords::of(&mine),
+                log: ProviderKeyringLog::Absent,
+                keyring_id: mine,
                 short_id: "personal".to_owned(),
                 name: ProviderVaultName::Named {
                     name: "Personal".to_owned()
                 },
             })
         );
-        // An identity this browser does not hold is told apart by its id.
-        let stranger = FilingIdentity {
-            words: IdentityWords::of(&theirs),
+        // A keyring this browser does not hold is told apart by its id.
+        let stranger = FilingKeyring {
+            words: KeyringWords::of(&theirs),
             log: theirs_facts,
-            identity_id: theirs,
+            keyring_id: theirs,
             short_id: "stranger".to_owned(),
             name: ProviderVaultName::Unknown,
         };
-        assert_eq!(identity_of("store_othervault1"), Some(stranger.clone()));
-        // The listing names every identity whose log was read, with its
+        assert_eq!(keyring_of("store_othervault1"), Some(stranger.clone()));
+        // The listing names every keyring whose log was read, with its
         // log's vault count, whether or not one of its vaults is listed.
-        let [entry] = listing.identities.as_slice() else {
+        let [entry] = listing.keyrings.as_slice() else {
             anyhow::bail!("only the stranger has a control log");
         };
         let [vault] = entry.details.vaults.as_slice() else {
             anyhow::bail!("the stranger registered a single vault");
         };
-        assert_eq!(entry.identity, stranger);
+        assert_eq!(entry.keyring, stranger);
         assert_eq!(vault.store_id, store("store_othervault1")?);
         Ok(())
     }
@@ -759,14 +759,14 @@ mod tests {
                 name: ProviderVaultName::Named {
                     name: "Family".to_owned(),
                 },
-                identity: FilingIdentity {
-                    identity_id: filer()?,
+                keyring: FilingKeyring {
+                    keyring_id: filer()?,
                     short_id: "filerfil".to_owned(),
                     name: ProviderVaultName::Named {
                         name: "Personal".to_owned(),
                     },
-                    words: IdentityWords::of(&filer()?),
-                    log: ProviderIdentityLog::Read {
+                    words: KeyringWords::of(&filer()?),
+                    log: ProviderKeyringLog::Read {
                         devices: ProviderLogCount::from(2),
                         newest_device: ProviderVaultTime::Reported {
                             at: ProviderInstant(7),
@@ -774,7 +774,7 @@ mod tests {
                         vaults: ProviderLogCount::from(3),
                         recovery_passphrases: ProviderLogCount::from(0),
                         this_browser: false,
-                        join: ProviderIdentityJoin::NotAsked,
+                        join: ProviderKeyringJoin::NotAsked,
                     },
                 },
                 created: ProviderVaultTime::Unreported,
@@ -784,7 +784,7 @@ mod tests {
                 event_count: ProviderEventCount(1),
                 access: ProviderVaultAccess::Syncs,
             }],
-            identities: Vec::new(),
+            keyrings: Vec::new(),
         })?;
         assert_eq!(
             json,
@@ -793,11 +793,11 @@ mod tests {
                     "storeId": "store_abcdefghijk",
                     "shortId": "abcdefgh",
                     "name": { "state": "named", "name": "Family" },
-                    "identity": {
-                        "identityId": "idn_filerfilerf",
+                    "keyring": {
+                        "keyringId": "idn_filerfilerf",
                         "shortId": "filerfil",
                         "name": { "state": "named", "name": "Personal" },
-                        "words": IdentityWords::of(&filer()?).words(),
+                        "words": KeyringWords::of(&filer()?).words(),
                         "log": {
                             "state": "read",
                             "devices": 2,
@@ -813,21 +813,18 @@ mod tests {
                     "eventCount": 1,
                     "access": { "state": "syncs" },
                 }],
-                "identities": [],
+                "keyrings": [],
             })
         );
         Ok(())
     }
 
     /// A keyring's control log as a provider lists it, owning `vaults`.
-    fn keyring_log(
-        identity_id: &IdentityId,
-        vaults: &[StoreId],
-    ) -> anyhow::Result<ListedIdentityLog> {
-        Ok(ListedIdentityLog {
+    fn keyring_log(keyring_id: &KeyringId, vaults: &[StoreId]) -> anyhow::Result<ListedKeyringLog> {
+        Ok(ListedKeyringLog {
             request_events: Vec::new(),
-            public_name: IdentityPublicName::Unpublished,
-            identity_id: identity_id.clone(),
+            public_name: KeyringPublicName::Unpublished,
+            keyring_id: keyring_id.clone(),
             details: ProviderKeyringDetails {
                 devices: ProviderKeyringDevices::Locked,
                 vaults: vaults
@@ -840,13 +837,13 @@ mod tests {
                     .collect(),
                 ..ProviderKeyringDetails::default()
             },
-            log: ProviderIdentityLog::Read {
+            log: ProviderKeyringLog::Read {
                 devices: ProviderLogCount::from(1),
                 newest_device: ProviderVaultTime::Unreported,
                 vaults: ProviderLogCount::from(u32::try_from(vaults.len())?),
                 recovery_passphrases: ProviderLogCount::from(0),
                 this_browser: false,
-                join: ProviderIdentityJoin::NotAsked,
+                join: ProviderKeyringJoin::NotAsked,
             },
         })
     }
@@ -854,7 +851,7 @@ mod tests {
     fn filed_vault(token: &str) -> anyhow::Result<ProviderVaultObservation> {
         Ok(ProviderVaultObservation {
             store_id: store(token)?,
-            identity: filer()?,
+            keyring: filer()?,
             namespace_created: ProviderVaultTime::Unreported,
             events: vec![ProviderVaultTime::Unreported],
         })
@@ -867,24 +864,24 @@ mod tests {
             observations: vec![filed_vault("store_onlyvault01")?],
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames::NONE,
-            identity_logs: &logs,
+            keyring_logs: &logs,
         }
         .listing()
         .keyring_discovery();
-        let ProviderKeyringDiscovery::Listed { vaults, identities } = discovery else {
+        let ProviderKeyringDiscovery::Listed { vaults, keyrings } = discovery else {
             anyhow::bail!("one vault's keyring must be listed, not opened");
         };
         assert_eq!(
-            identities
+            keyrings
                 .iter()
-                .map(|keyring| keyring.identity.identity_id.clone())
+                .map(|keyring| keyring.keyring.keyring_id.clone())
                 .collect::<Vec<_>>(),
             vec![filer()?]
         );
         assert_eq!(
             vaults
                 .iter()
-                .map(|vault| vault.identity.identity_id.clone())
+                .map(|vault| vault.keyring.keyring_id.clone())
                 .collect::<Vec<_>>(),
             vec![filer()?]
         );
@@ -908,13 +905,13 @@ mod tests {
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames {
                 vaults: &names,
-                identities: &[],
+                keyrings: &[],
             },
-            identity_logs: &logs,
+            keyring_logs: &logs,
         }
         .listing();
         assert_eq!(listed.vaults.len(), 1);
-        let [entry] = listed.identities.as_slice() else {
+        let [entry] = listed.keyrings.as_slice() else {
             anyhow::bail!("the provider lists one keyring");
         };
         let [observed, unavailable] = entry.details.vaults.as_slice() else {
@@ -933,18 +930,18 @@ mod tests {
             observations: Vec::new(),
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames::NONE,
-            identity_logs: &logs,
+            keyring_logs: &logs,
         }
         .listing()
         .keyring_discovery();
-        let ProviderKeyringDiscovery::Listed { vaults, identities } = discovery else {
+        let ProviderKeyringDiscovery::Listed { vaults, keyrings } = discovery else {
             anyhow::bail!("a keyring without vaults must be listed");
         };
         assert!(vaults.is_empty());
         assert_eq!(
-            identities
+            keyrings
                 .iter()
-                .map(|keyring| keyring.identity.identity_id.clone())
+                .map(|keyring| keyring.keyring.keyring_id.clone())
                 .collect::<Vec<_>>(),
             vec![filer()?]
         );
@@ -957,7 +954,7 @@ mod tests {
             observations: Vec::new(),
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames::NONE,
-            identity_logs: &[],
+            keyring_logs: &[],
         }
         .listing()
         .keyring_discovery();
@@ -967,7 +964,7 @@ mod tests {
             observations: vec![filed_vault("store_strayvault1")?],
             keys: ProviderVaultKeyholding::NONE,
             names: BrowserNames::NONE,
-            identity_logs: &[],
+            keyring_logs: &[],
         }
         .listing()
         .keyring_discovery();
@@ -983,11 +980,11 @@ mod tests {
         );
         let listed = serde_json::to_value(ProviderKeyringDiscovery::Listed {
             vaults: Vec::new(),
-            identities: Vec::new(),
+            keyrings: Vec::new(),
         })?;
         assert_eq!(
             listed,
-            serde_json::json!({ "state": "listed", "vaults": [], "identities": [] })
+            serde_json::json!({ "state": "listed", "vaults": [], "keyrings": [] })
         );
         Ok(())
     }

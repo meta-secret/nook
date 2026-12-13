@@ -1,5 +1,5 @@
 //! Current row names in the browser vault store. Other stores have separate formats.
-use super::{IdentityDirectoryV1, StoreId, VaultGenerationImage, VaultGenerationMigrationError};
+use super::{KeyringDirectoryV1, StoreId, VaultGenerationImage, VaultGenerationMigrationError};
 use crate::{AppId, EventId, SECRET_SEARCH_CATALOG_BUCKET_COUNT, Sha256Hex};
 
 impl VaultGenerationImage {
@@ -8,7 +8,7 @@ impl VaultGenerationImage {
     pub fn validate_vault_key(key: &str) -> Result<(), VaultGenerationMigrationError> {
         let store = |id: &str| StoreId::parse(id).is_ok_and(|parsed| parsed.as_str() == id);
         let known = match key {
-            IdentityDirectoryV1::STORAGE_KEY
+            KeyringDirectoryV1::STORAGE_KEY
             | "local_identity_keyring_v1"
             | "retired_app_ids_v1"
             | "device_access_profile"

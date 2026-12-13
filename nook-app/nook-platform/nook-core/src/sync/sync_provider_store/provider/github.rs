@@ -5,7 +5,7 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 //! A repository of the token's GitHub account.
 
-use nook_event_log::IdentityMountTarget;
+use nook_event_log::KeyringMountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -66,8 +66,8 @@ impl GithubProvider {
     }
 
     #[must_use]
-    pub fn mount_target(&self) -> IdentityMountTarget {
-        IdentityMountTarget::Github {
+    pub fn mount_target(&self) -> KeyringMountTarget {
+        KeyringMountTarget::Github {
             repository: self.repository.name().to_owned(),
         }
     }
@@ -95,7 +95,7 @@ impl GithubProvider {
 mod tests {
     use super::GithubProvider;
     use crate::{
-        IdentityMountTarget, ProviderSecretText, StorageConnection, StoredGithubRepository,
+        KeyringMountTarget, ProviderSecretText, StorageConnection, StoredGithubRepository,
     };
 
     impl GithubProvider {
@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(named.storage_detail(), "Team-Vault · github_pat_11A…");
         assert_eq!(
             named.mount_target(),
-            IdentityMountTarget::Github {
+            KeyringMountTarget::Github {
                 repository: "Team-Vault".to_owned()
             }
         );

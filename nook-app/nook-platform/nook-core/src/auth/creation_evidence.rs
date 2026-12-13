@@ -7,12 +7,12 @@ use tsify::Tsify;
 use zeroize::Zeroizing;
 
 use crate::{
-    AppKey, CreationOrigin, CreationRpId, EventError, IdentityControlOperation,
-    IdentityControlState, IdentityEvent, IdentityMemberKeys, IdentityProvenance,
-    PasskeyObservedPlatform, SigningIdentity, VaultResult,
+    AppKey, CreationOrigin, CreationRpId, EventError, KeyringControlOperation, KeyringControlState,
+    KeyringEvent, KeyringMemberKeys, KeyringProvenance, PasskeyObservedPlatform, SigningIdentity,
+    VaultResult,
 };
 
-pub struct IdentityCreationEvidence<'a> {
+pub struct KeyringCreationEvidence<'a> {
     pub origin: CreationOrigin,
     pub rp_id: CreationRpId,
     pub platform: PasskeyObservedPlatform,
@@ -20,18 +20,18 @@ pub struct IdentityCreationEvidence<'a> {
 }
 
 pub struct VaultRegistrationEvidence<'a> {
-    pub event: IdentityEvent,
-    pub state: &'a IdentityControlState,
+    pub event: KeyringEvent,
+    pub state: &'a KeyringControlState,
 }
 
-impl IdentityCreationEvidence<'_> {
+impl KeyringCreationEvidence<'_> {
     /// The founder is the only app at genesis.
-    pub fn record(self, genesis: IdentityEvent) -> VaultResult<IdentityEvent> {
-        let [IdentityControlOperation::IdentityCreated { founder }] =
+    pub fn record(self, genesis: KeyringEvent) -> VaultResult<KeyringEvent> {
+        let [KeyringControlOperation::KeyringCreated { founder }] =
             genesis.body.operations.as_slice()
         else {
             return Err(
-                EventError::IdentityControlInvalid("expected identity genesis".to_owned()).into(),
+                EventError::KeyringControlInvalid("expected keyring genesis".to_owned()).into(),
             );
         };
         let recipient = self.seal_for(founder)?;
@@ -44,12 +44,12 @@ impl IdentityCreationEvidence<'_> {
     }
 
     /// Seal only to active app members at registration, never recovery keys.
-    pub fn register(self, request: VaultRegistrationEvidence<'_>) -> VaultResult<IdentityEvent> {
+    pub fn register(self, request: VaultRegistrationEvidence<'_>) -> VaultResult<KeyringEvent> {
         let VaultRegistrationEvidence { event, state } = request;
-        match &event.body.identity_id {
-            id if id == &state.identity_id => {}
+        match &event.body.keyring_id {
+            id if id == &state.keyring_id => {}
             _ => {
-                return Err(EventError::IdentityControlInvalid(
+                return Err(EventError::KeyringControlInvalid(
                     "registration belongs to another keyring".to_owned(),
                 )
                 .into());
@@ -67,7 +67,7 @@ impl IdentityCreationEvidence<'_> {
         })?)
     }
 
-    fn seal_for(&self, member: &IdentityMemberKeys) -> VaultResult<MemberSealedPlatform> {
+    fn seal_for(&self, member: &KeyringMemberKeys) -> VaultResult<MemberSealedPlatform> {
         // Pad the small JSON value so its encrypted length cannot distinguish
         // an Android device from a Mac, for example.
         let mut bytes =
@@ -82,7 +82,7 @@ impl IdentityCreationEvidence<'_> {
 
 #[derive(Clone, Copy)]
 pub struct CreatorDeviceRequest<'a> {
-    pub provenance: &'a IdentityProvenance,
+    pub provenance: &'a KeyringProvenance,
     pub app_key: &'a AppKey,
 }
 
@@ -108,7 +108,7 @@ impl CreatorDevice {
             provenance,
             app_key,
         } = request;
-        let IdentityProvenance::Recorded { recipients, .. } = provenance else {
+        let KeyringProvenance::Recorded { recipients, .. } = provenance else {
             return Self::Unavailable;
         };
         let Some(sealed) = recipients
@@ -132,8 +132,8 @@ impl CreatorDevice {
 mod tests {
     use super::*;
     use crate::{
-        IdentityControlLog, IdentityEventSigning, IdentityGenesisRequest, IdentityId,
-        IdentityMemberAddition, IdentityRecoveryAddition, IdentityVaultRegistration, MemberDevice,
+        KeyringControlLog, KeyringEventSigning, KeyringGenesisRequest, KeyringId,
+        KeyringMemberAddition, KeyringRecoveryAddition, KeyringVaultRegistration, MemberDevice,
         ObservedRpId, OpenedVaultDek, StoreId,
     };
     use nook_app_common::VersionFamily;
@@ -158,8 +158,8 @@ mod tests {
             })
         }
 
-        fn keys(&self) -> IdentityMemberKeys {
-            IdentityMemberKeys {
+        fn keys(&self) -> KeyringMemberKeys {
+            KeyringMemberKeys {
                 app_id: self.key.app_id().clone(),
                 encryption_public_key: self.key.public_key(),
                 signing_public_key: self.signer.public_key(),
@@ -167,15 +167,15 @@ mod tests {
             }
         }
 
-        fn signing(&self) -> IdentityEventSigning<'_> {
-            IdentityEventSigning {
+        fn signing(&self) -> KeyringEventSigning<'_> {
+            KeyringEventSigning {
                 signing_key: self.signer.signing_key(),
                 created_at: &self.time,
             }
         }
 
-        fn evidence(&self) -> VaultResult<IdentityCreationEvidence<'_>> {
-            Ok(IdentityCreationEvidence {
+        fn evidence(&self) -> VaultResult<KeyringCreationEvidence<'_>> {
+            Ok(KeyringCreationEvidence {
                 origin: CreationOrigin::try_from("https://app.nokey.sh:8443".to_owned())?,
                 rp_id: CreationRpId::Observed(ObservedRpId::try_from("nokey.sh".to_owned())?),
                 platform: PasskeyObservedPlatform::Android,
@@ -183,16 +183,16 @@ mod tests {
             })
         }
 
-        fn genesis(&self) -> anyhow::Result<IdentityEvent> {
-            let genesis = IdentityEvent::genesis(IdentityGenesisRequest {
-                identity_id: &IdentityId::generate()?,
+        fn genesis(&self) -> anyhow::Result<KeyringEvent> {
+            let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
+                keyring_id: &KeyringId::generate()?,
                 founder: self.keys(),
                 signing: self.signing(),
             })?;
             Ok(self.evidence()?.record(genesis)?)
         }
 
-        fn open(&self, event: &IdentityEvent) -> anyhow::Result<CreatorDevice> {
+        fn open(&self, event: &KeyringEvent) -> anyhow::Result<CreatorDevice> {
             Ok(CreatorDevice::open(CreatorDeviceRequest {
                 provenance: event.provenance(),
                 app_key: &self.key,
@@ -209,8 +209,8 @@ mod tests {
         let yaml = str::from_utf8(stored.as_ref())?;
         assert!(yaml.contains("https://app.nokey.sh:8443"));
         assert!(!yaml.to_ascii_lowercase().contains("android"));
-        let mut parsed = IdentityEvent::parse_storage_bytes(&stored)?;
-        parsed.validate_envelope(&event.body.identity_id)?;
+        let mut parsed = KeyringEvent::parse_storage_bytes(&stored)?;
+        parsed.validate_envelope(&event.body.keyring_id)?;
         assert_eq!(
             founder.open(&parsed)?,
             CreatorDevice::Observed {
@@ -219,12 +219,12 @@ mod tests {
         );
         assert_eq!(App::new()?.open(&parsed)?, CreatorDevice::Unavailable);
         let mut evidence = parsed.provenance.curr();
-        let IdentityProvenance::Recorded { recipients, .. } = &mut evidence else {
+        let KeyringProvenance::Recorded { recipients, .. } = &mut evidence else {
             anyhow::bail!("missing creation evidence");
         };
         recipients.clear();
-        parsed.provenance = nook_event_log::IdentityProvenanceVersions::V2(evidence);
-        assert!(parsed.validate_envelope(&event.body.identity_id).is_err());
+        parsed.provenance = nook_event_log::KeyringProvenanceVersions::V2(evidence);
+        assert!(parsed.validate_envelope(&event.body.keyring_id).is_err());
         Ok(())
     }
 
@@ -241,7 +241,7 @@ mod tests {
                 }],
                 signer: &founder.signer,
             })?;
-            event.validate_envelope(&event.body.identity_id)?;
+            event.validate_envelope(&event.body.keyring_id)?;
             assert_eq!(founder.open(&event)?, CreatorDevice::Unreadable);
         }
         Ok(())
@@ -253,11 +253,11 @@ mod tests {
         let second = App::new()?;
         let genesis = founder.genesis()?;
         let epoch = genesis.id()?;
-        let mut log = IdentityControlLog::new(genesis.body.identity_id.clone())
+        let mut log = KeyringControlLog::new(genesis.body.keyring_id.clone())
             .insert(genesis)?
             .log;
         let add =
-            IdentityControlState::project(&log)?.addition_operation(&IdentityMemberAddition {
+            KeyringControlState::project(&log)?.addition_operation(&KeyringMemberAddition {
                 member: &second.keys(),
                 device: &MemberDevice::Own,
                 vaults: &[],
@@ -268,9 +268,9 @@ mod tests {
         let recovery_signer =
             SigningIdentity::from_seed_hex_stored(recovery.signing_seed().as_str())?;
         let strength = RecoveryStrength::Standard;
-        let recovery_ops = IdentityControlState::project(&log)?.recovery_addition_operations(
-            &IdentityRecoveryAddition {
-                member: &IdentityMemberKeys {
+        let recovery_ops = KeyringControlState::project(&log)?.recovery_addition_operations(
+            &KeyringRecoveryAddition {
+                member: &KeyringMemberKeys {
                     app_id: recovery.app_key().app_id().clone(),
                     encryption_public_key: recovery.app_key().public_key(),
                     signing_public_key: recovery_signer.public_key(),
@@ -283,9 +283,9 @@ mod tests {
         )?;
         let event = log.build_append(recovery_ops, &founder.signing())?;
         log = log.insert(event)?.log;
-        let state = IdentityControlState::project(&log)?;
+        let state = KeyringControlState::project(&log)?;
         assert_eq!(state.recovery_members().count(), 1);
-        let registration = state.vault_registration_operation(IdentityVaultRegistration {
+        let registration = state.vault_registration_operation(KeyringVaultRegistration {
             dek: OpenedVaultDek {
                 store_id: &StoreId::generate()?,
                 key_epoch: &epoch,
@@ -296,7 +296,7 @@ mod tests {
             event: log.build_append(vec![registration], &second.signing())?,
             state: &state,
         })?;
-        let parsed = IdentityEvent::parse_storage_bytes(&event.serialize_storage_yaml()?)?;
+        let parsed = KeyringEvent::parse_storage_bytes(&event.serialize_storage_yaml()?)?;
         log.insert(parsed.clone())?;
         for member in [&founder, &second] {
             assert_eq!(

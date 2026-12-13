@@ -3,8 +3,8 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! A vault may be shared by multiple identities, but has only one event log.
-//! Race the first writer on one immutable key, independent of filing identity.
+//! A vault may be shared by multiple keyrings, but has only one event log.
+//! Race the first writer on one immutable key, independent of filing keyring.
 //! This record establishes a path, never authority to read or publish an event.
 use bytes::Bytes;
 use http::Request;
@@ -17,10 +17,10 @@ use super::{
     S3HttpRequest, S3ListObjects, S3ListPage, S3RequestFailure, S3RequestSigner, S3Response,
     S3SigningError, StoreId, Validator, Version,
 };
-use crate::{IdentityId, PlacedNamespace, VaultPlacement};
+use crate::{KeyringId, PlacedNamespace, VaultPlacement};
 
 pub enum S3Placement {
-    Identity,
+    Keyring,
     Vault(S3PlacementClaim),
 }
 
@@ -35,7 +35,8 @@ pub struct S3PlacementClaim {
 struct Record {
     version: Version,
     store: StoreId,
-    identity: IdentityId,
+    #[serde(rename = "identity")]
+    keyring: KeyringId,
 }
 
 pub enum S3PlacementRemoval {
@@ -69,14 +70,14 @@ impl S3HeadNamespace<'_> {
     #[must_use]
     pub fn placement(self) -> S3Placement {
         match self.placed.location() {
-            EventLogLocation::Identity(_) => S3Placement::Identity,
+            EventLogLocation::Keyring(_) => S3Placement::Keyring,
             EventLogLocation::Vault(store) => S3Placement::Vault(S3PlacementClaim {
                 provider: Address::provider(self.connection),
                 key: S3PlacementClaim::key(self.connection, store),
                 record: Record {
                     version: Version::V1,
                     store: store.clone(),
-                    identity: self.placed.identity().clone(),
+                    keyring: self.placed.keyring().clone(),
                 },
             }),
         }
@@ -87,7 +88,7 @@ impl S3PlacementClaim {
     fn key(connection: &S3Connection, store: &StoreId) -> String {
         format!(
             "{}placements/{}.json",
-            connection.identity_folders_listing(),
+            connection.keyring_folders_listing(),
             store.as_str()
         )
     }
@@ -126,7 +127,7 @@ impl S3PlacementClaim {
             return Err(S3RequestFailure::MalformedResponse);
         }
         Ok(VaultPlacement::Filed(PlacedNamespace::vault(
-            record.identity,
+            record.keyring,
             record.store,
         )))
     }
@@ -146,7 +147,7 @@ impl S3PlacementClaim {
 
     pub fn verify(&self, response: S3Response) -> Result<(), S3RequestFailure> {
         match Self::resolve(&self.record.store, response)? {
-            VaultPlacement::Filed(placed) if placed.identity() == &self.record.identity => Ok(()),
+            VaultPlacement::Filed(placed) if placed.keyring() == &self.record.keyring => Ok(()),
             VaultPlacement::Filed(_) | VaultPlacement::Unfiled => {
                 Err(S3RequestFailure::ManifestRollback)
             }
@@ -219,11 +220,11 @@ mod tests {
         placement: PlacedNamespace,
     }
     impl Fixture {
-        fn new(identity: &str) -> anyhow::Result<Self> {
+        fn new(keyring: &str) -> anyhow::Result<Self> {
             let store = StoreId::parse("store_abcdefghijk")?;
             Ok(Self {
                 connection: S3Connection::fixture()?,
-                placement: PlacedNamespace::vault(IdentityId::parse(identity)?, store.clone()),
+                placement: PlacedNamespace::vault(KeyringId::parse(keyring)?, store.clone()),
                 store,
             })
         }
@@ -235,7 +236,7 @@ mod tests {
             };
             match namespace.placement() {
                 S3Placement::Vault(claim) => Ok(claim),
-                S3Placement::Identity => anyhow::bail!("missing vault claim"),
+                S3Placement::Keyring => anyhow::bail!("missing vault claim"),
             }
         }
 
@@ -277,6 +278,11 @@ mod tests {
         let winner = Fixture::new("idn_abcdefghijk")?;
         let competing = Fixture::new("idn_lmnopqrstuv")?;
         let create = winner.claim()?.create(winner.signer())?;
+        // The provider claim has a fixed byte representation across client releases.
+        assert_eq!(
+            create.body().as_ref(),
+            br#"{"version":"V1","store":"store_abcdefghijk","identity":"idn_abcdefghijk"}"#
+        );
         assert_eq!(
             create.uri(),
             competing.claim()?.create(competing.signer())?.uri()

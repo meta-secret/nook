@@ -11,7 +11,7 @@ impl From<&MultiDeviceError> for NookFailure {
             MultiDeviceError::Validation(inner) => Self::from(inner),
             MultiDeviceError::VaultCrypto(inner) => Self::from(inner),
             MultiDeviceError::Age(inner) => Self::from(inner),
-            MultiDeviceError::AppKeyBelongsToAnotherIdentity { .. } => {
+            MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. } => {
                 Self::Refusal(Refusal::Invite(InviteRefusal::KeyInUse))
             }
             MultiDeviceError::SentinelCeremonyRequired => {
@@ -23,21 +23,21 @@ impl From<&MultiDeviceError> for NookFailure {
             | MultiDeviceError::AuthEnvelopeJson(_)
             | MultiDeviceError::AuthEnvelopeMissingKeys
             | MultiDeviceError::InvalidDeviceIdentity(_)
-            | MultiDeviceError::IdentityLabelEmpty
-            | MultiDeviceError::DuplicateIdentity { .. }
-            | MultiDeviceError::IdentityNotFound { .. }
-            | MultiDeviceError::IdentityEnrollmentRequired
+            | MultiDeviceError::KeyringLabelEmpty
+            | MultiDeviceError::DuplicateKeyring { .. }
+            | MultiDeviceError::KeyringNotFound { .. }
+            | MultiDeviceError::KeyringEnrollmentRequired
             | MultiDeviceError::RetiredAppKey
             | MultiDeviceError::DuplicateVaultOwnership { .. }
-            | MultiDeviceError::AppKeyRevokedFromIdentity { .. }
-            | MultiDeviceError::AppKeyNotIdentityMember { .. }
-            | MultiDeviceError::IdentityAlreadyInUse { .. }
+            | MultiDeviceError::AppKeyRevokedFromKeyring { .. }
+            | MultiDeviceError::AppKeyNotKeyringMember { .. }
+            | MultiDeviceError::KeyringAlreadyInUse { .. }
             | MultiDeviceError::PasskeySignerNotListed { .. }
-            | MultiDeviceError::ReplicatedIdentityAlreadyLocal { .. }
+            | MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. }
             | MultiDeviceError::StaleVaultDekEpoch { .. }
             | MultiDeviceError::DuplicateAppKeyOwnership { .. }
-            | MultiDeviceError::InvalidIdentitySelection
-            | MultiDeviceError::StagedIdentityConflict { .. }
+            | MultiDeviceError::InvalidKeyringSelection
+            | MultiDeviceError::StagedKeyringConflict { .. }
             | MultiDeviceError::UnsealedProviderCredential
             | MultiDeviceError::JoinRequestJson(_)
             | MultiDeviceError::MemberEntrySerialize(_)

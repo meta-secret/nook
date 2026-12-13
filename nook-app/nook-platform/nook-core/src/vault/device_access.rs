@@ -27,10 +27,10 @@ pub use app_protection_association::*;
 mod actions;
 mod credential_profile;
 pub use credential_profile::*;
-mod identity_app_inventory;
-pub use identity_app_inventory::{
-    IdentityAppInventory, IdentityAppInventoryError, IdentityAppInventoryErrorKind,
-    IdentityVaultAppInventoryRequest,
+mod keyring_app_inventory;
+pub use keyring_app_inventory::{
+    KeyringAppInventory, KeyringAppInventoryError, KeyringAppInventoryErrorKind,
+    KeyringVaultAppInventoryRequest,
 };
 mod passkey_keeper;
 mod passkey_observation;
@@ -130,7 +130,7 @@ impl DeviceAccessProtectionKind {
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeviceAccessIdentityState {
+pub enum DeviceAccessKeyringState {
     Missing,
     Locked,
     Unlocked,
@@ -392,35 +392,31 @@ impl DeviceAccessProfileV1 {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, DeviceIdentityProtection, DeviceKeyProtectionSetup, IdentityDirectory,
-        IdentityRecord, IdentitySelection, MemberLabelState, PasskeyDeviceProtectionMode,
-        PasskeyProtectionInput, PasskeyRecordMetadata, StoreId, WrappedDeviceIdentity,
+        AppKey, DeviceIdentityProtection, DeviceKeyProtectionSetup, Keyring, KeyringDirectory,
+        KeyringSelection, MemberLabelState, PasskeyDeviceProtectionMode, PasskeyProtectionInput,
+        PasskeyRecordMetadata, StoreId, WrappedDeviceIdentity,
     };
 
     #[test]
-    fn selected_vault_links_only_the_identity_that_owns_its_dek() -> anyhow::Result<()> {
+    fn selected_vault_links_only_the_keyring_that_owns_its_dek() -> anyhow::Result<()> {
         let personal_key = AppKey::generate()?;
         let work_key = AppKey::generate()?;
         let personal_store = StoreId::generate()?;
         let work_store = StoreId::generate()?;
-        let mut personal = IdentityRecord::create_with_app_key(
-            "Personal",
-            &personal_key,
-            MemberLabelState::Unnamed,
-        )?;
-        let mut work =
-            IdentityRecord::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
-        let opened_identity = personal.generate_vault_dek(personal_store.clone())?;
-        personal = opened_identity.identity;
-        let opened_identity = work.generate_vault_dek(work_store)?;
-        work = opened_identity.identity;
-        let selected_work = work.identity_id.clone();
-        let directory = IdentityDirectory::from_records(
+        let mut personal =
+            Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
+        let mut work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = personal.generate_vault_dek(personal_store.clone())?;
+        personal = opened_keyring.keyring;
+        let opened_keyring = work.generate_vault_dek(work_store)?;
+        work = opened_keyring.keyring;
+        let selected_work = work.keyring_id.clone();
+        let directory = KeyringDirectory::from_records(
             vec![work, personal],
-            IdentitySelection::Selected(selected_work),
+            KeyringSelection::Selected(selected_work),
         )?;
 
-        let linked = IdentityVaultLinks::new(&IdentityVaultLinksRequest {
+        let linked = KeyringVaultLinks::new(&KeyringVaultLinksRequest {
             directory: &directory,
             store_id: &personal_store,
         })
@@ -435,21 +431,18 @@ mod tests {
     }
 
     #[test]
-    fn selected_vault_links_are_empty_when_no_identity_owns_the_dek() -> anyhow::Result<()> {
+    fn selected_vault_links_are_empty_when_no_keyring_owns_the_dek() -> anyhow::Result<()> {
         let personal_key = AppKey::generate()?;
         let personal_store = StoreId::generate()?;
         let unknown_store = StoreId::generate()?;
-        let mut personal = IdentityRecord::create_with_app_key(
-            "Personal",
-            &personal_key,
-            MemberLabelState::Unnamed,
-        )?;
-        let opened_identity = personal.generate_vault_dek(personal_store)?;
-        personal = opened_identity.identity;
-        let directory = IdentityDirectory::from_records(vec![personal], IdentitySelection::Empty)?;
+        let mut personal =
+            Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = personal.generate_vault_dek(personal_store)?;
+        personal = opened_keyring.keyring;
+        let directory = KeyringDirectory::from_records(vec![personal], KeyringSelection::Empty)?;
 
         assert!(
-            IdentityVaultLinks::new(&IdentityVaultLinksRequest {
+            KeyringVaultLinks::new(&KeyringVaultLinksRequest {
                 directory: &directory,
                 store_id: &unknown_store,
             })
@@ -463,19 +456,19 @@ mod tests {
     fn selected_vault_grants_a_member_with_both_dek_envelopes() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
         let store_id = StoreId::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let opened_identity = identity.generate_vault_dek(store_id.clone())?;
-        identity = opened_identity.identity;
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
+        keyring = opened_keyring.keyring;
 
         assert_eq!(
-            IdentityVaultAppGrant {
-                identity: &identity,
+            KeyringVaultAppGrant {
+                keyring: &keyring,
                 store_id: &store_id,
                 app_id: app_key.app_id(),
             }
             .classify(),
-            IdentityVaultAppGrantKind::Granted
+            KeyringVaultAppGrantKind::Granted
         );
         Ok(())
     }
@@ -485,11 +478,11 @@ mod tests {
     {
         let app_key = AppKey::generate()?;
         let store_id = StoreId::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let opened_identity = identity.generate_vault_dek(store_id.clone())?;
-        identity = opened_identity.identity;
-        let vault = identity
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
+        keyring = opened_keyring.keyring;
+        let vault = keyring
             .vault_deks
             .iter_mut()
             .find(|vault| vault.store_id == store_id)
@@ -501,16 +494,16 @@ mod tests {
             .members_envelopes
             .retain(|envelope| envelope.app_id != *app_key.app_id());
 
-        assert!(identity.has_app_id(app_key.app_id()));
-        assert!(identity.owns_vault(&store_id));
+        assert!(keyring.has_app_id(app_key.app_id()));
+        assert!(keyring.owns_vault(&store_id));
         assert_eq!(
-            IdentityVaultAppGrant {
-                identity: &identity,
+            KeyringVaultAppGrant {
+                keyring: &keyring,
                 store_id: &store_id,
                 app_id: app_key.app_id(),
             }
             .classify(),
-            IdentityVaultAppGrantKind::NotGranted
+            KeyringVaultAppGrantKind::NotGranted
         );
         Ok(())
     }
@@ -709,65 +702,65 @@ mod tests {
     }
 
     #[test]
-    fn distinguishes_missing_locked_and_unlocked_identity_sessions() {
+    fn distinguishes_missing_locked_and_unlocked_keyring_sessions() {
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Missing
+            .keyring_state(),
+            DeviceAccessKeyringState::Missing
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "",
                 persisted_identity: PersistedDeviceIdentityState::Established,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Locked
+            .keyring_state(),
+            DeviceAccessKeyringState::Locked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "device-persisted",
                 persisted_identity: PersistedDeviceIdentityState::Established,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Locked
+            .keyring_state(),
+            DeviceAccessKeyringState::Locked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: true.into(),
                 session_device_id: "device-session",
                 persisted_identity: PersistedDeviceIdentityState::Established,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Unlocked
+            .keyring_state(),
+            DeviceAccessKeyringState::Unlocked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: true.into(),
                 session_device_id: "device-companion",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Unlocked
+            .keyring_state(),
+            DeviceAccessKeyringState::Unlocked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "device-companion",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Locked
+            .keyring_state(),
+            DeviceAccessKeyringState::Locked
         );
     }
 
     #[test]
-    fn normalizes_user_provider_labels_without_inventing_provider_identity() {
+    fn normalizes_user_provider_labels_without_inventing_provider_keyring() {
         assert_eq!(
             PasskeyAccessProfile::normalize_provider_label("  Proton Pass  "),
             Ok("Proton Pass".to_owned())

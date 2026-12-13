@@ -1,12 +1,12 @@
-//! Add an identity a sync provider holds to this browser, proven by its
+//! Add a keyring a sync provider holds to this browser, proven by its
 //! passkey.
 //!
 //! A checked passkey re-derives one app key and its member's event signer.
-//! The identity is added only when that key is an active member of the
-//! identity's control log at the source and the log lists that very signer
-//! for it. The directory then gains the identity under its original id,
-//! beside the identities already here, with the members the log lists and
-//! the key's grant for each vault at its current key epoch. The identity in
+//! The keyring is added only when that key is an active member of the
+//! keyring's control log at the source and the log lists that very signer
+//! for it. The directory then gains the keyring under its original id,
+//! beside the keyrings already here, with the members the log lists and
+//! the key's grant for each vault at its current key epoch. The keyring in
 //! use stays selected. Anything else adds nothing.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
@@ -19,75 +19,73 @@ use tsify::Tsify;
 
 use crate::errors::VaultResult;
 use crate::{
-    AppKey, IdentityControlLog, IdentityControlState, IdentityDirectory,
-    IdentityDirectoryRejection, IdentityId, IdentityPublicName, IdentitySelection, IdentityWords,
-    MultiDeviceError, ProviderIdentityLogEvents, ReplicatedIdentityAddition,
-    ReplicatedIdentityMembership, ReplicatedIdentityStanding, ReplicatedMembershipRequest,
-    SigningIdentity, SigningSeedHex, StoreId,
+    AppKey, KeyringControlLog, KeyringControlState, KeyringDirectory, KeyringDirectoryRejection,
+    KeyringId, KeyringPublicName, KeyringSelection, KeyringWords, MultiDeviceError,
+    ProviderKeyringLogEvents, ReplicatedKeyringAddition, ReplicatedKeyringMembership,
+    ReplicatedKeyringStanding, ReplicatedMembershipRequest, SigningIdentity, SigningSeedHex,
+    StoreId,
 };
 
-/// A checked passkey's app key and signer, one identity a source holds, and
+/// A checked passkey's app key and signer, one keyring a source holds, and
 /// this browser's directory.
-pub struct PasskeyIdentityAddition<'a> {
+pub struct PasskeyKeyringAddition<'a> {
     pub app_key: &'a AppKey,
     /// The member's event signer, derived from the same passkey.
     pub signer: &'a SigningSeedHex,
-    pub identity_id: &'a IdentityId,
-    /// The source's identity logs; only the named identity's is read.
-    pub identity_logs: &'a [ProviderIdentityLogEvents],
-    pub directory: &'a IdentityDirectory,
+    pub keyring_id: &'a KeyringId,
+    /// The source's keyring logs; only the named keyring's is read.
+    pub keyring_logs: &'a [ProviderKeyringLogEvents],
+    pub directory: &'a KeyringDirectory,
 }
 
-/// Which identity is in use once the identity is added.
+/// Which keyring is in use once the keyring is added.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub enum AddedIdentitySelection {
-    /// No identity was in use, so the added one is.
+pub enum AddedKeyringSelection {
+    /// No keyring was in use, so the added one is.
     InUse,
-    /// The identity in use stays selected; the user switches in Identities.
-    BesideIdentityInUse,
+    /// The keyring in use stays selected; the user switches in Keyrings.
+    BesideKeyringInUse,
 }
 
-/// What adding the identity changes on this browser.
+/// What adding the keyring changes on this browser.
 #[derive(Debug)]
-pub struct PasskeyIdentityAdded {
-    /// The identity's control log as the source holds it, verified.
-    pub log: IdentityControlLog,
-    /// This browser's directory with the identity added.
-    pub directory: IdentityDirectory,
-    /// The identity's vaults whose current key the passkey's app key opens.
+pub struct PasskeyKeyringAdded {
+    /// The keyring's control log as the source holds it, verified.
+    pub log: KeyringControlLog,
+    /// This browser's directory with the keyring added.
+    pub directory: KeyringDirectory,
+    /// The keyring's vaults whose current key the passkey's app key opens.
     pub vaults: Vec<StoreId>,
-    pub selection: AddedIdentitySelection,
+    pub selection: AddedKeyringSelection,
 }
 
-impl PasskeyIdentityAddition<'_> {
+impl PasskeyKeyringAddition<'_> {
     /// Decide the addition. The directory passed in is never changed; a
     /// refusal leaves nothing to write.
-    pub fn add(&self) -> VaultResult<PasskeyIdentityAdded> {
-        let not_found = || MultiDeviceError::IdentityNotFound {
-            identity_id: self.identity_id.to_string(),
+    pub fn add(&self) -> VaultResult<PasskeyKeyringAdded> {
+        let not_found = || MultiDeviceError::KeyringNotFound {
+            keyring_id: self.keyring_id.to_string(),
         };
         let listed = self
-            .identity_logs
+            .keyring_logs
             .iter()
-            .find(|listed| &listed.identity_id == self.identity_id)
+            .find(|listed| &listed.keyring_id == self.keyring_id)
             .filter(|listed| !listed.events.is_empty())
             .ok_or_else(not_found)?;
-        let log = IdentityControlLog::new(self.identity_id.clone())
+        let log = KeyringControlLog::new(self.keyring_id.clone())
             .union_storage_bytes(&listed.events)
             .map_err(|rejection| rejection.cause)?;
-        let state = IdentityControlState::project(&log)?;
+        let state = KeyringControlState::project(&log)?;
         let app_id = self.app_key.app_id();
-        let member = match ReplicatedIdentityStanding::of(&state, app_id) {
-            ReplicatedIdentityStanding::ActiveMember => state.member(app_id).ok_or_else(not_found),
-            ReplicatedIdentityStanding::Revoked => {
-                Err(MultiDeviceError::AppKeyRevokedFromIdentity {
-                    identity_id: self.identity_id.to_string(),
-                })
-            }
-            ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {
-                Err(MultiDeviceError::AppKeyNotIdentityMember {
-                    identity_id: self.identity_id.to_string(),
+        let member = match ReplicatedKeyringStanding::of(&state, app_id) {
+            ReplicatedKeyringStanding::ActiveMember => state.member(app_id).ok_or_else(not_found),
+            ReplicatedKeyringStanding::Revoked => Err(MultiDeviceError::AppKeyRevokedFromKeyring {
+                keyring_id: self.keyring_id.to_string(),
+            }),
+            ReplicatedKeyringStanding::PendingJoin | ReplicatedKeyringStanding::NotListed => {
+                Err(MultiDeviceError::AppKeyNotKeyringMember {
+                    keyring_id: self.keyring_id.to_string(),
                 })
             }
         }?;
@@ -96,19 +94,19 @@ impl PasskeyIdentityAddition<'_> {
         let signer = SigningIdentity::from_seed_hex_stored(self.signer.as_str())?.public_key();
         if member.keys.signing_public_key != signer {
             return Err(MultiDeviceError::PasskeySignerNotListed {
-                identity_id: self.identity_id.to_string(),
+                keyring_id: self.keyring_id.to_string(),
             }
             .into());
         }
         let name = match &state.public_name {
-            IdentityPublicName::Published(name) => name.as_str().to_owned(),
-            IdentityPublicName::Unpublished => match state.sealed_name_for(app_id) {
+            KeyringPublicName::Published(name) => name.as_str().to_owned(),
+            KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
                 Some(sealed) => self.app_key.open_utf8(sealed)?.as_str().trim().to_owned(),
                 None => String::new(),
             },
         };
         let label = if name.is_empty() {
-            IdentityWords::of(self.identity_id).words().join(" ")
+            KeyringWords::of(self.keyring_id).words().join(" ")
         } else {
             name
         };
@@ -125,11 +123,11 @@ impl PasskeyIdentityAddition<'_> {
         let directory = self
             .directory
             .clone()
-            .add_replicated_identity(&ReplicatedIdentityAddition {
+            .add_replicated_keyring(&ReplicatedKeyringAddition {
                 label: &label,
-                membership: ReplicatedIdentityMembership {
+                membership: ReplicatedKeyringMembership {
                     public_name: &state.public_name,
-                    identity_id: self.identity_id,
+                    keyring_id: self.keyring_id,
                     app_key: self.app_key,
                     members: projection.members,
                     revoked: projection.revoked,
@@ -137,12 +135,12 @@ impl PasskeyIdentityAddition<'_> {
                     removed_vaults: projection.removed_vaults,
                 },
             })
-            .map_err(IdentityDirectoryRejection::into_cause)?;
+            .map_err(KeyringDirectoryRejection::into_cause)?;
         let selection = match self.directory.selection() {
-            IdentitySelection::Empty => AddedIdentitySelection::InUse,
-            IdentitySelection::Selected(_) => AddedIdentitySelection::BesideIdentityInUse,
+            KeyringSelection::Empty => AddedKeyringSelection::InUse,
+            KeyringSelection::Selected(_) => AddedKeyringSelection::BesideKeyringInUse,
         };
-        Ok(PasskeyIdentityAdded {
+        Ok(PasskeyKeyringAdded {
             log,
             directory,
             vaults,
@@ -156,11 +154,12 @@ mod tests {
     use super::*;
     use crate::errors::VaultError;
     use crate::{
-        EventId, IdentityCreation, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest,
-        IdentityMemberKeys, IdentityNaming, IdentityVaultKeyOpening, IdentityVaultRegistration,
-        IsoTimestamp, MemberLabel, MemberLabelState, OpenedVaultDek, PasskeyDeviceProtectionMode,
-        PasskeyMemberSigner, PasskeyRegistration, PasskeyRegistrationInput, VaultKeys,
-        WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
+        EventId, IsoTimestamp, KeyringCreation, KeyringEvent, KeyringEventSigning,
+        KeyringGenesisRequest, KeyringMemberKeys, KeyringNaming, KeyringVaultKeyOpening,
+        KeyringVaultRegistration, MemberLabel, MemberLabelState, OpenedVaultDek,
+        PasskeyDeviceProtectionMode, PasskeyMemberSigner, PasskeyRegistration,
+        PasskeyRegistrationInput, VaultKeys, WebAuthnCredentialId, WebAuthnPrfInput,
+        WebAuthnPrfOutput, WebAuthnUserHandle,
     };
 
     /// The laptop's passkey: its app key and the signer it derives.
@@ -188,54 +187,54 @@ mod tests {
         }
     }
 
-    /// How the provider's identity was founded by the laptop.
+    /// How the provider's keyring was founded by the laptop.
     struct Founding<'a> {
         /// The seed the founder signed with.
         signer: &'a SigningSeedHex,
         name: Option<&'a str>,
     }
 
-    /// An identity on a provider, founded by the laptop, with one vault.
-    struct ProviderIdentity {
-        identity_id: IdentityId,
+    /// A keyring on a provider, founded by the laptop, with one vault.
+    struct ProviderKeyring {
+        keyring_id: KeyringId,
         store_id: StoreId,
         keys: VaultKeys,
-        identity_logs: Vec<ProviderIdentityLogEvents>,
+        keyring_logs: Vec<ProviderKeyringLogEvents>,
     }
 
-    impl ProviderIdentity {
+    impl ProviderKeyring {
         fn new(laptop: &LaptopPasskey, founding: &Founding<'_>) -> anyhow::Result<Self> {
             let signer = SigningIdentity::from_seed_hex_stored(founding.signer.as_str())?;
             let at = IsoTimestamp::parse("2026-10-27T17:28:00Z")?;
-            let signing = IdentityEventSigning {
+            let signing = KeyringEventSigning {
                 signing_key: signer.signing_key(),
                 created_at: &at,
             };
-            let identity_id = IdentityId::generate()?;
+            let keyring_id = KeyringId::generate()?;
             let store_id = StoreId::generate()?;
             let keys = VaultKeys::generate()?;
             let epoch = EventId::from_sha256_hex(
                 nook_auth2::Sha256Hex::from_trusted("1".repeat(64)).as_str(),
             )?;
-            let log = IdentityControlLog::new(identity_id.clone())
-                .insert(IdentityEvent::genesis(IdentityGenesisRequest {
-                    identity_id: &identity_id,
-                    founder: IdentityMemberKeys {
+            let log = KeyringControlLog::new(keyring_id.clone())
+                .insert(KeyringEvent::genesis(KeyringGenesisRequest {
+                    keyring_id: &keyring_id,
+                    founder: KeyringMemberKeys {
                         app_id: laptop.app_key.app_id().clone(),
                         encryption_public_key: laptop.app_key.public_key(),
                         signing_public_key: signer.public_key(),
                         label: MemberLabel::from_trusted("Laptop".to_owned()),
                     },
-                    signing: IdentityEventSigning {
+                    signing: KeyringEventSigning {
                         signing_key: signer.signing_key(),
                         created_at: &at,
                     },
                 })?)?
                 .log;
-            let state = IdentityControlState::project(&log)?;
+            let state = KeyringControlState::project(&log)?;
             let mut operations =
                 vec![
-                    state.vault_registration_operation(IdentityVaultRegistration {
+                    state.vault_registration_operation(KeyringVaultRegistration {
                         dek: OpenedVaultDek {
                             store_id: &store_id,
                             key_epoch: &epoch,
@@ -244,7 +243,7 @@ mod tests {
                     })?,
                 ];
             if let Some(name) = founding.name {
-                operations.push(state.naming_operation(&IdentityNaming {
+                operations.push(state.naming_operation(&KeyringNaming {
                     name,
                     joining: None,
                 })?);
@@ -254,15 +253,15 @@ mod tests {
                 .insert(log.build_append(operations, &signing)?)?
                 .log;
             Ok(Self {
-                identity_logs: vec![ProviderIdentityLogEvents {
-                    identity_id: identity_id.clone(),
+                keyring_logs: vec![ProviderKeyringLogEvents {
+                    keyring_id: keyring_id.clone(),
                     events: log
                         .storage_bytes()?
                         .into_iter()
                         .map(|(_, bytes)| bytes)
                         .collect(),
                 }],
-                identity_id,
+                keyring_id,
                 store_id,
                 keys,
             })
@@ -270,23 +269,23 @@ mod tests {
 
         fn add_to(
             &self,
-            directory: &IdentityDirectory,
+            directory: &KeyringDirectory,
             passkey: &LaptopPasskey,
-        ) -> VaultResult<PasskeyIdentityAdded> {
-            PasskeyIdentityAddition {
+        ) -> VaultResult<PasskeyKeyringAdded> {
+            PasskeyKeyringAddition {
                 app_key: &passkey.app_key,
                 signer: &passkey.signer,
-                identity_id: &self.identity_id,
-                identity_logs: &self.identity_logs,
+                keyring_id: &self.keyring_id,
+                keyring_logs: &self.keyring_logs,
                 directory,
             }
             .add()
         }
     }
 
-    /// The laptop's identity named "Family", founded with its passkey signer.
-    fn family(laptop: &LaptopPasskey) -> anyhow::Result<ProviderIdentity> {
-        ProviderIdentity::new(
+    /// The laptop's keyring named "Family", founded with its passkey signer.
+    fn family(laptop: &LaptopPasskey) -> anyhow::Result<ProviderKeyring> {
+        ProviderKeyring::new(
             laptop,
             &Founding {
                 signer: &laptop.signer,
@@ -295,18 +294,18 @@ mod tests {
         )
     }
 
-    /// This browser with the "Personal" identity in use.
-    fn browser_with_personal() -> anyhow::Result<(IdentityDirectory, IdentityId)> {
-        let created = IdentityDirectory::empty().create_identity(IdentityCreation {
+    /// This browser with the "Personal" keyring in use.
+    fn browser_with_personal() -> anyhow::Result<(KeyringDirectory, KeyringId)> {
+        let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &AppKey::generate()?,
             member_label: MemberLabelState::Unnamed,
         })?;
-        Ok((created.directory, created.identity_id))
+        Ok((created.directory, created.keyring_id))
     }
 
     #[test]
-    fn a_member_passkey_adds_its_identity_beside_the_one_in_use_under_its_original_id()
+    fn a_member_passkey_adds_its_keyring_beside_the_one_in_use_under_its_original_id()
     -> anyhow::Result<()> {
         let laptop = LaptopPasskey::new()?;
         let family = family(&laptop)?;
@@ -314,21 +313,21 @@ mod tests {
 
         let added = family.add_to(&browser, &laptop)?;
 
-        assert_eq!(added.selection, AddedIdentitySelection::BesideIdentityInUse);
-        assert_eq!(added.directory.selected()?.identity_id, personal);
+        assert_eq!(added.selection, AddedKeyringSelection::BesideKeyringInUse);
+        assert_eq!(added.directory.selected()?.keyring_id, personal);
         let record = added
             .directory
-            .identities()
+            .keyrings()
             .iter()
-            .find(|record| record.identity_id == family.identity_id)
-            .ok_or_else(|| anyhow::anyhow!("the identity keeps its original id"))?;
+            .find(|record| record.keyring_id == family.keyring_id)
+            .ok_or_else(|| anyhow::anyhow!("the keyring keeps its original id"))?;
         assert_eq!(record.label, "Family");
         let [vault] = added.vaults.as_slice() else {
-            anyhow::bail!("the identity keeps one vault");
+            anyhow::bail!("the keyring keeps one vault");
         };
         assert_eq!(vault, &family.store_id);
         assert_eq!(
-            added.directory.open_vault_dek(IdentityVaultKeyOpening {
+            added.directory.open_vault_dek(KeyringVaultKeyOpening {
                 app_key: &laptop.app_key,
                 store_id: family.store_id.clone(),
             })?,
@@ -352,20 +351,20 @@ mod tests {
 
         assert!(matches!(
             refused,
-            Err(VaultError::MultiDevice(MultiDeviceError::AppKeyNotIdentityMember { identity_id }))
-                if identity_id == family.identity_id.to_string()
+            Err(VaultError::MultiDevice(MultiDeviceError::AppKeyNotKeyringMember { keyring_id }))
+                if keyring_id == family.keyring_id.to_string()
         ));
-        let elsewhere = ProviderIdentity {
-            identity_id: IdentityId::generate()?,
+        let elsewhere = ProviderKeyring {
+            keyring_id: KeyringId::generate()?,
             store_id: family.store_id.clone(),
             keys: family.keys.clone(),
-            identity_logs: family.identity_logs.clone(),
+            keyring_logs: family.keyring_logs.clone(),
         }
         .add_to(&browser, &LaptopPasskey::new()?);
         assert!(matches!(
             elsewhere,
             Err(VaultError::MultiDevice(
-                MultiDeviceError::IdentityNotFound { .. }
+                MultiDeviceError::KeyringNotFound { .. }
             ))
         ));
         assert_eq!(browser, before);
@@ -377,7 +376,7 @@ mod tests {
     {
         let laptop = LaptopPasskey::new()?;
         let installation_signer = SigningIdentity::generate()?.1;
-        let earlier = ProviderIdentity::new(
+        let earlier = ProviderKeyring::new(
             &laptop,
             &Founding {
                 signer: &installation_signer,
@@ -398,10 +397,10 @@ mod tests {
     }
 
     #[test]
-    fn the_identity_added_to_an_empty_browser_is_the_one_in_use_and_named_by_its_words()
+    fn the_keyring_added_to_an_empty_browser_is_the_one_in_use_and_named_by_its_words()
     -> anyhow::Result<()> {
         let laptop = LaptopPasskey::new()?;
-        let unnamed = ProviderIdentity::new(
+        let unnamed = ProviderKeyring::new(
             &laptop,
             &Founding {
                 signer: &laptop.signer,
@@ -409,20 +408,20 @@ mod tests {
             },
         )?;
 
-        let added = unnamed.add_to(&IdentityDirectory::empty(), &laptop)?;
+        let added = unnamed.add_to(&KeyringDirectory::empty(), &laptop)?;
 
-        assert_eq!(added.selection, AddedIdentitySelection::InUse);
+        assert_eq!(added.selection, AddedKeyringSelection::InUse);
         let selected = added.directory.selected()?;
-        assert_eq!(selected.identity_id, unnamed.identity_id);
+        assert_eq!(selected.keyring_id, unnamed.keyring_id);
         assert_eq!(
             selected.label,
-            IdentityWords::of(&unnamed.identity_id).words().join(" ")
+            KeyringWords::of(&unnamed.keyring_id).words().join(" ")
         );
         Ok(())
     }
 
     #[test]
-    fn an_identity_already_on_this_browser_is_not_added_again() -> anyhow::Result<()> {
+    fn a_keyring_already_on_this_browser_is_not_added_again() -> anyhow::Result<()> {
         let laptop = LaptopPasskey::new()?;
         let family = family(&laptop)?;
         let (browser, _) = browser_with_personal()?;
@@ -433,7 +432,7 @@ mod tests {
         assert!(matches!(
             again,
             Err(VaultError::MultiDevice(
-                MultiDeviceError::ReplicatedIdentityAlreadyLocal { .. }
+                MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. }
             ))
         ));
         Ok(())

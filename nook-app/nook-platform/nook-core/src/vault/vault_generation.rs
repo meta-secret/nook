@@ -9,7 +9,7 @@
 //! checks the staged image and guards publication against a changed source.
 
 mod fingerprint;
-mod keyring;
+mod local_key_store;
 mod migration;
 mod vault_key;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
@@ -17,7 +17,7 @@ pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
-use nook_auth2::IdentityDirectoryV1;
+use nook_auth2::KeyringDirectoryV1;
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -27,7 +27,7 @@ use thiserror::Error;
 use tsify::Tsify;
 
 use crate::{
-    AgeArmoredCiphertext, EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, StoreId,
+    AgeArmoredCiphertext, EventStorageBytes, KeyringDirectory, KeyringEvent, KeyringId, StoreId,
     VaultCrypto, VaultEvent, VaultFormatDocument, VaultStoreIdentity,
 };
 
@@ -394,7 +394,7 @@ impl VaultGenerationImage {
                 }
             }
         }
-        Self::validate_identity(vault)?;
+        Self::validate_keyring(vault)?;
         for (key, value) in vault {
             if (key == "device_access_profile" || key.starts_with("device_access_profile:"))
                 && !matches!(
@@ -427,21 +427,20 @@ impl VaultGenerationImage {
         Ok(())
     }
 
-    fn validate_identity(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
+    fn validate_keyring(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
-        let directory = match vault.get(IdentityDirectoryV1::STORAGE_KEY) {
-            Some(value) => IdentityDirectoryV1::decode(value.text()?)
+        let directory = match vault.get(KeyringDirectoryV1::STORAGE_KEY) {
+            Some(value) => KeyringDirectoryV1::decode(value.text()?)
                 .map_err(|_| invalid)?
                 .into_validated()
                 .map_err(|_| invalid)?,
-            None => IdentityDirectory::empty(),
+            None => KeyringDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
-            let keyring = value.read_keyring()?;
-            for entry in keyring.entries() {
-                if !directory.identities().iter().any(|identity| {
-                    &identity.identity_id == entry.identity_id()
-                        && identity.has_app_id(entry.app_id())
+            let key_store = value.read_key_store()?;
+            for entry in key_store.entries() {
+                if !directory.keyrings().iter().any(|keyring| {
+                    &keyring.keyring_id == entry.keyring_id() && keyring.has_app_id(entry.app_id())
                 }) {
                     return Err(invalid);
                 }
@@ -470,13 +469,13 @@ impl VaultGenerationImage {
                 return Err(invalid);
             }
         } else if let Some(key) = key.strip_prefix("identity_event:") {
-            let (identity, id) = key.split_once(':').ok_or(invalid)?;
-            let identity = IdentityId::parse(identity).map_err(|_| invalid)?;
+            let (keyring, id) = key.split_once(':').ok_or(invalid)?;
+            let keyring = KeyringId::parse(keyring).map_err(|_| invalid)?;
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
-            let event = IdentityEvent::parse_storage_bytes(&bytes).map_err(|_| invalid)?;
+            let event = KeyringEvent::parse_storage_bytes(&bytes).map_err(|_| invalid)?;
             event.validate_encrypted_payloads().map_err(|_| invalid)?;
             if event
-                .validate_envelope(&identity)
+                .validate_envelope(&keyring)
                 .map_err(|_| invalid)?
                 .as_str()
                 != id
@@ -822,7 +821,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_validates_tagged_keyrings_without_rewriting_their_text() -> anyhow::Result<()> {
+    fn migration_validates_tagged_key_stores_without_rewriting_their_text() -> anyhow::Result<()> {
         const KEY: &str = "local_identity_keyring_v1";
         const RAW: &str = r#"{ "data": {"entries":[]}, "version":"V2" }"#;
         let source = SourceFixture::image(vec![(
@@ -834,18 +833,18 @@ mod tests {
         let (_, value) = candidate
             .rows(VaultGenerationStore::Vault)
             .find(|(key, _)| *key == KEY)
-            .ok_or(anyhow::anyhow!("keyring missing"))?;
+            .ok_or(anyhow::anyhow!("local key store missing"))?;
         assert_eq!(value.text()?, RAW);
         Ok(())
     }
 
     #[test]
-    fn a_passkey_keyring_unlocks_after_the_forward_layout_move() -> anyhow::Result<()> {
-        let fixture = keyring::ProtectedFixture::new()?;
+    fn a_passkey_key_store_unlocks_after_the_forward_layout_move() -> anyhow::Result<()> {
+        let fixture = local_key_store::ProtectedFixture::new()?;
         let source = SourceFixture::image(vec![
             (
                 VaultGenerationStore::Vault,
-                IdentityDirectoryV1::STORAGE_KEY,
+                KeyringDirectoryV1::STORAGE_KEY,
                 SourceFixture::text(&fixture.directory.encode()?),
             ),
             (
@@ -858,9 +857,9 @@ mod tests {
         let (_, value) = candidate
             .rows(VaultGenerationStore::Vault)
             .find(|(key, _)| *key == "local_identity_keyring_v1")
-            .ok_or(anyhow::anyhow!("keyring missing"))?;
-        let keyring = value.read_keyring()?;
-        let [entry] = keyring.entries() else {
+            .ok_or(anyhow::anyhow!("local key store missing"))?;
+        let key_store = value.read_key_store()?;
+        let [entry] = key_store.entries() else {
             anyhow::bail!("expected one protected entry")
         };
         let material = entry
