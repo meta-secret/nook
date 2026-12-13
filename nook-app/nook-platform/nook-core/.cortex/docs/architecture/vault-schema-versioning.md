@@ -135,14 +135,15 @@ at the root. For example, an empty V2 local key store serializes as
 `{"version":"V2","data":{"entries":[]}}`. Original V1 readers cannot
 open these tagged V2 roots.
 
-Validate the shape at the storage boundary. Require both fields exactly
-once, a string tag and no extra fields. Let the derived family decoder
-select the payload type. Reject unknown tags and malformed payloads.
-Never infer a version from field order or payload shape.
+At the storage boundary, enforce these rules.
 
-Reject retired layouts and intermediate drafts such as
-`[2,"Offline"]`, numeric V2 envelopes, `schema_version: 2` projections
-and events tagged with the string `"2.0.0"`.
+- Require both fields exactly once, a string tag and no extra fields.
+- Let the derived family decoder select the payload type. Reject unknown
+  tags and malformed payloads. Never infer a version from field order
+  or payload shape.
+- Reject retired layouts and intermediate drafts such as `[2,"Offline"]`,
+  numeric V2 envelopes, `schema_version: 2` projections and events
+  tagged with the string `"2.0.0"`.
 
 ### Validating an object version
 

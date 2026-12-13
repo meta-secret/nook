@@ -144,18 +144,18 @@ requires no migration of IndexedDB records, signed events, or network messages.
 
 #### How releases match the local copy
 
-
 A release tag identifies an immutable reader build. The vault it may open
 is a mutable local working copy. Compare what that release can read with
 the storage generation actually present. A tag, a newer product version or
 an archived copy of the application alone cannot establish compatibility.
-New builds report their reader capabilities from the shipped WASM. For
-the pinned originals, the catalog binds a reviewed reader profile to the
-exact tag, source commit, path and verified archive or file-inventory
-digest. The profile identifies which layout the build opens directly and
-which predecessors it can migrate. The verified v3.0.1 and v3.1.0
-originals open the baseline `nook_db` v2 layout with a V1 local key
-store. Both profiles have an empty list of migration sources.
+
+- **New builds** report reader capabilities from the shipped WASM.
+- **Pinned originals** use a reviewed reader profile in the catalog.
+  It binds the exact tag, source commit, path and verified archive or
+  file-inventory digest to the layout the build opens directly and the
+  predecessors it can migrate. The verified v3.0.1 and v3.1.0 originals
+  open the baseline `nook_db` v2 layout with a V1 local key store.
+  Neither profile lists any migration sources.
 
 The `simple-browser-keyring-v1` reader rejects version 2 of the protected
 envelope even when it recognizes the database layout. The
@@ -164,10 +164,9 @@ browsing releases nor checking this device rewrites an older local key store.
 
 The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates keyrings
-nor provides a separate verdict for each vault item.
-
-The row names the selected local data and shows its observed versions where
-available. **Open Nook** opens the release named in that row.
+nor provides a separate verdict for each vault item. Each row names the
+selected local data and shows its observed versions where available.
+**Open Nook** opens the release named in that row.
 
 - **Direct reader.** The exact build can route to this generation and recognizes
   the observed envelope. Normal unlock and integrity checks still apply.

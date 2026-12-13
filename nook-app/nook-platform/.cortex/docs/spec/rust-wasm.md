@@ -151,18 +151,19 @@ Validate the map shape at the boundary. Accept either key order.
 Never add version wrappers, hand-written Serde implementations,
 visitors or intermediate readers for version selection.
 
-Set `Current` to the payload with the highest numeric `VERSION` in
-the family, regardless of variant order. The registry verifies this
-choice and checks that `From` conversions link adjacent payloads. Rust
-checks the conversion types. Use `From` or `Into` directly in the family’s
-`advance()` for one step and in `curr()` for all steps to the current
-payload. Resolve its children even when the parent is current.
-
-`family.version()` returns the payload's `ObjectVersion` directly.
-Both `version()` and `curr()` are infallible. Handle invalid input when
-decoding and invalid requests when calling `.migrate()`.
-Keep `ObjectVersion` in migration requests and errors. Never select a
-storage version in JavaScript.
+- **Version selection.** Set `Current` to the payload with the highest
+  numeric `VERSION` regardless of variant order. The registry verifies
+  this choice and checks that `From` conversions link adjacent payloads.
+  Rust checks the conversion types. Never select a storage version in
+  JavaScript.
+- **Resolution.** Use `From` or `Into` directly in the family’s `advance()`
+  for one step and in `curr()` for all steps to the current payload.
+  Resolve children even when the parent is current. `family.version()`
+  returns the payload's `ObjectVersion` directly. Both `version()` and
+  `curr()` are infallible.
+- **Error handling.** Reject invalid input when decoding and invalid
+  requests when calling `.migrate()`. Keep `ObjectVersion` in migration
+  requests and errors.
 
 Accept only the current internal contract. Reject retired shapes,
 missing required ID prefixes and absent required fields without aliases,
