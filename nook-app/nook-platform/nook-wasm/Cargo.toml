@@ -64,6 +64,7 @@ zeroize = "1.9.2"
 
 [dev-dependencies]
 anyhow = "1.0.105"
+nook-auth2 = { path = "../nook-auth2", features = ["legacy-pin-fixtures"] }
 wasm-bindgen-test = "0.3.80"
 web-sys = { version = "0.3.107", features = ["Request", "Response", "ResponseInit"] }
 
