@@ -195,7 +195,7 @@ describe('extension vault import operations', () => {
 
   test('saves the locked vault provider snapshot without requiring unlock', async () => {
     const provider = githubProvider()
-    const state = importState(DeviceProtectionStatus.Pin)
+    const state = importState(DeviceProtectionStatus.Passkey)
     const args: ImportExtensionVaultWithDependenciesArgs = {
       activeManager: importManager(state),
       message: importRequest(provider),
@@ -264,7 +264,7 @@ describe('extension vault import operations', () => {
 
   test('restores the prior locked identity selection when import rejects', async () => {
     const provider = githubProvider()
-    const state = importState(DeviceProtectionStatus.Pin)
+    const state = importState(DeviceProtectionStatus.Passkey)
     state.deviceId = 'other-device'
     state.rejectImport = true
     const args: ImportExtensionVaultWithDependenciesArgs = {

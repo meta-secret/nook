@@ -28,7 +28,6 @@ import {
 export enum SidePanelViewKind {
   /** No key yet: the shared ceremony sets it up in place. */
   Setup = 'setup',
-  PinLocked = 'pin-locked',
   PasskeyLocked = 'passkey-locked',
   Unlocked = 'unlocked',
   /** Reading the extension's state failed: nothing else is offered. */
@@ -70,10 +69,6 @@ export type SidePanelView =
   | {
       readonly kind: SidePanelViewKind.Setup
       readonly status: DeviceProtectionStatus
-    }
-  | {
-      readonly kind: SidePanelViewKind.PinLocked
-      readonly reason: SidePanelLockReasonKind
     }
   | {
       readonly kind: SidePanelViewKind.PasskeyLocked
@@ -177,10 +172,7 @@ export class SidePanelViews {
   static kind(status: DeviceProtectionStatus): SidePanelViewKind {
     switch (status) {
       case DeviceProtectionStatus.Missing:
-      case DeviceProtectionStatus.Plaintext:
         return SidePanelViewKind.Setup
-      case DeviceProtectionStatus.Pin:
-        return SidePanelViewKind.PinLocked
       case DeviceProtectionStatus.Passkey:
         return SidePanelViewKind.PasskeyLocked
       case DeviceProtectionStatus.Unlocked:
@@ -202,8 +194,6 @@ export class SidePanelViews {
           kind: SidePanelViewKind.Setup,
           status,
         }
-      case SidePanelViewKind.PinLocked:
-        return { kind: SidePanelViewKind.PinLocked, reason }
       case SidePanelViewKind.PasskeyLocked:
         return { kind: SidePanelViewKind.PasskeyLocked, reason }
       case SidePanelViewKind.Unlocked:
@@ -244,7 +234,6 @@ export class SidePanelViews {
           state: SidePanelChipState.Setup,
           label: I18N_KEYS.ExtensionActionStateSetup,
         }
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
         return {
           kind: SidePanelChipKind.Shown,
@@ -268,14 +257,13 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         return SidePanelSessionControls.Shown
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelSessionControls.Hidden
     }
   }
 
-  /** Setup and both locked views run the shared ceremony in one gate. */
+  /** Setup and unlock run the shared ceremony in one gate. */
   static ceremony(view: SidePanelView): SidePanelCeremony {
     switch (view.kind) {
       case SidePanelViewKind.Setup:
@@ -284,13 +272,6 @@ export class SidePanelViews {
           icon: SidePanelGateIcon.Setup,
           status: view.status,
           reason: SidePanelLockReasonKind.None,
-        }
-      case SidePanelViewKind.PinLocked:
-        return {
-          kind: SidePanelCeremonyKind.Shown,
-          icon: SidePanelGateIcon.PinLocked,
-          status: DeviceProtectionStatus.Pin,
-          reason: view.reason,
         }
       case SidePanelViewKind.PasskeyLocked:
         return {
@@ -319,7 +300,6 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelSessionControls.Hidden
@@ -348,7 +328,6 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelPageKind.Site
@@ -369,7 +348,6 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         return view.vaults
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return { kind: SidePanelVaultsKind.Loading }
@@ -531,7 +509,6 @@ export enum SidePanelGateIcon {
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Setup = 'setup',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  PinLocked = 'pin-locked',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   PasskeyLocked = 'passkey-locked',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */

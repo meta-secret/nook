@@ -41,7 +41,6 @@ controls, messages and Rust/WASM calls live here once.
     DeviceProtectionFailureMap,
     DeviceProtectionFocus,
     DeviceProtectionNoticeKind,
-    DeviceProtectionNoticePlace,
     DeviceProtectionPurposeKind,
     DeviceProtectionStage,
     DeviceProtectionStageMap,
@@ -52,7 +51,6 @@ controls, messages and Rust/WASM calls live here once.
     type PasskeyNotAllowedRequest,
     type DeviceProtectionCopyRequest,
     type DeviceProtectionFailure,
-    PinProtectionOperation,
     type DeviceProtectionFailureRequest,
     type DeviceProtectionNotice,
     type DeviceProtectionPurpose,
@@ -114,7 +112,6 @@ controls, messages and Rust/WASM calls live here once.
       titleKey: I18N_KEYS.DeviceProtectionModeAntiHackerTitle,
     },
   ]
-  let pin = $state('')
   let attempt = $state<DeviceProtectionAttempt>(DeviceProtectionAttempt.first())
 
   const stage = $derived(DeviceProtectionStageMap.from(status))
@@ -125,7 +122,6 @@ controls, messages and Rust/WASM calls live here once.
   })
   const pending = $derived(activity === DeviceProtectionActivity.Pending)
   const focus = $derived(new DeviceProtectionFocus(attempt))
-  const noticePlace = $derived(DeviceProtectionStageMap.noticePlace(stage))
 
   function translatePlain(key: I18nKey): string {
     return i18n.t(extensionLocaleCatalog.plainExtensionTranslation(key))
@@ -138,15 +134,6 @@ controls, messages and Rust/WASM calls live here once.
         return translatePlain(key)
       case DeviceProtectionActivity.Pending:
         return translatePlain(I18N_KEYS.DeviceProtectionAuthorizing)
-    }
-  }
-
-  function pinUnlockLabel(): string {
-    switch (activity) {
-      case DeviceProtectionActivity.Idle:
-        return translatePlain(I18N_KEYS.ExtensionDeviceSetupUnlockAction)
-      case DeviceProtectionActivity.Pending:
-        return translatePlain(I18N_KEYS.LoginUnlocking)
     }
   }
 
@@ -170,17 +157,6 @@ controls, messages and Rust/WASM calls live here once.
       case DeviceProtectionNoticeKind.Shown:
         notice = { kind: DeviceProtectionNoticeKind.None }
     }
-  }
-
-  /** Clear the PIN field on submission and when the page is hidden. */
-  function forgetPin(): void {
-    pin = ''
-  }
-
-  /** A failed try: say why and return focus to the stage. */
-  function failed(): void {
-    forgetPin()
-    attempt = attempt.next()
   }
 
   function present(ceremonyFailure: CeremonyFailure): void {
@@ -230,7 +206,6 @@ controls, messages and Rust/WASM calls live here once.
     activity = DeviceProtectionActivity.Idle
     switch (outcome._tag) {
       case 'Success': {
-        forgetPin()
         const unlock: DeviceProtectionUnlock = {
           device: outcome.success,
           followUp: step.followUp,
@@ -239,7 +214,7 @@ controls, messages and Rust/WASM calls live here once.
         return
       }
       case 'Failure': {
-        failed()
+        attempt = attempt.next()
         const ceremonyFailure: CeremonyFailure = {
           failure: outcome.failure,
           reaction: step.notAllowed,
@@ -276,25 +251,6 @@ controls, messages and Rust/WASM calls live here once.
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.unlockExtensionPasskey(),
       operation: 'unlock',
-      followUp: DeviceActionFollowUp.RefreshIdentity,
-      notAllowed: PasskeyNotAllowedReaction.Notice,
-    }
-    void run(step)
-  }
-
-  function unlockPin(event: SubmitEvent): void {
-    event.preventDefault()
-    switch (pin.length) {
-      case 0:
-        return
-      default:
-        break
-    }
-    const value = pin
-    forgetPin()
-    const step: CeremonyStep = {
-      action: () => extensionWasmRuntime.unlockExtensionPin(value),
-      operation: PinProtectionOperation.Unlock,
       followUp: DeviceActionFollowUp.RefreshIdentity,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }
@@ -339,23 +295,6 @@ controls, messages and Rust/WASM calls live here once.
     }
   }
 </script>
-
-<svelte:window onpagehide={forgetPin} />
-<svelte:document onvisibilitychange={forgetPin} />
-
-{#snippet noticeBlock()}
-  <div id="device-protection-notice" class="device-protection-notice">
-    {#if notice.kind === DeviceProtectionNoticeKind.Shown}
-      <p
-        class="error-message"
-        role="alert"
-        data-testid="device-protection-error"
-      >
-        {translateNotice(notice.key)}
-      </p>
-    {/if}
-  </div>
-{/snippet}
 
 <h1 class="device-protection-title" data-testid="device-protection-title">
   {translatePlain(DeviceProtectionCopy.title(copyRequest))}
@@ -418,38 +357,6 @@ controls, messages and Rust/WASM calls live here once.
       </Button>
     </p>
   {/if}
-{:else if stage === DeviceProtectionStage.PinUnlock}
-  <form class="device-protection-form" onsubmit={unlockPin}>
-    <div class="field-group">
-      <Label variant="plain" for="device-protection-pin">
-        {translatePlain(I18N_KEYS.DeviceProtectionPinLabel)}
-      </Label>
-      <Input
-        variant="plain"
-        id="device-protection-pin"
-        type="password"
-        inputmode="numeric"
-        autocomplete="current-password"
-        bind:value={pin}
-        oninput={clearNotice}
-        readonly={pending}
-        aria-invalid={notice.kind === DeviceProtectionNoticeKind.Shown}
-        aria-describedby="device-protection-notice"
-        data-testid="device-protection-pin-unlock-input"
-        {@attach focus.enter}
-      />
-    </div>
-    {@render noticeBlock()}
-    <Button
-      variant="plain"
-      type="submit"
-      aria-disabled={pending || pin.length === 0}
-      aria-busy={pending}
-      data-testid="device-protection-pin-unlock-btn"
-    >
-      {pinUnlockLabel()}
-    </Button>
-  </form>
 {:else}
   <Button
     variant="plain"
@@ -542,6 +449,8 @@ controls, messages and Rust/WASM calls live here once.
   </Button>
 {/if}
 
-{#if noticePlace === DeviceProtectionNoticePlace.AfterControls}
-  {@render noticeBlock()}
+{#if notice.kind === DeviceProtectionNoticeKind.Shown}
+  <p class="error-message" role="alert" data-testid="device-protection-error">
+    {translateNotice(notice.key)}
+  </p>
 {/if}

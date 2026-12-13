@@ -135,7 +135,6 @@ function installFilledProjectionHold(install: FilledProjectionInstall): void {
           break
         case install.google.Session:
         case install.session.Status:
-        case install.session.UnlockPin:
         case install.session.VaultSummary:
         case install.companion.ClassifyFocusedCredentialField:
         case install.companion.ClassifyLoginSaveOutcome:

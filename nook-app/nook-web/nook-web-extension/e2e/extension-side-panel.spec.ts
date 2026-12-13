@@ -41,9 +41,7 @@ test('blocks unsupported setup, then creates, locks and unlocks with a passkey',
       'Nook requires a passkey with PRF support. Use a compatible browser and passkey provider.',
     )
     await expect(state).toHaveText('Not set up')
-    await expect(panel.getByTestId('device-protection-pin-input')).toHaveCount(
-      0,
-    )
+    await expect(panel.locator('input[type="password"]')).toHaveCount(0)
     await expect(create).toBeVisible()
     await panel.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
     await create.click()

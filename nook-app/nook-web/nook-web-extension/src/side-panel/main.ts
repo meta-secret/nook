@@ -90,7 +90,6 @@ class SidePanelStartup {
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return this.lockedView(status)

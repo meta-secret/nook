@@ -159,8 +159,6 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.UnlockPasskey]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.UnlockPin]:
-    ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.ImportVault]:
     ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.JoinIdentity]:
@@ -401,9 +399,9 @@ describe('installed offscreen listener gate', () => {
   test('only an admitted extension page receives its device operation cause', async () => {
     const fixture = new OffscreenGateFixture()
     const request: ExtensionSessionRequest = {
-      type: ExtensionSessionMessageType.UnlockPin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload: {
-        pin: '528431',
+        prfOutput: [1, 2, 3],
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }
@@ -415,7 +413,7 @@ describe('installed offscreen listener gate', () => {
     for (const [, sender] of SessionSenders.extensionPages()) {
       expect(await fixture.send(request, sender)).toEqual({
         ...generic,
-        stage: ExtensionSessionMessageType.UnlockPin,
+        stage: ExtensionSessionMessageType.UnlockPasskey,
         cause: { kind: 'foreign', detail: { class: 'error' } },
       })
     }

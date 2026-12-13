@@ -483,7 +483,7 @@ describe('side-panel This-site listing (T-2)', () => {
     unpaired.expectNoSideEffects()
 
     const locked = new SidePanelRouteFixture()
-    locked.status = DeviceProtectionStatus.Pin
+    locked.status = DeviceProtectionStatus.Passkey
     expect(await locked.list()).toEqual({
       kind: SidePanelSiteListingKind.Locked,
     })
@@ -847,7 +847,7 @@ describe('side-panel Fill code route', () => {
     expect(extra.sessionMessages).toEqual([])
 
     const locked = new SidePanelRouteFixture()
-    locked.status = DeviceProtectionStatus.Pin
+    locked.status = DeviceProtectionStatus.Passkey
     expect(await locked.fillCode()).toEqual({
       kind: SidePanelCodeFillKind.Locked,
     })

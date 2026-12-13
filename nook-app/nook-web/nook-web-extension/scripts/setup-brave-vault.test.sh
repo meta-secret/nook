@@ -76,8 +76,6 @@ assert_source_order "$setup_script" 'NOOK_EXTENSION_REMOTE_DEBUGGING_PORT="$cdp_
 
 # Use real passkeys for the extension and Simple Vault.
 assert_source_not_contains "$driver_script" "PublicKeyCredential"
-assert_source_not_contains "$driver_script" "device-protection-pin-input"
-assert_source_not_contains "$setup_script" "NOOK_EXTENSION_SETUP_PIN"
 assert_source_contains "$driver_script" "indexedDB.deleteDatabase('nook_extension')"
 assert_source_contains "$driver_script" "database.objectStoreNames.contains('pairing')"
 

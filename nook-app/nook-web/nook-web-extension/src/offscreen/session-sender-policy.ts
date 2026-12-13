@@ -51,8 +51,6 @@ export class ExtensionSessionSenderPolicy {
       ExtensionSessionRequestAudience.ExtensionPages,
     [ExtensionSessionMessageType.UnlockPasskey]:
       ExtensionSessionRequestAudience.ExtensionPages,
-    [ExtensionSessionMessageType.UnlockPin]:
-      ExtensionSessionRequestAudience.ExtensionPages,
     [ExtensionSessionMessageType.ImportVault]:
       ExtensionSessionRequestAudience.ServiceWorker,
     [ExtensionSessionMessageType.JoinIdentity]:
