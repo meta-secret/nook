@@ -57,10 +57,29 @@ impl From<LoginControlLabel> for String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
 pub(crate) enum LoginControlSemantics {
+    #[strum(
+        serialize = "sign in",
+        serialize = "signin",
+        serialize = "sign on",
+        serialize = "signon",
+        serialize = "log in",
+        serialize = "login",
+        serialize = "log on",
+        serialize = "logon"
+    )]
     SubmitLogin,
+    #[strum(
+        serialize = "sign out",
+        serialize = "signout",
+        serialize = "sign off",
+        serialize = "log out",
+        serialize = "logout",
+        serialize = "log off"
+    )]
     SignOut,
+    #[strum(disabled)]
     Other,
 }
 
@@ -68,14 +87,7 @@ impl LoginControlLabel {
     pub(crate) fn semantics(&self) -> LoginControlSemantics {
         let Self(value) = self;
         let normalized = AuthenticationControlText::new(value).expand_identity_text();
-        match normalized.as_str() {
-            "sign in" | "signin" | "sign on" | "signon" | "log in" | "login" | "log on"
-            | "logon" => LoginControlSemantics::SubmitLogin,
-            "sign out" | "signout" | "sign off" | "log out" | "logout" | "log off" => {
-                LoginControlSemantics::SignOut
-            }
-            _ => LoginControlSemantics::Other,
-        }
+        normalized.parse().unwrap_or(LoginControlSemantics::Other)
     }
 }
 

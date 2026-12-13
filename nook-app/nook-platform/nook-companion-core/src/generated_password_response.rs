@@ -7,7 +7,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
@@ -57,18 +57,16 @@ pub enum GeneratedPasswordResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum GeneratedPasswordResponseKind {
     Generated,
     Rejected,
 }
 
-impl Serialize for GeneratedPasswordResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<GeneratedPasswordResponseKind> for u8 {
+    fn from(value: GeneratedPasswordResponseKind) -> Self {
+        value as u8
     }
 }
 

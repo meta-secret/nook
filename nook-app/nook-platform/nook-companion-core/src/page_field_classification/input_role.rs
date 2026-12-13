@@ -1,5 +1,6 @@
 use super::{AutocompleteTokenQuery, PageInputFieldObservation, PageInputType};
 use crate::AuthenticationControlText;
+use crate::AutocompleteDetail;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Username;
@@ -71,14 +72,17 @@ pub(super) enum CredentialAutocomplete {
 impl PageInputFieldObservation {
     pub(super) fn credential_autocomplete(&self) -> CredentialAutocomplete {
         let tokens = &self.autocomplete_tokens;
-        match ["current-password", "new-password"]
-            .into_iter()
-            .find(|expected| {
-                PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
-                    tokens,
-                    expected,
-                })
-            }) {
+        match [
+            AutocompleteDetail::CurrentPassword,
+            AutocompleteDetail::NewPassword,
+        ]
+        .into_iter()
+        .find(|expected| {
+            PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
+                tokens,
+                expected: *expected,
+            })
+        }) {
             Some(_) => CredentialAutocomplete::Password,
             None => CredentialAutocomplete::Undeclared,
         }
@@ -90,7 +94,7 @@ impl PageInputFieldObservation {
         let field = self;
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "one-time-code",
+            expected: AutocompleteDetail::OneTimeCode,
         }) {
             return AuthenticationInputRole::OneTimeCode(OneTimeCode);
         }
@@ -98,7 +102,7 @@ impl PageInputFieldObservation {
         let identity = AuthenticationControlText::new(&field.identity_text).expand_identity_text();
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "cc-csc",
+            expected: AutocompleteDetail::CcCsc,
         }) || PageInputFieldObservation::one_time_code_negative(&identity)
             || PageInputFieldObservation::username_negative(&identity)
         {
@@ -110,10 +114,10 @@ impl PageInputFieldObservation {
             PageInputType::Text | PageInputType::Email | PageInputType::Tel
         ) && (PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "username",
+            expected: AutocompleteDetail::Username,
         }) || PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "email",
+            expected: AutocompleteDetail::Email,
         })) {
             return AuthenticationInputRole::Username(Username);
         }

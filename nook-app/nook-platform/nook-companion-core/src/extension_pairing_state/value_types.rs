@@ -1,7 +1,11 @@
+use serde::de::value::{Error as DecodeError, StrDeserializer};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify, strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum ExtensionConnectScope {
     VaultAccess,
@@ -17,22 +21,12 @@ pub struct UnknownExtensionConnectScope;
 impl ExtensionConnectScope {
     #[must_use]
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::VaultAccess => "vault-access",
-            Self::PasswordFilling => "password-filling",
-            Self::PasskeyManagement => "passkey-management",
-            Self::SyncProviderCredentials => "sync-provider-credentials",
-        }
+        self.into()
     }
 
     pub fn parse(value: &str) -> Result<Self, UnknownExtensionConnectScope> {
-        match value {
-            "vault-access" => Ok(Self::VaultAccess),
-            "password-filling" => Ok(Self::PasswordFilling),
-            "passkey-management" => Ok(Self::PasskeyManagement),
-            "sync-provider-credentials" => Ok(Self::SyncProviderCredentials),
-            _ => Err(UnknownExtensionConnectScope),
-        }
+        Self::deserialize(StrDeserializer::<DecodeError>::new(value))
+            .map_err(|_| UnknownExtensionConnectScope)
     }
 }
 
@@ -48,10 +42,8 @@ pub struct UnknownExtensionPairingVaultType;
 
 impl ExtensionPairingVaultType {
     pub fn parse(value: &str) -> Result<Self, UnknownExtensionPairingVaultType> {
-        match value {
-            "simple" => Ok(Self::Simple),
-            _ => Err(UnknownExtensionPairingVaultType),
-        }
+        Self::deserialize(StrDeserializer::<DecodeError>::new(value))
+            .map_err(|_| UnknownExtensionPairingVaultType)
     }
 }
 

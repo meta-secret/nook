@@ -8,7 +8,7 @@
 //! Typed runtime response boundary for website-login options.
 
 use crate::WebsiteLoginMatchAvailability;
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -90,7 +90,8 @@ pub enum WebsiteLoginOptions {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum WebsiteLoginOptionsKind {
     Ready,
     Locked,
@@ -98,12 +99,9 @@ pub enum WebsiteLoginOptionsKind {
     Rejected,
 }
 
-impl Serialize for WebsiteLoginOptionsKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<WebsiteLoginOptionsKind> for u8 {
+    fn from(value: WebsiteLoginOptionsKind) -> Self {
+        value as u8
     }
 }
 

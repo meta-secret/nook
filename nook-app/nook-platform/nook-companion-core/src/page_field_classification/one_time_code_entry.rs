@@ -68,7 +68,8 @@ impl LoginContextObservation {
 }
 
 /// Raw `inputmode` attribute; `Other` includes an absent attribute.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::AsRefStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum PageInputMode {
     Numeric,
     Other,
@@ -76,9 +77,9 @@ pub enum PageInputMode {
 
 impl From<&str> for PageInputMode {
     fn from(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "numeric" => Self::Numeric,
-            _ => Self::Other,
+        match raw.trim().eq_ignore_ascii_case(Self::Numeric.as_ref()) {
+            true => Self::Numeric,
+            false => Self::Other,
         }
     }
 }

@@ -3,7 +3,7 @@
 //! Login-picker response decoding at the content-script boundary.
 
 use super::queue::QueueExpiryMilliseconds;
-use serde::{Deserialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -63,7 +63,8 @@ pub enum LoginPickerOpenResponse {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum LoginPickerOpenResponseKind {
     Failed,
     Ready,
@@ -71,12 +72,9 @@ pub enum LoginPickerOpenResponseKind {
     Unavailable,
 }
 
-impl serde::Serialize for LoginPickerOpenResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<LoginPickerOpenResponseKind> for u8 {
+    fn from(value: LoginPickerOpenResponseKind) -> Self {
+        value as u8
     }
 }
 

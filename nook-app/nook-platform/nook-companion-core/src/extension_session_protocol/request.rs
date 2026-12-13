@@ -26,8 +26,8 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 #[tsify(type = "0 | 1")]
 pub struct PasskeyDeviceModeWire(nook_authenticator_domain::PasskeyDeviceProtectionMode);
 
@@ -46,16 +46,12 @@ impl TryFrom<u32> for PasskeyDeviceModeWire {
     }
 }
 
-impl Serialize for PasskeyDeviceModeWire {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        let value = match self.0 {
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard => 0_u32,
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker => 1_u32,
-        };
-        serializer.serialize_u32(value)
+impl From<PasskeyDeviceModeWire> for u32 {
+    fn from(value: PasskeyDeviceModeWire) -> Self {
+        match value.0 {
+            nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard => 0,
+            nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker => 1,
+        }
     }
 }
 

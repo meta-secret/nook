@@ -8,7 +8,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -34,18 +34,16 @@ pub enum AuthenticatorEnrollmentStageResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum AuthenticatorEnrollmentStageResponseKind {
     Staged,
     Rejected,
 }
 
-impl Serialize for AuthenticatorEnrollmentStageResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<AuthenticatorEnrollmentStageResponseKind> for u8 {
+    fn from(value: AuthenticatorEnrollmentStageResponseKind) -> Self {
+        value as u8
     }
 }
 
@@ -77,18 +75,16 @@ pub enum AuthenticatorEnrollmentConfirmResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum AuthenticatorEnrollmentConfirmResponseKind {
     Completed,
     Rejected,
 }
 
-impl Serialize for AuthenticatorEnrollmentConfirmResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<AuthenticatorEnrollmentConfirmResponseKind> for u8 {
+    fn from(value: AuthenticatorEnrollmentConfirmResponseKind) -> Self {
+        value as u8
     }
 }
 

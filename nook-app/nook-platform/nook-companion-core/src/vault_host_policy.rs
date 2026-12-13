@@ -29,6 +29,7 @@ impl<'a> VaultHostObservation<'a> {
         self.value
     }
 }
+use crate::browser_tab_target::WebScheme;
 use thiserror::Error;
 use url::Url;
 
@@ -70,10 +71,12 @@ impl VaultHostPolicy<'_> {
         let value = self.as_str();
         let mut url = Url::parse(value)
             .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
-        let local_http =
-            url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
-        if url.scheme() != "https" && !local_http {
-            return Err(VaultHostPolicyError::InsecureNonLocalhost);
+        match url.scheme().parse::<WebScheme>() {
+            Ok(WebScheme::Https) => {}
+            Ok(WebScheme::Http)
+                if url.host_str() == Some(KnownSimpleVault::Localhost.hostname())
+                    || url.host() == Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST)) => {}
+            Ok(WebScheme::Http) | Err(_) => return Err(VaultHostPolicyError::InsecureNonLocalhost),
         }
         match (url.username(), url.password()) {
             ("", None) => {}
@@ -199,7 +202,9 @@ impl VaultHostObservation<'_> {
     pub fn is_simple_vault_hostname(&self) -> bool {
         let hostname = self.as_str();
         let host = hostname.to_ascii_lowercase();
-        if host == "simple.nokey.sh" || host == "simple.meta-secret.io" {
+        if host == KnownSimpleVault::Nokey.hostname()
+            || host == KnownSimpleVault::MetaSecret.hostname()
+        {
             return true;
         }
         if host.starts_with("simple.") && host.ends_with(".nokey.sh") {

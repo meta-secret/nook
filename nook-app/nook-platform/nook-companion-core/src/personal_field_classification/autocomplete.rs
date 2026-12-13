@@ -77,67 +77,76 @@ enum AutocompleteToken {
 
 impl From<&str> for AutocompleteToken {
     fn from(token: &str) -> Self {
+        use crate::AutocompleteDetail as Detail;
         use AutocompleteFieldName::{Other, Personal};
         use ContactFieldName::{Contact, NonContact};
         use PersonalFieldKind as Kind;
-        let token = token.to_ascii_lowercase();
-        let name = match token.as_str() {
-            "on" | "off" => return Self::Toggle,
-            "shipping" | "billing" => return Self::AddressScope,
-            "home" | "work" | "mobile" | "fax" | "pager" => return Self::ContactHint,
-            "webauthn" => return Self::Webauthn,
-            "given-name" => Personal(Kind::GivenName),
-            "additional-name" => Personal(Kind::AdditionalName),
-            "family-name" => Personal(Kind::FamilyName),
-            "name" => Personal(Kind::FullName),
-            "bday" => Personal(Kind::BirthDate),
-            "bday-day" => Personal(Kind::BirthDay),
-            "bday-month" => Personal(Kind::BirthMonth),
-            "bday-year" => Personal(Kind::BirthYear),
-            "email" => Personal(Kind::Email),
-            "tel" | "tel-national" | "tel-local" | "tel-country-code" | "tel-area-code"
-            | "tel-local-prefix" | "tel-local-suffix" => Personal(Kind::Phone),
-            "street-address" => Personal(Kind::StreetAddress),
-            "address-line1" => Personal(Kind::AddressLine1),
-            "address-line2" => Personal(Kind::AddressLine2),
-            "address-level1" => Personal(Kind::AddressLevel1),
-            "address-level2" => Personal(Kind::AddressLevel2),
-            "postal-code" => Personal(Kind::PostalCode),
-            "country" => Personal(Kind::CountryCode),
-            "country-name" => Personal(Kind::CountryName),
-            "cc-name" | "cc-given-name" | "cc-family-name" => Personal(Kind::CardholderName),
-            "cc-number" => Personal(Kind::CardNumber),
-            "cc-exp" => Personal(Kind::CardExpiration),
-            "cc-exp-month" => Personal(Kind::CardExpirationMonth),
-            "cc-exp-year" => Personal(Kind::CardExpirationYear),
-            "cc-csc" => Personal(Kind::CardSecurityCode),
-            "tel-extension" | "impp" => Other(Contact),
-            "honorific-prefix"
-            | "honorific-suffix"
-            | "nickname"
-            | "username"
-            | "new-password"
-            | "current-password"
-            | "one-time-code"
-            | "organization-title"
-            | "organization"
-            | "address-line3"
-            | "address-level3"
-            | "address-level4"
-            | "cc-additional-name"
-            | "cc-type"
-            | "transaction-currency"
-            | "transaction-amount"
-            | "language"
-            | "sex"
-            | "url"
-            | "photo" => Other(NonContact),
-            other => {
-                return match other.strip_prefix("section-") {
-                    Some(_) => Self::Section,
-                    None => Self::Unknown,
-                };
+        let Ok(detail) = token.parse::<Detail>() else {
+            return match token.to_ascii_lowercase().strip_prefix("section-") {
+                Some(_) => Self::Section,
+                None => Self::Unknown,
+            };
+        };
+        let name = match detail {
+            Detail::On | Detail::Off => return Self::Toggle,
+            Detail::Shipping | Detail::Billing => return Self::AddressScope,
+            Detail::Home | Detail::Work | Detail::Mobile | Detail::Fax | Detail::Pager => {
+                return Self::ContactHint;
             }
+            Detail::Webauthn => return Self::Webauthn,
+            Detail::GivenName => Personal(Kind::GivenName),
+            Detail::AdditionalName => Personal(Kind::AdditionalName),
+            Detail::FamilyName => Personal(Kind::FamilyName),
+            Detail::Name => Personal(Kind::FullName),
+            Detail::Bday => Personal(Kind::BirthDate),
+            Detail::BdayDay => Personal(Kind::BirthDay),
+            Detail::BdayMonth => Personal(Kind::BirthMonth),
+            Detail::BdayYear => Personal(Kind::BirthYear),
+            Detail::Email => Personal(Kind::Email),
+            Detail::Tel
+            | Detail::TelNational
+            | Detail::TelLocal
+            | Detail::TelCountryCode
+            | Detail::TelAreaCode
+            | Detail::TelLocalPrefix
+            | Detail::TelLocalSuffix => Personal(Kind::Phone),
+            Detail::StreetAddress => Personal(Kind::StreetAddress),
+            Detail::AddressLine1 => Personal(Kind::AddressLine1),
+            Detail::AddressLine2 => Personal(Kind::AddressLine2),
+            Detail::AddressLevel1 => Personal(Kind::AddressLevel1),
+            Detail::AddressLevel2 => Personal(Kind::AddressLevel2),
+            Detail::PostalCode => Personal(Kind::PostalCode),
+            Detail::Country => Personal(Kind::CountryCode),
+            Detail::CountryName => Personal(Kind::CountryName),
+            Detail::CcName | Detail::CcGivenName | Detail::CcFamilyName => {
+                Personal(Kind::CardholderName)
+            }
+            Detail::CcNumber => Personal(Kind::CardNumber),
+            Detail::CcExp => Personal(Kind::CardExpiration),
+            Detail::CcExpMonth => Personal(Kind::CardExpirationMonth),
+            Detail::CcExpYear => Personal(Kind::CardExpirationYear),
+            Detail::CcCsc => Personal(Kind::CardSecurityCode),
+            Detail::TelExtension | Detail::Impp => Other(Contact),
+            Detail::HonorificPrefix
+            | Detail::HonorificSuffix
+            | Detail::Nickname
+            | Detail::Username
+            | Detail::NewPassword
+            | Detail::CurrentPassword
+            | Detail::OneTimeCode
+            | Detail::OrganizationTitle
+            | Detail::Organization
+            | Detail::AddressLine3
+            | Detail::AddressLevel3
+            | Detail::AddressLevel4
+            | Detail::CcAdditionalName
+            | Detail::CcType
+            | Detail::TransactionCurrency
+            | Detail::TransactionAmount
+            | Detail::Language
+            | Detail::Sex
+            | Detail::Url
+            | Detail::Photo => Other(NonContact),
         };
         Self::FieldName(name)
     }

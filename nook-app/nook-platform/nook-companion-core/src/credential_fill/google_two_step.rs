@@ -73,24 +73,26 @@ impl From<GoogleLoginPageUrl> for String {
     }
 }
 
+#[derive(strum::EnumString)]
 enum GoogleLoginRoute {
+    #[strum(serialize = "/v3/signin/identifier")]
     Identifier,
+    #[strum(serialize = "/v3/signin/challenge/pwd")]
     PasswordChallenge,
+    #[strum(disabled)]
     Unrelated,
 }
 
 impl GoogleLoginPageUrl {
+    const ORIGIN: &str = "https://accounts.google.com";
+
     fn route(&self) -> GoogleLoginRoute {
         let Self(url) = self;
         match url.origin().ascii_serialization().as_str() {
-            "https://accounts.google.com" => {}
+            Self::ORIGIN => {}
             _ => return GoogleLoginRoute::Unrelated,
         }
-        match url.path() {
-            "/v3/signin/identifier" => GoogleLoginRoute::Identifier,
-            "/v3/signin/challenge/pwd" => GoogleLoginRoute::PasswordChallenge,
-            _ => GoogleLoginRoute::Unrelated,
-        }
+        url.path().parse().unwrap_or(GoogleLoginRoute::Unrelated)
     }
 }
 
@@ -249,7 +251,7 @@ impl GoogleLoginPageObservation {
             controls
                 if controls
                     .iter()
-                    .all(|control| control.source_origin == "https://accounts.google.com") => {}
+                    .all(|control| control.source_origin == GoogleLoginPageUrl::ORIGIN) => {}
             _ => return GoogleLoginFieldStage::Ineligible,
         }
         let AuthenticationWorkflowMatch::Matched(classified) = workflow else {

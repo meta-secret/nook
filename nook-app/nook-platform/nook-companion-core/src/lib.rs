@@ -39,6 +39,8 @@ pub use personal_field_classification::{
     PersonalFieldGroup, PersonalFieldKind, PersonalFillField, PersonalFillOpportunity,
     PersonalFillPlan, PersonalFillScope, PersonalFillUnavailability,
 };
+mod autocomplete_detail;
+pub use autocomplete_detail::AutocompleteDetail;
 mod domain_numbers;
 mod extension_consent;
 mod extension_pairing_state;
@@ -118,8 +120,8 @@ pub use authentication_workflow_response::{
     AuthenticationWorkflowSnapshotResponseDecodeError, AuthenticationWorkflowSnapshotResponseKind,
     AuthenticationWorkflowSnapshotResponseWire, AuthenticationWorkflowSnapshotWire,
     WebsiteLoginMatchAvailability, WebsiteLoginMatchAvailabilityKind,
-    WebsiteLoginMatchAvailabilityWire, WebsiteLoginMatchAvailabilityWithCountWire,
-    WebsiteLoginMatchAvailabilityWithoutCountWire, WidgetLoginDescription, WidgetLoginMatches,
+    WebsiteLoginMatchAvailabilityWire, WebsiteLoginMatchCountWire, WidgetLoginDescription,
+    WidgetLoginMatches,
 };
 pub use authenticator_backup_attach_response::{
     AuthenticatorBackupAttachResponse, AuthenticatorBackupAttachResponseDecodeError,

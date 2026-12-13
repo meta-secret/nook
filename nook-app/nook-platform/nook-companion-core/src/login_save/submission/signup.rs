@@ -3,6 +3,7 @@ use super::{
     LoginCapturedFieldIndex, LoginSubmissionDecision, LoginSubmissionEvent, LoginSubmissionField,
     LoginSubmissionIntent, LoginSubmissionObservation, LoginSubmissionTarget,
 };
+use crate::AutocompleteDetail;
 use crate::credential_fill::field::{
     Credential, CredentialRole, Editability, Index, NewPassword, Observation, Password,
 };
@@ -230,7 +231,7 @@ impl SignupScope<'_> {
             .is_some_and(|field| {
                 PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                     tokens: &field.autocomplete_tokens,
-                    expected: "username",
+                    expected: AutocompleteDetail::Username,
                 })
             })
     }

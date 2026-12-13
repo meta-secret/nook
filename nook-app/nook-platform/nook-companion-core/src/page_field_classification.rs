@@ -6,6 +6,7 @@
 //! which identity strings count as username, OTP, passkey, or manual-checkpoint
 //! signals used to build authentication workflow observations in the host.
 
+use crate::AutocompleteDetail;
 use control_identity::AuthenticationControlIdentity as ControlIdentity;
 use form_identity::{
     AuthenticationRouteIdentity as RouteIdentity, CredentialDestination, DestinationPolicy,
@@ -69,9 +70,11 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Portable HTML input type bucket for auth classification.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::EnumString)]
 #[serde(rename_all = "kebab-case")]
+#[strum(serialize_all = "kebab-case", ascii_case_insensitive)]
 pub enum PageInputType {
+    #[strum(serialize = "", serialize = "text")]
     Text,
     Email,
     Tel,
@@ -83,14 +86,7 @@ pub enum PageInputType {
 impl PageInputType {
     #[must_use]
     pub fn parse(value: &str) -> Self {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "" | "text" => Self::Text,
-            "email" => Self::Email,
-            "tel" => Self::Tel,
-            "number" => Self::Number,
-            "password" => Self::Password,
-            _ => Self::Other,
-        }
+        value.trim().parse().unwrap_or(Self::Other)
     }
 }
 
@@ -172,7 +168,7 @@ impl LoginContextObservation {
 #[derive(Clone, Copy)]
 pub struct AutocompleteTokenQuery<'a> {
     pub tokens: &'a [String],
-    pub expected: &'a str,
+    pub expected: AutocompleteDetail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -497,7 +493,7 @@ impl PageInputFieldObservation {
         }
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "username",
+            expected: AutocompleteDetail::Username,
         }) {
             return AuthenticationUsernameEvidence::Explicit;
         }
@@ -508,7 +504,7 @@ impl PageInputFieldObservation {
             && field.autocomplete_tokens.len() == 1
             && PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                 tokens: &field.autocomplete_tokens,
-                expected: "tel-national",
+                expected: AutocompleteDetail::TelNational,
             })
             && identity == "tel national phone number or email"
         {
@@ -516,13 +512,13 @@ impl PageInputFieldObservation {
         }
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "email",
+            expected: AutocompleteDetail::Email,
         }) {
             return if PageInputFieldObservation::username_negative(&identity) {
                 AuthenticationUsernameEvidence::Generic
             } else if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                 tokens: &field.autocomplete_tokens,
-                expected: "webauthn",
+                expected: AutocompleteDetail::Webauthn,
             }) {
                 AuthenticationUsernameEvidence::WebAuthnEmail
             } else if matches!(field.login_context, PageLoginContext::Authentication) {
@@ -647,7 +643,7 @@ impl PageInputFieldObservation {
         let AutocompleteTokenQuery { tokens, expected } = request;
         tokens
             .iter()
-            .any(|token| token.eq_ignore_ascii_case(expected))
+            .any(|token| token.parse::<AutocompleteDetail>() == Ok(expected))
     }
 }
 

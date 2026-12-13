@@ -6,7 +6,7 @@
 //! This module owns whether those signals are sufficient to treat a workflow
 //! as complete before durably creating or replacing credentials.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -91,8 +91,8 @@ impl AuthenticationOutcomeDecision {
 
 /// Classification of collected outcome evidence.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationOutcomeVerdict {
     Sufficient,
     Insufficient,
@@ -118,12 +118,9 @@ impl AuthenticationOutcomeVerdict {
     }
 }
 
-impl Serialize for AuthenticationOutcomeVerdict {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationOutcomeVerdict> for u32 {
+    fn from(value: AuthenticationOutcomeVerdict) -> Self {
+        value as u32
     }
 }
 
