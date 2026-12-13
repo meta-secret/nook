@@ -471,6 +471,7 @@ class CloudKitTokenHandoff implements CloudKitAuthTokenStore {
 /** Owns the browser runtime resources shared by these interactions. */
 class CloudKitRuntime {
   private tokenHandoff = new CloudKitTokenHandoff();
+  private readonly configuredMounts = new WeakSet<HTMLElement>();
 
   get handoff(): CloudKitTokenHandoff {
     return this.tokenHandoff;
@@ -588,6 +589,16 @@ class CloudKitRuntime {
     );
   }
 
+  private prepareControlMount(id: string): void {
+    const mount = this.cloudKitElementById(id);
+    if (mount.kind === CloudKitElementLookupKind.Missing) return;
+    const { element } = mount;
+    // CloudKit appends its controls. A retry can reuse the same mount with a
+    // fresh token handoff, so detach the previous controls before configuring.
+    if (this.configuredMounts.has(element)) element.replaceChildren();
+    this.configuredMounts.add(element);
+  }
+
   async initialize(): Promise<Result<CloudKitGlobal, OAuthFailure>> {
     const handoff = this.handoff;
     const loaded = await this.loadCloudKitScript();
@@ -625,6 +636,8 @@ class CloudKitRuntime {
       },
     };
     try {
+      this.prepareControlMount(CLOUDKIT_SIGN_IN_BUTTON_ID);
+      this.prepareControlMount(CLOUDKIT_SIGN_OUT_BUTTON_ID);
       loaded.value.configure(configureArgs);
       return ok(loaded.value);
     } catch {
