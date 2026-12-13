@@ -247,7 +247,7 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("clean fixture"))?;
         manager
-            .finish_pin_device_protection("resume-pin-fixture".to_owned())
+            .legacy_pin_fixture("resume-pin-fixture".to_owned())
             .await
             .map_err(|_| anyhow::anyhow!("protect fixture"))?;
         let device = manager.device_identity()?;

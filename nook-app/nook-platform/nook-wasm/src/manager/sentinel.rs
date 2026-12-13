@@ -31,6 +31,7 @@ mod sentinel_policy;
 mod unlock_finalization;
 
 pub use delivery::NookSentinelStoredDeliveriesRequest;
+pub(crate) use genesis_finalization::PendingSentinelGenesisFinalization;
 
 #[cfg(test)]
 use super::VaultCryptoState;
@@ -43,10 +44,28 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredSentinelGenesisDelivery {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct StoredSentinelGenesisDelivery {
     request: nook_core::SentinelGenesisRequest,
     delivery: nook_core::SentinelGenesisShareDelivery,
+}
+
+impl StoredSentinelGenesisDelivery {
+    pub(crate) fn validate_for_storage(
+        store_id: &str,
+        device_id: &str,
+        json: &str,
+    ) -> Result<(), NookError> {
+        let stored: Self = serde_json::from_str(json)
+            .map_err(|_| NookError::invariant("Invalid Sentinel delivery."))?;
+        if stored.delivery.store_id.as_str() != store_id
+            || stored.delivery.device_id.as_str() != device_id
+        {
+            return Err(MultiDeviceError::SentinelGenesisDeliveryRecipientMismatch.into());
+        }
+        stored.delivery.validate_for_storage(&stored.request)?;
+        Ok(())
+    }
 }
 
 #[wasm_bindgen]
@@ -759,8 +778,8 @@ mod tests {
             ))
         ));
 
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
         let loaded = manager.load_stored_vault_or_sentinel_ceremony(&yaml, &identity)?;
         assert_eq!(loaded.secrets_key, keys.secrets_key);
         assert_eq!(loaded.members_key, keys.members_key);

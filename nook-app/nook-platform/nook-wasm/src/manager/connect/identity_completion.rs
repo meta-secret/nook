@@ -156,7 +156,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         let identity = nook_core::DeviceIdentity::generate()?;
-        manager.set_test_device_identity(&identity);
+        manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.initialize_empty().await?;
         manager.ensure_identity_after_connect(&identity).await?;

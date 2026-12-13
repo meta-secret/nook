@@ -27,7 +27,7 @@ impl CatalogPairingFixture {
             .await
             .map_err(|_| anyhow::anyhow!("begin independent extension identity"))?;
         extension
-            .finish_pin_device_protection("synthetic extension pin".to_owned())
+            .legacy_pin_fixture("synthetic extension pin".to_owned())
             .await
             .map_err(|_| anyhow::anyhow!("protect independent extension identity"))?;
         let device = extension.device_identity()?;
@@ -72,7 +72,7 @@ impl CatalogPairingFixture {
 
     fn select(self, fixture: &mut ImportFixture) {
         fixture.device_id = self.device.app_id().as_str().to_owned();
-        fixture.device_secret = self.device.secret_string().into_inner();
+        fixture.device_secret = self.device.secret_string().into_inner().into();
         fixture.device_public_key = self.device.public_key();
         fixture.signing_public_key = self.signing_key;
     }
@@ -234,7 +234,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
     let auth_id = pairing.device.auth_id().to_string();
     let device_id = pairing.device.app_id().clone();
     let mut receiver = NookVaultManager::new();
-    receiver.use_unlocked_app_key(&pairing.device, String::new());
+    receiver.use_unlocked_app_key(&pairing.device, Default::default());
     receiver
         .begin_vault_session(target.as_str())
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;

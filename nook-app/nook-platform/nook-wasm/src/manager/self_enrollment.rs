@@ -180,7 +180,7 @@ mod browser_tests {
         let joiner_identity = DeviceIdentity::generate()?;
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
-        manager.device.identity_private_key = owner_identity.secret_string().into_inner();
+        manager.protect_test_identity(&owner_identity).await?;
         manager.apply_genesis_vault_keys(&owner_identity, &keys)?;
         manager.bootstrap_event_log_genesis().await?;
         let records = manager.vault.meta.to_stored_records();

@@ -24,8 +24,10 @@ impl NookVaultManager {
         access_token: String,
         store_id: String,
     ) -> Result<(), crate::NookRejection> {
+        let access_token = zeroize::Zeroizing::new(access_token);
         let store_id = StoreId::parse(&store_id)?;
         let token = crate::DriveStorageClient::access_token(&access_token)?;
+        drop(access_token);
         let root = crate::DriveStorageClient::new(&token)
             .existing_nook_root()
             .await?;

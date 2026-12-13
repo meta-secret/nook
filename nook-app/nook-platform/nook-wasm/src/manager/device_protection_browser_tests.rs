@@ -32,7 +32,7 @@ async fn device_protection_projection_and_material_guards_fail_closed()
     );
 
     let identity = nook_core::DeviceIdentity::generate()?;
-    manager.device.identity_private_key = identity.secret_string().into_inner();
+    manager.device.identity_private_key = identity.secret_string().into_inner().into();
     assert_eq!(
         manager.device_protection_status().await?,
         nook_core::DeviceProtectionStatus::Unlocked
@@ -93,7 +93,7 @@ async fn pin_device_protection_roundtrip_restores_identity() -> Result<(), crate
     manager.delete_local_browser_data().await?;
 
     manager
-        .finish_pin_device_protection("coverage-pin".to_owned())
+        .legacy_pin_fixture("coverage-pin".to_owned())
         .await?;
     assert_eq!(
         manager.device_protection_device_mode().await?,

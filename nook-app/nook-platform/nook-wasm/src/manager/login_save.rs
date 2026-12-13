@@ -32,15 +32,6 @@ struct SavedLoginCandidate {
     login: LoginSecret,
 }
 
-impl Drop for SavedLoginCandidate {
-    fn drop(&mut self) {
-        self.login.website_url.zeroize();
-        self.login.username.zeroize();
-        self.login.password.zeroize();
-        self.login.notes.zeroize();
-    }
-}
-
 impl LoginSaveTarget {
     fn from_external(raw: &str) -> Self {
         if raw.is_empty() {
@@ -68,7 +59,7 @@ impl NookVaultManager {
             };
             let mut record =
                 nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(id)?;
-            let SecretValue::Login(login) = &record.data else {
+            let SecretValue::Login(login) = &mut record.data else {
                 record.zeroize_plaintext();
                 continue;
             };
@@ -83,9 +74,9 @@ impl NookVaultManager {
             owned_logins.push(SavedLoginCandidate {
                 secret_id: id.clone(),
                 login: LoginSecret {
-                    website_url: login.website_url.clone(),
-                    username: login.username.clone(),
-                    password: login.password.clone(),
+                    website_url: std::mem::take(&mut login.website_url),
+                    username: std::mem::take(&mut login.username),
+                    password: std::mem::take(&mut login.password),
                     notes: String::new(),
                 },
             });
@@ -182,7 +173,6 @@ impl NookVaultManager {
         .map_err(|error| NookError::Database(error.to_string()))?;
         username.zeroize();
         password.zeroize();
-        let data = yaml.as_str().to_owned();
         let secret_type = SecretType::Login;
 
         if decision == NookWebsiteLoginSaveDecision::Update {
@@ -192,16 +182,26 @@ impl NookVaultManager {
                 ));
             };
             let new_id = nook_core::SecretId::generate()?.to_string();
-            self.replace_secret(old_id.to_string(), new_id, secret_type, data)
-                .await
-                .map_err(|_| {
-                    NookError::Database("Failed to replace the website login.".to_owned())
-                })?;
+            self.replace_secret_with_projection_verification(
+                super::secrets::SecretReplacementInput {
+                    old_id: old_id.to_string(),
+                    new_id,
+                    secret_type,
+                    data: yaml,
+                    verification: super::secrets::SecretProjectionVerification::None,
+                },
+            )
+            .await
+            .map_err(|_| NookError::Database("Failed to replace the website login.".to_owned()))?;
         } else {
             let id = nook_core::SecretId::generate()?.to_string();
-            self.add_secret(id, secret_type, data).await.map_err(|_| {
-                NookError::Database("Failed to create the website login.".to_owned())
-            })?;
+            self.add_secret_inner(super::secrets::SecretAdditionInput {
+                id,
+                secret_type,
+                data: yaml,
+            })
+            .await
+            .map_err(|_| NookError::Database("Failed to create the website login.".to_owned()))?;
         }
         Ok(())
     }
@@ -492,8 +492,10 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn generic_iframe_marker_is_rejected_at_typed_commit_boundary() -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
-        manager.device.identity_private_key =
-            DeviceIdentity::generate()?.secret_string().into_inner();
+        manager.device.identity_private_key = DeviceIdentity::generate()?
+            .secret_string()
+            .into_inner()
+            .into();
         let request = SubmittedWebsiteLoginSaveRequest {
             origin: LoginSubmissionPageUrl::try_from("https://example.com".to_owned())?,
             username: serde_json::from_str("\"alice\"")?,
@@ -533,8 +535,10 @@ mod browser_tests {
     async fn marker_without_route_or_new_control_is_rejected_at_typed_commit_boundary()
     -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
-        manager.device.identity_private_key =
-            DeviceIdentity::generate()?.secret_string().into_inner();
+        manager.device.identity_private_key = DeviceIdentity::generate()?
+            .secret_string()
+            .into_inner()
+            .into();
         assert!(manager.ensure_login_save_extension_capability().is_ok());
         assert!(manager.vault.crypto.get().is_ok());
         for transition in [

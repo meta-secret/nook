@@ -195,12 +195,22 @@ impl NookVaultManager {
 }
 
 #[cfg(test)]
+impl StoredSentinelGenesisDelivery {
+    pub(crate) fn fixture() -> anyhow::Result<(String, String, String)> {
+        let (request, delivery, _) = tests::delivery_fixture()?;
+        Ok((
+            delivery.store_id.as_str().to_owned(),
+            delivery.device_id.as_str().to_owned(),
+            serde_json::to_string(&Self { request, delivery })?,
+        ))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[cfg(test)]
     use nook_core::CheckedSentinelGenesisResponse;
-    #[cfg(test)]
-    use nook_core::StoreId;
     #[cfg(test)]
     use nook_core::VaultType;
     use nook_core::{
@@ -210,10 +220,10 @@ mod tests {
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    pub(crate) fn delivery_fixture() -> anyhow::Result<(
+    fn genesis_fixture() -> anyhow::Result<(
+        DeviceIdentity,
         SentinelGenesisRequest,
-        SentinelGenesisShareDelivery,
-        StoredSecretRecord,
+        nook_core::SentinelGenesisOutput,
     )> {
         let owner = DeviceIdentity::generate()?;
         let member = DeviceIdentity::generate()?;
@@ -235,12 +245,29 @@ mod tests {
             .and_then(CheckedSentinelGenesisResponse::sign)?;
         let session = session.collect(response)?;
         let request = session.request().clone();
-        let store_id = StoreId::generate()?;
-        let issued = session
-            .prepare(owner_signing.signing_key())?
-            .issue(&store_id)?;
+        let issued = nook_core::SentinelGenesisOutput::from_ready(
+            session.prepare(owner_signing.signing_key())?,
+        )?;
+        Ok((member, request, issued))
+    }
+
+    impl crate::manager::PendingSentinelGenesisFinalization {
+        pub(crate) fn fixture() -> anyhow::Result<String> {
+            let (_, request, output) = genesis_fixture()?;
+            let pending =
+                Self::from_output(output, request, crate::manager::VaultNameState::Unnamed)?;
+            Ok(serde_json::to_string(&pending)?)
+        }
+    }
+
+    pub(crate) fn delivery_fixture() -> anyhow::Result<(
+        SentinelGenesisRequest,
+        SentinelGenesisShareDelivery,
+        StoredSecretRecord,
+    )> {
+        let (member, request, issued) = genesis_fixture()?;
         let delivery = issued
-            .deliveries
+            .participant_deliveries
             .into_iter()
             .find(|delivery| delivery.device_id == *member.device_id())
             .ok_or_else(|| anyhow::anyhow!("member delivery must exist"))?;
@@ -251,6 +278,29 @@ mod tests {
             })?
             .into_record()?;
         Ok((request, delivery, record))
+    }
+
+    #[wasm_bindgen_test]
+    fn storage_requires_the_signed_delivery_for_that_store_and_recipient() -> anyhow::Result<()> {
+        let (store, device, json) = StoredSentinelGenesisDelivery::fixture()?;
+        StoredSentinelGenesisDelivery::validate_for_storage(&store, &device, &json)?;
+        assert!(
+            StoredSentinelGenesisDelivery::validate_for_storage("other", &device, &json).is_err()
+        );
+        assert!(
+            StoredSentinelGenesisDelivery::validate_for_storage(&store, "other", &json).is_err()
+        );
+        let mut stored: StoredSentinelGenesisDelivery = serde_json::from_str(&json)?;
+        stored.delivery.signature.clear();
+        assert!(
+            StoredSentinelGenesisDelivery::validate_for_storage(
+                &store,
+                &device,
+                &serde_json::to_string(&stored)?,
+            )
+            .is_err()
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]

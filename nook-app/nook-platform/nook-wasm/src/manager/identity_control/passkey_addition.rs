@@ -93,7 +93,9 @@ impl NookVaultManager {
             .await?;
         if selection == AddedIdentitySelection::InUse {
             self.reset_vault_session();
-            self.use_unlocked_app_key(&passkey.app_key, passkey.signer.into_inner());
+            let signing =
+                nook_core::SigningIdentity::from_seed_hex_stored(passkey.signer.as_str())?;
+            self.use_unlocked_app_key(&passkey.app_key, signing.public_key());
             self.device.ceremony_rp = passkey.ceremony_rp;
         }
         Ok(NookIdentityAdded {
@@ -256,7 +258,7 @@ mod browser_tests {
             if expected == AddedIdentitySelection::BesideIdentityInUse {
                 WasmFixture::js(
                     manager
-                        .finish_pin_device_protection("other browser pin".to_owned())
+                        .legacy_pin_fixture("other browser pin".to_owned())
                         .await,
                 )?;
             }

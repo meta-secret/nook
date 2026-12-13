@@ -13,7 +13,8 @@ use crate::{NookDatabase, NookError};
 use identity_record::{LocalIdentityRecovery, PendingSimpleGenesis};
 use nook_core::{AppId, IdentityId, PublicKeyringLabel};
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
+#[cfg(test)]
+use zeroize::Zeroizing;
 
 use super::{NookVaultManager, StorageSession};
 
@@ -21,7 +22,6 @@ const DEFAULT_IDENTITY_LABEL: &str = "Personal";
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::IdbPutStringRequest;
-use crate::IdentityDbSaveProtectedLocalIdentity;
 use crate::storage::identity_record::{
     IdentityDbSaveProtectedMember, MemberSigner, NewIdentityScope, ProtectedIdentityTarget,
 };
@@ -52,7 +52,19 @@ impl NookVaultManager {
         signer: MemberSigner<'_>,
     ) -> Result<String, NookError> {
         let pending_label = self.device.pending_local_identity_label.clone();
-        let (label, target) = match &pending_label {
+        let (label, target) = Self::identity_target(&pending_label);
+        self.save_and_adopt_member(IdentityDbSaveProtectedMember {
+            app_key: &app_key,
+            record,
+            label,
+            signer,
+            target,
+        })
+        .await
+    }
+
+    fn identity_target(pending: &LocalIdentityCreation) -> (&str, ProtectedIdentityTarget<'_>) {
+        match pending {
             LocalIdentityCreation::Creating(label) => (
                 label.as_str(),
                 ProtectedIdentityTarget::New(NewIdentityScope::Additional),
@@ -64,15 +76,32 @@ impl NookVaultManager {
             LocalIdentityCreation::ExistingIdentity => {
                 (DEFAULT_IDENTITY_LABEL, ProtectedIdentityTarget::Existing)
             }
-        };
-        self.save_and_adopt_member(IdentityDbSaveProtectedMember {
+        }
+    }
+
+    /// Historical wrapped records are admitted only by fixture storage.
+    #[cfg(test)]
+    pub(crate) async fn legacy_pin_fixture(
+        &mut self,
+        pin: String,
+    ) -> Result<(), crate::NookRejection> {
+        let pin = Zeroizing::new(pin);
+        let app_key = nook_core::AppKey::generate()?;
+        let record =
+            nook_core::DeviceIdentityProtection::new(&app_key.secret_string()).with_pin(&pin)?;
+        let (label, target) = Self::identity_target(&self.device.pending_local_identity_label);
+        let saved = NookDatabase::save_legacy_member_fixture(IdentityDbSaveProtectedMember {
             app_key: &app_key,
-            record,
+            record: &record,
             label,
-            signer,
+            signer: MemberSigner::Installation,
             target,
         })
-        .await
+        .await?;
+        self.reset_local_identity_session();
+        self.use_unlocked_app_key(&app_key, saved.signing_public_key);
+        self.device.pending_local_identity_label = LocalIdentityCreation::ExistingIdentity;
+        Ok(())
     }
 
     pub(in crate::manager) async fn save_invited_device(
@@ -105,7 +134,7 @@ impl NookVaultManager {
         }
 
         self.reset_local_identity_session();
-        self.use_unlocked_app_key(app_key, saved.signing_seed);
+        self.use_unlocked_app_key(app_key, saved.signing_public_key);
         self.device.pending_local_identity_label = LocalIdentityCreation::ExistingIdentity;
         Ok(self.device.id.clone())
     }
@@ -115,24 +144,12 @@ impl NookVaultManager {
         app_key: nook_core::AppKey,
         record: &nook_core::WrappedDeviceIdentity,
     ) -> Result<(), NookError> {
-        let signing_seed = if matches!(
-            NookDatabase::load_entry_for_app_id(app_key.app_id()).await?,
-            StoredIdentityProtection::Protected(_)
-        ) {
-            LocalIdentitySigner { app_key: &app_key }
-                .load_or_create()
-                .await?
-        } else {
-            NookDatabase::save_protected_local_identity(IdentityDbSaveProtectedLocalIdentity {
-                app_key: &app_key,
-                record,
-                label: DEFAULT_IDENTITY_LABEL,
-            })
-            .await?
-            .signing_seed
-        };
+        // Unlock never recreates a retired entry or writes a replacement key.
+        let signing_public_key = LocalIdentitySigner { app_key: &app_key }
+            .load_after_unlock(record)
+            .await?;
         self.reset_local_identity_session();
-        self.use_unlocked_app_key(&app_key, signing_seed);
+        self.use_unlocked_app_key(&app_key, signing_public_key);
         Ok(())
     }
 
@@ -141,13 +158,12 @@ impl NookVaultManager {
     pub(in crate::manager) fn use_unlocked_app_key(
         &mut self,
         app_key: &nook_core::AppKey,
-        signing_seed: String,
+        signing_public_key: nook_core::DeviceSigningPublicKey,
     ) {
         self.device.id = app_key.app_id().to_string();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
-        self.device.identity_private_key.zeroize();
-        self.device.identity_private_key = app_key.secret_string().into_inner();
-        self.event_log.signing_seed = signing_seed;
+        self.device.identity_private_key = app_key.secret_string().into_inner().into();
+        self.event_log.signing_public_key = signing_public_key;
     }
 }
 
@@ -356,7 +372,7 @@ mod browser_tests {
             .await
             .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
         manager
-            .finish_pin_device_protection("personal identity pin".to_owned())
+            .legacy_pin_fixture("personal identity pin".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("protect personal identity: {error:?}"))?;
         let personal_app_id = manager.device.public_app_id();
@@ -365,13 +381,13 @@ mod browser_tests {
             .await
             .map_err(|error| anyhow::anyhow!("begin work identity: {error:?}"))?;
         manager
-            .finish_pin_device_protection("work identity pin".to_owned())
+            .legacy_pin_fixture("work identity pin".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("protect work identity: {error:?}"))?;
         assert_ne!(manager.device.public_app_id(), personal_app_id);
 
         manager.device.id.clone_from(&personal_app_id);
-        manager.device.identity_private_key.clear();
+        manager.device.identity_private_key = Default::default();
         let previous_app_id = manager
             .activate_local_identity_for_app_id(personal_app_id.clone())
             .await
@@ -402,7 +418,7 @@ mod browser_tests {
         };
         assert_eq!(listed_key.app_id.as_str(), personal_app_id);
         assert_eq!(manager.device.public_app_id(), personal_app_id);
-        assert!(manager.device.identity_private_key.is_empty());
+        assert!(!manager.device.has_private_key());
         manager
             .delete_local_browser_data()
             .await

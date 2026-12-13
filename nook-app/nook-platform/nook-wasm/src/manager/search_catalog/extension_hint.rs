@@ -10,10 +10,10 @@ use nook_core::{
     SearchCatalogHintContext, SearchCatalogHintSignRequest, SecretSearchCatalog,
     SignedSearchCatalogHint, StoreId, SymmetricKey, VaultType,
 };
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Deserializer, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
 
 use super::NookVaultManager;
 
@@ -101,15 +101,13 @@ impl NookVaultManager {
         let mut remaining = EncodedSearchCatalogHint::MAX_BYTES - ENVELOPE_OVERHEAD_BYTES;
         for index in 0..SECRET_SEARCH_CATALOG_BUCKET_COUNT {
             let bucket = index.into();
-            if let SearchCatalogBucketPayload::Json(mut json) = sparse.bucket_json(bucket)? {
+            if let SearchCatalogBucketPayload::Json(json) = sparse.bucket_json(bucket)? {
                 // Base64 armor expands the payload by at least one third.
+                let json = json.expose_secret();
                 if BUCKET_OVERHEAD_BYTES + json.len() + json.len().div_ceil(3) > remaining {
-                    json.zeroize();
                     return Ok(NookEncryptedSearchCatalogHint::Absent);
                 }
-                let ciphertext = crypto.encrypt_value(&json);
-                json.zeroize();
-                let ciphertext = ciphertext?;
+                let ciphertext = crypto.encrypt_value(json)?;
                 let armor = ciphertext.as_str();
                 let escaped_newlines = armor
                     .bytes()
@@ -194,7 +192,7 @@ impl NookVaultManager {
             || self.vault.architecture.vault_type != VaultType::Simple
             || self.vault.store_id != store_id.as_str()
             || !self.vault.crypto.is_unlocked()
-            || self.device.identity_private_key.is_empty()
+            || !self.device.has_private_key()
         {
             return Ok(NookEncryptedSearchCatalogHint::Absent);
         }

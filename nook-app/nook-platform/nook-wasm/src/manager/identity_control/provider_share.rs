@@ -208,11 +208,7 @@ mod browser_tests {
     async fn unlocked_web_app() -> anyhow::Result<NookVaultManager> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .finish_pin_device_protection("web app pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.legacy_pin_fixture("web app pin".to_owned()).await)?;
         Ok(manager)
     }
 

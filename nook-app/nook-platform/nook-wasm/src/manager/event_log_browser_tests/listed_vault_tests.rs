@@ -122,13 +122,16 @@ async fn listed_vault_unrelated_device_cannot_mint_a_signer_or_cache_the_vault()
     let (mut manager, previous) = replacement_manager(&fixture).await?;
     NookDatabase::remove_local_vault(target.as_str()).await?;
     let unrelated = DeviceIdentity::generate()?;
-    manager.use_unlocked_app_key(&unrelated, String::new());
+    manager.use_unlocked_app_key(&unrelated, Default::default());
     assert!(matches!(
         NookDatabase::load_signing_seed().await?,
         StoredSigningSeed::Missing
     ));
-    for seed in [String::new(), SigningIdentity::generate()?.1.into_inner()] {
-        manager.event_log.signing_seed = seed.clone();
+    for key in [
+        nook_core::DeviceSigningPublicKey::Unavailable,
+        SigningIdentity::generate()?.0.public_key(),
+    ] {
+        manager.event_log.signing_public_key = key.clone();
         assert!(
             manager
                 .open_listed_vault(&source, target.as_str(), 20)
@@ -136,7 +139,7 @@ async fn listed_vault_unrelated_device_cannot_mint_a_signer_or_cache_the_vault()
                 .is_err()
         );
         assert_eq!(manager.vault.store_id, previous);
-        assert_eq!(manager.event_log.signing_seed, seed);
+        assert_eq!(manager.event_log.signing_public_key, key);
         assert_eq!(
             NookDatabase::get_active_vault_id().await?,
             ActiveVaultScope::StoreId(previous.clone())

@@ -147,8 +147,8 @@ impl NookVaultManager {
             self.clear_vault_keys();
             return Err(error);
         }
-        self.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        self.vault.members_key = keys.members_key.as_str().to_owned();
+        self.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        self.vault.members_key = keys.members_key.as_str().to_owned().into();
         self.vault.crypto = VaultCryptoState::Unlocked(crypto);
         self.event_log.key_epoch = next_epoch;
         Ok(())
@@ -282,7 +282,7 @@ impl NookVaultManager {
     }
 
     fn checkpoint_device(&self) -> Result<ResumeEvidence<nook_core::AppKey>, NookError> {
-        if self.device.identity_private_key.is_empty()
+        if !self.device.has_private_key()
             || matches!(self.storage.mode(), StorageMode::S3 | StorageMode::Local)
         {
             return Ok(ResumeEvidence::Cold);

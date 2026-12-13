@@ -88,7 +88,7 @@ mod tests {
                 .await
                 .map_err(|_| anyhow::anyhow!("clear fixture"))?;
             let identity = DeviceIdentity::generate()?;
-            manager.device.identity_private_key = identity.secret_string().into_inner();
+            manager.protect_test_identity(&identity).await?;
             manager.initialize_genesis_vault(&identity)?;
             manager.vault.store_id = StoreId::generate()?.to_string();
             manager.bootstrap_event_log_genesis().await?;

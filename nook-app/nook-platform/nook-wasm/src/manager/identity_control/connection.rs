@@ -120,7 +120,7 @@ mod browser_tests {
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         manager
-            .finish_pin_device_protection("extension pin".to_owned())
+            .legacy_pin_fixture("extension pin".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
 

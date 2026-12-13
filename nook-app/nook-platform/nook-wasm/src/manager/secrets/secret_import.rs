@@ -485,14 +485,14 @@ mod prepared_page_tests {
     -> Result<(), crate::NookRejection> {
         let identity = DeviceIdentity::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()
             .map_err(NookError::from)?
             .to_string();
         manager.vault.last_synced_content = manager.serialize_current_projection_yaml()?;
-        manager.vault.secrets_key.clear();
-        manager.vault.members_key.clear();
+        manager.vault.secrets_key = Default::default();
+        manager.vault.members_key = Default::default();
         manager.vault.crypto = VaultCryptoState::Locked;
 
         manager
@@ -518,7 +518,7 @@ mod secret_import_browser_tests {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         let identity = DeviceIdentity::generate()?;
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;

@@ -231,6 +231,7 @@ impl NookVaultManager {
         input: &NookEnrollmentIssueInput,
         passphrase: String,
     ) -> Result<String, crate::NookRejection> {
+        let passphrase = zeroize::Zeroizing::new(passphrase);
         let state = self.current_identity_state().await?;
         let opened = self.opened_identity_vault_keys(&state)?;
         let invite_id = IdentityInviteId::generate()?;
@@ -282,6 +283,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
         grant: &tsify::Ts<InviteGrant>,
     ) -> Result<(), crate::NookRejection> {
+        let passphrase = zeroize::Zeroizing::new(passphrase);
         let connection = connection.decode()?;
         let grant = grant.decode()?;
         match grant {
@@ -303,6 +305,7 @@ impl NookVaultManager {
                 })
             })?;
 
+        drop(passphrase);
         // Validate before changing the active session. A 401 here leaves
         // both the previous provider and the outbox untouched.
         let prepared = PreparedProvider::prepare(ProviderPreparation {

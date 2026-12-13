@@ -16,7 +16,7 @@ impl NookVaultManager {
         // locked companion session from falling back to this browser's
         // persisted app key and borrowing its identity evidence.
         let session_app_id = self.device.public_app_id();
-        let session_unlocked = !self.device.identity_private_key.is_empty();
+        let session_unlocked = self.device.has_private_key();
         Ok(NookIdentityDirectorySnapshotRequest::new(
             session_app_id,
             (session_unlocked).into(),
@@ -29,7 +29,7 @@ impl NookVaultManager {
     ) -> Result<NookIdentityDirectorySnapshotRequest, crate::NookRejection> {
         let store_id = StoreId::parse(store_id).map_err(NookError::from)?;
         let session_app_id = self.device.public_app_id();
-        let session_unlocked = !self.device.identity_private_key.is_empty();
+        let session_unlocked = self.device.has_private_key();
         Ok(NookIdentityDirectorySnapshotRequest::for_selected_vault(
             session_app_id,
             (session_unlocked).into(),
@@ -47,7 +47,6 @@ mod tests {
     fn locked_session_keeps_its_public_app_id() {
         let device = DeviceSessionState {
             id: "app_companion_session".to_owned(),
-            identity_private_key: String::new(),
             ..Default::default()
         };
 
@@ -67,7 +66,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         let identity = nook_core::DeviceIdentity::generate()?;
         manager.device.id = identity.device_id().to_string();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert!(manager.identity_directory_snapshot_request().is_ok());
         let store_id = nook_core::StoreId::generate()?;
         assert!(

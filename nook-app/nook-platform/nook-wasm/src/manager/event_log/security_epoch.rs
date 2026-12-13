@@ -393,8 +393,8 @@ impl NookVaultManager {
                 plan_envelope,
             } => (plan_envelope, EpochPublication::Published(key_epoch)),
         };
-        let plan_json = Zeroizing::new(identity.open_utf8(&plan_envelope)?);
-        let plan: SecurityEpochRecoveryPlan = serde_json::from_str(&plan_json)
+        let plan_json = identity.open_utf8(&plan_envelope)?;
+        let plan: SecurityEpochRecoveryPlan = serde_json::from_str(plan_json.as_str())
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         self.execute_security_epoch_recovery_plan(plan, &plan_envelope, persisted_key_epoch)
             .await
@@ -677,8 +677,8 @@ mod tests {
     fn committed_epoch_failure_resets_the_live_session() {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_committed_epoch_failure".to_owned();
-        manager.vault.secrets_key = "old-secrets-key".to_owned();
-        manager.vault.members_key = "old-members-key".to_owned();
+        manager.vault.secrets_key = "old-secrets-key".to_owned().into();
+        manager.vault.members_key = "old-members-key".to_owned().into();
         manager.event_log.key_epoch = "old-key-epoch".to_owned();
 
         let failure = manager.fail_closed_after_committed_security_epoch(NookError::Database(

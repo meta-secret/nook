@@ -281,10 +281,11 @@ mod tests {
             manager.vault.store_id = self.output.store_id.to_string();
             manager.vault.architecture = self.output.architecture.clone();
             manager.vault.meta = VaultMetaState::from_stored_records(&self.output.stored_records)?;
-            manager.device.identity_private_key = self.identity.secret_string().as_str().to_owned();
+            manager.device.identity_private_key = self.identity.secret_string().into_inner().into();
             manager.storage.provider =
                 PreparedProvider::github_fixture("configured-test-provider", "owner/repository")?;
-            manager.event_log.signing_seed = "ephemeral-test-seed".to_owned();
+            manager.event_log.signing_public_key =
+                nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
             manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
                 provider: manager.storage.provider.cache_ref(),
                 connection: WasmFixture::github_connection(
@@ -312,15 +313,18 @@ mod tests {
                 CeremonyState::Inactive
             ));
             assert!(!manager.event_log.enabled);
-            assert!(manager.event_log.signing_seed.is_empty());
+            assert_eq!(
+                manager.event_log.signing_public_key,
+                nook_core::DeviceSigningPublicKey::Unavailable
+            );
             assert!(manager.event_log.key_epoch.is_empty());
             assert!(manager.event_log.heads.is_empty());
             assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
             // The configured provider stays prepared.
             assert_eq!(manager.local_cache_ref(), "github:owner/repository:");
-            assert_eq!(
-                manager.device.identity_private_key,
-                self.identity.secret_string().as_str()
+            assert!(
+                secrecy::ExposeSecret::expose_secret(&manager.device.identity_private_key)
+                    == self.identity.secret_string().as_str()
             );
         }
     }
@@ -336,8 +340,8 @@ mod tests {
                     .manager
                     .apply_vault_keys("invalid", "partially-installed"),
             )?;
-            assert_eq!(completion.manager.vault.members_key, "partially-installed");
-            assert_eq!(completion.manager.vault.secrets_key, "invalid");
+            assert!(completion.manager.vault.members_key.as_str() == "partially-installed");
+            assert!(completion.manager.vault.secrets_key.as_str() == "invalid");
         }
         fixture.assert_reset(&manager);
         assert_eq!(
