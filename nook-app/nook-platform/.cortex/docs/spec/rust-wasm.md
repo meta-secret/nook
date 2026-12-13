@@ -180,6 +180,13 @@ Rust `NookError` into a `NookRejection`. JavaScript receives a native
 `Error` named `NookFailure`. Its `cause` carries the typed failure.
 Display text carries no application decisions.
 
+Keep [domain errors](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#typed-errors-in-rust)
+inside Rust. Restrict foreign error values to the adapter that receives
+or returns them. For example, an IndexedDB binding can catch a JavaScript
+exception. Classify it by operation before returning to domain code.
+Never copy exception text, rejected input or a Rust source chain into
+the browser's `cause`.
+
 - `read_nook_failure` decodes a Nook error’s cause. A missing or malformed
   cause yields an explicit decoding failure.
   - For other errors, Rust first recognizes `WebAssembly.RuntimeError`

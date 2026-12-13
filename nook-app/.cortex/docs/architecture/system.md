@@ -300,16 +300,17 @@ YAML payload sections:
 
 The same failure drives the user message and the diagnostic record.
 
-- **Domain.** Rust services return typed errors. `nook-core` defines
-  [`NookFailure`](../../../nook-platform/nook-core/src/errors/failure.rs)
+- **Domain.** Each Rust owner returns
+  [typed errors](../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#typed-errors-in-rust).
+  `nook-core` defines [`NookFailure`](../../../nook-platform/nook-core/src/errors/failure.rs)
   for the facts a host may display or log.
-- **Bridge.** `nook-wasm` preserves the source when a provider request or
-  enrollment step fails. The [WASM boundary](../../../nook-platform/.cortex/docs/spec/rust-wasm.md#vault-failures)
-  exposes the failure to the browser.
+- **Bridge.** `nook-wasm` classifies a failed provider request or
+  enrollment step. The [WASM boundary](../../../nook-platform/.cortex/docs/spec/rust-wasm.md#vault-failures)
+  exposes only the safe failure category and its approved fields.
 - **Presentation.** The browser supplies the operation’s catalog key.
   Rust selects a more specific message when the cause identifies a remedy.
   The UI keeps the operation in a failed state and renders the translation. The
-  [diagnostic record](../spec/logging.md#failure-diagnostics) retains the cause
+  [diagnostic record](../spec/logging.md#failure-diagnostics) retains the typed cause
   even when the UI shows the operation’s message.
 
 ---

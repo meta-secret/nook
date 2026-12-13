@@ -45,6 +45,9 @@ their obligations from the signature.
   with enums, including inside private code. Compare variants directly.
   For discriminated payloads, derive Serde on the enum and let its tag
   select the payload. Keep wire spellings at the boundary.
+- Apply [typed Rust errors](../../../dev-core/docs/architecture/typed-newtypes.md#typed-errors-in-rust)
+  to production code, including build scripts and tools. Keep `anyhow`
+  in tests only.
 - Put state-specific data on its enum variant, such as a rejection reason
   on `Rejected`. Use Rust typestate for legal transitions. For example,
   expose `submit(self)` only on `Request<Draft>` and return `Request<Submitted>`.
