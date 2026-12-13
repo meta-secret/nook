@@ -20,6 +20,7 @@ mod tests {
         VaultFormatErrorKind, VaultSyncError,
     };
 
+    use nook_app_common::{ObjectId, ObjectVersion, VersionError};
     use nook_event_log::EventQuarantineReason;
 
     #[test]
@@ -41,6 +42,17 @@ mod tests {
                 NookFailure::Vault(VaultFailure::VaultFormat(
                     VaultFormatErrorKind::YamlMissingSections,
                 )),
+            ),
+            (
+                VaultError::VaultSync(VaultSyncError::VaultFormat(
+                    VersionError::CurrentTooOld {
+                        family: ObjectId::StoredVaultYaml,
+                        current: ObjectVersion::new(2),
+                        payload: ObjectVersion::new(3),
+                    }
+                    .into(),
+                )),
+                NookFailure::Vault(VaultFailure::VaultFormat(VaultFormatErrorKind::Version)),
             ),
             (
                 VaultError::VaultEpoch(VaultEpochError::VaultCrypto(VaultCryptoError::Age(
