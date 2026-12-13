@@ -142,7 +142,6 @@ pub enum ExtensionKey {
     ConsentTitle,
     ConsentUnlockFirst,
     DeviceSetupChainPasskey,
-    DeviceSetupChainPin,
     DeviceSetupCreateAction,
     DeviceSetupCreateDescription,
     DeviceSetupCreateOne,
@@ -155,7 +154,6 @@ pub enum ExtensionKey {
     DeviceSetupNodeIdentity,
     DeviceSetupNodeNext,
     DeviceSetupNodePasskey,
-    DeviceSetupNodePin,
     DeviceSetupNotFoundDescription,
     DeviceSetupNotFoundTitle,
     DeviceSetupOptions,
@@ -163,7 +161,6 @@ pub enum ExtensionKey {
     DeviceSetupPasskeyElsewhere,
     DeviceSetupPasskeyUnlockNotAllowed,
     DeviceSetupPasskeyUseNotAllowed,
-    DeviceSetupPinUnlockDescription,
     DeviceSetupSetupDescription,
     DeviceSetupSetupTitle,
     DeviceSetupStepLabel,
@@ -592,7 +589,6 @@ impl ExtensionKey {
             Self::ConsentTitle => "extension.consent.title",
             Self::ConsentUnlockFirst => "extension.consent.unlock_first",
             Self::DeviceSetupChainPasskey => "extension.device_setup.chain_passkey",
-            Self::DeviceSetupChainPin => "extension.device_setup.chain_pin",
             Self::DeviceSetupCreateAction => "extension.device_setup.create_action",
             Self::DeviceSetupCreateDescription => "extension.device_setup.create_description",
             Self::DeviceSetupCreateOne => "extension.device_setup.create_one",
@@ -607,7 +603,6 @@ impl ExtensionKey {
             Self::DeviceSetupNodeIdentity => "extension.device_setup.node_identity",
             Self::DeviceSetupNodeNext => "extension.device_setup.node_next",
             Self::DeviceSetupNodePasskey => "extension.device_setup.node_passkey",
-            Self::DeviceSetupNodePin => "extension.device_setup.node_pin",
             Self::DeviceSetupNotFoundDescription => "extension.device_setup.not_found_description",
             Self::DeviceSetupNotFoundTitle => "extension.device_setup.not_found_title",
             Self::DeviceSetupOptions => "extension.device_setup.options",
@@ -620,9 +615,6 @@ impl ExtensionKey {
             }
             Self::DeviceSetupPasskeyUseNotAllowed => {
                 "extension.device_setup.passkey_use_not_allowed"
-            }
-            Self::DeviceSetupPinUnlockDescription => {
-                "extension.device_setup.pin_unlock_description"
             }
             Self::DeviceSetupSetupDescription => "extension.device_setup.setup_description",
             Self::DeviceSetupSetupTitle => "extension.device_setup.setup_title",

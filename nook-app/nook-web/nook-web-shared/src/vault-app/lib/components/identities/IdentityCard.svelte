@@ -39,7 +39,6 @@ panel sits inside the card, which then spans the full row.
   import type { VaultState } from '$lib/vault.svelte'
   import {
     IdentityCardStatus,
-    IdentityKeyKind,
     IdentityVaultRowState,
     type IdentityCardView,
     type IdentitySectionTarget,
@@ -67,7 +66,6 @@ panel sits inside the card, which then spans the full row.
     onProtect,
     onManageSection,
     unlockPanel,
-    pinPromptOpen = false,
     overviewPanel,
     overviewOpen = false,
     vaultExtension,
@@ -110,7 +108,6 @@ panel sits inside the card, which then spans the full row.
     onManageSection?: (section: WorkspaceSection) => void
     /** Setup panel (a new vault), shown beside the card's rows. */
     unlockPanel?: Snippet
-    pinPromptOpen?: boolean
     /** The identity's overview, opened beside the card. */
     overviewPanel?: Snippet<[string]>
     /** The overview is open; Overview on the footer closes it. */
@@ -552,7 +549,7 @@ panel sits inside the card, which then spans the full row.
       </section>
     {/if}
 
-    {#if !preview && !pinPromptOpen}
+    {#if !preview}
       <div class="nk-card-actions">
         {#if card.status === IdentityCardStatus.Locked && vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
           <Button
@@ -635,9 +632,7 @@ panel sits inside the card, which then spans the full row.
           {vault}
           {row}
           identityName={card.label}
-          unlockLabel={card.keyKind === IdentityKeyKind.Pin
-            ? vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPin)
-            : vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
+          unlockLabel={vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
           identityOpen={live}
           {busy}
           {...vaultExtension ? { extension: vaultExtension } : {}}

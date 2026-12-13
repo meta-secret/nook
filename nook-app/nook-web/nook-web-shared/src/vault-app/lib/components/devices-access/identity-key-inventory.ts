@@ -49,6 +49,23 @@ type IdentityKeyInventoryRequest = {
 
 export class IdentityKeyInventory {
   constructor(private readonly request: IdentityKeyInventoryRequest) {}
+
+  private protectorType(
+    protection: Exclude<
+      DeviceAccessProtectionKind,
+      DeviceAccessProtectionKind.Missing
+    >,
+  ): string {
+    const { vault } = this.request;
+    switch (protection) {
+      case DeviceAccessProtectionKind.PasskeyStandard:
+      case DeviceAccessProtectionKind.PasskeyAntiHacker:
+        return vault.t(I18N_KEYS.DevicesAccessKeyTypePasskey);
+      case DeviceAccessProtectionKind.CompanionSession:
+        return vault.t(I18N_KEYS.DevicesAccessKeyTypeCompanion);
+    }
+  }
+
   get rows(): readonly IdentityKeyInventoryRow[] {
     const { vault, identity, view } = this.request;
     const rows: IdentityKeyInventoryRow[] = [];
@@ -119,6 +136,9 @@ export class IdentityKeyInventory {
           protectionLabelArgs,
         ),
       ] = [currentProtector?.title];
+      const [protectorType = this.protectorType(localProtection)] = [
+        currentProtector?.typeLabel,
+      ];
       const protectedRelationshipArgs: Parameters<typeof vault.t>[0] = {
         key: I18N_KEYS.DevicesAccessAppProtectedBy,
         replacements: { protection: protectorTitle },
@@ -127,19 +147,7 @@ export class IdentityKeyInventory {
         key: `protector:${member.appId}`,
         kind: IdentityKeyInventoryRowKind.Protector,
         title: protectorTitle,
-        typeLabel: ((
-          ...[
-            v = vault.t(
-              device_access_credential_kind(localProtection) ===
-                DeviceAccessCredentialKind.Passkey
-                ? I18N_KEYS.DevicesAccessKeyTypePasskey
-                : localProtection ===
-                    DeviceAccessProtectionKind.CompanionSession
-                  ? I18N_KEYS.DevicesAccessKeyTypeCompanion
-                  : I18N_KEYS.DevicesAccessKeyTypePin,
-            ),
-          ]
-        ) => v)(currentProtector?.typeLabel),
+        typeLabel: protectorType,
         lastUsed: ((...[v = vault.t(I18N_KEYS.DevicesAccessUnknown)]) => v)(
           currentProtector?.lastUsedLabel,
         ),

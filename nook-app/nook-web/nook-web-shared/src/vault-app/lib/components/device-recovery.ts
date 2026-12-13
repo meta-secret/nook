@@ -5,8 +5,6 @@ export enum DeviceRecoveryKind {
   None = "none",
   /** The passkey that protects this browser's key is not usable. */
   Passkey = "passkey",
-  /** The PIN that protects this browser's key is forgotten. */
-  Pin = "pin",
   /** This browser's protected key cannot be read at all. */
   Unavailable = "unavailable",
 }
@@ -18,7 +16,7 @@ export type DeviceRecoveryRequest = {
 };
 
 /**
- * Recovery is offered where unlocking happens: after a passkey or PIN unlock
+ * Recovery is offered where unlocking happens: after a passkey unlock
  * fails, or at once when the key cannot be read, since unlocking cannot work.
  */
 export class DeviceRecoveryOffer {
@@ -33,11 +31,8 @@ export class DeviceRecoveryOffer {
         return unlockFailed
           ? DeviceRecoveryKind.Passkey
           : DeviceRecoveryKind.None;
-      case DeviceProtectionStatus.Pin:
-        return unlockFailed ? DeviceRecoveryKind.Pin : DeviceRecoveryKind.None;
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
-      case DeviceProtectionStatus.Plaintext:
       case DeviceProtectionStatus.Unlocked:
         return DeviceRecoveryKind.None;
     }

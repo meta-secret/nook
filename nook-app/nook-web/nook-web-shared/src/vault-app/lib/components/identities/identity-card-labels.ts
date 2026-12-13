@@ -23,8 +23,6 @@ export class IdentityCardLabels {
 
   private static readonly keyKinds = {
     [IdentityKeyKind.Passkey]: I18N_KEYS.WorkspaceKeyKindPasskey,
-    [IdentityKeyKind.Pin]: I18N_KEYS.WorkspaceKeyKindPin,
-    [IdentityKeyKind.Mixed]: I18N_KEYS.WorkspaceKeyKindMixed,
     [IdentityKeyKind.None]: I18N_KEYS.WorkspaceKeyKindNone,
   } satisfies Record<IdentityKeyKind, I18nKey>;
 

@@ -54,7 +54,7 @@ export enum WorkspaceSection {
 export enum FirstRunStage {
   /** No first-run setup in progress. */
   Off = "off",
-  /** New protection requires a passkey. Existing PINs can still unlock. */
+  /** Device protection requires a passkey. */
   Protect = "protect",
   /** Choose this device or optional sync after device protection. */
   Storage = "storage",

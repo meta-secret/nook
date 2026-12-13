@@ -16,8 +16,6 @@
     type CloudCreationChoice,
   } from './guided-cloud-creation'
   import SeparateKeyNotice from './SeparateKeyNotice.svelte'
-  import { FirstRunKeyringStep } from '$lib/vault/first-run-keyring.svelte'
-  import SeparatePasskeyPrompt from './SeparatePasskeyPrompt.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import SetupDockBack from './SetupDockBack.svelte'
@@ -296,11 +294,7 @@
 
   function cancelSetup(): void {
     if (backDisabled) return
-    if (firstRun.keyring.step === FirstRunKeyringStep.CreatePasskey) {
-      firstRun.keyring.step = FirstRunKeyringStep.NameVault
-      vault.dismissError()
-      void focusAfterRender('login-vault-name')
-    } else if (naming) {
+    if (naming) {
       naming = false
       vault.dismissError()
       void focusAfterRender('guided-inventory-title')
@@ -392,7 +386,7 @@
       // Only the submitted name form may commit the staged key and vault.
       if (!naming || !preparing || !firstName) return
       // Drive and iCloud bind the chosen target before calling connect.
-      // A cancelled ceremony or a registration prompt must retry that exact target.
+      // A cancelled ceremony must retry that exact target.
       if (naming.draft !== vault.providerDraft) {
         naming = { draft: vault.providerDraft, prepare: connect }
         nameDraft = { draft: vault.providerDraft, label: firstName }
@@ -637,19 +631,7 @@
             ? ''
             : vault.t(I18N_KEYS.FirstRunGuideEditConnection)}
         >
-          {#if naming && firstRun.keyring.step === FirstRunKeyringStep.CreatePasskey}
-            <SeparatePasskeyPrompt
-              {vault}
-              keyring={firstRun.keyring}
-              onReady={async () => {
-                if (!mounted) return
-                attempt = connection()
-                if (configuring && configuring.brand === SetupCloudBrand.Drive)
-                  drive.updateScope(driveScope(attempt))
-                await submitName(firstName)
-              }}
-            />
-          {:else if naming}
+          {#if naming}
             <h3 class="mb-3 text-xl font-semibold tracking-tight">
               {vault.t(I18N_KEYS.FirstRunGuideNameVault)}
             </h3>

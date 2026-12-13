@@ -5,7 +5,7 @@
   import { focusHeadingOnEntry } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
-  import { offersFirstRunPasskeyChoices } from '$lib/vault/device-key-unlock'
+  import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
   import LocalSetupProgress from './LocalSetupProgress.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
@@ -23,7 +23,7 @@
     onBack: () => void
   } = $props()
   const showPasskeyChoices = $derived(
-    offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
+    deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
   const extension = followBrowserExtension(untrack(() => vault))
 </script>

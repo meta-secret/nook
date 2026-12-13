@@ -242,11 +242,6 @@
       },
       {
         "attribute": "data-i18n-detail",
-        "selector": "[data-i18n-detail=\"crypto.pbkdf2\"]",
-        "text": "For existing PIN-protected keys, Nook uses PBKDF2-SHA256 to derive the local wrapping key. New protection requires a passkey."
-      },
-      {
-        "attribute": "data-i18n-detail",
         "selector": "[data-i18n-detail=\"crypto.scrypt\"]",
         "text": "A keyring recovery passphrase is generated words; age scrypt seals the keyring recovery key under them, which can add a new device to the keyring."
       },
@@ -537,11 +532,6 @@
         "attribute": "data-i18n-detail",
         "selector": "[data-i18n-detail=\"crypto.passkey_identity\"]",
         "text": "Nook получает гибридный ключ age из результата WebAuthn PRF и идентификатора пользователя, связанного с ключом доступа."
-      },
-      {
-        "attribute": "data-i18n-detail",
-        "selector": "[data-i18n-detail=\"crypto.pbkdf2\"]",
-        "text": "Для ключей, ранее защищённых PIN-кодом, Nook использует PBKDF2-SHA256 для получения локального ключа шифрования. Для новой защиты нужен ключ доступа."
       },
       {
         "attribute": "data-i18n-detail",

@@ -1,6 +1,6 @@
 <!--
 One vault, opened beside its identity's card from the vault's row. Locked,
-it unlocks with this device's passkey or PIN. Open, it offers to go in.
+it unlocks with this device's passkey. Open, it offers to go in.
 Below, what belongs to this vault alone (its name, imports, the browser
 extension), usable once it is open.
 -->
@@ -52,7 +52,7 @@ extension), usable once it is open.
     vault: VaultState
     row: IdentityVaultRow
     identityName: string
-    /** "Unlock with passkey" or "Unlock with PIN", as this device signs in. */
+    /** The passkey action on a locked vault. */
     unlockLabel: string
     /** The identity is unlocked: its vault opens as the panel opens, with no
      * key asked for, so the panel offers the vault's own actions. */
@@ -81,7 +81,7 @@ extension), usable once it is open.
   const gettingAccess = $derived(
     !open && !dormant && vault.isVerifying,
   )
-  /** Why the last unlock did not finish (a cancelled passkey, a wrong PIN),
+  /** Why the last unlock did not finish (a cancelled passkey),
    * beside the button that retries it. */
   const unlockError = $derived(
     !open && !dormant ? vault.errorMsg : '',

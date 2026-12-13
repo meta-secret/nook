@@ -7,7 +7,7 @@ vault opens; the approval follows in place, whether or not the keyring has
 a vault yet.
 -->
 <script lang="ts">
-  import { Fingerprint, KeyRound, Puzzle } from '@lucide/svelte'
+  import { Fingerprint, Puzzle } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import type { ExtensionConnectRequest } from '$lib/extension/connect'
@@ -18,7 +18,7 @@ a vault yet.
     extensionConnectDiagram,
     type ExtensionConnectDiagramRequest,
   } from '../extension-connect-diagram'
-  import { IdentityKeyKind, type IdentityCardView } from './identity-card-model'
+  import type { IdentityCardView } from './identity-card-model'
 
   let {
     vault,
@@ -98,11 +98,7 @@ a vault yet.
         class="grid size-12 place-items-center border border-current/25"
         aria-hidden="true"
       >
-        {#if card.keyKind === IdentityKeyKind.Pin}
-          <KeyRound class="size-6" />
-        {:else}
-          <Fingerprint class="size-6" />
-        {/if}
+        <Fingerprint class="size-6" />
       </span>
       <span class="grid gap-1">
         <span class="text-lg font-semibold tracking-tight">{unlockLabel}</span>

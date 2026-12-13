@@ -13,19 +13,9 @@ export type VaultUnlockRequest = {
   readonly presentation: DeviceKeyUnlockPresentation;
 };
 
-/** A fresh browser can use an existing passkey or register one. */
-export function offersFirstRunPasskeyChoices(
-  status: DeviceProtectionStatus,
-): boolean {
-  return status === DeviceProtectionStatus.Missing;
-}
-
 /** This browser has no protected device key to unlock yet; one is set up. */
 export function deviceKeySetupNeeded(status: DeviceProtectionStatus): boolean {
-  return (
-    status === DeviceProtectionStatus.Missing ||
-    status === DeviceProtectionStatus.Plaintext
-  );
+  return status === DeviceProtectionStatus.Missing;
 }
 
 export type DeviceKeySheetRequest = {

@@ -20,7 +20,7 @@
       "how_it_works": {
         "title": "How access works",
         "intro": "A vault holds your logins, notes and other secrets. A keyring controls which devices can open them.",
-        "step1": "Use a passkey or the PIN you set up to unlock your device key.",
+        "step1": "Use your passkey to unlock your device key.",
         "step2": "In Simple Vault, members can open every vault their keyring owns. Sentinel vaults also require a quorum of participants.",
         "step3": "Connect your cloud to exchange encrypted changes between devices. Signing in to the cloud alone cannot unlock a vault.",
         "tip": "For different access groups in Simple Vault, create separate keyrings before inviting anyone."
@@ -37,9 +37,9 @@
         "title": "If your passkey won’t unlock Nook",
         "intro": "Start in the browser profile where you set up this device. Keep its site data intact.",
         "step1": "Check the selected keyring and unlock the password manager that holds your Nook passkey.",
-        "step2": "Try Unlock again. In the browser prompt, choose the original passkey. Use a PIN only if you set one up here.",
+        "step2": "Try Unlock again. In the browser prompt, choose the original passkey.",
         "step3": "If the key is missing, check another connected device or a recovery method you set up earlier. A new passkey alone cannot reopen the old keyring.",
-        "tip": "Standard can recreate a device key with a compatible passkey. High security and PIN protection also need local data. A passkey cannot recreate deleted vault records."
+        "tip": "Standard can recreate a device key with a compatible passkey. High security also requires local data. A passkey cannot recreate deleted vault records."
       },
       "switch": {
         "title": "Switch keyrings or add a vault",

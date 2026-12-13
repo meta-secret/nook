@@ -34,7 +34,7 @@ export enum IdentitySwitchOutcome {
 /**
  * "Use identity" on an identity card: make another identity on this browser
  * the active one, end the current identity's session, and unlock the new
- * one with its own passkey (a PIN identity unlocks from its card). The
+ * one with its own passkey. The
  * identities page then shows it unlocked.
  */
 export class IdentitySwitch {
@@ -94,10 +94,7 @@ export class IdentitySwitch {
     }
     vault.deviceProtectionStatus = protection.value;
     // A live session status must never become the fallback on a later lock.
-    if (
-      protection.value === DeviceProtectionStatus.Pin ||
-      protection.value === DeviceProtectionStatus.Passkey
-    )
+    if (protection.value === DeviceProtectionStatus.Passkey)
       vault.deviceProtectionLockedStatus = protection.value;
     else vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Error;
     return IdentitySwitchOutcome.Locked;
@@ -121,7 +118,7 @@ export class IdentitySwitch {
           identityOnly,
         );
       }
-      // A PIN or dismissed passkey is handled by the new keyring's card.
+      // A dismissed passkey is handled by the new keyring's card.
       if (!vault.deviceProtectionReady) return IdentitySwitchOutcome.Locked;
       return await this.loadProviders();
     } finally {
@@ -130,8 +127,7 @@ export class IdentitySwitch {
   }
 
   /** Load the now-unlocked identity's sync providers, then its log: the
-   * vaults and devices its card shows are its own, with a passkey as with
-   * a PIN. */
+   * vaults and devices its card shows are its own. */
   async loadProviders(): Promise<IdentitySwitchOutcome> {
     const vault = this.vault;
     const providerLoad: Parameters<typeof vault.loadProviders>[0] = {

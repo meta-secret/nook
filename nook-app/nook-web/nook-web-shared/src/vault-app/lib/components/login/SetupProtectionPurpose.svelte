@@ -12,11 +12,8 @@
   const purpose = $derived.by(() => {
     switch (vault.deviceProtectionStatus) {
       case DeviceProtectionStatus.Missing:
-      case DeviceProtectionStatus.Plaintext:
       case DeviceProtectionStatus.Passkey:
         return I18N_KEYS.FirstRunGuideProtectPurpose
-      case DeviceProtectionStatus.Pin:
-        return I18N_KEYS.FirstRunGuideProtectPinPurpose
       case DeviceProtectionStatus.Error:
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Unlocked:
