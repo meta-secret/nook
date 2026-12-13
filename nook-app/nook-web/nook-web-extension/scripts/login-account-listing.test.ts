@@ -73,6 +73,7 @@ function grant(vaultStoreId: string): StoredExtensionPairingGrant {
     deviceId: `${vaultStoreId}-device`,
     devicePublicKey: `${vaultStoreId}-public`,
     deviceSigningPublicKey: `${vaultStoreId}-signing`,
+    identityLabel: 'Personal',
     deviceLabel: `${vaultStoreId}-device`,
     approvedAt: 1_786_320_000_000,
     scopes: [],

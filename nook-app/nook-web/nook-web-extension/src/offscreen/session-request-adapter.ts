@@ -235,7 +235,6 @@ const sensitiveSessionFields: Readonly<
     ExtensionSessionSensitiveField.StoredJson,
   ],
   [ExtensionSessionMessageType.Reset]: [],
-  [ExtensionSessionMessageType.MigrateAuthProviders]: [],
   [ExtensionSessionMessageType.Status]: [],
   [ExtensionSessionMessageType.BeginPasskeySetup]: [],
   [ExtensionSessionMessageType.FinishPasskeySetup]: [

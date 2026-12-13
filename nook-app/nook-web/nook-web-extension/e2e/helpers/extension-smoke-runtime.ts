@@ -130,12 +130,12 @@ const chromiumExecutablePath = ((v) => (v ? v : ''))(
 )
 export const setupStorageKey = 'nook:extension-setup'
 export const PAIRING_GRANT_PREFIX = 'nook:extension-pairing-grant:'
-export const pairingGrantStorageKey = `${PAIRING_GRANT_PREFIX}store-e2e`
+export const pairingGrantStorageKey = `${PAIRING_GRANT_PREFIX}store_e2eprofile1`
 export const connectedSetupState = {
   status: 'ready',
   deviceLabel: 'Nook Extension - Chromium test profile',
   pairedVaults: ['Personal'],
-  selectedVaultStoreId: 'store-e2e',
+  selectedVaultStoreId: 'store_e2eprofile1',
   selectedVaultName: 'Personal',
   syncProviderCount: 0,
   eventCount: 1,

@@ -145,8 +145,6 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.Reset]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.MigrateAuthProviders]:
-    ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.Status]:
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.BeginPasskeySetup]:
@@ -311,10 +309,6 @@ class SessionRequests {
       },
       {
         type: ExtensionSessionMessageType.Reset,
-        payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
-      },
-      {
-        type: ExtensionSessionMessageType.MigrateAuthProviders,
         payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
       },
       vaultImportRequest([]),

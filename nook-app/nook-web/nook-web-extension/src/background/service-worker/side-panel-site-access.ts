@@ -323,8 +323,7 @@ export class SidePanelSiteAccess {
     }
   }
 
-  /** The grant's labels a section header shows; a grant paired before
-   * identities has no name. */
+  /** The grant's labels for the section header. */
   private siteVault({
     grant,
     matches,
@@ -334,16 +333,10 @@ export class SidePanelSiteAccess {
       vault_name: grant.vaultName,
       identity: {
         device_id: grant.deviceId,
-        name: this.identityName(grant),
+        name: grant.identityLabel,
       },
       matches,
     }
-  }
-
-  /** A grant stored before identities were recorded names none: an empty name. */
-  private identityName(grant: StoredExtensionPairingGrant): string {
-    const { identityLabel = '' } = grant
-    return identityLabel
   }
 
   /**

@@ -75,8 +75,7 @@ export const pairedVaultsMessages = {
 export type PairedVaultSummary = {
   readonly vaultStoreId: string
   readonly vaultName: string
-  /** The identity the vault belongs to; empty for vaults paired before
-   * the extension recorded identities. */
+  /** The identity the vault belongs to. */
   readonly identityLabel: string
   /** The extension's app key for that identity: one per identity. */
   readonly deviceId: string
@@ -209,8 +208,6 @@ export type PairedConnections = {
  * Group paired vaults by keyring, keeping list order (so the default
  * vault's keyring comes first). A joined keyring with no vault yet is a
  * group of its own with no vaults, after the ones that have vaults.
- * Vaults paired before the extension recorded identities have none and
- * come last.
  */
 export function pairedVaultGroups({
   keyrings,
@@ -248,9 +245,7 @@ export function pairedVaultGroups({
     }
     groups.push(empty)
   }
-  const named = groups.filter((group) => group.identityLabel !== '')
-  const unnamed = groups.filter((group) => group.identityLabel === '')
-  return [...named, ...unnamed]
+  return groups
 }
 
 export enum PairedVaultsLoadKind {

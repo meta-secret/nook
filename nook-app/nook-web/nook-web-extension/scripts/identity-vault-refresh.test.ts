@@ -51,7 +51,7 @@ const KEYRING_APPROVED_AT = 1_792_050_000_000
 const record: ExtensionEventLogRecord = {
   eventId: 'sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo',
   event: {
-    schema_version: 2,
+    schema_version: 3,
     store_id: 'store_lllllllllll',
     actor_id: `key_${'0'.repeat(64)}`,
     actor_signing_public_key: '0'.repeat(64),

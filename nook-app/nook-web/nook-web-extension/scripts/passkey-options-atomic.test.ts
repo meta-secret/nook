@@ -80,6 +80,7 @@ function pairingGrant(id: string): StoredExtensionPairingGrant {
     deviceId: `device-${id}`,
     devicePublicKey: `public-${id}`,
     deviceSigningPublicKey: `signing-${id}`,
+    identityLabel: 'Personal',
     deviceLabel: `device-${id}`,
     approvedAt: 1_786_320_000_000,
     scopes: [],

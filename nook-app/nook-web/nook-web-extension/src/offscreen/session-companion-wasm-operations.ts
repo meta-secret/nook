@@ -55,7 +55,6 @@ import {
   is_nook_vault_app_url,
   project_password_workflow_activity,
   revalidate_approved_authentication_workflow,
-  can_activate_authentication_route_control,
 } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import {
   SessionOperationFailure,
@@ -193,30 +192,8 @@ export async function handleCompanionWasmMessage(
             authentication_page_observation_facts_is_admissible(request),
           ),
           implicitSubmissions: message.payload.implicitSubmissions.map(
-            (request) => {
-              const strictPolicy =
-                authentication_implicit_submit_actuation_is_safe(request)
-              const context = request.ceremony.authenticationContext
-              if (!context) return strictPolicy
-              const fields = request.fields
-              return (
-                strictPolicy ||
-                can_activate_authentication_route_control(
-                  context.sourceOrigin,
-                  context.formIdentity,
-                  context.destinationIdentity,
-                  request.controlLabel,
-                  request.controlMachineIdentity,
-                  false,
-                  fields.usernameFieldCount > 0,
-                  true,
-                  fields.currentPasswordFieldCount +
-                    fields.genericPasswordFieldCount +
-                    fields.newPasswordFieldCount >
-                    0,
-                )
-              )
-            },
+            (request) =>
+              authentication_implicit_submit_actuation_is_safe(request),
           ),
           activityProgress: [
             AuthenticationWorkflowActivity.ReadyLogin,

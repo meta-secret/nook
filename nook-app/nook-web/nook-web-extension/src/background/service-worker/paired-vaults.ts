@@ -83,7 +83,7 @@ async function pairedConnections(): Promise<PairedConnections> {
     const summary: PairedVaultSummary = {
       vaultStoreId: grant.vaultStoreId,
       vaultName: grant.vaultName,
-      identityLabel: ((v) => (v ? v : ''))(grant.identityLabel),
+      identityLabel: grant.identityLabel,
       deviceId: grant.deviceId,
       isDefault: grant.vaultStoreId === defaultStoreId,
       fillsPasswords: grant.scopes.includes(

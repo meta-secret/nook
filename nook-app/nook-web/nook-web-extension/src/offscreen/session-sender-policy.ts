@@ -37,8 +37,6 @@ export class ExtensionSessionSenderPolicy {
       ExtensionSessionRequestAudience.ServiceWorker,
     [ExtensionSessionMessageType.Reset]:
       ExtensionSessionRequestAudience.ServiceWorker,
-    [ExtensionSessionMessageType.MigrateAuthProviders]:
-      ExtensionSessionRequestAudience.ServiceWorker,
     [ExtensionSessionMessageType.Status]:
       ExtensionSessionRequestAudience.ExtensionPages,
     [ExtensionSessionMessageType.BeginPasskeySetup]:

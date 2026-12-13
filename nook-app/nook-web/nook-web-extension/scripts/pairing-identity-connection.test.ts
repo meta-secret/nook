@@ -49,7 +49,7 @@ const WORK_STORE = 'store_bbbbbbbbbbb'
 const record: ExtensionEventLogRecord = {
   eventId: 'sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo',
   event: {
-    schema_version: 2,
+    schema_version: 3,
     store_id: WORK_STORE,
     actor_id: `key_${'0'.repeat(64)}`,
     actor_signing_public_key: '0'.repeat(64),

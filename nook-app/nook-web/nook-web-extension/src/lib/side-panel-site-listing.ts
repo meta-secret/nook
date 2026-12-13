@@ -4,7 +4,6 @@ import type {
   SiteSecretMatches,
   SiteSecretAction,
   SiteSecretEmptyHint,
-  SiteSecretIdentityHeader,
   SiteSecretItemId,
   SiteSecretListing,
   SiteSecretListingSummary,
@@ -67,7 +66,7 @@ type EmptyContentFields = {
 }
 type SectionFields = {
   readonly vault_store_id: BoundedTextSchema
-  readonly identity: Schema.Codec<SiteSecretIdentityHeader>
+  readonly identity: Schema.Codec<SiteSecretSection['identity']>
   readonly vault: Schema.Codec<SiteSecretVaultLabel>
   readonly content: Schema.Codec<SiteSecretSectionContent>
 }
@@ -176,7 +175,9 @@ export class SiteSecretListingCodec {
   }
   private static readonly sectionFields: SectionFields = {
     vault_store_id: SiteSecretListingCodec.identifier,
-    identity: SiteSecretListingCodec.label,
+    identity: Schema.String.check(
+      Schema.isBetweenLength(1, SiteSecretListingCodec.TEXT_MAX_LENGTH),
+    ),
     vault: SiteSecretListingCodec.label,
     content: Schema.Union([
       Schema.Struct(SiteSecretListingCodec.listedContentFields),

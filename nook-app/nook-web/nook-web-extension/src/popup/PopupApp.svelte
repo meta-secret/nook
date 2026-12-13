@@ -404,8 +404,7 @@
           <div class="vault-group" data-testid="companion-vault-group">
             <div class="vault-group-heading">
               <p class="vault-group-label">
-                {group.identityLabel ||
-                  translatePlain(I18N_KEYS.ExtensionCompanionOtherVaults)}
+                {group.identityLabel}
               </p>
               {#if activeDeviceId && group.deviceId !== activeDeviceId}
                 <Button

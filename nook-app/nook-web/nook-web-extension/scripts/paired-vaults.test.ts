@@ -143,7 +143,7 @@ describe('paired vaults', () => {
     ])
   })
 
-  test('groups vaults by identity and lists vaults with none last', () => {
+  test('groups vaults by identity in first appearance order', () => {
     const summary = (
       vaultName: string,
       identityLabel: string,
@@ -157,7 +157,6 @@ describe('paired vaults', () => {
       managesPasskeys: false,
     })
     const vaults = [
-      summary('Old', ''),
       summary('Work', 'Acme'),
       summary('Personal', 'Me'),
       summary('Clients', 'Acme'),
@@ -171,7 +170,6 @@ describe('paired vaults', () => {
     expect(groups).toEqual([
       ['Acme', ['Work', 'Clients']],
       ['Me', ['Personal']],
-      ['', ['Old']],
     ])
   })
 

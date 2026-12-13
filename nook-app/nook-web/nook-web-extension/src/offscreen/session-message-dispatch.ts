@@ -96,7 +96,6 @@ function sessionMessagePriority(
   switch (type) {
     case ExtensionSessionMessageType.Reset:
       return SessionOperationPriority.Expiry
-    case ExtensionSessionMessageType.MigrateAuthProviders:
     case ExtensionSessionMessageType.PlanLoginSave:
     case ExtensionSessionMessageType.CommitLoginSave:
     case ExtensionSessionMessageType.RevealLogin:

@@ -92,7 +92,10 @@ class WireFixture {
   }
 }
 
-const itemId = { vaultStoreId: 'store_abcdefghijk', secretId: 'secret_login' }
+const itemId = {
+  vaultStoreId: 'store_abcdefghijk',
+  secretId: 'secret_loginone001',
+}
 
 describe('side-panel This-site wire', () => {
   test('names one side-panel page path for the manifest and the sender check', () => {
@@ -180,7 +183,7 @@ describe('side-panel This-site wire', () => {
       kind: 'Login',
       item_id: {
         vault_store_id: 'store_abcdefghijk',
-        secret_id: 'secret_login',
+        secret_id: 'secret_loginone001',
       },
       type_label_key: I18N_KEYS.VaultTypesLogin,
       title: 'www.example.com',
@@ -194,7 +197,7 @@ describe('side-panel This-site wire', () => {
     }
     const section = {
       vault_store_id: 'store_abcdefghijk',
-      identity: { kind: 'Named', name: 'Personal' },
+      identity: 'Personal',
       vault: { kind: 'Named', name: 'test' },
       content: { kind: 'Listed', rows: [row] },
     }
@@ -264,6 +267,14 @@ describe('side-panel This-site wire', () => {
       { ...ready, items: [] },
       { ...ready, url: 'https://www.example.com/login' },
       { ...ready, authorizationGeneration: 'generation' },
+      // A section identifies the keyring by its nonempty name.
+      {
+        ...ready,
+        listing: {
+          ...ready.listing,
+          sections: [{ ...section, identity: '' }],
+        },
+      },
       // No device key or id travels with a section.
       {
         ...ready,
@@ -355,7 +366,10 @@ describe('side-panel This-site wire', () => {
 describe('side-panel This-site client', () => {
   const row = {
     kind: 'Authenticator',
-    item_id: { vault_store_id: 'store_abcdefghijk', secret_id: 'totp_one' },
+    item_id: {
+      vault_store_id: 'store_abcdefghijk',
+      secret_id: 'secret_totpcode001',
+    },
     type_label_key: I18N_KEYS.VaultTypesAuthenticator,
     title: 'Namecheap',
     account: 'person',
@@ -368,16 +382,13 @@ describe('side-panel This-site client', () => {
   } satisfies SiteSecretRow
   const section = {
     vault_store_id: 'store_abcdefghijk',
-    identity: { kind: 'Named', name: 'work' },
+    identity: 'work',
     vault: { kind: 'Named', name: 'Personal' },
     content: { kind: 'Listed', rows: [row] },
   } satisfies SiteSecretSection
   const emptySection = {
     vault_store_id: 'store_bcdefghijkl',
-    identity: {
-      kind: 'Unnamed',
-      message_key: I18N_KEYS.ExtensionCompanionOtherVaults,
-    },
+    identity: 'Personal',
     vault: { kind: 'Unnamed', message_key: I18N_KEYS.LoginVaultPickerUnnamed },
     content: {
       kind: 'Empty',

@@ -63,9 +63,9 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     const dispatcher = new ExtensionSessionMessageDispatcher({
       decodeProviders,
       handleMessage: async (message) => {
-        if (message.type === ExtensionSessionMessageType.MigrateAuthProviders) {
+        if (message.type === ExtensionSessionMessageType.UnlockOptions) {
           events.push('interactive')
-          return ok({ kind: 'NoMatchingAuthority' as const })
+          return ok({ ok: true })
         }
         if (message.type === ExtensionSessionMessageType.Status) {
           events.push('block-started')
@@ -122,7 +122,7 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     await queued.promise
     expect(events).toEqual(['block-started'])
     const interactive = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.MigrateAuthProviders,
+      type: ExtensionSessionMessageType.UnlockOptions,
       payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     })
     blocked.resolve()
@@ -143,7 +143,6 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
   })
   test('accepts explicit default queue state for control commands', async () => {
     for (const type of [
-      ExtensionSessionMessageType.MigrateAuthProviders,
       ExtensionSessionMessageType.Reset,
       ExtensionSessionMessageType.Status,
     ]) {
@@ -218,10 +217,9 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
         eventLogRecords: [
           {
             eventId: 'event',
-            path: 'path',
             event: {
-              schema_version: 2,
-              store_id: 'store_testtoken11',
+              schema_version: 3,
+              store_id: 'store_abcdefghijk',
               actor_id: `key_${'0'.repeat(64)}`,
               actor_signing_public_key: '0'.repeat(64),
               parents: [],

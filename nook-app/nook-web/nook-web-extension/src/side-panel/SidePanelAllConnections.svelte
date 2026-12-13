@@ -98,8 +98,7 @@ its own unlock. Back returns to This site.
       <div class="side-panel-keytag-body">
         <div class="side-panel-keytag-heading">
           <h2 class="side-panel-label side-panel-identity-name">
-            {group.identityLabel ||
-              translatePlain(I18N_KEYS.ExtensionCompanionOtherVaults)}
+            {group.identityLabel}
           </h2>
           {#if current}
             <span
