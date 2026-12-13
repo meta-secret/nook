@@ -1,7 +1,7 @@
 use super::{ExtensionEventLogImportStatus, ExternalEventLogRecord, NookVaultManager};
 use crate::manager::{CeremonyState, EventLogSessionState, SyncOutbox, VaultSessionState};
-use crate::storage::identity_record::ProtectedIdentityLookup;
-use crate::storage::identity_record::ProtectedLocalIdentity;
+use crate::storage::keyring::ProtectedKeyringLookup;
+use crate::storage::keyring::ProtectedLocalKeyring;
 use nook_core::ActiveVaultScope;
 
 use crate::{NookDatabase, NookError};
@@ -73,13 +73,13 @@ impl NookVaultManager {
         let device_public_key = DevicePublicKey::parse(expected_device_public_key)?;
         let device_signing_public_key =
             DeviceSigningPublicKey::parse(expected_device_signing_public_key)?;
-        let ProtectedLocalIdentity {
+        let ProtectedLocalKeyring {
             app_id: stored_device_id,
             ..
         } = *match NookDatabase::load_wrapped_device_identity_for_app_id(device_id.as_str()).await?
         {
-            ProtectedIdentityLookup::Configured(value) => Ok(value),
-            ProtectedIdentityLookup::Unconfigured => Err({
+            ProtectedKeyringLookup::Configured(value) => Ok(value),
+            ProtectedKeyringLookup::Unconfigured => Err({
                 NookError::IndexedDb(
                     "Extension device protection must be configured before vault import."
                         .to_owned(),

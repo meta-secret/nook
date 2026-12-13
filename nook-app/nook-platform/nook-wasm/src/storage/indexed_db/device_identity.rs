@@ -3,12 +3,12 @@
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::IdbPutStringRequest;
 #[cfg(test)]
-use crate::IdentityDbSaveNewProtectedLocalIdentity;
+use crate::KeyringDbSaveNewProtectedLocalKeyring;
 use crate::NookDatabase;
-use crate::storage::identity_record;
-use crate::storage::identity_record::ProtectedIdentityLookup;
-use crate::storage::identity_record::ProtectedLocalIdentity;
-use crate::storage::identity_record::StoredIdentityProtection;
+use crate::storage::keyring;
+use crate::storage::keyring::ProtectedKeyringLookup;
+use crate::storage::keyring::ProtectedLocalKeyring;
+use crate::storage::keyring::StoredKeyringProtection;
 use nook_core::AppId;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use nook_core::PasskeyRecordMetadata;
@@ -36,8 +36,8 @@ impl NookDatabase {
     async fn device_identity_protection_status()
     -> Result<nook_core::DeviceProtectionStatus, NookError> {
         Ok(match NookDatabase::load_wrapped_device_identity().await? {
-            ProtectedIdentityLookup::Configured(_) => DeviceProtectionStatus::Passkey,
-            ProtectedIdentityLookup::Unconfigured => DeviceProtectionStatus::Missing,
+            ProtectedKeyringLookup::Configured(_) => DeviceProtectionStatus::Passkey,
+            ProtectedKeyringLookup::Unconfigured => DeviceProtectionStatus::Missing,
         })
     }
 }
@@ -53,12 +53,12 @@ pub enum DeviceProtectionDeviceModeState {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 impl NookDatabase {
     async fn device_identity_device_mode() -> Result<DeviceProtectionDeviceModeState, NookError> {
-        let ProtectedIdentityLookup::Configured(identity) =
+        let ProtectedKeyringLookup::Configured(identity) =
             NookDatabase::load_wrapped_device_identity().await?
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
-        let ProtectedLocalIdentity {
+        let ProtectedLocalKeyring {
             wrapped_identity: wrapped,
             ..
         } = *identity;
@@ -73,16 +73,16 @@ impl NookDatabase {
 
 impl NookDatabase {
     /// The selected local identity's protected app key.
-    pub(crate) async fn load_wrapped_device_identity() -> Result<ProtectedIdentityLookup, NookError>
+    pub(crate) async fn load_wrapped_device_identity() -> Result<ProtectedKeyringLookup, NookError>
     {
         Ok(match NookDatabase::load_selected_entry().await? {
-            StoredIdentityProtection::Protected(entry) => {
-                ProtectedIdentityLookup::configured(ProtectedLocalIdentity {
+            StoredKeyringProtection::Protected(entry) => {
+                ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
                     wrapped_identity: entry.wrapped_app_key().clone(),
                 })
             }
-            StoredIdentityProtection::Unprotected => ProtectedIdentityLookup::Unconfigured,
+            StoredKeyringProtection::Unprotected => ProtectedKeyringLookup::Unconfigured,
         })
     }
 }
@@ -90,17 +90,17 @@ impl NookDatabase {
 impl NookDatabase {
     pub(crate) async fn load_wrapped_device_identity_for_app_id(
         app_id: &str,
-    ) -> Result<ProtectedIdentityLookup, NookError> {
+    ) -> Result<ProtectedKeyringLookup, NookError> {
         let app_id =
             AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
         Ok(match NookDatabase::load_entry_for_app_id(&app_id).await? {
-            StoredIdentityProtection::Protected(entry) => {
-                ProtectedIdentityLookup::configured(ProtectedLocalIdentity {
+            StoredKeyringProtection::Protected(entry) => {
+                ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
                     wrapped_identity: entry.wrapped_app_key().clone(),
                 })
             }
-            StoredIdentityProtection::Unprotected => ProtectedIdentityLookup::Unconfigured,
+            StoredKeyringProtection::Unprotected => ProtectedKeyringLookup::Unconfigured,
         })
     }
 }
@@ -128,7 +128,7 @@ impl NookDatabase {
         request: SaveWrappedDeviceIdentityRequest<'_>,
     ) -> Result<(), NookError> {
         let SaveWrappedDeviceIdentityRequest { app_key, record } = request;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key,
             record,
             label: "Personal",
@@ -140,18 +140,18 @@ impl NookDatabase {
 
 impl NookDatabase {
     pub(crate) async fn delete_device_identity_for_recovery(
-        request: identity_record::LocalIdentityRecoveryRequest,
-    ) -> Result<identity_record::LocalIdentityRecovery, NookError> {
+        request: keyring::LocalKeyringRecoveryRequest,
+    ) -> Result<keyring::LocalKeyringRecovery, NookError> {
         request.execute().await
     }
 }
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use crate::NookError;
-    use crate::storage::identity_record;
-    use crate::storage::identity_record::RecoveryTarget;
-    use crate::storage::identity_record::simple_genesis;
     use crate::storage::indexed_db::StoredStringRecord;
+    use crate::storage::keyring;
+    use crate::storage::keyring::RecoveryTarget;
+    use crate::storage::keyring::simple_genesis;
     use rexie::Rexie;
 
     use super::*;
@@ -160,7 +160,7 @@ mod tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn verified_passkey_identity_metadata_round_trips() -> Result<(), crate::NookError> {
+    async fn verified_passkey_keyring_metadata_round_trips() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         assert_eq!(
             NookDatabase::device_identity_protection_status().await?,
@@ -183,12 +183,12 @@ mod tests {
         })
         .await?;
 
-        let ProtectedLocalIdentity {
+        let ProtectedLocalKeyring {
             wrapped_identity: reloaded,
             ..
         } = *match NookDatabase::load_wrapped_device_identity().await? {
-            ProtectedIdentityLookup::Configured(value) => Ok(value),
-            ProtectedIdentityLookup::Unconfigured => Err(NookError::invariant(
+            ProtectedKeyringLookup::Configured(value) => Ok(value),
+            ProtectedKeyringLookup::Unconfigured => Err(NookError::invariant(
                 "wrapped device identity record should exist",
             )),
         }?;
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    async fn wrapped_passkey_identity_reports_anti_hacker_mode() -> Result<(), crate::NookError> {
+    async fn wrapped_passkey_keyring_reports_anti_hacker_mode() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let identity = AppKey::generate()?;
         let wrapped = NookDatabase::passkey_fixture(&identity)?;
@@ -235,20 +235,20 @@ mod tests {
         let second_key = AppKey::generate()?;
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
             record: &first_wrapped,
             label: "Personal",
         })
         .await?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &second_key,
             record: &second_wrapped,
             label: "Work",
         })
         .await?;
 
-        let ProtectedLocalIdentity {
+        let ProtectedLocalKeyring {
             app_id,
             wrapped_identity: reloaded,
         } = *match NookDatabase::load_wrapped_device_identity_for_app_id(
@@ -256,8 +256,8 @@ mod tests {
         )
         .await?
         {
-            ProtectedIdentityLookup::Configured(value) => Ok(value),
-            ProtectedIdentityLookup::Unconfigured => {
+            ProtectedKeyringLookup::Configured(value) => Ok(value),
+            ProtectedKeyringLookup::Unconfigured => {
                 Err(NookError::invariant("first identity record is missing"))
             }
         }?;
@@ -266,8 +266,8 @@ mod tests {
         assert_eq!(reloaded, first_wrapped);
         assert_eq!(
             match NookDatabase::load_wrapped_device_identity().await? {
-                ProtectedIdentityLookup::Configured(value) => Ok(value),
-                ProtectedIdentityLookup::Unconfigured =>
+                ProtectedKeyringLookup::Configured(value) => Ok(value),
+                ProtectedKeyringLookup::Unconfigured =>
                     Err(NookError::invariant("selected identity record is missing")),
             }?
             .app_id,
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    async fn recovery_atomically_forgets_app_key_and_identity_ownership()
+    async fn recovery_atomically_forgets_app_key_and_keyring_ownership()
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         let identity = AppKey::generate()?;
@@ -299,7 +299,7 @@ mod tests {
         .await?;
 
         let recovery = NookDatabase::delete_device_identity_for_recovery(
-            identity_record::LocalIdentityRecoveryRequest {
+            keyring::LocalKeyringRecoveryRequest {
                 target: RecoveryTarget::App(identity.app_id().clone()),
             },
         )
@@ -307,12 +307,12 @@ mod tests {
 
         assert!(matches!(
             NookDatabase::load_wrapped_device_identity().await?,
-            ProtectedIdentityLookup::Unconfigured
+            ProtectedKeyringLookup::Unconfigured
         ));
         assert!(
-            !NookDatabase::load_identity_directory()
+            !NookDatabase::load_keyring_directory()
                 .await?
-                .identities()
+                .keyrings()
                 .iter()
                 .any(|owner| owner.has_app_id(identity.app_id()))
         );

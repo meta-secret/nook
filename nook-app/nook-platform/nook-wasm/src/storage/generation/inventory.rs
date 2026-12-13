@@ -1,7 +1,7 @@
 //! Explicit, read-only inspection. The normal vault opener initializes storage
 //! and is intentionally never called here.
 use super::{COMMITTED_LOCATOR, CONTROL, GenerationDatabase, GenerationState, STATE};
-use crate::storage::identity_record::{IDENTITY_DIRECTORY_KEY, LOCAL_IDENTITY_KEYRING_KEY};
+use crate::storage::keyring::{KEYRING_DIRECTORY_KEY, LOCAL_KEY_STORE_KEY};
 use futures_util::{
     future::{Either, select},
     pin_mut,
@@ -10,7 +10,7 @@ use gloo_timers::future::TimeoutFuture;
 use idb::{Database, Event, Factory, KeyRange, Query, Request, Transaction, TransactionMode};
 use js_sys::{Array, Error, JsString, Promise};
 use nook_core::simple_release::compatibility::{
-    SimpleIdentityEvidence, SimpleKeyringHeader, SimpleLocalContents, SimpleLocalGeneration,
+    SimpleKeyringEvidence, SimpleKeyringHeader, SimpleLocalContents, SimpleLocalGeneration,
     SimpleLocalInventory, SimpleLocalMigration, SimpleLocalState,
 };
 use nook_core::{Sha256Hex, VaultGenerationFormat, VaultGenerationStore};
@@ -18,8 +18,8 @@ use std::future::Future;
 use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 
-mod keyring;
-use keyring::KeyringReader;
+mod local_key_store;
+use local_key_store::LocalKeyStoreReader;
 
 #[wasm_bindgen]
 extern "C" {
@@ -169,7 +169,7 @@ impl DeviceInventory {
                 state,
                 contents: SimpleLocalContents::None,
                 keyring: SimpleKeyringHeader::Absent,
-                identity_evidence: SimpleIdentityEvidence::Absent,
+                keyring_evidence: SimpleKeyringEvidence::Absent,
                 migration: SimpleLocalMigration::Unknown,
             },
             source_locator: false,
@@ -183,7 +183,7 @@ impl DeviceInventory {
                 state: SimpleLocalState::Unknown,
                 contents: SimpleLocalContents::Unknown,
                 keyring: SimpleKeyringHeader::Unknown,
-                identity_evidence: SimpleIdentityEvidence::Unchecked,
+                keyring_evidence: SimpleKeyringEvidence::Unchecked,
                 migration: SimpleLocalMigration::Unknown,
             },
             source_locator: false,
@@ -376,7 +376,7 @@ impl DeviceInventory {
         // Count matching keys without ever materializing store IDs or vault YAML.
         let vault = Self::has_prefix(&tx, "vault", "vault:", "vault;", true).await?;
         let keyring = Self::keyring(&tx).await?;
-        let identity_evidence = Self::identity_evidence(&tx, keyring).await?;
+        let keyring_evidence = Self::keyring_evidence(&tx, keyring).await?;
         let contents = match (vault, keyring != SimpleKeyringHeader::Absent, rows) {
             (true, true, _) => SimpleLocalContents::VaultAndKeyring,
             (true, false, _) => SimpleLocalContents::Vault,
@@ -397,28 +397,28 @@ impl DeviceInventory {
                 state,
                 contents,
                 keyring,
-                identity_evidence,
+                keyring_evidence,
                 migration,
             },
             source_locator: baseline_locator,
         })
     }
 
-    async fn identity_evidence(
+    async fn keyring_evidence(
         tx: &Transaction,
         keyring: SimpleKeyringHeader,
-    ) -> Result<SimpleIdentityEvidence, InventoryError> {
+    ) -> Result<SimpleKeyringEvidence, InventoryError> {
         if keyring != SimpleKeyringHeader::Absent {
-            return Ok(SimpleIdentityEvidence::Unchecked);
+            return Ok(SimpleKeyringEvidence::Unchecked);
         }
         if Self::has_prefix(tx, "events", "identity_event:", "identity_event;", true).await? {
-            return Ok(SimpleIdentityEvidence::ControlLog);
+            return Ok(SimpleKeyringEvidence::ControlLog);
         }
-        let directory = Query::Key(JsString::from(IDENTITY_DIRECTORY_KEY).into());
+        let directory = Query::Key(JsString::from(KEYRING_DIRECTORY_KEY).into());
         if Self::count(tx, "vault", Some(directory)).await? != 0 {
-            Ok(SimpleIdentityEvidence::Directory)
+            Ok(SimpleKeyringEvidence::Directory)
         } else {
-            Ok(SimpleIdentityEvidence::Absent)
+            Ok(SimpleKeyringEvidence::Absent)
         }
     }
 
@@ -427,9 +427,7 @@ impl DeviceInventory {
             .object_store("vault")
             .map_err(|_| InventoryError::ReadSchema)?;
         if store
-            .count(Some(Query::Key(
-                JsString::from(LOCAL_IDENTITY_KEYRING_KEY).into(),
-            )))
+            .count(Some(Query::Key(JsString::from(LOCAL_KEY_STORE_KEY).into())))
             .map_err(|_| InventoryError::Count)?
             .await
             .map_err(|_| InventoryError::Count)?
@@ -438,9 +436,7 @@ impl DeviceInventory {
             return Ok(SimpleKeyringHeader::Absent);
         }
         let value = store
-            .get(Query::Key(
-                JsString::from(LOCAL_IDENTITY_KEYRING_KEY).into(),
-            ))
+            .get(Query::Key(JsString::from(LOCAL_KEY_STORE_KEY).into()))
             .map_err(|_| InventoryError::ReadRecord)?
             .await
             .map_err(|_| InventoryError::ReadRecord)?;
@@ -448,7 +444,7 @@ impl DeviceInventory {
             None => SimpleKeyringHeader::Unknown,
             Some(value) => value
                 .dyn_ref::<JsString>()
-                .map_or(SimpleKeyringHeader::Unknown, KeyringReader::inspect),
+                .map_or(SimpleKeyringHeader::Unknown, LocalKeyStoreReader::inspect),
         })
     }
 
@@ -523,8 +519,8 @@ impl DeviceInventory {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_auth2::LocalIdentityKeyringVersions;
-    use nook_core::{CompactToken, LocalIdentityKeyring};
+    use nook_auth2::LocalKeyStoreVersions;
+    use nook_core::{CompactToken, LocalKeyStore};
     use rexie::{ObjectStore, Rexie};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -600,9 +596,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     async fn locked_original_stage_and_activated_copy_report_only_formats() -> anyhow::Result<()> {
-        let keyring = serde_json::to_string(&LocalIdentityKeyringVersions::from(
-            LocalIdentityKeyring::empty(),
-        ))?;
+        let keyring = serde_json::to_string(&LocalKeyStoreVersions::from(LocalKeyStore::empty()))?;
         let base = Fixture::name()?;
         let later = Fixture::name()?;
         let original = Fixture::db(&base, false).await?;
@@ -614,7 +608,7 @@ mod tests {
             "PRIVATE VAULT YAML",
         )
         .await?;
-        Fixture::put(&original, "vault", LOCAL_IDENTITY_KEYRING_KEY, &keyring).await?;
+        Fixture::put(&original, "vault", LOCAL_KEY_STORE_KEY, &keyring).await?;
         Fixture::put(&target, CONTROL, STATE, "staged").await?;
         let observed = Fixture::observe(&base, &later).await?;
         let [active, stage] = observed.as_slice() else {
@@ -687,7 +681,7 @@ mod tests {
         Fixture::put(
             &original,
             "vault",
-            IDENTITY_DIRECTORY_KEY,
+            KEYRING_DIRECTORY_KEY,
             "PRIVATE DIRECTORY",
         )
         .await?;
@@ -709,12 +703,9 @@ mod tests {
         let [old, retained] = observed.as_slice() else {
             anyhow::bail!("expected both formats")
         };
-        assert_eq!(old.identity_evidence, SimpleIdentityEvidence::Directory);
+        assert_eq!(old.keyring_evidence, SimpleKeyringEvidence::Directory);
         assert_eq!(retained.state, SimpleLocalState::Retained);
-        assert_eq!(
-            retained.identity_evidence,
-            SimpleIdentityEvidence::ControlLog
-        );
+        assert_eq!(retained.keyring_evidence, SimpleKeyringEvidence::ControlLog);
         assert_eq!(retained.keyring, SimpleKeyringHeader::Absent);
         assert!(!serde_json::to_string(&observed)?.contains("PRIVATE"));
         Ok(())
@@ -838,12 +829,11 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn keyring_header_requires_current_outer_and_inner_passkey_tags() -> anyhow::Result<()> {
-        let current = serde_json::to_string(&LocalIdentityKeyringVersions::from(
-            LocalIdentityKeyring::empty(),
-        ))?;
+    fn local_key_store_header_requires_current_outer_and_inner_passkey_tags() -> anyhow::Result<()>
+    {
+        let current = serde_json::to_string(&LocalKeyStoreVersions::from(LocalKeyStore::empty()))?;
         assert_eq!(
-            KeyringReader::inspect(&JsString::from(current.as_str())),
+            LocalKeyStoreReader::inspect(&JsString::from(current.as_str())),
             SimpleKeyringHeader::V2
         );
         for (data, expected) in [
@@ -951,11 +941,14 @@ mod tests {
             ),
             (r#"{"entries":[]}"#, SimpleKeyringHeader::Unknown),
         ] {
-            assert_eq!(KeyringReader::inspect(&JsString::from(data)), expected);
+            assert_eq!(
+                LocalKeyStoreReader::inspect(&JsString::from(data)),
+                expected
+            );
         }
         let text = "x".repeat(4 * 1024 * 1024 + 1);
         assert_eq!(
-            KeyringReader::inspect(&JsString::from(text.as_str())),
+            LocalKeyStoreReader::inspect(&JsString::from(text.as_str())),
             SimpleKeyringHeader::Unknown
         );
         Ok(())

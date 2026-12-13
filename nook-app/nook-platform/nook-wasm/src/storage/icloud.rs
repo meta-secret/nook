@@ -24,7 +24,7 @@ use std::collections::BTreeSet;
 pub(crate) struct ICloudEventStore<'a> {
     pub(crate) web_auth_token: &'a ProviderSecretText,
     pub(crate) target: &'a ICloudSharedTarget,
-    /// The identity log or vault these records belong to.
+    /// The keyring log or vault these records belong to.
     pub(crate) placed: &'a PlacedNamespace,
 }
 
@@ -64,7 +64,7 @@ const ICLOUD_EVENT_RECORD_TYPE: wire::RecordKind = wire::RecordKind::NookLogEven
 const ICLOUD_CONTENT_FIELD: &str = "content";
 const ICLOUD_EVENT_ID_FIELD: &str = "event_id";
 /// Queryable field naming the log a record belongs to: `vault:<store>` or
-/// `identity:<id>` (the location's namespace tag).
+/// `keyring:<id>` (the location's namespace tag).
 const ICLOUD_LOCATION_FIELD: &str = "location";
 
 /// An owner share every adapter test routes through.
@@ -529,7 +529,7 @@ mod fetch_tests {
     )]
     async fn event_ids_page_and_skip_undeclared_records() -> anyhow::Result<()> {
         let location = nook_core::PlacedNamespace::vault(
-            nook_core::IdentityId::parse("idn_abcdefghijk")?,
+            nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_abcdefghijk")?,
         );
         let (a, b) = (event_id('A')?, event_id('E')?);
@@ -592,7 +592,7 @@ mod fetch_tests {
     )]
     async fn fetch_returns_content_only_for_the_named_event() -> anyhow::Result<()> {
         let location = nook_core::PlacedNamespace::vault(
-            nook_core::IdentityId::parse("idn_abcdefghijk")?,
+            nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_abcdefghijk")?,
         );
         let web_token = WasmFixture::secret("web-token")?;

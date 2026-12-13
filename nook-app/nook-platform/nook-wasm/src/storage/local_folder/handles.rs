@@ -522,7 +522,7 @@ mod private_folders {
     use super::super::LocalFolderEventWrite;
     use super::{FolderRegistration, LocalFolderHandles};
     use js_sys::{Boolean, Function, JsString, Object, Promise, Reflect};
-    use nook_core::{EventId, EventStorageBytes, IdentityId, PlacedNamespace};
+    use nook_core::{EventId, EventStorageBytes, KeyringId, PlacedNamespace};
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 
@@ -573,12 +573,12 @@ mod private_folders {
             Ok(())
         }
 
-        /// Put an identity's control log into a registered folder, as a device
-        /// of the identity syncing there does.
-        pub(crate) async fn write_identity_log(
+        /// Put a keyring's control log into a registered folder, as a device
+        /// of the keyring syncing there does.
+        pub(crate) async fn write_keyring_log(
             &self,
             handle_id: &str,
-            identity_id: &IdentityId,
+            keyring_id: &KeyringId,
             events: &[(EventId, EventStorageBytes)],
         ) -> anyhow::Result<()> {
             let records = events
@@ -592,10 +592,7 @@ mod private_folders {
                 .collect::<anyhow::Result<Vec<_>>>()?;
             self.open_folder(handle_id)
                 .await?
-                .write_events(
-                    &PlacedNamespace::identity_log(identity_id.clone()),
-                    &records,
-                )
+                .write_events(&PlacedNamespace::keyring_log(keyring_id.clone()), &records)
                 .await?;
             Ok(())
         }

@@ -3,9 +3,9 @@
 use super::NookVaultManager;
 use crate::AuthProviderDatabase;
 use crate::manager::PreparedProvider;
-use crate::storage::identity_record::MemberSigner;
-use crate::storage::identity_record::{LocalIdentityRecoveryRequest, ProtectedIdentityLookup};
-use crate::storage::identity_record::{RecoveryTarget, RetiredInstallation};
+use crate::storage::keyring::MemberSigner;
+use crate::storage::keyring::{LocalKeyringRecoveryRequest, ProtectedKeyringLookup};
+use crate::storage::keyring::{RecoveryTarget, RetiredInstallation};
 use crate::{NookDatabase, NookError};
 use nook_core::{AppId, AppKey, DeviceProtectionStatus, PasskeyMemberSigner};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -14,13 +14,11 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl NookVaultManager {
     /// Resolve the persisted app identity targeted by locked local recovery.
     #[wasm_bindgen]
-    pub async fn local_identity_recovery_app_id(&self) -> Result<String, crate::NookRejection> {
-        match self.load_protected_local_identity().await? {
-            ProtectedIdentityLookup::Configured(identity) => {
-                Ok(identity.app_id.as_str().to_owned())
-            }
-            ProtectedIdentityLookup::Unconfigured => {
-                Err(NookError::invariant("No protected local identity found for recovery.").into())
+    pub async fn local_keyring_recovery_app_id(&self) -> Result<String, crate::NookRejection> {
+        match self.load_protected_local_keyring().await? {
+            ProtectedKeyringLookup::Configured(identity) => Ok(identity.app_id.as_str().to_owned()),
+            ProtectedKeyringLookup::Unconfigured => {
+                Err(NookError::invariant("No protected local keyring found for recovery.").into())
             }
         }
     }
@@ -36,8 +34,8 @@ impl NookVaultManager {
         self.storage.provider = PreparedProvider::ThisBrowser;
     }
 
-    /// Destructive local recovery: forget the inaccessible identity and its
-    /// identity-sealed provider credentials, preserving local encrypted vaults.
+    /// Destructive local recovery: forget the inaccessible keyring and its
+    /// app-key-sealed provider credentials, preserving local encrypted vaults.
     #[wasm_bindgen]
     pub async fn reset_device_protection_for_recovery(
         &mut self,
@@ -53,11 +51,11 @@ impl NookVaultManager {
         };
         self.quiesce_for_local_recovery();
         let recovery =
-            NookDatabase::delete_device_identity_for_recovery(LocalIdentityRecoveryRequest {
+            NookDatabase::delete_device_identity_for_recovery(LocalKeyringRecoveryRequest {
                 target,
             })
             .await?;
-        if recovery.has_remaining_local_identities {
+        if recovery.has_remaining_local_keyrings {
             if let RetiredInstallation::App(app_id) = &recovery.retired_app_id {
                 AuthProviderDatabase::delete_auth_providers_for_app_id(app_id).await?;
             }
@@ -70,9 +68,9 @@ impl NookVaultManager {
 }
 
 impl NookVaultManager {
-    pub(super) async fn load_protected_local_identity(
+    pub(super) async fn load_protected_local_keyring(
         &self,
-    ) -> Result<ProtectedIdentityLookup, NookError> {
+    ) -> Result<ProtectedKeyringLookup, NookError> {
         let session_app_id = self.device.public_app_id();
         if session_app_id.is_empty() {
             NookDatabase::load_wrapped_device_identity().await
@@ -84,9 +82,9 @@ impl NookVaultManager {
     pub(super) async fn persisted_device_protection_status(
         &self,
     ) -> Result<nook_core::DeviceProtectionStatus, NookError> {
-        Ok(match self.load_protected_local_identity().await? {
-            ProtectedIdentityLookup::Configured(_) => DeviceProtectionStatus::Passkey,
-            ProtectedIdentityLookup::Unconfigured => DeviceProtectionStatus::Missing,
+        Ok(match self.load_protected_local_keyring().await? {
+            ProtectedKeyringLookup::Configured(_) => DeviceProtectionStatus::Passkey,
+            ProtectedKeyringLookup::Unconfigured => DeviceProtectionStatus::Missing,
         })
     }
 
@@ -104,7 +102,7 @@ impl NookVaultManager {
             PasskeyMemberSigner::Derived(seed) => MemberSigner::Passkey(seed),
             PasskeyMemberSigner::Installation => MemberSigner::Installation,
         };
-        self.persist_and_adopt_local_identity(identity, material.record(), signer)
+        self.persist_and_adopt_local_keyring(identity, material.record(), signer)
             .await
     }
 }

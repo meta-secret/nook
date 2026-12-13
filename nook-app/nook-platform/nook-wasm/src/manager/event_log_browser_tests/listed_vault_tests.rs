@@ -9,11 +9,11 @@ impl ImportFixture {
         &self,
         filed_as: &StoreId,
     ) -> anyhow::Result<NookRemoteSource> {
-        let identity = IdentityId::generate()?;
-        let id = format!("listed-{}", identity.as_str());
+        let keyring = KeyringId::generate()?;
+        let id = format!("listed-{}", keyring.as_str());
         let handles = LocalFolderHandles::current();
         handles.register_private_folder(&id).await?;
-        self.file_at(&id, identity, filed_as).await?;
+        self.file_at(&id, keyring, filed_as).await?;
         Ok(NookRemoteSource::LocalFolder {
             handle_id: id.try_into()?,
         })
@@ -22,7 +22,7 @@ impl ImportFixture {
     async fn file_at(
         &self,
         folder_id: &str,
-        identity: IdentityId,
+        keyring: KeyringId,
         filed_as: &StoreId,
     ) -> anyhow::Result<()> {
         let records = self
@@ -39,10 +39,7 @@ impl ImportFixture {
         LocalFolderHandles::current()
             .open_folder(folder_id)
             .await?
-            .write_events(
-                &PlacedNamespace::vault(identity, filed_as.clone()),
-                &records,
-            )
+            .write_events(&PlacedNamespace::vault(keyring, filed_as.clone()), &records)
             .await?;
         Ok(())
     }
@@ -58,7 +55,7 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
     let (mut manager, previous) = replacement_manager(&fixture).await?;
     manager.application = VaultApplication::Simple;
     NookDatabase::remove_local_vault(target.as_str()).await?;
-    let directory = NookDatabase::load_identity_directory().await?;
+    let directory = NookDatabase::load_keyring_directory().await?;
     assert!(
         manager
             .open_listed_vault(&source, other.as_str(), 20)
@@ -76,7 +73,7 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
         anyhow::bail!("expected a folder");
     };
     fixture
-        .file_at(handle_id.as_str(), IdentityId::generate()?, &target)
+        .file_at(handle_id.as_str(), KeyringId::generate()?, &target)
         .await?;
     assert!(
         manager
@@ -103,7 +100,7 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
         NookDatabase::get_active_vault_id().await?,
         ActiveVaultScope::StoreId(target.to_string())
     );
-    assert_eq!(NookDatabase::load_identity_directory().await?, directory);
+    assert_eq!(NookDatabase::load_keyring_directory().await?, directory);
     assert!(
         !NookDatabase::load_local_event_store(target.as_str())
             .await?
@@ -138,7 +135,7 @@ async fn listed_vault_unrelated_device_cannot_mint_a_signer_or_cache_the_vault()
         assert_eq!(manager.event_log.signing_public_key, key);
         assert!(matches!(
             NookDatabase::load_entry_for_app_id(unrelated.app_id()).await?,
-            StoredIdentityProtection::Unprotected
+            StoredKeyringProtection::Unprotected
         ));
         assert_eq!(
             NookDatabase::get_active_vault_id().await?,

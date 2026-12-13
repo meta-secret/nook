@@ -143,7 +143,7 @@ mod tests {
     use super::*;
     use crate::storage::github_events::discovery::Scope;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{EventId, IdentityId, PlacedNamespace};
+    use nook_core::{EventId, KeyringId, PlacedNamespace};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     impl Comparison {
@@ -178,7 +178,7 @@ mod tests {
         )
     )]
     fn only_complete_forward_comparisons_can_extend_an_inventory() -> anyhow::Result<()> {
-        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
         let token = WasmFixture::secret("pat")?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let prior = ObservedListing {
@@ -236,12 +236,12 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    async fn resumed_identity_accepts_a_peer_addition_via_compare_without_another_tree()
+    async fn resumed_keyring_accepts_a_peer_addition_via_compare_without_another_tree()
     -> anyhow::Result<()> {
         use super::super::{BranchCommit, GitCommit, GitHubDiscovery, GitHubDiscoveryRequest};
         use crate::storage::ResumeEvidence;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
         let token = WasmFixture::secret("pat")?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let original = EventId::from_sha256_hex(&"ca".repeat(32))?;

@@ -12,8 +12,8 @@ use crate::BrowserPasskeyPrfOutput;
 use crate::BrowserPasskeyRequestOptions;
 use crate::BrowserPasskeySignalCurrentUserDetails;
 use crate::passkey_browser::PasskeyPrfEvaluation;
-use crate::storage::identity_record::ProtectedIdentityLookup;
-use crate::storage::identity_record::ProtectedLocalIdentity;
+use crate::storage::keyring::ProtectedKeyringLookup;
+use crate::storage::keyring::ProtectedLocalKeyring;
 #[path = "device_protection_recovery.rs"]
 mod device_protection_recovery;
 use crate::storage::device_access;
@@ -82,7 +82,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn lock_clears_session_keys_so_access_can_project_a_locked_identity() -> Result<(), NookError> {
+    fn lock_clears_session_keys_so_access_can_project_a_locked_keyring() -> Result<(), NookError> {
         let identity = AppKey::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
@@ -98,7 +98,7 @@ mod tests {
             nook_core::CreationRpId::Unrecorded
         );
         assert!(manager.device_access_snapshot_request().is_ok());
-        assert!(manager.identity_directory_snapshot_request().is_ok());
+        assert!(manager.keyring_directory_snapshot_request().is_ok());
         Ok(())
     }
 
@@ -185,8 +185,8 @@ impl NookVaultManager {
     pub async fn device_protection_device_mode(
         &self,
     ) -> Result<crate::DeviceProtectionDeviceModeState, crate::NookRejection> {
-        let ProtectedIdentityLookup::Configured(identity) =
-            self.load_protected_local_identity().await?
+        let ProtectedKeyringLookup::Configured(identity) =
+            self.load_protected_local_keyring().await?
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
@@ -210,7 +210,7 @@ impl NookVaultManager {
     pub(in crate::manager) async fn begin_device_protection_inner(
         &mut self,
     ) -> Result<NookPasskeySetup, NookError> {
-        if !self.is_creating_local_identity()
+        if !self.is_creating_local_keyring()
             && !self.device.has_private_key()
             && self.persisted_device_protection_status().await? == DeviceProtectionStatus::Passkey
         {
@@ -254,7 +254,7 @@ impl NookVaultManager {
         passkey_label: &str,
         device_mode: nook_core::DeviceMode,
     ) -> Result<(), crate::NookRejection> {
-        let creating_local_identity = self.is_creating_local_identity();
+        let creating_local_keyring = self.is_creating_local_keyring();
         let result: Result<(), NookError> = async {
             let mode = NookVaultManager::passkey_mode_from_device_mode(device_mode);
             let passkey_label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
@@ -349,7 +349,7 @@ impl NookVaultManager {
             Ok(())
         }
         .await;
-        if result.is_err() && !creating_local_identity {
+        if result.is_err() && !creating_local_keyring {
             self.clear_failed_device_protection();
         }
         result.map_err(Into::into)
@@ -396,7 +396,7 @@ impl NookVaultManager {
         prf_output: Vec<u8>,
         device_mode: nook_core::DeviceMode,
     ) -> Result<(), crate::NookRejection> {
-        let creating_local_identity = self.is_creating_local_identity();
+        let creating_local_keyring = self.is_creating_local_keyring();
         let mode = NookVaultManager::passkey_mode_from_device_mode(device_mode);
         let prf_output = WebAuthnPrfOutput::try_from(prf_output);
         let result = async {
@@ -414,7 +414,7 @@ impl NookVaultManager {
             self.save_passkey_material(&material).await
         }
         .await;
-        if result.is_err() && !creating_local_identity {
+        if result.is_err() && !creating_local_keyring {
             self.clear_failed_device_protection();
         }
         result.map(|_| ()).map_err(Into::into)
@@ -437,7 +437,7 @@ impl NookVaultManager {
         &mut self,
         rp_id: &str,
     ) -> Result<(), crate::NookRejection> {
-        if self.is_creating_local_identity()
+        if self.is_creating_local_keyring()
             || self.device_protection_status().await? != DeviceProtectionStatus::Missing
         {
             return Err(NookError::Refusal(
@@ -486,12 +486,12 @@ impl NookVaultManager {
     pub async fn passkey_unlock_options(
         &self,
     ) -> Result<NookPasskeyUnlockOptions, crate::NookRejection> {
-        let ProtectedLocalIdentity {
+        let ProtectedLocalKeyring {
             wrapped_identity: record,
             ..
-        } = *match self.load_protected_local_identity().await? {
-            ProtectedIdentityLookup::Configured(value) => Ok(value),
-            ProtectedIdentityLookup::Unconfigured => Err({
+        } = *match self.load_protected_local_keyring().await? {
+            ProtectedKeyringLookup::Configured(value) => Ok(value),
+            ProtectedKeyringLookup::Unconfigured => Err({
                 NookError::IndexedDb("No passkey-protected device identity found.".to_owned())
             }),
         }?;
@@ -549,12 +549,12 @@ impl NookVaultManager {
         &mut self,
         prf_output: Result<WebAuthnPrfOutput, nook_core::DeviceKeyProtectionError>,
     ) -> Result<(), NookError> {
-        let ProtectedLocalIdentity {
+        let ProtectedLocalKeyring {
             app_id: stored_device_id,
             wrapped_identity: record,
-        } = *match self.load_protected_local_identity().await? {
-            ProtectedIdentityLookup::Configured(value) => Ok(value),
-            ProtectedIdentityLookup::Unconfigured => Err({
+        } = *match self.load_protected_local_keyring().await? {
+            ProtectedKeyringLookup::Configured(value) => Ok(value),
+            ProtectedKeyringLookup::Unconfigured => Err({
                 NookError::IndexedDb("No passkey-protected device identity found.".to_owned())
             }),
         }?;
@@ -564,7 +564,7 @@ impl NookVaultManager {
             prf_output: &typed_prf_output,
         })?;
         let app_key = AppKey::from_secret_str(&secret)?;
-        self.adopt_unlocked_local_identity(app_key, &record).await
+        self.adopt_unlocked_local_keyring(app_key, &record).await
     }
 
     fn passkey_mode_from_device_mode(

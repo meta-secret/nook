@@ -1,6 +1,6 @@
 //! Check which vaults a passkey opens, read-only.
 //!
-//! A source is this browser or one addressed provider location. Its identity logs and vault logs
+//! A source is this browser or one addressed provider location. Its keyring logs and vault logs
 //! are read, the checked key is tried against them in memory, and
 //! the result says which vaults it opens by name. Nothing is stored, imported, or
 //! written, and the passkey's re-derived app key is dropped afterwards.
@@ -15,7 +15,7 @@ use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AppKey, CheckedVaultEvents, CredentialCheckReport, LocalFolderHandleId, PasskeyAccessCheck,
     PasskeyAccessProfile, PasskeyMemberSigner, PasskeyRecoveryInput, PasskeyRecoveryRequest,
-    ProviderIdentityLogEvents, ProviderSecretText, SigningSeedHex, StoreId, WebAuthnCredentialId,
+    ProviderKeyringLogEvents, ProviderSecretText, SigningSeedHex, StoreId, WebAuthnCredentialId,
     WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 use serde::{Deserialize, Serialize};
@@ -23,11 +23,11 @@ use std::borrow::Cow;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-/// Where a check reads identity logs and vaults from.
+/// Where a check reads keyring logs and vaults from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", content = "source", rename_all = "camelCase")]
 pub enum NookAccessCheckSource {
-    /// The identities and vaults stored on this browser.
+    /// The keyrings and vaults stored on this browser.
     ThisBrowser,
     /// One provider location the page names.
     Remote(NookRemoteSource),
@@ -77,7 +77,7 @@ impl SourceContents {
         PasskeyAccessCheck {
             app_key: &passkey.app_key,
             fingerprint: passkey.fingerprint.clone(),
-            identity_logs: self.identity_logs,
+            keyring_logs: self.keyring_logs,
             vaults: self.vaults,
         }
     }
@@ -138,12 +138,12 @@ impl NookRemoteSource {
 
 impl NookAccessCheckSource {
     async fn browser_contents() -> Result<SourceContents, NookError> {
-        let directory = NookDatabase::load_identity_directory().await?;
-        let mut identity_logs = Vec::new();
-        for record in directory.identities() {
-            let log = NookDatabase::load_identity_log(&record.identity_id).await?;
-            identity_logs.push(ProviderIdentityLogEvents {
-                identity_id: record.identity_id.clone(),
+        let directory = NookDatabase::load_keyring_directory().await?;
+        let mut keyring_logs = Vec::new();
+        for record in directory.keyrings() {
+            let log = NookDatabase::load_keyring_log(&record.keyring_id).await?;
+            keyring_logs.push(ProviderKeyringLogEvents {
+                keyring_id: record.keyring_id.clone(),
                 events: log
                     .storage_bytes()?
                     .into_iter()
@@ -154,9 +154,9 @@ impl NookAccessCheckSource {
         let mut vaults = Vec::new();
         for entry in NookDatabase::load_vault_registry().await?.vaults {
             let store_id = StoreId::parse(&entry.store_id)?;
-            // A vault no identity on this browser owns is not one it can check.
+            // A vault no keyring on this browser owns is not one it can check.
             let Some(owner) = directory
-                .identities()
+                .keyrings()
                 .iter()
                 .find(|record| record.owns_vault(&store_id))
             else {
@@ -164,12 +164,12 @@ impl NookAccessCheckSource {
             };
             vaults.push(CheckedVaultEvents {
                 events: NookDatabase::load_local_event_writes(store_id.as_str()).await?,
-                filed_under: owner.identity_id.clone(),
+                filed_under: owner.keyring_id.clone(),
                 store_id,
             });
         }
         Ok(SourceContents {
-            identity_logs,
+            keyring_logs,
             vaults,
         })
     }
@@ -239,7 +239,7 @@ mod browser_tests {
     use crate::NookVaultManager;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::IdentityId;
+    use nook_core::KeyringId;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -340,7 +340,7 @@ mod browser_tests {
         }
         let stub = FetchStub::install(routes)?;
         let listing = WasmFixture::js(list_remote_vaults(&source, "").await)?.decode()?;
-        assert!(listing.vaults.is_empty() && listing.identities.is_empty());
+        assert!(listing.vaults.is_empty() && listing.keyrings.is_empty());
         assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         Ok(())
     }
@@ -398,7 +398,7 @@ mod browser_tests {
                 .collect(),
         )?;
         let listing = WasmFixture::js(list_remote_vaults(&source, "").await)?.decode()?;
-        assert!(listing.vaults.is_empty() && listing.identities.is_empty());
+        assert!(listing.vaults.is_empty() && listing.keyrings.is_empty());
         assert!(!stub.calls().is_empty());
         assert!(
             stub.calls()
@@ -426,27 +426,27 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn a_source_that_keeps_only_an_identity_log_holds_no_vault() -> anyhow::Result<()> {
-        let folder = format!("check-{}", IdentityId::generate()?.as_str());
+    async fn a_source_that_keeps_only_a_keyring_log_holds_no_vault() -> anyhow::Result<()> {
+        let folder = format!("check-{}", KeyringId::generate()?.as_str());
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         WasmFixture::js(manager.protect_passkey_fixture().await)?;
-        WasmFixture::js(manager.ensure_identity_control_log().await)?;
-        let identity_id = NookDatabase::load_identity_directory()
+        WasmFixture::js(manager.ensure_keyring_control_log().await)?;
+        let keyring_id = NookDatabase::load_keyring_directory()
             .await?
             .selected()?
-            .identity_id
+            .keyring_id
             .clone();
-        let events = NookDatabase::load_identity_log(&identity_id)
+        let events = NookDatabase::load_keyring_log(&keyring_id)
             .await?
             .storage_bytes()?;
         let handles = LocalFolderHandles::current();
         handles.register_private_folder(&folder).await?;
         handles
-            .write_identity_log(&folder, &identity_id, &events)
+            .write_keyring_log(&folder, &keyring_id, &events)
             .await?;
 
-        // This browser and the folder both keep the identity's log and no
+        // This browser and the folder both keep the keyring's log and no
         // vault.
         for source in [
             NookAccessCheckSource::ThisBrowser,
@@ -458,9 +458,9 @@ mod browser_tests {
             assert!(contents.vaults.is_empty());
             assert!(
                 contents
-                    .identity_logs
+                    .keyring_logs
                     .iter()
-                    .any(|log| log.identity_id == identity_id)
+                    .any(|log| log.keyring_id == keyring_id)
             );
         }
         WasmFixture::js(manager.delete_local_browser_data().await)?;

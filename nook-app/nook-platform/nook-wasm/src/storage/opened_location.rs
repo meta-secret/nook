@@ -9,13 +9,13 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_core::{EventStorageBytes, IdentityId, LocalEventWrite, ProviderVaultListing, StoreId};
+use nook_core::{EventStorageBytes, KeyringId, LocalEventWrite, ProviderVaultListing, StoreId};
 
 use super::github_events::GitHubRepository;
 use super::icloud::ICloudLocation;
 use super::local_folder::LocalFolderLocation;
 use super::provider_vault_listing::{
-    DriveVaultListing, IdentityEventPut, ProviderLocation, SourceContents,
+    DriveVaultListing, KeyringEventPut, ProviderLocation, SourceContents,
 };
 use super::s3::S3VaultListing;
 use crate::NookError;
@@ -30,7 +30,7 @@ pub(crate) enum OpenedLocation<'a> {
 }
 
 impl OpenedLocation<'_> {
-    /// Every identity log and vault the location holds, read without any key.
+    /// Every keyring log and vault the location holds, read without any key.
     pub(crate) async fn contents(&self) -> Result<SourceContents, NookError> {
         match self {
             Self::Github(location) => location.contents().await,
@@ -69,31 +69,31 @@ impl OpenedLocation<'_> {
         }
     }
 
-    /// One identity's control log events, read and not yet verified.
-    pub(crate) async fn identity_events(
+    /// One keyring's control log events, read and not yet verified.
+    pub(crate) async fn keyring_events(
         &self,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> Result<Vec<EventStorageBytes>, NookError> {
         match self {
-            Self::Github(location) => location.identity_events(identity_id).await,
-            Self::GoogleDrive(location) => location.identity_events(identity_id).await,
-            Self::ICloud(location) => location.identity_events(identity_id).await,
-            Self::S3(location) => location.identity_events(identity_id).await,
-            Self::LocalFolder(location) => location.identity_events(identity_id).await,
+            Self::Github(location) => location.keyring_events(keyring_id).await,
+            Self::GoogleDrive(location) => location.keyring_events(keyring_id).await,
+            Self::ICloud(location) => location.keyring_events(keyring_id).await,
+            Self::S3(location) => location.keyring_events(keyring_id).await,
+            Self::LocalFolder(location) => location.keyring_events(keyring_id).await,
         }
     }
 
-    /// Write one event into an identity's log at the location.
-    pub(crate) async fn put_identity_event(
+    /// Write one event into a keyring's log at the location.
+    pub(crate) async fn put_keyring_event(
         &self,
-        put: IdentityEventPut<'_>,
+        put: KeyringEventPut<'_>,
     ) -> Result<(), NookError> {
         match self {
-            Self::Github(location) => location.put_identity_event(put).await,
-            Self::GoogleDrive(location) => location.put_identity_event(put).await,
-            Self::ICloud(location) => location.put_identity_event(put).await,
-            Self::S3(location) => location.put_identity_event(put).await,
-            Self::LocalFolder(location) => location.put_identity_event(put).await,
+            Self::Github(location) => location.put_keyring_event(put).await,
+            Self::GoogleDrive(location) => location.put_keyring_event(put).await,
+            Self::ICloud(location) => location.put_keyring_event(put).await,
+            Self::S3(location) => location.put_keyring_event(put).await,
+            Self::LocalFolder(location) => location.put_keyring_event(put).await,
         }
     }
 }

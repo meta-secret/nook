@@ -419,7 +419,7 @@ mod tests {
         Application,
         Store,
         VaultName,
-        Identity,
+        Keyring,
     }
 
     impl CandidateFixture {
@@ -478,7 +478,7 @@ mod tests {
                 ManagerBindingScenario::Application,
                 ManagerBindingScenario::Store,
                 ManagerBindingScenario::VaultName,
-                ManagerBindingScenario::Identity,
+                ManagerBindingScenario::Keyring,
             ] {
                 let mut fixture = Self::new()?;
                 match scenario {
@@ -491,7 +491,7 @@ mod tests {
                     ManagerBindingScenario::VaultName => {
                         fixture.manager.vault.vault_name = VaultNameState::Unnamed;
                     }
-                    ManagerBindingScenario::Identity => {
+                    ManagerBindingScenario::Keyring => {
                         fixture.manager.device.identity_private_key =
                             AppKey::generate()?.secret_string().into_inner().into();
                     }
@@ -616,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn event_dek_envelopes_must_open_for_current_identity() -> anyhow::Result<()> {
+    fn event_dek_envelopes_must_open_for_current_keyring() -> anyhow::Result<()> {
         let fixture = CandidateFixture::new()?;
         let manager = &fixture.manager;
         let mut prepared = fixture.prepared;

@@ -1,30 +1,30 @@
 //! Vault genesis and empty-session initialization.
 
 use super::{NookVaultManager, VaultNameState};
-use crate::IdentityDbGenerateVaultDekForIdentity;
+use crate::KeyringDbGenerateVaultDekForKeyring;
 use crate::NookDatabase;
 use crate::NookError;
-use crate::storage::identity_record;
-use crate::storage::identity_record::StoredIdentityRecord;
+use crate::storage::keyring;
+use crate::storage::keyring::StoredKeyring;
 use nook_core::{
-    GenesisMembersRecordsRequest, IdentityRecord, IdentityVaultGenesisRecordsRequest, VaultMember,
+    GenesisMembersRecordsRequest, Keyring, KeyringVaultGenesisRecordsRequest, VaultMember,
 };
 use nook_core::{SymmetricKey, VaultMetaState, VaultType};
 
 impl NookVaultManager {
-    /// Create vault keys through a first-class Identity (fail closed without members).
+    /// Create vault keys through a first-class Keyring (fail closed without members).
     ///
-    /// The identity owns the DEK envelopes and genesis records the approved recipients.
-    pub(in crate::manager) async fn initialize_genesis_vault_with_identity(
+    /// The keyring owns the DEK envelopes and genesis records the approved recipients.
+    pub(in crate::manager) async fn initialize_genesis_vault_with_keyring(
         &mut self,
         identity: &nook_core::AppKey,
-    ) -> Result<identity_record::PendingSimpleGenesis, NookError> {
+    ) -> Result<keyring::PendingSimpleGenesis, NookError> {
         // The vault's own name is set only after it connects.
         let label = match &self.vault.vault_name {
             VaultNameState::Named(name) if !name.trim().is_empty() => name.clone(),
             _ => "Personal".to_owned(),
         };
-        let pending = identity_record::OrdinarySimpleGenesisRequest {
+        let pending = keyring::OrdinarySimpleGenesisRequest {
             app_key: identity,
             label: &label,
         }
@@ -32,43 +32,43 @@ impl NookVaultManager {
         .await?;
         self.vault.store_id = pending.store_id.to_string();
         let keys =
-            NookDatabase::generate_vault_dek_for_identity(IdentityDbGenerateVaultDekForIdentity {
-                identity_id: &pending.identity_id,
+            NookDatabase::generate_vault_dek_for_keyring(KeyringDbGenerateVaultDekForKeyring {
+                keyring_id: &pending.keyring_id,
                 app_key: identity,
                 store_id: pending.store_id.clone(),
             })
             .await?;
-        let identity_record = match NookDatabase::load_identity(&pending.identity_id).await? {
-            StoredIdentityRecord::Registered(value) => Ok(value),
-            StoredIdentityRecord::NotRegistered => Err({
-                NookError::Database("Pending genesis identity no longer exists.".to_owned())
-            }),
+        let keyring = match NookDatabase::load_keyring(&pending.keyring_id).await? {
+            StoredKeyring::Registered(value) => Ok(value),
+            StoredKeyring::NotRegistered => {
+                Err({ NookError::Database("Pending genesis keyring no longer exists.".to_owned()) })
+            }
         }?;
-        self.apply_identity_genesis_vault_keys(&identity_record, &keys)?;
+        self.apply_keyring_genesis_vault_keys(&keyring, &keys)?;
         Ok(pending)
     }
 
-    fn apply_identity_genesis_vault_keys(
+    fn apply_keyring_genesis_vault_keys(
         &mut self,
-        identity: &nook_core::IdentityRecord,
+        keyring: &nook_core::Keyring,
         keys: &nook_core::VaultKeys,
     ) -> Result<(), NookError> {
         self.prepare_genesis_vault_keys(keys)?;
         if self.vault.architecture.vault_type == VaultType::Simple {
-            for record in IdentityRecord::identity_vault_genesis_records(
-                IdentityVaultGenesisRecordsRequest {
-                    identity,
+            for record in
+                Keyring::keyring_vault_genesis_records(KeyringVaultGenesisRecordsRequest {
+                    keyring,
                     keys,
                     enrolled_at: "genesis",
-                },
-            )? {
+                })?
+            {
                 self.vault.meta.apply_record(&record)?;
             }
         }
         Ok(())
     }
 
-    /// Test/helper path that still creates vault keys without Identity persistence.
+    /// Test/helper path that still creates vault keys without Keyring persistence.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::manager) fn initialize_genesis_vault(
         &mut self,

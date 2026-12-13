@@ -246,7 +246,7 @@ impl NativeLog {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_core::{IdentityId, StoreId};
+    use nook_core::{KeyringId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -259,7 +259,7 @@ mod tests {
     )]
     async fn staged_observations_never_authorize_a_restart_or_advance_the_floor()
     -> anyhow::Result<()> {
-        let placed = PlacedNamespace::vault(IdentityId::generate()?, StoreId::generate()?);
+        let placed = PlacedNamespace::vault(KeyringId::generate()?, StoreId::generate()?);
         let scope = NativeScope {
             target: "github:owner/test:",
             placed: &placed,

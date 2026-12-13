@@ -5,7 +5,7 @@
 //! location, which lists, observes, reads, and writes its own namespaces.
 //! Google Drive reports when each namespace folder and event file was
 //! created; the other transports report only how many event files a
-//! namespace holds. Only the events of a vault no identity here holds are
+//! namespace holds. Only the events of a vault no keyring here holds are
 //! read, to see whether this device asked for or was granted access; nothing
 //! is decrypted.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
@@ -19,16 +19,16 @@ pub(crate) use manifest::DirectLog;
 
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
-    AppId, BrowserIdentityVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents,
+    AppId, BrowserKeyringVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents,
     DriveEventParent, EventError, EventId, EventLogLocation, EventLogNamespaceKind,
-    EventStorageBytes, IdentityId, IdentitySelection, KnownIdentityName, KnownVaultName,
-    ListedIdentityLog, ListingIdentity, LocalEventWrite, LocalIdentityLog, PlacedNamespace,
-    ProviderIdentityLogEvents, ProviderVaultEvents, ProviderVaultKeyholding, ProviderVaultListing,
+    EventStorageBytes, KeyringId, KeyringSelection, KnownKeyringName, KnownVaultName,
+    ListedKeyringLog, ListingKeyring, LocalEventWrite, LocalKeyringLog, PlacedNamespace,
+    ProviderKeyringLogEvents, ProviderVaultEvents, ProviderVaultKeyholding, ProviderVaultListing,
     ProviderVaultListingRequest, ProviderVaultObservation, ProviderVaultStanding,
     ProviderVaultTime, StoreId,
 };
 use nook_core::{DriveRequest, EnginePrecondition, ProtocolViolation};
-use nook_core::{IdentityDirectoryRejection, ProviderSecretText};
+use nook_core::{KeyringDirectoryRejection, ProviderSecretText};
 
 use futures_util::future::try_join;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -48,17 +48,17 @@ pub(crate) struct DriveVaultListing<'a> {
     pub(crate) root: DriveEventParent,
 }
 
-/// A location's identity logs and vaults, read without any key.
+/// A location's keyring logs and vaults, read without any key.
 pub(crate) struct SourceContents {
-    pub(crate) identity_logs: Vec<ProviderIdentityLogEvents>,
+    pub(crate) keyring_logs: Vec<ProviderKeyringLogEvents>,
     pub(crate) vaults: Vec<CheckedVaultEvents>,
 }
 
 impl SourceContents {
-    /// What a source with no identity and no vault holds.
+    /// What a source with no keyring and no vault holds.
     pub(crate) fn empty() -> Self {
         Self {
-            identity_logs: Vec::new(),
+            keyring_logs: Vec::new(),
             vaults: Vec::new(),
         }
     }
@@ -84,7 +84,7 @@ pub(crate) trait ProviderLocation {
         kind: EventLogNamespaceKind,
     ) -> Result<Vec<Self::Namespace>, NookError>;
 
-    /// The identity folder and event log of a listed namespace.
+    /// The keyring folder and event log of a listed namespace.
     fn placed(namespace: &Self::Namespace) -> &PlacedNamespace;
 
     /// What the location reports about one vault's namespace.
@@ -96,8 +96,8 @@ pub(crate) trait ProviderLocation {
     /// Every event one namespace holds, read and not yet verified.
     async fn events(&self, namespace: &Self::Namespace) -> Result<Vec<LocalEventWrite>, NookError>;
 
-    /// The namespace of one identity's control log the location holds.
-    async fn identity_log(&self, identity_id: &IdentityId) -> Result<Self::Namespace, NookError>;
+    /// The namespace of one keyring's control log the location holds.
+    async fn keyring_log(&self, keyring_id: &KeyringId) -> Result<Self::Namespace, NookError>;
 
     /// Write one checked event into a namespace the location holds.
     async fn put_event(&self, write: NamespaceWrite<'_, Self::Namespace>) -> Result<(), NookError>;
@@ -147,7 +147,7 @@ pub(crate) trait ProviderLocation {
     }
 
     /// One observation per vault namespace. A vault listed twice, under two
-    /// identities or duplicated by hand, fails closed, as sync does.
+    /// keyrings or duplicated by hand, fails closed, as sync does.
     async fn observations(&self) -> Result<Vec<ProviderVaultObservation>, NookError> {
         let vaults = self.vaults().await?;
         let mut listed = BTreeSet::new();
@@ -166,25 +166,25 @@ pub(crate) trait ProviderLocation {
             .await
     }
 
-    /// The public control log of every identity at the location, read and
+    /// The public control log of every keyring at the location, read and
     /// verified; nothing in it is encrypted.
-    async fn identity_logs(
+    async fn keyring_logs(
         &self,
-        this_browser: &ListingIdentity,
-    ) -> Result<Vec<ListedIdentityLog>, NookError> {
-        self.identity_log_events()
+        this_browser: &ListingKeyring,
+    ) -> Result<Vec<ListedKeyringLog>, NookError> {
+        self.keyring_log_events()
             .await?
             .into_iter()
             .map(|events| Ok(events.read(this_browser)?))
             .collect()
     }
 
-    /// The raw control log events of every identity at the location.
-    async fn identity_log_events(&self) -> Result<Vec<ProviderIdentityLogEvents>, NookError> {
-        stream::iter(self.namespaces(EventLogNamespaceKind::Identity).await?)
+    /// The raw control log events of every keyring at the location.
+    async fn keyring_log_events(&self) -> Result<Vec<ProviderKeyringLogEvents>, NookError> {
+        stream::iter(self.namespaces(EventLogNamespaceKind::Keyring).await?)
             .map(|log| async move {
-                Ok::<_, NookError>(ProviderIdentityLogEvents {
-                    identity_id: Self::placed(&log).identity().clone(),
+                Ok::<_, NookError>(ProviderKeyringLogEvents {
+                    keyring_id: Self::placed(&log).keyring().clone(),
                     events: self
                         .events(&log)
                         .await?
@@ -198,12 +198,12 @@ pub(crate) trait ProviderLocation {
             .await
     }
 
-    /// One identity's control log events, read and not yet verified.
-    async fn identity_events(
+    /// One keyring's control log events, read and not yet verified.
+    async fn keyring_events(
         &self,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> Result<Vec<EventStorageBytes>, NookError> {
-        let log = self.identity_log(identity_id).await?;
+        let log = self.keyring_log(keyring_id).await?;
         Ok(self
             .events(&log)
             .await?
@@ -212,17 +212,17 @@ pub(crate) trait ProviderLocation {
             .collect())
     }
 
-    /// Write one event into an identity's log the location already holds. A
+    /// Write one event into a keyring's log the location already holds. A
     /// malformed event is refused before any request.
-    async fn put_identity_event(&self, put: IdentityEventPut<'_>) -> Result<(), NookError> {
-        let location = EventLogLocation::Identity(put.identity_id.clone());
+    async fn put_keyring_event(&self, put: KeyringEventPut<'_>) -> Result<(), NookError> {
+        let location = EventLogLocation::Keyring(put.keyring_id.clone());
         let event = CheckedEventWrite::parse(CheckedEventWriteRequest {
             bytes: put.bytes.as_ref(),
             event_id: put.event_id,
             location: &location,
             provider: Self::PROVIDER,
         })?;
-        let log = self.identity_log(put.identity_id).await?;
+        let log = self.keyring_log(put.keyring_id).await?;
         self.put_event(NamespaceWrite {
             namespace: &log,
             publisher: put.publisher,
@@ -232,14 +232,14 @@ pub(crate) trait ProviderLocation {
         .await
     }
 
-    /// Every vault namespace with the identity filing it and its events,
+    /// Every vault namespace with the keyring filing it and its events,
     /// read without its keys.
     async fn all_vault_events(&self) -> Result<Vec<CheckedVaultEvents>, NookError> {
         stream::iter(self.vaults().await?)
             .map(|vault| async move {
                 Ok::<_, NookError>(CheckedVaultEvents {
                     events: self.events(&vault.namespace).await?,
-                    filed_under: Self::placed(&vault.namespace).identity().clone(),
+                    filed_under: Self::placed(&vault.namespace).keyring().clone(),
                     store_id: vault.store_id,
                 })
             })
@@ -274,36 +274,36 @@ pub(crate) trait ProviderLocation {
             .try_fold(InspectedVaults::default(), InspectedVaults::record)
     }
 
-    /// Every identity log and every vault the location holds, read side by
+    /// Every keyring log and every vault the location holds, read side by
     /// side without any key.
     async fn contents(&self) -> Result<SourceContents, NookError> {
-        let (identity_logs, vaults) =
-            try_join(self.identity_log_events(), self.all_vault_events()).await?;
+        let (keyring_logs, vaults) =
+            try_join(self.keyring_log_events(), self.all_vault_events()).await?;
         Ok(SourceContents {
-            identity_logs,
+            keyring_logs,
             vaults,
         })
     }
 
     /// What the location holds, related to this browser's keys. The vaults
-    /// and the identity logs are read side by side; only the vaults no
-    /// identity here holds are then inspected.
+    /// and the keyring logs are read side by side; only the vaults no
+    /// keyring here holds are then inspected.
     async fn listing(&self, session_app_id: &str) -> Result<ProviderVaultListing, NookError> {
         let held = BrowserHeldVaults::load(session_app_id).await?;
-        let (observations, identity_logs) =
-            try_join(self.observations(), self.identity_logs(&held.identity)).await?;
-        super::identity_record::JoinReservation::reconcile(&held.identity, &identity_logs).await?;
+        let (observations, keyring_logs) =
+            try_join(self.observations(), self.keyring_logs(&held.keyring)).await?;
+        super::keyring::JoinReservation::reconcile(&held.keyring, &keyring_logs).await?;
         let unheld = held.unheld(&observations);
         let inspected = self
             .inspect_vaults(VaultInspection {
                 store_ids: &unheld,
-                this_browser: &held.identity,
+                this_browser: &held.keyring,
             })
             .await?;
         Ok(held.listing(VaultListingParts {
             observations,
             inspected: &inspected,
-            identity_logs: &identity_logs,
+            keyring_logs: &keyring_logs,
         }))
     }
 }
@@ -318,16 +318,16 @@ pub(crate) struct ListedVault<N> {
 #[derive(Clone, Copy)]
 pub(crate) struct VaultInspection<'a> {
     pub(crate) store_ids: &'a [StoreId],
-    pub(crate) this_browser: &'a ListingIdentity,
+    pub(crate) this_browser: &'a ListingKeyring,
 }
 
-/// One signed event for an identity's log at a location.
+/// One signed event for a keyring's log at a location.
 #[derive(Clone, Copy)]
-pub(crate) struct IdentityEventPut<'a> {
+pub(crate) struct KeyringEventPut<'a> {
     /// The unlocked app key publishing the bytes, independently of their signer.
     pub(crate) publisher: &'a AppId,
     pub(crate) approved: &'a BTreeSet<EventId>,
-    pub(crate) identity_id: &'a IdentityId,
+    pub(crate) keyring_id: &'a KeyringId,
     pub(crate) event_id: &'a EventId,
     pub(crate) bytes: &'a EventStorageBytes,
 }
@@ -373,7 +373,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
         .await?;
         Ok(ProviderVaultObservation {
             store_id,
-            identity: folder.placed.identity().clone(),
+            keyring: folder.placed.keyring().clone(),
             namespace_created: folder.created.provider_time()?,
             events,
         })
@@ -398,16 +398,16 @@ impl ProviderLocation for DriveVaultListing<'_> {
         Ok(events)
     }
 
-    /// The one folder under the root that holds the identity's control log.
-    async fn identity_log(
+    /// The one folder under the root that holds the keyring's control log.
+    async fn keyring_log(
         &self,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> Result<ListedNamespaceFolder, NookError> {
         let mut folders = self
-            .namespaces(EventLogNamespaceKind::Identity)
+            .namespaces(EventLogNamespaceKind::Keyring)
             .await?
             .into_iter()
-            .filter(|folder| folder.placed.identity() == identity_id)
+            .filter(|folder| folder.placed.keyring() == keyring_id)
             .collect::<Vec<_>>();
         match (folders.pop(), folders.is_empty()) {
             (Some(folder), true) => Ok(folder),
@@ -446,7 +446,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
 /// An observation for a transport that only counts a namespace's events.
 pub(crate) struct CountedVaultNamespace {
     pub(crate) store_id: StoreId,
-    pub(crate) identity: nook_core::IdentityId,
+    pub(crate) keyring: nook_core::KeyringId,
     pub(crate) event_count: usize,
 }
 
@@ -454,7 +454,7 @@ impl CountedVaultNamespace {
     pub(crate) fn observation(self) -> ProviderVaultObservation {
         ProviderVaultObservation {
             store_id: self.store_id,
-            identity: self.identity,
+            keyring: self.keyring,
             namespace_created: ProviderVaultTime::Unreported,
             events: vec![ProviderVaultTime::Unreported; self.event_count],
         }
@@ -553,7 +553,7 @@ pub(crate) struct InspectedVaults {
 pub(crate) struct InspectedVault<'a> {
     pub(crate) store_id: StoreId,
     pub(crate) events: Vec<LocalEventWrite>,
-    pub(crate) this_browser: &'a ListingIdentity,
+    pub(crate) this_browser: &'a ListingKeyring,
 }
 
 impl InspectedVaults {
@@ -582,40 +582,40 @@ impl InspectedVaults {
 pub(crate) struct VaultListingParts<'a> {
     pub(crate) observations: Vec<ProviderVaultObservation>,
     pub(crate) inspected: &'a InspectedVaults,
-    pub(crate) identity_logs: &'a [ListedIdentityLog],
+    pub(crate) keyring_logs: &'a [ListedKeyringLog],
 }
 
-/// The vaults this browser holds keys for, by identity.
+/// The vaults this browser holds keys for, by keyring.
 pub(crate) struct BrowserHeldVaults {
-    pub(crate) identity_vaults: Vec<StoreId>,
-    pub(crate) other_identity_vaults: Vec<BrowserIdentityVault>,
-    /// The identity in use and this browser's app key under it, which each
-    /// identity's log and each unheld vault is read against.
-    pub(crate) identity: ListingIdentity,
+    pub(crate) keyring_vaults: Vec<StoreId>,
+    pub(crate) other_keyring_vaults: Vec<BrowserKeyringVault>,
+    /// The keyring in use and this browser's app key under it, which each
+    /// keyring's log and each unheld vault is read against.
+    pub(crate) keyring: ListingKeyring,
     /// The names this browser keeps for its registered vaults.
     pub(crate) names: Vec<KnownVaultName>,
-    /// The labels of the identities on this browser.
-    pub(crate) identity_names: Vec<KnownIdentityName>,
+    /// The labels of the keyrings on this browser.
+    pub(crate) keyring_names: Vec<KnownKeyringName>,
 }
 
 impl BrowserHeldVaults {
     pub(crate) async fn load(session_app_id: &str) -> Result<Self, NookError> {
-        let projection = NookDatabase::load_local_identity_projection(session_app_id).await?;
-        let keyring = projection.keyring;
+        let projection = NookDatabase::load_local_keyring_projection(session_app_id).await?;
+        let key_store = projection.key_store;
         let directory = if session_app_id.is_empty() {
             projection.directory
         } else {
             // Deriving or unlocking a local app key saves its protected entry.
             // A different tab may since have changed the persisted selection.
-            match keyring
+            match key_store
                 .entries()
                 .iter()
                 .find(|entry| entry.app_id().as_str() == session_app_id)
             {
                 Some(entry) => projection
                     .directory
-                    .select(entry.identity_id())
-                    .map_err(IdentityDirectoryRejection::into_cause)?,
+                    .select(entry.keyring_id())
+                    .map_err(KeyringDirectoryRejection::into_cause)?,
                 None => projection.directory.clear_selection(),
             }
         };
@@ -630,49 +630,49 @@ impl BrowserHeldVaults {
                 })
             })
             .collect::<Result<Vec<_>, NookError>>()?;
-        let identity_names = directory
-            .identities()
+        let keyring_names = directory
+            .keyrings()
             .iter()
-            .map(|identity| KnownIdentityName {
-                identity_id: identity.identity_id.clone(),
-                name: identity.label.clone(),
+            .map(|keyring| KnownKeyringName {
+                keyring_id: keyring.keyring_id.clone(),
+                name: keyring.label.clone(),
             })
             .collect();
-        // Whether the identity in use already has its own control log here,
-        // which decides if its key may still finish another identity's join.
+        // Whether the keyring in use already has its own control log here,
+        // which decides if its key may still finish another keyring's join.
         let local_log = match directory.selection() {
-            IdentitySelection::Selected(selected) => {
-                if NookDatabase::load_identity_log(selected).await?.is_empty() {
-                    LocalIdentityLog::Empty
+            KeyringSelection::Selected(selected) => {
+                if NookDatabase::load_keyring_log(selected).await?.is_empty() {
+                    LocalKeyringLog::Empty
                 } else {
-                    LocalIdentityLog::Replicated
+                    LocalKeyringLog::Replicated
                 }
             }
-            IdentitySelection::Empty => LocalIdentityLog::Empty,
+            KeyringSelection::Empty => LocalKeyringLog::Empty,
         };
         let keys = BrowserVaultKeys {
             directory: &directory,
-            keyring: &keyring,
+            key_store: &key_store,
         };
         Ok(Self {
-            identity_vaults: keys.identity_vaults(),
-            other_identity_vaults: keys.other_identity_vaults(),
-            identity: keys.listing_identity(local_log),
+            keyring_vaults: keys.keyring_vaults(),
+            other_keyring_vaults: keys.other_keyring_vaults(),
+            keyring: keys.listing_keyring(local_log),
             names,
-            identity_names,
+            keyring_names,
         })
     }
 
-    /// The listed vaults no identity here holds: only a member's grant opens
+    /// The listed vaults no keyring here holds: only a member's grant opens
     /// them.
     pub(crate) fn unheld(&self, observations: &[ProviderVaultObservation]) -> Vec<StoreId> {
         observations
             .iter()
             .map(|observation| observation.store_id.clone())
             .filter(|store_id| {
-                !self.identity_vaults.contains(store_id)
+                !self.keyring_vaults.contains(store_id)
                     && !self
-                        .other_identity_vaults
+                        .other_keyring_vaults
                         .iter()
                         .any(|held| &held.store_id == store_id)
             })
@@ -684,22 +684,22 @@ impl BrowserHeldVaults {
         let VaultListingParts {
             observations,
             inspected,
-            identity_logs,
+            keyring_logs,
         } = parts;
         ProviderVaultListingRequest {
             observations,
             keys: ProviderVaultKeyholding {
-                identity_vaults: &self.identity_vaults,
-                browser_vaults: &self.other_identity_vaults,
+                keyring_vaults: &self.keyring_vaults,
+                browser_vaults: &self.other_keyring_vaults,
                 granted_vaults: &inspected.granted,
                 requested_vaults: &inspected.requested,
-                session: self.identity.session(),
+                session: self.keyring.session(),
             },
             names: BrowserNames {
                 vaults: &self.names,
-                identities: &self.identity_names,
+                keyrings: &self.keyring_names,
             },
-            identity_logs,
+            keyring_logs,
         }
         .listing()
     }
@@ -709,8 +709,8 @@ impl BrowserHeldVaults {
 mod tests {
     use super::*;
     use nook_core::{
-        AppKey, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest, IdentityMemberKeys,
-        IsoTimestamp, MemberLabel, SigningIdentity,
+        AppKey, IsoTimestamp, KeyringEvent, KeyringEventSigning, KeyringGenesisRequest,
+        KeyringMemberKeys, MemberLabel, SigningIdentity,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -732,7 +732,7 @@ mod tests {
             root: DriveEventParent::shared_folder_id(StoreId::generate()?.as_str()),
         };
         let id = StoreId::parse("store_testtoken11")?;
-        let placed = PlacedNamespace::vault(IdentityId::generate()?, id.clone());
+        let placed = PlacedNamespace::vault(KeyringId::generate()?, id.clone());
         let fixture = EventFixture::new()?;
         let mut entry = LocalEventWrite {
             event_id: EventFixture::new()?.event_id,
@@ -770,7 +770,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        let moved = PlacedNamespace::vault(IdentityId::generate()?, id);
+        let moved = PlacedNamespace::vault(KeyringId::generate()?, id);
         assert!(
             listing
                 .admit_events(DirectLog {
@@ -789,10 +789,10 @@ mod tests {
         Ok(())
     }
 
-    /// A location that accepts only a direct identity publication. Its simulated
+    /// A location that accepts only a direct keyring publication. Its simulated
     /// head refusal must reach the caller even after the bytes were checked.
     struct RefusingLocation<'a> {
-        expected: IdentityEventPut<'a>,
+        expected: KeyringEventPut<'a>,
     }
 
     impl ProviderLocation for RefusingLocation<'_> {
@@ -821,18 +821,15 @@ mod tests {
             Err(NookError::Database("unexpected event scan".to_owned()))
         }
 
-        async fn identity_log(
-            &self,
-            identity_id: &IdentityId,
-        ) -> Result<PlacedNamespace, NookError> {
-            Ok(PlacedNamespace::identity_log(identity_id.clone()))
+        async fn keyring_log(&self, keyring_id: &KeyringId) -> Result<PlacedNamespace, NookError> {
+            Ok(PlacedNamespace::keyring_log(keyring_id.clone()))
         }
 
         async fn put_event(
             &self,
             write: NamespaceWrite<'_, PlacedNamespace>,
         ) -> Result<(), NookError> {
-            assert_eq!(write.namespace.identity(), self.expected.identity_id);
+            assert_eq!(write.namespace.keyring(), self.expected.keyring_id);
             assert_eq!(write.publisher, self.expected.publisher);
             assert_eq!(write.approved, self.expected.approved);
             assert_eq!(write.event.event_id(), self.expected.event_id);
@@ -851,26 +848,26 @@ mod tests {
     )]
     async fn a_different_device_can_publish_signed_bytes_but_must_confirm_the_head()
     -> anyhow::Result<()> {
-        let identity_id = IdentityId::generate()?;
+        let keyring_id = KeyringId::generate()?;
         let founder = AppKey::generate()?;
         let publisher = AppKey::generate()?;
         let (signer, _) = SigningIdentity::generate()?;
         let created_at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
-        let event = IdentityEvent::genesis(IdentityGenesisRequest {
-            identity_id: &identity_id,
-            founder: IdentityMemberKeys {
+        let event = KeyringEvent::genesis(KeyringGenesisRequest {
+            keyring_id: &keyring_id,
+            founder: KeyringMemberKeys {
                 app_id: founder.app_id().clone(),
                 encryption_public_key: founder.public_key(),
                 signing_public_key: signer.public_key(),
                 label: MemberLabel::from_trusted("Founder".to_owned()),
             },
-            signing: IdentityEventSigning {
+            signing: KeyringEventSigning {
                 signing_key: signer.signing_key(),
                 created_at: &created_at,
             },
         })?;
-        let write = IdentityEventPut {
-            identity_id: &identity_id,
+        let write = KeyringEventPut {
+            keyring_id: &keyring_id,
             publisher: publisher.app_id(),
             approved: &BTreeSet::from([EventId::from_sha256_hex(&"a".repeat(64))?]),
             event_id: &event.id()?,
@@ -879,7 +876,7 @@ mod tests {
         assert_ne!(write.publisher, founder.app_id());
         let location = RefusingLocation { expected: write };
         assert!(matches!(
-            location.put_identity_event(write).await,
+            location.put_keyring_event(write).await,
             Err(NookError::Database(message)) if message == "head refused"
         ));
         Ok(())

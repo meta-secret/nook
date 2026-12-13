@@ -1,4 +1,4 @@
-//! Where the manager reads a provider's identities and vaults from, and the
+//! Where the manager reads a provider's keyrings and vaults from, and the
 //! access checks against them. The current provider (iCloud, GitHub, Google
 //! Drive, S3, or a local folder this session is connected to or has staged for
 //! a recovery) is read with the session's credentials; a Drive account, a
@@ -10,7 +10,7 @@
 )]
 
 use crate::{TypedInput, TypedOutput};
-use nook_core::{CredentialCheckReport, IdentityId};
+use nook_core::{CredentialCheckReport, KeyringId};
 use nook_i18n::keys;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -23,7 +23,7 @@ use crate::NookError;
 use crate::public_api::{CheckedPasskey, DerivedPasskey, NookRemoteSource};
 use crate::storage::provider_vault_listing::SourceContents;
 
-/// Where an identity operation or a check reads identities and vaults from.
+/// Where a keyring operation or a check reads keyrings and vaults from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", content = "source", rename_all = "camelCase")]
 pub enum NookProviderSource {
@@ -35,10 +35,10 @@ pub enum NookProviderSource {
 }
 
 /// The latest user-selected passkey that proved keyring membership on the
-/// open provider list. Only the intended source and identity may consume it.
+/// open provider list. Only the intended source and keyring may consume it.
 pub(in crate::manager) struct CheckedKeyring {
     source: NookProviderSource,
-    identity_id: IdentityId,
+    keyring_id: KeyringId,
     passkey: DerivedPasskey,
 }
 
@@ -46,11 +46,11 @@ impl NookVaultManager {
     pub(in crate::manager) fn take_checked_keyring(
         &mut self,
         source: &NookProviderSource,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> Result<DerivedPasskey, NookError> {
         match mem::replace(&mut self.checked_keyring, CeremonyState::Inactive) {
             CeremonyState::Active(checked)
-                if &checked.source == source && &checked.identity_id == identity_id =>
+                if &checked.source == source && &checked.keyring_id == keyring_id =>
             {
                 Ok(checked.passkey)
             }
@@ -68,17 +68,17 @@ impl NookVaultManager {
     ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
         let report = contents.access_check(&passkey).keyring_report()?;
         let encoded = report.encode()?;
-        if let Some(identity_id) = report.opened_keyring() {
+        if let Some(keyring_id) = report.opened_keyring() {
             self.checked_keyring = CeremonyState::Active(CheckedKeyring {
                 source,
-                identity_id: identity_id.clone(),
+                keyring_id: keyring_id.clone(),
                 passkey,
             });
         }
         Ok(encoded)
     }
 
-    /// A source's identity logs and vaults, read without any key.
+    /// A source's keyring logs and vaults, read without any key.
     pub(crate) async fn provider_source_contents(
         &self,
         source: &NookProviderSource,
@@ -118,7 +118,7 @@ impl NookVaultManager {
         self.checked_keyring = CeremonyState::Inactive;
     }
 
-    /// Ask for one passkey and report which of the source's identities and
+    /// Ask for one passkey and report which of the source's keyrings and
     /// vaults it opens, each proven by decrypting its key and name.
     pub async fn check_passkey_access_from(
         &self,
@@ -147,7 +147,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn a_drive_root_without_identities_holds_nothing_and_writes_nothing() -> anyhow::Result<()>
+    async fn a_drive_root_without_keyrings_holds_nothing_and_writes_nothing() -> anyhow::Result<()>
     {
         const LIST: &str = "drive/v3/files?";
         let root = format!(
@@ -167,7 +167,7 @@ mod browser_tests {
         .contents()
         .await?;
 
-        assert!(contents.identity_logs.is_empty());
+        assert!(contents.keyring_logs.is_empty());
         assert!(contents.vaults.is_empty());
         let calls = stub.calls();
         assert!(!calls.is_empty());
@@ -175,38 +175,34 @@ mod browser_tests {
         Ok(())
     }
 
-    /// Decision 3: Check access lists every identity the provider holds,
+    /// Decision 3: Check access lists every keyring the provider holds,
     /// one that keeps no vault there included.
     #[wasm_bindgen_test]
-    async fn the_current_provider_reports_an_identity_that_files_no_vault() -> anyhow::Result<()> {
+    async fn the_current_provider_reports_a_keyring_that_files_no_vault() -> anyhow::Result<()> {
         let mut draft = WasmFixture::s3_draft();
         draft.key_prefix = StoreId::generate()?.to_string();
         let prefix = format!("{}/meta-secret-nook/", draft.key_prefix);
         let query = format!("prefix={}%2Fmeta-secret-nook%2F", draft.key_prefix);
         let connection = S3Connection::try_from(draft)?;
-        let identity = IdentityId::parse("idn_abcdefghijk")?;
-        let folder = format!("{prefix}{}/", identity.as_str());
+        let keyring = KeyringId::parse("idn_abcdefghijk")?;
+        let folder = format!("{prefix}{}/", keyring.as_str());
         let root = format!(
             "<ListBucketResult><IsTruncated>false</IsTruncated>\
              <CommonPrefixes><Prefix>{folder}</Prefix></CommonPrefixes>\
              </ListBucketResult>"
         );
-        let identity_folder = format!(
+        let keyring_folder = format!(
             "<ListBucketResult><IsTruncated>false</IsTruncated>\
              <CommonPrefixes><Prefix>{folder}log/</Prefix></CommonPrefixes>\
              </ListBucketResult>"
         );
         let mut routes = Vec::new();
-        // Check access lists the vault and identity namespaces independently.
+        // Check access lists the vault and keyring namespaces independently.
         for _ in 0..2 {
             routes.push(FetchRoute::ok("GET", &query, &root));
-            routes.push(FetchRoute::ok(
-                "GET",
-                "idn_abcdefghijk%2F",
-                &identity_folder,
-            ));
+            routes.push(FetchRoute::ok("GET", "idn_abcdefghijk%2F", &keyring_folder));
         }
-        routes.extend(WasmFixture::s3_identity_routes(&connection, &identity)?);
+        routes.extend(WasmFixture::s3_keyring_routes(&connection, &keyring)?);
         let stub = FetchStub::install(routes)?;
         let mut manager = NookVaultManager::new();
         manager.storage.provider = PreparedProvider::s3_fixture(connection);
@@ -214,12 +210,12 @@ mod browser_tests {
             .provider_source_contents(&NookProviderSource::CurrentProvider)
             .await?;
         assert!(contents.vaults.is_empty());
-        let identities: Vec<&str> = contents
-            .identity_logs
+        let keyrings: Vec<&str> = contents
+            .keyring_logs
             .iter()
-            .map(|log| log.identity_id.as_str())
+            .map(|log| log.keyring_id.as_str())
             .collect();
-        assert_eq!(identities, ["idn_abcdefghijk"]);
+        assert_eq!(keyrings, ["idn_abcdefghijk"]);
         assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         Ok(())
     }
@@ -232,7 +228,7 @@ mod browser_tests {
             .provider_source_contents(&NookProviderSource::CurrentProvider)
             .await?;
 
-        assert!(contents.identity_logs.is_empty());
+        assert!(contents.keyring_logs.is_empty());
         assert!(contents.vaults.is_empty());
         Ok(())
     }

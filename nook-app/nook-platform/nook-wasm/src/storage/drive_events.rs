@@ -593,17 +593,17 @@ mod tests {
 
     impl EventFixture {
         fn new() -> anyhow::Result<Self> {
-            let (identity, _seed) = SigningIdentity::generate()?;
+            let (keyring, _seed) = SigningIdentity::generate()?;
             let event = VaultEvent::build_genesis_import_event(GenesisImportRequest {
                 store_id: &StoreId::parse("store_testtoken11")?,
-                actor_id: &identity.actor_id()?,
+                actor_id: &keyring.actor_id()?,
                 key_epoch: &EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
                 payload: GenesisImportPayload {
                     source_content_hash: nook_auth2::Sha256Hex::from_trusted("deadbeef".repeat(8)),
                     secrets: vec![],
                 },
                 created_at: &IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
-                signing_key: identity.signing_key(),
+                signing_key: keyring.signing_key(),
             })?;
             let event_id = event.id()?;
             let bytes = VaultEvent::serialize_event_storage_yaml(&event)?.into();

@@ -11,26 +11,26 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-mod identity_completion;
+mod keyring_completion;
 
 use super::event_log::LocalEventSnapshot;
 use super::verified_access::VerifiedVaultAccessFlow;
 use super::{NookVaultManager, SyncOutbox, VaultNameState};
-use crate::IdentityDbEnsureLocalIdentityForAppKey;
+use crate::KeyringDbEnsureLocalKeyringForAppKey;
 use crate::NookDatabase;
 use crate::TypedInput;
 use crate::conversion::LoadedVault;
-use crate::storage::identity_record::SimpleGenesisProgress;
-use crate::storage::identity_record::VerifiedPreviousEpoch;
+use crate::storage::keyring::SimpleGenesisProgress;
+use crate::storage::keyring::VerifiedPreviousEpoch;
 
-use crate::storage::identity_record::{PendingSimpleGenesis, SimpleGenesisCompletion};
+use crate::storage::keyring::{PendingSimpleGenesis, SimpleGenesisCompletion};
 
-use crate::storage::identity_record;
+use crate::storage::keyring;
 use crate::{NookError, NookStorageConnection};
 use nook_core::{AssessConnectAccessRequest, VaultMetaState};
 use nook_core::{
-    ConnectAccessStatus, EventGraphAuthorizationProjection, EventId, IdentityVaultDekEpoch,
-    IdentityVaultEventId, StorageConnection, StorageMode, StoreId, VaultAccessStatus,
+    ConnectAccessStatus, EventGraphAuthorizationProjection, EventId, KeyringVaultDekEpoch,
+    KeyringVaultEventId, StorageConnection, StorageMode, StoreId, VaultAccessStatus,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -568,7 +568,7 @@ impl NookVaultManager {
             }
         };
         if let Err(error) = self
-            .complete_connected_identity(&identity, pending_cleanup)
+            .complete_connected_keyring(&identity, pending_cleanup)
             .await
         {
             self.reset_vault_session();
@@ -588,10 +588,8 @@ impl NookVaultManager {
     async fn bootstrap_genesis_connect(
         &mut self,
         identity: &nook_core::AppKey,
-    ) -> Result<identity_record::PendingSimpleGenesis, NookError> {
-        let pending = self
-            .initialize_genesis_vault_with_identity(identity)
-            .await?;
+    ) -> Result<keyring::PendingSimpleGenesis, NookError> {
+        let pending = self.initialize_genesis_vault_with_keyring(identity).await?;
         if let Err(error) = self.bootstrap_simple_event_log_genesis(&pending).await {
             self.reset_vault_session();
             return Err(error);

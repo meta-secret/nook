@@ -185,12 +185,12 @@ mod tests {
             );
         }
         let calls = stub.calls();
-        let [changed, cursor, identities, folders, listing, drain, warm] = calls.as_slice() else {
+        let [changed, cursor, keyrings, folders, listing, drain, warm] = calls.as_slice() else {
             anyhow::bail!("Expected a single bounded hierarchy check")
         };
         assert!(changed.contains("pageToken=warm"));
         assert!(cursor.contains("changes/startPageToken"));
-        assert!(identities.contains("root-folder"));
+        assert!(keyrings.contains("root-folder"));
         assert!(folders.contains("identity-folder"));
         assert!(listing.contains("vault"));
         assert!(drain.contains("pageToken=initial"));
@@ -294,10 +294,10 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    async fn creating_the_first_vault_does_not_discard_existing_identity_history()
+    async fn creating_the_first_vault_does_not_discard_existing_keyring_history()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let placed = PlacedNamespace::identity_log(Fixture::placement()?.identity().clone());
+        let placed = PlacedNamespace::keyring_log(Fixture::placement()?.keyring().clone());
         let root = DriveEventParent::shared_folder_id("root-folder");
         let store = DriveEventStore {
             location: placed.location(),

@@ -7,12 +7,12 @@ use super::{BuiltVaultEvent, NookError, NookVaultManager, VaultOperation};
 use crate::EventDbSaveKeyEpoch;
 use crate::NookDatabase;
 use crate::storage::event_db::{EpochPairAppend, EventAppend, VaultEventPersistence};
-use crate::storage::identity_record::{
-    IdentityReconciliationStore, PendingIdentityRotation, ReconciliationIntent,
+use crate::storage::keyring::{
+    KeyringReconciliationStore, PendingKeyringRotation, ReconciliationIntent,
 };
 use nook_core::VaultEvent;
 use nook_core::{
-    EpochMetadataState, EventId, IdentityVaultEventId, MembersCheckpointHash, ProjectionEpoch,
+    EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash, ProjectionEpoch,
     StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection, VaultMetaRecordRewrap,
 };
 use serde::{Deserialize, Serialize};
@@ -20,12 +20,12 @@ use zeroize::{Zeroize, Zeroizing};
 
 enum EpochPublication {
     Unpublished,
-    Published(IdentityVaultEventId),
+    Published(KeyringVaultEventId),
 }
 
 struct PreparedEpochRotation {
-    previous_key_epoch: nook_core::IdentityVaultEventId,
-    previous_checkpoint: nook_core::IdentityVaultEventId,
+    previous_key_epoch: nook_core::KeyringVaultEventId,
+    previous_checkpoint: nook_core::KeyringVaultEventId,
     new_keys: nook_core::VaultKeys,
     secrets: Vec<nook_core::EncryptedSecretPayload>,
     members_checkpoint_hash: nook_auth2::Sha256Hex,
@@ -43,10 +43,10 @@ struct PreparedSecurityEpochExecution {
     store_id: nook_core::StoreId,
     trigger_event: BuiltVaultEvent,
     trigger_event_id: nook_core::EventId,
-    key_epoch: nook_core::IdentityVaultEventId,
+    key_epoch: nook_core::KeyringVaultEventId,
     checkpoint_event: BuiltVaultEvent,
     checkpoint_id: nook_core::EventId,
-    checkpoint: nook_core::IdentityVaultEventId,
+    checkpoint: nook_core::KeyringVaultEventId,
 }
 
 struct CommittedSecurityEpochExecution {
@@ -119,8 +119,8 @@ impl NookVaultManager {
 
     fn prepare_security_epoch_rotation(
         &self,
-        previous_key_epoch: nook_core::IdentityVaultEventId,
-        previous_checkpoint: nook_core::IdentityVaultEventId,
+        previous_key_epoch: nook_core::KeyringVaultEventId,
+        previous_checkpoint: nook_core::KeyringVaultEventId,
     ) -> Result<PreparedEpochRotation, NookError> {
         let old_secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
         let old_members_key = SymmetricKey::parse(&self.vault.members_key)?;
@@ -214,7 +214,7 @@ impl NookVaultManager {
         let identity = self.device_identity()?;
         let plan_envelope = identity.seal_utf8(&plan_json)?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
-        IdentityReconciliationStore::new(&store_id)
+        KeyringReconciliationStore::new(&store_id)
             .mark(ReconciliationIntent {
                 previous_key_epoch: &previous_key_epoch,
                 previous_checkpoint: &previous_checkpoint,
@@ -265,7 +265,7 @@ impl PreparedSecurityEpochExecution {
         manager.event_log.heads = match saved_heads {
             Ok(heads) => heads,
             Err(error) => {
-                IdentityReconciliationStore::new(&self.store_id)
+                KeyringReconciliationStore::new(&self.store_id)
                     .abort(plan_envelope)
                     .await
                     .map_err(SecurityEpochRotationFailure::before)?;
@@ -289,7 +289,7 @@ impl SecurityEpochRecoveryPlan {
         let store_id = StoreId::parse(store_id)?;
         let trigger_event = Self::built_event_from_yaml(&self.trigger_event_yaml)?;
         let trigger_event_id = trigger_event.event.id()?;
-        let key_epoch = IdentityVaultEventId::parse(trigger_event_id.as_str())?;
+        let key_epoch = KeyringVaultEventId::parse(trigger_event_id.as_str())?;
         if matches!(persisted_key_epoch, EpochPublication::Published(persisted) if persisted != &key_epoch)
         {
             return Err(NookError::Database(
@@ -298,7 +298,7 @@ impl SecurityEpochRecoveryPlan {
         }
         let checkpoint_event = Self::built_event_from_yaml(&self.checkpoint_event_yaml)?;
         let checkpoint_id = checkpoint_event.event.id()?;
-        let checkpoint = IdentityVaultEventId::parse(checkpoint_id.as_str())?;
+        let checkpoint = KeyringVaultEventId::parse(checkpoint_id.as_str())?;
         Ok(PreparedSecurityEpochExecution {
             plan: self,
             store_id,
@@ -329,7 +329,7 @@ impl CommittedSecurityEpochExecution {
             checkpoint,
         } = self.execution;
         if advanced {
-            let epoch_commit = IdentityReconciliationStore::new(&store_id)
+            let epoch_commit = KeyringReconciliationStore::new(&store_id)
                 .commit_epoch(&key_epoch)
                 .await?;
             epoch_commit.commit_checkpoint(&checkpoint).await?;
@@ -338,10 +338,10 @@ impl CommittedSecurityEpochExecution {
             manager.apply_event_projection_to_session().await?;
             manager.persist_projection_cache().await?;
             let identity = manager.device_identity()?;
-            manager.ensure_identity_after_connect(&identity).await?;
+            manager.ensure_keyring_after_connect(&identity).await?;
             return Ok(());
         }
-        let epoch_commit = IdentityReconciliationStore::new(&store_id)
+        let epoch_commit = KeyringReconciliationStore::new(&store_id)
             .commit_epoch(&key_epoch)
             .await?;
         manager.event_log.key_epoch = trigger_event_id.as_str().to_owned();
@@ -366,7 +366,7 @@ impl CommittedSecurityEpochExecution {
         manager.persist_projection_cache().await?;
         epoch_commit.commit_checkpoint(&checkpoint).await?;
         let identity = manager.device_identity()?;
-        manager.ensure_identity_after_connect(&identity).await?;
+        manager.ensure_keyring_after_connect(&identity).await?;
         Ok(())
     }
 }
@@ -380,13 +380,13 @@ impl NookVaultManager {
             return Ok(false);
         }
         let store_id = StoreId::parse(&self.vault.store_id)?;
-        let pending = IdentityReconciliationStore::new(&store_id).load().await?;
+        let pending = KeyringReconciliationStore::new(&store_id).load().await?;
         let (plan_envelope, persisted_key_epoch) = match pending {
-            PendingIdentityRotation::Complete => return Ok(false),
-            PendingIdentityRotation::Prepared { plan_envelope } => {
+            PendingKeyringRotation::Complete => return Ok(false),
+            PendingKeyringRotation::Prepared { plan_envelope } => {
                 (plan_envelope, EpochPublication::Unpublished)
             }
-            PendingIdentityRotation::EpochCommitted {
+            PendingKeyringRotation::EpochCommitted {
                 key_epoch,
                 plan_envelope,
             } => (plan_envelope, EpochPublication::Published(key_epoch)),
@@ -407,14 +407,14 @@ impl NookVaultManager {
         self.activate_event_log_mode()
             .await
             .map_err(SecurityEpochRotationFailure::before)?;
-        let previous_key_epoch = IdentityVaultEventId::parse(
+        let previous_key_epoch = KeyringVaultEventId::parse(
             &self
                 .ensure_key_epoch()
                 .await
                 .map_err(SecurityEpochRotationFailure::before)?,
         )
         .map_err(SecurityEpochRotationFailure::before)?;
-        let previous_checkpoint = IdentityVaultEventId::parse(
+        let previous_checkpoint = KeyringVaultEventId::parse(
             &self
                 .ensure_causal_event_checkpoint()
                 .await
@@ -483,7 +483,7 @@ mod tests {
     fn preparation_rejects_persisted_epoch_before_decoding_checkpoint() -> anyhow::Result<()> {
         let mut plan = SecurityEpochRecoveryPlan::fixture()?;
         plan.checkpoint_event_yaml = "invalid checkpoint".to_owned();
-        let persisted = IdentityVaultEventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
+        let persisted = KeyringVaultEventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
         match plan.prepare_execution(
             "store_epochstate1",
             &EpochPublication::Published(persisted.clone()),
@@ -509,7 +509,7 @@ mod tests {
         )
     )]
     fn rotation_frontier_requires_the_captured_checkpoint() -> anyhow::Result<()> {
-        let epoch = IdentityVaultEventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
+        let epoch = KeyringVaultEventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let other = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
         let mut prepared = PreparedEpochRotation {
             vault_name: nook_core::EpochVaultName::Unnamed,
@@ -522,7 +522,7 @@ mod tests {
         };
         assert!(prepared.rotation_frontier_matches(&[]));
         assert!(!prepared.rotation_frontier_matches(slice::from_ref(&other)));
-        prepared.previous_checkpoint = IdentityVaultEventId::parse(other.as_str())?;
+        prepared.previous_checkpoint = KeyringVaultEventId::parse(other.as_str())?;
         assert!(!prepared.rotation_frontier_matches(&[]));
         assert!(prepared.rotation_frontier_matches(slice::from_ref(&other)));
         assert!(!prepared.rotation_frontier_matches(&[other.clone(), other]));
@@ -629,7 +629,7 @@ mod tests {
         let plan = SecurityEpochRecoveryPlan::fixture()?;
         let trigger_yaml = plan.trigger_event_yaml.clone();
         let trigger_event = SecurityEpochRecoveryPlan::built_event_from_yaml(&trigger_yaml)?;
-        let persisted = IdentityVaultEventId::parse(trigger_event.event.id()?.as_str())?;
+        let persisted = KeyringVaultEventId::parse(trigger_event.event.id()?.as_str())?;
 
         let prepared = plan.prepare_execution(
             "store_epochstate1",

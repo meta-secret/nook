@@ -253,7 +253,7 @@ impl PreparedRemote {
         // The authenticated claim may be consumed once by this operation's
         // publication. Never carry it forward to a subsequent discovery.
         let placement = match location {
-            EventLogLocation::Identity(_) => self.placement(location).await?,
+            EventLogLocation::Keyring(_) => self.placement(location).await?,
             EventLogLocation::Vault(id) => {
                 S3Discovery::vault_placement(inventory, &storage, id).await?
             }

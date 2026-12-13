@@ -33,7 +33,7 @@ impl AccountListOutput<'_> {
 
 /// Open the signed-in account's one Nook root folder in My Drive: the existing
 /// root when there is one, otherwise a new root only that account can reach
-/// until accounts are authorized. Every identity and vault syncs in its own
+/// until accounts are authorized. Every keyring and vault syncs in its own
 /// subdirectory of it. A root duplicated by hand fails with
 /// `GoogleDriveVaultFolderAmbiguous`.
 #[wasm_bindgen]

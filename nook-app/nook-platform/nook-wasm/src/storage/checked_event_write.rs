@@ -10,19 +10,19 @@
 use crate::NookError;
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
-use nook_core::{EventCopyComparison, EventId, EventLogLocation, IdentityEvent, VaultEvent};
+use nook_core::{EventCopyComparison, EventId, EventLogLocation, KeyringEvent, VaultEvent};
 
 /// Event bytes parsed with the schema of the namespace they are stored in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ParsedLogEvent {
     Vault(VaultEvent),
-    Identity(IdentityEvent),
+    Keyring(KeyringEvent),
 }
 
 impl ParsedLogEvent {
     pub(super) fn compare_copy(&self, other: &Self) -> EventCopyComparison {
         match (self, other) {
-            (Self::Identity(existing), Self::Identity(incoming)) => existing.compare_copy(incoming),
+            (Self::Keyring(existing), Self::Keyring(incoming)) => existing.compare_copy(incoming),
             (Self::Vault(existing), Self::Vault(incoming)) if existing == incoming => {
                 EventCopyComparison::KeepExisting
             }
@@ -33,8 +33,8 @@ impl ParsedLogEvent {
     pub(super) fn parse(bytes: &[u8], location: &EventLogLocation) -> Result<Self, NookError> {
         let storage = bytes.to_vec().into();
         match location {
-            EventLogLocation::Identity(_) => {
-                IdentityEvent::parse_storage_bytes(&storage).map(Self::Identity)
+            EventLogLocation::Keyring(_) => {
+                KeyringEvent::parse_storage_bytes(&storage).map(Self::Keyring)
             }
             EventLogLocation::Vault(_) => {
                 VaultEvent::parse_remote_event_storage_bytes(&storage).map(Self::Vault)
@@ -46,7 +46,7 @@ impl ParsedLogEvent {
     pub(super) fn id(&self) -> Result<EventId, NookError> {
         match self {
             Self::Vault(event) => event.id(),
-            Self::Identity(event) => event.id(),
+            Self::Keyring(event) => event.id(),
         }
         .map_err(NookError::from)
     }
@@ -90,7 +90,7 @@ impl<'a> CheckedEventWrite<'a> {
             .map_err(|e| NookError::Serialization(format!("{provider} event parse: {e}")))?;
         match &event {
             ParsedLogEvent::Vault(value) => value.validate_encrypted_payloads()?,
-            ParsedLogEvent::Identity(value) => value.validate_encrypted_payloads()?,
+            ParsedLogEvent::Keyring(value) => value.validate_encrypted_payloads()?,
         }
         let actual = event.id()?;
         if actual != *event_id {

@@ -143,7 +143,7 @@ impl GitHubDiscovery {
 mod tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{IdentityId, StoreId};
+    use nook_core::{KeyringId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -161,7 +161,7 @@ mod tests {
         let id = EventId::from_sha256_hex(&"ad".repeat(32))?;
         let ids = BTreeSet::from([id.clone()]);
         let place = PlacedNamespace::vault(
-            IdentityId::parse("idn_abcdefghijk")?,
+            KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_abcdefghijk")?,
         );
         let store = repo.store(&place);
@@ -193,7 +193,7 @@ mod tests {
             .is_err()
         );
         let moved = PlacedNamespace::vault(
-            IdentityId::parse("idn_zyxwvutsrqp")?,
+            KeyringId::parse("idn_zyxwvutsrqp")?,
             StoreId::parse("store_abcdefghijk")?,
         );
         assert!(GitHubDiscovery::restore(snapshot.clone(), &repo.store(&moved), &ids).is_err());

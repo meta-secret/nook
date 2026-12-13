@@ -3,7 +3,7 @@
 use super::{
     EventDbEventKey, EventDbStoreGet, NookDatabase, NookError, STORE_EVENTS, StoredStringRecord,
 };
-use crate::storage::identity_log::IdentityEventKey;
+use crate::storage::keyring_log::KeyringEventKey;
 use nook_core::{EventId, EventLogLocation, LocalEventBytes};
 
 impl NookDatabase {
@@ -16,8 +16,8 @@ impl NookDatabase {
                 store_id: store.as_str(),
                 event_id: event_id.as_str(),
             }),
-            EventLogLocation::Identity(identity_id) => Self::identity_event_key(IdentityEventKey {
-                identity_id,
+            EventLogLocation::Keyring(keyring_id) => Self::keyring_event_key(KeyringEventKey {
+                keyring_id,
                 event_id: event_id.as_str(),
             }),
         };

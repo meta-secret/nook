@@ -635,12 +635,10 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    /// Drop this browser's copy of a vault the identity deleted everywhere.
+    /// Drop this browser's copy of a vault the keyring deleted everywhere.
     /// Nothing to do when it is not stored here; an active copy stops being
     /// active, since the vault no longer exists to open.
-    pub(crate) async fn forget_vault_removed_from_identity(
-        store_id: &str,
-    ) -> Result<(), NookError> {
+    pub(crate) async fn forget_vault_removed_from_keyring(store_id: &str) -> Result<(), NookError> {
         let mut registry = NookDatabase::load_vault_registry().await?;
         let active = NookDatabase::get_active_vault_id().await?;
         if matches!(&active, ActiveVaultScope::StoreId(active_id) if active_id == store_id) {

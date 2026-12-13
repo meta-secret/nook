@@ -283,14 +283,14 @@ mod fetch_tests {
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{EventLogNamespaceKind, IdentityId, PlacedNamespace, StoreId};
+    use nook_core::{EventLogNamespaceKind, KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const REPO: &str = "repos/owner/repo";
 
     fn location() -> anyhow::Result<PlacedNamespace> {
         Ok(PlacedNamespace::vault(
-            IdentityId::parse("idn_abcdefghijk")?,
+            KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_abcdefghijk")?,
         ))
     }
@@ -411,11 +411,11 @@ mod fetch_tests {
             placed,
             [
                 PlacedNamespace::vault(
-                    IdentityId::parse("idn_aaaaaaaaaaa")?,
+                    KeyringId::parse("idn_aaaaaaaaaaa")?,
                     StoreId::parse("store_aaaaaaaaaaa")?
                 ),
                 PlacedNamespace::vault(
-                    IdentityId::parse("idn_bbbbbbbbbbb")?,
+                    KeyringId::parse("idn_bbbbbbbbbbb")?,
                     StoreId::parse("store_bbbbbbbbbbb")?
                 ),
             ]
@@ -426,7 +426,7 @@ mod fetch_tests {
         let _stub = FetchStub::install(vec![FetchRoute::failing("GET", REPO, 404)])?;
         assert!(
             repository
-                .namespaces(EventLogNamespaceKind::Identity)
+                .namespaces(EventLogNamespaceKind::Keyring)
                 .await?
                 .is_empty()
         );
