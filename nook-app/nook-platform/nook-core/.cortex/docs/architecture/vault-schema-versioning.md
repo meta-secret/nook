@@ -33,21 +33,24 @@ vault save counter distinct from this value.
     Its lineage lists supported predecessors through that target.
   - **Owned by:** `nook-core` defines the format and transition, and
     `nook-wasm` stages and activates it in IndexedDB.
-- **Projection `schema_version`**
-  - `nook-core` reads versions `1` and `2`. It writes version `2` by
-    default. [In-place baseline saves](#saving-a-projection-in-place)
-    preserve an existing V1 projection for schema-1 readers.
+- **Projection**
+  - `nook-core` writes `StoredVaultYamlVersions::V2` by default.
+    Its `data` contains the projection without a `schema_version` field.
+    [In-place baseline saves](#saving-a-projection-in-place) preserve
+    the released `schema_version: 1` layout for existing V1 projections.
 - **Vault event `schema_version`**
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
 - **Identity event**
-  - The signed body keeps `schema_version: 1`. The enclosing event
-    has `version: 2` for the [signed site hints](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
+  - The signed body keeps `schema_version: 1`.
+    `IdentityEventVersions::V2` carries `body`, `signature` and
+    [`provenance`](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#site-hints-on-identity-events).
+    Readers still accept the original signed V1 event without a tag.
 - **Local identity keyring**
-  - Version `2` stores each `wrappedAppKey` in a tagged map.
-    The reader also accepts version `1` with untagged keys.
-    Version-1 readers reject version 2. Browsing releases leaves
-    the stored envelope untouched.
+  - `LocalIdentityKeyringVersions::V2` stores `entries` in `data`
+    without a second keyring version. Each `wrappedAppKey` has its
+    own tag. Readers still accept the released numeric `version: 1`
+    with untagged keys. V1 readers reject V2.
 - **Persisted object version**
   - The `vault-operation` family owns a stable `ObjectId`.
     Its concrete enum `VaultOperationV1` has version `1` in both
@@ -87,45 +90,49 @@ to the Rust crate that reads and writes each type.
    `advance()` uses `.upgrade()` to reach the next higher supported
    version and leaves the current variant unchanged. A family with
    one variant uses the default `advance()`.
-3. **Store each child with its own tag.** Use `Nested<FooVersions>` in
-   parent fields, including inside collections. `Nested<F>` wraps the
-   family enum transparently. Each nested family derives `Serialize`
-   and `Deserialize` with the [named map encoding](#nested-wire-format).
-   The variant name supplies the tag. Never maintain a second tag list
-   or guess the version from the payload shape.
+3. **Persist the family enum directly.** Use `FooVersions` for roots
+   and child fields, including inside collections. Derive `Serialize`
+   and `Deserialize` on the enum with
+   `#[serde(tag = "version", content = "data", deny_unknown_fields)]`.
+   The variant name supplies the [wire tag](#family-wire-format).
+   Never add version wrappers, custom Serde implementations, visitors
+   or intermediate readers for version selection. Keep one tag list.
 4. **Resolve every decoded variant.** Each family implements
    `fn curr(self) -> Current<Self>`. Match the variants exhaustively
    and apply typed upgrades directly. Resolve each nested child with
-   `.curr()` even when the parent is current. Calling `.curr()` on
-   `Nested<F>` returns `Current<F>`. Reject malformed storage during decoding.
-   Never use a migration loop, error, panic or fallback in `curr()`.
+   `.curr()` even when the parent is current. Reject malformed storage
+   during decoding. Never use a migration loop, error, panic or
+   fallback in `curr()`.
 5. **Keep frozen encodings explicit.** Never pin a new independent field
    to `FooV1` or the moving `Current<FooVersions>` alias. Use a concrete
-   type directly only where a frozen wire contract fixes its shape.
-   Isolate that codec, document which bytes must survive and test it
-   against stored fixtures.
+   type directly only where a released codec or signed layout fixes
+   its shape. Isolate that codec, document which bytes must survive
+   and test it against stored fixtures.
 6. **Register the family.** Add its stable ID, current descriptor and
    [history](#auditing-versioned-structs-and-enums) at the first version.
    Exercise real storage reads and writes. Test mixed versions when
    children can advance independently. Verify unaffected values, invalid
    tags, source mismatches and unsupported destinations.
 
-### Nested wire format
+### Family wire format
 
 Store exactly two fields. The string `version` names a family variant.
 The `data` field contains its payload. Both `{"version":"V2","data":"Offline"}`
 and `{"data":"Offline","version":"V2"}` represent the same V2 mode.
 
-Use the [`Nested<F>` reader](../../../../nook-app-common/src/versioned/nested.rs)
-at the storage boundary. It accepts `data` first. It rejects missing,
-duplicate or extra fields, numeric map tags, unknown variants and
-malformed payloads.
+The projection, local keyring and identity event all use this shape
+at the root. For example, an empty V2 keyring serializes as
+`{"version":"V2","data":{"entries":[]}}`. Original V1 readers cannot
+open these tagged V2 roots.
 
-An isolated adapter reads earlier draft arrays such as `[2,"Offline"]`.
-It maps the positive integer tag to `"V2"` and uses the same family
-decoder. Reading leaves storage untouched. The next write of that
-child uses a map. Array-only draft readers cannot read the new map.
-Top-level numeric discriminators and signed bytes stay unchanged.
+Validate the shape at the storage boundary. Require both fields exactly
+once, a string tag and no extra fields. Let the derived family decoder
+select the payload type. Reject unknown tags and malformed payloads.
+Never infer a version from field order or payload shape.
+
+Keep only released legacy layouts. Reject intermediate drafts such as
+`[2,"Offline"]`, numeric V2 envelopes, `schema_version: 2` projections
+and events tagged with the string `"2.0.0"`.
 
 ### Validating an object version
 
@@ -147,7 +154,7 @@ version 3 fails with `Unsupported`.
   descriptors, both `Migration` endpoints and all version fields in
   `MigrationError`. Use `.get()` only where the underlying number
   is required, such as a fixed integer codec or a constant comparison.
-- Serde encodes `ObjectVersion` itself as a positive integer. Nested
+- Serde encodes `ObjectVersion` itself as a positive integer. Family
   maps carry the matching variant name, such as `"V2"` for version 2.
 
 ### Distinguishing storage from protocol fields
@@ -193,16 +200,17 @@ format. Once a parent accepts a tagged child, the child can advance
 independently.
 
 - **[Projection](../../../src/vault/vault_format/vault_yaml.rs).**
-  `StoredVaultYamlV2` tags `VaultName`, `VaultStoreIdentity`, `DeviceMode`,
-  `VaultType`, `ReplicationType` and `SentinelConfiguration`. Rows in
-  `secrets`, `joins` and `sentinel_shares` carry a versioned
-  `RecordTypeDeclaration`. Its V2 `Secret` variant tags `SecretType`.
+  `StoredVaultYamlV2` uses `VaultNameVersions` and `VaultStoreIdentityVersions`.
+  Its architecture stores the family enums for device mode, vault type,
+  replication and sentinel configuration. Rows in `secrets`, `joins` and
+  `sentinel_shares` carry `RecordTypeDeclarationVersions`. Its V2 `Secret`
+  variant contains `SecretTypeVersions`.
 - **[Keyring](../../../../nook-auth2/src/auth/local_identity_keyring.rs).**
-  Each `LocalIdentityKeyringV2` entry tags its own `WrappedDeviceIdentity`.
+  Each `LocalIdentityKeyringV2` entry holds `WrappedDeviceIdentityVersions`.
   The upgrade preserves the wrapped key without decrypting it.
 - **[Identity event](../../../../nook-event-log/src/identity_control/wire.rs).**
-  `IdentityEventV2` tags `IdentityProvenance` when present.
-  `IdentityProvenanceV2` tags `CreationRpId` in recorded evidence.
+  `IdentityEventV2` stores `IdentityProvenanceVersions` directly.
+  `IdentityProvenanceV2` stores `CreationRpIdVersions` in recorded evidence.
 
 Keep historical decoders and signed event bodies bound to their original
 types. Classification also uses the original record shape.
@@ -212,13 +220,13 @@ types. Classification also uses the original record shape.
 
 The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#reading-an-identity-event-envelope)
 can read an `IdentityEventV2` containing `IdentityProvenanceV1`.
-The event stays at version `2`. Only provenance upgrades to V2.
+The event keeps its `"V2"` tag. Only provenance upgrades to V2.
 Its relying party ID remains at V1. Neither signature needs replacing.
 
-`Nested<F>` implements `AsRef<F>`. In the [mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs),
-`mixed.provenance.as_ref()` borrows the stored family. Call
-`mixed.provenance.curr()` to consume the nested value and return
-the current payload.
+In the [mixed-version test](../../../../nook-event-log/src/identity_control/provenance.rs),
+`mixed.provenance.version()` reads the child's version. Call
+`mixed.provenance.curr()` to consume the enum and return the current
+payload.
 
 To target a specific version, call `.migrate()` on the owned family.
 Both endpoints must be valid `ObjectVersion` values. This example
@@ -250,11 +258,11 @@ A step that fails to increase the version returns `TargetMismatch`.
 
 The [provenance upgrade](../../../../nook-event-log/src/identity_control/provenance.rs)
 changes one enum inside `IdentityEventV2`. Its field stays
-`Nested<IdentityProvenanceVersions>`.
+`IdentityProvenanceVersions`.
 
 1. Keep `IdentityProvenanceV1` with the original `CreationRpIdV1`.
    In `IdentityProvenanceV2::Recorded`, give `rp_id` the type
-   `Nested<CreationRpIdVersions>`. Extend the family union.
+   `CreationRpIdVersions`. Extend the family union.
 
    ```rust
    use nook_app_common::{ObjectVersion, Versioned, VersionedObject};
@@ -273,16 +281,13 @@ changes one enum inside `IdentityEventV2`. Its field stays
    }
    ```
 
-2. Implement `Deserialize` for each concrete payload. Keep the
-   [V1 and V2 readers](../../../../nook-event-log/src/identity_control/provenance/input.rs)
-   that require a map with named fields and reject positional arrays.
-   Keep the Serde attributes on the family enum. Leave the variants
-   and their tuple fields free of overrides.
+2. Derive Serde traits on the concrete payloads. Leave the family
+   variants and their tuple fields free of overrides.
 
 3. Implement `From<IdentityProvenanceV1> for IdentityProvenanceV2`.
-   Wrap the existing relying party ID. Preserve the origin, recipients
-   and signature. Keep `Unrecorded` unchanged. Implement `From` for each
-   payload into the union.
+   Use `rp_id.into()` to construct `CreationRpIdVersions::V1`. Preserve
+   the origin, recipients and signature. Keep `Unrecorded` unchanged.
+   Implement `From` for each payload into the union.
 4. With two versions, share one private conversion between `advance()`
    and `curr()`.
 
@@ -317,7 +322,7 @@ changes one enum inside `IdentityEventV2`. Its field stays
 
    In `fn curr(self) -> Current<Self>`, match `self.into_v2()`.
    Preserve `Unrecorded`. For `Recorded`, return the evidence with
-   `rp_id: Nested::new(rp_id.curr().into())` and all other fields intact.
+   `rp_id: rp_id.curr().into()` and all other fields intact.
 
 5. A future V3 adds a V2-to-V3 conversion. Keep the V1-to-V2 step.
    Register `IdentityProvenance::descriptor()` once for the family.
@@ -335,7 +340,7 @@ changes one enum inside `IdentityEventV2`. Its field stays
   payload newer than `Current`.
 - **Registry.** The [declaration audit](#auditing-versioned-structs-and-enums)
   verifies each `Vn` name against its payload's `ObjectVersion` and
-  checks the nested family's Serde derives and attributes. It rejects
+  checks the family's Serde derives and attributes. It rejects
   duplicate numbers and sorts by numeric `VERSION` to check adjacency.
   `Current` must name the highest version. A separate `CURRENT` override
   fails the audit. Between registered payloads it requires `From`
@@ -436,10 +441,11 @@ writes that preserve an existing copy.
   discriminator `2`.
 - **Identity event.** `schemas.identityEvent` reports the signed body's
   discriminator `1`. The writer contract is `2.0.0` and the enclosing
-  event carries integer version `2`.
+  event carries the tag `"V2"`.
 - **Projection and keyring.** `schemas.vaultProjection` and
-  `schemas.localIdentityKeyring` each pair discriminator `2` with
-  contract version `2.0.0`. Each retains a reader for discriminator `1`.
+  `schemas.localIdentityKeyring` each pair inventory ID `2` with
+  contract version `2.0.0`. The stored tag is `"V2"`. Each retains
+  a reader for the released V1 layout.
 - **Browser layout.** The tagged build reports its compiled target in
   `simple.vaultSchema`. Its initial declared associations are format
   `baseline` with version `1.0.0` and format `isolated` with version
@@ -506,9 +512,11 @@ records such as the local identity directory, device access profiles,
 passkey payloads, encrypted search buckets, GitHub discovery checkpoints
 and pending identity operations. Register each new durable root even when
 another format cannot reach it. Wire descriptors reflect Serde structure
-or an explicit adapter for a custom encoding.
+or an explicitly frozen encoding.
 
-- A nested field refers to the child's stable ID and its
+- The projection, keyring and identity event V2 descriptors record
+  the root tag, content field and variant in `wire.envelope`.
+- A family field refers to the child's stable ID and its
   `{version:Vn,data}` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
 - The registry checks the exact parent and child versions allowed in

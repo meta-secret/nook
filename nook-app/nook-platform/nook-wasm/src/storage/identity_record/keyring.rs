@@ -168,7 +168,7 @@ impl NookDatabase {
         keyring
             .validate()
             .map_err(|error| NookError::Database(error.to_string()))?;
-        let encoded = serde_json::to_string(keyring).map_err(|error| {
+        let encoded = keyring.encode().map_err(|error| {
             NookError::IndexedDb(format!("Local identity keyring encode error: {error}"))
         })?;
         let value = serde_wasm_bindgen::to_value(&encoded).map_err(|error| {

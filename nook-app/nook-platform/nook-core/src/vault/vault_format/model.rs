@@ -124,17 +124,15 @@ impl VaultFormat {
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
-    use nook_app_common::Nested;
-
     use super::*;
 
     #[test]
-    fn nested_names_accept_both_field_orders_and_rewrite_legacy_pairs() -> anyhow::Result<()> {
-        let expected = Nested::new(VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned())));
+    fn nested_names_accept_both_field_orders() -> anyhow::Result<()> {
+        let expected = VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned()));
         let encoded = serde_yaml::to_string(&expected)?;
         assert_eq!(encoded, "version: V1\ndata: Team\n");
-        for input in [encoded.as_str(), "{data: Team, version: V1}", "[1, Team]"] {
-            let nested: Nested<VaultNameVersions> = serde_yaml::from_str(input)?;
+        for input in [encoded.as_str(), "{data: Team, version: V1}"] {
+            let nested: VaultNameVersions = serde_yaml::from_str(input)?;
             assert_eq!(nested, expected);
             assert_eq!(serde_yaml::to_string(&nested)?, encoded);
         }
@@ -147,11 +145,10 @@ mod tests {
             "{version: V1}",
             "{data: Team}",
             "{data: Team, version: V2}",
-            "{version: 1, data: Team}",
             "{version: V1, version: V1, data: Team}",
             "{version: V1, data: Team, other: 0}",
         ] {
-            assert!(serde_yaml::from_str::<Nested<VaultNameVersions>>(input).is_err());
+            assert!(serde_yaml::from_str::<VaultNameVersions>(input).is_err());
         }
     }
 

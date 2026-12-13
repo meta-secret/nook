@@ -2,9 +2,8 @@
 //! into WASM and discard each after Serde skips it. No keyring entry is decoded.
 use js_sys::JsString;
 use nook_core::simple_release::compatibility::{KeyringEnvelopeVersion, SimpleKeyringHeader};
-use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer as _};
-use serde_json::Deserializer;
+use serde::Deserialize;
+use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use std::{
     fmt,
     io::{self, Read},
@@ -13,26 +12,25 @@ use zeroize::Zeroizing;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct KeyringHeader {
+struct LegacyKeyringHeader {
     version: KeyringEnvelopeVersion,
     #[serde(rename = "entries")]
     _entries: SkippedEntries,
 }
 
-// A derived struct also accepts positional arrays. Require the same object
-// shape as the keyring decoder while streaming past the protected entries.
-struct KeyringObject;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyringHeader {
+    version: String,
+    #[serde(rename = "data")]
+    _data: KeyringData,
+}
 
-impl<'de> Visitor<'de> for KeyringObject {
-    type Value = KeyringHeader;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a keyring object")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        KeyringHeader::deserialize(MapAccessDeserializer::new(map))
-    }
+// Require exactly the named entries field, never a positional array.
+#[derive(Deserialize)]
+enum KeyringData {
+    #[serde(rename = "entries")]
+    Entries(SkippedEntries),
 }
 
 struct SkippedEntries;
@@ -64,22 +62,26 @@ pub(super) struct KeyringReader<'a> {
 impl KeyringReader<'_> {
     pub(super) fn inspect(text: &JsString) -> SimpleKeyringHeader {
         // This limit affects inspection only. Large or malformed records use normal opening.
-        if text.length() > 4 * 1024 * 1024 {
+        if text.length() > 4 * 1024 * 1024 || !text.trim_start().starts_with("{", 0) {
             return SimpleKeyringHeader::Unknown;
         }
-        let input = KeyringReader {
+        let input = || KeyringReader {
             text,
             next: 0,
             chunk: Zeroizing::new(Vec::new()),
             offset: 0,
         };
-        let mut decoder = Deserializer::from_reader(input);
-        let Ok(header) = decoder.deserialize_map(KeyringObject) else {
-            return SimpleKeyringHeader::Unknown;
-        };
-        match decoder.end() {
-            Ok(()) => header.version.into(),
-            Err(_) => SimpleKeyringHeader::Unknown,
+        // The original header has a numeric tag and top-level entries.
+        // Numeric 2 was never released. Future numbers remain unsupported.
+        if let Ok(legacy) = serde_json::from_reader::<_, LegacyKeyringHeader>(input()) {
+            return match SimpleKeyringHeader::from(legacy.version) {
+                SimpleKeyringHeader::V2 => SimpleKeyringHeader::Unknown,
+                observed => observed,
+            };
+        }
+        match serde_json::from_reader::<_, KeyringHeader>(input()) {
+            Ok(header) if header.version == "V2" => SimpleKeyringHeader::V2,
+            Ok(_) | Err(_) => SimpleKeyringHeader::Unknown,
         }
     }
 }

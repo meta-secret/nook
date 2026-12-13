@@ -560,20 +560,19 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
         // Declaration order changes neither the child's history nor its parent's descriptor.
         let reversed = upgraded.replace("V1(ChildV1), V2(ChildV2)", "V2(ChildV2), V1(ChildV1)");
         assert_eq!(discover(&reversed)?, after);
-        let roots =
-            discover(&reversed.replace("ObjectId::VaultName", "ObjectId::StoredVaultYaml"))?;
-        let root_payload = &roots[&ObjectId::StoredVaultYaml];
-        assert!(root_payload.historical[0].wire.get("envelope").is_none());
-        assert_eq!(
-            root_payload.wire["envelope"],
-            json!({"tag":"version","content":"data","value":"V2"})
-        );
         // Adjacent declared revisions need not be consecutive integers.
         let sparse = reversed.replace("V2", "V4").replace("new(2)", "new(4)");
-        assert_eq!(
-            discover(&sparse)?[&ObjectId::VaultName].version,
-            ObjectVersion::new(4)
-        );
+        for (source, revision) in [(&reversed, 2), (&sparse, 4)] {
+            let roots =
+                discover(&source.replace("ObjectId::VaultName", "ObjectId::StoredVaultYaml"))?;
+            let root_payload = &roots[&ObjectId::StoredVaultYaml];
+            assert_eq!(root_payload.version, ObjectVersion::new(revision));
+            assert!(root_payload.historical[0].wire.get("envelope").is_none());
+            assert_eq!(
+                root_payload.wire["envelope"],
+                json!({"tag":"version","content":"data","value":format!("V{revision}")})
+            );
+        }
         let missing_conversion = upgraded
             .replace("child.upgrade()", "ChildV2::Named(child.0)")
             .replace("impl From<ChildV1> for ChildV2 { fn from(value: ChildV1) -> Self { Self::Named(value.0) } }", "");
