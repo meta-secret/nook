@@ -158,6 +158,7 @@ mod tests {
     use super::*;
 
     use nook_core::AppKey;
+    use serde_wasm_bindgen::Serializer;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -284,10 +285,15 @@ mod tests {
             .map_err(|error| NookError::IndexedDb(error.to_string()))?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY)
             .map_err(|error| NookError::IndexedDb(error.to_string()))?;
-        for value in [
-            wasm_bindgen::JsValue::NULL,
-            wasm_bindgen::JsValue::UNDEFINED,
-        ] {
+        let absent = None::<String>;
+        let null = absent
+            .serialize(&Serializer::json_compatible())
+            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+        let undefined = serde_wasm_bindgen::to_value(&absent)
+            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+        assert!(null.is_null());
+        assert!(undefined.is_undefined());
+        for value in [null, undefined] {
             store
                 .put(&value, Some(&key))
                 .await
