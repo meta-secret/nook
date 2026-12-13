@@ -50,7 +50,7 @@ impl TryFrom<String> for PublicKeyringLabel {
     }
 }
 
-/// The verified readable name, independent of any sealed legacy name.
+/// The verified readable name, independent of the private display name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum IdentityPublicName {
     #[default]

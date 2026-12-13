@@ -99,7 +99,7 @@ mod tests {
                 &self.app,
                 &self.members,
                 &self.keys,
-                &IdentityVaultDekEpoch::LegacyUnknown,
+                &IdentityVaultDekEpoch::PendingCheckpoint,
             ) == super::IdentityVaultGrantReconciliation::Current
         }
     }

@@ -118,7 +118,12 @@ mod tests {
                 store_id: StoreId::generate()?,
             })?
             .directory;
-        IdentityDirectory::decode(&directory.encode()?)?.into_validated()?;
+        let wire = directory.encode()?;
+        IdentityDirectory::decode(&wire)?.into_validated()?;
+        let pending = r#""key_epoch":{"kind":"pending-checkpoint"},"#;
+        assert!(wire.contains(pending));
+        assert!(IdentityDirectory::decode(&wire.replace(pending, "")).is_err());
+        assert!(IdentityDirectory::decode(&wire.replace("pending-checkpoint", "unknown")).is_err());
         let vault = directory
             .identities
             .iter_mut()

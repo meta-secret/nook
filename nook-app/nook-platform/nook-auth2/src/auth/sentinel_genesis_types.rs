@@ -1,6 +1,6 @@
 use super::multi_device::SentinelShareEnvelope;
 use crate::{
-    CompactToken, DeviceId, DevicePublicKey, DeviceSigningPublicKey, MultiDeviceError,
+    AppId, CompactToken, DevicePublicKey, DeviceSigningPublicKey, MultiDeviceError,
     MultiDeviceResult, StoreId, StoredSecretRecord,
 };
 use crate::{SentinelParticipantCount, SentinelThreshold};
@@ -64,7 +64,7 @@ pub struct SentinelGenesisRequest {
     pub version: SentinelGenesisVersion,
     pub session_id: CompactToken,
     pub policy: SentinelGenesisPolicy,
-    pub initiator_device_id: DeviceId,
+    pub initiator_device_id: AppId,
     pub initiator_signing_public_key: DeviceSigningPublicKey,
     pub signature: String,
 }
@@ -72,7 +72,7 @@ pub struct SentinelGenesisRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisParticipant {
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub signing_public_key: DeviceSigningPublicKey,
     pub label: String,
@@ -110,7 +110,7 @@ impl TryFrom<String> for SentinelAnnouncementKind {
 pub struct SentinelGenesisPublicKeyAnnouncement {
     pub kind: SentinelAnnouncementKind,
     pub version: SentinelGenesisVersion,
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub signing_public_key: DeviceSigningPublicKey,
     pub label: String,
@@ -125,7 +125,7 @@ pub struct SentinelGenesisShareDelivery {
     pub session_id: CompactToken,
     pub store_id: StoreId,
     pub policy: SentinelGenesisPolicy,
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub share: SentinelShareEnvelope,
     pub initiator_signing_public_key: DeviceSigningPublicKey,

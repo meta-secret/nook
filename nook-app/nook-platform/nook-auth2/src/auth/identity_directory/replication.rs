@@ -210,7 +210,7 @@ impl IdentityRecord {
                 None => {
                     self.vault_deks.push(IdentityVaultDek {
                         store_id: grant.store_id.clone(),
-                        key_epoch: IdentityVaultDekEpoch::LegacyUnknown,
+                        key_epoch: IdentityVaultDekEpoch::PendingCheckpoint,
                         secrets_envelopes: vec![secrets],
                         members_envelopes: vec![members],
                     });

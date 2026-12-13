@@ -61,11 +61,20 @@ impl AuthEnvelopes {
 
 impl JoinRequest {
     pub fn parse_json(value: &str) -> MultiDeviceResult<Self> {
-        Ok(Self::parse_v1(value)?.curr())
+        let join: Self = serde_json::from_str(value).map_err(MultiDeviceError::JoinRequestJson)?;
+        join.validate()?;
+        Ok(join.curr())
     }
 
-    pub(super) fn parse_v1(value: &str) -> MultiDeviceResult<Self> {
-        serde_json::from_str(value).map_err(MultiDeviceError::JoinRequestJson)
+    pub(super) fn validate(&self) -> MultiDeviceResult<()> {
+        if self.public_key.try_app_id()? != self.device_id {
+            return Err(MultiDeviceError::InvalidMemberId);
+        }
+        if self.signing_public_key.is_empty() {
+            return Err(crate::ValidationError::DeviceSigningPublicKeyInvalid.into());
+        }
+        crate::DeviceSigningPublicKey::parse(self.signing_public_key.as_str())?;
+        Ok(())
     }
 
     #[must_use]
@@ -124,13 +133,6 @@ impl AppKey {
             &self.public_key(),
         )
         .issue()
-    }
-
-    pub fn auth_record_with_shared_key(
-        &self,
-        key: &SymmetricKey,
-    ) -> MultiDeviceResult<StoredSecretRecord> {
-        self.auth_record(key, key)
     }
 
     pub(super) fn seal_recipient_bytes(
@@ -227,7 +229,7 @@ impl<'a> VaultRecordView<'a> {
             .iter()
             .find(|entry| entry.key.as_str() == auth_id.as_str())
             .ok_or_else(|| MultiDeviceError::AuthEnvelopeNotFound {
-                device_id: identity.device_id().to_string(),
+                device_id: identity.app_id().to_string(),
                 pk_id: auth_id.to_string(),
             })?;
         AuthEnvelopes::parse(record.value.as_str())

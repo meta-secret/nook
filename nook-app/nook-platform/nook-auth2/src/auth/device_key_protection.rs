@@ -25,7 +25,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
     DeviceIdentitySecret, SigningSeedHex,
-    auth::multi_device::DeviceIdentity,
+    auth::multi_device::AppKey,
     errors::{DeviceKeyProtectionError, DeviceKeyProtectionResult},
 };
 

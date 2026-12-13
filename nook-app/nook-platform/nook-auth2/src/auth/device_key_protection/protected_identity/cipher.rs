@@ -211,7 +211,7 @@ mod tests {
         WebAuthnUserHandle,
     };
     use super::*;
-    use crate::{DeviceIdentity, WrappedDeviceIdentity};
+    use crate::{AppKey, WrappedDeviceIdentity};
 
     struct EncryptedIdentityFixture {
         identity: DeviceIdentitySecret,
@@ -220,7 +220,7 @@ mod tests {
     }
     impl EncryptedIdentityFixture {
         fn new() -> anyhow::Result<Self> {
-            let identity = DeviceIdentity::generate()?.secret_string();
+            let identity = AppKey::generate()?.secret_string();
             let credential_id = WebAuthnCredentialId::try_from(vec![7; 48])?;
             let user_handle = WebAuthnUserHandle::try_from(vec![8; 32])?;
             let prf_input = WebAuthnPrfInput::deterministic();

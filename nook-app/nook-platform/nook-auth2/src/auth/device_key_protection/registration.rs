@@ -8,7 +8,7 @@ use super::protected_identity::{
     DeviceIdentityProtection, PasskeyProtectionInput, PasskeyRecordMetadata, WrappedDeviceIdentity,
 };
 use super::{
-    DeviceIdentity, DeviceKeyProtectionError, DeviceKeyProtectionResult, PasskeyAssertionRequest,
+    AppKey, DeviceKeyProtectionError, DeviceKeyProtectionResult, PasskeyAssertionRequest,
     PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyMemberSigner,
     PasskeyRegistrationPrfOutput, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
     WebAuthnUserHandle,
@@ -145,7 +145,7 @@ impl<'a> PasskeyRegistration<'a> {
 
         let identity_secret = user_handle.derive_identity(prf_output)?;
         let signer = PasskeyMemberSigner::Derived(user_handle.derive_signing_seed(prf_output)?);
-        let identity = DeviceIdentity::from_secret_str(&identity_secret)
+        let identity = AppKey::from_secret_str(&identity_secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
         let record = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
             credential_id,
@@ -153,7 +153,7 @@ impl<'a> PasskeyRegistration<'a> {
             prf_input,
         })?;
         Ok(PasskeyDeviceIdentityMaterial {
-            device_id: identity.device_id().to_string(),
+            device_id: identity.app_id().to_string(),
             identity_secret,
             record,
             signer,
@@ -170,8 +170,8 @@ impl<'a> PasskeyRegistration<'a> {
             ..
         } = self.input;
 
-        let identity = DeviceIdentity::generate()
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let identity =
+            AppKey::generate().map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
         let identity_secret = identity.secret_string();
         let record = DeviceIdentityProtection::new(&identity_secret).with_passkey(
             &PasskeyProtectionInput {
@@ -182,7 +182,7 @@ impl<'a> PasskeyRegistration<'a> {
             },
         )?;
         Ok(PasskeyDeviceIdentityMaterial {
-            device_id: identity.device_id().to_string(),
+            device_id: identity.app_id().to_string(),
             identity_secret,
             record,
             signer: PasskeyMemberSigner::Installation,
@@ -440,7 +440,7 @@ mod tests {
 
         let PasskeyRegistrationOutcome::NeedsAssertion(pending) = resolution else {
             return Err(anyhow::anyhow!(
-                "registration without PRF output should request assertion fallback"
+                "registration without PRF output requires a follow-up assertion"
             ));
         };
         let request = pending.request();
@@ -577,7 +577,7 @@ mod tests {
             .resolve(PasskeyRegistrationPrfOutput::Unavailable)?
         else {
             return Err(anyhow::anyhow!(
-                "registration without PRF output should request assertion fallback"
+                "registration without PRF output requires a follow-up assertion"
             ));
         };
         let request = pending.request();

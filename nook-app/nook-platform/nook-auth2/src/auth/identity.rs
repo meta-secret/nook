@@ -1,5 +1,5 @@
 //! First-class Identity: passkeys, app-key members, and identity-owned vault DEKs.
-mod legacy;
+mod vault_import;
 
 pub enum IdentityVaultBinding<'a> {
     Bound(&'a IdentityVaultDek),
@@ -24,8 +24,8 @@ use sha2::{Digest, Sha256};
 
 mod transition;
 pub use transition::{
-    IdentityLegacyVaultImport, IdentityLegacyVaultReconciliation, IdentityMemberSigningUpdate,
-    IdentityMemberVaultGrant, IdentityRecordRejection, IdentityVaultKeyOpening, IdentityVaultKeys,
+    IdentityMemberSigningUpdate, IdentityMemberVaultGrant, IdentityRecordRejection,
+    IdentityVaultImport, IdentityVaultKeyOpening, IdentityVaultKeys, IdentityVaultReconciliation,
 };
 
 const IDENTITY_ID_PREFIX: &str = "idn_";
@@ -197,7 +197,6 @@ impl IdentityVaultDek {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IdentityVaultDek {
     pub store_id: StoreId,
-    #[serde(default)]
     pub key_epoch: IdentityVaultDekEpoch,
     /// Age ciphertext of `secrets_key` for each member app public key.
     pub secrets_envelopes: Vec<MemberDekEnvelope>,
@@ -205,11 +204,11 @@ pub struct IdentityVaultDek {
     pub members_envelopes: Vec<MemberDekEnvelope>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum IdentityVaultDekEpoch {
-    #[default]
-    LegacyUnknown,
+    /// Newly generated or replicated grant awaiting its first verified vault checkpoint.
+    PendingCheckpoint,
     Known {
         key_epoch: IdentityVaultEventId,
         checkpoint: IdentityVaultEventId,
@@ -659,7 +658,7 @@ impl IdentityVaultDek {
         }
         Ok(IdentityVaultDek {
             store_id,
-            key_epoch: IdentityVaultDekEpoch::LegacyUnknown,
+            key_epoch: IdentityVaultDekEpoch::PendingCheckpoint,
             secrets_envelopes,
             members_envelopes,
         })
@@ -685,7 +684,7 @@ mod tests {
     use super::*;
     use crate::AppKey;
     use crate::{
-        IdentityLegacyVaultReconciliation, IdentityMemberSigningUpdate, IdentityVaultKeyOpening,
+        IdentityMemberSigningUpdate, IdentityVaultKeyOpening, IdentityVaultReconciliation,
     };
 
     #[test]
@@ -741,7 +740,7 @@ mod tests {
         assert_eq!(reopened, keys);
         assert_eq!(identity.vault_deks.len(), 1);
         let rotated = crate::VaultKeys::generate()?;
-        identity = identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
+        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &IdentityVaultDekReconciliation {
@@ -752,7 +751,16 @@ mod tests {
                     .public_key()
                     .seal_bytes(rotated.members_key.as_str().as_bytes())?,
                 epoch_update: IdentityVaultDekEpochUpdate::Observe {
-                    key_epoch: IdentityVaultDekEpoch::LegacyUnknown,
+                    key_epoch: IdentityVaultDekEpoch::Known {
+                        key_epoch: crate::IdentityVaultEventId::parse(&format!(
+                            "sha256u:{}",
+                            "e".repeat(43)
+                        ))?,
+                        checkpoint: crate::IdentityVaultEventId::parse(&format!(
+                            "sha256u:{}",
+                            "f".repeat(43)
+                        ))?,
+                    },
                     checkpoint_ancestors: Vec::new(),
                 },
                 authorized_auth_ids: vec![app_key.auth_id(), second_key.auth_id()],
@@ -817,17 +825,17 @@ mod tests {
     }
 
     #[test]
-    fn member_signing_key_migrates_from_unavailable_and_persists() -> anyhow::Result<()> {
+    fn new_member_signing_key_can_be_bound_and_persists() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
         let mut identity =
             IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let legacy_json = serde_json::to_string(&identity)?;
-        let legacy: IdentityRecord = serde_json::from_str(&legacy_json)?;
+        let encoded = serde_json::to_string(&identity)?;
+        let decoded: IdentityRecord = serde_json::from_str(&encoded)?;
         assert!(
-            legacy
+            decoded
                 .members
                 .first()
-                .ok_or_else(|| anyhow::anyhow!("legacy identity must contain its owner"))?
+                .ok_or_else(|| anyhow::anyhow!("decoded identity must contain its owner"))?
                 .signing_public_key
                 .is_empty()
         );

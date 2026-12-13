@@ -138,8 +138,7 @@ pub struct DirectoryMemberSigningUpdate<'a> {
     pub member: IdentityMemberSigningUpdate<'a>,
 }
 
-pub struct DirectoryLegacyVaultImport<'a> {
-    pub label: &'a str,
+pub struct DirectoryVaultImport<'a> {
     pub app_key: &'a AppKey,
     pub store_id: crate::StoreId,
     pub reconciliation: crate::IdentityVaultDekReconciliation,

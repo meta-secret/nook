@@ -15,8 +15,11 @@ impl IdentityVaultDek {
     ) -> MultiDeviceResult<IdentityVaultDekEpoch> {
         let next = match (&self.key_epoch, update) {
             (
-                IdentityVaultDekEpoch::LegacyUnknown,
-                IdentityVaultDekEpochUpdate::Observe { key_epoch, .. },
+                IdentityVaultDekEpoch::PendingCheckpoint,
+                IdentityVaultDekEpochUpdate::Observe {
+                    key_epoch: key_epoch @ IdentityVaultDekEpoch::Known { .. },
+                    ..
+                },
             ) => key_epoch.clone(),
             (
                 IdentityVaultDekEpoch::Known {
@@ -41,7 +44,7 @@ impl IdentityVaultDek {
                 }
             }
             (
-                IdentityVaultDekEpoch::LegacyUnknown,
+                IdentityVaultDekEpoch::PendingCheckpoint,
                 IdentityVaultDekEpochUpdate::Rotate {
                     key_epoch,
                     checkpoint,
@@ -94,7 +97,7 @@ impl IdentityVaultDek {
 impl IdentityVaultDekEpoch {
     fn label(&self) -> String {
         match self {
-            Self::LegacyUnknown => "legacy-unknown".to_owned(),
+            Self::PendingCheckpoint => "pending-checkpoint".to_owned(),
             Self::Known {
                 key_epoch,
                 checkpoint,
@@ -221,10 +224,10 @@ mod tests {
             ),
             (
                 IdentityVaultDekEpochUpdate::Observe {
-                    key_epoch: IdentityVaultDekEpoch::LegacyUnknown,
+                    key_epoch: IdentityVaultDekEpoch::PendingCheckpoint,
                     checkpoint_ancestors: Vec::new(),
                 },
-                "legacy-unknown".to_owned(),
+                "pending-checkpoint".to_owned(),
             ),
             (
                 IdentityVaultDekEpochUpdate::Rotate {
