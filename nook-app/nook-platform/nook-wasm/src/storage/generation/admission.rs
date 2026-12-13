@@ -50,7 +50,7 @@ mod tests {
             "sentinel_genesis_share:store:device",
         ]
         .into_iter()
-        .chain(ObsoleteIdentity::KEYS)
+        .chain(VaultGenerationImage::OBSOLETE_IDENTITY_KEYS)
         {
             let mut stores = VaultGenerationStore::ALL
                 .into_iter()

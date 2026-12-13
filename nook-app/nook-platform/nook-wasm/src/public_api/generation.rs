@@ -7,11 +7,10 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SimpleVaultMigrationStatus {
-    Ready,
-    MigrationRequired,
-    DeviceProtectionRequired,
-    Retired,
-    PendingOutbox,
+    Ready = 0,
+    MigrationRequired = 1,
+    Retired = 3,
+    PendingOutbox = 4,
 }
 
 #[wasm_bindgen]

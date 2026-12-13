@@ -188,9 +188,6 @@ impl<F: Eq + Copy> GenerationRoute<'_, F> {
         }
         match self.plan.validate_source(&original) {
             Ok(()) => {}
-            Err(VaultGenerationMigrationError::ProtectionRequired) => {
-                return Ok(SimpleVaultMigrationStatus::DeviceProtectionRequired);
-            }
             Err(VaultGenerationMigrationError::PendingOutbox) => {
                 return Ok(SimpleVaultMigrationStatus::PendingOutbox);
             }
