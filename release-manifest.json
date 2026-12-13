@@ -105,7 +105,7 @@
       "changes": [
         {
           "version": "2.0.0",
-          "summary": "The vault projection uses a V2 version tag and a data field. The store identity, vault name, architecture settings and record declarations each carry their own version tags. Current readers require the tagged V2 projection.",
+          "summary": "The vault projection uses a V2 version tag and a data field. The store identity, vault name, architecture settings and record declarations each carry their own version tags. Current readers require the tagged V2 projection. V2 device mode, vault type and replication type require explicit values.",
           "enumChanges": [
             {
               "operation": "changed",
@@ -1906,6 +1906,82 @@
               "root": "nook_core::vault::vault_architecture::device_mode::DeviceMode"
             },
             "descriptorSha256": "02af295a885eb9af7e64e856f4edd1428d8e183510f90411df54f064de62ba8d"
+          },
+          {
+            "version": "2.0.0",
+            "previousVersion": "1.0.0",
+            "operation": "changed",
+            "summary": "Device mode requires an explicit standard or anti-hacker value.",
+            "details": [
+              {
+                "variants": [
+                  "Standard"
+                ],
+                "before": "An empty string selected standard protection.",
+                "after": "Standard protection requires the literal standard."
+              }
+            ],
+            "rustType": "nook_core::vault::vault_architecture::device_mode::DeviceModeV2",
+            "typeKind": "enum",
+            "formats": [
+              "vaultProjection"
+            ],
+            "wire": {
+              "definitions": {
+                "nook_core::vault::vault_architecture::device_mode::DeviceModeV2": {
+                  "attrs": [
+                    "#[serde(try_from = \"String\")]",
+                    "#[serde(rename_all = \"kebab-case\")]"
+                  ],
+                  "custom": {
+                    "acceptedStrings": {
+                      "AntiHacker": [
+                        "anti-hacker"
+                      ],
+                      "Standard": [
+                        "standard"
+                      ]
+                    }
+                  },
+                  "kind": "enum",
+                  "name": "DeviceModeV2",
+                  "serdeNames": [
+                    {
+                      "fields": [],
+                      "read": "standard",
+                      "write": "standard"
+                    },
+                    {
+                      "fields": [],
+                      "read": "anti-hacker",
+                      "write": "anti-hacker"
+                    }
+                  ],
+                  "variants": [
+                    {
+                      "attrs": [],
+                      "body": {
+                        "fields": [],
+                        "style": "unit"
+                      },
+                      "discriminant": null,
+                      "name": "Standard"
+                    },
+                    {
+                      "attrs": [],
+                      "body": {
+                        "fields": [],
+                        "style": "unit"
+                      },
+                      "discriminant": null,
+                      "name": "AntiHacker"
+                    }
+                  ]
+                }
+              },
+              "root": "nook_core::vault::vault_architecture::device_mode::DeviceModeV2"
+            },
+            "descriptorSha256": "d93dc16ec5078641cfeaa8e854c7ab810b54f80833ab2e6732b25997e867b998"
           }
         ]
       },
@@ -8124,6 +8200,82 @@
               "root": "nook_core::vault::vault_architecture::ReplicationType"
             },
             "descriptorSha256": "ec867a4bc551503673a34daec5602c3ebde19096d703af78f36f8272d81b22e9"
+          },
+          {
+            "version": "2.0.0",
+            "previousVersion": "1.0.0",
+            "operation": "changed",
+            "summary": "Replication type requires an explicit personal or shared value.",
+            "details": [
+              {
+                "variants": [
+                  "Personal"
+                ],
+                "before": "An empty string selected personal replication.",
+                "after": "Personal replication requires the literal personal."
+              }
+            ],
+            "rustType": "nook_core::vault::vault_architecture::ReplicationTypeV2",
+            "typeKind": "enum",
+            "formats": [
+              "vaultProjection"
+            ],
+            "wire": {
+              "definitions": {
+                "nook_core::vault::vault_architecture::ReplicationTypeV2": {
+                  "attrs": [
+                    "#[serde(try_from = \"String\")]",
+                    "#[serde(rename_all = \"kebab-case\")]"
+                  ],
+                  "custom": {
+                    "acceptedStrings": {
+                      "Personal": [
+                        "personal"
+                      ],
+                      "Shared": [
+                        "shared"
+                      ]
+                    }
+                  },
+                  "kind": "enum",
+                  "name": "ReplicationTypeV2",
+                  "serdeNames": [
+                    {
+                      "fields": [],
+                      "read": "personal",
+                      "write": "personal"
+                    },
+                    {
+                      "fields": [],
+                      "read": "shared",
+                      "write": "shared"
+                    }
+                  ],
+                  "variants": [
+                    {
+                      "attrs": [],
+                      "body": {
+                        "fields": [],
+                        "style": "unit"
+                      },
+                      "discriminant": null,
+                      "name": "Personal"
+                    },
+                    {
+                      "attrs": [],
+                      "body": {
+                        "fields": [],
+                        "style": "unit"
+                      },
+                      "discriminant": null,
+                      "name": "Shared"
+                    }
+                  ]
+                }
+              },
+              "root": "nook_core::vault::vault_architecture::ReplicationTypeV2"
+            },
+            "descriptorSha256": "a222e29f353f8b40788a4e29b9304f10fc7d2a3a5e77b86806e02c987811aead"
           }
         ]
       },
@@ -16025,6 +16177,82 @@
               "root": "nook_core::vault::vault_architecture::VaultType"
             },
             "descriptorSha256": "e148cecda735061d530b642e3ce8a175e10b24c3bd57b4d1ae3cb8a67d01ab66"
+          },
+          {
+            "version": "2.0.0",
+            "previousVersion": "1.0.0",
+            "operation": "changed",
+            "summary": "Vault type requires an explicit simple or sentinel value.",
+            "details": [
+              {
+                "variants": [
+                  "Simple"
+                ],
+                "before": "An empty string selected a simple vault.",
+                "after": "A simple vault requires the literal simple."
+              }
+            ],
+            "rustType": "nook_core::vault::vault_architecture::VaultTypeV2",
+            "typeKind": "enum",
+            "formats": [
+              "vaultProjection"
+            ],
+            "wire": {
+              "definitions": {
+                "nook_core::vault::vault_architecture::VaultTypeV2": {
+                  "attrs": [
+                    "#[serde(try_from = \"String\")]",
+                    "#[serde(rename_all = \"kebab-case\")]"
+                  ],
+                  "custom": {
+                    "acceptedStrings": {
+                      "Sentinel": [
+                        "sentinel"
+                      ],
+                      "Simple": [
+                        "simple"
+                      ]
+                    }
+                  },
+                  "kind": "enum",
+                  "name": "VaultTypeV2",
+                  "serdeNames": [
+                    {
+                      "fields": [],
+                      "read": "simple",
+                      "write": "simple"
+                    },
+                    {
+                      "fields": [],
+                      "read": "sentinel",
+                      "write": "sentinel"
+                    }
+                  ],
+                  "variants": [
+                    {
+                      "attrs": [],
+                      "body": {
+                        "fields": [],
+                        "style": "unit"
+                      },
+                      "discriminant": null,
+                      "name": "Simple"
+                    },
+                    {
+                      "attrs": [],
+                      "body": {
+                        "fields": [],
+                        "style": "unit"
+                      },
+                      "discriminant": null,
+                      "name": "Sentinel"
+                    }
+                  ]
+                }
+              },
+              "root": "nook_core::vault::vault_architecture::VaultTypeV2"
+            },
+            "descriptorSha256": "21e63de74556687bb0863d65174c0b3892908a188c8d7433b86f7f6740c0c7d0"
           }
         ]
       },

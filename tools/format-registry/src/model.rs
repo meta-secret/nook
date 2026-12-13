@@ -86,14 +86,17 @@ impl DiscoveredType {
         let retired = matches!(
             self.id,
             ObjectId::BrowserGenerationState
+                | ObjectId::DeviceMode
                 | ObjectId::EpochMetadataState
                 | ObjectId::IdentityEvent
                 | ObjectId::IdentityProvenance
                 | ObjectId::LocalIdentityKeyring
+                | ObjectId::ReplicationType
                 | ObjectId::StoredVaultYaml
                 | ObjectId::VaultEvent
                 | ObjectId::VaultMetaRecord
                 | ObjectId::VaultOperation
+                | ObjectId::VaultType
                 | ObjectId::WrappedDeviceIdentity
         )
         .then_some(ObjectVersion::new(1));

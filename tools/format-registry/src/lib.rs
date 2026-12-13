@@ -282,14 +282,17 @@ mod tests {
         payload.version = v2;
         for id in [
             ObjectId::BrowserGenerationState,
+            ObjectId::DeviceMode,
             ObjectId::EpochMetadataState,
             ObjectId::IdentityEvent,
             ObjectId::IdentityProvenance,
             ObjectId::LocalIdentityKeyring,
+            ObjectId::ReplicationType,
             ObjectId::StoredVaultYaml,
             ObjectId::VaultEvent,
             ObjectId::VaultMetaRecord,
             ObjectId::VaultOperation,
+            ObjectId::VaultType,
             ObjectId::WrappedDeviceIdentity,
         ] {
             payload.id = id;
