@@ -13,8 +13,8 @@ import {
   unlockVaultOnLogin,
   openVaultPage,
   openManagePage,
-  openIdentitiesPage,
-  switchToVaultFromIdentities,
+  openKeyringsPage,
+  switchToVaultFromKeyrings,
   ManagePage,
   listLocalVaultEntries,
   storeIdOfVaultYaml,
@@ -95,7 +95,7 @@ async function seedScopedSyncProviders(
 }
 
 test.describe('multi-vault on one browser profile', () => {
-  test('creates two vaults, switches between them, and shares identity sync providers', async ({
+  test('creates two vaults, switches between them, and shares keyring sync providers', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -105,9 +105,9 @@ test.describe('multi-vault on one browser profile', () => {
     const vaultAYaml = await readLocalVaultYamlFromIdb(page)
     const storeA = storeIdOfVaultYaml(vaultAYaml)
 
-    await openIdentitiesPage(page)
-    await expect(page.getByTestId('identity-vault-row')).toHaveCount(1)
-    await page.getByTestId('identity-new-vault').click()
+    await openKeyringsPage(page)
+    await expect(page.getByTestId('keyring-vault-row')).toHaveCount(1)
+    await page.getByTestId('keyring-new-vault').click()
     await expect(page.getByTestId('login-new-vault-panel')).toBeVisible()
     await page.getByTestId('login-vault-name-input').fill('Vault B')
     await page.getByTestId('login-create-additional-vault-btn').click()
@@ -181,8 +181,8 @@ test.describe('multi-vault on one browser profile', () => {
       )
     }
 
-    await openIdentitiesPage(page)
-    const vaultRows = page.getByTestId('identity-vault-row')
+    await openKeyringsPage(page)
+    const vaultRows = page.getByTestId('keyring-vault-row')
     await expect(vaultRows).toHaveCount(2)
     const viewport = page.viewportSize()
     if (!viewport) {
@@ -191,7 +191,7 @@ test.describe('multi-vault on one browser profile', () => {
     for (const row of await vaultRows.all()) {
       const rowBox = await row.boundingBox()
       if (!rowBox) {
-        throw new Error('Identity vault row was clipped out of the viewport.')
+        throw new Error('Keyring vault row was clipped out of the viewport.')
       }
       const rowVisibility: VisibleInViewportRequest = {
         box: rowBox,
@@ -201,23 +201,23 @@ test.describe('multi-vault on one browser profile', () => {
     }
     await expect(
       page.locator(
-        '[data-testid="identity-vault-row"][data-store-id="' + storeB + '"]',
+        '[data-testid="keyring-vault-row"][data-store-id="' + storeB + '"]',
       ),
     ).toHaveAttribute('data-state', 'open')
 
-    await switchToVaultFromIdentities(page, storeA)
+    await switchToVaultFromKeyrings(page, storeA)
 
     let activeYaml = await readLocalVaultYamlFromIdb(page)
     expect(storeIdOfVaultYaml(activeYaml)).toEqual(storeA)
 
-    await openIdentitiesPage(page)
-    await switchToVaultFromIdentities(page, storeB)
+    await openKeyringsPage(page)
+    await switchToVaultFromKeyrings(page, storeB)
     activeYaml = await readLocalVaultYamlFromIdb(page)
     expect(storeIdOfVaultYaml(activeYaml)).toEqual(storeB)
 
     await seedScopedSyncProviders(page, storeA, storeB)
     await openManagePage(page, ManagePage.Sync)
-    // Sync providers mount the identity, so every vault of it uses them.
+    // Sync providers mount the keyring, so every vault of it uses them.
     await expect(page.getByTestId('settings-provider-oauth-file')).toHaveCount(
       2,
     )

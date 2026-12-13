@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { VaultActivityKind } from '$lib/vault/vault-activity'
-import VaultActivityStatus from '../../../../nook-web-shared/src/vault-app/lib/components/identities/VaultActivityStatus.svelte'
+import VaultActivityStatus from '../../../../nook-web-shared/src/vault-app/lib/components/keyrings/VaultActivityStatus.svelte'
 
 const idle = createRawSnippet(() => ({
   render: () => '<span data-testid="idle-status">Unlocked</span>',
@@ -24,7 +24,7 @@ function renderStatus(
   return { vault, view: render(VaultActivityStatus, props) }
 }
 
-describe('identity vault activity', () => {
+describe('keyring vault activity', () => {
   test('takes the status place while a sync runs and explains the pause', () => {
     const { vault, view } = renderStatus((state) => {
       state.isSyncing = true
@@ -57,7 +57,7 @@ describe('identity vault activity', () => {
   test('shows the idle status while nothing runs', () => {
     const { view } = renderStatus(() => {})
 
-    expect(view.queryAllByTestId('identity-vault-activity')).toHaveLength(0)
+    expect(view.queryAllByTestId('keyring-vault-activity')).toHaveLength(0)
     expect(view.getByTestId('idle-status')).toBeTruthy()
   })
 })

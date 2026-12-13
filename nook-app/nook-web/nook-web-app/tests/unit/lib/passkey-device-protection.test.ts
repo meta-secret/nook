@@ -65,7 +65,7 @@ describe('passkey failure presentation', () => {
         ).mockRejectedValue(spoof)
         vi.spyOn(
           manager,
-          'protect_separate_identity_with_passkey',
+          'protect_separate_keyring_with_passkey',
         ).mockRejectedValue(spoof)
         const result = await new PasskeyDeviceProtection(manager)[operation]()
         const rejection = result._unsafeUnwrapErr()

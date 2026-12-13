@@ -15,7 +15,7 @@ export async function pressIfReady(control: Locator): Promise<boolean> {
   }
 }
 
-/** Management pages of the unified identity and vault workspace. */
+/** Management pages of the unified keyring and vault workspace. */
 export enum ManagePage {
   Keys = 'keys',
   Vaults = 'vaults',
@@ -25,7 +25,7 @@ export enum ManagePage {
   Import = 'import',
 }
 
-/** How each identity page opens from the identity panel beside its card.
+/** How each keyring page opens from the keyring panel beside its card.
  * The vault's own pages open from its panel. */
 const MANAGE_PAGE_OPENERS: Record<
   Exclude<ManagePage, ManagePage.Import>,
@@ -39,7 +39,7 @@ const MANAGE_PAGE_OPENERS: Record<
 }
 
 const MANAGE_PAGE_MARKERS: Record<ManagePage, string> = {
-  [ManagePage.Keys]: 'identity-keys',
+  [ManagePage.Keys]: 'keyring-keys',
   [ManagePage.Vaults]: 'vault-admin-vaults-section',
   [ManagePage.Settings]: 'browser-settings-panel',
   [ManagePage.Devices]: 'vault-devices-panel',
@@ -114,20 +114,20 @@ export async function openVaultPage(page: Page): Promise<void> {
   const panel = '[data-testid="vault-panel"]'
   const enter = `[data-testid="vault-panel-open"]:enabled, ${SETUP_OPEN_EXISTING_VAULT}:enabled`
   const openRow =
-    '[data-testid="identity-vault-row"][data-state="open"]:not([aria-expanded="true"])'
-  const identities =
-    'body:has([data-testid="setup-back-to-cloud"]) [data-testid="header-identities-btn"]'
+    '[data-testid="keyring-vault-row"][data-state="open"]:not([aria-expanded="true"])'
+  const keyrings =
+    'body:has([data-testid="setup-back-to-cloud"]) [data-testid="header-keyrings-btn"]'
   const flowBack =
-    '[data-testid="add-device-back"], [data-testid="identity-page-back"]'
+    '[data-testid="add-device-back"], [data-testid="keyring-page-back"]'
   const pageBack =
-    'body:not(:has([data-testid="vault-page-bar"], [data-testid="identities-hub"])) [data-testid="page-bar-back"]'
+    'body:not(:has([data-testid="vault-page-bar"], [data-testid="keyrings-hub"])) [data-testid="page-bar-back"]'
   const selectors = [
     panel,
     '[data-testid="dashboard-vault-import"] [data-testid="import-category-back"]',
     '[data-testid="dashboard-import-back"]',
     enter,
     openRow,
-    identities,
+    keyrings,
     flowBack,
     pageBack,
   ]
@@ -159,26 +159,26 @@ export async function openVaultPage(page: Page): Promise<void> {
 }
 
 /** Wait for the keyring workspace to appear. */
-export async function showIdentityCards(page: Page): Promise<void> {
-  await expect(page.getByTestId('identities-hub')).toBeVisible({
+export async function showKeyringCards(page: Page): Promise<void> {
+  await expect(page.getByTestId('keyrings-hub')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
 }
 
-/** Open the identities page using its workspace navigation. */
-export async function openIdentitiesPage(page: Page): Promise<void> {
-  if (await page.getByTestId('identities-hub').isVisible()) return
+/** Open the keyrings page using its workspace navigation. */
+export async function openKeyringsPage(page: Page): Promise<void> {
+  if (await page.getByTestId('keyrings-hub').isVisible()) return
   await page
-    .getByTestId('header-identities-btn')
+    .getByTestId('header-keyrings-btn')
     .click({ timeout: UI_TIMEOUT_MS })
-  await showIdentityCards(page)
+  await showKeyringCards(page)
 }
 
-/** Open the open vault's panel beside its card on the identities page: its
+/** Open the open vault's panel beside its card on the keyrings page: its
  * imports and browser extension live there. */
 export async function openOpenVaultPanel(page: Page): Promise<void> {
-  if (!(await page.getByTestId('identities-hub').isVisible())) {
-    await openIdentitiesPage(page)
+  if (!(await page.getByTestId('keyrings-hub').isVisible())) {
+    await openKeyringsPage(page)
   }
   const categoryBack = page
     .getByTestId('dashboard-vault-import')
@@ -187,7 +187,7 @@ export async function openOpenVaultPanel(page: Page): Promise<void> {
   const importBack = page.getByTestId('dashboard-import-back')
   if (await importBack.isVisible()) await importBack.click()
   const openRow = page
-    .locator('[data-testid="identity-vault-row"][data-state="open"]')
+    .locator('[data-testid="keyring-vault-row"][data-state="open"]')
     .first()
   await expect(openRow).toBeVisible({ timeout: UI_TIMEOUT_MS })
   if ((await openRow.getAttribute('aria-expanded')) !== 'true') {
@@ -212,46 +212,46 @@ export async function openManagePage(
     await expect(marker).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     return
   }
-  // Every identity page opens from the identity panel beside the card.
-  await openIdentityPanel(page)
+  // Every keyring page opens from the keyring panel beside the card.
+  await openKeyringPanel(page)
   // Without a sync provider the panel offers adding one, which opens Sync.
   const navItem =
     target === ManagePage.Sync
       ? page
           .getByTestId('overview-open-sync')
-          .or(page.getByTestId('identity-action-add-sync'))
+          .or(page.getByTestId('keyring-action-add-sync'))
           .first()
       : page.getByTestId(MANAGE_PAGE_OPENERS[target]).first()
   await expect(navItem).toBeVisible({ timeout: UI_TIMEOUT_MS })
   await navItem.click()
-  // Identity pages read the identity directory, which retries while the
+  // Keyring pages read the keyring directory, which retries while the
   // vault engine is busy with a sync.
   await expect(marker).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
 /**
- * Open the identity Keys page from the authenticated workspace or, while
- * locked, through Manage on the current identity card (which unlocks it).
+ * Open the keyring Keys page from the authenticated workspace or, while
+ * locked, through Manage on the current keyring card (which unlocks it).
  */
 export async function openKeysPage(page: Page): Promise<void> {
   // Manage on a locked card opens the same menu; its items unlock first.
   await openManagePage(page, ManagePage.Keys)
 }
 
-/** Open the identity panel beside the current identity's card. */
-export async function openIdentityPanel(page: Page): Promise<void> {
-  if (!(await page.getByTestId('identities-hub').isVisible())) {
-    await openIdentitiesPage(page)
+/** Open the keyring panel beside the current keyring's card. */
+export async function openKeyringPanel(page: Page): Promise<void> {
+  if (!(await page.getByTestId('keyrings-hub').isVisible())) {
+    await openKeyringsPage(page)
   }
   const toggle = page
-    .getByTestId('identity-card')
-    .getByTestId('identity-overview-toggle')
+    .getByTestId('keyring-card')
+    .getByTestId('keyring-overview-toggle')
   // The hub shell appears before its keyring and cloud mounts finish loading.
   await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click()
   }
-  await expect(page.getByTestId('identity-overview')).toBeVisible({
+  await expect(page.getByTestId('keyring-overview')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
@@ -259,15 +259,15 @@ export async function openIdentityPanel(page: Page): Promise<void> {
 /** Open cloud setup from the keyring's protection checklist: the vault page
  * offers no sync setup of its own. */
 export async function openCloudSetupFromKeyring(page: Page): Promise<void> {
-  await openIdentitiesPage(page)
-  const toggle = page.getByTestId('identity-protection-toggle')
+  await openKeyringsPage(page)
+  const toggle = page.getByTestId('keyring-protection-toggle')
   await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   if ((await toggle.getAttribute('aria-expanded')) === 'false') {
     await toggle.click()
   }
   await page
-    .getByTestId('identity-protection')
-    .getByTestId('identity-protection-action')
+    .getByTestId('keyring-protection')
+    .getByTestId('keyring-protection-action')
     .click()
   await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
 }
@@ -282,12 +282,12 @@ export async function beginAddSyncProvider(page: Page): Promise<void> {
   await expect(picker).toBeVisible({ timeout: UI_TIMEOUT_MS })
 }
 
-/** Open the add-device flow from the identity panel. Without a cloud sync
+/** Open the add-device flow from the keyring panel. Without a cloud sync
  * provider the panel locks the action, so the flow, whose first step then
  * asks for a provider, opens directly as its route would. */
 export async function openAddDevice(page: Page): Promise<void> {
-  await openIdentityPanel(page)
-  const item = page.getByTestId('identity-action-add-device').first()
+  await openKeyringPanel(page)
+  const item = page.getByTestId('keyring-action-add-device').first()
   await expect(item).toBeVisible({ timeout: UI_TIMEOUT_MS })
   if (await item.isEnabled()) {
     await item.click()
@@ -302,14 +302,14 @@ export async function openAddDevice(page: Page): Promise<void> {
   })
 }
 
-/** Switch to another vault from its row on the identities page: its panel
- * unlocks it with the identity's key, then opens it. */
-export async function switchToVaultFromIdentities(
+/** Switch to another vault from its row on the keyrings page: its panel
+ * unlocks it with the keyring's key, then opens it. */
+export async function switchToVaultFromKeyrings(
   page: Page,
   storeId: string,
 ): Promise<void> {
   const row = page.locator(
-    `[data-testid="identity-vault-row"][data-store-id="${storeId}"]`,
+    `[data-testid="keyring-vault-row"][data-store-id="${storeId}"]`,
   )
   await expect(row).toBeVisible({ timeout: UI_TIMEOUT_MS })
   if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click()

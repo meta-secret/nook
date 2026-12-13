@@ -6,7 +6,7 @@ import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { NookDriveRootOrigin, s3_provider_draft } from '$app-wasm'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { FirstRunActions } from '$lib/vault/first-run'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import { ProviderSaveOutcome } from '$lib/vault/providers.svelte'
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
@@ -40,12 +40,12 @@ describe('the first-run Connect step on S3', () => {
       return Promise.resolve(ok(ProviderSaveOutcome.Saved))
     })
     const sync = vi
-      .spyOn(vault.identityControl, 'syncWithMounts')
+      .spyOn(vault.keyringControl, 'syncWithMounts')
       .mockResolvedValueOnce(
         err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
       )
-      .mockResolvedValueOnce(ok(IdentityActionOutcome.Completed))
-    vi.spyOn(vault.identityControl, 'grantedVaultElsewhere').mockReturnValue(
+      .mockResolvedValueOnce(ok(KeyringActionOutcome.Completed))
+    vi.spyOn(vault.keyringControl, 'grantedVaultElsewhere').mockReturnValue(
       false,
     )
     vi.spyOn(vault, 'openSection').mockImplementation(() => {})

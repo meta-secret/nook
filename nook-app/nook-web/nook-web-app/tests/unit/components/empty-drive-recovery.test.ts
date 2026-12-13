@@ -2,24 +2,24 @@ import { fireEvent, render } from '@testing-library/svelte'
 import { err, ok } from 'neverthrow'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
-  NookIdentityLocalAccessKind,
-  NookIdentitySetupState,
+  NookKeyringLocalAccessKind,
+  NookKeyringSetupState,
   type NookGoogleDriveVaultListing,
   type ProviderDraft,
   type ProviderVaultSummary,
 } from '$app-wasm'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import {
-  IdentityDirectoryLoadKind,
-  IdentityDirectorySelectionKind,
-} from '$lib/components/devices-access/identity-directory-view'
+  KeyringDirectoryLoadKind,
+  KeyringDirectorySelectionKind,
+} from '$lib/components/devices-access/keyring-directory-view'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import { FirstRunActions, ProviderFolderBinding } from '$lib/vault/first-run'
 import {
-  IdentityPlanActions,
-  IdentityPlanOutcomeKind,
-  type IdentityPlanOutcome,
-} from '$lib/vault/identity-plan-actions'
+  KeyringPlanActions,
+  KeyringPlanOutcomeKind,
+  type KeyringPlanOutcome,
+} from '$lib/vault/keyring-plan-actions'
 import {
   ProviderDraftFixture,
   ProviderFixtureCredentials,
@@ -31,7 +31,7 @@ import { en as enLocale } from '../../fixtures/locales'
 const CREATE = 'google-drive-create-keyring'
 const EMPTY_ROOTS: NookGoogleDriveVaultListing[] = [
   { root: 'absent' },
-  { root: 'found', listing: { identities: [], vaults: [] } },
+  { root: 'found', listing: { keyrings: [], vaults: [] } },
 ]
 
 afterEach(() => vi.restoreAllMocks())
@@ -42,11 +42,11 @@ function renderRecovery(
 ) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(enLocale)
-  vault.identityDirectory = {
-    kind: IdentityDirectoryLoadKind.Ready,
+  vault.keyringDirectory = {
+    kind: KeyringDirectoryLoadKind.Ready,
     view: {
-      identities: [],
-      selection: { kind: IdentityDirectorySelectionKind.Empty },
+      keyrings: [],
+      selection: { kind: KeyringDirectorySelectionKind.Empty },
     },
   }
   vault.keyringRecoveryOpen = true
@@ -161,8 +161,8 @@ test('keeps recovery when an older keyring is represented by its vault listing',
     storeId: 'store_othervault1',
     shortId: 'othervau',
     name: { state: 'unknown' },
-    identity: {
-      identityId: 'idn_strangerabc',
+    keyring: {
+      keyringId: 'idn_strangerabc',
       shortId: 'stranger',
       name: { state: 'unknown' },
       words: ['ripple', 'canvas', 'orbit'],
@@ -177,18 +177,18 @@ test('keeps recovery when an older keyring is represented by its vault listing',
     VaultOAuthActions.prototype,
     'listGoogleDriveVaults',
   ).mockResolvedValue(
-    ok({ root: 'found', listing: { identities: [], vaults: [vault] } }),
+    ok({ root: 'found', listing: { keyrings: [], vaults: [vault] } }),
   )
-  const applied: IdentityPlanOutcome = { kind: IdentityPlanOutcomeKind.Applied }
+  const applied: KeyringPlanOutcome = { kind: KeyringPlanOutcomeKind.Applied }
   const run = vi
-    .spyOn(IdentityPlanActions.prototype, 'run')
+    .spyOn(KeyringPlanActions.prototype, 'run')
     .mockResolvedValue(ok(applied))
   const finish = vi
     .spyOn(FirstRunActions.prototype, 'connectRecoveredKeyring')
     .mockResolvedValue(true)
   const { view, onConnect } = renderRecovery()
 
-  const card = await view.findByTestId('provider-identity')
+  const card = await view.findByTestId('provider-keyring')
   const step = view.getByTestId('google-setup-sync-step')
   expect(step.textContent).toContain(enLocale.first_run.sync_choose_title)
   expect(step.textContent).toContain(enLocale.first_run.keyring_explanation)
@@ -205,30 +205,30 @@ test('keeps recovery when an older keyring is represented by its vault listing',
   expect(onConnect).not.toHaveBeenCalled()
 })
 
-test('recovery beside a local identity does not offer first-run creation', async () => {
+test('recovery beside a local keyring does not offer first-run creation', async () => {
   vi.spyOn(
     VaultOAuthActions.prototype,
     'listGoogleDriveVaults',
   ).mockResolvedValue(ok({ root: 'absent' }))
   const { view, vault } = renderRecovery()
-  vault.identityDirectory = {
-    kind: IdentityDirectoryLoadKind.Ready,
+  vault.keyringDirectory = {
+    kind: KeyringDirectoryLoadKind.Ready,
     view: {
-      identities: [
+      keyrings: [
         {
-          identityId: 'idn_current',
+          keyringId: 'idn_current',
           words: ['ripple', 'canvas', 'orbit'],
           label: 'Personal',
-          setupState: NookIdentitySetupState.Established,
+          setupState: NookKeyringSetupState.Established,
           pendingJoin: false,
-          localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
+          localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
           members: [],
           vaults: [],
         },
       ],
       selection: {
-        kind: IdentityDirectorySelectionKind.Selected,
-        identityId: 'idn_current',
+        kind: KeyringDirectorySelectionKind.Selected,
+        keyringId: 'idn_current',
       },
     },
   }

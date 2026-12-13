@@ -8,11 +8,11 @@ import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
   addSecret,
   beginAddSyncProvider,
-  expectIdentityMembers,
+  expectKeyringMembers,
   attachNookLogsForTest,
   assertVaultReady,
-  openVaultAfterIdentityJoin,
-  redeemIdentityEnrollmentCode,
+  openVaultAfterKeyringJoin,
+  redeemKeyringEnrollmentCode,
   clearBrowserVault,
   createIsolatedContext,
   createLocalVaultOnLogin,
@@ -171,7 +171,7 @@ test.describe('vault architecture modes', () => {
     SENTINEL_APP,
     async ({ page }) => {
       await expect(page.getByTestId('mode-group-device')).toHaveCount(0)
-      await expect(page.getByTestId('identities-hero')).toBeVisible()
+      await expect(page.getByTestId('keyrings-hero')).toBeVisible()
       await expect(page.getByTestId('get-started-path-chooser')).toBeVisible()
 
       await continueToPathChooser(page)
@@ -456,7 +456,7 @@ test.describe('vault architecture modes', () => {
   }) => {
     const start = page.getByTestId('first-vault-start')
     await continueToPathChooser(page)
-    await expect(page.getByTestId('identities-hero')).toHaveCount(0)
+    await expect(page.getByTestId('keyrings-hero')).toHaveCount(0)
     await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     const title = start.getByRole('heading', { level: 1 })
     await expect(title).toHaveText('Keys, not accounts')
@@ -498,7 +498,7 @@ test.describe('vault architecture modes', () => {
       start.getByRole('list', { name: 'Ход настройки' }),
     ).toHaveCount(0)
     await expect(
-      page.getByTestId('first-run-create-identity-btn'),
+      page.getByTestId('first-run-create-keyring-btn'),
     ).toHaveAccessibleName(ruLocale.first_run.create)
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
@@ -506,7 +506,7 @@ test.describe('vault architecture modes', () => {
     await expect(heading).toHaveText(ruLocale.first_run.returning)
     await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     await expect(
-      returning.getByTestId('login-join-identity-btn'),
+      returning.getByTestId('login-join-keyring-btn'),
     ).toHaveAccessibleName(ruLocale.first_run.path_add_device)
     await expect(
       returning.getByTestId('login-connect-storage-btn'),
@@ -575,19 +575,19 @@ test.describe('vault architecture modes', () => {
   }) => {
     await continueToPathChooser(page)
     await openReturningVaultRoutes(page)
-    await page.getByTestId('login-join-identity-btn').click()
+    await page.getByTestId('login-join-keyring-btn').click()
     await expect(page.getByTestId('join-this-device')).toBeVisible()
     await expect(page.getByTestId('join-this-device')).not.toContainText(
       /keyring/i,
     )
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await page.getByTestId('join-back').click()
-    await expect(page.getByTestId('login-join-identity-btn')).toBeFocused()
+    await expect(page.getByTestId('login-join-keyring-btn')).toBeFocused()
     await page.getByTestId('returning-back').click()
     await expect(page.getByTestId('welcome-returning')).toBeFocused()
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
-    // The passkey makes the key; no vault exists until the identity is settled.
+    // The passkey makes the key; no vault exists until the keyring is settled.
     await page.getByRole('button', { name: enLocale.first_run.create }).click()
     const protect = page.getByTestId('first-run-protect-step')
     await expect(protect).toBeVisible()
@@ -604,7 +604,7 @@ test.describe('vault architecture modes', () => {
     )
     await vaultStep.getByTestId('login-vault-name-input').fill('Personal')
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
-    await expect(page.getByTestId('identity-protection')).toBeVisible({
+    await expect(page.getByTestId('keyring-protection')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
@@ -730,7 +730,7 @@ test.describe('vault architecture modes', () => {
 
     await openStorageSettings(page)
     await expandSettingsSection(page, 'storage')
-    // Providers mount the identity; one this vault's mode cannot use is
+    // Providers mount the keyring; one this vault's mode cannot use is
     // listed as unavailable for it.
     await expect(
       page.getByTestId(`provider-capability-${PERSONAL_ONLY_PROVIDER.id}`),
@@ -807,7 +807,7 @@ test.describe('vault architecture modes', () => {
     await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
     await page.getByTestId('onboard-device-submit').click()
 
-    // Issuing seals the invite under the passphrase and publishes the identity
+    // Issuing seals the invite under the passphrase and publishes the keyring
     // log to every mount: enrollment work, waited on as every other invite
     // issue is (submitOnboardEnrollmentCode), and failing on its error.
     const issued = page.getByTestId('onboard-enrollment-result')
@@ -859,7 +859,7 @@ test.describe('vault architecture modes', () => {
       ).toBeVisible({
         timeout: UI_TIMEOUT_MS,
       })
-      // Joining protects this device without creating a separate local identity.
+      // Joining protects this device without creating a separate local keyring.
       // A mistyped passphrase must leave the same invitation available to retry.
       const localLink = localizeAppLinkForE2e(joiner, link)
       await joiner.goto(localLink)
@@ -883,9 +883,9 @@ test.describe('vault architecture modes', () => {
       await expect(joiner.getByTestId('join-this-device')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await redeemIdentityEnrollmentCode(joiner, ONBOARD_PASSWORD)
-      await expectIdentityMembers(page, 2)
-      await openVaultAfterIdentityJoin(joiner)
+      await redeemKeyringEnrollmentCode(joiner, ONBOARD_PASSWORD)
+      await expectKeyringMembers(page, 2)
+      await openVaultAfterKeyringJoin(joiner)
       await assertVaultReady(joiner)
       const revealed = await revealSecretValue(joiner, sharedSecretKey)
       expect(revealed).toBe(SHARED_SECRET_VALUE)

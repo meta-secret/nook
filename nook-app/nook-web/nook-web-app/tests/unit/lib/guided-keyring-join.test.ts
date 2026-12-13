@@ -4,17 +4,17 @@ import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
   s3_provider_draft,
-  type NookIdentityJoinRequested,
+  type NookKeyringJoinRequested,
 } from '$app-wasm'
-import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { FirstRunRecovery } from '$lib/vault/first-run-recovery'
 import { GuidedKeyringJoinActions } from '$lib/vault/guided-keyring-join'
 import {
-  IdentityJoinPurpose,
-  IdentityJoinWaitKind,
-  type WaitingIdentityJoin,
-} from '$lib/vault/identity-join-wait'
+  KeyringJoinPurpose,
+  KeyringJoinWaitKind,
+  type WaitingKeyringJoin,
+} from '$lib/vault/keyring-join-wait'
 import {
   ProviderSaveOutcome,
   ProviderPersistenceActions,
@@ -28,7 +28,7 @@ beforeAll(async () => {
 })
 afterEach(() => vi.restoreAllMocks())
 
-function requester(purpose: IdentityJoinPurpose = IdentityJoinPurpose.Ask) {
+function requester(purpose: KeyringJoinPurpose = KeyringJoinPurpose.Ask) {
   const vault = VaultStateTestFixture.create()
   const manager = new NookVaultManager()
   vault.openManager(manager)
@@ -36,34 +36,34 @@ function requester(purpose: IdentityJoinPurpose = IdentityJoinPurpose.Ask) {
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   vault.deviceId = 'app_fresh'
   const configuration = S3ConnectionFixture.configuration()
-  const wait: WaitingIdentityJoin = {
-    kind: IdentityJoinWaitKind.NewKey,
+  const wait: WaitingKeyringJoin = {
+    kind: KeyringJoinWaitKind.NewKey,
     purpose,
     join: {
-      identityId: 'idn_travel',
+      keyringId: 'idn_travel',
       label: 'Travel',
       source: { kind: 'remote', source: { kind: 's3', configuration } },
       guidedDraft: s3_provider_draft(configuration),
     },
   }
-  const requested: NookIdentityJoinRequested = {
-    identityId: wait.join.identityId,
+  const requested: NookKeyringJoinRequested = {
+    keyringId: wait.join.keyringId,
     appId: vault.deviceId,
     requestedAt: '2026-11-30T12:00:00Z',
   }
-  vi.spyOn(manager, 'begin_identity_join').mockResolvedValue('current-key')
+  vi.spyOn(manager, 'begin_keyring_join').mockResolvedValue('current-key')
   const request = vi
-    .spyOn(manager, 'request_identity_join')
+    .spyOn(manager, 'request_keyring_join')
     .mockResolvedValue(requested)
-  const admission = vi.spyOn(manager, 'complete_identity_join')
+  const admission = vi.spyOn(manager, 'complete_keyring_join')
   const save = vi
-    .spyOn(ProviderPersistenceActions.prototype, 'saveProviderForAddedIdentity')
+    .spyOn(ProviderPersistenceActions.prototype, 'saveProviderForAddedKeyring')
     .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
-  const open = vi.spyOn(vault.identityControl, 'openVault')
+  const open = vi.spyOn(vault.keyringControl, 'openVault')
   vi.spyOn(vault, 'loadProviders').mockResolvedValue(
     ok({ providers: [], activeVaultStoreId: { state: 'unselected' } }),
   )
-  vi.spyOn(IdentityDirectoryLoader.prototype, 'reload').mockResolvedValue()
+  vi.spyOn(KeyringDirectoryLoader.prototype, 'reload').mockResolvedValue()
   const step = () => {
     if (!vault.guidedKeyringJoin)
       throw new Error('Expected an active guided keyring join')
@@ -93,7 +93,7 @@ test('only an approved signed answer connects the selected cloud, and retry only
     err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
   )
   await actions.begin(wait)
-  expect(request).toHaveBeenCalledWith(wait.join.source, wait.join.identityId)
+  expect(request).toHaveBeenCalledWith(wait.join.source, wait.join.keyringId)
   expect(step().phase).toBe('waiting')
   await actions.check(step())
   expect(step().phase).toBe('waiting')
@@ -104,14 +104,14 @@ test('only an approved signed answer connects the selected cloud, and retry only
   expect(save).toHaveBeenCalledTimes(2)
   for (const [request] of save.mock.calls) {
     expect(request).toMatchObject({
-      identityId: wait.join.identityId,
+      keyringId: wait.join.keyringId,
       selection: { draft: wait.join.guidedDraft, existing: false },
     })
   }
   expect(admission).toHaveBeenCalledTimes(2)
   expect(request).toHaveBeenCalledOnce()
   expect(vault.guidedKeyringJoin).toBe(false)
-  expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
+  expect(vault.workspaceSection).toBe(WorkspaceSection.Keyrings)
   expect(vault.isAuthenticated).toBe(false)
   expect(open).not.toHaveBeenCalled()
 })
@@ -133,7 +133,7 @@ test('a denied request can be left without sealing or opening a vault', async ()
 test('submitting a guided request twice cannot sign twice and leaving drops a late answer', async () => {
   const { vault, wait, requested, request, admission, actions, save, step } =
     requester()
-  let finish: (requested: NookIdentityJoinRequested) => void = () => {}
+  let finish: (requested: NookKeyringJoinRequested) => void = () => {}
   request.mockReturnValue(
     new Promise((resolve) => {
       finish = resolve
@@ -162,9 +162,9 @@ test('refused words stay on the same keyring and accepted words save the chosen 
     step,
     save,
     open,
-  } = requester(IdentityJoinPurpose.Recover)
+  } = requester(KeyringJoinPurpose.Recover)
   const words = vi
-    .spyOn(manager, 'recover_identity_with_passphrase')
+    .spyOn(manager, 'recover_keyring_with_passphrase')
     .mockResolvedValueOnce({ state: 'wrongWords' })
     .mockResolvedValueOnce({ state: 'accepted' })
   await actions.begin(wait)

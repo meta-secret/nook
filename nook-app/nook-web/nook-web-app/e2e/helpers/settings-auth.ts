@@ -27,8 +27,8 @@ import {
   waitForVaultOperationsIdle,
 } from './vault-runtime'
 
-/** The locked hub asks for a vault: a hint over the identity cards, or the
- * plain vault list when no identity card lists the vaults. */
+/** The locked hub asks for a vault: a hint over the keyring cards, or the
+ * plain vault list when no keyring card lists the vaults. */
 export function vaultChoice(page: Page) {
   return page
     .locator(
@@ -253,15 +253,15 @@ export async function connectGoogleDriveSyncProviderFromSettings(
   await waitForFirstCloudSync(connection)
 }
 
-/** An open vault session shows the vault shell, the hub, an identity page,
+/** An open vault session shows the vault shell, the hub, a keyring page,
  * or the add-device flow. */
 export async function assertVaultReady(page: Page) {
   await expect(
     page
       .getByTestId('authenticated-shell')
-      .or(page.getByTestId('identity-page'))
+      .or(page.getByTestId('keyring-page'))
       .or(page.getByTestId('add-device-page'))
-      .or(page.getByTestId('identities-workspace'))
+      .or(page.getByTestId('keyrings-workspace'))
       .or(page.getByTestId('setup-workspace'))
       .first(),
   ).toBeVisible({
@@ -294,14 +294,14 @@ export async function revealSecretInRow(
 /** Observe whether a vault row can be clicked to unlock, in one browser turn. */
 function vaultRowReady(storeId: string): boolean {
   const selector = storeId
-    ? `[data-testid="identity-vault-row"][data-store-id="${storeId}"], [data-testid="login-vault-option"][data-store-id="${storeId}"]`
-    : '[data-testid="identity-vault-row"][data-state="available"], [data-testid="login-vault-option"]'
+    ? `[data-testid="keyring-vault-row"][data-store-id="${storeId}"], [data-testid="login-vault-option"][data-store-id="${storeId}"]`
+    : '[data-testid="keyring-vault-row"][data-state="available"], [data-testid="login-vault-option"]'
   const row = document.querySelector(selector)
   if (!(row instanceof HTMLButtonElement)) return false
   return row.getClientRects().length > 0 && !row.disabled
 }
 
-/** Navigation completes before WASM and the persisted identity finish loading. */
+/** Navigation completes before WASM and the persisted keyring finish loading. */
 export async function waitForVaultInitialized(page: Page) {
   await expect
     .poll(
@@ -326,7 +326,7 @@ export async function expectLoginGateAfterLoad(page: Page) {
 
 /**
  * Authorize the wrapped device identity after an explicit or idle lock.
- * A locked hub unlocks from a vault row: the identity's passkey, then the
+ * A locked hub unlocks from a vault row: the keyring's passkey, then the
  * vault opens. An in-workspace authorization prompt is answered directly.
  */
 export async function authorizeDeviceProtection(
@@ -347,10 +347,10 @@ export async function authorizeDeviceProtection(
     // (shell from the new state, gate from the old state) indefinitely under
     // a busy worker.
     const probe = await page.evaluate(() => {
-      // The vault shell, or an identity page or the add-device flow, which
+      // The vault shell, or a keyring page or the add-device flow, which
       // open outside it.
       const shell = document.querySelector(
-        '[data-testid="authenticated-shell"], [data-testid="identity-page"], [data-testid="add-device-page"]',
+        '[data-testid="authenticated-shell"], [data-testid="keyring-page"], [data-testid="add-device-page"]',
       )
       const gate = document.querySelector('[data-testid="login-gate"]')
       return {
@@ -457,12 +457,12 @@ export async function authorizeDeviceProtection(
         loginGateVisible: isVisible('login-gate'),
         authenticatedShellVisible:
           isVisible('authenticated-shell') ||
-          isVisible('identity-page') ||
+          isVisible('keyring-page') ||
           isVisible('add-device-page'),
         vaultAuthenticated: window.__nookVault?.isAuthenticated === true,
         overlayVisible: isVisible('passkey-auth-overlay'),
         authorizeReady: isEnabled('device-protection-unlock-btn'),
-        unlockReady: isEnabled('identity-vault-row'),
+        unlockReady: isEnabled('keyring-vault-row'),
         pickerVisible:
           isVisible('login-vault-picker') ||
           isVisible('login-choose-vault-hint'),
@@ -600,7 +600,7 @@ export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
     ? `[data-store-id="${storeId}"]`
     : '[data-state="available"]'
   const plain = storeId ? `[data-store-id="${storeId}"]` : ''
-  const row = `[data-testid="identity-vault-row"]${available}:not([aria-expanded="true"]), [data-testid="login-vault-option"]${plain}`
+  const row = `[data-testid="keyring-vault-row"]${available}:not([aria-expanded="true"]), [data-testid="login-vault-option"]${plain}`
   const unlock = `${panel}[data-testid="vault-panel-unlock"]:enabled`
   const setupUnlock = '[data-testid="setup-unlock-device"]:enabled'
   const continued = [
@@ -634,7 +634,7 @@ export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
   }
 }
 
-/** The locked setup offers unlock and confirmed browser cleanup before showing identities. */
+/** The locked setup offers unlock and confirmed browser cleanup before showing keyrings. */
 export async function expectSetupLocked(page: Page) {
   const gate = page.getByTestId('setup-locked-device')
   await expect(gate).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -649,9 +649,9 @@ export async function expectSetupLocked(page: Page) {
   const unlock = gate.getByTestId('setup-unlock-device')
   await expect(unlock).toHaveAccessibleName('Unlock')
   await expect(unlock).toBeEnabled()
-  await expect(page.getByTestId('identity-card')).toHaveCount(0)
-  await expect(page.getByTestId('identity-switcher')).toHaveCount(0)
-  await expect(page.getByTestId('identities-hub')).toHaveCount(0)
+  await expect(page.getByTestId('keyring-card')).toHaveCount(0)
+  await expect(page.getByTestId('keyring-switcher')).toHaveCount(0)
+  await expect(page.getByTestId('keyrings-hub')).toHaveCount(0)
   await expect(page.getByTestId('setup-guide')).toHaveCount(0)
   return unlock
 }
@@ -675,7 +675,7 @@ export async function openUnlockedVault(page: Page, storeId = '') {
   const destination = [
     '[data-testid="vault-panel"]',
     '[data-testid="authenticated-shell"]',
-    '[data-testid="identity-page"]',
+    '[data-testid="keyring-page"]',
     '[data-testid="add-device-page"]',
     '[data-testid="approve-extension-device-btn"]',
     '[data-testid="extension-connect-consent"]',

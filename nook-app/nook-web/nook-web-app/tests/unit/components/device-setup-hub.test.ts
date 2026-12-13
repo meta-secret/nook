@@ -30,9 +30,9 @@ import { OAuthOperationOutcome, VaultOAuthActions } from '$lib/vault/oauth'
 import { en, ru } from '../../fixtures/locales'
 import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
 import {
-  IdentityActionOutcome,
-  IdentityControlViewKind,
-} from '$lib/vault/identity-control.svelte'
+  KeyringActionOutcome,
+  KeyringControlViewKind,
+} from '$lib/vault/keyring-control.svelte'
 import {
   ProviderDraftFixture,
   ProviderFixtureCredentials,
@@ -95,12 +95,12 @@ function show(mounts: StorageProvider[], deviceCount = 1, locale = en) {
   vi.spyOn(vault, 'syncProviders', 'get').mockImplementation(
     () => vault.providers,
   )
-  vault.identityControl.mounts = mounts
-  vault.identityControl.view = {
-    kind: IdentityControlViewKind.Ready,
+  vault.keyringControl.mounts = mounts
+  vault.keyringControl.view = {
+    kind: KeyringControlViewKind.Ready,
     snapshot: {
-      identityId: 'idn_test',
-      identityLabel: 'Personal',
+      keyringId: 'idn_test',
+      keyringLabel: 'Personal',
       standing: 'member',
       members: [],
       devices: [],
@@ -113,14 +113,14 @@ function show(mounts: StorageProvider[], deviceCount = 1, locale = en) {
       recoveryPassphrases: [],
     },
   }
-  vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
-    ok(IdentityActionOutcome.Completed),
+  vi.spyOn(vault.keyringControl, 'followOpenVault').mockResolvedValue(
+    ok(KeyringActionOutcome.Completed),
   )
   const onOpenVault = vi.fn()
   const view = render(DeviceSetupHub, {
     vault,
     vaultName: 'Work',
-    identityName: 'Personal',
+    keyringName: 'Personal',
     onOpenVault,
     onManageAccounts: vi.fn(),
   })
@@ -205,7 +205,7 @@ test.each([en, ru])(
     expect(view.queryByTestId('provider-option-local-folder')).toBeFalsy()
     await fireEvent.click(view.getByTestId('provider-option-s3'))
     expect(view.getByTestId('s3-setup')).toBeTruthy()
-    await fireEvent.click(view.getByTestId('identity-page-back'))
+    await fireEvent.click(view.getByTestId('keyring-page-back'))
     expect(view.queryByTestId('setup-cloud-form')).toBeFalsy()
     expect(document.activeElement).toBe(view.getByTestId('provider-option-s3'))
     await fireEvent.click(view.getByTestId('setup-back-to-ready'))
@@ -226,7 +226,7 @@ test.each([
     expect(view.getByTestId('provider-picker-list')).toBeTruthy()
     expect(view.queryByTestId('setup-start-cloud')).toBeFalsy()
     await fireEvent.click(view.getByTestId('provider-option-s3'))
-    await fireEvent.click(view.getByTestId('identity-page-back'))
+    await fireEvent.click(view.getByTestId('keyring-page-back'))
     expect(view.getByTestId('provider-picker-list')).toBeTruthy()
     await fireEvent.click(view.getByTestId('setup-back-to-ready'))
     expect(window.location.pathname).toBe(path)
@@ -294,7 +294,7 @@ test.each([en, ru])(
     await tick()
     await fireEvent.click(skip)
     expect(openSection).toHaveBeenCalledExactlyOnceWith(
-      WorkspaceSection.Identities,
+      WorkspaceSection.Keyrings,
     )
     expect(onOpenVault).not.toHaveBeenCalled()
     expect(issue).not.toHaveBeenCalled()
@@ -312,7 +312,7 @@ test('the current service is focused on return and survives cancelling another s
   expect(current.getAttribute('aria-current')).toBe('true')
   expect(document.activeElement).toBe(current)
   await fireEvent.click(view.getByTestId('provider-option-s3'))
-  await fireEvent.click(view.getByTestId('identity-page-back'))
+  await fireEvent.click(view.getByTestId('keyring-page-back'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   const back = view.getByTestId('setup-back-to-cloud')
   await fireEvent.click(back)
@@ -384,8 +384,8 @@ test.each(['leave', 'joined'])(
   'keeps the issued handoff while revisiting its service and clears it on %s',
   async (exit) => {
     const { vault, view } = show([drive])
-    vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
-      ok(IdentityActionOutcome.Completed),
+    vi.spyOn(vault.keyringControl, 'syncWithMounts').mockResolvedValue(
+      ok(KeyringActionOutcome.Completed),
     )
     const issued = {
       code: 'e'.repeat(3000),
@@ -404,10 +404,10 @@ test.each(['leave', 'joined'])(
     if (exit === 'leave') {
       view.unmount()
     } else {
-      const signed = vault.identityControl.snapshot
+      const signed = vault.keyringControl.snapshot
       if (!signed) throw new Error('Missing signed membership')
-      vault.identityControl.view = {
-        kind: IdentityControlViewKind.Ready,
+      vault.keyringControl.view = {
+        kind: KeyringControlViewKind.Ready,
         snapshot: { ...signed, deviceCount: 2 },
       }
       await view.findByRole('heading', { name: 'Setup complete' })
@@ -530,7 +530,7 @@ test.each([en, ru])(
     expect(signIn.hasAttribute('disabled')).toBe(false)
     await fireEvent.click(signIn)
     expect(request).toHaveBeenCalledTimes(2)
-    await fireEvent.click(view.getByTestId('identity-page-back'))
+    await fireEvent.click(view.getByTestId('keyring-page-back'))
     expect(document.activeElement).toBe(
       view.getByTestId('provider-option-oauth-file'),
     )
@@ -558,7 +558,7 @@ test('slow Google preparation preserves focus and waits for the first accepted t
       err(new OAuthFailure(OAuthFailureKind.GooglePopupBlocked)),
     )
   const { view, vault } = show([])
-  vault.identityControl.view = { kind: IdentityControlViewKind.Loading }
+  vault.keyringControl.view = { kind: KeyringControlViewKind.Loading }
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   const drive = view.getByTestId('provider-option-oauth-file')
   expect(drive.getAttribute('aria-disabled')).toBe('true')
@@ -624,7 +624,7 @@ test('browser Back abandons a pending account lookup and permits a new Drive att
   release()
   await waitFor(() => expect(vault.googleOAuthBusy).toBe(false))
   expect(vault.providerDraft.type).toBe('s3')
-  await fireEvent.click(view.getByTestId('identity-page-back'))
+  await fireEvent.click(view.getByTestId('keyring-page-back'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   expect(request).toHaveBeenCalledTimes(2)
   expect((await view.findByRole('alert')).textContent).toContain(
@@ -654,7 +654,7 @@ test('returning to Drive reuses only the current account grant, leaving folder b
   )
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { identities: [], vaults: [] },
+    listing: { keyrings: [], vaults: [] },
   })
   const { view, vault } = show([])
   const connect = vi.spyOn(
@@ -665,7 +665,7 @@ test('returning to Drive reuses only the current account grant, leaving folder b
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   await view.findByTestId('guided-inventory-empty')
   vault.stageProviderDraft(ProviderDraftFixture.googleDriveConnected())
-  await fireEvent.click(view.getByTestId('identity-page-back'))
+  await fireEvent.click(view.getByTestId('keyring-page-back'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   expect(
     (await view.findByTestId('google-account-status')).textContent,
@@ -675,7 +675,7 @@ test('returning to Drive reuses only the current account grant, leaving folder b
   )
   expect(request).toHaveBeenCalledOnce()
   expect(connect).not.toHaveBeenCalled()
-  await fireEvent.click(view.getByTestId('identity-page-back'))
+  await fireEvent.click(view.getByTestId('keyring-page-back'))
   vault.sessionEpoch++
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   expect(request).toHaveBeenCalledTimes(2)
@@ -719,7 +719,7 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
   vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { vaults: [], identities: [] },
+    listing: { vaults: [], keyrings: [] },
   })
   vi.spyOn(VaultOAuthActions.prototype, 'signInWithGoogle').mockResolvedValue()
   const { view, vault } = show([])
@@ -733,7 +733,7 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
   const change = view.getByRole('button', {
     name: en.provider_setup.google_change_account,
   })
-  const back = view.getByTestId('identity-page-back')
+  const back = view.getByTestId('keyring-page-back')
   const connect = await view.findByTestId('guided-inventory-backup')
   vault.googleOAuthBusy = true
   await tick()
@@ -774,7 +774,7 @@ test('the guided cloud cannot change accounts or leave while an inventory decisi
   const record = summary('store_othervault1', { state: 'locked' })
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { vaults: [record], identities: [] },
+    listing: { vaults: [record], keyrings: [] },
   })
   let finish: (result: GuidedInventoryAction) => void = () => {}
   vi.spyOn(GuidedCloudInventory.prototype, 'act').mockReturnValue(
@@ -787,8 +787,8 @@ test('the guided cloud cannot change accounts or leave while an inventory decisi
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
-  await fireEvent.click(await view.findByTestId('setup-identity-join'))
-  const back = view.getByTestId('identity-page-back')
+  await fireEvent.click(await view.findByTestId('setup-keyring-join'))
+  const back = view.getByTestId('keyring-page-back')
   const switchAccount = view.getByTestId('google-sign-in-btn')
   expect(back.hasAttribute('disabled')).toBe(true)
   expect(switchAccount.hasAttribute('disabled')).toBe(true)
@@ -815,7 +815,7 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
         kind: GuidedInventoryKind.Loaded,
         listing: {
           vaults: [summary('store_familyvault', { state: 'locked' })],
-          identities: [],
+          keyrings: [],
         },
       })
     if (provider === 'icloud')
@@ -866,7 +866,7 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
     const view = render(DeviceSetupHub, {
       vault,
       vaultName: '',
-      identityName: '',
+      keyringName: '',
       freshDiscovery: true,
       onOpenVault: vi.fn(),
       onManageAccounts: vi.fn(),
@@ -904,7 +904,7 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
     expect(read).toHaveBeenCalledOnce()
     if (provider === 'icloud')
       expect(view.getByTestId('guided-inventory-unaddressed')).toBeTruthy()
-    else expect(view.getByTestId('setup-identity-join')).toBeTruthy()
+    else expect(view.getByTestId('setup-keyring-join')).toBeTruthy()
     expect(view.queryByTestId('inventory-check-access')).toBeFalsy()
     expect(view.queryByTestId('login-vault-name-input')).toBeFalsy()
     await fireEvent.click(view.getByTestId('guided-inventory-backup'))
@@ -915,7 +915,7 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
     await fireEvent.input(view.getByTestId('login-vault-name-input'), {
       target: { value: 'Team' },
     })
-    await fireEvent.click(view.getByTestId('identity-page-back'))
+    await fireEvent.click(view.getByTestId('keyring-page-back'))
     expect(view.queryByTestId('login-vault-name-input')).toBeFalsy()
     expect(read).toHaveBeenCalledOnce()
     expect(bind).not.toHaveBeenCalled()
@@ -927,7 +927,7 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
       'Team',
     )
     if (provider === 'oauth-file') {
-      await fireEvent.click(view.getByTestId('identity-page-back'))
+      await fireEvent.click(view.getByTestId('keyring-page-back'))
       await fireEvent.click(view.getByTestId('google-sign-in-btn'))
       await fireEvent.click(await view.findByTestId('guided-inventory-backup'))
       expect(view.getByTestId('login-vault-name-input')).toHaveProperty(

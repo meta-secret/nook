@@ -17,41 +17,41 @@ import {
   type LocalFolderRecord,
 } from './local-folder-mock'
 
-/** One vault a local folder holds, and the identity folder that files it. */
+/** One vault a local folder holds, and the keyring folder that files it. */
 export type FiledVault = {
-  readonly identityId: string
+  readonly keyringId: string
   readonly storeId: string
 }
 
 const FILED_VAULT_EVENT_PATH =
   /^meta-secret-nook\/(idn_[^/]+)\/(store_[^/]+)\/events\//
 
-/** The vaults a folder snapshot holds, each with the identity filing it. */
+/** The vaults a folder snapshot holds, each with the keyring filing it. */
 export function filedVaults(records: LocalFolderRecord[]): FiledVault[] {
   const vaults = new Map<string, FiledVault>()
   for (const record of records) {
     const match = FILED_VAULT_EVENT_PATH.exec(record.path)
-    const [, identityId = '', storeId = ''] = match ? match : []
-    if (identityId && storeId)
-      vaults.set(`${identityId}/${storeId}`, { identityId, storeId })
+    const [, keyringId = '', storeId = ''] = match ? match : []
+    if (keyringId && storeId)
+      vaults.set(`${keyringId}/${storeId}`, { keyringId, storeId })
   }
   return [...vaults.values()]
 }
 
-const FILED_IDENTITY_LOG_PATH = /^meta-secret-nook\/(idn_[^/]+)\/log\/events\//
+const FILED_KEYRING_LOG_PATH = /^meta-secret-nook\/(idn_[^/]+)\/log\/events\//
 
-/** The identities filing a vault in the folder without their control log
+/** The keyrings filing a vault in the folder without their control log
  * there, followed by the folder's layout so a miss shows where things went. */
-function unloggedFilingIdentities(records: LocalFolderRecord[]): string[] {
+function unloggedFilingKeyrings(records: LocalFolderRecord[]): string[] {
   const logged = new Set(
     records.flatMap((record) => {
-      const match = FILED_IDENTITY_LOG_PATH.exec(record.path)
+      const match = FILED_KEYRING_LOG_PATH.exec(record.path)
       return match && match[1] ? [match[1]] : []
     }),
   )
   const missing = filedVaults(records)
-    .filter((vault) => !logged.has(vault.identityId))
-    .map((vault) => `no log: ${vault.identityId}`)
+    .filter((vault) => !logged.has(vault.keyringId))
+    .map((vault) => `no log: ${vault.keyringId}`)
   if (missing.length === 0) return []
   const layout = new Set(
     records.map((record) => record.path.split('/').slice(0, 4).join('/')),
@@ -59,14 +59,13 @@ function unloggedFilingIdentities(records: LocalFolderRecord[]): string[] {
   return [...missing, ...layout]
 }
 
-/** The identity log reaches the folder after the vault's events. Wiping the
- * browser before it lands would leave the identity unrecoverable there. */
-async function waitForFilingIdentityLogs(page: Page): Promise<void> {
+/** The keyring log reaches the folder after the vault's events. Wiping the
+ * browser before it lands would leave the keyring unrecoverable there. */
+async function waitForFilingKeyringLogs(page: Page): Promise<void> {
   await expect
-    .poll(
-      async () => unloggedFilingIdentities(await localFolderSnapshot(page)),
-      { timeout: 30_000 },
-    )
+    .poll(async () => unloggedFilingKeyrings(await localFolderSnapshot(page)), {
+      timeout: 30_000,
+    })
     .toEqual([])
 }
 
@@ -91,7 +90,7 @@ export async function connectLocalFolderProviderFromSettings(page: Page) {
 
 /** Two vaults back up into the same folder; neither touches the other's
  * events. Each comes from a fresh browser, so each is filed under the
- * identity that browser created. */
+ * keyring that browser created. */
 export async function backUpTwoVaultsToOneFolder(
   page: Page,
 ): Promise<{ sharedFolder: LocalFolderRecord[]; latestStoreId: string }> {
@@ -105,7 +104,7 @@ export async function backUpTwoVaultsToOneFolder(
     'folder-shared-first-value',
   )
   const firstVault = await waitForLocalFolderEventRecords(page)
-  await waitForFilingIdentityLogs(page)
+  await waitForFilingKeyringLogs(page)
 
   await clearBrowserVault(page)
   await connectLocalVault(page)
@@ -122,7 +121,7 @@ export async function backUpTwoVaultsToOneFolder(
       timeout: 30_000,
     })
     .toBe(2)
-  await waitForFilingIdentityLogs(page)
+  await waitForFilingKeyringLogs(page)
   const sharedFolder = await localFolderSnapshot(page)
   for (const record of firstVault) expect(sharedFolder).toContainEqual(record)
   const [firstStoreId] = vaultFolders(firstVault)

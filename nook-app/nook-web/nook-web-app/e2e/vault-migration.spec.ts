@@ -605,8 +605,8 @@ catalogTest(
     await page.goto(latest.href)
     await createAuthenticator(page)
     await createLocalVaultOnLogin(page, 'Release navigation vault')
-    await page.getByTestId('header-identities-btn').click()
-    await page.getByTestId('identity-switcher').click()
+    await page.getByTestId('header-keyrings-btn').click()
+    await page.getByTestId('keyring-switcher').click()
     // A shown keyring lists its utilities inline, without the ⋯ menu.
     const location = page.url()
     const documentStart = await page.evaluate(() => performance.timeOrigin)
@@ -632,7 +632,7 @@ catalogTest(
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
     await expect(page.getByTestId('login-gate')).toBeVisible()
-    await page.getByTestId('identity-switcher').click()
+    await page.getByTestId('keyring-switcher').click()
     await localized.click()
     await expect(
       page.getByRole('heading', { name: 'Выбор версии', exact: true }),

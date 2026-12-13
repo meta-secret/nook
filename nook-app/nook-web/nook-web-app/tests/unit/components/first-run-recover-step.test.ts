@@ -7,25 +7,25 @@ import { Deferred, Effect } from 'effect'
 import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
 import { FirstRunRecovery } from '$lib/vault/first-run-recovery'
 import { RecoveryWordsOutcomeKind } from '$lib/vault/recovery-words'
-import { IdentityRunKind } from '$lib/components/provider-vaults/identity-plan.svelte'
+import { KeyringRunKind } from '$lib/components/provider-vaults/keyring-plan.svelte'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
-  type IdentityRecoveryPassphraseView,
+  type KeyringRecoveryPassphraseView,
   type NookProviderSource,
   type NookRecoveryWordsCheck,
-  type ProviderIdentityChoice,
+  type ProviderKeyringChoice,
   type ProviderVaultSummary,
 } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
-import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
 import { FirstRunActions } from '$lib/vault/first-run'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import {
   FirstRunJoinKind,
-  type IdentityJoinIntent,
-} from '$lib/vault/identity-join-wait'
+  type KeyringJoinIntent,
+} from '$lib/vault/keyring-join-wait'
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import type { VaultState } from '$lib/vault.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
@@ -43,24 +43,24 @@ beforeAll(async () => {
 
 afterEach(() => vi.restoreAllMocks())
 
-const IDENTITY = 'idn_familyident'
+const KEYRING = 'idn_familyident'
 const SOURCE: NookProviderSource = {
   kind: 'remote',
   source: { kind: 'googleDrive', accessToken: 'drive-token' },
 }
-const JOIN: IdentityJoinIntent = {
+const JOIN: KeyringJoinIntent = {
   source: SOURCE,
-  identityId: IDENTITY,
+  keyringId: KEYRING,
   label: 'ripple-canvas-orbit',
 }
-const PASSPHRASES: IdentityRecoveryPassphraseView[] = [
+const PASSPHRASES: KeyringRecoveryPassphraseView[] = [
   { id: 'app_recoverysafe', label: 'Safe', strength: 'standard' },
   { id: 'app_recoverydesk', label: 'Desk drawer', strength: 'high' },
 ]
 
 /** The words typed for one recovery passphrase, as Rust received them. */
 type Recovery = {
-  readonly identityId: string
+  readonly keyringId: string
   readonly recoveryId: string
   readonly words: string
 }
@@ -83,21 +83,21 @@ class RecoverFixture {
     vi.spyOn(this.manager, 'recovery_passphrases_at_source').mockResolvedValue({
       passphrases: PASSPHRASES,
     })
-    vi.spyOn(this.manager, 'begin_identity_join').mockResolvedValue(
+    vi.spyOn(this.manager, 'begin_keyring_join').mockResolvedValue(
       'current-key',
     )
     vi.spyOn(
       this.manager,
-      'recover_identity_with_passphrase',
-    ).mockImplementation((_source, identityId, recoveryId, words) => {
-      this.attempts.push({ identityId, recoveryId, words })
+      'recover_keyring_with_passphrase',
+    ).mockImplementation((_source, keyringId, recoveryId, words) => {
+      this.attempts.push({ keyringId, recoveryId, words })
       const [next] = this.checks.splice(0, 1)
       const check: NookRecoveryWordsCheck = next ? next : { state: 'accepted' }
       return Promise.resolve(check)
     })
-    vi.spyOn(IdentityDirectoryLoader.prototype, 'reload').mockResolvedValue()
-    vi.spyOn(this.vault.identityControl, 'followInviteJoin').mockResolvedValue(
-      ok(IdentityActionOutcome.Completed),
+    vi.spyOn(KeyringDirectoryLoader.prototype, 'reload').mockResolvedValue()
+    vi.spyOn(this.vault.keyringControl, 'followInviteJoin').mockResolvedValue(
+      ok(KeyringActionOutcome.Completed),
     )
     vi.spyOn(FirstRunActions.prototype, 'connectProvider').mockImplementation(
       this.connected,
@@ -146,36 +146,36 @@ describe('first-run recovery with a passphrase', () => {
       await view.findByTestId('first-run-recover-words')
       await fixture.recover('fixture recovery words')
       await vi.waitFor(() => expect(native).toHaveBeenCalledOnce())
-      expect(fixture.vault.identityControl.busy).toBe(true)
+      expect(fixture.vault.keyringControl.busy).toBe(true)
       view.unmount()
       if (owner === 'replaced') {
-        // Even a later attempt for the same identity has its own busy lifetime.
-        fixture.vault.identityControl.recoveryDecision = {
-          kind: IdentityRunKind.Running,
+        // Even a later attempt for the same keyring has its own busy lifetime.
+        fixture.vault.keyringControl.recoveryDecision = {
+          kind: KeyringRunKind.Running,
           pick: {
-            identityId: JOIN.identityId,
+            keyringId: JOIN.keyringId,
             decision: 'recoverWithPassphrase',
           },
         }
       }
-      const running = fixture.vault.identityControl.recoveryDecision
-      expect(fixture.vault.identityControl.busy).toBe(true)
+      const running = fixture.vault.keyringControl.recoveryDecision
+      expect(fixture.vault.keyringControl.busy).toBe(true)
       Effect.runSync(Deferred.succeed(hold, void 0))
       await native.mock.results[0]?.value
       await vi.waitFor(() =>
-        expect(fixture.vault.identityControl.busy).toBe(owner === 'replaced'),
+        expect(fixture.vault.keyringControl.busy).toBe(owner === 'replaced'),
       )
       if (owner === 'replaced')
-        expect(fixture.vault.identityControl.recoveryDecision).toBe(running)
+        expect(fixture.vault.keyringControl.recoveryDecision).toBe(running)
     },
   )
 
   test('Recover with passphrase on a listed keyring opens its recover step', () => {
     const vault = VaultStateTestFixture.create()
     vault.firstRun = FirstRunStage.Sync
-    const choice: ProviderIdentityChoice = {
-      identity: {
-        identityId: IDENTITY,
+    const choice: ProviderKeyringChoice = {
+      keyring: {
+        keyringId: KEYRING,
         shortId: 'familyid',
         name: { state: 'unknown' },
         words: ['ripple', 'canvas', 'orbit'],
@@ -211,7 +211,7 @@ describe('first-run recovery with a passphrase', () => {
     await vi.waitFor(() => expect(fixture.attempts).toHaveLength(1))
     expect(fixture.attempts).toEqual([
       {
-        identityId: IDENTITY,
+        keyringId: KEYRING,
         recoveryId: 'app_recoverydesk',
         words: 'amber canyon harbor meadow valley',
       },
@@ -256,11 +256,11 @@ describe('first-run recovery with a passphrase', () => {
 
   test('a key already in a keyring does not recover, and its staged key is dropped', async () => {
     const fixture = new RecoverFixture()
-    vi.spyOn(fixture.manager, 'begin_identity_join').mockResolvedValue(
+    vi.spyOn(fixture.manager, 'begin_keyring_join').mockResolvedValue(
       'new-key-staged',
     )
     const dropped = vi
-      .spyOn(fixture.manager, 'cancel_local_identity_creation')
+      .spyOn(fixture.manager, 'cancel_local_keyring_creation')
       .mockImplementation(() => {})
     await fixture.render()
 
@@ -281,8 +281,8 @@ function recoverableOnDrive(): ProviderVaultSummary {
     storeId: 'store_familyvault',
     shortId: 'familyab',
     name: { state: 'unknown' },
-    identity: {
-      identityId: IDENTITY,
+    keyring: {
+      keyringId: KEYRING,
       shortId: 'familyid',
       name: { state: 'unknown' },
       words: ['ripple', 'canvas', 'orbit'],
@@ -313,7 +313,7 @@ describe('first-run recovery from Google Drive', () => {
         root: 'found',
         listing: {
           vaults: [recoverableOnDrive()],
-          identities: [],
+          keyrings: [],
         },
       }),
     )
@@ -322,9 +322,9 @@ describe('first-run recovery from Google Drive', () => {
     vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
     const view = render(FirstRunSyncStep, { vault })
 
-    const card = await vi.waitFor(() => view.getByTestId('setup-identity'))
+    const card = await vi.waitFor(() => view.getByTestId('setup-keyring'))
     expect(card.dataset.setup).toBe('requestToJoin')
-    await fireEvent.click(view.getByTestId('setup-identity-recover'))
+    await fireEvent.click(view.getByTestId('setup-keyring-recover'))
 
     expect(vault.firstRun).toBe(FirstRunStage.Joining)
     const drive: NookProviderSource = {
@@ -336,7 +336,7 @@ describe('first-run recovery from Google Drive', () => {
     }
     expect(vault.firstRunJoin).toEqual({
       kind: FirstRunJoinKind.Recovering,
-      join: { source: drive, identityId: IDENTITY, label: JOIN.label },
+      join: { source: drive, keyringId: KEYRING, label: JOIN.label },
     })
   })
 })
@@ -346,7 +346,7 @@ describe('a recovery that joined but could not load the keyring', () => {
     const fixture = new RecoverFixture()
     const failure = new NativeVaultStorageFailure('provider unreachable')
     vi.spyOn(
-      fixture.vault.identityControl,
+      fixture.vault.keyringControl,
       'followInviteJoin',
     ).mockResolvedValue(err(failure))
     fixture.connected.mockImplementation(() => {

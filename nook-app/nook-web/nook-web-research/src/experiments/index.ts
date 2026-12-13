@@ -15,12 +15,12 @@ import LandingSentinelCardStack from './vault-auth-workflow/landing-sentinel-car
 import AccessTerminal from './keys-management/access-terminal/Experiment.svelte'
 import ChainStrength from './keys-management/chain-strength/Experiment.svelte'
 import KeyIndex from './keys-management/key-index/Experiment.svelte'
-import IdentityBridge from './identity-management/identity-bridge/Experiment.svelte'
-import IdentityKeys from './identity-management/identity-keys/Experiment.svelte'
-import IdentitySetup from './identity-onboarding/setup/Experiment.svelte'
+import KeyringBridge from './keyring-management/keyring-bridge/Experiment.svelte'
+import KeyringKeys from './keyring-management/keyring-keys/Experiment.svelte'
+import KeyringSetup from './keyring-onboarding/setup/Experiment.svelte'
 import FrozenAccessTerminal from './inspiration/access-terminal/Experiment.svelte'
-import FrozenIdentityBridge from './inspiration/identity-bridge/Experiment.svelte'
-import FrozenIdentityAndKeys from './inspiration/identity-and-keys/Experiment.svelte'
+import FrozenKeyringBridge from './inspiration/keyring-bridge/Experiment.svelte'
+import FrozenKeyringAndKeys from './inspiration/keyring-and-keys/Experiment.svelte'
 import HandoffStory from './inspiration/handoff-story/Experiment.svelte'
 
 export interface ExperimentProps {
@@ -80,12 +80,12 @@ const keys: ExperimentCategory = {
   description:
     'Which of my passkeys opens this vault, and can I use it from this browser? Every sketch draws the same graph of passkeys, device keys, and vaults, shows the identifiers you would compare against a password manager, and supports three passkeys / one passkey / new browser.',
 }
-const identityManagement: ExperimentCategory = {
+const keyringManagement: ExperimentCategory = {
   slug: 'identity-management',
   title: 'Identity Management',
   description: 'Small studies of identities and the public keys they keep.',
 }
-const identityOnboarding: ExperimentCategory = {
+const keyringOnboarding: ExperimentCategory = {
   slug: 'identity-onboarding',
   title: 'Identity Onboarding',
   description:
@@ -103,8 +103,8 @@ export const categories: ExperimentCategory[] = [
   workflow,
   vault,
   keys,
-  identityManagement,
-  identityOnboarding,
+  keyringManagement,
+  keyringOnboarding,
   inspiration,
 ]
 
@@ -162,20 +162,20 @@ const keysV3: ExperimentSubcategory = {
   description:
     'Operator density: consoles and artifacts that put identifiers side by side.',
 }
-const identityManagementV1: ExperimentSubcategory = {
+const keyringManagementV1: ExperimentSubcategory = {
   categorySlug: 'identity-management',
   slug: ExperimentVersion.V1,
   title: 'V1 · Identity and keys',
   description: 'One identity, shown as a simple group of keys.',
 }
-const identityManagementV2: ExperimentSubcategory = {
+const keyringManagementV2: ExperimentSubcategory = {
   categorySlug: 'identity-management',
   slug: ExperimentVersion.V2,
   title: 'V2 · Identity and vault access',
   description:
     'Three perspectives on the many-to-many authorization relationship: identity-first, overview, and vault-first.',
 }
-const identityOnboardingV1: ExperimentSubcategory = {
+const keyringOnboardingV1: ExperimentSubcategory = {
   categorySlug: 'identity-onboarding',
   slug: ExperimentVersion.V1,
   title: 'V1 · Setup',
@@ -199,9 +199,9 @@ export const subcategories: ExperimentSubcategory[] = [
   v4,
   keysV1,
   keysV3,
-  identityManagementV1,
-  identityManagementV2,
-  identityOnboardingV1,
+  keyringManagementV1,
+  keyringManagementV2,
+  keyringOnboardingV1,
   inspirationV1,
 ]
 
@@ -352,30 +352,30 @@ export const experiments: Experiment[] = [
   },
   {
     slug: 'identity-setup',
-    category: identityOnboarding,
-    subcategory: identityOnboardingV1,
+    category: keyringOnboarding,
+    subcategory: keyringOnboardingV1,
     title: 'Identity setup',
     description:
       'Create or use a passkey, connect Google Drive, read its Nook folder, and finish as a member, by a join request, or with a new named identity.',
-    component: IdentitySetup,
+    component: KeyringSetup,
   },
   {
     slug: 'identity-keys',
-    category: identityManagement,
-    subcategory: identityManagementV1,
+    category: keyringManagement,
+    subcategory: keyringManagementV1,
     title: 'Identity and keys',
     description:
       'One identity in the center, connected to the three keys it keeps.',
-    component: IdentityKeys,
+    component: KeyringKeys,
   },
   {
     slug: 'identity-bridge',
-    category: identityManagement,
-    subcategory: identityManagementV2,
+    category: keyringManagement,
+    subcategory: keyringManagementV2,
     title: 'Identity bridge',
     description:
       'Identity-first: device evidence flows into one identity, then authorization grants flow out to vaults.',
-    component: IdentityBridge,
+    component: KeyringBridge,
   },
   {
     slug: 'frozen-identity-bridge',
@@ -383,7 +383,7 @@ export const experiments: Experiment[] = [
     subcategory: inspirationV1,
     title: 'Identity bridge · kept',
     description: 'Frozen horizontal device → identity → vault bridge.',
-    component: FrozenIdentityBridge,
+    component: FrozenKeyringBridge,
   },
   {
     slug: 'frozen-identity-and-keys',
@@ -392,7 +392,7 @@ export const experiments: Experiment[] = [
     title: 'Identity and keys · kept',
     description:
       'Frozen copy of the identity → device → installation key hierarchy.',
-    component: FrozenIdentityAndKeys,
+    component: FrozenKeyringAndKeys,
   },
   {
     slug: 'frozen-access-terminal',

@@ -7,21 +7,21 @@ import { OperationFailure } from '$lib/runtime/storage-failure'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookDriveRootOrigin,
-  NookFirstRunIdentityPreparation,
+  NookFirstRunKeyringPreparation,
   NookVaultManager,
   list_s3_vaults,
   s3_provider_draft,
   type NookGoogleDriveVaultListing,
-  type NookIdentityJoinCompletion,
-  type NookIdentityJoinRequested,
+  type NookKeyringJoinCompletion,
+  type NookKeyringJoinRequested,
   type NookProviderSource,
-  type ProviderIdentityChoice,
+  type ProviderKeyringChoice,
 } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import type { DeviceIdentityInitializationSnapshot } from '$lib/vault/action-contexts'
 import {
   FirstRunActions,
-  FirstRunIdentityAction,
+  FirstRunKeyringAction,
   FirstRunInventoryKind,
   ProviderFolderBinding,
   ProviderInventoryAction,
@@ -29,18 +29,18 @@ import {
   type FirstRunProviderSource,
   type FirstRunVaultRead,
   type RecoveredBackup,
-  type FirstRunIdentityRun,
+  type FirstRunKeyringRun,
 } from '$lib/vault/first-run'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import type { ProviderInventoryWarning } from '$lib/vault/first-run-inventory'
-import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
+import { FirstRunJoinKind } from '$lib/vault/keyring-join-wait'
 import { ProviderPersistenceActions } from '$lib/vault/provider-persistence.svelte'
 import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
-import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
 import {
-  IdentityControlViewKind,
-  IdentityActionOutcome,
-} from '$lib/vault/identity-control.svelte'
+  KeyringControlViewKind,
+  KeyringActionOutcome,
+} from '$lib/vault/keyring-control.svelte'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import {
   DraftS3ConnectionKind,
@@ -58,9 +58,9 @@ import { LoginSetupKind } from '$lib/vault/state/provider.svelte'
 import type { VaultState } from '$lib/vault.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import {
-  IdentityDirectoryLoadKind,
-  IdentityDirectorySelectionKind,
-} from '$lib/components/devices-access/identity-directory-view'
+  KeyringDirectoryLoadKind,
+  KeyringDirectorySelectionKind,
+} from '$lib/components/devices-access/keyring-directory-view'
 import {
   ProviderDraftFixture,
   ProviderFixtureCredentials,
@@ -80,7 +80,7 @@ beforeAll(async () => {
 
 afterEach(() => vi.restoreAllMocks())
 
-const IDENTITY = 'idn_familyident'
+const KEYRING = 'idn_familyident'
 const SOURCE: NookProviderSource = {
   kind: 'remote',
   source: { kind: 'googleDrive', accessToken: 'drive-token' },
@@ -93,11 +93,11 @@ function stageS3Location(vault: VaultState): void {
   )
 }
 
-/** An identity in the Drive folder this browser's key is not a member of. */
-function locked(): ProviderIdentityChoice {
+/** A keyring in the Drive folder this browser's key is not a member of. */
+function locked(): ProviderKeyringChoice {
   return {
-    identity: {
-      identityId: IDENTITY,
+    keyring: {
+      keyringId: KEYRING,
       shortId: 'familyid',
       name: { state: 'unknown' },
       words: ['ripple', 'canvas', 'orbit'],
@@ -124,8 +124,8 @@ class Setup {
     vi.spyOn(this.vault, 'admitManager').mockReturnValue(ok(this.manager))
     VaultStateTestFixture.runStorageImmediately(this.vault)
     this.vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-    vi.spyOn(this.manager, 'prepare_first_run_identity').mockResolvedValue(
-      NookFirstRunIdentityPreparation.Ready,
+    vi.spyOn(this.manager, 'prepare_first_run_keyring').mockResolvedValue(
+      NookFirstRunKeyringPreparation.Ready,
     )
     const key: DeviceIdentityInitializationSnapshot = {
       deviceId: 'app_fresh',
@@ -138,13 +138,13 @@ class Setup {
         return Promise.resolve()
       },
     )
-    vi.spyOn(this.manager, 'begin_identity_join').mockResolvedValue(
+    vi.spyOn(this.manager, 'begin_keyring_join').mockResolvedValue(
       'current-key',
     )
-    vi.spyOn(this.manager, 'request_identity_join').mockImplementation(
-      (_source, identityId) => {
-        const requested: NookIdentityJoinRequested = {
-          identityId,
+    vi.spyOn(this.manager, 'request_keyring_join').mockImplementation(
+      (_source, keyringId) => {
+        const requested: NookKeyringJoinRequested = {
+          keyringId,
           appId: 'app_fresh',
           requestedAt: '2026-10-28T08:00:00Z',
         }
@@ -158,21 +158,19 @@ class Setup {
     return this
   }
 
-  /** Names given to the fresh identity. */
+  /** Names given to the fresh keyring. */
   names(): string[] {
     const named: string[] = []
-    vi.spyOn(this.manager, 'name_fresh_identity').mockImplementation(
-      (label) => {
-        named.push(label)
-        return Promise.resolve()
-      },
-    )
+    vi.spyOn(this.manager, 'name_fresh_keyring').mockImplementation((label) => {
+      named.push(label)
+      return Promise.resolve()
+    })
     return named
   }
 
-  completes(state: NookIdentityJoinCompletion['state']): void {
-    const completion: NookIdentityJoinCompletion = { state }
-    vi.spyOn(this.manager, 'complete_identity_join').mockResolvedValue(
+  completes(state: NookKeyringJoinCompletion['state']): void {
+    const completion: NookKeyringJoinCompletion = { state }
+    vi.spyOn(this.manager, 'complete_keyring_join').mockResolvedValue(
       completion,
     )
   }
@@ -180,11 +178,11 @@ class Setup {
 
 function beginEmptyDriveCreation(vault: VaultState): FirstRunActions {
   vault.translations = JSON.stringify(enLocale)
-  vault.identityDirectory = {
-    kind: IdentityDirectoryLoadKind.Ready,
+  vault.keyringDirectory = {
+    kind: KeyringDirectoryLoadKind.Ready,
     view: {
-      identities: [],
-      selection: { kind: IdentityDirectorySelectionKind.Empty },
+      keyrings: [],
+      selection: { kind: KeyringDirectorySelectionKind.Empty },
     },
   }
   vault.keyringRecoveryOpen = true
@@ -198,15 +196,15 @@ function beginEmptyDriveCreation(vault: VaultState): FirstRunActions {
   return actions
 }
 
-function ask(): FirstRunIdentityRun {
+function ask(): FirstRunKeyringRun {
   return {
     choice: locked(),
     source: SOURCE,
-    action: FirstRunIdentityAction.AskToJoin,
+    action: FirstRunKeyringAction.AskToJoin,
   }
 }
 
-describe('first-run setup settles the identity before any vault', () => {
+describe('first-run setup settles the keyring before any vault', () => {
   test('a protected device chooses storage before publishing a keyring or creating a vault', async () => {
     const setup = new Setup().at(FirstRunStage.Protect)
 
@@ -219,7 +217,7 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.created).toEqual([])
   })
 
-  test('explicit local creation names the keyring separately and opens the identities hub', async () => {
+  test('explicit local creation names the keyring separately and opens the keyrings hub', async () => {
     window.history.replaceState({}, '', '/setup')
     const setup = new Setup().at(FirstRunStage.LocalVault)
     const { vault } = setup
@@ -236,7 +234,7 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.created).toEqual(['Custom Label'])
     expect(vault.firstRun).toBe(FirstRunStage.Off)
     expect(window.location.pathname).toBe('/identities')
-    expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
+    expect(vault.workspaceSection).toBe(WorkspaceSection.Keyrings)
   })
 
   test('a cancelled separate passkey leaves the applicant and name available for retry', async () => {
@@ -247,15 +245,15 @@ describe('first-run setup settles the identity before any vault', () => {
     stageS3Location(vault)
     const draft = vault.providerDraft
     const original = vault.deviceId
-    vi.spyOn(manager, 'prepare_first_run_identity').mockResolvedValue(
-      NookFirstRunIdentityPreparation.ProtectSeparateKey,
+    vi.spyOn(manager, 'prepare_first_run_keyring').mockResolvedValue(
+      NookFirstRunKeyringPreparation.ProtectSeparateKey,
     )
     const cancel = vi
-      .spyOn(manager, 'cancel_local_identity_creation')
+      .spyOn(manager, 'cancel_local_keyring_creation')
       .mockImplementation(() => {})
     vi.spyOn(
       manager,
-      'protect_separate_identity_with_passkey',
+      'protect_separate_keyring_with_passkey',
     ).mockRejectedValue(new Error('cancelled'))
     const actions = new FirstRunActions(vault)
     expect(await actions.createCloudVault('Travel')).toBe(false)
@@ -274,14 +272,14 @@ describe('first-run setup settles the identity before any vault', () => {
     vault.activateLoginSetup(ProviderSetupKinds.S3)
     stageS3Location(vault)
     const epoch = vault.sessionEpoch
-    vi.spyOn(manager, 'prepare_first_run_identity').mockResolvedValue(
-      NookFirstRunIdentityPreparation.ProtectSeparateKey,
+    vi.spyOn(manager, 'prepare_first_run_keyring').mockResolvedValue(
+      NookFirstRunKeyringPreparation.ProtectSeparateKey,
     )
     vi.spyOn(manager, 'device_id', 'get').mockReturnValue('new-device')
     vi.spyOn(manager, 'device_public_key', 'get').mockReturnValue('new-public')
     vi.spyOn(
       manager,
-      'protect_separate_identity_with_passkey',
+      'protect_separate_keyring_with_passkey',
     ).mockImplementation(async () => {
       vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
     })
@@ -304,10 +302,10 @@ describe('first-run setup settles the identity before any vault', () => {
     vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey
     vault.translations = JSON.stringify(enLocale)
     const prepare = vi
-      .spyOn(manager, 'prepare_first_run_identity')
-      .mockResolvedValue(NookFirstRunIdentityPreparation.ProtectSeparateKey)
+      .spyOn(manager, 'prepare_first_run_keyring')
+      .mockResolvedValue(NookFirstRunKeyringPreparation.ProtectSeparateKey)
     const cancel = vi
-      .spyOn(manager, 'cancel_local_identity_creation')
+      .spyOn(manager, 'cancel_local_keyring_creation')
       .mockImplementation(() => {})
     const load = vi
       .spyOn(manager, 'load_auth_providers_with_local_row')
@@ -316,7 +314,7 @@ describe('first-run setup settles the identity before any vault', () => {
         activeVaultStoreId: unselectedVaultScope(),
       })
     const protect = vi
-      .spyOn(manager, 'protect_separate_identity_with_passkey')
+      .spyOn(manager, 'protect_separate_keyring_with_passkey')
       .mockRejectedValueOnce(new Error('cancelled'))
       .mockResolvedValue()
     vi.spyOn(manager, 'device_id', 'get').mockReturnValue('new-device')
@@ -476,7 +474,7 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.vault.firstRun).toBe(FirstRunStage.Off)
   })
 
-  test('an identity the key is not a member of is asked to join, and setup waits', async () => {
+  test('a keyring the key is not a member of is asked to join, and setup waits', async () => {
     const setup = new Setup().at(FirstRunStage.Sync)
 
     await new FirstRunActions(setup.vault).runOn(ask())
@@ -486,7 +484,7 @@ describe('first-run setup settles the identity before any vault', () => {
       kind: FirstRunJoinKind.Asked,
       join: {
         source: SOURCE,
-        identityId: IDENTITY,
+        keyringId: KEYRING,
         label: 'ripple-canvas-orbit',
       },
     })
@@ -506,7 +504,7 @@ describe('first-run setup settles the identity before any vault', () => {
     )
   })
 
-  test('backing out of a join returns to the identities and forgets it', async () => {
+  test('backing out of a join returns to the keyrings and forgets it', async () => {
     const setup = new Setup().at(FirstRunStage.Sync)
     const actions = new FirstRunActions(setup.vault)
     await actions.runOn(ask())
@@ -517,7 +515,7 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.vault.firstRunJoin).toEqual({ kind: FirstRunJoinKind.None })
   })
 
-  test('a new identity kept on this browser is named next', () => {
+  test('a new keyring kept on this browser is named next', () => {
     const setup = new Setup().at(FirstRunStage.Storage)
 
     new FirstRunActions(setup.vault).nameNew(FirstRunPlace.ThisBrowser)
@@ -526,9 +524,9 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.vault.firstRunPlace).toBe(FirstRunPlace.ThisBrowser)
   })
 
-  test('a name the identity cannot take creates no vault', async () => {
+  test('a name the keyring cannot take creates no vault', async () => {
     const setup = new Setup().at(FirstRunStage.Name)
-    vi.spyOn(setup.manager, 'name_fresh_identity').mockRejectedValue(
+    vi.spyOn(setup.manager, 'name_fresh_keyring').mockRejectedValue(
       new Error('already in use'),
     )
 
@@ -540,7 +538,7 @@ describe('first-run setup settles the identity before any vault', () => {
     )
   })
 
-  test('an identity kept on this browser is named, then asks about a vault', async () => {
+  test('a keyring kept on this browser is named, then asks about a vault', async () => {
     const setup = new Setup().at(FirstRunStage.Name)
     setup.vault.firstRunPlace = FirstRunPlace.ThisBrowser
     const named = setup.names()
@@ -552,7 +550,7 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
   })
 
-  test('a new identity on the sync provider gets its first vault at once', async () => {
+  test('a new keyring on the sync provider gets its first vault at once', async () => {
     const setup = new Setup().at(FirstRunStage.Name)
     setup.vault.firstRunPlace = FirstRunPlace.SyncProvider
     setup.names()
@@ -564,7 +562,7 @@ describe('first-run setup settles the identity before any vault', () => {
     ])
   })
 
-  test('a new identity on the sync provider is created with no sign-in staged', async () => {
+  test('a new keyring on the sync provider is created with no sign-in staged', async () => {
     // A staged sign-in would be saved with the vault as a Google Drive
     // provider without its Nook folder, which no sync can use.
     const setup = new Setup().at(FirstRunStage.Name)
@@ -586,7 +584,7 @@ describe('first-run setup settles the identity before any vault', () => {
 
   test('a key that cannot ask yet says why instead of only failing', async () => {
     const setup = new Setup().at(FirstRunStage.Sync)
-    vi.spyOn(setup.manager, 'begin_identity_join').mockResolvedValue(
+    vi.spyOn(setup.manager, 'begin_keyring_join').mockResolvedValue(
       'new-key-staged',
     )
 
@@ -657,7 +655,7 @@ describe('first-run provider inventory', () => {
 
     const empty: FirstRunVaultRead = {
       kind: FirstRunInventoryKind.Loaded,
-      listing: { identities: [], vaults: [] },
+      listing: { keyrings: [], vaults: [] },
     }
     const failed: FirstRunVaultRead = {
       kind: FirstRunInventoryKind.Failed,
@@ -736,7 +734,7 @@ describe('first-run setup on S3 storage', () => {
     )
   })
 
-  test('a new identity on S3 is made here first, then S3 connects with the same location', async () => {
+  test('a new keyring on S3 is made here first, then S3 connects with the same location', async () => {
     const setup = new Setup().at(FirstRunStage.Name)
     setup.vault.firstRunPlace = FirstRunPlace.SyncProvider
     setup.names()
@@ -777,11 +775,11 @@ describe('first-run setup on S3 storage', () => {
       order.push('save')
       return Promise.resolve(ok(ProviderSaveOutcome.Saved))
     })
-    vi.spyOn(vault.identityControl, 'syncWithMounts').mockImplementation(() => {
+    vi.spyOn(vault.keyringControl, 'syncWithMounts').mockImplementation(() => {
       order.push('sync')
-      return Promise.resolve(ok(IdentityActionOutcome.Completed))
+      return Promise.resolve(ok(KeyringActionOutcome.Completed))
     })
-    vi.spyOn(vault.identityControl, 'grantedVaultElsewhere').mockReturnValue(
+    vi.spyOn(vault.keyringControl, 'grantedVaultElsewhere').mockReturnValue(
       false,
     )
     vi.spyOn(vault, 'openSection').mockImplementation(() => {})
@@ -813,20 +811,20 @@ describe('a keyring brought here keeps its provider and opens its vault', () => 
       order.push('save')
       return Promise.resolve(ok(ProviderSaveOutcome.Saved))
     })
-    vi.spyOn(vault.identityControl, 'syncWithMounts').mockImplementation(() => {
+    vi.spyOn(vault.keyringControl, 'syncWithMounts').mockImplementation(() => {
       order.push('sync')
-      return Promise.resolve(ok(IdentityActionOutcome.Completed))
+      return Promise.resolve(ok(KeyringActionOutcome.Completed))
     })
-    vi.spyOn(vault.identityControl, 'grantedVaultElsewhere').mockReturnValue({
+    vi.spyOn(vault.keyringControl, 'grantedVaultElsewhere').mockReturnValue({
       storeId: 'store_personalv1',
       grantedToCurrentInstallation: true,
       membersMissingDek: [],
     })
     const open = vi
-      .spyOn(vault.identityControl, 'openVault')
+      .spyOn(vault.keyringControl, 'openVault')
       .mockImplementation(() => {
         order.push('open')
-        return Promise.resolve(ok(IdentityActionOutcome.Completed))
+        return Promise.resolve(ok(KeyringActionOutcome.Completed))
       })
     const section = vi.spyOn(vault, 'openSection').mockImplementation(() => {})
     vault.firstRun = FirstRunStage.Sync
@@ -838,7 +836,7 @@ describe('a keyring brought here keeps its provider and opens its vault', () => 
     expect(open).toHaveBeenCalledWith('store_personalv1')
     expect(vault.firstRun).toBe(FirstRunStage.Off)
     // Not inside the vault: its card, with the vault's panel beside it.
-    expect(section).toHaveBeenCalledWith(WorkspaceSection.Identities)
+    expect(section).toHaveBeenCalledWith(WorkspaceSection.Keyrings)
     expect(vault.vaultPanelStoreId).toBe('store_personalv1')
   })
 })
@@ -848,11 +846,11 @@ describe('guided backup access', () => {
     const vault = VaultStateTestFixture.create()
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
     vault.keyringRecoveryOpen = true
-    vault.identityControl.view = {
-      kind: IdentityControlViewKind.Ready,
+    vault.keyringControl.view = {
+      kind: KeyringControlViewKind.Ready,
       snapshot: {
-        identityId: IDENTITY,
-        identityLabel: 'Family',
+        keyringId: KEYRING,
+        keyringLabel: 'Family',
         standing: 'member',
         members: [],
         devices: [],
@@ -865,46 +863,46 @@ describe('guided backup access', () => {
         vaults: [],
       },
     }
-    const localCopy = vi.spyOn(vault.identityControl, 'openVault')
+    const localCopy = vi.spyOn(vault.keyringControl, 'openVault')
     const check = vi
-      .spyOn(vault.identityControl, 'loadSnapshot')
-      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+      .spyOn(vault.keyringControl, 'loadSnapshot')
+      .mockResolvedValue(ok(KeyringActionOutcome.Completed))
     const save = vi
       .spyOn(ProviderPersistenceActions.prototype, 'ensureProviderSaved')
       .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
     const sync = vi
-      .spyOn(vault.identityControl, 'syncWithMounts')
-      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
-    vi.spyOn(IdentityDirectoryLoader.prototype, 'reload').mockResolvedValue()
+      .spyOn(vault.keyringControl, 'syncWithMounts')
+      .mockResolvedValue(ok(KeyringActionOutcome.Completed))
+    vi.spyOn(KeyringDirectoryLoader.prototype, 'reload').mockResolvedValue()
     const selection: RecoveredBackup = {
       binding: ProviderFolderBinding.Named,
-      identityId: IDENTITY,
+      keyringId: KEYRING,
       cloud: ProviderSetupKinds.S3,
       current: () => true,
     }
     return { vault, localCopy, check, save, sync, selection }
   }
 
-  test('a real identity and retained provider lead to access, never an implicit offline save', async () => {
+  test('a real keyring and retained provider lead to access, never an implicit offline save', async () => {
     const { vault, localCopy, check, save, sync, selection } = authorized()
     expect(
       await new FirstRunActions(vault).connectRecoveredKeyring(selection),
     ).toBe(true)
-    expect(check).toHaveBeenCalledWith(IDENTITY)
+    expect(check).toHaveBeenCalledWith(KEYRING)
     expect(save).toHaveBeenCalledOnce()
-    expect(sync).toHaveBeenCalledWith(IDENTITY)
+    expect(sync).toHaveBeenCalledWith(KEYRING)
     expect(localCopy).not.toHaveBeenCalled()
     expect(vault.receivedVaultAccess).toEqual({
       source: ReceiverAccessSource.Backup,
-      identityId: IDENTITY,
+      keyringId: KEYRING,
       cloud: ProviderSetupKinds.S3,
     })
     expect(vault.localVaults).toHaveLength(0)
   })
 
-  test('rejects a backup for a different signed identity before saving its provider', async () => {
+  test('rejects a backup for a different signed keyring before saving its provider', async () => {
     const { vault, save, sync, selection } = authorized()
-    const different: RecoveredBackup = { ...selection, identityId: 'another' }
+    const different: RecoveredBackup = { ...selection, keyringId: 'another' }
     expect(
       await new FirstRunActions(vault).connectRecoveredKeyring(different),
     ).toBe(false)

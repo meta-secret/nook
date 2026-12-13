@@ -35,7 +35,7 @@ import {
 } from '$lib/components/extension-connect-progress-steps'
 import { ExtensionConnectConsentSteps } from '$lib/components/extension-connect-consent-progress'
 import { ExtensionConnectIntentKind } from '$lib/app/route-state'
-import { FirstRunStage, NewIdentityStage } from '$lib/vault/state/ui.svelte'
+import { FirstRunStage, NewKeyringStage } from '$lib/vault/state/ui.svelte'
 import {
   ExtensionConnectConsentWorkflow,
   type ExtensionConsentWorkflowState,
@@ -46,7 +46,7 @@ import {
 } from '$lib/extension/connect'
 import { ExtensionPairingDeliveryKind } from '$lib/extension/extension-pairing-delivery'
 import { DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 /** A page port to the extension, recording what the page posts. */
@@ -200,7 +200,7 @@ describe('connect page steps read from the shell', () => {
     preserveAccessGate: false,
     localVaultCount: 0,
     vault: {
-      newIdentity: NewIdentityStage.Off,
+      newKeyring: NewKeyringStage.Off,
       isAuthenticated: false,
       localVaultPresent: true,
       isInitializing: false,
@@ -262,11 +262,11 @@ describe('connect page steps read from the shell', () => {
     }
   })
 
-  test('a new identity is creating; an open vault leaves the step to the consent', () => {
+  test('a new keyring is creating; an open vault leaves the step to the consent', () => {
     expect(
       ExtensionConnectPageSteps.page({
         ...lockedHolder,
-        vault: { ...lockedHolder.vault, newIdentity: NewIdentityStage.Name },
+        vault: { ...lockedHolder.vault, newKeyring: NewKeyringStage.Name },
       }),
     ).toEqual(report(creating))
     const open: ExtensionConnectPageView = {
@@ -320,8 +320,8 @@ class ConsentSteps {
     vault.openManager(new NookVaultManager())
     // Only the keyring has to be unlocked; no vault is open.
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-    vi.spyOn(vault.identityControl, 'loadSnapshot').mockResolvedValue(
-      ok(IdentityActionOutcome.Completed),
+    vi.spyOn(vault.keyringControl, 'loadSnapshot').mockResolvedValue(
+      ok(KeyringActionOutcome.Completed),
     )
     const request: ExtensionConnectRequest = {
       follow: { kind: ExtensionConnectFollowKind.Unnamed },
@@ -350,7 +350,7 @@ class ConsentSteps {
 describe('connect page steps of the consent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    grantPort.authorize.mockResolvedValue(ok({ identityId: 'identity-1' }))
+    grantPort.authorize.mockResolvedValue(ok({ keyringId: 'keyring-1' }))
     grantPort.prepareAuthorizedGrant.mockResolvedValue(ok({}))
     grantPort.admitCompletion.mockReturnValue(ok())
     grantPort.releaseAuthorization.mockImplementation(() => {})

@@ -3,13 +3,13 @@ import { expect, type Page } from '@playwright/test'
 import type { VaultDebugWindow } from '$lib/app/browser-lifecycle'
 import { dumpNookLogs } from './app-logs'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
-import { answerPasskeyPromptBeforeJoin } from './identity-enrollment'
+import { answerPasskeyPromptBeforeJoin } from './keyring-enrollment'
 import { readLocalVaultYamlFromIdb, storeIdOfVaultYaml } from './local-sync'
 import { revealSecretValue, waitForSecretOnDevice } from './secret-operations'
 import { disableVaultIdleLock } from './vault-runtime'
 import {
   ManagePage,
-  openIdentitiesPage,
+  openKeyringsPage,
   openManagePage,
   openVaultPage,
   pressIfReady,
@@ -49,7 +49,7 @@ export async function addRecoveryPassphrase(page: Page): Promise<string> {
  * it, on its sync provider. */
 export async function syncKeyringNow(page: Page): Promise<void> {
   await openManagePage(page, ManagePage.Devices)
-  const syncNow = page.getByTestId('identity-sync-now-btn')
+  const syncNow = page.getByTestId('keyring-sync-now-btn')
   await expect(syncNow).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await syncNow.click()
   await expect(syncNow).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -126,9 +126,9 @@ export async function openGrantedBackup(
  * opens from the keyring's provider as its row is picked, then from its
  * panel. */
 async function openKeyringVault(device: Page, storeId: string): Promise<void> {
-  await openIdentitiesPage(device)
+  await openKeyringsPage(device)
   const row = device.locator(
-    `[data-testid="identity-vault-row"][data-store-id="${storeId}"]`,
+    `[data-testid="keyring-vault-row"][data-store-id="${storeId}"]`,
   )
   await expect(row).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   const controls = [
@@ -227,14 +227,14 @@ export async function recoverListedKeyringWithWords(
 ): Promise<void> {
   try {
     const card = device.locator(
-      `[data-testid="provider-identity"][data-store-ids~="${kept.storeId}"]`,
+      `[data-testid="provider-keyring"][data-store-ids~="${kept.storeId}"]`,
     )
     await expect(card).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await expect(card.locator('[data-lead="true"]')).toHaveAttribute(
       'data-decision',
       'addToBrowser',
     )
-    const decisions = card.getByTestId('provider-identity-decision')
+    const decisions = card.getByTestId('provider-keyring-decision')
     await expect(decisions).toHaveCount(3)
     expect(
       await decisions.evaluateAll((buttons) =>
@@ -242,7 +242,7 @@ export async function recoverListedKeyringWithWords(
       ),
     ).toEqual(['addToBrowser', 'recoverWithPassphrase', 'askToJoin'])
     const passphrase = card.locator(
-      '[data-testid="provider-identity-decision"][data-decision="recoverWithPassphrase"]',
+      '[data-testid="provider-keyring-decision"][data-decision="recoverWithPassphrase"]',
     )
     await expect(passphrase).toBeVisible()
     await passphrase.press('Enter')

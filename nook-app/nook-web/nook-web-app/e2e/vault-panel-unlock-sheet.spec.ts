@@ -44,12 +44,12 @@ test.describe('unlocking a vault from its card', () => {
   test('keeps the passkey prompt on the card after a lock', async ({
     page,
   }) => {
-    const card = page.getByTestId('identity-card').first()
-    await card.getByTestId('identity-lock').click()
+    const card = page.getByTestId('keyring-card').first()
+    await card.getByTestId('keyring-lock').click()
     await expect(card).toHaveAttribute('data-status', 'locked')
     // Locking folds the card to its header and vaults: the vault's own row
     // opens its panel, which asks for the passkey.
-    const row = card.getByTestId('identity-vault-row').first()
+    const row = card.getByTestId('keyring-vault-row').first()
     await expect(row).toHaveAttribute('aria-expanded', 'false', {
       timeout: UI_TIMEOUT_MS,
     })
@@ -62,9 +62,9 @@ test.describe('unlocking a vault from its card', () => {
     page,
   }) => {
     await page.reload()
-    // The identity was never locked, so it opens again by itself; its vault's
+    // The keyring was never locked, so it opens again by itself; its vault's
     // row then opens the vault in place on the card, with no prompt.
-    const row = page.getByTestId('identity-vault-row').first()
+    const row = page.getByTestId('keyring-vault-row').first()
     await expect(row).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     if ((await row.getAttribute('aria-expanded')) !== 'true') {
       await expect(row).toBeEnabled({ timeout: UI_TIMEOUT_MS })

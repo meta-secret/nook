@@ -1,9 +1,9 @@
 import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
 import { ok } from 'neverthrow'
-import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
-import { KeyringRecoveryKind } from '$lib/vault/identity-join-wait'
+import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
+import { KeyringRecoveryKind } from '$lib/vault/keyring-join-wait'
 import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import { en, ru } from '../../fixtures/locales'
 import { fireEvent, render, within } from '@testing-library/svelte'
@@ -19,7 +19,7 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { ProviderDraftFixture } from '../provider-fixtures'
 import { joinedSummary, summary } from '../provider-vault-summary-fixtures'
 import { tick } from 'svelte'
-import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
+import { KeyringControlViewKind } from '$lib/vault/keyring-control.svelte'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -76,7 +76,7 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expectLoading()
   resolveRead({
     kind: GuidedInventoryKind.Loaded,
-    listing: { vaults: [], identities: [] },
+    listing: { vaults: [], keyrings: [] },
   })
   expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
@@ -116,7 +116,7 @@ test('a later account result wins even if the previous account resolves last', a
   expect((await view.findByRole('alert')).textContent).toBe('Different account')
   resolveRead({
     kind: GuidedInventoryKind.Loaded,
-    listing: { vaults: [], identities: [] },
+    listing: { vaults: [], keyrings: [] },
   })
   await tick()
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
@@ -135,9 +135,9 @@ test.each([en, ru])(
       kind: GuidedInventoryKind.Loaded,
       listing: {
         vaults: [first, second],
-        identities: [
+        keyrings: [
           {
-            identity: first.identity,
+            keyring: first.keyring,
             details: {
               created_at: first.created,
               site: {
@@ -165,7 +165,7 @@ test.each([en, ru])(
       .mockResolvedValue({ kind: GuidedInventoryKind.Refresh })
     const { view, vault, onBackup } = show()
     vault.translations = JSON.stringify(locale)
-    const group = await view.findByTestId('setup-identity')
+    const group = await view.findByTestId('setup-keyring')
     expect(
       view.getByTestId('guided-inventory-backup').classList.contains('slot'),
     ).toBe(true)
@@ -179,7 +179,7 @@ test.each([en, ru])(
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(
       membership.getByTestId('inventory-keyring-id').textContent,
-    ).toContain(first.identity.words.join('-'))
+    ).toContain(first.keyring.words.join('-'))
     await fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(plan).not.toHaveBeenCalled()
@@ -203,7 +203,7 @@ test.each([en, ru])(
     ).toBe(true)
     expect(
       listed.compareDocumentPosition(
-        membership.getByTestId('setup-identity-join'),
+        membership.getByTestId('setup-keyring-join'),
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(listed.querySelector('a, button, [tabindex]')).toBeFalsy()
@@ -223,7 +223,7 @@ test.each([en, ru])(
     expect(plan).not.toHaveBeenCalled()
     expect(membership.getAllByTestId('inventory-vault')).toHaveLength(2)
     expect(membership.getByText('Work')).toBeTruthy()
-    expect(membership.queryByTestId('provider-identity-standing')).toBeFalsy()
+    expect(membership.queryByTestId('provider-keyring-standing')).toBeFalsy()
     expect(
       membership.getByTestId('inventory-check-access').closest('details')?.open,
     ).toBe(false)
@@ -234,7 +234,7 @@ test.each([en, ru])(
       }),
     )
     expect(plan.mock.calls).toMatchObject([
-      [{ choice: { identity: first.identity }, decision: 'askToJoin' }],
+      [{ choice: { keyring: first.keyring }, decision: 'askToJoin' }],
     ])
     expect(onBackup).not.toHaveBeenCalled()
   },
@@ -246,18 +246,18 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
   const locked = { ...keyring, storeId: 'store_othersecret' }
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { identities: [], vaults: [granted, locked] },
+    listing: { keyrings: [], vaults: [granted, locked] },
   })
   const use = vi
     .spyOn(GuidedCloudInventory.prototype, 'use')
     .mockResolvedValue({ kind: GuidedInventoryKind.Waiting })
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
-  expect(view.queryByTestId('provider-identity-standing')).toBeFalsy()
+  expect(view.queryByTestId('provider-keyring-standing')).toBeFalsy()
   expect(view.getByRole('list', { name: 'Vaults 2' })).toBeTruthy()
   expect(view.getByText(en.cloud_inventory.granted)).toBeTruthy()
   expect(view.getByText(en.workspace.status_locked)).toBeTruthy()
-  expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
+  expect(view.queryByTestId('setup-keyring-join')).toBeFalsy()
   expect(view.getAllByTestId('inventory-vault')).toHaveLength(2)
   for (const row of view.getAllByTestId('inventory-vault'))
     expect(within(row).queryByRole('button')).toBeFalsy()
@@ -268,7 +268,7 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
   })
   await fireEvent.click(enrollment)
   expect(use).toHaveBeenCalledWith(
-    expect.objectContaining({ identity: keyring.identity }),
+    expect.objectContaining({ keyring: keyring.keyring }),
   )
   expect(onBackup).not.toHaveBeenCalled()
 })
@@ -277,7 +277,7 @@ test('the keyring already in use can continue independently of vault selection',
   const row = summary('store_activevault', { state: 'syncs' })
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { identities: [], vaults: [row] },
+    listing: { keyrings: [], vaults: [row] },
   })
   const use = vi
     .spyOn(GuidedCloudInventory.prototype, 'use')
@@ -287,7 +287,7 @@ test('the keyring already in use can continue independently of vault selection',
   const action = view.getByRole('button', {
     name: en.cloud_inventory.add_keyring,
   })
-  expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
+  expect(view.queryByTestId('setup-keyring-join')).toBeFalsy()
   const list = view.getByRole('list', { name: 'Vaults 1' })
   expect(
     view.getByTestId('inventory-vault-count').classList.contains('sr-only'),
@@ -300,7 +300,7 @@ test('the keyring already in use can continue independently of vault selection',
   expect(list.querySelector('button, a, [tabindex]')).toBeFalsy()
   await fireEvent.click(action)
   expect(use).toHaveBeenCalledWith(
-    expect.objectContaining({ identity: row.identity }),
+    expect.objectContaining({ keyring: row.keyring }),
   )
   expect(onBackup).not.toHaveBeenCalled()
 })
@@ -311,7 +311,7 @@ test('a long keyring has one keyboard scroll stop before its shared action', asy
   )
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { identities: [], vaults },
+    listing: { keyrings: [], vaults },
   })
   const { view } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
@@ -331,7 +331,7 @@ test('an admitted keyring offers only the remaining connection retry after a fai
   const row = joinedSummary('idn_sharedvault', 'keyInUse')
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { identities: [], vaults: [row] },
+    listing: { keyrings: [], vaults: [row] },
   })
   const use = vi
     .spyOn(GuidedCloudInventory.prototype, 'use')
@@ -350,7 +350,7 @@ test('an admitted keyring offers only the remaining connection retry after a fai
   expect(view.getByRole('alert').textContent).toBe('Cloud is unavailable')
   expect(view.getByText(en.cloud_inventory.admitted)).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
-  expect(view.queryByTestId('setup-identity-continue')).toBeFalsy()
+  expect(view.queryByTestId('setup-keyring-continue')).toBeFalsy()
   expect(view.queryByTestId('guided-inventory-refresh')).toBeFalsy()
   await fireEvent.click(
     view.getByRole('button', { name: en.cloud_inventory.retry_connection }),
@@ -367,24 +367,24 @@ test('a pending join checks its existing request and never offers a second reque
   }
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
-    listing: { identities: [], vaults: [row] },
+    listing: { keyrings: [], vaults: [row] },
   })
   const act = vi
     .spyOn(GuidedCloudInventory.prototype, 'act')
     .mockResolvedValue({ kind: GuidedInventoryKind.Refresh })
   const { view } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
-  expect(view.getByTestId('provider-identity-standing').textContent).toBe(
+  expect(view.getByTestId('provider-keyring-standing').textContent).toBe(
     en.access_check.identity_requested,
   )
   expect(view.getAllByText(en.access_check.identity_requested)).toHaveLength(1)
-  expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
+  expect(view.queryByTestId('setup-keyring-join')).toBeFalsy()
   expect(view.queryByTestId('inventory-open-vault')).toBeFalsy()
   await fireEvent.click(
     view.getByRole('button', { name: en.cloud_inventory.check_join }),
   )
   expect(act.mock.calls).toMatchObject([
-    [{ choice: { identity: row.identity }, decision: 'finishJoining' }],
+    [{ choice: { keyring: row.keyring }, decision: 'finishJoining' }],
   ])
   expect(
     (await view.findByTestId('guided-inventory-backup')).hasAttribute(
@@ -396,24 +396,24 @@ test('a pending join checks its existing request and never offers a second reque
 test('duplicate, unique and unnamed keyrings use distinct readable headings without repeating identifiers', async () => {
   const row = summary('store_othervault1', { state: 'locked' })
   const name = { state: 'named', name: 'Personal' } as const
-  const first = { ...row, identity: { ...row.identity, name } }
-  const empty: typeof row.identity = {
-    ...row.identity,
-    identityId: 'idn_approvedabc',
+  const first = { ...row, keyring: { ...row.keyring, name } }
+  const empty: typeof row.keyring = {
+    ...row.keyring,
+    keyringId: 'idn_approvedabc',
     name,
     shortId: 'approved',
     words: ['birch', 'harbor', 'maple'],
   }
-  const unique: typeof row.identity = {
+  const unique: typeof row.keyring = {
     ...empty,
-    identityId: 'idn_gardenparty',
+    keyringId: 'idn_gardenparty',
     shortId: 'gardenpa',
     name: { state: 'named', name: 'Garden' },
     words: ['moss', 'cherry', 'dune'],
   }
-  const unnamed: typeof row.identity = {
+  const unnamed: typeof row.keyring = {
     ...empty,
-    identityId: 'idn_legacyentry',
+    keyringId: 'idn_legacyentry',
     shortId: 'legacyen',
     name: { state: 'unknown' },
     words: [],
@@ -422,41 +422,39 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
     kind: GuidedInventoryKind.Loaded,
     listing: {
       vaults: [first],
-      identities: [empty, unique, unnamed].map((identity) => ({
-        identity,
+      keyrings: [empty, unique, unnamed].map((keyring) => ({
+        keyring,
         details: KeyringDetailsFixture.unavailable(),
       })),
     },
   })
   const { view, onBackup } = show()
-  const groups = await view.findAllByTestId('setup-identity')
+  const groups = await view.findAllByTestId('setup-keyring')
   expect(groups).toHaveLength(4)
   expect(view.getByTestId('guided-inventory-title').textContent).toContain('4')
-  function groupFor(identityId: string) {
-    const group = groups.find((row) => row.dataset.identityId === identityId)
+  function groupFor(keyringId: string) {
+    const group = groups.find((row) => row.dataset.keyringId === keyringId)
     if (!group) throw new Error('Expected keyring disclosure')
     return group
   }
-  const family = groupFor(first.identity.identityId)
-  const guest = groupFor(empty.identityId)
-  for (const identity of [first.identity, empty, unique, unnamed]) {
-    const group = groupFor(identity.identityId)
+  const family = groupFor(first.keyring.keyringId)
+  const guest = groupFor(empty.keyringId)
+  for (const keyring of [first.keyring, empty, unique, unnamed]) {
+    const group = groupFor(keyring.keyringId)
     const toggle = within(group).getByTestId('inventory-keyring-toggle')
     const id = within(group).getByTestId('inventory-keyring-id')
-    const name = within(group).queryByTestId('provider-vault-identity')
-    expect(id.textContent).toContain(
-      identity.words.join('-') || identity.shortId,
-    )
+    const name = within(group).queryByTestId('provider-vault-keyring')
+    expect(id.textContent).toContain(keyring.words.join('-') || keyring.shortId)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    if (identity.name.state === 'unknown') {
+    if (keyring.name.state === 'unknown') {
       expect(name).toBeFalsy()
       expect(id.parentElement?.children.length).toBe(1)
     } else {
-      expect(name?.textContent).toBe(identity.name.name)
+      expect(name?.textContent).toBe(keyring.name.name)
       expect(id.parentElement?.children.length).toBe(2)
     }
-    const primary = identity === unique ? name : id
-    expect(group.querySelector('.identity .primary')).toBe(primary)
+    const primary = keyring === unique ? name : id
+    expect(group.querySelector('.keyring .primary')).toBe(primary)
     expect(id.parentElement?.firstElementChild).toBe(primary)
   }
   await fireEvent.click(within(guest).getByTestId('inventory-keyring-toggle'))
@@ -479,7 +477,7 @@ test('unavailable repository must be created and read successfully before backup
     .mockResolvedValueOnce({ kind: GuidedInventoryKind.RepositoryUnavailable })
     .mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
-      listing: { vaults: [], identities: [] },
+      listing: { vaults: [], keyrings: [] },
     })
   const create = vi
     .spyOn(GuidedCloudInventory.prototype, 'createRepository')
@@ -539,17 +537,17 @@ test('unaddressed iCloud offers creation without claiming that its account is em
 })
 
 test.each([en, ru])(
-  'separates the listed keyrings from the local sync action using the signed identity ID',
+  'separates the listed keyrings from the local sync action using the signed keyring ID',
   async (locale) => {
     const row = joinedSummary('idn_sharedvault', 'keyInUse')
-    row.identity.name = { state: 'named', name: 'Personal' }
+    row.keyring.name = { state: 'named', name: 'Personal' }
     vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
-      listing: { identities: [], vaults: [row] },
+      listing: { keyrings: [], vaults: [row] },
     })
     const { view, vault, onBackup } = show()
     vault.translations = JSON.stringify(locale)
-    const groups = await view.findByTestId('setup-identity-list')
+    const groups = await view.findByTestId('setup-keyring-list')
     expect(
       view.getByRole('heading', {
         name: locale.cloud_inventory.in_drive + ' 1',
@@ -563,11 +561,11 @@ test.each([en, ru])(
     expect(action.textContent).not.toContain(
       locale.cloud_inventory.set_up_keyring,
     )
-    vault.identityControl.view = {
-      kind: IdentityControlViewKind.Ready,
+    vault.keyringControl.view = {
+      kind: KeyringControlViewKind.Ready,
       snapshot: {
-        identityId: 'idn_independent',
-        identityLabel: 'Personal',
+        keyringId: 'idn_independent',
+        keyringLabel: 'Personal',
         standing: 'member',
         members: [],
         devices: [],
@@ -588,10 +586,10 @@ test.each([en, ru])(
     ).toBe(action)
     // Beside listed keyrings the create row is a slim row: its icon only.
     expect(action.querySelectorAll('svg')).toHaveLength(1)
-    const active = vault.identityControl.view.snapshot
-    vault.identityControl.view = {
-      kind: IdentityControlViewKind.Ready,
-      snapshot: { ...active, identityId: row.identity.identityId },
+    const active = vault.keyringControl.view.snapshot
+    vault.keyringControl.view = {
+      kind: KeyringControlViewKind.Ready,
+      snapshot: { ...active, keyringId: row.keyring.keyringId },
     }
     await tick()
     expect(
@@ -622,7 +620,7 @@ test.each([en, ru])(
     const second = joinedSummary('idn_secondvault', 'keyInUse')
     vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
-      listing: { identities: [], vaults: [first, second] },
+      listing: { keyrings: [], vaults: [first, second] },
     })
     let finish: (outcome: GuidedInventoryAction) => void = () => {}
     const use = vi
@@ -635,12 +633,12 @@ test.each([en, ru])(
       )
     const { view, vault } = show()
     vault.translations = JSON.stringify(locale)
-    const cards = await view.findAllByTestId('setup-identity')
+    const cards = await view.findAllByTestId('setup-keyring')
     const selected = cards.find(
-      (card) => card.dataset.identityId === first.identity.identityId,
+      (card) => card.dataset.keyringId === first.keyring.keyringId,
     )
     const other = cards.find(
-      (card) => card.dataset.identityId === second.identity.identityId,
+      (card) => card.dataset.keyringId === second.keyring.keyringId,
     )
     if (!selected || !other) throw new Error('Expected two keyring choices')
     for (const card of cards)
@@ -686,19 +684,19 @@ test.each([en, ru])(
 
 test('a legacy vault reference can connect the local keyring without claiming an existing keyring log', async () => {
   const row = summary('store_othervault1', { state: 'locked' })
-  row.identity.log = { state: 'absent' }
+  row.keyring.log = { state: 'absent' }
   const read = vi
     .spyOn(GuidedCloudInventory.prototype, 'read')
     .mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
-      listing: { identities: [], vaults: [row] },
+      listing: { keyrings: [], vaults: [row] },
     })
   const { vault, view, onBackup } = show()
-  vault.identityControl.view = {
-    kind: IdentityControlViewKind.Ready,
+  vault.keyringControl.view = {
+    kind: KeyringControlViewKind.Ready,
     snapshot: {
-      identityId: row.identity.identityId,
-      identityLabel: 'Personal',
+      keyringId: row.keyring.keyringId,
+      keyringLabel: 'Personal',
       standing: 'member',
       members: [],
       devices: [],
@@ -726,9 +724,9 @@ test('a legacy vault reference can connect the local keyring without claiming an
   read.mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
     listing: {
-      identities: [
+      keyrings: [
         {
-          identity: row.identity,
+          keyring: row.keyring,
           details: KeyringDetailsFixture.unavailable(),
         },
       ],
@@ -739,13 +737,13 @@ test('a legacy vault reference can connect the local keyring without claiming an
   expect(
     (await view.findByTestId('guided-inventory-backup')).textContent,
   ).toContain(en.cloud_inventory.connect_keyring)
-  const keyring = joinedSummary(row.identity.identityId, 'keyInUse')
+  const keyring = joinedSummary(row.keyring.keyringId, 'keyInUse')
   read.mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
     listing: {
-      identities: [
+      keyrings: [
         {
-          identity: keyring.identity,
+          keyring: keyring.keyring,
           details: KeyringDetailsFixture.unavailable(),
         },
       ],
@@ -772,7 +770,7 @@ test.each(['requested', 'notAsked'] as const)(
       .spyOn(GuidedCloudInventory.prototype, 'read')
       .mockResolvedValue({
         kind: GuidedInventoryKind.Loaded,
-        listing: { identities: [], vaults: [row] },
+        listing: { keyrings: [], vaults: [row] },
       })
     vi.spyOn(GuidedCloudInventory.prototype, 'act').mockResolvedValue({
       kind: GuidedInventoryKind.Refresh,
@@ -783,20 +781,20 @@ test.each(['requested', 'notAsked'] as const)(
     await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
     if (state === 'notAsked') {
       expect(view.getByTestId('guided-inventory-backup')).toBeTruthy()
-      await fireEvent.click(view.getByTestId('setup-identity-join'))
+      await fireEvent.click(view.getByTestId('setup-keyring-join'))
     }
-    expect(await view.findByTestId('setup-identity-check')).toBeTruthy()
-    expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
+    expect(await view.findByTestId('setup-keyring-check')).toBeTruthy()
+    expect(view.queryByTestId('setup-keyring-join')).toBeFalsy()
     const create = view.getByTestId('guided-inventory-backup')
     expect(
       view.getByRole('button', { name: en.cloud_inventory.set_up_keyring }),
     ).toBe(create)
     expect(create.hasAttribute('disabled')).toBe(false)
-    expect(view.getByTestId('setup-identity-list').contains(create)).toBe(true)
+    expect(view.getByTestId('setup-keyring-list').contains(create)).toBe(true)
     read.mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
       listing: {
-        identities: [],
+        keyrings: [],
         vaults: [joinedSummary('idn_waitinghere', 'denied')],
       },
     })
@@ -811,7 +809,7 @@ test.each(['never', 'words', 'directory'] as const)(
     const row = joinedSummary('idn_waitinghere', 'notAsked')
     vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
-      listing: { identities: [], vaults: [row] },
+      listing: { keyrings: [], vaults: [row] },
     })
     const admitted = vi
       .spyOn(GuidedCloudInventory.prototype, 'connectAdmitted')
@@ -830,27 +828,27 @@ test.each(['never', 'words', 'directory'] as const)(
           { id: 'app_recoverysafe', label: 'Safe', strength: 'standard' },
         ],
       })
-      vi.spyOn(manager, 'begin_identity_join').mockResolvedValue('current-key')
-      vi.spyOn(manager, 'recover_identity_with_passphrase').mockImplementation(
+      vi.spyOn(manager, 'begin_keyring_join').mockResolvedValue('current-key')
+      vi.spyOn(manager, 'recover_keyring_with_passphrase').mockImplementation(
         async () => {
           if (switched === 'words')
             vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
           return { state: 'accepted' }
         },
       )
-      vi.spyOn(IdentityDirectoryLoader.prototype, 'reload').mockImplementation(
+      vi.spyOn(KeyringDirectoryLoader.prototype, 'reload').mockImplementation(
         async () => {
           if (switched === 'directory')
             vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
         },
       )
       const follow = vi
-        .spyOn(vault.identityControl, 'followInviteJoin')
-        .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+        .spyOn(vault.keyringControl, 'followInviteJoin')
+        .mockResolvedValue(ok(KeyringActionOutcome.Completed))
       vault.keyringRecovery = {
         kind: KeyringRecoveryKind.Words,
         join: {
-          identityId: row.identity.identityId,
+          keyringId: row.keyring.keyringId,
           label: 'Test family',
           guidedDraft: vault.providerDraft,
           source: {
@@ -873,7 +871,7 @@ test.each(['never', 'words', 'directory'] as const)(
         expect(admitted).not.toHaveBeenCalled()
       } else {
         await vi.waitFor(() =>
-          expect(admitted).toHaveBeenCalledWith(row.identity.identityId),
+          expect(admitted).toHaveBeenCalledWith(row.keyring.keyringId),
         )
         expect(follow).toHaveBeenCalledOnce()
       }

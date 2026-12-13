@@ -4,7 +4,7 @@ import {
   connectLocalVault,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   forceVaultQuiescentForE2e,
-  openIdentityPanel,
+  openKeyringPanel,
   openOnboardDevicePanel,
   pickOnboardInviteAccount,
   seedExtraOauthFileProviders,
@@ -17,7 +17,7 @@ import {
   e2eAccount,
 } from './helpers'
 
-test.describe('identity onboarding provider picker', () => {
+test.describe('keyring onboarding provider picker', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/app/')
     await clearBrowserVault(page)
@@ -25,26 +25,26 @@ test.describe('identity onboarding provider picker', () => {
     await connectLocalVault(page)
   })
 
-  test('asks for a sync provider before an identity code can be created', async ({
+  test('asks for a sync provider before a keyring code can be created', async ({
     page,
   }) => {
-    // The identity panel leads with a sync provider and holds adding a device
+    // The keyring panel leads with a sync provider and holds adding a device
     // until one exists.
-    await openIdentityPanel(page)
-    await expect(page.getByTestId('identity-action-add-sync')).toHaveAttribute(
+    await openKeyringPanel(page)
+    await expect(page.getByTestId('keyring-action-add-sync')).toHaveAttribute(
       'data-lead',
       'true',
     )
-    const addDevice = page.getByTestId('identity-action-add-device')
+    const addDevice = page.getByTestId('keyring-action-add-device')
     await expect(addDevice).toBeDisabled()
-    await expect(page.getByTestId('identity-panel-devices')).toContainText(
+    await expect(page.getByTestId('keyring-panel-devices')).toContainText(
       'Connect your cloud first',
     )
 
     // The flow itself, reached by its route, starts at the same step.
     await openOnboardDevicePanel(page)
 
-    await expect(page.getByTestId('onboard-no-identity-mount')).toBeVisible({
+    await expect(page.getByTestId('onboard-no-keyring-mount')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
     await expect(page.getByTestId('onboard-device-submit')).toHaveCount(0)
@@ -63,14 +63,14 @@ test.describe('identity onboarding provider picker', () => {
     await openOnboardDevicePanel(page)
     await expect(page).toHaveURL(/\/identity\/devices\/add\?from=overview$/)
     await page.goBack()
-    await expect(page.getByTestId('identity-overview')).toBeVisible()
+    await expect(page.getByTestId('keyring-overview')).toBeVisible()
     await page.goForward()
     await page.getByTestId('add-device-back').click()
     await expect(page).toHaveURL(/\/identity$/)
-    await expect(page.getByTestId('identity-overview')).toBeVisible()
+    await expect(page.getByTestId('keyring-overview')).toBeVisible()
   })
 
-  test('creates codes through an identity mount with a generated passphrase', async ({
+  test('creates codes through a keyring mount with a generated passphrase', async ({
     page,
   }) => {
     await seedOauthFileSyncProvidersWhileUnlocked(page)
@@ -103,7 +103,7 @@ test.describe('identity onboarding provider picker', () => {
     expect((await issued.innerText()) === rerolled).toBe(true)
   })
 
-  test('shows file and account hints for multiple oauth-file identity mounts', async ({
+  test('shows file and account hints for multiple oauth-file keyring mounts', async ({
     page,
   }) => {
     const personalToken = 'ya29.e2e-personal-access-token-secret'
@@ -136,7 +136,7 @@ test.describe('identity onboarding provider picker', () => {
     }
 
     await page.reload()
-    await expect(page.getByTestId('identity-vault-row').first()).toBeVisible({
+    await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
     await unlockVaultOnLogin(page)

@@ -10,7 +10,7 @@ import {
   expandSettingsSection,
   installGoogleOAuthMock,
   listLocalVaultEntries,
-  openIdentityPanel,
+  openKeyringPanel,
   openLoginProviderSetup,
   openStorageSettings,
   openVaultPage,
@@ -42,7 +42,7 @@ async function openDriveVaultList(page: Page, target: LocalFileSyncE2eTarget) {
   })
 }
 
-test.describe('an identity another browser keeps in the Nook folder', () => {
+test.describe('a keyring another browser keeps in the Nook folder', () => {
   test.setTimeout(180_000)
 
   let contextA: BrowserContext
@@ -56,7 +56,7 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     contextB = await createIsolatedContext(browser)
     deviceA = await contextA.newPage()
     deviceB = await contextB.newPage()
-    target = createSyncTarget('', 'identity-choice', E2eSyncProviderId.File)
+    target = createSyncTarget('', 'keyring-choice', E2eSyncProviderId.File)
   })
 
   test.afterAll(async () => {
@@ -71,7 +71,7 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
   }) => {
     const renamedName = 'Shared travel keyring'
 
-    // Signing in to an empty backup cannot create an identity or advance to saving.
+    // Signing in to an empty backup cannot create a keyring or advance to saving.
     await installSyncRemote(deviceA, target)
     await installGoogleOAuthMock(deviceA, target.pat)
     await deviceA.goto('/vault')
@@ -104,7 +104,7 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     )
     await disableVaultIdleLock(deviceA)
     await openVaultPage(deviceA)
-    await addSecret(deviceA, uniqueSecretKey('identity-choice'), 'kept-by-a')
+    await addSecret(deviceA, uniqueSecretKey('keyring-choice'), 'kept-by-a')
     await waitForSyncRemoteState(
       target,
       (snapshot) => snapshot.secretIds.length >= 1,
@@ -112,15 +112,15 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     const [vaultA] = await listLocalVaultEntries(deviceA)
     if (!vaultA?.store_id) throw new Error('browser A lists no vault')
 
-    await openIdentityPanel(deviceA)
+    await openKeyringPanel(deviceA)
     const fingerprint = deviceA
-      .getByTestId('identity-card-words')
+      .getByTestId('keyring-card-words')
       .locator('span')
       .last()
     await expect(fingerprint).toHaveText(/^[a-z]+-[a-z]+-[a-z]+$/)
     const keyringWords = await fingerprint.innerText()
     const createdName = await deviceA
-      .getByTestId('identity-card-label')
+      .getByTestId('keyring-card-label')
       .innerText()
 
     const freshContext = await createIsolatedContext(browser)
@@ -133,14 +133,14 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
       await reader.getByTestId('provider-option-oauth-file').click()
       await reader.getByTestId('google-sign-in-btn').click()
       await waitForGoogleOAuthSignedIn(reader)
-      const card = reader.getByTestId('provider-identity')
+      const card = reader.getByTestId('provider-keyring')
       await expect(reader.getByTestId('google-drive-vaults')).toContainText(
         enLocale.existing_backup.found,
       )
       await expect(reader.getByTestId('connect-provider-btn')).toHaveCount(0)
       await expect(card).toHaveAttribute('data-standing', 'unchecked')
       await expect(card.locator('[data-decision="addToBrowser"]')).toBeVisible()
-      await expect(card.getByTestId('provider-vault-identity')).toHaveText(
+      await expect(card.getByTestId('provider-vault-keyring')).toHaveText(
         keyringWords,
       )
       await expect(card.getByTestId('receiver-keyring-detail')).toHaveText(
@@ -150,16 +150,16 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
       await freshContext.close()
     }
 
-    await openIdentityPanel(deviceA)
-    await deviceA.getByTestId('identity-overview-rename').click()
-    await deviceA.getByTestId('identity-rename-input').fill(renamedName)
-    await deviceA.getByTestId('identity-rename-save').click()
-    await expect(deviceA.getByTestId('identity-rename-input')).toHaveCount(0)
-    await expect(deviceA.getByTestId('identity-card-label')).toHaveText(
+    await openKeyringPanel(deviceA)
+    await deviceA.getByTestId('keyring-overview-rename').click()
+    await deviceA.getByTestId('keyring-rename-input').fill(renamedName)
+    await deviceA.getByTestId('keyring-rename-save').click()
+    await expect(deviceA.getByTestId('keyring-rename-input')).toHaveCount(0)
+    await expect(deviceA.getByTestId('keyring-card-label')).toHaveText(
       renamedName,
     )
 
-    // Browser B has its own identity and lists the same Nook folder.
+    // Browser B has its own keyring and lists the same Nook folder.
     await installSyncRemote(deviceB, target)
     await deviceB.goto('/app/')
     await clearBrowserVault(deviceB)
@@ -169,27 +169,27 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await deviceB.setViewportSize({ width: 1440, height: 900 })
     await openDriveVaultList(deviceB, target)
 
-    // A's identity is listed once; B's passkey is not a member of it, so
+    // A's keyring is listed once; B's passkey is not a member of it, so
     // its one action asks to join. Nothing is planned or decided.
-    const identityA = deviceB.getByTestId('setup-identity')
-    await expect(identityA).toHaveCount(1)
-    const cardWidth = await identityA.evaluate(
+    const keyringA = deviceB.getByTestId('setup-keyring')
+    await expect(keyringA).toHaveCount(1)
+    const cardWidth = await keyringA.evaluate(
       (card) => card.getBoundingClientRect().width,
     )
     expect(cardWidth).toBeLessThanOrEqual(512)
-    await expect(identityA).toHaveAttribute('data-setup', 'requestToJoin')
-    await expect(identityA.getByTestId('provider-vault-identity')).toHaveText(
+    await expect(keyringA).toHaveAttribute('data-setup', 'requestToJoin')
+    await expect(keyringA.getByTestId('provider-vault-keyring')).toHaveText(
       renamedName,
     )
     await expect(
-      identityA.getByTestId('provider-identity-facts').locator(':scope > span'),
+      keyringA.getByTestId('provider-keyring-facts').locator(':scope > span'),
     ).toHaveText(keyringWords)
-    await expect(
-      identityA.getByTestId('provider-identity-standing'),
-    ).toHaveText(enLocale.first_run.identity_not_member)
-    const devices = identityA.getByTestId('provider-keyring-devices')
+    await expect(keyringA.getByTestId('provider-keyring-standing')).toHaveText(
+      enLocale.first_run.identity_not_member,
+    )
+    const devices = keyringA.getByTestId('provider-keyring-devices')
     const deviceSummary = devices.locator(':scope > summary')
-    await expect(identityA.getByTestId('keyring-origin')).toContainText(
+    await expect(keyringA.getByTestId('keyring-origin')).toContainText(
       new URL(deviceA.url()).origin,
     )
     await expect(deviceSummary).toHaveText(enLocale.workspace.section_devices)
@@ -198,7 +198,7 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await expect(devices).toContainText(enLocale.provider_vaults.devices_locked)
     await expect(devices.getByRole('listitem')).toHaveCount(0)
     await expect(devices).not.toContainText(/[0-9a-f]{16}/)
-    const vaults = identityA.getByTestId('provider-keyring-vaults')
+    const vaults = keyringA.getByTestId('provider-keyring-vaults')
     const vaultSummary = vaults.locator(':scope > summary')
     await expect(vaultSummary).toHaveText(
       enLocale.provider_vaults.vaults_disclosure.replace('{count}', '1'),
@@ -214,14 +214,14 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     )
     await expect(vaults.getByRole('list').getByRole('button')).toHaveCount(0)
     await expect(
-      identityA.getByTestId('provider-identity-find-passkey'),
+      keyringA.getByTestId('provider-keyring-find-passkey'),
     ).toHaveCount(0)
-    await expect(identityA.getByTestId('setup-identity-join')).toHaveCount(1)
-    await expect(deviceB.getByTestId('provider-identity-decision')).toHaveCount(
+    await expect(keyringA.getByTestId('setup-keyring-join')).toHaveCount(1)
+    await expect(deviceB.getByTestId('provider-keyring-decision')).toHaveCount(
       0,
     )
 
-    // Or the identity in use is saved there as a new identity.
+    // Or the keyring in use is saved there as a new keyring.
     const create = deviceB.getByTestId('connect-provider-btn')
     await expect(create).toContainText(enLocale.first_run.sync_create_title)
     await expect(create).toContainText(

@@ -26,9 +26,9 @@ function renderPage() {
 
 const passkeyOpens: CredentialCheckReport = {
   credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
-  identities: [
+  keyrings: [
     {
-      identityId: 'idn_personalide',
+      keyringId: 'idn_personalide',
       words: ['amber', 'falcon', 'tide'],
       name: { state: 'named', name: 'Personal' },
       devices: { state: 'Locked' },
@@ -42,7 +42,7 @@ const passkeyOpens: CredentialCheckReport = {
       ],
     },
     {
-      identityId: 'idn_otheridenti',
+      keyringId: 'idn_otheridenti',
       words: ['ripple', 'canvas', 'orbit'],
       name: { state: 'unknown' },
       devices: { state: 'Locked' },
@@ -80,7 +80,7 @@ describe('Check access page', () => {
     // Under the checked key, one row per keyring: a passkey opens a keyring
     // with every vault it keeps, so those vaults are listed under it; a
     // keyring it does not open shows only its ID.
-    const [personal, other] = view.getAllByTestId('access-check-identity')
+    const [personal, other] = view.getAllByTestId('access-check-keyring')
     expect(personal?.textContent).toContain('Personal')
     expect(personal?.textContent).toContain('amber-falcon-tide')
     expect(personal?.textContent).toContain('Family')
@@ -89,7 +89,7 @@ describe('Check access page', () => {
       other?.querySelectorAll('[data-testid="access-check-vault"]'),
     ).toHaveLength(0)
     const outcomes = view
-      .getAllByTestId('access-check-identity')
+      .getAllByTestId('access-check-keyring')
       .map((row) => row.dataset.outcome)
     expect(outcomes).toEqual(['opens', 'doesNotOpen'])
     expect(view.getByTestId('access-check-credential').textContent).toContain(
@@ -172,7 +172,7 @@ describe('Check access sources', () => {
     const [first, second] = view.getAllByTestId('access-check-credential')
     for (const card of [first, second])
       expect(
-        card?.querySelectorAll('[data-testid="access-check-identity"]'),
+        card?.querySelectorAll('[data-testid="access-check-keyring"]'),
       ).toHaveLength(2)
   })
 })

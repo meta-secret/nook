@@ -14,7 +14,7 @@ export enum BrowserProtection {
   NotPrepared = 'not-prepared',
 }
 
-export enum IdentityState {
+export enum KeyringState {
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Unlocked = 'unlocked',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
@@ -100,8 +100,8 @@ export interface AccessScenario {
   label: string
   protection: BrowserProtection
   protectionLabel: string
-  identity: IdentityState
-  identityLabel: string
+  keyring: KeyringState
+  keyringLabel: string
   passkey: PasskeyFacts
   device: DeviceKeyFacts
   vaults: VaultLink[]
@@ -161,8 +161,8 @@ const unlockedScenario: AccessScenario = {
   label: 'One vault',
   protection: BrowserProtection.PasskeyRecoverable,
   protectionLabel: 'Passkey · recoverable identity',
-  identity: IdentityState.Unlocked,
-  identityLabel: 'Identity unlocked',
+  keyring: KeyringState.Unlocked,
+  keyringLabel: 'Identity unlocked',
   passkey: {
     name: AccessScenarioView.known('Nook device'),
     fingerprint: AccessScenarioView.known('passkey_ae216c2ef5247a37'),
@@ -199,8 +199,8 @@ const sharedScenario: AccessScenario = {
   label: 'Several vaults',
   protection: BrowserProtection.PasskeyHighSecurity,
   protectionLabel: 'Passkey · high security',
-  identity: IdentityState.Unlocked,
-  identityLabel: 'Identity unlocked',
+  keyring: KeyringState.Unlocked,
+  keyringLabel: 'Identity unlocked',
   passkey: {
     name: AccessScenarioView.known('Work laptop'),
     fingerprint: AccessScenarioView.known('passkey_31b7d90c14ee6b02'),
@@ -255,8 +255,8 @@ const unpreparedScenario: AccessScenario = {
   label: 'New browser',
   protection: BrowserProtection.NotPrepared,
   protectionLabel: 'Not prepared yet',
-  identity: IdentityState.Missing,
-  identityLabel: 'No identity on this browser',
+  keyring: KeyringState.Missing,
+  keyringLabel: 'No identity on this browser',
   passkey: {
     name: AccessScenarioView.notObserved('No passkey yet'),
     fingerprint: AccessScenarioView.notObserved(

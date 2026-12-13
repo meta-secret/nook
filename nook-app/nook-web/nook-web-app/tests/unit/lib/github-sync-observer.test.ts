@@ -15,8 +15,8 @@ import {
 } from '../../../e2e/helpers'
 
 const eventDigest = 'A'.repeat(43)
-const identityDir = `${GITHUB_PROVIDER_ROOT}/idn_observeride`
-const vaultDir = `${identityDir}/store_observervau`
+const keyringDir = `${GITHUB_PROVIDER_ROOT}/idn_observeride`
+const vaultDir = `${keyringDir}/store_observervau`
 const eventsDir = `${vaultDir}/events`
 const eventPath = `${eventsDir}/${eventDigest}.yaml`
 const contents = 'https://api.github.com/repos/owner/observer-test/contents'
@@ -34,7 +34,7 @@ operations:
       id: observed-secret
       type: login
       ciphertext: encrypted-value
-      identity_fingerprint: fixture-identity
+      identity_fingerprint: fixture-keyring
       fingerprint: fixture-version
 signature: ed25519:${'0'.repeat(128)}
 `
@@ -57,16 +57,16 @@ describe('waitForVaultYaml GitHub observer', () => {
       if (url === 'https://api.github.com/user') {
         return response({ login: 'owner' })
       }
-      // The repository files each vault under the identity that wrote it.
+      // The repository files each vault under the keyring that wrote it.
       const listings = new Map<string, unknown[]>([
         [
           `${contents}/${GITHUB_PROVIDER_ROOT}`,
-          [{ name: 'idn_observeride', path: identityDir, type: 'dir' }],
+          [{ name: 'idn_observeride', path: keyringDir, type: 'dir' }],
         ],
         [
-          `${contents}/${identityDir}`,
+          `${contents}/${keyringDir}`,
           [
-            { name: 'log', path: `${identityDir}/log`, type: 'dir' },
+            { name: 'log', path: `${keyringDir}/log`, type: 'dir' },
             { name: 'store_observervau', path: vaultDir, type: 'dir' },
           ],
         ],
@@ -96,8 +96,8 @@ describe('waitForVaultYaml GitHub observer', () => {
 
     expect(snapshot.secretIds).toEqual(['observed-secret'])
     expect(requests).toContain(`${contents}/${eventsDir}`)
-    // An identity's control log is never read as vault events.
-    expect(requests).not.toContain(`${contents}/${identityDir}/log/events`)
+    // A keyring's control log is never read as vault events.
+    expect(requests).not.toContain(`${contents}/${keyringDir}/log/events`)
     expect(requests).toContain(
       `https://api.github.com/repos/owner/observer-test/contents/${eventPath}`,
     )

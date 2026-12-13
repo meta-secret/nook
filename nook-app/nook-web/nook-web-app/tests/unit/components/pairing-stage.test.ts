@@ -41,7 +41,7 @@ describe('adding a device', () => {
     expect(lost.stage).toBe(PairingStage.Cloud)
   })
 
-  test('a key that has not joined the identity stops at the invite step', () => {
+  test('a key that has not joined the keyring stops at the invite step', () => {
     const notMember = new PairingProgress({
       member: false,
       cloudReady: true,

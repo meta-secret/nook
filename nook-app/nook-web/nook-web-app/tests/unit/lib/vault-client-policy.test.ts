@@ -105,7 +105,7 @@ describe('portable vault client policy', () => {
     }
   })
 
-  test('scopes local rows to the active vault and shares identity mounts', () => {
+  test('scopes local rows to the active vault and shares keyring mounts', () => {
     const scope = NookManagerStoreScope.scoped('store-a')
     try {
       expect(
