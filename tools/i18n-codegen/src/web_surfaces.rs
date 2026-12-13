@@ -3,14 +3,28 @@ mod release_routes;
 
 use crate::render::{HEADER, Output, pascal_case, typescript_string};
 use release_routes::ReleaseRoute;
-use std::{collections::BTreeMap, error::Error, fmt::Write, fs, path::Path};
+use std::{collections::BTreeMap, fmt::Write, fs, path::Path};
 
-pub(crate) fn outputs(root: &Path) -> Result<Vec<Output>, Box<dyn Error>> {
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum WebSurfaceError {
+    #[error("conflicting release chooser route {0}")]
+    ConflictingRoute(&'static str),
+    #[error("cannot encode release routes: {0}")]
+    EncodeRoutes(#[source] serde_json::Error),
+    #[error("cannot read research labels: {0}")]
+    ReadLabels(#[from] std::io::Error),
+    #[error("cannot decode research labels: {0}")]
+    DecodeLabels(#[source] serde_json::Error),
+    #[error("cannot format research labels: {0}")]
+    FormatLabels(#[from] std::fmt::Error),
+}
+
+pub(crate) fn outputs(root: &Path) -> Result<Vec<Output>, WebSurfaceError> {
     let mut routes = Vec::new();
     for route in ReleaseRoute::ALL {
-        for path in route.relative_paths() {
+        for &path in route.relative_paths() {
             if ReleaseRoute::from_relative_path(path) != Some(route) {
-                return Err(format!("conflicting release chooser route {path}").into());
+                return Err(WebSurfaceError::ConflictingRoute(path));
             }
         }
         routes.push(serde_json::json!({
@@ -19,18 +33,20 @@ pub(crate) fn outputs(root: &Path) -> Result<Vec<Output>, Box<dyn Error>> {
             "paths": route.relative_paths(),
         }));
     }
-    let serialized = serde_json::to_string_pretty(&routes)? + "\n";
+    let serialized =
+        serde_json::to_string_pretty(&routes).map_err(WebSurfaceError::EncodeRoutes)? + "\n";
     let routes_output =
         root.join("nook-app/nook-web/nook-web-shared/config/generated-release-routes.json");
     Ok(vec![(routes_output, serialized), research_labels(root)?])
 }
 
 /// The research workflow is an English-only experiment. Render its step labels at build time.
-fn research_labels(root: &Path) -> Result<Output, Box<dyn Error>> {
+fn research_labels(root: &Path) -> Result<Output, WebSurfaceError> {
     let feature =
         root.join("nook-app/nook-web/nook-web-research/src/experiments/vault-auth-workflow");
     let messages: BTreeMap<String, String> =
-        serde_json::from_slice(&fs::read(feature.join("locales/en.json"))?)?;
+        serde_json::from_slice(&fs::read(feature.join("locales/en.json"))?)
+            .map_err(WebSurfaceError::DecodeLabels)?;
     let mut source = format!("{HEADER}\nexport const VAULT_AUTH_STEPS = {{\n");
     for (name, label) in &messages {
         writeln!(
@@ -42,4 +58,28 @@ fn research_labels(root: &Path) -> Result<Output, Box<dyn Error>> {
     }
     source.push_str("} as const\n");
     Ok((feature.join("_shared/generated-step-labels.ts"), source))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_and_malformed_research_labels_are_distinct() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        assert!(matches!(
+            research_labels(root.path()),
+            Err(WebSurfaceError::ReadLabels(source)) if source.kind() == std::io::ErrorKind::NotFound
+        ));
+        let locales = root.path().join(
+            "nook-app/nook-web/nook-web-research/src/experiments/vault-auth-workflow/locales",
+        );
+        fs::create_dir_all(&locales)?;
+        fs::write(locales.join("en.json"), b"{")?;
+        assert!(matches!(
+            research_labels(root.path()),
+            Err(WebSurfaceError::DecodeLabels(source)) if source.is_eof()
+        ));
+        Ok(())
+    }
 }

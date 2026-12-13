@@ -14,15 +14,81 @@ use serde::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    error::Error,
     ffi::OsStr,
     fmt::Write,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, ExitStatus},
 };
 
-type Outputs = Result<Vec<(PathBuf, String)>, Box<dyn Error>>;
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum LandingError {
+    #[error("unclosed landing placeholder")]
+    UnclosedPlaceholder,
+    #[error("invalid landing placeholder in {0}")]
+    InvalidPlaceholder(String),
+    #[error("stray closing brace in {0}")]
+    StrayClosingBrace(String),
+    #[error("invalid landing placeholder: {0}")]
+    UnknownPlaceholder(#[source] DecodeError),
+    #[error("invalid landing attribute: {0}")]
+    UnknownAttribute(#[source] DecodeError),
+    #[error("cannot read landing catalog {}: {source}", .path.display())]
+    ReadCatalog { path: PathBuf, source: io::Error },
+    #[error("invalid landing catalog {}: {source}", .path.display())]
+    InvalidCatalog {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("English and Russian landing keys differ")]
+    LocaleMismatch,
+    #[error("duplicate landing key variant {0}")]
+    DuplicateVariant(String),
+    #[error("unexpected landing placeholders for {0}")]
+    UnexpectedPlaceholders(String),
+    #[error("cannot read landing markup: {0}")]
+    ReadMarkup(#[source] io::Error),
+    #[error("cannot compile landing marker: {0}")]
+    Marker(#[from] regex::Error),
+    #[error("unknown landing markup key {0}")]
+    UnknownMarkupKey(String),
+    #[error("missing landing label {0}")]
+    MissingLabel(&'static str),
+    #[error("cannot format landing keys: {0}")]
+    Format(#[from] std::fmt::Error),
+    #[error("cannot encode landing views: {0}")]
+    EncodeViews(#[source] serde_json::Error),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SelectorError {
+    #[error("could not run {} --version (expected {expected}): {source}", .tool.display())]
+    Probe {
+        tool: PathBuf,
+        expected: &'static str,
+        source: io::Error,
+    },
+    #[error("pre-engine generation requires {expected}; {} --version returned {status}\nstdout: {stdout}\nstderr: {stderr}", .tool.display())]
+    VersionMismatch {
+        tool: PathBuf,
+        expected: &'static str,
+        status: ExitStatus,
+        stdout: String,
+        stderr: String,
+    },
+    #[error("could not create pre-engine workspace: {0}")]
+    Workspace(#[source] io::Error),
+    #[error("could not start pre-engine Rust compiler: {0}")]
+    StartCompiler(#[source] io::Error),
+    #[error("could not compile pre-engine Rust: {status}\n{stderr}")]
+    Compile { status: ExitStatus, stderr: String },
+    #[error("could not start wasm2js: {0}")]
+    StartEmitter(#[source] io::Error),
+    #[error("could not emit pre-engine JS: {status}\n{stderr}")]
+    Emit { status: ExitStatus, stderr: String },
+    #[error("invalid pre-engine JavaScript output: {0}")]
+    Javascript(#[from] std::string::FromUtf8Error),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum RenderAttribute {
@@ -100,36 +166,43 @@ impl LandingLabel {
     ];
 }
 
-fn placeholders(template: &str) -> Result<BTreeSet<Placeholder>, Box<dyn Error>> {
+fn placeholders(template: &str) -> Result<BTreeSet<Placeholder>, LandingError> {
     let mut names = BTreeSet::new();
     let mut text = template;
     while let Some((prefix, tail)) = text.split_once('{') {
-        let (name, rest) = tail.split_once('}').ok_or("unclosed landing placeholder")?;
+        let (name, rest) = tail
+            .split_once('}')
+            .ok_or(LandingError::UnclosedPlaceholder)?;
         if prefix.contains('}') {
-            return Err(format!("invalid landing placeholder in {template}").into());
+            return Err(LandingError::InvalidPlaceholder(template.to_owned()));
         }
-        names.insert(Placeholder::deserialize(
-            StrDeserializer::<DecodeError>::new(name),
-        )?);
+        names.insert(
+            Placeholder::deserialize(StrDeserializer::<DecodeError>::new(name))
+                .map_err(LandingError::UnknownPlaceholder)?,
+        );
         text = rest;
     }
     if text.contains('}') {
-        return Err(format!("stray closing brace in {template}").into());
+        return Err(LandingError::StrayClosingBrace(template.to_owned()));
     }
     Ok(names)
 }
 
-pub(crate) fn outputs(root: &Path) -> Outputs {
+pub(crate) fn outputs(root: &Path) -> Result<Vec<crate::render::Output>, LandingError> {
     let landing = root.join(APP).join("src/landing");
-    let catalogs = [Locale::En, Locale::Ru].map(|locale| -> Result<Messages, Box<dyn Error>> {
+    let catalogs = [Locale::En, Locale::Ru].map(|locale| -> Result<Messages, LandingError> {
         let code = locale.code();
-        let bytes = fs::read(landing.join("locales").join(format!("{code}.json")))?;
-        Ok(catalog::read(&bytes)?)
+        let path = landing.join("locales").join(format!("{code}.json"));
+        let bytes = fs::read(&path).map_err(|source| LandingError::ReadCatalog {
+            path: path.clone(),
+            source,
+        })?;
+        catalog::read(&bytes).map_err(|source| LandingError::InvalidCatalog { path, source })
     });
     let [en, ru] = catalogs;
     let (en, ru) = (en?, ru?);
     if !en.keys().eq(ru.keys()) {
-        return Err("English and Russian landing keys differ".into());
+        return Err(LandingError::LocaleMismatch);
     }
 
     let mut keys = format!("{HEADER}\nexport const LANDING_MESSAGE_KEYS = {{\n");
@@ -137,7 +210,7 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
     for key in en.keys() {
         let name = pascal_case(key);
         if !variants.insert(name.clone()) {
-            return Err(format!("duplicate landing key variant {name}").into());
+            return Err(LandingError::DuplicateVariant(name));
         }
         writeln!(keys, "  {name}: {},", typescript_string(key))?;
         let expected = LandingLabel::ALL
@@ -150,7 +223,7 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
                 .into_iter()
                 .eq(expected.iter().copied())
             {
-                return Err(format!("unexpected landing placeholders for {key}").into());
+                return Err(LandingError::UnexpectedPlaceholders(key.clone()));
             }
         }
     }
@@ -168,7 +241,8 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
     }
     keys.push_str("] as const\n");
 
-    let markup = fs::read_to_string(root.join(APP).join("index.html"))?;
+    let markup =
+        fs::read_to_string(root.join(APP).join("index.html")).map_err(LandingError::ReadMarkup)?;
     let marker = Regex::new(r#"\b(data-i18n(?:-html|-aria-label|-detail)?)="([^"]+)""#)?;
     let targets = marker
         .captures_iter(&markup)
@@ -181,11 +255,12 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
         for (attribute, key) in &targets {
             let text = messages
                 .get(key)
-                .ok_or_else(|| format!("unknown landing markup key {key}"))?;
+                .ok_or_else(|| LandingError::UnknownMarkupKey(key.clone()))?;
             rendered.push(RenderTarget {
                 attribute: RenderAttribute::deserialize(StrDeserializer::<DecodeError>::new(
                     attribute,
-                ))?,
+                ))
+                .map_err(LandingError::UnknownAttribute)?,
                 selector: format!("[{attribute}=\"{key}\"]"),
                 text: text.clone(),
             });
@@ -193,9 +268,7 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
         let mut labels = BTreeMap::new();
         for label in LandingLabel::ALL {
             let key = label.key;
-            let text = messages
-                .get(key)
-                .ok_or_else(|| format!("missing landing label {key}"))?;
+            let text = messages.get(key).ok_or(LandingError::MissingLabel(key))?;
             labels.insert(pascal_case(key), text.clone());
         }
         views.insert(
@@ -206,20 +279,24 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
             },
         );
     }
-    let views = format!("{}\n", serde_json::to_string_pretty(&views)?);
+    let views = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&views).map_err(LandingError::EncodeViews)?
+    );
     Ok(vec![
         (landing.join("generated-message-keys.ts"), keys),
         (landing.join("generated-views.json"), views),
     ])
 }
 
-fn require_tool_version(tool: &OsStr, expected: &str) -> Result<(), Box<dyn Error>> {
-    let name = tool.to_string_lossy();
+fn require_tool_version(tool: &OsStr, expected: &'static str) -> Result<(), SelectorError> {
     let output = Command::new(tool)
         .arg("--version")
         .output()
-        .map_err(|error| {
-            format!("could not run {name} --version (expected {expected}): {error}")
+        .map_err(|source| SelectorError::Probe {
+            tool: PathBuf::from(tool),
+            expected,
+            source,
         })?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success()
@@ -229,16 +306,21 @@ fn require_tool_version(tool: &OsStr, expected: &str) -> Result<(), Box<dyn Erro
     {
         return Ok(());
     }
-    Err(format!(
-        "pre-engine generation requires {expected}; {name} --version returned {}\nstdout: {}\nstderr: {}",
-        output.status, stdout.trim_end(), String::from_utf8_lossy(&output.stderr).trim_end()
-    ).into())
+    Err(SelectorError::VersionMismatch {
+        tool: PathBuf::from(tool),
+        expected,
+        status: output.status,
+        stdout: stdout.trim_end().to_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr)
+            .trim_end()
+            .to_owned(),
+    })
 }
 
 /// Compile just the startup ABI into JavaScript, a checked-in output available
 /// even when the browser cannot instantiate or download the primary WASM engine.
-pub(crate) fn selector_outputs(root: &Path) -> Outputs {
-    let temp = tempfile::tempdir()?;
+pub(crate) fn selector_outputs(root: &Path) -> Result<Vec<crate::render::Output>, SelectorError> {
+    let temp = tempfile::tempdir().map_err(SelectorError::Workspace)?;
     let wasm = temp.path().join("pre_engine.wasm");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     require_tool_version(OsStr::new("wasm2js"), "wasm2js version 131")?;
@@ -259,24 +341,24 @@ pub(crate) fn selector_outputs(root: &Path) -> Outputs {
             "-o",
         ])
         .arg(&wasm)
-        .output()?;
+        .output()
+        .map_err(SelectorError::StartCompiler)?;
     if !output.status.success() {
-        return Err(format!(
-            "could not compile pre-engine Rust: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
+        return Err(SelectorError::Compile {
+            status: output.status,
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        });
     }
     let output = Command::new("wasm2js")
         .arg(wasm)
         .args(["--enable-bulk-memory", "-Oz", "--emscripten"])
-        .output()?;
+        .output()
+        .map_err(SelectorError::StartEmitter)?;
     if !output.status.success() {
-        return Err(format!(
-            "could not emit pre-engine JS: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
+        return Err(SelectorError::Emit {
+            status: output.status,
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        });
     }
     let javascript = String::from_utf8(output.stdout)?;
     let body = javascript
@@ -293,33 +375,41 @@ pub(crate) fn selector_outputs(root: &Path) -> Outputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context;
 
     #[test]
-    fn version_mismatch_reports_tool_output_and_status() {
+    fn version_mismatch_reports_tool_output_and_status() -> anyhow::Result<()> {
         let cargo = OsStr::new(env!("CARGO"));
-        let diagnostic = require_tool_version(cargo, "cargo 0.0.0")
-            .unwrap_err()
-            .to_string();
+        let Err(error @ SelectorError::VersionMismatch { .. }) =
+            require_tool_version(cargo, "cargo 0.0.0")
+        else {
+            anyhow::bail!("expected a mismatched cargo version");
+        };
+        let diagnostic = error.to_string();
         assert!(diagnostic.contains("requires cargo 0.0.0"));
         assert!(diagnostic.contains("--version returned"));
         assert!(diagnostic.contains("stdout: cargo "));
         assert!(diagnostic.contains("stderr:"));
+        Ok(())
     }
 
-    fn fixture(locale: &Messages, russian: &Messages, html: &str) -> tempfile::TempDir {
-        let root = tempfile::tempdir().expect("fixture root");
+    fn fixture(
+        locale: &Messages,
+        russian: &Messages,
+        html: &str,
+    ) -> anyhow::Result<tempfile::TempDir> {
+        let root = tempfile::tempdir()?;
         let app = root.path().join(APP);
         let locales = app.join("src/landing/locales");
-        fs::create_dir_all(&locales).expect("create landing locales");
+        fs::create_dir_all(&locales)?;
         for (name, data) in [("en", locale), ("ru", russian)] {
             fs::write(
                 locales.join(format!("{name}.json")),
-                serde_json::to_vec(data).unwrap(),
-            )
-            .unwrap();
+                serde_json::to_vec(data)?,
+            )?;
         }
-        fs::write(app.join("index.html"), html).unwrap();
-        root
+        fs::write(app.join("index.html"), html)?;
+        Ok(root)
     }
 
     fn messages() -> Messages {
@@ -351,29 +441,41 @@ mod tests {
     }
 
     #[test]
-    fn language_gaps_and_variant_name_collisions_fail_generation() {
+    fn language_gaps_and_variant_name_collisions_fail_generation() -> anyhow::Result<()> {
         let en = messages();
         let mut ru = en.clone();
         ru.remove("meta.title");
-        assert!(
-            outputs(fixture(&en, &ru, "").path())
-                .unwrap_err()
-                .to_string()
-                .contains("keys differ")
-        );
-
+        assert!(matches!(
+            outputs(fixture(&en, &ru, "")?.path()),
+            Err(LandingError::LocaleMismatch)
+        ));
         let mut colliding = en;
         colliding.insert("meta_title".to_owned(), "duplicate variant".to_owned());
-        assert!(
-            outputs(fixture(&colliding, &colliding, "").path())
-                .unwrap_err()
-                .to_string()
-                .contains("duplicate landing key variant")
-        );
+        assert!(matches!(
+            outputs(fixture(&colliding, &colliding, "")?.path()),
+            Err(LandingError::DuplicateVariant(name)) if name == "MetaTitle"
+        ));
+        Ok(())
     }
 
     #[test]
-    fn malformed_or_inconsistent_format_placeholders_fail_generation() {
+    fn placeholder_diagnostics_distinguish_syntax_from_unknown_names() {
+        assert!(matches!(
+            placeholders("{version"),
+            Err(LandingError::UnclosedPlaceholder)
+        ));
+        assert!(matches!(
+            placeholders("{Version}"),
+            Err(LandingError::UnknownPlaceholder(_))
+        ));
+        assert!(matches!(
+            placeholders("{version}}"),
+            Err(LandingError::StrayClosingBrace(_))
+        ));
+    }
+
+    #[test]
+    fn malformed_or_inconsistent_format_placeholders_fail_generation() -> anyhow::Result<()> {
         for text in [
             "{channel}",
             "{channel}{count}",
@@ -386,35 +488,35 @@ mod tests {
             let en = messages();
             let mut ru = en.clone();
             ru.insert("extension.install_status".to_owned(), text.to_owned());
-            assert!(outputs(fixture(&en, &ru, "").path()).is_err(), "{text}");
+            assert!(outputs(fixture(&en, &ru, "")?.path()).is_err(), "{text}");
         }
+        Ok(())
     }
 
     #[test]
-    fn renders_each_known_markup_target_and_rejects_unknown_paths() {
+    fn renders_each_known_markup_target_and_rejects_unknown_paths() -> anyhow::Result<()> {
         let en = messages();
         let mut ru = en.clone();
         ru.insert("meta.title".to_owned(), "Русский заголовок".to_owned());
-        let root = fixture(&en, &ru, r#"<h1 data-i18n="meta.title"></h1>"#);
-        let generated = outputs(root.path()).unwrap();
+        let root = fixture(&en, &ru, r#"<h1 data-i18n="meta.title"></h1>"#)?;
+        let generated = outputs(root.path())?;
         let views = generated
             .iter()
             .find(|(p, _)| p.ends_with("generated-views.json"))
-            .unwrap();
-        let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.1).unwrap();
+            .context("missing generated views")?;
+        let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.1)?;
         assert_eq!(views["ru"].targets[0].attribute, RenderAttribute::Text);
         assert_eq!(views["ru"].targets[0].text, "Русский заголовок");
         assert_eq!(
             views["ru"].targets[0].selector,
             r#"[data-i18n="meta.title"]"#
         );
-        let missing = fixture(&en, &ru, r#"<h1 data-i18n="missing.key"></h1>"#);
-        assert!(
-            outputs(missing.path())
-                .unwrap_err()
-                .to_string()
-                .contains("unknown landing markup key")
-        );
+        let missing = fixture(&en, &ru, r#"<h1 data-i18n="missing.key"></h1>"#)?;
+        assert!(matches!(
+            outputs(missing.path()),
+            Err(LandingError::UnknownMarkupKey(key)) if key == "missing.key"
+        ));
+        Ok(())
     }
 
     #[test]

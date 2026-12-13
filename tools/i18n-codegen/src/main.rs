@@ -14,11 +14,64 @@ use serde::{
 };
 use std::{
     collections::BTreeSet,
-    env,
-    error::Error,
-    fs, io,
+    env, fs, io,
     path::{Path, PathBuf},
+    process::ExitCode,
 };
+
+#[derive(Debug, thiserror::Error)]
+enum CodegenError {
+    #[error("expected generate, check, generate-selector or check-selector")]
+    MissingCommand,
+    #[error("unknown i18n codegen command: {raw}")]
+    UnknownCommand { raw: String, source: DecodeError },
+    #[error("too many arguments")]
+    ExtraArguments,
+    #[error("cannot locate current directory: {0}")]
+    CurrentDirectory(#[source] io::Error),
+    #[error("cannot resolve checkout {}: {source}", .path.display())]
+    ResolveCheckout { path: PathBuf, source: io::Error },
+    #[error("run inside the Nook checkout or specify its path")]
+    MissingCheckout,
+    #[error(transparent)]
+    Output(#[from] OutputError),
+    #[error(transparent)]
+    Catalog(#[from] catalogs::CatalogError),
+    #[error(transparent)]
+    Render(#[from] render::RenderError),
+    #[error(transparent)]
+    Landing(#[from] landing::LandingError),
+    #[error(transparent)]
+    Selector(#[from] landing::SelectorError),
+    #[error(transparent)]
+    Web(#[from] web_surfaces::WebSurfaceError),
+    #[error(transparent)]
+    Extension(#[from] extension::ExtensionError),
+    #[error(transparent)]
+    Check(#[from] check::CheckError),
+}
+
+#[derive(Debug, thiserror::Error)]
+enum OutputError {
+    #[error("output path has no parent: {}", .0.display())]
+    MissingParent(PathBuf),
+    #[error("cannot create {}: {source}", .path.display())]
+    CreateDirectory { path: PathBuf, source: io::Error },
+    #[error("cannot write {}: {source}", .path.display())]
+    Write { path: PathBuf, source: io::Error },
+    #[error("cannot check {}: {source}", .path.display())]
+    Read { path: PathBuf, source: io::Error },
+    #[error("stale generated file {}", .0.display())]
+    Stale(PathBuf),
+    #[error("duplicate generated output {}", .0.display())]
+    Duplicate(PathBuf),
+    #[error("cannot list generated categories in {}: {source}", .path.display())]
+    ListCategories { path: PathBuf, source: io::Error },
+    #[error("obsolete generated category {}", .0.display())]
+    ObsoleteCategory(PathBuf),
+    #[error("cannot remove obsolete generated category {}: {source}", .path.display())]
+    RemoveCategory { path: PathBuf, source: io::Error },
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -30,9 +83,13 @@ enum Command {
 }
 
 impl Command {
-    fn parse(raw: &str) -> Result<Self, String> {
-        Self::deserialize(StrDeserializer::<DecodeError>::new(raw))
-            .map_err(|_| format!("unknown i18n codegen command: {raw}"))
+    fn parse(raw: &str) -> Result<Self, CodegenError> {
+        Self::deserialize(StrDeserializer::<DecodeError>::new(raw)).map_err(|source| {
+            CodegenError::UnknownCommand {
+                raw: raw.to_owned(),
+                source,
+            }
+        })
     }
 }
 
@@ -43,27 +100,40 @@ enum Action {
 }
 
 impl Action {
-    fn sync(self, path: &Path, expected: &str) -> Result<(), Box<dyn Error>> {
+    fn sync(self, path: &Path, expected: &str) -> Result<(), OutputError> {
         match self {
             Self::Generate => {
-                let parent = path.parent().ok_or("output path has no parent")?;
-                fs::create_dir_all(parent)?;
-                fs::write(path, expected)?;
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| OutputError::MissingParent(path.to_owned()))?;
+                fs::create_dir_all(parent).map_err(|source| OutputError::CreateDirectory {
+                    path: parent.to_owned(),
+                    source,
+                })?;
+                fs::write(path, expected).map_err(|source| OutputError::Write {
+                    path: path.to_owned(),
+                    source,
+                })?;
             }
             Self::Check => match fs::read_to_string(path) {
                 Ok(text) if text == expected => {}
-                Ok(_) => return Err(format!("stale generated file {}", path.display()).into()),
-                Err(e) => return Err(format!("cannot check {}: {e}", path.display()).into()),
+                Ok(_) => return Err(OutputError::Stale(path.to_owned())),
+                Err(source) => {
+                    return Err(OutputError::Read {
+                        path: path.to_owned(),
+                        source,
+                    });
+                }
             },
         }
         Ok(())
     }
 
-    fn files(self, outputs: &[Output]) -> Result<BTreeSet<PathBuf>, Box<dyn Error>> {
+    fn files(self, outputs: &[Output]) -> Result<BTreeSet<PathBuf>, OutputError> {
         let mut paths = BTreeSet::new();
         for (path, expected) in outputs {
             if !paths.insert(path.clone()) {
-                return Err(format!("duplicate generated output {}", path.display()).into());
+                return Err(OutputError::Duplicate(path.clone()));
             }
             self.sync(path, expected)?;
         }
@@ -74,16 +144,20 @@ impl Action {
         self,
         root: &Path,
         expected: &BTreeSet<PathBuf>,
-    ) -> Result<(), Box<dyn Error>> {
-        for entry in fs::read_dir(root.join(CATEGORY_DIR))? {
-            let path = entry?.path();
+    ) -> Result<(), OutputError> {
+        let directory = root.join(CATEGORY_DIR);
+        let list = |source| OutputError::ListCategories {
+            path: directory.clone(),
+            source,
+        };
+        for entry in fs::read_dir(&directory).map_err(list)? {
+            let path = entry.map_err(list)?.path();
             if path.extension().is_some_and(|ext| ext == "rs") && !expected.contains(&path) {
                 match self {
-                    Self::Generate => fs::remove_file(&path)?,
+                    Self::Generate => fs::remove_file(&path)
+                        .map_err(|source| OutputError::RemoveCategory { path, source })?,
                     Self::Check => {
-                        return Err(
-                            format!("obsolete generated category {}", path.display()).into()
-                        );
+                        return Err(OutputError::ObsoleteCategory(path));
                     }
                 }
             }
@@ -92,33 +166,37 @@ impl Action {
     }
 }
 
-fn repo_root() -> io::Result<PathBuf> {
-    env::current_dir()?
+fn repo_root() -> Result<PathBuf, CodegenError> {
+    env::current_dir()
+        .map_err(CodegenError::CurrentDirectory)?
         .ancestors()
         .find(|path| path.join("nook-app/nook-web").is_dir())
         .map(Path::to_path_buf)
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "run inside the Nook checkout or specify its path",
-            )
-        })
+        .ok_or(CodegenError::MissingCheckout)
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    execute(env::args().skip(1))
+fn main() -> ExitCode {
+    match execute(env::args().skip(1)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
-fn execute(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
-    let command = args
-        .next()
-        .ok_or("expected generate, check, generate-selector or check-selector")?;
+fn execute(mut args: impl Iterator<Item = String>) -> Result<(), CodegenError> {
+    let command = args.next().ok_or(CodegenError::MissingCommand)?;
     let root = match args.next() {
-        Some(path) => PathBuf::from(path).canonicalize()?,
+        Some(path) => {
+            let path = PathBuf::from(path);
+            path.canonicalize()
+                .map_err(|source| CodegenError::ResolveCheckout { path, source })?
+        }
         None => repo_root()?,
     };
     if args.next().is_some() {
-        return Err("too many arguments".into());
+        return Err(CodegenError::ExtraArguments);
     }
     let action = match Command::parse(&command)? {
         Command::Generate => Action::Generate,
@@ -163,7 +241,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn commands_decode_exactly_at_the_cli_boundary() -> Result<(), String> {
+    fn commands_decode_exactly_at_the_cli_boundary() -> Result<(), CodegenError> {
         assert_eq!(Command::parse("generate")?, Command::Generate);
         assert_eq!(Command::parse("check")?, Command::Check);
         assert_eq!(
@@ -178,46 +256,59 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_operations_and_extraneous_arguments() -> Result<(), Box<dyn Error>> {
+    fn rejects_unknown_operations_and_extraneous_arguments() -> Result<(), CodegenError> {
         let root = repo_root()?.display().to_string();
-        assert!(execute(Vec::new().into_iter()).is_err());
-        let error =
-            execute(["typo".to_owned(), root.clone()].into_iter()).expect_err("unknown command");
-        assert!(error.to_string().contains("unknown i18n codegen command"));
-        let error = execute(["check".to_owned(), root, "excess".to_owned()].into_iter())
-            .expect_err("extra argument");
-        assert!(error.to_string().contains("too many arguments"));
+        assert!(matches!(
+            execute(Vec::new().into_iter()),
+            Err(CodegenError::MissingCommand)
+        ));
+        assert!(matches!(
+            execute(["typo".to_owned(), root.clone()].into_iter()),
+            Err(CodegenError::UnknownCommand { raw, .. }) if raw == "typo"
+        ));
+        assert!(matches!(
+            execute(["check".to_owned(), root, "excess".to_owned()].into_iter()),
+            Err(CodegenError::ExtraArguments)
+        ));
         Ok(())
     }
 
     #[test]
-    fn check_validates_the_real_checkout() -> Result<(), Box<dyn Error>> {
+    fn check_validates_the_real_checkout() -> Result<(), CodegenError> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         execute(["check".to_owned(), root.display().to_string()].into_iter())
     }
 
     #[test]
-    fn generated_files_detect_drift_and_clean_removed_categories() -> Result<(), Box<dyn Error>> {
+    fn generated_files_detect_drift_and_clean_removed_categories() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = directory.path();
         let path = root.join(CATEGORY_DIR).join("sample.rs");
         let outputs = [(path.clone(), "first".to_owned())];
-        assert!(Action::Check.files(&outputs).is_err());
+        assert!(matches!(
+            Action::Check.files(&outputs),
+            Err(OutputError::Read { path: missing, source }) if missing == path && source.kind() == io::ErrorKind::NotFound
+        ));
         let current = Action::Generate.files(&outputs)?;
         Action::Check.files(&outputs)?;
         fs::write(&path, "stale")?;
-        assert!(Action::Check.files(&outputs).is_err());
+        assert!(matches!(
+            Action::Check.files(&outputs),
+            Err(OutputError::Stale(file)) if file == path
+        ));
         let stale = path.with_file_name("old.rs");
         fs::write(&stale, "")?;
-        assert!(Action::Check.obsolete_categories(root, &current).is_err());
+        assert!(matches!(
+            Action::Check.obsolete_categories(root, &current),
+            Err(OutputError::ObsoleteCategory(file)) if file == stale
+        ));
         Action::Generate.obsolete_categories(root, &current)?;
         assert!(!stale.try_exists()?);
         assert!(path.try_exists()?);
-        assert!(
-            Action::Generate
-                .files(&[outputs[0].clone(), outputs[0].clone()])
-                .is_err()
-        );
+        assert!(matches!(
+            Action::Generate.files(&[outputs[0].clone(), outputs[0].clone()]),
+            Err(OutputError::Duplicate(file)) if file == path
+        ));
         Ok(())
     }
 }
