@@ -444,19 +444,6 @@ impl NookVaultManager {
         Ok(())
     }
 
-    /// Name the open vault from its event log before the first unlock that
-    /// projects it, as a device that joined the identity does.
-    pub(in crate::manager) async fn adopt_vault_name_from_events(
-        &mut self,
-    ) -> Result<(), NookError> {
-        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-        let graph = store.load_graph(&self.vault.store_id)?;
-        let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        self.adopt_projected_vault_name(projection.vault_name)?;
-        self.event_log.observe_graph(&graph);
-        Ok(())
-    }
-
     /// The browser's vault list shows the name the event log carries.
     pub(in crate::manager) async fn label_local_vault_with_projected_name(
         &self,

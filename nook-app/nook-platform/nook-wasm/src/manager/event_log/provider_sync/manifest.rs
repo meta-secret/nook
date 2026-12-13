@@ -3,7 +3,7 @@
 use super::outbox::{PendingManifest, PublicationOrder};
 use super::{
     BTreeSet, EventId, EventStorageBytes, NookDatabase, NookError, NookVaultManager,
-    PreparedProvider,
+    PreparedProvider, PullPurpose,
 };
 use crate::manager::prepared_provider::{CloudPublication, NativeAdmission};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
@@ -46,7 +46,8 @@ impl NookVaultManager {
         if !remote.is_subset(&inventory.available()) {
             // Merge and project newly advertised security changes before a
             // local writer can publish into this namespace.
-            self.merge_provider_inventory(&remote).await?;
+            self.merge_provider_inventory(&remote, PullPurpose::Sync)
+                .await?;
         }
         let local = NookDatabase::load_local_event_store_strict(&self.vault.store_id).await?;
         let graph = local.load_graph(&self.vault.store_id)?;
@@ -327,7 +328,9 @@ mod tests {
                 .await?
                 .is_empty()
         );
-        let outcome = manager.merge_provider_inventory(&listed).await?;
+        let outcome = manager
+            .merge_provider_inventory(&listed, PullPurpose::Sync)
+            .await?;
         assert!(matches!(outcome, VaultPull::ManifestRepair));
         manager.event_log.key_epoch.clear();
         assert!(manager.authorize_manifest_writer(&graph).await.is_err());

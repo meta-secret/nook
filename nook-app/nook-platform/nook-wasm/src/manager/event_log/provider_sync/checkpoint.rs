@@ -154,7 +154,7 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("name fixture"))?;
         manager
-            .persist_merged_remote_events(&[], Admission::Ordinary)
+            .persist_merged_remote_events(&[], Admission::Ordinary, super::super::PullPurpose::Sync)
             .await?;
         let mut inventory = VaultEventPersistence::new(&manager.vault.store_id)
             .inventory()
