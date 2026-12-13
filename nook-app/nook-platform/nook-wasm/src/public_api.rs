@@ -11,6 +11,7 @@ use nook_core::CompactToken;
 use nook_core::SecretId;
 use nook_core::StorageProvider;
 use nook_core::{PasswordGenerationOptions, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
+use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod generation;
@@ -195,10 +196,10 @@ pub fn generate_password(
     secret: &str,
     unix_seconds: u64,
 ) -> Result<String, crate::NookRejection> {
-    Ok(NookTotpCode::authenticator_from_secret(secret)?
+    let mut current = NookTotpCode::authenticator_from_secret(secret)?
         .current_code(unix_seconds.into())
-        .map_err(NookError::from)?
-        .code)
+        .map_err(NookError::from)?;
+    Ok(mem::take(&mut current.code))
 }
 
 /// Verify a TOTP code against a base32 secret with a ±1-step window.

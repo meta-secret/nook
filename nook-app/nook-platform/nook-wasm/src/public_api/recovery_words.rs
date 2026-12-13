@@ -3,17 +3,25 @@ use nook_core::{RecoveryWordCount, RecoveryWordTyping};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroize;
 
 /// The word being typed into a recovery words field and the list words it
 /// may be. Rust reads the field: the word being typed follows the last space
 /// or hyphen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct NookRecoveryWordTyping {
     /// The word being typed; empty right after a separator.
     pub current: String,
     /// List words that start with it, at most the limit asked for.
     pub suggestions: Vec<String>,
+}
+
+impl Drop for NookRecoveryWordTyping {
+    fn drop(&mut self) {
+        self.current.zeroize();
+        self.suggestions.zeroize();
+    }
 }
 
 /// Read what was typed into a recovery words field so far: the word being

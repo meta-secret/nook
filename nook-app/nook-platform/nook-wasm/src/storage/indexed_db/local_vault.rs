@@ -269,6 +269,7 @@ impl SaveVaultBlobRequest<'_> {
         label: RegistryLabelUpdate<'_>,
     ) -> Result<(), NookError> {
         let SaveVaultBlobRequest { store_id, content } = self;
+        nook_core::VaultFormatDocument::new(content).validate_for_storage()?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: &NookDatabase::vault_blob_key(store_id),
             value: content,

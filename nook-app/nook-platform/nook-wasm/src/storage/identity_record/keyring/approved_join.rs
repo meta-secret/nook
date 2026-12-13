@@ -62,6 +62,7 @@ impl ApprovedIdentityJoin<'_> {
             .require_protected()?
             .open_signing_seed(self.app_key)?;
         let signer = SigningIdentity::from_seed_hex_stored(seed.as_str())?;
+        drop(seed);
         let local_log = Self::local_log(events, local_id).await?;
         // A concurrent sync may have brought in a revocation after discovery.
         let log = NookDatabase::load_identity_log_from_store(IdentityLogRead {

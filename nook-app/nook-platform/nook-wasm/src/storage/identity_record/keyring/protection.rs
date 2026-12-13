@@ -17,15 +17,14 @@ use crate::IdentityDbEnsureLocalIdentityInDirectory;
 #[cfg(test)]
 use crate::IdentityDbSaveNewProtectedLocalIdentity;
 use crate::IdentityDbWriteIdentityDirectory;
-use crate::KeyringDbKeyringDeleteKey;
 use crate::KeyringDbKeyringReadString;
 use crate::KeyringDbLoadKeyringForStore;
 use crate::KeyringDbValidateKeyringDirectoryBinding;
 use crate::KeyringDbWriteKeyring;
 use crate::storage::identity_record::{NewIdentityScope, PENDING_SIMPLE_GENESIS_KEY, recovery};
+use crate::storage::indexed_db;
 #[cfg(test)]
 use crate::storage::indexed_db::StoredStringRecord;
-use crate::storage::{event_db, indexed_db};
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
 use nook_core::{
@@ -91,7 +90,7 @@ impl<'a> ProtectedIdentityPublication<'a> {
             keyring,
             identity_id: ensured.value.identity_id,
             seed_origin: match signer {
-                MemberSigner::Installation => SigningSeedOrigin::AdoptSessionSigner,
+                MemberSigner::Installation => SigningSeedOrigin::ExistingInstallation,
                 MemberSigner::Passkey(seed) => SigningSeedOrigin::Passkey(seed),
             },
         })
@@ -254,9 +253,12 @@ mod tests {
     use super::*;
     use crate::storage::event_db;
     use crate::storage::identity_record;
+    use crate::storage::identity_record::{
+        IdentityDbSaveProtectedMember, LocalIdentitySigner, ProtectedIdentityTarget,
+    };
     use crate::storage::identity_record::{recovery, simple_genesis};
 
-    use nook_core::AppKey;
+    use nook_core::{AppKey, StoredSigningSeed};
 
     use rexie::TransactionMode;
 
@@ -272,6 +274,75 @@ mod tests {
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    #[wasm_bindgen_test]
+    async fn only_an_authenticated_unchanged_entry_can_retire_its_legacy_duplicate()
+    -> anyhow::Result<()> {
+        NookDatabase::clear_vault_db().await?;
+        let (app_key, wrapped, saved) = PinIdentityFixture {
+            label: "Historical",
+            pin: "old-pin",
+        }
+        .create()
+        .await?;
+        let changed =
+            DeviceIdentityProtection::new(&app_key.secret_string()).with_pin("different-pin")?;
+        let refused = NookDatabase::save_protected_member(IdentityDbSaveProtectedMember {
+            app_key: &app_key,
+            record: &changed,
+            label: "Historical",
+            signer: MemberSigner::Installation,
+            target: ProtectedIdentityTarget::Existing,
+        })
+        .await;
+        assert!(matches!(refused, Err(NookError::Refusal(_))));
+        let keyring = NookDatabase::load_keyring().await?;
+        let seed = keyring
+            .entry(&saved.identity.identity_id)
+            .require_protected()?
+            .open_signing_seed(&app_key)?;
+        NookDatabase::idb_put_string(IdbPutStringRequest {
+            key: event_db::SIGNING_SEED_KEY,
+            value: seed.as_str(),
+        })
+        .await?;
+        let signer = || LocalIdentitySigner { app_key: &app_key };
+        assert!(signer().load_after_unlock(&changed).await.is_err());
+        assert!(matches!(
+            NookDatabase::load_signing_seed().await?,
+            StoredSigningSeed::Stored(_)
+        ));
+        assert_eq!(
+            signer().load_after_unlock(&wrapped).await?,
+            saved.signing_public_key
+        );
+        assert!(matches!(
+            NookDatabase::load_signing_seed().await?,
+            StoredSigningSeed::Missing
+        ));
+        NookDatabase::idb_put_string(IdbPutStringRequest {
+            key: event_db::SIGNING_SEED_KEY,
+            value: &"77".repeat(32),
+        })
+        .await?;
+        assert_eq!(
+            signer().load_after_unlock(&wrapped).await?,
+            saved.signing_public_key
+        );
+        assert!(matches!(
+            NookDatabase::load_signing_seed().await?,
+            StoredSigningSeed::Stored(_)
+        ));
+        NookDatabase::clear_vault_db().await?;
+        Ok(())
+    }
 
     struct PinIdentityFixture<'a> {
         label: &'a str,
@@ -326,7 +397,7 @@ mod tests {
             NookDatabase::idb_get_string(identity_record::IDENTITY_DIRECTORY_KEY).await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: event_db::SIGNING_SEED_KEY,
-            value: &saved.signing_seed,
+            value: "unrelated-legacy-fixture",
         })
         .await?;
         let db = NookDatabase::open_nook_database().await?;
@@ -355,7 +426,7 @@ mod tests {
             .prepare(ProtectedIdentitySelection {
                 keyring,
                 identity_id: saved.identity.identity_id,
-                seed_origin: SigningSeedOrigin::AdoptSessionSigner,
+                seed_origin: SigningSeedOrigin::ExistingInstallation,
             })
             .await?;
         }
@@ -384,7 +455,7 @@ mod tests {
                 context: "Test seed"
             })
             .await?,
-            StoredStringRecord::Stored((saved.signing_seed.as_str()).to_owned())
+            StoredStringRecord::Stored("unrelated-legacy-fixture".to_owned())
         );
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Prepared test completion error: {error:?}"))

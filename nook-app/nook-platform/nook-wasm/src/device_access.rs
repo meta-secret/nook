@@ -860,12 +860,9 @@ mod browser_tests {
     async fn companion_session_projects_verified_vault_evidence_from_compatibility_profile()
     -> Result<(), crate::NookError> {
         NookDatabase::clear_vault_db().await?;
-        let companion_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let companion_id = DeviceId::parse(companion_key.app_id().as_str())
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let store_id = nook_core::StoreId::generate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let companion_key = AppKey::generate()?;
+        let companion_id = DeviceId::parse(companion_key.app_id().as_str())?;
+        let store_id = nook_core::StoreId::generate()?;
         let mut identity = IdentityRecord::create_with_app_key(
             "Companion",
             &companion_key,
@@ -876,9 +873,14 @@ mod browser_tests {
             .generate_vault_dek(store_id.clone())
             .map_err(|error| NookError::Database(error.to_string()))?;
         identity = opened_identity.identity;
+        let snapshot = nook_core::VaultRecordSet::serialize_yaml_with_store(
+            &[],
+            nook_core::VaultStoreIdentityRef::Assigned(store_id.as_str()),
+            nook_core::VaultVersionWrite::Initial,
+        )?;
         NookDatabase::save_vault_blob(SaveVaultBlobRequest {
             store_id: store_id.as_str(),
-            content: "encrypted-vault",
+            content: snapshot.as_str(),
         })
         .await?;
         device_access::VerifiedVaultAccessUpdate {

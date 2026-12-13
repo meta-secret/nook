@@ -10,12 +10,13 @@ use crate::KeyringDbLoadKeyringForStore;
 use crate::storage::event_db;
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{NookDatabase, NookError};
-use nook_core::LocalIdentityProtection;
 use nook_core::{
     AppId, AppKey, DeviceSigningPublicKey, IdentityDirectory, IdentityId, SigningIdentity,
     SigningSeedHex,
 };
+use nook_core::{LocalIdentityProtection, WrappedDeviceIdentity};
 use rexie::{Store, TransactionMode};
+use zeroize::Zeroizing;
 
 /// Where a newly protected member's event signer comes from.
 #[derive(Clone, Copy)]
@@ -28,8 +29,8 @@ pub(crate) enum MemberSigner<'a> {
 }
 /// Where an unprotected identity's signing seed comes from.
 pub(super) enum SigningSeedOrigin<'a> {
-    /// Adopt the signer this session already signs with.
-    AdoptSessionSigner,
+    /// Provision only an installation with no prior signing or vault evidence.
+    ExistingInstallation,
     NewIdentity,
     /// The protecting passkey's derived signer.
     Passkey(&'a SigningSeedHex),
@@ -57,7 +58,7 @@ pub(super) struct IdentitySigningSource<'a> {
 /// use nook_wasm::storage::identity_record::keyring::signing::CheckedIdentitySigningMaterial;
 /// ```
 pub(super) struct CheckedIdentitySigningMaterial {
-    seed: String,
+    seed: Zeroizing<String>,
     public_key: DeviceSigningPublicKey,
 }
 impl CheckedIdentitySigningMaterial {
@@ -69,8 +70,37 @@ impl CheckedIdentitySigningMaterial {
     pub(super) fn public_key(&self) -> &DeviceSigningPublicKey {
         &self.public_key
     }
+    /// Only call after opening an existing protected entry or verifying its
+    /// replacement in this same transaction. A singleton may belong to a
+    /// different identity. Never delete it on the strength of key presence.
+    pub(super) async fn retire_matching_legacy_seed(&self, store: &Store) -> Result<(), NookError> {
+        let StoredStringRecord::Stored(raw) =
+            NookDatabase::keyring_read_string(KeyringDbKeyringReadString {
+                store,
+                key: event_db::SIGNING_SEED_KEY,
+                context: "Legacy signing seed",
+            })
+            .await?
+        else {
+            return Ok(());
+        };
+        let seed = Zeroizing::new(raw);
+        let matches = SigningIdentity::from_seed_hex_stored(&seed)
+            .is_ok_and(|signing| signing.public_key() == self.public_key);
+        drop(seed);
+        if matches {
+            NookDatabase::keyring_delete_key(KeyringDbKeyringDeleteKey {
+                store,
+                key: event_db::SIGNING_SEED_KEY,
+                context: "Legacy signing seed",
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     #[must_use]
-    pub(super) fn into_seed(self) -> String {
+    pub(super) fn into_seed(self) -> Zeroizing<String> {
         self.seed
     }
 }
@@ -91,55 +121,43 @@ impl IdentitySigningSource<'_> {
         let existing = self.existing;
         let app_key = self.app_key;
         let legacy_signing_public_key = self.established;
-        let seed = match existing {
+        let seed = Zeroizing::new(match existing {
             LocalIdentityProtection::Protected(entry) => entry
                 .open_signing_seed(app_key)
                 .map_err(|error| NookError::Database(error.to_string()))?
                 .into_inner(),
-            // A passkey member signs with the signer its passkey derives; an
-            // established signer that differs fails the check below.
-            LocalIdentityProtection::Unprotected
-                if let SigningSeedOrigin::Passkey(seed) = self.origin =>
-            {
-                seed.as_str().to_owned()
-            }
-            LocalIdentityProtection::Unprotected
-                if matches!(self.origin, SigningSeedOrigin::AdoptSessionSigner) =>
-            {
-                match NookDatabase::keyring_read_string(KeyringDbKeyringReadString {
-                    store,
-                    key: event_db::SIGNING_SEED_KEY,
-                    context: "Session signing seed",
-                })
-                .await?
-                {
-                    StoredStringRecord::Stored(seed) => seed,
-                    StoredStringRecord::MissingKey
-                        if matches!(
-                            legacy_signing_public_key,
-                            DeviceSigningPublicKey::Unavailable
-                        ) && matches!(self.vaults, IdentityVaultEvidence::Empty) =>
+            LocalIdentityProtection::Unprotected => match self.origin {
+                SigningSeedOrigin::Passkey(seed) => seed.as_str().to_owned(),
+                SigningSeedOrigin::ExistingInstallation => {
+                    if !matches!(
+                        legacy_signing_public_key,
+                        DeviceSigningPublicKey::Unavailable
+                    ) || matches!(self.vaults, IdentityVaultEvidence::Established)
+                        || store
+                            .key_exists(event_db::SIGNING_SEED_KEY.into())
+                            .await
+                            .map_err(|_| {
+                                NookError::IndexedDb(
+                                    "Cannot inspect legacy signer presence".to_owned(),
+                                )
+                            })?
                     {
-                        SigningIdentity::generate()
-                            .map_err(|error| NookError::Database(error.to_string()))?
-                            .1
-                            .as_str()
-                            .to_owned()
-                    }
-                    StoredStringRecord::MissingKey => {
                         return Err(NookError::Database(
-                    "Identity with signing or vault evidence is missing its established signing seed"
-                        .to_owned(),
-                ));
+                            "Identity with signing or vault evidence requires its protected signer"
+                                .to_owned(),
+                        ));
                     }
+                    SigningIdentity::generate()
+                        .map_err(|error| NookError::Database(error.to_string()))?
+                        .1
+                        .into_inner()
                 }
-            }
-            LocalIdentityProtection::Unprotected => SigningIdentity::generate()
-                .map_err(|error| NookError::Database(error.to_string()))?
-                .1
-                .as_str()
-                .to_owned(),
-        };
+                SigningSeedOrigin::NewIdentity => SigningIdentity::generate()
+                    .map_err(|error| NookError::Database(error.to_string()))?
+                    .1
+                    .into_inner(),
+            },
+        });
         let signing = SigningIdentity::from_seed_hex_stored(&seed)
             .map_err(|error| NookError::Database(error.to_string()))?;
         let signing_public_key = signing.public_key();
@@ -183,8 +201,27 @@ impl IdentitySigningEvidence<'_> {
 pub(crate) struct LocalIdentitySigner<'a> {
     pub(crate) app_key: &'a AppKey,
 }
+enum ProtectedEntryCheck<'a> {
+    Session,
+    Unlocked(&'a WrappedDeviceIdentity),
+}
 impl LocalIdentitySigner<'_> {
-    pub(crate) async fn load_or_create(self) -> Result<String, NookError> {
+    pub(crate) async fn load_protected(self) -> Result<Zeroizing<String>, NookError> {
+        Ok(self.load(ProtectedEntryCheck::Session).await?.into_seed())
+    }
+    pub(crate) async fn load_after_unlock(
+        self,
+        expected: &WrappedDeviceIdentity,
+    ) -> Result<DeviceSigningPublicKey, NookError> {
+        Ok(self
+            .load(ProtectedEntryCheck::Unlocked(expected))
+            .await?
+            .public_key)
+    }
+    async fn load(
+        self,
+        check: ProtectedEntryCheck<'_>,
+    ) -> Result<CheckedIdentitySigningMaterial, NookError> {
         let app_key = self.app_key;
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
@@ -208,6 +245,13 @@ impl LocalIdentitySigner<'_> {
             .ok_or_else(|| {
                 NookError::Database("App key has no protected local keyring entry".to_owned())
             })?;
+        if let ProtectedEntryCheck::Unlocked(expected) = check
+            && expected != existing.wrapped_app_key()
+        {
+            return Err(NookError::Database(
+                "Protected identity changed during unlock".to_owned(),
+            ));
+        }
         let identity_id = existing.identity_id().clone();
         let evidence = IdentitySigningEvidence {
             directory: &directory,
@@ -220,22 +264,17 @@ impl LocalIdentitySigner<'_> {
             store: &store,
             existing: LocalIdentityProtection::Protected(existing),
             app_key,
-            origin: SigningSeedOrigin::AdoptSessionSigner,
+            origin: SigningSeedOrigin::ExistingInstallation,
             established: &established,
             vaults,
         }
         .check()
         .await?;
-        NookDatabase::keyring_delete_key(KeyringDbKeyringDeleteKey {
-            store: &store,
-            key: event_db::SIGNING_SEED_KEY,
-            context: "Session signing seed",
-        })
-        .await?;
+        signing.retire_matching_legacy_seed(&store).await?;
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Identity signing key completion error: {error:?}"))
         })?;
-        Ok(signing.into_seed())
+        Ok(signing)
     }
 }
 #[cfg(test)]
@@ -283,7 +322,7 @@ mod tests {
                 store: &store,
                 existing: LocalIdentityProtection::Unprotected,
                 app_key: &app_key,
-                origin: SigningSeedOrigin::AdoptSessionSigner,
+                origin: SigningSeedOrigin::ExistingInstallation,
                 established: &self.established,
                 vaults: IdentityVaultEvidence::Empty,
             }
@@ -309,18 +348,18 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn checked_material_preserves_the_exact_session_seed() -> Result<(), NookError> {
+    async fn matching_public_key_does_not_authorize_plaintext_seed_adoption()
+    -> Result<(), NookError> {
         let seed = "11".repeat(32);
         let signing = SigningIdentity::from_seed_hex_stored(&seed)
             .map_err(|error| NookError::Database(error.to_string()))?;
         let material = SessionSeedFixture {
-            seed: seed.clone(),
+            seed,
             established: signing.public_key(),
         }
         .check()
-        .await?;
-        assert_eq!(material.public_key(), &signing.public_key());
-        assert_eq!(material.into_seed(), seed);
+        .await;
+        assert!(matches!(material, Err(NookError::Database(_))));
         Ok(())
     }
 
@@ -348,9 +387,7 @@ mod tests {
         }
         .check()
         .await;
-        assert!(
-            matches!(mismatched, Err(NookError::Database(message)) if message == "Signing seed does not match the established signing public key")
-        );
+        assert!(matches!(mismatched, Err(NookError::Database(_))));
         Ok(())
     }
 
@@ -378,7 +415,7 @@ mod tests {
             store: &store,
             existing: LocalIdentityProtection::Unprotected,
             app_key: &app_key,
-            origin: SigningSeedOrigin::AdoptSessionSigner,
+            origin: SigningSeedOrigin::ExistingInstallation,
             established: &DeviceSigningPublicKey::Unavailable,
             vaults: IdentityVaultEvidence::Established,
         }

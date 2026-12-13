@@ -75,7 +75,22 @@ impl PendingIdentityReconciliationV2 {
             })?;
         Ok(PendingIdentityReconciliationVersions::V2(stored).curr())
     }
+    pub(super) fn validate_for_storage(&self) -> Result<(), NookError> {
+        match &self.progress {
+            PendingIdentityReconciliationProgress::Prepared { plan_envelope }
+            | PendingIdentityReconciliationProgress::EpochCommitted { plan_envelope, .. } => {
+                if !AgeArmoredCiphertext::is_recipient_envelope(plan_envelope.as_str()) {
+                    return Err(NookError::invariant(
+                        "Invalid protected reconciliation plan",
+                    ));
+                }
+            }
+            PendingIdentityReconciliationProgress::Committed { .. } => {}
+        }
+        Ok(())
+    }
     pub(super) fn encode(&self) -> Result<String, NookError> {
+        self.validate_for_storage()?;
         serde_json::to_string(self).map_err(|_| {
             NookError::IndexedDb("Identity reconciliation marker encode error.".to_owned())
         })

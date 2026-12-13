@@ -13,11 +13,12 @@ use crate::{IndexedDbUpdate, NookDatabase};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
-use nook_core::{IsoTimestamp, StoreId};
+use nook_core::{AgeArmoredCiphertext, IsoTimestamp, StoreId};
 mod event;
 pub(crate) use event::SimpleGenesisEventInput;
 
 use std::{cell::RefCell, rc::Rc};
+use zeroize::Zeroizing;
 
 use serde::{Deserialize, Serialize};
 
@@ -76,10 +77,9 @@ pub(crate) enum PendingSimpleGenesisEvent {
     },
 }
 
-#[derive(Clone, Debug)]
 pub(crate) struct PinnedSimpleGenesisEvent {
     pub(crate) event_yaml: String,
-    pub(crate) signing_seed: String,
+    pub(crate) signing_seed: Zeroizing<String>,
 }
 
 #[derive(Debug)]
@@ -104,14 +104,28 @@ impl SimpleGenesisProgress {
 }
 
 impl PendingSimpleGenesisV1 {
-    pub(super) fn decode(raw: &str) -> Result<PendingSimpleGenesis, NookError> {
+    pub(in crate::storage) fn decode(raw: &str) -> Result<PendingSimpleGenesis, NookError> {
         let stored = PendingMarker::Genesis
             .check_objects(raw)
             .and_then(|()| serde_json::from_str::<Self>(raw))
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis decode error.".to_owned()))?;
         Ok(PendingSimpleGenesisVersions::V1(stored).curr())
     }
+    pub(in crate::storage) fn validate_for_storage(&self) -> Result<(), NookError> {
+        if let PendingSimpleGenesisEvent::EventPinned {
+            event_yaml,
+            signing_seed_envelope,
+        } = &self.event_state
+        {
+            if !AgeArmoredCiphertext::is_recipient_envelope(signing_seed_envelope.as_str()) {
+                return Err(NookError::invariant("Invalid protected genesis signer"));
+            }
+            NookDatabase::checked_vault_event(event_yaml.as_bytes())?;
+        }
+        Ok(())
+    }
     pub(super) fn encode(&self) -> Result<String, NookError> {
+        self.validate_for_storage()?;
         serde_json::to_string(self)
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis encode error.".to_owned()))
     }

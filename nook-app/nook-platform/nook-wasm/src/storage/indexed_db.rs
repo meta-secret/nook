@@ -42,6 +42,7 @@ use crate::{NookDatabase, NookError};
 use js_sys::Date;
 use nook_core::{IsoTimestamp, VaultName, VaultStoreIdentity};
 use rexie::TransactionMode;
+use std::fmt;
 
 #[allow(unused_imports)]
 pub use device_identity::DeviceProtectionDeviceModeState;
@@ -102,10 +103,19 @@ pub(crate) struct ClearVaultStoreRequest<'a> {
 }
 
 /// `IndexedDB` string rows retain key absence independently from empty text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum StoredStringRecord {
     MissingKey,
     Stored(String),
+}
+
+impl fmt::Debug for StoredStringRecord {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::MissingKey => "MissingKey",
+            Self::Stored(_) => "Stored(<redacted>)",
+        })
+    }
 }
 
 /// Named values required by `NookDatabase::read_string_record`.
@@ -221,9 +231,7 @@ impl NookDatabase {
             }
             Some(value) => serde_wasm_bindgen::from_value(value)
                 .map(StoredStringRecord::Stored)
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("{context} decode error: {error:?}"))
-                }),
+                .map_err(|_| NookError::IndexedDb(format!("{context} decode error"))),
         }
     }
 }
@@ -252,7 +260,7 @@ impl NookDatabase {
             Some(val) if val.is_undefined() || val.is_null() => Ok(StoredStringRecord::MissingKey),
             Some(val) => {
                 let text: String = serde_wasm_bindgen::from_value(val)
-                    .map_err(|e| NookError::IndexedDb(format!("Deserialization error: {e:?}")))?;
+                    .map_err(|_| NookError::IndexedDb("Stored string decode error".to_owned()))?;
                 Ok(StoredStringRecord::Stored(text))
             }
         }
@@ -338,6 +346,12 @@ mod unit_tests {
     use super::*;
     use nook_core::ActiveVaultScope;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn stored_string_diagnostics_do_not_disclose_the_value() {
+        let row = StoredStringRecord::Stored("private-row".to_owned());
+        assert_eq!(format!("{row:?}"), "Stored(<redacted>)");
+    }
 
     #[wasm_bindgen_test]
     fn storage_keys_keep_each_namespace_and_bucket_shape() {
@@ -490,15 +504,28 @@ mod sentinel_genesis_storage_tests {
     async fn vault_blob_registry_and_pending_slot_keep_local_projection_order()
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let store_id = "store_indexeddb01";
+        let id = nook_core::StoreId::generate()?;
+        let store_id = id.as_str();
+        let first = nook_core::VaultRecordSet::serialize_yaml_with_store(
+            &[],
+            nook_core::VaultStoreIdentityRef::Assigned(store_id),
+            nook_core::VaultVersionWrite::Initial,
+        )?
+        .into_inner();
+        let updated = nook_core::VaultRecordSet::serialize_yaml_with_store(
+            &[],
+            nook_core::VaultStoreIdentityRef::Assigned(store_id),
+            nook_core::VaultVersionWrite::Version(2.into()),
+        )?
+        .into_inner();
         NookDatabase::save_vault_blob(SaveVaultBlobRequest {
             store_id,
-            content: "encrypted-vault",
+            content: &first,
         })
         .await?;
         assert_eq!(
             NookDatabase::load_vault_blob(store_id).await?,
-            VaultSnapshotLookup::Stored("encrypted-vault".to_owned())
+            VaultSnapshotLookup::Stored(first)
         );
         assert_eq!(
             NookDatabase::get_active_vault_id().await?,
@@ -513,12 +540,12 @@ mod sentinel_genesis_storage_tests {
         ));
         NookDatabase::save_vault_blob(SaveVaultBlobRequest {
             store_id,
-            content: "updated-vault",
+            content: &updated,
         })
         .await?;
         assert_eq!(
             NookDatabase::load_from_indexed_db().await?,
-            VaultSnapshotLookup::Stored("updated-vault".to_owned())
+            VaultSnapshotLookup::Stored(updated)
         );
         NookDatabase::clear_active_vault_id().await?;
         assert!(matches!(

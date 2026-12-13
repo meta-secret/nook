@@ -12,6 +12,7 @@ use state::GenerationStateVersions;
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 
+mod admission;
 pub(crate) mod inventory;
 mod lock;
 mod retirement;
@@ -350,6 +351,7 @@ impl SimpleGeneration {
         image: &VaultGenerationImage,
         source_database: &str,
     ) -> Result<(), NookError> {
+        Self::validate_pending_rows(image)?;
         match Self::state(tx).await? {
             GenerationState::Active | GenerationState::Retained(_) | GenerationState::Retired => {
                 return Err(Self::failure());
@@ -399,6 +401,7 @@ impl SimpleGeneration {
                 return Err(Self::failure());
             }
             let reopened = Self::read(&tx).await?;
+            Self::validate_pending_rows(&reopened)?;
             if reopened.fingerprint() != *locator {
                 return Err(Self::failure());
             }

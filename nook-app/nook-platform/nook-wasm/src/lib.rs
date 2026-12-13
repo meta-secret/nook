@@ -387,13 +387,14 @@ pub(crate) use storage::event_db::{
     EventDbSaveKeyEpoch,
 };
 
-#[cfg(test)]
-pub(crate) use storage::identity_record::IdentityDbSaveNewProtectedLocalIdentity;
 pub(crate) use storage::identity_record::{
     IdentityDbEnsureLocalIdentityForAppKey, IdentityDbEnsureLocalIdentityInDirectory,
     IdentityDbGenerateVaultDekForIdentity, IdentityDbLocalKeyringEntryForAppIdFromStore,
-    IdentityDbSaveProtectedLocalIdentity, IdentityDbSetIdentityMemberSigningPublicKey,
-    IdentityDbWriteIdentityDirectory,
+    IdentityDbSetIdentityMemberSigningPublicKey, IdentityDbWriteIdentityDirectory,
+};
+#[cfg(test)]
+pub(crate) use storage::identity_record::{
+    IdentityDbSaveNewProtectedLocalIdentity, IdentityDbSaveProtectedLocalIdentity,
 };
 
 pub(crate) use storage::identity_record::{

@@ -322,7 +322,6 @@ impl NookEnrollmentIssueInput {
 }
 
 #[wasm_bindgen]
-#[derive(Clone)]
 pub struct NookDecryptedEnrollmentPayload {
     providers: EnrollmentProviders,
     identity_id: String,

@@ -52,6 +52,16 @@ impl ParsedLogEvent {
     }
 }
 
+impl crate::NookDatabase {
+    /// Check the actual serialized bytes before any journal or event row is staged.
+    pub(super) fn checked_vault_event(bytes: &[u8]) -> Result<VaultEvent, NookError> {
+        let event = VaultEvent::parse_event_storage_bytes(&bytes.to_vec().into())
+            .map_err(|_| NookError::Serialization("Invalid stored vault event".to_owned()))?;
+        event.validate_encrypted_payloads()?;
+        Ok(event)
+    }
+}
+
 pub(crate) struct CheckedEventWrite<'a> {
     event_id: &'a EventId,
     bytes: &'a [u8],
@@ -78,6 +88,10 @@ impl<'a> CheckedEventWrite<'a> {
         } = request;
         let event = ParsedLogEvent::parse(bytes, location)
             .map_err(|e| NookError::Serialization(format!("{provider} event parse: {e}")))?;
+        match &event {
+            ParsedLogEvent::Vault(value) => value.validate_encrypted_payloads()?,
+            ParsedLogEvent::Identity(value) => value.validate_encrypted_payloads()?,
+        }
         let actual = event.id()?;
         if actual != *event_id {
             return Err(NookError::Serialization(format!(

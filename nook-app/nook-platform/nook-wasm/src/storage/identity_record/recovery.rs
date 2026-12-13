@@ -38,7 +38,7 @@ struct RecoveryDeletion {
     reconciliation_keys: Vec<String>,
     access_profile_keys: Vec<String>,
     marker_policy: RecoveryMarkerPolicy,
-    clear_compatibility_profile: bool,
+    clear_installation_state: bool,
 }
 /// Only admitted transaction-local selections can be persisted. Neither dropping
 /// this state nor a pending future adds cleanup or rollback behavior.
@@ -142,11 +142,13 @@ impl RecoveryDeletion {
             reconciliation_keys,
             access_profile_keys,
             marker_policy,
-            clear_compatibility_profile,
+            clear_installation_state,
         } = self;
         let mut keys = reconciliation_keys;
-        keys.push(event_db::SIGNING_SEED_KEY.to_owned());
-        if clear_compatibility_profile {
+        // A scoped reset has no evidence that an old singleton belongs to
+        // the retiring identity. Only an installation reset clears it.
+        if clear_installation_state {
+            keys.push(event_db::SIGNING_SEED_KEY.to_owned());
             keys.push(device_access::DEVICE_ACCESS_PROFILE_KEY.to_owned());
         }
         if marker_policy.clear_simple_genesis {
@@ -265,7 +267,7 @@ impl PreparedLocalIdentityRecovery {
             reconciliation_keys,
             access_profile_keys: state.access_profile_keys,
             marker_policy,
-            clear_compatibility_profile: state.clear_reconciliation,
+            clear_installation_state: state.clear_reconciliation,
         }
         .delete(&store)
         .await?;
@@ -302,13 +304,10 @@ mod tests {
                 clear_simple_genesis: false,
                 clear_sentinel_genesis: false,
             },
-            clear_compatibility_profile: false,
+            clear_installation_state: false,
         }
         .keys();
-        assert_eq!(
-            keys,
-            vec![event_db::SIGNING_SEED_KEY, "selected-access-profile",]
-        );
+        assert_eq!(keys, vec!["selected-access-profile"]);
     }
 
     #[wasm_bindgen_test]
@@ -333,7 +332,7 @@ mod tests {
                 clear_simple_genesis: true,
                 clear_sentinel_genesis: true,
             },
-            clear_compatibility_profile: true,
+            clear_installation_state: true,
         }
         .keys();
         assert_eq!(

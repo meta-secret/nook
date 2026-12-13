@@ -10,6 +10,7 @@ use nook_core::{
     SecretListItemData, SecretType, SecretTypeFilter, ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 mod secret_record;
 
@@ -374,12 +375,7 @@ impl NookSecretListItem {
 /// Serialize validated form fields into the YAML payload expected by `add_secret`.
 impl NookSecretFormFields {
     fn build_secret_yaml_inner(&self) -> Result<String, NookError> {
-        let fields = self;
-        Ok(
-            SecretFormFields::build_secret_yaml_from_form(&fields.inner)?
-                .as_str()
-                .to_owned(),
-        )
+        Ok(SecretFormFields::build_secret_yaml_from_form(&self.inner)?.into_inner())
     }
 }
 
@@ -454,9 +450,9 @@ pub fn validate_reviewed_authenticator_labels(
 }
 
 #[wasm_bindgen]
-#[allow(clippy::needless_pass_by_value)]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_backup_codes(codes: Vec<String>) -> Result<Vec<String>, crate::NookRejection> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
+    let codes = Zeroizing::new(codes);
     nook_core::BackupCodeInput::new(&codes)
         .normalize()
         .map_err(NookError::from)
@@ -464,13 +460,14 @@ pub fn validate_reviewed_authenticator_labels(
 }
 
 #[wasm_bindgen]
-#[allow(clippy::needless_pass_by_value)]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn apply_backup_codes(
     existing: Vec<String>,
     incoming: Vec<String>,
     mode: &str,
 ) -> Result<Vec<String>, crate::NookRejection> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
+    let existing = Zeroizing::new(existing);
+    let incoming = Zeroizing::new(incoming);
     let mode = BackupCodeAttachMode::parse(mode)
         .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
     nook_core::BackupCodeApplication {
