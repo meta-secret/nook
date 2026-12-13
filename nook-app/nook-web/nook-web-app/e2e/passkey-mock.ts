@@ -1,6 +1,11 @@
 /** Deterministic WebAuthn PRF mock used by browser-flow tests. */
 export function installMockPasskeyRuntime() {
-  const credentialId = Uint8Array.from({ length: 32 }, (_, index) => index + 1)
+  // The first credential stays stable across tabs. Additional registrations
+  // on this page have distinct IDs, handles and PRF results so switching
+  // keyrings must request the correct credential.
+  const handles = new Map<string, Uint8Array<ArrayBuffer>>()
+  const firstId = Uint8Array.from({ length: 32 }, (_, index) => index + 1)
+  let credentialId = firstId
   let userHandle = Uint8Array.from({ length: 32 }, (_, index) => 0xf0 - index)
   if (window.name.startsWith('nook-e2e-passkey:')) {
     const parsed: unknown = JSON.parse(
@@ -28,7 +33,8 @@ export function installMockPasskeyRuntime() {
     const bytes = ArrayBuffer.isView(source)
       ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
       : new Uint8Array(source)
-    return Uint8Array.from(bytes, (byte) => byte ^ 0xa5).buffer
+    const mask = 0xa4 ^ new DataView(credentialId.buffer).getUint8(0)
+    return Uint8Array.from(bytes, (byte) => byte ^ mask).buffer
   }
   const bytesFrom = (source: ArrayBuffer | ArrayBufferView) =>
     ArrayBuffer.isView(source)
@@ -65,7 +71,10 @@ export function installMockPasskeyRuntime() {
       })
     }
     return {
-      id: 'nook-e2e-passkey',
+      id: btoa(String.fromCharCode(...credentialId))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replaceAll('=', ''),
       rawId: credentialId.buffer.slice(0),
       type: 'public-key',
       authenticatorAttachment: 'platform',
@@ -171,6 +180,8 @@ export function installMockPasskeyRuntime() {
       }
       if (createdUserHandle) {
         userHandle = bytesFrom(createdUserHandle)
+        credentialId = firstId.map((byte) => byte + handles.size)
+        handles.set(credentialId.join(','), userHandle)
         saveUserHandle()
       }
       const [passkeyLabel = options.publicKey?.user?.name] = [
@@ -189,8 +200,26 @@ export function installMockPasskeyRuntime() {
         : { kind: PrfRequestKind.NoInput }
       return result(prfRequest, mode !== 'unsupported', true)
     }
+    private selectCredential(requested: PublicKeyCredentialDescriptor) {
+      switch (handles.size) {
+        case 0: // Synced or pre-existing single credential.
+        case 1:
+          return
+      }
+      const id = bytesFrom(requested.id)
+      const handle = handles.get(id.join(','))
+      switch (true) {
+        case handle instanceof Uint8Array:
+          credentialId = id
+          userHandle = handle
+          return
+        default:
+          throw new DOMException('No matching passkey.', 'NotAllowedError')
+      }
+    }
     async get(options: {
       publicKey?: {
+        allowCredentials?: PublicKeyCredentialDescriptor[]
         challenge?: ArrayBuffer | ArrayBufferView
         extensions?: {
           prf?: {
@@ -214,6 +243,12 @@ export function installMockPasskeyRuntime() {
           'The operation was cancelled.',
           'NotAllowedError',
         )
+      }
+      const requested = options.publicKey?.allowCredentials?.at(0)
+      switch (requested?.type) {
+        case 'public-key':
+          this.selectCredential(requested)
+          break
       }
       const prf = options.publicKey?.extensions?.prf
       if (!isUint8Array(options.publicKey?.challenge)) {

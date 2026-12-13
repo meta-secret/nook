@@ -1,11 +1,14 @@
 import { ok } from 'node:assert/strict'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { en as enLocale } from '../tests/fixtures/locales'
+import { HistoricalPinDevice } from './helpers/historical-storage'
 import {
   addSecret,
   createIsolatedContext,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
+  expectSetupLocked,
   expectLoginGateAfterLoad,
   keepVaultIdleLockDisabled,
   openStoreId,
@@ -755,29 +758,25 @@ test.describe('passkey device-key protection', () => {
     expect(await revealSecretValue(page, label)).toBe(value)
   })
 
-  test('falls back to PIN wrapping when the authenticator does not support PRF', async ({
+  test('unlocks an existing PIN keyring, including after a failed attempt and reload', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-      localStorage.setItem('nook_e2e_passkey_mode', 'unsupported')
-    })
-    await page.goto('/app/')
-    await openFirstRunProtection(page)
-    await clickDeviceProtectionSetup(page)
-
-    await expect(page.getByTestId('device-protection-error')).toContainText(
-      'does not support WebAuthn PRF',
-    )
-    await page.getByTestId('device-protection-pin-input').fill('123456')
-    await page.getByTestId('device-protection-pin-confirm').fill('123456')
-    await page.getByTestId('device-protection-pin-setup-btn').click()
+    const device = new HistoricalPinDevice(page)
+    await device.open()
+    const unlock = await expectSetupLocked(page)
+    await unlock.click()
+    await device.unlock()
     await expectFirstVaultOpen(page)
+    const storeId = await openStoreId(page)
     // The PIN unlock finishes after the vault shows and starts a fresh idle
     // tracker; keep the e2e idle lock off for the rest of the test.
     await keepVaultIdleLockDisabled(page)
 
-    const wrapped = await readPersistedDeviceIdentity(page)
+    const storage: RequiredVaultStringInput = {
+      page,
+      key: 'local_identity_keyring_v1',
+    }
+    const wrapped = await readRequiredVaultString(storage)
     expect(wrapped).toContain('"protection":"pin"')
     expect(wrapped).not.toContain('AGE-SECRET-KEY-')
 
@@ -786,7 +785,7 @@ test.describe('passkey device-key protection', () => {
     await waitForVaultOperationsIdle(page)
     await openKeysPage(page)
     await expect(page.getByTestId('identity-key')).toContainText(
-      'PIN or passphrase',
+      enLocale.workspace.key_kind_pin,
       { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
     )
 
@@ -808,66 +807,57 @@ test.describe('passkey device-key protection', () => {
       'pin',
     )
     await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
-    await page.getByTestId('card-pin-input').fill('123456')
-    await page.getByTestId('card-pin-submit').click()
+    await device.unlock()
     await expectFirstVaultOpen(page)
+    await expect(page.getByTestId('card-pin-unlock')).toHaveCount(0)
+    expect(await openStoreId(page)).toBe(storeId)
 
     await page.reload()
     await openCardPinPrompt(page)
-    await page.getByTestId('card-pin-input').fill('123456')
-    await page.getByTestId('card-pin-submit').click()
+    await device.unlock()
     await expectFirstVaultOpen(page)
+    expect(await openStoreId(page)).toBe(storeId)
   })
 
-  test('falls back to PIN setup when passkeys are unavailable', async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-      localStorage.setItem('nook_e2e_passkey_mode', 'unavailable')
+  for (const [action, control] of [
+    ['create', 'device-protection-setup-btn'],
+    ['recover', 'device-protection-use-existing-choice'],
+  ] as const) {
+    test(`blocks ${action} without offering a PIN when WebAuthn is unavailable`, async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem('nook_e2e_manual_passkey', 'true')
+        localStorage.setItem('nook_e2e_passkey_mode', 'unavailable')
+      })
+      await page.goto('/app/')
+      await openFirstRunProtection(page)
+      await page.getByTestId(control).click()
+      await expect(page.getByTestId('device-protection-error')).toContainText(
+        enLocale.device_protection.passkey_unlock_unavailable,
+      )
+      await expect(page.getByTestId(control)).toBeEnabled()
+      await expect(
+        page.getByTestId(/^device-protection-pin-(input|confirm|setup-btn)$/),
+      ).toHaveCount(0)
+      await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
+      const filter: Parameters<typeof waitForPersistedAppLog>[1] = {
+        scope: 'vault-device-protection',
+        level: 'warn',
+        messageIncludes: 'passkey ceremony did not complete',
+      }
+      const entry = await waitForPersistedAppLog(page, filter)
+      expect(entry.data).toContain(`"action":"${action}"`)
+      expect(entry.data).toContain('"kind":"passkey"')
+      expect(entry.data).toContain('"detail":"unavailable"')
     })
-    await page.goto('/app/')
-    await openFirstRunProtection(page)
-    await clickDeviceProtectionSetup(page)
-
-    await expect(page.getByTestId('device-protection-error')).toContainText(
-      'Passkeys are unavailable in this browser profile',
-    )
-    await expect(
-      page.getByTestId('device-protection-pin-setup-btn'),
-    ).toBeVisible()
-    await expect(page.getByTestId('device-protection-setup-btn')).toBeHidden()
-    const entry = await waitForPersistedAppLog(page, {
-      scope: 'vault-device-protection',
-      level: 'info',
-      messageIncludes: 'passkeys unavailable; PIN offered',
-    })
-    expect(entry.data).toContain('"action":"create"')
-    expect(entry.data).toContain('"kind":"passkey"')
-    expect(entry.data).toContain('"detail":"unavailable"')
-  })
-
-  test('falls back to a new PIN identity when passkey recovery is unavailable', async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-      localStorage.setItem('nook_e2e_passkey_mode', 'unavailable')
-    })
-    await page.goto('/app/')
-    await openFirstRunProtection(page)
-    await page.getByTestId('device-protection-use-existing-choice').click()
-
-    await expect(page.getByTestId('device-protection-error')).toContainText(
-      'Set a local PIN or passphrase to protect a new device key instead',
-    )
-    await expect(
-      page.getByTestId('device-protection-pin-setup-btn'),
-    ).toBeVisible()
-    await expect(page.getByTestId('device-protection-setup-btn')).toBeHidden()
-  })
+  }
 
   for (const scenario of [
+    {
+      mode: 'unsupported',
+      message: enLocale.device_protection.passkey_unlock_unavailable,
+    },
     {
       mode: 'not-supported-error',
       message: /couldn’t finish setting up your passkey/i,
@@ -894,8 +884,9 @@ test.describe('passkey device-key protection', () => {
         page.getByTestId('device-protection-setup-btn'),
       ).toBeEnabled()
       await expect(
-        page.getByTestId('device-protection-pin-setup-btn'),
-      ).toBeHidden()
+        page.getByTestId(/^device-protection-pin-(input|confirm|setup-btn)$/),
+      ).toHaveCount(0)
+      await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
     })
   }
 
