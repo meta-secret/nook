@@ -4,9 +4,7 @@ use super::NookVaultManager;
 use crate::AuthProviderDatabase;
 use crate::manager::PreparedProvider;
 use crate::storage::identity_record::MemberSigner;
-use crate::storage::identity_record::{
-    LocalIdentityRecoveryRequest, ProtectedIdentityLookup, ProtectedLocalIdentity,
-};
+use crate::storage::identity_record::{LocalIdentityRecoveryRequest, ProtectedIdentityLookup};
 use crate::storage::identity_record::{RecoveryTarget, RetiredInstallation};
 use crate::{NookDatabase, NookError};
 use nook_core::{AppId, DeviceIdentity, DeviceProtectionStatus, PasskeyMemberSigner};
@@ -86,16 +84,10 @@ impl NookVaultManager {
     pub(super) async fn persisted_device_protection_status(
         &self,
     ) -> Result<nook_core::DeviceProtectionStatus, NookError> {
-        let ProtectedIdentityLookup::Configured(identity) =
-            self.load_protected_local_identity().await?
-        else {
-            return Ok(DeviceProtectionStatus::Missing);
-        };
-        let ProtectedLocalIdentity {
-            wrapped_identity: wrapped,
-            ..
-        } = *identity;
-        Ok(DeviceProtectionStatus::from(wrapped.protection_mode()))
+        Ok(match self.load_protected_local_identity().await? {
+            ProtectedIdentityLookup::Configured(_) => DeviceProtectionStatus::Passkey,
+            ProtectedIdentityLookup::Unconfigured => DeviceProtectionStatus::Missing,
+        })
     }
 
     pub(super) fn clear_failed_device_protection(&mut self) {

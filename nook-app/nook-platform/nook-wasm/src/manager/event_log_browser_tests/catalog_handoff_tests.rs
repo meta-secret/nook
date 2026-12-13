@@ -27,7 +27,7 @@ impl CatalogPairingFixture {
             .await
             .map_err(|_| anyhow::anyhow!("begin independent extension identity"))?;
         extension
-            .legacy_pin_fixture("synthetic extension pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|_| anyhow::anyhow!("protect independent extension identity"))?;
         let device = extension.device_identity()?;

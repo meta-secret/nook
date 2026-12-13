@@ -652,7 +652,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
-            .legacy_pin_fixture("multi-device owner pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let identity = manager.device_identity()?;
@@ -720,7 +720,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
-            .legacy_pin_fixture("multi-device mutation pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let owner_identity = manager.device_identity()?;

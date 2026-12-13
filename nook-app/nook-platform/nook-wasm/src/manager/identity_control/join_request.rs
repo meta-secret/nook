@@ -563,11 +563,11 @@ mod browser_tests {
         };
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(manager.legacy_pin_fixture("original pin".to_owned()).await)?;
+        WasmFixture::js(manager.protect_passkey_fixture().await)?;
         WasmFixture::js(manager.name_fresh_identity("Original".to_owned()).await)?;
         let (original, original_events) = identity_in_use().await?;
         WasmFixture::js(manager.begin_local_identity_creation("Joining").await)?;
-        WasmFixture::js(manager.legacy_pin_fixture("second pin".to_owned()).await)?;
+        WasmFixture::js(manager.protect_passkey_fixture().await)?;
         let app_key = manager.unlocked_app_key()?;
         let founder = manager.own_identity_member_keys(&app_key).await?;
         let signer = manager.ensure_signing_identity().await?;
@@ -682,11 +682,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         // The identity's founder keeps its control log in the folder.
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .legacy_pin_fixture("join founder pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.protect_passkey_fixture().await)?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let (family, events) = identity_in_use().await?;
         let handles = LocalFolderHandles::current();
@@ -697,11 +693,7 @@ mod browser_tests {
 
         // Another browser, with a fresh key, finds it there and asks to join.
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .legacy_pin_fixture("join asker pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.protect_passkey_fixture().await)?;
         handles.register_private_folder(&folder).await?;
         let start = WasmFixture::js(
             manager
@@ -774,14 +766,10 @@ mod browser_tests {
         );
         assert!(manager.ensure_identity_control_log().await.is_err());
         let mut manager = NookVaultManager::new();
-        WasmFixture::js(
-            manager
-                .unlock_pin_device_identity("join asker pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.unlock_passkey_fixture().await)?;
         for _ in 0..2 {
             assert_eq!(WasmFixture::js(manager.prepare_first_run_identity("Mine").await)?,
-                crate::manager::local_identity::independent::NookFirstRunIdentityPreparation::RegisterSeparatePasskey);
+                crate::manager::local_identity::independent::NookFirstRunIdentityPreparation::ProtectSeparateKey);
             manager.cancel_local_identity_creation();
             assert_eq!(NookDatabase::load_identity_directory().await?, directory);
         }
@@ -815,11 +803,7 @@ mod browser_tests {
                 .activate_local_identity(applicant_id.to_string())
                 .await,
         )?;
-        WasmFixture::js(
-            manager
-                .unlock_pin_device_identity("join asker pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.unlock_passkey_fixture().await)?;
         assert_eq!(manager.unlocked_app_key()?.app_id(), applicant.app_id());
         assert!(
             NookDatabase::load_identity_log(&applicant_id)
@@ -859,11 +843,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .legacy_pin_fixture("join approver pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.protect_passkey_fixture().await)?;
         WasmFixture::js(manager.ensure_identity_control_log().await)?;
         let (family, _) = identity_in_use().await?;
         let approved = asking_app(&family).await?;

@@ -236,9 +236,7 @@ mod browser_tests {
     -> Result<(), crate::NookRejection> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
-        owner
-            .legacy_pin_fixture("first identity pin".to_owned())
-            .await?;
+        owner.protect_passkey_fixture().await?;
         let device = owner.unlocked_app_key()?;
         owner.initialize_genesis_vault(&device)?;
         owner.initialize_empty().await?;
@@ -253,9 +251,7 @@ mod browser_tests {
             NookActiveVaultSelectionState::NotSelected
         );
         fresh.begin_local_identity_creation("Work").await?;
-        fresh
-            .legacy_pin_fixture("second identity pin".to_owned())
-            .await?;
+        fresh.protect_passkey_fixture().await?;
         assert_ne!(fresh.device_id(), owner.device_id());
         assert_eq!(
             fresh.restore_active_vault_session(&held).await?,

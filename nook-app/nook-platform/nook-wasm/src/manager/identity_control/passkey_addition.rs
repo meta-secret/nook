@@ -256,11 +256,7 @@ mod browser_tests {
             WasmFixture::js(manager.delete_local_browser_data().await)?;
             handles.register_private_folder(&folder).await?;
             if expected == AddedIdentitySelection::BesideIdentityInUse {
-                WasmFixture::js(
-                    manager
-                        .legacy_pin_fixture("other browser pin".to_owned())
-                        .await,
-                )?;
+                WasmFixture::js(manager.protect_passkey_fixture().await)?;
             }
             let current = manager.device_id();
 
