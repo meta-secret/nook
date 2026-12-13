@@ -117,24 +117,28 @@ async function readRecoveryStorage(
           transaction.onerror = () => reject(transaction.error)
           transaction.oncomplete = () => {
             db.close()
-            const field = (value: unknown, name: string): unknown =>
-              value &&
-              typeof value === 'object' &&
-              Object.getOwnPropertyDescriptor(value, name)?.value
             const keyring: unknown =
               typeof identityKeyring.result === 'string'
                 ? JSON.parse(identityKeyring.result)
                 : {}
+            const keyringField = (name: string): unknown =>
+              keyring &&
+              typeof keyring === 'object' &&
+              Object.getOwnPropertyDescriptor(keyring, name)?.value
             let payload: unknown
-            switch (field(keyring, 'version')) {
+            switch (keyringField('version')) {
               case 'V2':
-                payload = field(keyring, 'data')
+                payload = keyringField('data')
                 break
               case 1:
                 payload = keyring
                 break
             }
-            const entries = field(payload, 'entries')
+            const entries =
+              payload &&
+              typeof payload === 'object' &&
+              'entries' in payload &&
+              payload.entries
             const keyringStored =
               typeof identityKeyring.result === 'string' &&
               (!Array.isArray(entries) || entries.length > 0)

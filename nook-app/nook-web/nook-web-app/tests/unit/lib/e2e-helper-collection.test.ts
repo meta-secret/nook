@@ -80,19 +80,21 @@ test('vault selectors use the stored ID across projection versions', () => {
   expect(storeIdOfVaultYaml(stringify(reversed))).toBe(storeId)
 })
 
-const store = { version: 'V1', data: 'store_SMypl8K0w9Y' }
-test.each([
-  { schema_version: 1, store_id: store },
-  { schema_version: 2, store_id: [1, store.data] },
-  { schema_version: 2, store_id: store },
-  { version: 'V3', data: { store_id: store } },
-  { version: 'V2', store_id: store },
-  { version: 'V2', data: { store_id: store }, schema_version: 2 },
-  { version: 'V2', data: { schema_version: 2, store_id: store } },
-  { version: 'V2', data: { store_id: [1, store.data] } },
-  { version: 'V2', data: { store_id: store.data } },
-])('vault selectors reject unsupported projection shapes %#', (projection) => {
-  expect(() => storeIdOfVaultYaml(stringify(projection))).toThrow()
+describe('vault selectors', () => {
+  const store = { version: 'V1', data: 'store_SMypl8K0w9Y' }
+  test.each([
+    { schema_version: 1, store_id: store },
+    { schema_version: 2, store_id: [1, store.data] },
+    { schema_version: 2, store_id: store },
+    { version: 'V3', data: { store_id: store } },
+    { version: 'V2', store_id: store },
+    { version: 'V2', data: { store_id: store }, schema_version: 2 },
+    { version: 'V2', data: { schema_version: 2, store_id: store } },
+    { version: 'V2', data: { store_id: [1, store.data] } },
+    { version: 'V2', data: { store_id: store.data } },
+  ])('reject unsupported projection shapes %#', (projection) => {
+    expect(() => storeIdOfVaultYaml(stringify(projection))).toThrow()
+  })
 })
 
 test.each([
