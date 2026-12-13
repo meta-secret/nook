@@ -8,7 +8,8 @@ fn auth2_key_is_accepted_by_core_crypto() -> Result<()> {
     let key = nook_auth2::SymmetricKey::generate()?;
     let crypto = nook_core::VaultCrypto::new(&key)?;
     let ciphertext = crypto.encrypt_value("composition boundary")?;
-    assert!(crypto.decrypt_value(&ciphertext)?.as_str() == "composition boundary");
+    let plaintext_matches = crypto.decrypt_value(&ciphertext)?.as_str() == "composition boundary";
+    assert!(plaintext_matches);
     Ok(())
 }
 
