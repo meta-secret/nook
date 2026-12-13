@@ -71,6 +71,37 @@ TypeScript and Svelte must not become alternate authorities for:
 - security-epoch rotation; or
 - protected storage formats.
 
+### Rust plaintext ownership
+
+Give each secret a Rust owner, a purpose and a cleanup event. Keep
+long-lived keys in validated, redacted types. Borrow the smallest value
+needed for an operation. Protect each owned plaintext buffer as soon
+as it exists, including input awaiting validation. Cleanup must cover
+success, rejection, cancellation, replacement, lock and teardown.
+
+Trace copies through decoding, formatting, serialization and error paths.
+Review `Debug`, logs, telemetry and test output separately from memory cleanup.
+Ciphertext and public metadata can use ordinary buffers. Encoding a key
+as hex or Base64 leaves it secret. Follow the
+[Rust handling rules](../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#record-validation-and-secret-handling)
+and [browser boundaries](../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#5-vault-secrets-at-the-js-boundary).
+
+### Static review scope
+
+At `4004e3319`, the review scope comprised all 973 tracked Rust sources,
+including tests and fuzz targets. The inventory contained 884 platform
+files, 64 preflight files and 25 tool files. Two examples illustrate
+why the review follows ownership through failure and drop.
+
+- [`SymmetricKey`](../../../../nook-app/nook-platform/nook-auth2/src/wire.rs)
+  redacted `Debug` but lacked cleanup on drop at that revision.
+- [`WebAuthnPrfOutput`](../../../../nook-app/nook-platform/nook-auth2/src/auth/device_key_protection/webauthn_bytes.rs)
+  cleared an accepted value on drop but discarded an invalid input
+  vector without wiping it.
+
+Static review cannot establish runtime erasure or account for copies in
+allocators, dependencies, browsers or the operating system.
+
 ### Locked and unlocked boundary
 
 Persisted IndexedDB state contains encrypted records, wrapped identities,

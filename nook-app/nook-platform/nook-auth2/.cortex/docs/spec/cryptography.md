@@ -89,11 +89,25 @@ Compare `record.protection_mode()` with `DeviceProtectionMode::Passkey`
 or `DeviceProtectionMode::Pin`. Only a passkey record has a device
 mode. `device_mode()` returns an error for PIN.
 
-Preserve the exact [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
-for each wrapping method, including context bytes, field order, length
-prefixes, integer encoding and original token spellings. For example,
-the passkey wrapper authenticates the bytes of `passkey-wrapped-local`
-without JSON quotes. Valid released records need no rewrite or resealing.
+### Authenticated wrapping metadata
+
+Preserve the [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
+byte for byte. Write the context without a prefix. Prefix every subsequent
+field with its byte length. Lengths, versions and iteration counts are
+four-byte big-endian integers. Call `.as_bytes()` directly on typed mode,
+KDF and cipher values. Keep text as stored UTF-8 without JSON quotes.
+
+- **PIN** starts with `nook/device-identity-pin-record/v2`, followed by
+  version 2, `pbkdf2-sha256`, iterations, raw salt and raw nonce.
+- **Passkey-wrapped local identity** starts with
+  `nook/device-identity-passkey-wrapped-local/v1`,
+  followed by version 4, `passkey-wrapped-local`, `anti-hacker`,
+  `credentialId`, `userHandle`, `prfInput`, `hkdf-sha256`, `hkdfSalt`,
+  `aes-256-gcm` and `nonce`. Keep the encoded strings intact.
+
+The PRF input is metadata. Keep the PRF output, PIN, private keys and
+plaintext out of these bytes. Changing a token or field order prevents
+authentication of released records.
 
 ## Current protection parameters
 
@@ -170,10 +184,17 @@ parameters are not the production defaults.
 Implemented crypto records validate version, declared algorithm names, lengths,
 work factors, and bound metadata before opening protected material.
 
-Sensitive Rust wrappers redact debug output or zeroize owned buffers where the
-implementation provides those wrappers. This reduces accidental exposure. It
-does not prove that every browser, platform, allocator, or third-party library
-copy is erased immediately.
+Use secret-specific types that redact formatting and wipe owned storage
+on drop. For example, pass `age::secrecy::SecretString` to age scrypt.
+Guard temporary plaintext with `Zeroizing<String>`,
+`Zeroizing<Vec<u8>>` or a zeroizing fixed array before fallible work.
+Move or borrow the guarded value. Avoid cloning, collecting or formatting
+it into a second unguarded buffer.
+
+Keep diagnostics redacted even when borrowing or dereferencing a guarded
+buffer. Omit or redact `Debug` for secret-bearing fields and their
+containers. Map parser and library errors to safe failures before they
+can expose input, even in test diagnostics.
 
 Logs and errors must not include:
 

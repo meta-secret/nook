@@ -250,6 +250,15 @@ distinguish wasm-bindgen's generated ABI code from authored code.
 
 ## 5. Vault secrets at the JS boundary
 
+Keep [plaintext ownership](../../../../../.cortex/teams/security/architecture/security-architecture.md#rust-plaintext-ownership)
+in Rust. A browser or file format may require a raw string or byte array
+for an explicit reveal, edit, copy, fill, submission, import or export.
+Expose only the required value at that boundary. Guard incoming Rust
+buffers before parsing and release browser references on completion,
+failure, cancellation, replacement, lock or teardown. Clearing a JavaScript
+reference cannot guarantee erasure. Never keep a plaintext mirror or
+return secrets through error messages.
+
 - **Stored record type.** [`nook-auth2`](../../../nook-auth2/src/records.rs)
   owns `SecretType` and the opaque stored row. [`nook-core`](../../../nook-core/src/secrets/secret_types.rs)
   re-exports the type and owns payload structs, `SecretValue` and `SecretRecord`.
