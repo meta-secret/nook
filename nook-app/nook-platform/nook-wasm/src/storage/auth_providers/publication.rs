@@ -657,7 +657,7 @@ mod tests {
             })
         }
 
-        fn snapshot(self, keyring: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
+        fn snapshot(self, identity: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
             AuthProvidersSnapshot {
                 providers: self.providers,
                 active_vault_store_id: ActiveVaultScope::StoreId("store-incoming".to_owned()),
@@ -666,7 +666,7 @@ mod tests {
             .map_err(|rejection| rejection.into_cause().into())
         }
 
-        async fn stored(keyring: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
+        async fn stored(identity: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
             let raw = AuthProviderDatabase::read_raw_snapshot_at(
                 &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             )
