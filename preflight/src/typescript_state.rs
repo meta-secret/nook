@@ -16,17 +16,6 @@ mod source_files;
 mod svelte_fragments;
 mod svelte_raw_discriminants;
 
-const DISCRIMINANT_NAMES: [&str; 8] = [
-    "action",
-    "kind",
-    "mode",
-    "operation",
-    "phase",
-    "stage",
-    "status",
-    "type",
-];
-
 /// Finds every authored JavaScript, TypeScript, and Svelte use of `undefined`,
 /// nullish coalescing, nullish assignment, or an assertion matcher that
 /// encodes the same implicit absence contract.
@@ -292,10 +281,6 @@ impl TypeScriptApplicationState<'_> {
 }
 
 impl TypeScriptApplicationState<'_> {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one recursive AST traversal keeps discriminant rules together"
-    )]
     fn collect_raw_string_discriminant_nodes(request: DiscriminantTraversal<'_>) {
         let DiscriminantTraversal {
             node,
@@ -310,9 +295,9 @@ impl TypeScriptApplicationState<'_> {
             let name = node
                 .child_by_field_name("name")
                 .and_then(|value| value.utf8_text(source.as_bytes()).ok())
-                .map(str::trim);
+                .map(DiscriminantName::property);
             let declared_type = node.child_by_field_name("type");
-            if name.is_some_and(|value| DISCRIMINANT_NAMES.contains(&value))
+            if matches!(name, Some(DiscriminantName::Recognized(_)))
                 && declared_type.is_some_and(|value| {
                     TypeScriptApplicationState::is_string_literal_type(value, source)
                 })
@@ -332,9 +317,9 @@ impl TypeScriptApplicationState<'_> {
             let name = node
                 .child_by_field_name("key")
                 .and_then(|value| value.utf8_text(source.as_bytes()).ok())
-                .map(str::trim);
+                .map(DiscriminantName::property);
             let value = node.child_by_field_name("value");
-            if name.is_some_and(|value| DISCRIMINANT_NAMES.contains(&value))
+            if let Some(DiscriminantName::Recognized(kind)) = name
                 && value.is_some_and(|literal| {
                     let literal_nodes::LiteralValue::Text(literal) =
                         TypeScriptApplicationState::string_literal_value(literal, source)
@@ -342,13 +327,7 @@ impl TypeScriptApplicationState<'_> {
                         return false;
                     };
                     matches!(unregistered_values, UnregisteredDiscriminantPolicy::Reject)
-                        || name.is_some_and(|name| {
-                            TypeScriptApplicationState::enum_value_matches_discriminant(
-                                enum_values,
-                                literal,
-                                name,
-                            )
-                        })
+                        || kind.matches_value(enum_values, literal)
                 })
             {
                 lines.push(first_line + node.start_position().row);
@@ -381,11 +360,7 @@ impl TypeScriptApplicationState<'_> {
                 };
                 TypeScriptApplicationState::is_equality_comparison(node, left, right, source) && {
                     matches!(unregistered_values, UnregisteredDiscriminantPolicy::Reject)
-                        || TypeScriptApplicationState::enum_value_matches_discriminant(
-                            enum_values,
-                            value,
-                            discriminant,
-                        )
+                        || discriminant.matches_value(enum_values, value)
                 }
             }) {
                 lines.push(first_line + node.start_position().row);
@@ -774,6 +749,19 @@ const state = presentValue(value)
         assert_eq!(
             TypeScriptApplicationState::typescript_code_generic_optional_state_lines(source, 1)?,
             vec![3, 4, 5]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn variant_is_a_discriminant_only_in_comparisons() -> Result<(), tree_sitter::LanguageError> {
+        let source = "enum DialogVariant { Open = 'open' }
+const style = { variant: 'open' }
+if ('open' === dialog.variant) show()
+if (dialog.kind === 'open') skip()";
+        assert_eq!(
+            TypeScriptApplicationState::typescript_code_raw_string_discriminant_lines(source, 1)?,
+            vec![3]
         );
         Ok(())
     }

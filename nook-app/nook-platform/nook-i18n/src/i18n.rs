@@ -31,6 +31,15 @@ impl SupportedAppLocale {
         Self::preferred(None, tags)
     }
 }
+impl From<SupportedAppLocale> for AppLocale {
+    fn from(locale: SupportedAppLocale) -> Self {
+        match locale {
+            SupportedAppLocale::English => Self::English,
+            SupportedAppLocale::Russian => Self::Russian,
+        }
+    }
+}
+
 impl TryFrom<AppLocale> for SupportedAppLocale {
     type Error = &'static str;
     fn try_from(locale: AppLocale) -> Result<Self, Self::Error> {
@@ -51,7 +60,8 @@ pub struct TranslationCatalog {
     document: TranslationNode,
 }
 
-/// Typed recursive catalog wire nodes preserve scalar and array merge semantics.
+/// Catalog JSON uses native strings, arrays and objects without a discriminator.
+/// A tag here would change every translation key and custom overlay.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum TranslationNode {

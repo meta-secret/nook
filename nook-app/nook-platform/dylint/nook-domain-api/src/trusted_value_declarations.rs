@@ -41,29 +41,47 @@ declare_lint_pass! {
     ]
 }
 
-struct RegisteredType;
+#[derive(Debug, PartialEq, Eq)]
+enum RegisteredType {
+    ValidatedId,
+    Secret,
+    Other,
+}
 
-impl RegisteredType {
-    fn validated_id(path: &str) -> bool {
-        matches!(
-            path,
+impl From<&str> for RegisteredType {
+    fn from(path: &str) -> Self {
+        match path {
             "nook_auth2::ids::CompactToken"
-                | "nook_auth2::ids::AppId"
-                | "nook_auth2::ids::StoreId"
-                | "nook_auth2::ids::SecretId"
-                | "nook_auth2::ids::AuthKeyId"
-        )
-    }
-
-    fn secret(path: &str) -> bool {
-        matches!(
-            path,
+            | "nook_auth2::ids::AppId"
+            | "nook_auth2::ids::StoreId"
+            | "nook_auth2::ids::SecretId"
+            | "nook_auth2::ids::AuthKeyId" => Self::ValidatedId,
             "nook_auth2::wire::SymmetricKey"
-                | "nook_auth2::wire::SigningSeedHex"
-                | "nook_auth2::wire::DecryptedPlaintext"
-                | "nook_auth2::wire::DeviceIdentitySecret"
-                | "nook_auth2::wire::ProviderSecretText"
-        )
+            | "nook_auth2::wire::SigningSeedHex"
+            | "nook_auth2::wire::DecryptedPlaintext"
+            | "nook_auth2::wire::DeviceIdentitySecret"
+            | "nook_auth2::wire::ProviderSecretText" => Self::Secret,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CheckedTrait {
+    Display,
+    Debug,
+    Deserialize,
+    Other,
+}
+
+impl From<&str> for CheckedTrait {
+    fn from(path: &str) -> Self {
+        match path {
+            "core::fmt::Display" => Self::Display,
+            "core::fmt::Debug" => Self::Debug,
+            "serde_core::de::Deserialize" | "serde::de::Deserialize" => Self::Deserialize,
+            _ => Self::Other,
+        }
     }
 }
 
@@ -85,16 +103,17 @@ impl<'tcx> LateLintPass<'tcx> for TrustedValueDeclarations {
         let ty::Adt(definition, _) = self_ty.kind() else {
             return;
         };
-        let type_path = cx.tcx.def_path_str(definition.did());
-        let trait_path = cx.tcx.def_path_str(trait_ref.def_id);
+        let registration = RegisteredType::from(cx.tcx.def_path_str(definition.did()).as_str());
+        let implementation = CheckedTrait::from(cx.tcx.def_path_str(trait_ref.def_id).as_str());
         let derived = cx
             .tcx
             .hir_attrs(item.hir_id())
             .iter()
             .any(|attribute| attribute.has_name(sym::automatically_derived));
 
-        if RegisteredType::secret(&type_path)
-            && (trait_path == "core::fmt::Display" || (trait_path == "core::fmt::Debug" && derived))
+        if registration == RegisteredType::Secret
+            && (implementation == CheckedTrait::Display
+                || (implementation == CheckedTrait::Debug && derived))
         {
             span_lint_and_help(
                 cx,
@@ -106,12 +125,9 @@ impl<'tcx> LateLintPass<'tcx> for TrustedValueDeclarations {
             );
         }
 
-        if !RegisteredType::validated_id(&type_path)
+        if registration != RegisteredType::ValidatedId
             || !derived
-            || !matches!(
-                trait_path.as_str(),
-                "serde_core::de::Deserialize" | "serde::de::Deserialize"
-            )
+            || implementation != CheckedTrait::Deserialize
         {
             return;
         }
@@ -159,7 +175,9 @@ impl<'tcx> LateLintPass<'tcx> for TrustedValueDeclarations {
         let ty::Adt(definition, _) = self_ty.kind() else {
             return;
         };
-        if RegisteredType::secret(&cx.tcx.def_path_str(definition.did())) {
+        if RegisteredType::from(cx.tcx.def_path_str(definition.did()).as_str())
+            == RegisteredType::Secret
+        {
             span_lint_and_help(
                 cx,
                 PUBLIC_UNCHECKED_SECRET_CONSTRUCTOR,
@@ -174,7 +192,20 @@ impl<'tcx> LateLintPass<'tcx> for TrustedValueDeclarations {
 
 #[cfg(test)]
 mod tests {
-    use super::RegisteredType;
+    use super::{CheckedTrait, RegisteredType};
+
+    #[test]
+    fn recognizes_only_registered_trait_paths() {
+        for path in ["serde_core::de::Deserialize", "serde::de::Deserialize"] {
+            assert_eq!(CheckedTrait::from(path), CheckedTrait::Deserialize);
+        }
+        assert_eq!(CheckedTrait::from("core::fmt::Debug"), CheckedTrait::Debug);
+        assert_eq!(
+            CheckedTrait::from("core::fmt::Display"),
+            CheckedTrait::Display
+        );
+        assert_eq!(CheckedTrait::from("other::fmt::Debug"), CheckedTrait::Other);
+    }
 
     #[test]
     fn registered_validated_ids_are_exact_type_identities() {
@@ -185,12 +216,16 @@ mod tests {
             "nook_auth2::ids::SecretId",
             "nook_auth2::ids::AuthKeyId",
         ] {
-            assert!(RegisteredType::validated_id(path));
+            assert_eq!(RegisteredType::from(path), RegisteredType::ValidatedId);
         }
-        assert!(!RegisteredType::validated_id("other::ids::AppId"));
-        assert!(!RegisteredType::validated_id(
-            "nook_auth2::ids::AppIdSuffix"
-        ));
+        assert_eq!(
+            RegisteredType::from("other::ids::AppId"),
+            RegisteredType::Other
+        );
+        assert_eq!(
+            RegisteredType::from("nook_auth2::ids::AppIdSuffix"),
+            RegisteredType::Other
+        );
     }
 
     #[test]
@@ -202,11 +237,15 @@ mod tests {
             "nook_auth2::wire::DeviceIdentitySecret",
             "nook_auth2::wire::ProviderSecretText",
         ] {
-            assert!(RegisteredType::secret(path));
+            assert_eq!(RegisteredType::from(path), RegisteredType::Secret);
         }
-        assert!(!RegisteredType::secret("other::wire::SymmetricKey"));
-        assert!(!RegisteredType::secret(
-            "nook_auth2::wire::DeviceIdentitySecretSuffix"
-        ));
+        assert_eq!(
+            RegisteredType::from("other::wire::SymmetricKey"),
+            RegisteredType::Other
+        );
+        assert_eq!(
+            RegisteredType::from("nook_auth2::wire::DeviceIdentitySecretSuffix"),
+            RegisteredType::Other
+        );
     }
 }

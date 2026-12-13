@@ -1,17 +1,58 @@
 use crate::typescript_state::TypeScriptApplicationState;
 use std::collections::{HashMap, HashSet};
 
-const DISCRIMINANT_NAMES: [&str; 9] = [
-    "action",
-    "kind",
-    "mode",
-    "operation",
-    "phase",
-    "stage",
-    "status",
-    "type",
-    "variant",
-];
+#[derive(Clone, Copy)]
+pub(crate) enum Discriminant {
+    Action,
+    Kind,
+    Mode,
+    Operation,
+    Phase,
+    Stage,
+    Status,
+    Type,
+    Variant,
+}
+
+impl Discriminant {
+    const ALL: [Self; 9] = [
+        Self::Action,
+        Self::Kind,
+        Self::Mode,
+        Self::Operation,
+        Self::Phase,
+        Self::Stage,
+        Self::Status,
+        Self::Type,
+        Self::Variant,
+    ];
+
+    fn spelling(self) -> &'static str {
+        match self {
+            Self::Action => "action",
+            Self::Kind => "kind",
+            Self::Mode => "mode",
+            Self::Operation => "operation",
+            Self::Phase => "phase",
+            Self::Stage => "stage",
+            Self::Status => "status",
+            Self::Type => "type",
+            Self::Variant => "variant",
+        }
+    }
+
+    pub(crate) fn matches_value(
+        self,
+        values: &HashMap<String, HashSet<String>>,
+        value: &str,
+    ) -> bool {
+        values.get(value).is_some_and(|names| {
+            names
+                .iter()
+                .any(|name| name.to_ascii_lowercase().ends_with(self.spelling()))
+        })
+    }
+}
 
 impl TypeScriptApplicationState<'_> {
     pub(crate) fn enclosing_enum_name<'a>(
@@ -35,27 +76,7 @@ impl TypeScriptApplicationState<'_> {
 }
 
 impl TypeScriptApplicationState<'_> {
-    pub(crate) fn enum_value_matches_discriminant(
-        enum_values: &HashMap<String, HashSet<String>>,
-        value: &str,
-        discriminant: &str,
-    ) -> bool {
-        let normalized_discriminant = discriminant.trim_matches(['\'', '"']);
-        enum_values.get(value).is_some_and(|enum_names| {
-            enum_names.iter().any(|enum_name| {
-                enum_name
-                    .to_ascii_lowercase()
-                    .ends_with(&normalized_discriminant.to_ascii_lowercase())
-            })
-        })
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
-    pub(crate) fn discriminant_name<'a>(
-        node: tree_sitter::Node<'_>,
-        source: &'a str,
-    ) -> DiscriminantName<'a> {
+    pub(crate) fn discriminant_name(node: tree_sitter::Node<'_>, source: &str) -> DiscriminantName {
         let name_node = match node.kind() {
             "identifier" => node,
             "member_expression" => match node.child_by_field_name("property") {
@@ -65,8 +86,8 @@ impl TypeScriptApplicationState<'_> {
             _ => return DiscriminantName::Unrecognized,
         };
         match name_node.utf8_text(source.as_bytes()) {
-            Ok(name) if DISCRIMINANT_NAMES.contains(&name) => DiscriminantName::Recognized(name),
-            _ => DiscriminantName::Unrecognized,
+            Ok(name) => DiscriminantName::from(name),
+            Err(_) => DiscriminantName::Unrecognized,
         }
     }
 }
@@ -76,7 +97,29 @@ pub(crate) enum EnumContext<'source> {
     Outside,
     Malformed,
 }
-pub(crate) enum DiscriminantName<'source> {
-    Recognized(&'source str),
+pub(crate) enum DiscriminantName {
+    Recognized(Discriminant),
     Unrecognized,
+}
+
+impl From<&str> for DiscriminantName {
+    fn from(name: &str) -> Self {
+        match Discriminant::ALL
+            .into_iter()
+            .find(|kind| kind.spelling() == name)
+        {
+            Some(kind) => Self::Recognized(kind),
+            None => Self::Unrecognized,
+        }
+    }
+}
+
+impl DiscriminantName {
+    // The variant spelling is reserved for comparisons, not object declarations.
+    pub(crate) fn property(name: &str) -> Self {
+        match Self::from(name.trim()) {
+            Self::Recognized(Discriminant::Variant) | Self::Unrecognized => Self::Unrecognized,
+            Self::Recognized(kind) => Self::Recognized(kind),
+        }
+    }
 }

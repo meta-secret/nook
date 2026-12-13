@@ -127,7 +127,7 @@ impl CatalogApplication {
         match self.embedded(locale).lookup(key) {
             TranslationLookup::Found(text) => text,
             TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-                self.english_fallback(locale.code(), key)
+                self.english_fallback(locale.into(), key)
             }
         }
     }
@@ -143,8 +143,8 @@ impl CatalogApplication {
         Self::interpolate(self.translate_key(locale, key), replacements)
     }
 
-    fn english_fallback(self, locale: &str, key: &str) -> String {
-        if locale != "en"
+    fn english_fallback(self, locale: AppLocale, key: &str) -> String {
+        if locale != AppLocale::English
             && let TranslationLookup::Found(text) =
                 self.embedded(SupportedAppLocale::English).lookup(key)
         {
@@ -195,7 +195,7 @@ impl CatalogApplication {
         if let TranslationLookup::Found(text) = self.lookup_catalog(catalog_json, key) {
             return text;
         }
-        self.english_fallback(locale, key)
+        self.english_fallback(AppLocale::parse_app_locale(locale), key)
     }
 
     #[must_use]
@@ -348,6 +348,25 @@ mod tests {
     use super::*;
     use crate::keys::{CommonKey, ExtensionKey, VaultMigrationKey};
     use serde_json::json;
+
+    #[test]
+    fn missing_custom_text_only_skips_fallback_for_exact_english() {
+        let app = CatalogApplication::Full;
+        let key = CommonKey::Back.as_str();
+        let missing = |locale| {
+            app.translate_from_catalog_dynamic(TranslateFromCatalogRequest {
+                catalog_json: "{}",
+                locale,
+                key,
+            })
+        };
+        let english = app.translate_key(SupportedAppLocale::English, key);
+        assert_ne!(english, key);
+        assert_eq!(missing("en"), key);
+        for locale in ["ru", "ru-RU", "en-GB", "de"] {
+            assert_eq!(missing(locale), english);
+        }
+    }
 
     #[cfg(nook_shared_vault_catalogs)]
     #[test]

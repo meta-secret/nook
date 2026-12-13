@@ -8,6 +8,10 @@ mod web_surfaces;
 
 use catalogs::{Application, Catalogs, Locale};
 use render::{CATEGORY_DIR, CatalogOutputs, Output};
+use serde::{
+    Deserialize,
+    de::value::{Error as DecodeError, StrDeserializer},
+};
 use std::{
     collections::BTreeSet,
     env,
@@ -15,6 +19,22 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Command {
+    Generate,
+    Check,
+    GenerateSelector,
+    CheckSelector,
+}
+
+impl Command {
+    fn parse(raw: &str) -> Result<Self, String> {
+        Self::deserialize(StrDeserializer::<DecodeError>::new(raw))
+            .map_err(|_| format!("unknown i18n codegen command: {raw}"))
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -100,15 +120,18 @@ fn execute(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>>
     if args.next().is_some() {
         return Err("too many arguments".into());
     }
-    let action = match command.as_str() {
-        "generate" | "generate-selector" => Action::Generate,
-        "check" | "check-selector" => Action::Check,
-        _ => return Err(format!("unknown i18n codegen command: {command}").into()),
+    let action = match Command::parse(&command)? {
+        Command::Generate => Action::Generate,
+        Command::Check => Action::Check,
+        Command::GenerateSelector => {
+            Action::Generate.files(&landing::selector_outputs(&root)?)?;
+            return Ok(());
+        }
+        Command::CheckSelector => {
+            Action::Check.files(&landing::selector_outputs(&root)?)?;
+            return Ok(());
+        }
     };
-    if command.ends_with("-selector") {
-        action.files(&landing::selector_outputs(&root)?)?;
-        return Ok(());
-    }
     let catalogs = Catalogs::load(&root.join("nook-app"))?;
     let mut outputs = CatalogOutputs::render(&root, &catalogs)?;
     outputs.files.extend(landing::outputs(&root)?);
@@ -116,7 +139,8 @@ fn execute(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>>
     let extension_dir = root.join("nook-app/nook-web/nook-web-extension/src");
     let chrome_en = catalogs.compose(Application::Extension, Locale::En);
     let chrome_ru = catalogs.compose(Application::Extension, Locale::Ru);
-    for (code, bundle) in [("en", &chrome_en), ("ru", &chrome_ru)] {
+    for (locale, bundle) in [(Locale::En, &chrome_en), (Locale::Ru, &chrome_ru)] {
+        let code = locale.code();
         outputs.files.push((
             extension_dir.join(format!("generated/_locales/{code}/messages.json")),
             extension::chrome_messages(bundle)?,
@@ -137,6 +161,21 @@ fn execute(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_decode_exactly_at_the_cli_boundary() -> Result<(), String> {
+        assert_eq!(Command::parse("generate")?, Command::Generate);
+        assert_eq!(Command::parse("check")?, Command::Check);
+        assert_eq!(
+            Command::parse("generate-selector")?,
+            Command::GenerateSelector
+        );
+        assert_eq!(Command::parse("check-selector")?, Command::CheckSelector);
+        for invalid in ["generate_selector", "anything-selector", "check "] {
+            assert!(Command::parse(invalid).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn rejects_unknown_operations_and_extraneous_arguments() -> Result<(), Box<dyn Error>> {
