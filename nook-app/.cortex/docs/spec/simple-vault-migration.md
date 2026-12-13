@@ -113,13 +113,12 @@ a date.
 
 Opening Releases shows the archive catalog. Inspecting this browser’s
 vault requires selecting **Check this device**. Inspection works while the
-vault is locked. It checks the local storage generation, vault/keyring
-presence and top-level keyring version on the current origin. It creates
-no database, modifies no copy, and sends no observations to a server.
-IndexedDB supplies the fixed keyring record to read its top-level version.
-The result omits entries, identifiers and keys. It reads no ordinary vault
-or event payloads. Normal opening must still validate the data and use
-the required credentials.
+vault is locked. It checks the storage generation, vault and keyring
+presence, and keyring headers on the current origin. It creates no
+database, modifies no copy and sends no observations to a server.
+The result omits entries, identifiers and keys. Inspection reads no
+ordinary vault or event payloads. Opening the vault still requires
+full validation and the appropriate credentials.
 
 The inspector distinguishes the records that establish each observation.
 
@@ -128,13 +127,14 @@ The inspector distinguishes the records that establish each observation.
   generation’s declared semantic version. The YAML projection and signed events
   have independent schema versions that this check does not read.
 - The protected local keyring occupies the fixed `local_identity_keyring_v1`
-  record in the same object store. The bounded WASM inspection skips
-  entry contents. It recognizes `version: V2` with `data.entries`.
-  Numeric legacy headers report an unknown format. The picker reports
-  inventory ID `2` for format `2.0.0`. A matching header cannot prove that
-  each nested `wrappedAppKey` has the required V2 tag.
-  A readable future discriminator can be reported even when its semantic
-  version is unknown. An unreadable envelope leaves its version undetermined.
+  record in the same object store. IndexedDB supplies the full JSON
+  string. WASM reads it in bounded chunks and checks for `V2` on the
+  root and every `data.entries[].wrappedAppKey`. Each wrapped key's
+  `data.protection` must be `passkey-derived` or `passkey-wrapped-local`.
+  The inspector skips the values of `identityId`, `appId` and
+  `signingSeedEnvelope`. It reports V2 (inventory ID `2`, format `2.0.0`)
+  or unknown. Unsupported tags, numeric headers, malformed headers and
+  oversized records yield unknown.
 - Keyring control records use `identity_event:` keys in the `events` store.
   Their presence supplies evidence of local keyring data even when the
   protected envelope is absent. In that case the check has no envelope version
@@ -193,10 +193,10 @@ A staged copy has no direct-open link. If a surviving predecessor has a
 direct match with the original release, the staged copy’s prompt directs
 the user to select that predecessor to open it.
 
-- **Before cutover.** A staged target is still a candidate. If migration
-  fails before activation, the source remains usable with its reader.
-  A failed attempt supplies no evidence of a completed migration.
-- **After cutover.** An older reader can reopen its own surviving
+- **Before cutover.** A staged target is still a candidate. Failed
+  activation leaves the cleaned source in place. Access still requires
+  a compatible reader and usable credentials.
+- **After cutover.** The same requirements apply to any surviving
   predecessor. Edits made after migration belong to whichever local copy
   received them. Opening the predecessor neither restores nor merges
   later data from another generation.
@@ -331,8 +331,9 @@ uses the current encoding.
    candidate active before ordinary writes. If publication completed before an interruption, the next open
    may activate only the candidate matching the recorded locator.
 
-An interruption leaves the baseline database usable. A staged candidate
-without a cutover locator remains separate from ordinary writes. Once
+An interruption preserves the baseline database but cannot restore keys
+deleted during startup cleanup. A staged candidate without a cutover
+locator remains separate from ordinary writes. Once
 active, generation 2 receives the isolated release's local writes.
 Both generations remain after the first transition.
 
