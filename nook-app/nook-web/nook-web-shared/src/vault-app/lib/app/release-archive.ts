@@ -26,6 +26,7 @@ export enum StorageObservationStatus {
   Absent = "absent",
   Unsupported = "unsupported",
   Unversioned = "unversioned",
+  Unknown = "unknown",
 }
 
 export enum DeviceCheckPhase {

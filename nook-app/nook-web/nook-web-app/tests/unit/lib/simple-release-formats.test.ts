@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { StorageObservationStatus } from '$lib/app/release-archive'
 import {
   simple_compatibility_kinds,
   simple_keyring_schema,
@@ -33,11 +34,20 @@ test('the compiled Simple reader only confirms current keyrings', () => {
   const kinds = simple_compatibility_kinds()
   const headers: ReadonlyArray<{
     keyring: SimpleKeyringHeader
-    storage: 'observed' | 'unknown'
+    storage:
+      StorageObservationStatus.Observed | StorageObservationStatus.Unknown
     compatibility: typeof kinds.direct | typeof kinds.unknown
   }> = [
-    { keyring: 'v2', storage: 'observed', compatibility: kinds.direct },
-    { keyring: 'unknown', storage: 'unknown', compatibility: kinds.unknown },
+    {
+      keyring: 'v2',
+      storage: StorageObservationStatus.Observed,
+      compatibility: kinds.direct,
+    },
+    {
+      keyring: 'unknown',
+      storage: StorageObservationStatus.Unknown,
+      compatibility: kinds.unknown,
+    },
   ]
   for (const { keyring, storage, compatibility } of headers) {
     const inventory: SimpleLocalInventory = {
@@ -47,6 +57,7 @@ test('the compiled Simple reader only confirms current keyrings', () => {
           format: capabilities.direct,
           state: kinds.active,
           contents: kinds.vaultAndKeyring,
+          identityEvidence: 'directory',
           migration: 'noKnownBlocker',
           keyring,
         },
