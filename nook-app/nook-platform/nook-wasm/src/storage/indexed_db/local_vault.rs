@@ -509,6 +509,7 @@ impl NookDatabase {
                 name: trimmed,
                 generation: SimpleGeneration::native_format(),
             })?;
+            nook_core::VaultFormatDocument::new(named.as_str()).validate_for_storage()?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &NookDatabase::vault_blob_key(store_id),
                 value: named.as_str(),
