@@ -27,7 +27,6 @@ pub use session::{
 use sha2::{Digest, Sha256};
 
 const GENESIS_VERSION: SentinelGenesisVersion = SentinelGenesisVersion::CURRENT;
-const PUBLIC_KEY_ANNOUNCEMENT_KIND: &str = "publicKeyAnnouncement";
 
 /// Identity, signing capability, and label for one participant response or announcement.
 pub struct SentinelGenesisResponder<'a> {
@@ -158,7 +157,7 @@ impl SentinelGenesisPublicKeyAnnouncement {
         }
         .bytes()?;
         Ok(SentinelGenesisPublicKeyAnnouncement {
-            kind: PUBLIC_KEY_ANNOUNCEMENT_KIND.to_owned(),
+            kind: SentinelAnnouncementKind::PublicKeyAnnouncement,
             version: GENESIS_VERSION,
             device_id,
             encryption_public_key,
@@ -431,10 +430,7 @@ impl ParticipantKeys<'_> {
 impl SentinelGenesisPublicKeyAnnouncement {
     fn validate(&self) -> MultiDeviceResult<()> {
         let announcement = self;
-        if announcement.kind != PUBLIC_KEY_ANNOUNCEMENT_KIND
-            || announcement.version != GENESIS_VERSION
-            || announcement.signing_public_key.is_empty()
-        {
+        if announcement.version != GENESIS_VERSION || announcement.signing_public_key.is_empty() {
             return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
         }
         if announcement.encryption_public_key.try_app_id()? != announcement.device_id
@@ -472,7 +468,7 @@ impl AnnouncementSigningData<'_> {
             label,
         } = self;
         serde_json::to_vec(&(
-            PUBLIC_KEY_ANNOUNCEMENT_KIND,
+            SentinelAnnouncementKind::PublicKeyAnnouncement,
             version,
             device_id,
             encryption_public_key,

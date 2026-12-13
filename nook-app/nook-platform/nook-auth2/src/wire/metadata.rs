@@ -5,7 +5,7 @@ use crate::errors::{ValidationError, ValidationResult};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -121,10 +121,20 @@ impl TryFrom<String> for IdentityVaultEventId {
 
 /// Ed25519 verifying-key state used by persisted membership and event records.
 #[derive(
-    Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify,
+    Debug,
+    Clone,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Deserialize,
+    Serialize,
+    tsify::Tsify,
 )]
 #[tsify(type = "string", rename = "DeviceSigningPublicKey")]
-#[serde(try_from = "String")]
+#[serde(try_from = "String", into = "String")]
 pub enum DeviceSigningPublicKeyV1 {
     #[default]
     Unavailable,
@@ -213,9 +223,9 @@ impl AsRef<str> for DeviceSigningPublicKeyV1 {
     }
 }
 
-impl Serialize for DeviceSigningPublicKeyV1 {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
+impl From<DeviceSigningPublicKeyV1> for String {
+    fn from(value: DeviceSigningPublicKeyV1) -> Self {
+        value.into_inner()
     }
 }
 

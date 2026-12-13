@@ -5,6 +5,7 @@ use crate::{
 };
 use crate::{SentinelParticipantCount, SentinelThreshold};
 use serde::{Deserialize, Serialize};
+use strum::{EnumString, IntoStaticStr};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "u32")]
@@ -87,12 +88,27 @@ pub struct SentinelGenesisParticipantResponse {
     pub signature: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, IntoStaticStr)]
+#[serde(try_from = "String", into = "&'static str")]
+pub enum SentinelAnnouncementKind {
+    #[strum(serialize = "publicKeyAnnouncement")]
+    PublicKeyAnnouncement,
+}
+
+impl TryFrom<String> for SentinelAnnouncementKind {
+    type Error = strum::ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
 /// Provider-free public key bundle a participant can share before any initiator
 /// request exists. The initiator binds it to the active genesis session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SentinelGenesisPublicKeyAnnouncement {
-    pub kind: String,
+    pub kind: SentinelAnnouncementKind,
     pub version: SentinelGenesisVersion,
     pub device_id: DeviceId,
     pub encryption_public_key: DevicePublicKey,

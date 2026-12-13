@@ -1,5 +1,5 @@
 //! Shared admission of the optional wire discriminator without optional domain state.
-use super::PUBLIC_KEY_ANNOUNCEMENT_KIND;
+use super::SentinelAnnouncementKind;
 use crate::{MultiDeviceError, MultiDeviceResult};
 use serde::Deserialize;
 
@@ -12,9 +12,9 @@ enum SentinelDeclaredKind {
 
 impl From<String> for SentinelDeclaredKind {
     fn from(kind: String) -> Self {
-        match kind.as_str() {
-            PUBLIC_KEY_ANNOUNCEMENT_KIND => Self::PublicKeyAnnouncement,
-            _ => Self::Unrecognized,
+        match SentinelAnnouncementKind::try_from(kind) {
+            Ok(SentinelAnnouncementKind::PublicKeyAnnouncement) => Self::PublicKeyAnnouncement,
+            Err(_) => Self::Unrecognized,
         }
     }
 }
@@ -59,6 +59,16 @@ impl SentinelPayloadHeader {
 #[cfg(test)]
 mod tests {
     use super::{SentinelPayloadClassification, SentinelPayloadHeader};
+
+    #[test]
+    fn announcement_kind_is_exact_signed_text() -> anyhow::Result<()> {
+        let kind = super::SentinelAnnouncementKind::PublicKeyAnnouncement;
+        assert_eq!(serde_json::to_string(&kind)?, r#""publicKeyAnnouncement""#);
+        for invalid in [r#""unknown""#, "0", r#"{"publicKeyAnnouncement":null}"#] {
+            assert!(serde_json::from_str::<super::SentinelAnnouncementKind>(invalid).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn discriminator_retains_wire_admission() -> anyhow::Result<()> {

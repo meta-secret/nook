@@ -53,23 +53,25 @@ mod wire;
 pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath, S3KeyPrefixV1, S3KeyPrefixVersions};
 
 pub use auth::device_key_protection::{
-    AwaitingPasskeyAssertion, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-    DeviceKeyProtectionVersion, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
-    PasskeyIdentityUnlock, PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata,
-    PasskeyRecoveryInput, PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
-    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
-    WrappedDeviceIdentity, WrappedDeviceIdentityV1, WrappedDeviceIdentityVersions,
+    AwaitingPasskeyAssertion, DeviceCipher, DeviceIdentityProtection, DeviceKeyProtectionSetup,
+    DeviceKeyProtectionVersion, DeviceProtectionMode, PasskeyAssertionRequest,
+    PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf, PasskeyMemberSigner,
+    PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest,
+    PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationOutcome,
+    PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution, PinKdf, WebAuthnCredentialId,
+    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    WrappedDeviceIdentityV1, WrappedDeviceIdentityVersions, WrappedDeviceMode,
 };
 pub use auth::enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
-    EnrollmentCodeEnvelope, EnrollmentEmail, EnrollmentEntryLabel, EnrollmentIdentityTarget,
-    EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput,
-    EnrollmentLinkInput, EnrollmentProvider, EnrollmentProviderDataRef, EnrollmentProviders,
-    EnrollmentState, GithubEnrollmentToken, InviteSigningSeed, OAuthAccountIdentity,
-    OAuthFileEnrollment, PersonalCredentialTransfer, PersonalEnrollmentProvider,
-    PersonalEnrollmentProviderData, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
-    SharedEnrollmentProvider, SharedEnrollmentProviderData, SharedProviderGrant,
+    EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEmail, EnrollmentEntryLabel,
+    EnrollmentIdentityTarget, EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance,
+    EnrollmentIssueInput, EnrollmentKdf, EnrollmentLinkInput, EnrollmentProvider,
+    EnrollmentProviderDataRef, EnrollmentProviders, EnrollmentState, GithubEnrollmentToken,
+    InviteSigningSeed, JoinerIdentityKind, OAuthAccountIdentity, OAuthFileEnrollment,
+    PersonalCredentialTransfer, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,
+    S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
+    SharedEnrollmentProviderData, SharedOAuthPreset, SharedProviderGrant, SharedProviderType,
     TypedEnrollmentProvider,
 };
 pub use auth::identity::{
@@ -130,11 +132,11 @@ pub use auth::recovery_passphrase::{
 };
 pub use auth::sentinel_genesis::{
     CheckedSentinelGenesisDelivery, CheckedSentinelGenesisResponse, ReadySentinelGenesis,
-    SentinelGenesisDeliveryRecipient, SentinelGenesisIssued, SentinelGenesisLinkInput,
-    SentinelGenesisParticipant, SentinelGenesisParticipantResponse, SentinelGenesisPolicy,
-    SentinelGenesisPublicKeyAnnouncement, SentinelGenesisReadiness, SentinelGenesisRejection,
-    SentinelGenesisRequest, SentinelGenesisResponder, SentinelGenesisSession,
-    SentinelGenesisShareDelivery, SentinelGenesisVersion,
+    SentinelAnnouncementKind, SentinelGenesisDeliveryRecipient, SentinelGenesisIssued,
+    SentinelGenesisLinkInput, SentinelGenesisParticipant, SentinelGenesisParticipantResponse,
+    SentinelGenesisPolicy, SentinelGenesisPublicKeyAnnouncement, SentinelGenesisReadiness,
+    SentinelGenesisRejection, SentinelGenesisRequest, SentinelGenesisResponder,
+    SentinelGenesisSession, SentinelGenesisShareDelivery, SentinelGenesisVersion,
 };
 pub use auth::sentinel_unlock::{
     CheckedSentinelUnlockRequest, ContextBoundSentinelUnlock, SentinelUnlockPolicy,

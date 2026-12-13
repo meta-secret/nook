@@ -4,12 +4,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Checked enrollment issuance retains the exact provider input until encryption.
-use super::{
-    ENROLLMENT_CIPHER, ENROLLMENT_KDF, EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN,
-};
+use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN};
 use crate::auth::enrollment::{
-    EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIdentityTarget, EnrollmentIssueInput,
-    EnrollmentProviderPayload,
+    EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIdentityTarget,
+    EnrollmentIssueInput, EnrollmentKdf, EnrollmentProviderPayload,
 };
 use crate::{EnrollmentError, EnrollmentResult};
 use aes_gcm::{
@@ -148,10 +146,10 @@ impl CheckedEnrollmentIssuance<'_> {
                 EnrollmentEntryLabel::Labeled(label.to_owned())
             },
             issued_at: self.input.issued_at.clone(),
-            kdf: ENROLLMENT_KDF.to_owned(),
+            kdf: EnrollmentKdf::Pbkdf2Sha256,
             iterations: PBKDF2_ITERATIONS.into(),
             salt: Engine::encode(&URL_SAFE_NO_PAD, salt.as_slice()),
-            cipher: ENROLLMENT_CIPHER.to_owned(),
+            cipher: EnrollmentCipher::AesGcm256,
             iv: Engine::encode(&URL_SAFE_NO_PAD, iv.as_slice()),
             ct: Engine::encode(&URL_SAFE_NO_PAD, ciphertext.as_slice()),
         };
@@ -284,9 +282,9 @@ mod tests {
             EnrollmentEntryLabel::Labeled("Phone".to_owned())
         );
         assert_eq!(wire.issued_at, input.issued_at);
-        assert_eq!(wire.kdf, "pbkdf2-sha256");
+        assert_eq!(serde_json::to_string(&wire.kdf)?, r#""pbkdf2-sha256""#);
         assert_eq!(u32::from(wire.iterations), 210_000);
-        assert_eq!(wire.cipher, "aes-gcm-256");
+        assert_eq!(serde_json::to_string(&wire.cipher)?, r#""aes-gcm-256""#);
         assert_eq!(
             Engine::decode(&URL_SAFE_NO_PAD, wire.salt.as_str())?.len(),
             16

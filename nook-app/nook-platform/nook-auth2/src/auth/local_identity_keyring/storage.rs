@@ -33,7 +33,8 @@ impl LocalIdentityKeyringV2 {
                 for entry in entries {
                     entry
                         .get("wrappedAppKey")
-                        .and_then(Value::as_object)
+                        .and_then(|record| record.get("protection"))
+                        .and_then(Value::as_str)
                         .ok_or_else(invalid)?;
                 }
                 LocalIdentityKeyringVersions::V1(serde_json::from_str(raw)?)
@@ -50,7 +51,8 @@ impl LocalIdentityKeyringV2 {
                         .and_then(Value::as_str)
                         .ok_or_else(invalid)?;
                     key.get("data")
-                        .and_then(Value::as_object)
+                        .and_then(|record| record.get("protection"))
+                        .and_then(Value::as_str)
                         .ok_or_else(invalid)?;
                 }
                 match serde_json::from_str(raw)? {
