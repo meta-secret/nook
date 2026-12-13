@@ -62,6 +62,13 @@ impl JoinConnectRequest {
 }
 
 impl From<JoinConnectEnrollment> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the wasm-bindgen join state discriminant"
+        )
+    )]
     fn from(enrollment: JoinConnectEnrollment) -> Self {
         enrollment.0 as Self
     }

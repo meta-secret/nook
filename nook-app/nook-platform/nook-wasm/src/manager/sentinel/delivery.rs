@@ -195,18 +195,6 @@ impl NookVaultManager {
 }
 
 #[cfg(test)]
-impl StoredSentinelGenesisDelivery {
-    pub(crate) fn fixture() -> anyhow::Result<(String, String, String)> {
-        let (request, delivery, _) = tests::delivery_fixture()?;
-        Ok((
-            delivery.store_id.as_str().to_owned(),
-            delivery.device_id.as_str().to_owned(),
-            serde_json::to_string(&Self { request, delivery })?,
-        ))
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
     #[cfg(test)]
@@ -249,6 +237,17 @@ mod tests {
             session.prepare(owner_signing.signing_key())?,
         )?;
         Ok((member, request, issued))
+    }
+
+    impl StoredSentinelGenesisDelivery {
+        pub(crate) fn fixture() -> anyhow::Result<(String, String, String)> {
+            let (request, delivery, _) = delivery_fixture()?;
+            Ok((
+                delivery.store_id.as_str().to_owned(),
+                delivery.device_id.as_str().to_owned(),
+                serde_json::to_string(&Self { request, delivery })?,
+            ))
+        }
     }
 
     impl crate::manager::PendingSentinelGenesisFinalization {

@@ -74,49 +74,47 @@ pub(super) struct ProtectedFixture {
 }
 
 #[cfg(test)]
-impl ProtectedFixture {
-    pub(super) fn new() -> anyhow::Result<Self> {
-        let app_key = crate::AppKey::generate()?;
-        let keyring = crate::KeyringDirectory::empty()
-            .create_keyring(crate::KeyringCreation {
-                label: "Protected",
-                app_key: &app_key,
-                member_label: crate::MemberLabelState::Unnamed,
-            })
-            .map_err(|rejected| rejected.cause)?;
-        let setup = crate::DeviceKeyProtectionSetup::generate()?;
-        let credential = crate::WebAuthnCredentialId::try_from(vec![7; 32])?;
-        let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
-        let wrapped = crate::DeviceIdentityProtection::new(&app_key.secret_string()).with_passkey(
-            &crate::PasskeyProtectionInput {
-                credential_id: &credential,
-                user_handle: setup.user_handle(),
-                prf_input: setup.prf_input(),
-                prf_output: &output,
-            },
-        )?;
-        let entry = crate::LocalKeyStoreEntry::protected(
-            keyring.keyring_id,
-            &app_key,
-            wrapped,
-            &"11".repeat(32),
-        )?;
-        Ok(Self {
-            directory: keyring.directory,
-            output,
-            key_store: LocalKeyStore::from_entries(vec![entry])?,
-        })
-    }
-
-    pub(super) fn encoded(&self) -> serde_json::Result<String> {
-        serde_json::to_string(&LocalKeyStoreVersions::from(self.key_store.clone()))
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use nook_auth2::WrappedDeviceIdentityVersions;
+
+    impl ProtectedFixture {
+        pub(in super::super) fn new() -> anyhow::Result<Self> {
+            let app_key = crate::AppKey::generate()?;
+            let keyring = crate::KeyringDirectory::empty()
+                .create_keyring(crate::KeyringCreation {
+                    label: "Protected",
+                    app_key: &app_key,
+                    member_label: crate::MemberLabelState::Unnamed,
+                })
+                .map_err(|rejected| rejected.cause)?;
+            let setup = crate::DeviceKeyProtectionSetup::generate()?;
+            let credential = crate::WebAuthnCredentialId::try_from(vec![7; 32])?;
+            let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
+            let wrapped = crate::DeviceIdentityProtection::new(&app_key.secret_string())
+                .with_passkey(&crate::PasskeyProtectionInput {
+                    credential_id: &credential,
+                    user_handle: setup.user_handle(),
+                    prf_input: setup.prf_input(),
+                    prf_output: &output,
+                })?;
+            let entry = crate::LocalKeyStoreEntry::protected(
+                keyring.keyring_id,
+                &app_key,
+                wrapped,
+                &"11".repeat(32),
+            )?;
+            Ok(Self {
+                directory: keyring.directory,
+                output,
+                key_store: LocalKeyStore::from_entries(vec![entry])?,
+            })
+        }
+
+        pub(in super::super) fn encoded(&self) -> serde_json::Result<String> {
+            serde_json::to_string(&LocalKeyStoreVersions::from(self.key_store.clone()))
+        }
+    }
 
     #[test]
     fn tagged_payload_owns_its_allowed_fields() {

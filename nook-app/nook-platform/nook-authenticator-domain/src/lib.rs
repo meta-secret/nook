@@ -108,6 +108,13 @@ pub enum TotpDigits {
 }
 
 impl From<TotpDigits> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the TOTP digit count as the existing numeric authenticator field"
+        )
+    )]
     fn from(value: TotpDigits) -> Self {
         match value {
             TotpDigits::Six => 6,
