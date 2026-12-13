@@ -95,7 +95,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('a failed Apple sign-in prepares a fresh control and waits for another click', async () => {
+test('a failed Apple sign-in replaces the native controls and waits for another click', async () => {
   const support: oauthOrigin.OAuthOriginSupport = {
     supported: true,
     origin: 'http://localhost:5173',
@@ -110,7 +110,16 @@ test('a failed Apple sign-in prepares a fresh control and waits for another clic
     .mockRejectedValueOnce(failure)
     .mockReturnValue(new Promise(() => {}))
   const sdk: CloudKitGlobal = {
-    configure: vi.fn(),
+    configure: vi.fn(() => {
+      for (const id of ['apple-sign-in-button', 'apple-sign-out-button']) {
+        const mount = document.getElementById(id)
+        assert(mount)
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.dataset.testid = id
+        mount.append(button)
+      }
+    }),
     getDefaultContainer: () => ({ setUpAuth, whenUserSignsIn }),
   }
   vi.stubGlobal('CloudKit', sdk)
@@ -132,13 +141,19 @@ test('a failed Apple sign-in prepares a fresh control and waits for another clic
   await waitFor(() => expect(vault.icloudOAuthReady).toBe(true))
   const first = ICloudOAuthTestFixture.firstConfigureRequest()
   vi.mocked(sdk.configure).mockClear()
-  await fireEvent.click(view.getByTestId('icloud-sign-in-btn'))
+  const firstSignIn = view.getByTestId('apple-sign-in-button')
+  const firstSignOut = view.getByTestId('apple-sign-out-button')
+  await fireEvent.click(firstSignIn)
   await waitFor(() => expect(setUpAuth).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(vault.icloudOAuthReady).toBe(true))
   expect(whenUserSignsIn).toHaveBeenCalledOnce()
   expect(vault.errorMsg).not.toBe('')
+  expect(firstSignIn.isConnected).toBe(false)
+  expect(firstSignOut.isConnected).toBe(false)
+  expect(view.getAllByTestId('apple-sign-in-button')).toHaveLength(1)
+  expect(view.getAllByTestId('apple-sign-out-button')).toHaveLength(1)
   first.services?.authTokenStore?.putToken(ICLOUD_CONTAINER_ID, 'expired')
-  await fireEvent.click(view.getByTestId('icloud-sign-in-btn'))
+  await fireEvent.click(view.getByTestId('apple-sign-in-button'))
   await waitFor(() => expect(whenUserSignsIn).toHaveBeenCalledTimes(2))
   const retry = ICloudOAuthTestFixture.firstConfigureRequest()
   retry.services?.authTokenStore?.putToken(
