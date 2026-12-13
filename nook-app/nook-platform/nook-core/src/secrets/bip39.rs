@@ -93,7 +93,7 @@ impl SeedPhraseSecret {
 impl SeedPhraseSecret {
     #[must_use]
     pub fn is_known_bip39_word(word: &str) -> bool {
-        let normalized = word.trim().to_lowercase();
+        let normalized = zeroize::Zeroizing::new(word.trim().to_lowercase());
         if normalized.is_empty() {
             return false;
         }
@@ -106,7 +106,7 @@ impl SeedPhraseSecret {
     pub fn suggest_bip39_words(request: Bip39WordSuggestions<'_>) -> Vec<&'static str> {
         let Bip39WordSuggestions { prefix, limit } = request;
         let limit = usize::from(limit);
-        let needle = prefix.trim().to_lowercase();
+        let needle = zeroize::Zeroizing::new(prefix.trim().to_lowercase());
         if needle.is_empty() || limit == 0 {
             return Vec::new();
         }
@@ -124,7 +124,7 @@ impl SeedPhraseSecret {
             text,
             expected_word_count,
         } = request;
-        let words = SeedPhraseSecret::parse_bip39_words(text);
+        let words = zeroize::Zeroizing::new(SeedPhraseSecret::parse_bip39_words(text));
         words.len() == usize::from(expected_word_count)
             && words
                 .iter()
@@ -146,12 +146,14 @@ impl SeedPhraseSecret {
 impl SeedPhraseSecret {
     #[must_use]
     pub fn join_bip39_words(words: &[String]) -> String {
-        words
-            .iter()
-            .map(|word| word.trim().to_lowercase())
-            .filter(|word| !word.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
+        zeroize::Zeroizing::new(
+            words
+                .iter()
+                .map(|word| word.trim().to_lowercase())
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>(),
+        )
+        .join(" ")
     }
 }
 
@@ -159,7 +161,7 @@ impl SeedPhraseSecret {
     pub fn infer_bip39_mnemonic_length(
         text: &str,
     ) -> Result<Bip39MnemonicWordCount, UnsupportedMnemonicWordCount> {
-        match SeedPhraseSecret::parse_bip39_words(text).len() {
+        match text.split_whitespace().count() {
             12 => Ok(Bip39MnemonicWordCount::WORDS_12),
             24 => Ok(Bip39MnemonicWordCount::WORDS_24),
             _ => Err(UnsupportedMnemonicWordCount),

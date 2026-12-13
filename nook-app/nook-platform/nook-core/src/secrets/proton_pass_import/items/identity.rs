@@ -13,7 +13,7 @@ use crate::{AddressFields, IdentityDocumentFields, IdentityDocumentKind, PersonF
 use serde::Deserialize;
 
 /// Identity content fields of a Proton Pass item (`camelCase` JSON).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Default, Deserialize, zeroize::ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProtonPassIdentityContent {
     #[serde(default)]

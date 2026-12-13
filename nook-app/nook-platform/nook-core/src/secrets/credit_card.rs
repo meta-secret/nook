@@ -4,7 +4,7 @@ use super::personal_data::SensitiveNumber;
 use crate::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MIN_CARD_DIGITS: usize = 12;
 const MAX_CARD_DIGITS: usize = 19;
@@ -24,16 +24,7 @@ pub struct CreditCardSecret {
 
 impl fmt::Debug for CreditCardSecret {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CreditCardSecret")
-            .field("title", &self.title)
-            .field("cardholder_name", &self.cardholder_name)
-            .field("number", &"[REDACTED]")
-            .field("expiration_month", &self.expiration_month)
-            .field("expiration_year", &self.expiration_year)
-            .field("cvv", &"[REDACTED]")
-            .field("notes", &"[REDACTED]")
-            .finish()
+        formatter.write_str("CreditCardSecret([REDACTED])")
     }
 }
 
@@ -73,7 +64,7 @@ impl CreditCardSecret {
             return Err(ValidationError::CreditCardTitleRequired);
         }
 
-        let number = CreditCardSecret::normalize_card_number(number)?;
+        let mut number = CreditCardSecret::normalize_card_number(number)?;
         let (expiration_month, expiration_year) =
             CreditCardSecret::normalize_expiration(CreditCardExpiration {
                 month_raw: expiration_month,
@@ -84,7 +75,7 @@ impl CreditCardSecret {
         Ok(Self {
             title,
             cardholder_name: cardholder_name.trim().to_owned(),
-            number,
+            number: std::mem::take(&mut *number),
             expiration_month,
             expiration_year,
             cvv,
@@ -138,6 +129,12 @@ impl CreditCardSecret {
     }
 }
 
+impl Drop for CreditCardSecret {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 impl Zeroize for CreditCardSecret {
     fn zeroize(&mut self) {
         self.zeroize_plaintext();
@@ -145,8 +142,8 @@ impl Zeroize for CreditCardSecret {
 }
 
 impl CreditCardSecret {
-    fn normalize_card_number(raw: &str) -> Result<String, ValidationError> {
-        let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    fn normalize_card_number(raw: &str) -> Result<Zeroizing<String>, ValidationError> {
+        let digits = Zeroizing::new(raw.chars().filter(char::is_ascii_digit).collect::<String>());
         if !(MIN_CARD_DIGITS..=MAX_CARD_DIGITS).contains(&digits.len()) {
             return Err(ValidationError::CreditCardNumberInvalid);
         }
@@ -208,7 +205,7 @@ impl CreditCardSecret {
 
 impl CreditCardSecret {
     fn parse_year(raw: &str) -> Result<u32, ValidationError> {
-        let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+        let digits = Zeroizing::new(raw.chars().filter(char::is_ascii_digit).collect::<String>());
         match digits.len() {
             2 => {
                 let yy: u32 = digits
@@ -398,12 +395,12 @@ mod tests {
         })?;
         let debug = format!("{card:?}");
 
-        assert!(debug.contains("Personal Visa"));
-        assert!(debug.contains("Ada Lovelace"));
+        assert!(!debug.contains("Personal Visa"));
+        assert!(!debug.contains("Ada Lovelace"));
         assert!(!debug.contains("4111111111111111"));
         assert!(!debug.contains("123"));
         assert!(!debug.contains("private billing note"));
-        assert_eq!(debug.matches("[REDACTED]").count(), 3);
+        assert!(debug.contains("[REDACTED]"));
         Ok(())
     }
 }

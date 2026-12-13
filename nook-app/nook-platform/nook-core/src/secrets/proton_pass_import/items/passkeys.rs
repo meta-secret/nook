@@ -26,6 +26,7 @@ use base64::{
     },
 };
 use credential::Credential;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, de::IgnoredAny};
 use std::fmt;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
@@ -96,10 +97,11 @@ impl Field {
         } else {
             &alphabet::STANDARD
         };
+        let mut decoded = Zeroizing::new(Vec::new());
         GeneralPurpose::new(alphabet, Self::CONFIG)
-            .decode(encoded)
-            .map(Zeroizing::new)
-            .map_err(|_| Reason::Base64(self))
+            .decode_vec(encoded, &mut decoded)
+            .map_err(|_| Reason::Base64(self))?;
+        Ok(decoded)
     }
 }
 
@@ -113,7 +115,7 @@ impl Converted {
         let content = &data.content;
         self.records.is_empty() && self.skips.is_empty()
             || !content.password.is_empty()
-            || !content.totp_uri.trim().is_empty()
+            || !content.totp_uri.expose_secret().trim().is_empty()
             || !data.metadata.note.trim().is_empty()
             || !data.extra_fields.is_empty()
             || content

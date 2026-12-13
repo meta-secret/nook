@@ -13,7 +13,7 @@ use crate::{AddressFields, IdentityDocumentFields, IdentityDocumentKind, PersonF
 use serde::Deserialize;
 
 /// Foreign Bitwarden identity declaration: present, or absent/null.
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(untagged)]
 pub(super) enum BitwardenIdentityPayload {
     Identity(Box<BitwardenIdentity>),
@@ -26,7 +26,7 @@ impl Default for BitwardenIdentityPayload {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct BitwardenIdentity {
     #[serde(default)]

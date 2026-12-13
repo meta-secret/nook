@@ -12,7 +12,7 @@ use super::{
     PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyOrigin, PasskeyPrivateKeyPkcs8,
     PasskeyPublicKeyCose, PasskeyRegistrationRequest, PasskeyRegistrationResult, PasskeySecret,
     PasskeySignatureCount, RegistrationAuthenticatorData, SecretKey, ToSec1Point, URL_SAFE_NO_PAD,
-    Zeroize,
+    Zeroizing,
 };
 use base64::Engine;
 /// Admitted request data, with the original request and exclusion input still borrowed.
@@ -110,10 +110,10 @@ impl CheckedPasskeyRegistration<'_> {
             client_data,
             ..
         } = self;
-        let mut credential_id = [0_u8; 32];
-        getrandom::fill(&mut credential_id)
+        let mut credential_id = Zeroizing::new([0_u8; 32]);
+        getrandom::fill(credential_id.as_mut_slice())
             .map_err(|_| PasskeyAuthenticatorError::RandomnessUnavailable)?;
-        let credential_id_encoded = Engine::encode(&URL_SAFE_NO_PAD, credential_id);
+        let credential_id_encoded = Engine::encode(&URL_SAFE_NO_PAD, credential_id.as_slice());
         let secret_key = SecretKey::try_generate()
             .map_err(|_| PasskeyAuthenticatorError::RandomnessUnavailable)?;
         let pkcs8 = secret_key
@@ -148,12 +148,11 @@ impl CheckedPasskeyRegistration<'_> {
             .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
         let authenticator_data = RegistrationAuthenticatorData {
             rp_id: &credential.rp_id,
-            credential_id: &credential_id,
+            credential_id: credential_id.as_slice(),
             cose_key: &cose_key,
             user_verified: request.user_verification.verifies_user(),
         }
         .encode()?;
-        credential_id.zeroize();
         Ok(PasskeyRegistrationResult {
             credential,
             client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data),

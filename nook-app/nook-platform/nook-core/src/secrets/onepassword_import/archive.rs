@@ -68,10 +68,10 @@ impl<'a> OnePasswordArchive<'a> {
         let read = self.archive.read(OnePasswordEntry::Attributes)?;
         let attributes_json = read.text;
         let attributes: ExportAttributes = serde_json::from_str(&attributes_json)
-            .map_err(OnePasswordImportError::InvalidAttributes)?;
+            .map_err(|_| OnePasswordImportError::InvalidAttributes)?;
         if let ExportDescription::Unsupported = attributes.description {
-            return Err(OnePasswordImportError::archive(
-                "export.attributes has an unexpected description",
+            return Err(OnePasswordImportError::InvalidArchive(
+                "export.attributes has an unexpected description".to_owned(),
             ));
         }
         if let ExportVersion::Unsupported(version) = attributes.version {
@@ -120,7 +120,7 @@ struct BoundedOnePasswordZip<'a> {
 }
 struct ReadOnePasswordEntry<'a> {
     archive: BoundedOnePasswordZip<'a>,
-    text: String,
+    text: zeroize::Zeroizing<String>,
 }
 impl<'a> BoundedOnePasswordZip<'a> {
     fn read(
@@ -135,7 +135,7 @@ impl<'a> BoundedOnePasswordZip<'a> {
         if file.size() > max_bytes {
             return Err(entry.too_large());
         }
-        let mut text = String::new();
+        let mut text = zeroize::Zeroizing::new(String::new());
         file.take(max_bytes + 1)
             .read_to_string(&mut text)
             .map_err(OnePasswordImportError::archive)?;
@@ -165,7 +165,7 @@ mod tests {
         let checked = OnePasswordArchive::open(&bytes)?.check()?;
         assert!(matches!(
             checked.plan(),
-            Err(OnePasswordImportError::InvalidData(_))
+            Err(OnePasswordImportError::InvalidData)
         ));
         assert_eq!(bytes, original);
         Ok(())

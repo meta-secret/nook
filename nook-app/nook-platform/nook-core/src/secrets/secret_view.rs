@@ -86,7 +86,7 @@ impl From<AuthenticatorBackupCodeCount> for usize {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum SecretListItemData {
     Login {
@@ -136,13 +136,19 @@ pub enum SecretListItemData {
     DomesticAccount(DomesticAccountListItem),
 }
 
+impl std::fmt::Debug for SecretListItemData {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecretListItemData([REDACTED])")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SecretListItem {
     pub id: SecretId,
     pub data: SecretListItemData,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub struct LoginSecretForm {
     pub website_url: String,
     pub username: String,
@@ -150,26 +156,50 @@ pub struct LoginSecretForm {
     pub notes: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for LoginSecretForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("LoginSecretForm([REDACTED])")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub struct ApiKeySecretForm {
     pub website_url: String,
     pub key: String,
     pub expires_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for ApiKeySecretForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ApiKeySecretForm([REDACTED])")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub struct SeedPhraseSecretForm {
     pub name: String,
     pub seed: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for SeedPhraseSecretForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SeedPhraseSecretForm([REDACTED])")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub struct SecureNoteSecretForm {
     pub title: String,
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for SecureNoteSecretForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecureNoteSecretForm([REDACTED])")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub struct AuthenticatorSecretForm {
     pub issuer: String,
     pub account: String,
@@ -181,7 +211,13 @@ pub struct AuthenticatorSecretForm {
     pub backup_codes: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for AuthenticatorSecretForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("AuthenticatorSecretForm([REDACTED])")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub struct CreditCardSecretForm {
     pub title: String,
     pub cardholder_name: String,
@@ -192,13 +228,25 @@ pub struct CreditCardSecretForm {
     pub notes: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for CreditCardSecretForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CreditCardSecretForm([REDACTED])")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub struct FileAttachmentSecretForm {
     pub title: String,
     pub file_name: String,
     pub mime_type: String,
     pub size_bytes: FileAttachmentByteCount,
     pub content_base64: String,
+}
+
+impl std::fmt::Debug for FileAttachmentSecretForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("FileAttachmentSecretForm([REDACTED])")
+    }
 }
 
 /// Secret creation input with variant-specific fields.
@@ -408,6 +456,10 @@ mod tests {
             password: "pw".to_owned(),
             notes: "note".to_owned(),
         });
+        let diagnostic = format!("{fields:?}");
+        assert!(!diagnostic.contains("bob"));
+        assert!(!diagnostic.contains("pw"));
+        assert!(diagnostic.contains("[REDACTED]"));
         let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
         let parsed = SecretValue::from_yaml(SecretType::Login, &yaml)?;
         match parsed {

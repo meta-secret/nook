@@ -526,7 +526,7 @@ mod tests {
     #[test]
     fn passkey_import_preserves_local_metadata_and_rejects_conflicting_bindings()
     -> anyhow::Result<()> {
-        let passkey = FingerprintKeyFixture::registered_passkey()?;
+        let mut passkey = FingerprintKeyFixture::registered_passkey()?;
         let current = SecretValue::Passkey(passkey.clone());
         let mut incoming = passkey.clone();
         incoming.user_name = "renamed".to_owned();
@@ -547,7 +547,7 @@ mod tests {
                 .is_err()
         );
         let mut wrong_key = FingerprintKeyFixture::registered_passkey()?;
-        wrong_key.credential_id = passkey.credential_id;
+        wrong_key.credential_id = std::mem::take(&mut passkey.credential_id);
         assert!(
             current
                 .reconcile_import(&SecretValue::Passkey(wrong_key))

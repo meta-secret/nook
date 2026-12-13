@@ -52,11 +52,15 @@ impl InternationalAccountSecret {
             iban,
             swift_bic,
         } = request;
+        let account_holder = PersonalText::parse(account_holder)?;
+        let bank_name = PersonalText::parse(bank_name)?;
+        let mut iban = InternationalAccountSecret::normalize_iban(iban)?;
+        let swift_bic = InternationalAccountSecret::normalize_swift_bic(swift_bic)?;
         Ok(Self {
-            account_holder: PersonalText::parse(account_holder)?.into_string(),
-            bank_name: PersonalText::parse(bank_name)?.into_string(),
-            iban: InternationalAccountSecret::normalize_iban(iban)?,
-            swift_bic: InternationalAccountSecret::normalize_swift_bic(swift_bic)?,
+            account_holder: account_holder.into_string(),
+            bank_name: bank_name.into_string(),
+            iban: std::mem::take(&mut *iban),
+            swift_bic,
         })
     }
 
@@ -96,6 +100,12 @@ impl InternationalAccountSecret {
     }
 }
 
+impl Drop for InternationalAccountSecret {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 impl Zeroize for InternationalAccountSecret {
     fn zeroize(&mut self) {
         self.zeroize_plaintext();
@@ -104,8 +114,8 @@ impl Zeroize for InternationalAccountSecret {
 
 impl InternationalAccountSecret {
     /// Strip whitespace, uppercase, and require ISO 13616 shape plus MOD 97-10.
-    fn normalize_iban(raw: &str) -> Result<String, ValidationError> {
-        let iban = InternationalAccountSecret::compact_uppercase(raw);
+    fn normalize_iban(raw: &str) -> Result<Zeroizing<String>, ValidationError> {
+        let iban = Zeroizing::new(InternationalAccountSecret::compact_uppercase(raw));
         if iban.is_empty() {
             return Err(ValidationError::InternationalAccountIbanRequired);
         }

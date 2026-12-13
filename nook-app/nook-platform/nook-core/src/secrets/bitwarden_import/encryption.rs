@@ -14,7 +14,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256 as Pbkdf2Sha256};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 const MIN_PBKDF2_ITERATIONS: u32 = 5_000;
 const MAX_PBKDF2_ITERATIONS: u32 = 10_000_000;
@@ -98,9 +98,8 @@ struct EncStringParts {
 
 impl EncryptedBitwardenExport {
     pub(super) fn parse(json: &str) -> Result<Self, BitwardenImportError> {
-        serde_json::from_str(json).map_err(|error| {
-            BitwardenImportError::encrypted(format!("missing or invalid metadata: {error}"))
-        })
+        serde_json::from_str(json)
+            .map_err(|_| BitwardenImportError::encrypted("missing or invalid metadata."))
     }
     pub(super) fn check(
         self,
@@ -290,10 +289,9 @@ impl BitwardenEncryptionKey {
             cbc::Decryptor::<aes::Aes256>::new((&*self.encryption).into(), (&iv).into())
                 .decrypt_padded::<Pkcs7>(ciphertext.as_mut())
                 .map_err(|_| BitwardenImportError::InvalidPassword)?;
-        let plaintext = String::from_utf8(plaintext.to_vec())
-            .map_err(|_| BitwardenImportError::InvalidPassword)?;
-        ciphertext.zeroize();
-        Ok(Zeroizing::new(plaintext))
+        let plaintext =
+            std::str::from_utf8(plaintext).map_err(|_| BitwardenImportError::InvalidPassword)?;
+        Ok(Zeroizing::new(plaintext.to_owned()))
     }
 }
 
