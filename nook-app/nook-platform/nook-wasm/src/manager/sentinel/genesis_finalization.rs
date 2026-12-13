@@ -14,6 +14,7 @@ use nook_core::{
     VaultStoreIdentityRef, VaultVersionWrite,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -74,7 +75,7 @@ impl PendingSentinelGenesisFinalization {
         {
             return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload.into());
         }
-        let mut recipients = std::collections::BTreeSet::new();
+        let mut recipients = BTreeSet::new();
         for delivery in &pending.deliveries {
             delivery.validate_for_storage(request)?;
             if delivery.store_id.as_str() != pending.store_id

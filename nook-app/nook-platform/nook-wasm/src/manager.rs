@@ -36,7 +36,7 @@ use nook_core::{
     VaultType, VaultVersionWrite,
 };
 use nook_core::{VaultMetaState, VaultOperation};
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use std::mem;
 mod access_check;
 mod authenticator_enrollment;
@@ -259,7 +259,7 @@ impl NookVaultManager {
         self.storage = StorageSession::default();
         self.device.id.clear();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
-        self.device.identity_private_key = Default::default();
+        self.device.identity_private_key = SecretString::default();
 
         let mut errors = Vec::new();
         if let Err(error) = LoggerState::clear_logs_db().await {

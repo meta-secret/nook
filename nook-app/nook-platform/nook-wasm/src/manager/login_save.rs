@@ -6,6 +6,7 @@ use crate::NookError;
 use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};
 use nook_companion_core::{LoginSaveEligibility, SubmittedLoginSaveTarget};
 use nook_core::{LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretType, SecretValue};
+use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -73,9 +74,9 @@ impl NookVaultManager {
             owned_logins.push(SavedLoginCandidate {
                 secret_id: id.clone(),
                 login: LoginSecret {
-                    website_url: std::mem::take(&mut login.website_url),
-                    username: std::mem::take(&mut login.username),
-                    password: std::mem::take(&mut login.password),
+                    website_url: mem::take(&mut login.website_url),
+                    username: mem::take(&mut login.username),
+                    password: mem::take(&mut login.password),
                     notes: String::new(),
                 },
             });
@@ -135,14 +136,8 @@ impl NookVaultManager {
                 let expected = planned_replace.map_err(|_| {
                     NookError::Database("Login update is missing the existing secret.".to_owned())
                 })?;
-                let LoginSaveTarget::Replace(provided) = &request.target else {
-                    username.zeroize();
-                    password.zeroize();
-                    return Err(NookError::Database(
-                        "Login update target does not match the planned secret.".to_owned(),
-                    ));
-                };
-                if provided.to_string() != expected {
+                if !matches!(&request.target, LoginSaveTarget::Replace(provided) if provided.to_string() == expected)
+                {
                     username.zeroize();
                     password.zeroize();
                     return Err(NookError::Database(

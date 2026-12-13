@@ -91,8 +91,7 @@ impl<'a> ProtectedKeyringPublication<'a> {
                 MemberSigner::Installation => SigningSeedOrigin::ExistingInstallation,
                 MemberSigner::Passkey(seed) => SigningSeedOrigin::Passkey(seed),
             },
-        })
-        .await?
+        })?
         .persist()
         .await
     }
@@ -145,8 +144,7 @@ impl<'a> ProtectedKeyringPublication<'a> {
                 MemberSigner::Installation => SigningSeedOrigin::NewKeyring,
                 MemberSigner::Passkey(seed) => SigningSeedOrigin::Passkey(seed),
             },
-        })
-        .await?
+        })?
         .persist()
         .await
     }
@@ -169,12 +167,11 @@ impl<'a> ProtectedKeyringPublication<'a> {
             key_store,
             keyring_id,
             seed_origin: SigningSeedOrigin::Passkey(signer),
-        })
-        .await?
+        })?
         .persist()
         .await
     }
-    async fn prepare(
+    fn prepare(
         mut self,
         selection: ProtectedKeyringSelection<'_>,
     ) -> Result<PreparedProtectedKeyring<'a>, NookError> {
@@ -359,8 +356,7 @@ mod tests {
                 key_store,
                 keyring_id: saved.keyring.keyring_id,
                 seed_origin: SigningSeedOrigin::ExistingInstallation,
-            })
-            .await?;
+            })?;
         }
         assert_eq!(
             NookDatabase::key_store_read_string(LocalKeyStoreDbReadString {

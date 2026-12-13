@@ -60,19 +60,18 @@ impl NookVaultManager {
             .await?
             .load_graph(store_id.as_str())?;
         let projection = VaultProjection::from_graph(&graph, store_id.as_str())?;
-        let (keys, self_enroll) = match device.device_grant(&graph)? {
-            Some(keys) => (keys, false),
-            None => {
-                let id = Self::current_keyring_id(&app_key).await?;
-                let log = NookDatabase::load_keyring_log(&id).await?;
-                let state = KeyringControlState::project(&log)?;
-                let (epoch, keys) = device.signed_keyring_grant(&state, store_id)?;
-                if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(current)) if *current == epoch)
-                {
-                    return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
-                }
-                (keys, true)
+        let (keys, self_enroll) = if let Some(keys) = device.device_grant(&graph)? {
+            (keys, false)
+        } else {
+            let id = Self::current_keyring_id(&app_key).await?;
+            let log = NookDatabase::load_keyring_log(&id).await?;
+            let state = KeyringControlState::project(&log)?;
+            let (epoch, keys) = device.signed_keyring_grant(&state, store_id)?;
+            if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(current)) if *current == epoch)
+            {
+                return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
             }
+            (keys, true)
         };
         self.application
             .validate_session_access(VaultType::Simple)?;

@@ -8,6 +8,7 @@ use crate::storage::keyring::{LocalKeyringRecoveryRequest, ProtectedKeyringLooku
 use crate::storage::keyring::{RecoveryTarget, RetiredInstallation};
 use crate::{NookDatabase, NookError};
 use nook_core::{AppId, AppKey, DeviceProtectionStatus, PasskeyMemberSigner};
+use secrecy::SecretString;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -27,7 +28,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn quiesce_for_local_recovery(&mut self) {
         self.reset_vault_session();
-        self.device.identity_private_key = Default::default();
+        self.device.identity_private_key = SecretString::default();
         self.device.id.clear();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         // Dropping the prepared provider wipes its credential.

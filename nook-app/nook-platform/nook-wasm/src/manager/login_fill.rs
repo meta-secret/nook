@@ -6,6 +6,7 @@ use crate::TypedInput;
 use crate::types::{NookFocusedLoginFillCredential, NookFocusedLoginFillRequest};
 use crate::types::{NookLoginAccount, NookLoginFillCredential};
 use nook_core::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretValue};
+use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 struct RevealLoginRequest<'a> {
@@ -77,8 +78,8 @@ impl NookVaultManager {
             .assess()
             {
                 LoginHostMatch::Matched => Ok(NookLoginFillCredential::new(
-                    std::mem::take(&mut login.username),
-                    std::mem::take(&mut login.password),
+                    mem::take(&mut login.username),
+                    mem::take(&mut login.password),
                 )),
                 LoginHostMatch::Unmatched => Err(NookError::Precondition(
                     nook_core::EnginePrecondition::LoginOriginMismatch,

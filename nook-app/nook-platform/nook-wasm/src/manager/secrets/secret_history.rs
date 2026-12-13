@@ -45,7 +45,9 @@ impl NookVaultManager {
         })?;
         let local_signer = match &self.event_log.signing_public_key {
             nook_core::DeviceSigningPublicKey::Unavailable => SecretHistoryLocalSigner::Unavailable,
-            key => SecretHistoryLocalSigner::Known(key),
+            key @ nook_core::DeviceSigningPublicKey::Ed25519Hex(_) => {
+                SecretHistoryLocalSigner::Known(key)
+            }
         };
         let history = SecretHistoryRequest {
             secrets: &projection.secrets,

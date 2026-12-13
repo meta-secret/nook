@@ -521,11 +521,11 @@ impl NookVaultManager {
 
         let has_content = if self.storage.mode() == StorageMode::Local {
             let content = self.fetch_local_vault_content().await?;
-            if !content.trim().is_empty() {
+            if content.trim().is_empty() {
+                false
+            } else {
                 self.capture_vault_metadata(&content)?;
                 true
-            } else {
-                false
             }
         } else {
             self.sync_events_from_current_provider().await?;

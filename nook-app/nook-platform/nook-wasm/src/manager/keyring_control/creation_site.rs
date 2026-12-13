@@ -2,6 +2,7 @@
 
 use super::super::session::DeviceSessionState;
 use crate::BrowserPasskeyObservation;
+use crate::passkey_browser::WebProtocol;
 use nook_core::{CreationOrigin, KeyringCreationEvidence, SigningIdentity};
 
 pub(super) struct SiteObservation<'a> {
@@ -24,7 +25,7 @@ impl<'a> SiteObservation<'a> {
         let Ok(protocol) = location.protocol() else {
             return CreationSite::Unavailable;
         };
-        let Ok(_) = protocol.parse::<crate::passkey_browser::WebProtocol>() else {
+        let Ok(_) = protocol.parse::<WebProtocol>() else {
             return CreationSite::Unavailable;
         };
         let Ok(raw) = location.origin() else {

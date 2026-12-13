@@ -26,6 +26,7 @@ use nook_core::{
     PasskeyRegistrationInput, PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput,
     WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
 };
+use secrecy::SecretString;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 enum AssertionPurpose {
@@ -132,7 +133,7 @@ impl NookVaultManager {
         self.vault.mark_search_catalog_dirty();
         self.vault.encrypted_search_catalog_hint =
             super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint::Absent;
-        self.device.identity_private_key = Default::default();
+        self.device.identity_private_key = SecretString::default();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
     }
