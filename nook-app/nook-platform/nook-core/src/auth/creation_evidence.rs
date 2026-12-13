@@ -136,6 +136,7 @@ mod tests {
         IdentityMemberAddition, IdentityRecoveryAddition, IdentityVaultRegistration, MemberDevice,
         ObservedRpId, OpenedVaultDek, StoreId,
     };
+    use nook_app_common::VersionFamily;
     use nook_auth2::{
         IsoTimestamp, MemberLabel, RecoveryPhrase, RecoverySecret, RecoveryStrength, VaultKeys,
     };
@@ -222,7 +223,7 @@ mod tests {
             anyhow::bail!("missing creation evidence");
         };
         recipients.clear();
-        parsed.provenance = nook_event_log::IdentityProvenanceVersions::V2(evidence).into();
+        parsed.provenance = nook_event_log::IdentityProvenanceVersions::V2(evidence);
         assert!(parsed.validate_envelope(&event.body.identity_id).is_err());
         Ok(())
     }

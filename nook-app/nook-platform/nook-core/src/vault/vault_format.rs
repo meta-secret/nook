@@ -11,11 +11,11 @@ use crate::vault_wire::{StoredVaultBlob, StoredVaultYaml as VaultYamlBlob};
 use crate::{StoredSecretRecord, VaultArchitecture, VaultSchemaVersion};
 
 mod model;
+mod projection;
 mod vault_yaml;
 
 pub use model::*;
-use nook_app_common::{Current, Nested, ObjectVersion, VersionFamily, Versioned};
-use serde::Deserialize;
+use nook_app_common::{Current, ObjectVersion, VersionFamily, Versioned};
 use vault_yaml::{
     StoredVaultYamlV1, StoredVaultYamlV2, StoredVaultYamlVersions, ValidatedProjection,
 };
@@ -33,11 +33,6 @@ pub struct VaultLabelUpdate<'a> {
     pub store_id: &'a str,
     pub name: &'a str,
     pub generation: crate::VaultGenerationFormat,
-}
-
-#[derive(Deserialize)]
-struct ProjectionHeader {
-    schema_version: ObjectVersion,
 }
 
 /// Borrowed persisted vault content with owned format transitions.
@@ -71,12 +66,17 @@ impl<'a> VaultFormatDocument<'a> {
             || first_line.starts_with("secrets:")
             || first_line.starts_with("store_id:")
             || first_line.starts_with("schema_version:")
+            || first_line.starts_with("version:")
+            || first_line.starts_with("data:")
             || first_line.starts_with("vault_version:")
             || first_line.starts_with("architecture:")
             || first_line.starts_with("auth:")
             || first_line.starts_with("joins:")
             || first_line.starts_with("members:")
             || first_line.starts_with("sentinel_shares:")
+            || (first_line.starts_with('{')
+                && serde_yaml::from_str::<serde_yaml::Mapping>(trimmed)
+                    .is_ok_and(|root| root.contains_key("version") && root.contains_key("data")))
         {
             return Ok(VaultFormat::Yaml);
         }
@@ -98,26 +98,12 @@ impl<'a> VaultFormatDocument<'a> {
         &self,
         parse_error: fn(serde_yaml::Error) -> VaultFormatError,
     ) -> VaultFormatResult<ValidatedProjection> {
-        let stored = self.stored.trim();
-        let header = serde_yaml::from_str::<ProjectionHeader>(stored).map_err(parse_error)?;
-        let family = match header.schema_version {
-            StoredVaultYamlV1::VERSION => {
-                StoredVaultYamlVersions::V1(serde_yaml::from_str(stored).map_err(parse_error)?)
-            }
-            StoredVaultYamlV2::VERSION => {
-                StoredVaultYamlVersions::V2(serde_yaml::from_str(stored).map_err(parse_error)?)
-            }
-            found => {
-                return Err(VaultFormatError::UnsupportedSchemaVersion {
-                    found: found.into(),
-                    max_supported: VaultSchemaVersion::CURRENT,
-                });
-            }
-        };
-        family.curr().admit()
+        StoredVaultYamlVersions::decode(self.stored.trim(), parse_error)?
+            .curr()
+            .admit()
     }
 
-    /// Inspect the writer discriminator even for an unsupported projection.
+    /// Return the declared revision, including unknown legacy schema numbers.
     pub fn schema_version(&self) -> VaultFormatResult<VaultSchemaVersion> {
         let trimmed = self.stored.trim();
         if trimmed.is_empty() {
@@ -125,9 +111,11 @@ impl<'a> VaultFormatDocument<'a> {
             return Ok(Self::current_schema_version());
         }
         self.detect()?;
-        let projection = serde_yaml::from_str::<ProjectionHeader>(trimmed)
-            .map_err(VaultFormatError::YamlParseVersion)?;
-        Ok(projection.schema_version.into())
+        match StoredVaultYamlVersions::decode(trimmed, VaultFormatError::YamlParseVersion) {
+            Ok(family) => Ok(family.version().into()),
+            Err(VaultFormatError::UnsupportedSchemaVersion { found, .. }) => Ok(found),
+            Err(error) => Err(error),
+        }
     }
 
     /// Read the human-readable vault label from on-disk YAML.
@@ -346,10 +334,10 @@ impl VaultRecordSet {
             ProjectionWriter::Current | ProjectionWriter::CurrentForStore(_) => {
                 let mut vault = StoredVaultYaml::from_records(&self.records)?;
                 vault.vault_version = version;
-                vault.store_id = Nested::new(identity.into());
-                vault.name = Nested::new(name.into());
+                vault.store_id = identity.into();
+                vault.name = name.into();
                 vault.architecture = architecture.clone().into();
-                serde_yaml::to_string(&vault)
+                serde_yaml::to_string(&StoredVaultYamlVersions::V2(vault))
             }
             ProjectionWriter::BaselineV1(_) => {
                 let mut vault = StoredVaultYamlV1::from_records(&self.records)?;
@@ -662,11 +650,17 @@ mod tests {
         }
         let future_child = current
             .as_str()
-            .replace("store_id:\n  version: V1", "store_id:\n  version: V99");
+            .replace("store_id:\n    version: V1", "store_id:\n    version: V99");
         assert_ne!(future_child, current.as_str());
         for invalid in [
             "schema_version: 99\nsecrets: []\n",
             "schema_version: 2\nsecrets: []\n",
+            "version: V1\ndata: {schema_version: 1, secrets: []}\n",
+            "[V1, {schema_version: 1, secrets: []}]",
+            "[V2, {}]",
+            "version: V2\ndata: []",
+            "version: 2\ndata: {}",
+            "version: V2\ndata: {}\ndata: {}",
             "schema_version: 1\nsecrets:\n- id: first\n  type: [1, login]\n  data: opaque\n",
             future_child.as_str(),
         ] {
@@ -700,6 +694,10 @@ mod tests {
     #[test]
     fn detect_yaml_and_reject_json_objects() -> TestResult {
         assert!(VaultFormatTestData::detect_stored_format(r#"{"key":"a","value":"b"}"#).is_err());
+        assert_eq!(
+            VaultFormatTestData::detect_stored_format("{data: {}, version: V2}")?,
+            VaultFormat::Yaml
+        );
         assert_eq!(
             VaultFormatTestData::detect_stored_format("secrets:\n  - key: a\n    value: b\n")?,
             VaultFormat::Yaml
@@ -837,7 +835,8 @@ mod tests {
             VaultVersionWrite::Version(1.into()),
         )?;
         assert!(yaml.as_str().contains("store_id:"));
-        assert!(yaml.as_str().contains("schema_version: 2"));
+        assert!(yaml.as_str().starts_with("version: V2\ndata:\n"));
+        assert!(!yaml.as_str().contains("schema_version:"));
         assert!(yaml.as_str().contains("vault_version: 1"));
         assert_eq!(
             VaultFormatTestData::read_vault_schema_version(yaml.as_str())?,

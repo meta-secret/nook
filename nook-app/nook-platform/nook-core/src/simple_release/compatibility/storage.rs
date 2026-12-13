@@ -59,7 +59,7 @@ pub struct SimpleLocalGeneration {
     pub keyring: SimpleKeyringHeader,
 }
 
-/// Persisted integer discriminator on the protected local keyring envelope.
+/// Numeric revision reported for a protected local keyring envelope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "number")]
