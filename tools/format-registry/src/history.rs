@@ -2,7 +2,7 @@
 //! be obtained from today's compiled model. Never substitute it for a missing
 //! intermediate version, or overwrite a descriptor already in the trusted prefix.
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -15,9 +15,10 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
-#[cfg(test)]
-mod edges;
+mod snapshot;
 mod strict_json;
+
+use snapshot::Snapshot;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Anchor {
@@ -43,13 +44,6 @@ pub(super) enum Error {
         path: PathBuf,
         source: serde_json::Error,
     },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Snapshot {
-    schema_version: u32,
-    objects: Vec<Object>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -216,123 +210,6 @@ impl Revision {
     }
 }
 
-impl Snapshot {
-    fn index(&self) -> BTreeMap<&str, &[Revision]> {
-        self.objects
-            .iter()
-            .map(|o| (o.id.as_str(), o.history.as_slice()))
-            .collect()
-    }
-
-    fn validate(&self) -> Result<(), Error> {
-        if self.schema_version != 1 || self.objects.is_empty() {
-            return Err(invalid(
-                "history",
-                "unsupported schema or empty object list",
-            ));
-        }
-        let mut ids = BTreeSet::new();
-        for obj in &self.objects {
-            if !ids.insert(&obj.id) {
-                return Err(invalid(&obj.id, "duplicate object ID"));
-            }
-            let changes = obj
-                .history
-                .iter()
-                .map(|r| r.change.clone())
-                .collect::<Vec<_>>();
-            check_changes(&obj.id, &changes)?;
-            for revision in &obj.history {
-                revision.validate(&obj.id)?;
-            }
-        }
-        let all = self.index();
-        for obj in &self.objects {
-            let Some((first, remaining)) = obj.history.split_first() else {
-                return Err(invalid(&obj.id, "empty history"));
-            };
-            let last = &remaining.last().unwrap_or(first).change;
-            let first = &first.change;
-            if let Some(source) = &first.renamed_from
-                && all
-                    .get(source.as_str())
-                    .and_then(|h| h.last())
-                    .and_then(|r| r.change.renamed_to.as_ref())
-                    != Some(&obj.id)
-            {
-                return Err(invalid(
-                    &obj.id,
-                    "rename needs a matching retirement on its source",
-                ));
-            }
-            if let Some(target) = &last.renamed_to
-                && all
-                    .get(target.as_str())
-                    .and_then(|h| h.first())
-                    .and_then(|r| r.change.renamed_from.as_ref())
-                    != Some(&obj.id)
-            {
-                return Err(invalid(
-                    &obj.id,
-                    "retirement needs a matching added rename target",
-                ));
-            }
-        }
-        // A rename is a directed chain of permanent IDs, never a cycle.
-        let mut complete = BTreeSet::new();
-        for object in &self.objects {
-            let mut chain = BTreeSet::new();
-            let mut id = object.id.as_str();
-            while !complete.contains(id) {
-                if !chain.insert(id) {
-                    return Err(invalid(id, "cyclic rename lineage"));
-                }
-                let Some(next) = all
-                    .get(id)
-                    .and_then(|h| h.last())
-                    .and_then(|r| r.change.renamed_to.as_deref())
-                else {
-                    break;
-                };
-                id = next;
-            }
-            complete.extend(chain);
-        }
-        Ok(())
-    }
-
-    fn parse(bytes: &[u8], path: &Path) -> Result<Self, Error> {
-        let parse_error = |source| Error::Parse {
-            path: path.to_owned(),
-            source,
-        };
-        let value = strict_json::parse(bytes).map_err(parse_error)?;
-        let mut history: Self = serde_json::from_value(value.clone()).map_err(parse_error)?;
-        // Flattened authored change records must not discard unknown fields.
-        if serde_json::to_value(&history)? != value {
-            return Err(invalid(
-                &path.display().to_string(),
-                "unknown or noncanonical fields in history",
-            ));
-        }
-        // Product dependencies enable serde_json's preserve_order. Canonicalize
-        // every archived wire map as well as the newly compiled descriptor.
-        for object in &mut history.objects {
-            for revision in &mut object.history {
-                revision.wire.sort_all_objects();
-            }
-        }
-        history.validate()?;
-        Ok(history)
-    }
-
-    fn canonical_bytes(&self) -> Result<Vec<u8>, Error> {
-        let mut result = serde_json::to_vec_pretty(self)?;
-        result.push(b'\n');
-        Ok(result)
-    }
-}
-
 fn merge(
     registry: Registry,
     anchor: Anchor,
@@ -475,12 +352,7 @@ fn merge(
             ));
         }
     }
-    let snapshot = Snapshot {
-        schema_version: 1,
-        objects: objects.into_values().collect(),
-    };
-    snapshot.validate()?;
-    Ok(snapshot)
+    Snapshot::from_objects(objects.into_values().collect())
 }
 
 fn io_error(action: &'static str, path: &Path, source: io::Error) -> Error {
