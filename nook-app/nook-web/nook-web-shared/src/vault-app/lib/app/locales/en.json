@@ -22,7 +22,7 @@
   },
   "workspace": {
     "resume_setup": "Continue setup",
-    "separate_pin_notice": "Set a PIN for the new keyring. Your join request keeps its original PIN.",
+    "separate_passkey_notice": "Create a passkey for the new keyring. Clearing browser data removes its local key. Your pending join request keeps its original PIN.",
     "separate_key_notice": "Confirm your passkey again to keep your join request separate. Clearing this browser’s data will remove the new key from this device.",
     "pending_join": "Pending join",
     "pending_setup": "Pending setup",
@@ -80,7 +80,7 @@
     "lock_identity_title": "Clear this keyring's keys from memory and close its vault",
     "use_identity": "Use keyring",
     "new_identity_title": "New keyring",
-    "new_identity_description": "A new account with its own passkey or PIN on this browser.",
+    "new_identity_description": "A new account with its own passkey on this browser.",
     "recover_identity_title": "Recover keyring",
     "recover_identity_description": "Recover a keyring from a sync provider",
     "fingerprint_label": "ID",
@@ -125,7 +125,7 @@
     "card_no_vaults": "No vaults yet",
     "first_identity": {
       "title": "Your first keyring",
-      "description": "Holds your keys, apps, and sync providers. Nook creates it with your first vault, protected by this browser’s passkey or PIN.",
+      "description": "Holds your keys, apps, and sync providers. Nook creates it with your first vault, protected by this browser’s passkey.",
       "status": "Created with your first vault",
       "vault_label": "First vault"
     },

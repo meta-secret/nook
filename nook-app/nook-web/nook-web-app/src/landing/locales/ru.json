@@ -59,7 +59,7 @@
   "crypto.x25519": "Nook сочетает X25519 и ML-KEM-768, чтобы зашифровать ключ хранилища или долю секрета для каждого устройства. Расшифровать их может только устройство с соответствующим ключом.",
   "crypto.ed25519": "Ed25519 подписывает canonical vault-event bodies, чтобы peers могли проверить автора каждого immutable event.",
   "crypto.aes": "AES-256-GCM защищает локальные device-identity records и обнаруживает изменение ciphertext или authenticated metadata.",
-  "crypto.pbkdf2": "PIN fallback выводит локальный wrapping key через PBKDF2-SHA256 и хранит versioned parameters рядом с authenticated ciphertext.",
+  "crypto.pbkdf2": "Для ключей, ранее защищённых PIN-кодом, Nook использует PBKDF2-SHA256 для получения локального ключа шифрования. Для новой защиты нужен ключ доступа.",
   "crypto.scrypt": "Фраза восстановления связки ключей состоит из сгенерированных слов; age scrypt запечатывает под ними recovery key связки, который может добавить в неё новое устройство.",
   "crypto.epochs": "Отзыв устройства или удаление фразы восстановления начинают новые cryptographic key epochs для будущих private event payloads.",
   "crypto.zeroize": "Sensitive roots, shares, PRF output, private identities, vault keys и tokens явно обнуляются по завершении их lifetime, контролируемого Rust.",

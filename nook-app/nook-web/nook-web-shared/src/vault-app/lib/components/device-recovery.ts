@@ -38,7 +38,6 @@ export class DeviceRecoveryOffer {
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Plaintext:
-      case DeviceProtectionStatus.PinSetup:
       case DeviceProtectionStatus.Unlocked:
         return DeviceRecoveryKind.None;
     }

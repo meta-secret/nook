@@ -243,7 +243,7 @@
       {
         "attribute": "data-i18n-detail",
         "selector": "[data-i18n-detail=\"crypto.pbkdf2\"]",
-        "text": "The PIN fallback derives its local wrapping key with PBKDF2-SHA256 and stores the versioned parameters beside authenticated ciphertext."
+        "text": "For existing PIN-protected keys, Nook uses PBKDF2-SHA256 to derive the local wrapping key. New protection requires a passkey."
       },
       {
         "attribute": "data-i18n-detail",
@@ -541,7 +541,7 @@
       {
         "attribute": "data-i18n-detail",
         "selector": "[data-i18n-detail=\"crypto.pbkdf2\"]",
-        "text": "PIN fallback выводит локальный wrapping key через PBKDF2-SHA256 и хранит versioned parameters рядом с authenticated ciphertext."
+        "text": "Для ключей, ранее защищённых PIN-кодом, Nook использует PBKDF2-SHA256 для получения локального ключа шифрования. Для новой защиты нужен ключ доступа."
       },
       {
         "attribute": "data-i18n-detail",

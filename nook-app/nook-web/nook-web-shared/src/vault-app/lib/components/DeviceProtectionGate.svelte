@@ -3,7 +3,10 @@
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { DeviceProtectionStatus } from '$app-wasm'
-  import { offersFirstRunPasskeyChoices } from '$lib/vault/device-key-unlock'
+  import {
+    deviceKeySetupNeeded,
+    offersFirstRunPasskeyChoices,
+  } from '$lib/vault/device-key-unlock'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     ArrowDown,
@@ -89,10 +92,7 @@
   )
 
   const needsSetup = $derived(
-    (creationOnly && !onboarding) ||
-      vault.deviceProtectionStatus === DeviceProtectionStatus.Missing ||
-      vault.deviceProtectionStatus === DeviceProtectionStatus.Plaintext ||
-      vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup,
+    creationOnly || deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
 
   type ProtectionAction =
@@ -109,7 +109,6 @@
       typeof attempt === 'function'
         ? { action: attempt, retryChoice: existingChoice }
         : attempt
-    const previousStatus = vault.deviceProtectionStatus
     onBeforeProtectionAction()
     try {
       const outcome = await action()
@@ -118,14 +117,6 @@
           onProtectionReady()
           break
         case deviceProtectionActions.DeviceProtectionActionOutcome.Incomplete:
-          if (
-            onboarding &&
-            previousStatus !== DeviceProtectionStatus.PinSetup &&
-            vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup
-          ) {
-            await tick()
-            document.getElementById('device-protection-pin')?.focus()
-          }
           break
         case deviceProtectionActions.DeviceProtectionActionOutcome
           .PasskeyNotAllowed:
@@ -191,21 +182,9 @@
     )
   }
 
-  function submitPin({
-    pin,
-    confirmPin,
-  }: DeviceProtectionPinEntry): Promise<void> {
+  function submitPin({ pin }: DeviceProtectionPinEntry): Promise<void> {
     return completeProtectionAction(() => {
       const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
-      if (vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup) {
-        const request: Parameters<typeof actions.setupPinDeviceProtection>[0] =
-          {
-            pin,
-            confirmPin,
-            initializeSession: initializeSession && !creationOnly,
-          }
-        return actions.setupPinDeviceProtection(request)
-      }
       const request: Parameters<typeof actions.unlockPinDeviceProtection>[0] = {
         pin,
         initializeSession,
@@ -247,8 +226,6 @@
       <CardDescription class="leading-snug">
         {#if vault.deviceProtectionStatus === DeviceProtectionStatus.Plaintext}
           {vault.t(I18N_KEYS.DeviceProtectionMigrationDescription)}
-        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup}
-          {vault.t(I18N_KEYS.DeviceProtectionPinSetupDescription)}
         {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
           {vault.t(I18N_KEYS.DeviceProtectionPinUnlockDescription)}
         {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
@@ -268,24 +245,16 @@
       ? 'px-0'
       : ''}"
   >
-    {#if vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup || vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
-      {#key vault.deviceProtectionStatus}
-        <DeviceProtectionPinForm
-          {vault}
-          {onboarding}
-          setup={vault.deviceProtectionStatus ===
-            DeviceProtectionStatus.PinSetup}
-          onSubmit={submitPin}
-        />
+    {#if !creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
+      {#key vault.sessionEpoch}
+        <DeviceProtectionPinForm {vault} {onboarding} onSubmit={submitPin} />
       {/key}
-      {#if vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
-        <DeviceRecoveryAction
-          {vault}
-          {onboarding}
-          kind={DeviceRecoveryKind.Pin}
-          {recoveryAppId}
-        />
-      {/if}
+      <DeviceRecoveryAction
+        {vault}
+        {onboarding}
+        kind={DeviceRecoveryKind.Pin}
+        {recoveryAppId}
+      />
     {:else if needsSetup}
       {#if setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
         <div

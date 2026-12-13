@@ -19,7 +19,6 @@
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Plaintext:
-      case DeviceProtectionStatus.PinSetup:
       case DeviceProtectionStatus.Unlocked:
       case DeviceProtectionStatus.Error:
         return { title: I18N_KEYS.WorkspaceTipProfileTitle, body: I18N_KEYS.WorkspaceTipProfile }

@@ -43,7 +43,6 @@ describe('device recovery offer', () => {
     for (const status of [
       DeviceProtectionStatus.Unlocked,
       DeviceProtectionStatus.Missing,
-      DeviceProtectionStatus.PinSetup,
       DeviceProtectionStatus.Loading,
     ]) {
       const request: DeviceRecoveryRequest = { status, unlockFailed: true }

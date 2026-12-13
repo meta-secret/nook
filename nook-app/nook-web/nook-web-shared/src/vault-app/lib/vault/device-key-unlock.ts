@@ -24,8 +24,7 @@ export function offersFirstRunPasskeyChoices(
 export function deviceKeySetupNeeded(status: DeviceProtectionStatus): boolean {
   return (
     status === DeviceProtectionStatus.Missing ||
-    status === DeviceProtectionStatus.Plaintext ||
-    status === DeviceProtectionStatus.PinSetup
+    status === DeviceProtectionStatus.Plaintext
   );
 }
 

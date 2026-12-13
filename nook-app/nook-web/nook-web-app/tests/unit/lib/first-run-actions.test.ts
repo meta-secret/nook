@@ -5,6 +5,7 @@ import { err, ok } from 'neverthrow'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import { OperationFailure } from '$lib/runtime/storage-failure'
 import initNookWasm, {
+  DeviceMode,
   DeviceProtectionStatus,
   NookDriveRootOrigin,
   NookFirstRunIdentityPreparation,
@@ -31,6 +32,7 @@ import {
   type RecoveredBackup,
   type FirstRunIdentityRun,
 } from '$lib/vault/first-run'
+import { FirstRunKeyringStep } from '$lib/vault/first-run-keyring.svelte'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import type { ProviderInventoryWarning } from '$lib/vault/first-run-inventory'
 import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
@@ -296,13 +298,17 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.created).toEqual([])
   })
 
-  test('local-only creation beside a pending PIN asks for a separate PIN and cancels staging while awaiting input', async () => {
+  test('a pending PIN applicant keeps its key until separate passkey registration succeeds', async () => {
     const setup = new Setup().at(FirstRunStage.LocalVault)
     const { vault, manager } = setup
     const names = setup.names()
+    vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Pin
+    vault.translations = JSON.stringify(enLocale)
     const prepare = vi
       .spyOn(manager, 'prepare_first_run_identity')
-      .mockResolvedValue(NookFirstRunIdentityPreparation.ProtectSeparatePin)
+      .mockResolvedValue(
+        NookFirstRunIdentityPreparation.RegisterSeparatePasskey,
+      )
     const cancel = vi
       .spyOn(manager, 'cancel_local_identity_creation')
       .mockImplementation(() => {})
@@ -313,25 +319,38 @@ describe('first-run setup settles the identity before any vault', () => {
         activeVaultStoreId: unselectedVaultScope(),
       })
     const protect = vi
-      .spyOn(manager, 'finish_pin_device_protection')
+      .spyOn(manager, 'setup_device_protection_with_passkey_mode')
+      .mockRejectedValueOnce(new Error('cancelled'))
       .mockResolvedValue()
     vi.spyOn(manager, 'device_id', 'get').mockReturnValue('new-device')
     vi.spyOn(manager, 'device_public_key', 'get').mockReturnValue('new-public')
     const actions = new FirstRunActions(vault)
     await actions.createFirstVault('Travel')
-    expect(actions.keyring.needsPin).toBe(true)
+    expect(actions.keyring.step).toBe(FirstRunKeyringStep.CreatePasskey)
     expect(cancel).toHaveBeenCalledOnce()
     expect(names).toEqual([])
     expect(setup.created).toEqual([])
-    expect(
-      await actions.keyring.prepare({ pin: '123456', confirmPin: '123455' }),
-    ).toBe(false)
     expect(protect).not.toHaveBeenCalled()
     expect(
-      await actions.keyring.prepare({ pin: '123456', confirmPin: '123456' }),
+      await actions.keyring.prepare(FirstRunKeyringStep.CreatePasskey),
+    ).toBe(false)
+    expect(cancel).toHaveBeenCalledTimes(2)
+    expect(vault.deviceProtectionLockedStatus).toBe(DeviceProtectionStatus.Pin)
+    expect(actions.keyring.step).toBe(FirstRunKeyringStep.CreatePasskey)
+    expect(
+      await actions.keyring.prepare(FirstRunKeyringStep.CreatePasskey),
     ).toBe(true)
-    expect(actions.keyring.needsPin).toBe(false)
-    expect(protect).toHaveBeenCalledOnce()
+    expect(actions.keyring.step).toBe(FirstRunKeyringStep.NameVault)
+    expect(protect).toHaveBeenCalledTimes(2)
+    expect(protect).toHaveBeenLastCalledWith(
+      location.hostname,
+      'Nook',
+      enLocale.device_protection.passkey_default_label,
+      DeviceMode.AntiHacker,
+    )
+    expect(vault.deviceProtectionLockedStatus).toBe(
+      DeviceProtectionStatus.Passkey,
+    )
     expect(load).toHaveBeenCalledOnce()
     expect(vault.providersLoaded).toBe(true)
     expect(vault.deviceId).toBe('new-device')

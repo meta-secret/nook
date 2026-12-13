@@ -8,8 +8,8 @@
   import LocalSetupStage from './LocalSetupStage.svelte'
   import { LocalSetupStep } from './local-setup-step'
   import SeparateKeyNotice from './SeparateKeyNotice.svelte'
-  import type { DeviceProtectionPinEntry } from '../device-protection-gate-state'
-  import DeviceProtectionPinForm from '../DeviceProtectionPinForm.svelte'
+  import { FirstRunKeyringStep } from '$lib/vault/first-run-keyring.svelte'
+  import SeparatePasskeyPrompt from './SeparatePasskeyPrompt.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import type { VaultState } from '$lib/vault.svelte'
@@ -44,16 +44,11 @@
         </p>{/if}
     </div>
     <div class="setup-dock-controls">
-      {#if firstRun.keyring.needsPin}
-        <p>{vault.t(I18N_KEYS.WorkspaceSeparatePinNotice)}</p>
-        <DeviceProtectionPinForm
+      {#if firstRun.keyring.step === FirstRunKeyringStep.CreatePasskey}
+        <SeparatePasskeyPrompt
           {vault}
-          setup
-          onboarding
-          onSubmit={async (entry: DeviceProtectionPinEntry) => {
-            if (await firstRun.keyring.prepare(entry))
-              await firstRun.createFirstVault(draftName)
-          }}
+          keyring={firstRun.keyring}
+          onReady={() => firstRun.createFirstVault(draftName)}
         />
       {:else}
         {#if localOnly}<SeparateKeyNotice {vault} />{/if}
@@ -84,8 +79,14 @@
         disabled={vault.isVerifying || vault.isInitializing || vault.isSaving}
         onBack={() => {
           vault.dismissError()
-          if (firstRun.keyring.needsPin) firstRun.keyring.needsPin = false
-          else vault.firstRun = FirstRunStage.Storage
+          switch (firstRun.keyring.step) {
+            case FirstRunKeyringStep.CreatePasskey:
+              firstRun.keyring.step = FirstRunKeyringStep.NameVault
+              break
+            case FirstRunKeyringStep.NameVault:
+              vault.firstRun = FirstRunStage.Storage
+              break
+          }
         }}
       />
     {/snippet}
