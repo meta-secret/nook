@@ -105,6 +105,13 @@ pub enum WebsiteLoginOptionsKind {
 }
 
 impl From<WebsiteLoginOptionsKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the website login options response tag for JavaScript"
+        )
+    )]
     fn from(value: WebsiteLoginOptionsKind) -> Self {
         value as u8
     }

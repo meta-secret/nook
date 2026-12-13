@@ -43,6 +43,13 @@ impl AuthenticationWorkflowKind {
 }
 
 impl From<AuthenticationWorkflowKind> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the numeric workflow kind used by the browser"
+        )
+    )]
     fn from(value: AuthenticationWorkflowKind) -> Self {
         value as u32
     }
@@ -97,6 +104,13 @@ impl AuthenticationWorkflowStage {
 }
 
 impl From<AuthenticationWorkflowStage> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the numeric workflow stage used by the browser"
+        )
+    )]
     fn from(value: AuthenticationWorkflowStage) -> Self {
         value as u32
     }
@@ -169,6 +183,13 @@ impl AuthenticationWorkflowAction {
 }
 
 impl From<AuthenticationWorkflowAction> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the authentication action tag for the browser workflow"
+        )
+    )]
     fn from(value: AuthenticationWorkflowAction) -> Self {
         value as u32
     }

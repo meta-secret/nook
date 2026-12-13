@@ -18,6 +18,13 @@ pub enum WebsiteLoginSaveOfferDecision {
 }
 
 impl From<WebsiteLoginSaveOfferDecision> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the website login offer as 0 for create or 1 for update"
+        )
+    )]
     fn from(decision: WebsiteLoginSaveOfferDecision) -> Self {
         decision as u32
     }
@@ -29,6 +36,13 @@ pub struct UnsupportedLoginSaveOfferDecision;
 
 impl TryFrom<u32> for WebsiteLoginSaveOfferDecision {
     type Error = UnsupportedLoginSaveOfferDecision;
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: decodes the website login offer tag for create or update"
+        )
+    )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self::Create),
