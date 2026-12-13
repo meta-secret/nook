@@ -104,6 +104,34 @@ async function readRecoveryStorage(
   return page.evaluate(
     () =>
       new Promise<RecoveryStorageSnapshot>((resolve, reject) => {
+        const hasStoredKeyring = (raw: unknown): boolean => {
+          switch (typeof raw) {
+            case 'string':
+              break
+            default:
+              return false
+          }
+          const keyring: unknown = JSON.parse(raw)
+          const keyringField = (name: string): unknown =>
+            keyring &&
+            typeof keyring === 'object' &&
+            Object.getOwnPropertyDescriptor(keyring, name)?.value
+          let payload: unknown
+          switch (keyringField('version')) {
+            case 'V2':
+              payload = keyringField('data')
+              break
+            case 1:
+              payload = keyring
+              break
+          }
+          const entries =
+            payload &&
+            typeof payload === 'object' &&
+            'entries' in payload &&
+            payload.entries
+          return !Array.isArray(entries) || entries.length > 0
+        }
         const request = indexedDB.open('nook_db')
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
@@ -117,27 +145,7 @@ async function readRecoveryStorage(
           transaction.onerror = () => reject(transaction.error)
           transaction.oncomplete = () => {
             db.close()
-            const field = (value: unknown, name: string): unknown =>
-              value &&
-              typeof value === 'object' &&
-              Object.getOwnPropertyDescriptor(value, name)?.value
-            const keyring: unknown =
-              typeof identityKeyring.result === 'string'
-                ? JSON.parse(identityKeyring.result)
-                : {}
-            let payload: unknown
-            switch (field(keyring, 'version')) {
-              case 'V2':
-                payload = field(keyring, 'data')
-                break
-              case 1:
-                payload = keyring
-                break
-            }
-            const entries = field(payload, 'entries')
-            const keyringStored =
-              typeof identityKeyring.result === 'string' &&
-              (!Array.isArray(entries) || entries.length > 0)
+            const keyringStored = hasStoredKeyring(identityKeyring.result)
             resolve({
               wrappedIdentityStored: Boolean(
                 legacyWrapped.result || appKeyWrapped.result || keyringStored,
