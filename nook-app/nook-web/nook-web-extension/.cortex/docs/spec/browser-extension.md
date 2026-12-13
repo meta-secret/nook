@@ -123,8 +123,8 @@ administer vault items.
    standard device-protection ceremony, "Connect your passkey", in place.
 2. The person uses an existing passkey or chooses to create one for the
    separate extension device. Rust/WASM protects its private key with
-   WebAuthn PRF or, when [PIN setup](#device-protection-failures) is
-   available, with a PIN. Existing devices ask only for their own unlock.
+   WebAuthn PRF. Existing PIN-protected devices can still
+   [unlock](#device-protection-failures) with their PIN.
 3. When the person unlocks or sets up the extension in the side panel with
    no identity connected, the panel starts the connect itself, once. Otherwise
    the user starts it with Connect an identity, Connect another identity, or
@@ -362,9 +362,7 @@ intact.
     the title "Connect your passkey". Its primary action, "Use my passkey",
     authenticates with an existing passkey. The explicit "No passkey yet?
     Create one" action creates a new passkey instead. A cancelled prompt never
-    establishes credential absence. The
-    [device protection rules](#device-protection-failures) determine when
-    to offer PIN setup.
+    establishes credential absence.
   - **PIN locked:** a PIN field and Unlock.
   - **Passkey locked:** Unlock with passkey, run in place.
   - **Unlocked with a paired vault:** This site leads, with one section for
@@ -386,8 +384,8 @@ intact.
     connecting is the only next step, so the panel starts it at once, once;
     after the tab closes or the connect fails, the card offers Connect an
     identity.
-  - **Next identity's key:** when Rust stages a new identity, its passkey or
-    PIN setup runs in place with Cancel. The ceremony replaces the page
+  - **Next identity's key:** when Rust stages a new identity, its passkey
+    setup runs in place with Cancel. The ceremony replaces the page
     content; the footer keeps its own rule. Status re-reads leave that
     ceremony in place until it ends.
     - Cancel ends the connect. The panel then shows its current page.
@@ -1509,8 +1507,9 @@ cause and selects the message key. The side panel or authentication tab
 shows the translated guidance. The failure carries no credential or browser
 error text.
 
-During setup or recovery, Rust offers PIN setup only when the passkey API
-is unavailable or the authenticator supplies no PRF result. If the person
+Setup, changes, recovery rewrapping, import and restore require a passkey
+when establishing protection. Missing WebAuthn or PRF support stops the
+operation. Never offer PIN enrollment. If the person
 cancels a passkey lookup, they can choose to create a passkey. Creation
 always requires that choice. A failed unlock never changes the device's
 protection method.
@@ -1588,7 +1587,7 @@ phone or computer is.
   - a key whose identity has no replicated log keeps connecting vaults itself,
     including vaults paired one by one;
   - a key of a replicated identity stages a new local identity, whose passkey
-    or PIN setup creates the key the next approval is sealed to.
+    setup creates the key the next approval is sealed to.
 - **Binding:** `IdentityDirectory::invitation_binding` refuses an invite for a
   key that already belongs to another identity, and an identity another local
   key already holds, instead of merging identities.
@@ -1638,8 +1637,9 @@ phone or computer is.
     omits the hint when it could make the browser message exceed its size
     limit. Existing pairings and the encrypted catalog storage format support
     this rollout directly.
-- **Extension unlock:** Store the private device key in extension-origin
-  IndexedDB wrapped with WebAuthn PRF or the configured PIN.
+- **Extension unlock:** Store only passkey derivation metadata or the
+  wrapped private key in extension-origin IndexedDB. A PIN may unlock
+  its existing record.
   - Event replication may run while it is locked.
   - Decrypting, matching, or filling requires extension-origin unlock.
   - Bind the passkey to the stable extension runtime ID, not the website origin.

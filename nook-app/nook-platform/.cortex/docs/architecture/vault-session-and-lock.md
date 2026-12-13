@@ -121,8 +121,8 @@ It never deletes:
 
 - `nook_db` vault blobs + registry
 - `nook_db.device_identity_wrapped`
-- WebAuthn credential in the platform authenticator, or PIN fallback for PRF-missing platforms
-- `nook_auth` sync provider list + tokens
+- WebAuthn credential in the platform authenticator or an existing PIN-wrapped record
+- `nook_auth` sync provider list and sealed credentials
 
 **Refresh:** `sessionStorage` flag `nook_vault_session_locked` blocks `shouldAutoUnlock()` until the user unlocks again (`markVaultUnlocked()` clears the flag). Device-key vaults still auto-unlock on reload when the user did **not** lock.
 
@@ -145,7 +145,8 @@ It never deletes:
 - **Gate meaning:** Present **Device setup — Step 1 of 2**, not vault login.
   - Explain that it prepares or unlocks the browser's protected device identity.
   - Explain that vault selection, vault creation, or identity recovery follows.
-  - Choose device protection mode only here.
+  - Require passkey PRF for setup or a change of protection. PIN input
+    only opens an existing PIN record.
   - Vault creation reuses that persisted choice and does not render another
     selector.
 - **Missing local passkey record:** Show **Authenticate** as the primary action.

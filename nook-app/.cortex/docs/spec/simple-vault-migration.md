@@ -298,8 +298,9 @@ the stored value. Rust preserves each value's storage type, including a text
 list or a byte array. A target passes the preservation check exactly when its
 key set equals the source key set and each corresponding value compares
 equal. An empty value is a present record. Moving a value to another key or
-store changes the map. A plaintext search catalog fails admission because
-the baseline storage contract forbids copying it.
+store changes the map. Reject plaintext search catalogs and malformed
+encrypted buckets. Check the ciphertext fields in each vault projection
+before copying it. Public labels and identifiers can remain readable.
 
 For a signed event, equality preserves the original encoded event bytes.
 Its event ID, parents, signature, and encrypted payload retain their values.
@@ -375,10 +376,14 @@ depends on the provider.
 
 ### Identity and provider scope
 
-A plaintext signing seed makes the source ineligible for migration. Pending
-outbox entries also block cutover because two writers could otherwise deliver
-the same queued provider work independently. Use the original release to
-enable device protection or sync pending edits before trying again.
+Either `signing_seed` or `device_identity_secret` blocks generation
+migration even when a protected keyring exists. Never copy or silently
+delete either row. Resolve protection in the source release first.
+Only a [verified protected signer](devices-and-access.md#persistence-boundary)
+can authorize removal of its own duplicate during unlock.
+Never adopt a plaintext seed as the signer.
+Pending outbox entries also block cutover because two
+writers could deliver the same queued work. Sync those edits first.
 
 Browser provider credentials live in `nook_auth`. Local-folder grants
 live in `nook_file_sync`. Both are separate origin-scoped databases.

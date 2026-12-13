@@ -116,7 +116,7 @@ the invite and recovery choices at 04. Each path shows its own progress.
      for access when approval is needed. Neither action creates a vault.
    - **Create new keyring** stays available below **or** while a request
      is pending. Name the first vault (default **citadel**) and choose
-     **Create vault & sync**. Confirm the passkey or set a PIN when
+     **Create vault & sync**. Confirm the passkey when
      prompted to protect the separate keyring. **Back** from the name
      form leaves the request intact. Even an empty location requires
      explicit creation.

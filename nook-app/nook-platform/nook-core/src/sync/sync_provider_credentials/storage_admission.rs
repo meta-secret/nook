@@ -1,4 +1,4 @@
-//! Require a complete age envelope for each credential crossing a persistence boundary.
+//! Require a complete recipient-encrypted age envelope for each credential crossing a persistence boundary.
 //! Extension pairing can check the structure while locked. Opening the credential
 //! with the device identity authenticates it for the recipient.
 
@@ -27,7 +27,7 @@ pub enum ProviderCredentialEncoding {
 impl ProviderCredentialEncoding {
     #[must_use]
     pub fn observe(secret: &ProviderSecretText) -> Self {
-        if AgeArmoredCiphertext::is_armored(secret.expose()) {
+        if AgeArmoredCiphertext::is_recipient_envelope(secret.expose()) {
             Self::ArmorMarked
         } else {
             Self::Plaintext
@@ -66,7 +66,7 @@ mod tests {
     use super::ProviderCredentialStorageAdmission;
     use crate::{
         AGE_ARMOR_MARKER, ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity,
-        ProviderCredentialRejection, ProviderSecretText,
+        ProviderCredentialRejection, ProviderSecretText, VaultCrypto, VaultKeys,
     };
 
     #[test]
@@ -93,6 +93,23 @@ mod tests {
             .map_err(ProviderCredentialRejection::into_cause)?;
         let unchanged = opened == snapshot;
         assert!(unchanged);
+        Ok(())
+    }
+
+    #[test]
+    fn password_encryption_cannot_stand_in_for_a_recipient_envelope() -> anyhow::Result<()> {
+        let keys = VaultKeys::generate()?;
+        let protected = VaultCrypto::new(&keys.secrets_key)?.encrypt_value("private-token")?;
+        let mut snapshot = AuthProvidersSnapshot::credential_fixture()?;
+        for row in &mut snapshot.providers {
+            row.provider = row.provider.transition_secrets(|_| {
+                ProviderSecretText::try_from(protected.as_str().to_owned())
+            })?;
+        }
+        assert_eq!(
+            snapshot.credential_storage_admission(),
+            ProviderCredentialStorageAdmission::PlaintextPresent
+        );
         Ok(())
     }
 

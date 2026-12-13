@@ -58,7 +58,8 @@ Nook replaces that with device keys and deliberate consent:
   the vault for you.
 - **Open machinery.** The code, protocols, and trade-offs are built in the open.
 
-Unlock this browser with a passkey (WebAuthn PRF) or PIN fallback. GitHub,
+Setting up or changing protection requires a passkey with WebAuthn PRF.
+Existing PINs still unlock their original installations. GitHub,
 Google Drive, iCloud, S3-compatible storage, and local-folder sync are
 available today. Google Drive stores one folder per keyring under
 `meta-secret-nook` in My Drive. Each vault has its own subfolder.
@@ -159,7 +160,7 @@ keys or user handles, Nook stops the entire import before saving any changes.
    quorum safe. Sentinel member devices enter only through an owner-issued
    invitation.
 2. Creating a **Simple** vault on the website protects this browser with a
-   passkey or PIN. When creation starts from the unlocked extension, the
+   passkey. When creation starts from the unlocked extension, the
    extension's protected device identity creates the vault instead.
    **Sentinel** runs quorum / SLIP-0039 setup: the owner shares an invitation
    URL, each participant connects a protected device and returns a signed
@@ -228,8 +229,9 @@ join. An enrolled device must approve that request.
 | Event log              | Content-addressed, signed events form a causal DAG so replicas converge without a central sequencer.                                                     |
 
 The shipped browser stores a local identity directory, selected identity, and
-`local_identity_keyring_v1`. It migrates the former singleton wrapped app key
-and event-signing seed into the selected identity on first use.
+`local_identity_keyring_v1`. It opens the signing seed from the protected
+keyring. A standalone legacy seed cannot restore access. A verified
+unlock can [remove a matching duplicate](nook-app/.cortex/docs/spec/devices-and-access.md#persistence-boundary).
 Local encrypted identity-to-vault grants are implemented for Simple vaults.
 Sentinel vaults still require their own quorum ceremony.
 
@@ -546,7 +548,7 @@ task extension:check:fast  # host-cached extension format/unit/manifest/security
 task extension:build:localhost # local-only identity targeting trusted HTTPS localhost
 task extension:install:hosted PR=410 # verify and install an isolated hosted PR build
 task extension:smoke:hosted CHANNEL=dev # disposable Chromium hosted extension + Simple Vault smoke
-task extension:setup:brave CHANNEL=dev # Brave PIN bootstrap: install, create vault, approve, leave open
+task extension:setup:brave CHANNEL=dev # Brave setup with interactive passkey prompts
 task extension:run:chrome CHANNEL=dev # Chrome for Testing auto-loads; branded Chrome opens one-time setup
 task extension:run:brave CHANNEL=prod # launch a hosted build in an isolated Brave profile (no vault setup)
 task extension:dev         # host-native Brave loop: Vite, the local S3 server, extension rebuilds

@@ -15,7 +15,7 @@
 - **Scope:** Explain identity, protection methods, apps, and the vaults that
   identity can open.
   - Do not present this as a universal passkey manager.
-- **User abstraction:** Present passkeys or PINs as protection methods.
+- **User abstraction:** Show passkeys and any existing PIN protection.
   - Present each protected installation as an **App** beneath that method.
   - Never present an app key as a peer user-managed key.
   - Keep the public app ID inside an explicit advanced disclosure.
@@ -43,7 +43,11 @@ See
 1. A person owns or joins zero or more identities.
 2. An identity contains passkey records and app public keys.
    Creating a vault requires an identity with at least one key.
-3. A passkey or PIN/passphrase protects a local app key (`app_id`).
+3. Require a WebAuthn PRF passkey whenever an app key (`app_id`) needs
+   new protection. This applies to setup, changes, joining, recovery
+   rewrapping, import and restore on the web and in the extension.
+   If PRF is unavailable, stop and explain the requirement. A PIN may
+   unlock or recover an existing PIN-protected key. Never offer PIN setup.
    The app public key is a member of the identity.
 4. The identity generates each vault DEK and wraps it to current app public
    keys.
@@ -122,12 +126,18 @@ defines what the picker can disclose before and after a passkey check.
 
 - **Local identity keyring:** Use `local_identity_keyring_v1`.
   - Bind each local identity ID to one independently generated app ID.
-  - Store only the wrapped app key and an app-key-sealed event-signing seed.
+  - Store the wrapped app key or deterministic passkey metadata and an
+    app-key-sealed event-signing seed.
   - Commit the new keyring entry and identity-directory entry in one IndexedDB
     transaction.
   - Select a new identity only after both records are durable.
-  - Every keyring entry carries its protected signing seed; an entry without
-    one is rejected.
+  - Reject entries without a sealed signing seed. Never write a plaintext
+    private key, signing seed or vault key to IndexedDB.
+  - Require the unlocked app's protected signer before activating a
+    session, including one opened from a vault listing. Recheck the
+    keyring when signing. If protection disappears or membership no
+    longer matches, clear cached signer state and stop. Never fall back to
+    an in-memory signer or the legacy `signing_seed` row.
   - Store descriptive dashboard data in a separately versioned access profile.
   - Key each access profile by its local app ID.
   - Missing descriptive data must not prevent app-key unlock.
@@ -152,19 +162,16 @@ defines what the picker can disclose before and after a passkey check.
   - Do not auto-open a known vault while **Devices & access** owns an identity
     transition. Re-enter the catalog-driven local unlock path only after the
     user leaves the dashboard.
-  - After a legacy wrapped app key authenticates, atomically promote it into the
-    directory and keyring and seal its existing singleton signing seed.
-  - Normal PIN or passkey unlock must finish that promotion when an earlier
-    read already created a seedless keyring entry.
-  - If that pre-vault legacy identity has no signing seed and no established
-    signing public key, mint its first signer during promotion.
-  - If established signing evidence exists but its seed is missing, fail closed
-    instead of replacing the signer.
-  - If a stored legacy signing seed does not derive the established membership
-    public key, fail closed instead of rotating the event actor.
-  - After keyring promotion, ordinary vault genesis must retain the signing seed
-    only inside its app-key-sealed keyring envelope. It must not recreate the
-    legacy plaintext singleton seed.
+- **Legacy signer cleanup**
+  - Released V1 keyring entries already contain a sealed seed. Authenticate
+    the exact protected record, open that seed with the app key and check
+    the member's signing public key. Missing protection requires explicit
+    authenticated recovery. Never adopt a standalone `signing_seed`,
+    even if its public key matches.
+  - During unlock or protected keyring publication, remove a plaintext
+    duplicate only after verifying the same signer in the protected entry.
+    Leave unrelated or malformed rows untouched. Only an explicit full
+    installation erase may discard unrelated identities' data.
 - **Local identity directory:** Use `identity_directory_v1`.
   - Represent selection as explicit `Empty` or `Selected(identity_id)`.
   - Apply updates in one IndexedDB read-write transaction.
@@ -193,7 +200,9 @@ defines what the picker can disclose before and after a passkey check.
 - **Genesis event state:** Use `awaiting-event` or `event-pinned`.
   - Let the pinned variant own the complete signed `eventYaml` and an
     app-key-sealed `signingSeedEnvelope` before the first event-log write.
-  - Retry by opening and reusing that exact pair.
+  - Retry by opening and reusing that exact pair. After pinning, reload
+    the protected signer. Require agreement with the proposed signer,
+    the pinned signer and the event actor before saving the event.
 - **Strict marker decoding:** Reject a marker that lacks any current field or
   carries an unknown event state; there is no upgrade path for older markers.
 - **Failed or imported genesis:**
@@ -318,13 +327,12 @@ Current dashboard requirements:
   - It reveals the existing browser-protection widget in the detail column.
   - Opening or cancelling the widget is non-persistent and must not advance the
     cross-tab storage generation.
-  - The widget creates a distinct passkey- or PIN-protected app key.
+  - The widget creates a distinct passkey-protected app key.
   - Pending Simple or Sentinel vault creation, or unfinished recovery cleanup,
     blocks identity creation and activation until that transition finishes.
   - Cancelling or failing protection leaves the prior unlocked web and Rust
     session, directory, and keyring unchanged.
-  - Leaving after passkey fallback restores the selected identity's persisted
-    protection state instead of retaining the setup-only PIN state.
+  - Leaving setup restores the selected identity's persisted protection state.
   - If navigation closes the dashboard while a browser protection ceremony is
     running, defer cancellation of the immutable creation intent until that
     Rust/WASM action settles. Do not access the manager concurrently.

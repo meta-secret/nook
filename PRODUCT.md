@@ -29,13 +29,13 @@ sync providers carry encrypted event data but do not become vault identities.
 
 Simple Vault and Sentinel are separate origin-isolated web applications that
 share audited Rust/WASM and Svelte building blocks. A person may use several
-vaults, several enrolled devices, passkey-PRF device protection, a local
-PIN/passphrase fallback, and multiple encrypted sync replicas.
+vaults, several enrolled devices, passkey-PRF device protection, an existing
+PIN-protected installation, and multiple encrypted sync replicas.
 
 ## Capabilities and Constraints
 
-- A passkey or local PIN/passphrase protects a browser-local age device
-  identity; it is not itself a vault key.
+- A passkey protects each new browser-local age identity. Existing PINs
+  can unlock their original identities. Vault keys remain separate.
 - One device identity may be authorized for multiple independent vaults.
 - Each vault owns independent encryption keys, enrolled-device relationships,
   and sync-provider configuration.

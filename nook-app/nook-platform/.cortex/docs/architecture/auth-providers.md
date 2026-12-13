@@ -277,17 +277,17 @@ TypeScript handles browser integration.
   - Keep crypto out of TypeScript. See [architecture/packages.md](../../../../.cortex/docs/architecture/packages.md).
 - **Current storage mapping:** Existing code names the device key a “device
   identity.” Do not mint another key for provider storage.
-  - Reuse this browser's **hybrid age device key**: `device_id` /
-    `device_identity_wrapped` in the `nook_db` `vault` store.
+  - Reuse the selected app's hybrid age key from the local keyring.
   - This is the same identity that unwraps `auth:` envelopes.
-  - Authorize it first with the saved passkey's WebAuthn PRF result, or the local
-    PIN fallback on PRF-missing platforms.
+  - Authorize it with the saved passkey or the PIN for an existing PIN record.
   - Seal to the device's public key with age self-recipient
     `DeviceIdentity::seal_utf8`.
   - Unseal with the in-memory device secret through
     `DeviceIdentity::open_utf8`.
-  - Treat `BEGIN AGE ENCRYPTED FILE` armored values as sealed ciphertext,
-    distinct from plaintext credential fields.
+  - For locked imports, check the complete age envelope for every
+    credential. An armor marker alone is insufficient. Structural checks
+    cannot prove the recipient or authenticity. Require successful
+    decryption with the intended app key before using a credential.
 - **Extension pairing:** `seal_auth_providers_for_device_public_key` can seal a
   snapshot for another device's public key without writing IndexedDB.
   - Use it when staging credentials for the browser extension.
@@ -465,7 +465,7 @@ root or a Nook root with no keyrings or vaults.
 1. Choose **Create a keyring** to enter first-run setup. Carry the same
    signed-in Drive draft in memory. The listing is read-only, and the
    button only switches workflows.
-2. Complete the website's usual device authorization with passkey or PIN.
+2. Complete the website's usual passkey setup.
    Continue to naming and first-vault creation through the regular setup.
 3. Use the signed-in draft to connect Drive and save it as the keyring's
    sync provider. The normal connection step owns any Drive folder or
@@ -838,7 +838,8 @@ Shared components live under
 
 - **`DeviceProtectionGate`**
   - **When shown:** Device-key unlock selected while identity is locked, or identity needs migration
-  - **Purpose:** Create/authorize passkey, or PIN fallback when PRF is unavailable, before loading device-sealed data
+  - **Purpose:** Require passkey PRF for setup and changes. Allow PIN
+    unlock only for existing PIN records.
 - **`LoginGate`**
   - **When shown:** Vault locked
   - **Purpose:** Get started chooser, unlock local cache, recover an identity from a sync provider, enrollment
@@ -984,11 +985,9 @@ pulls and manual sync still run.
 - [Native discovery checkpoints](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#resuming-native-cloud-discovery)
   protect provider cursors separately in `nook_db.provider_receipts`.
   Restoring one still requires a fresh authenticated provider request.
-- The device secret is itself wrapped at rest in `nook_db.device_identity_wrapped`
-  with AES-256-GCM. The preferred wrapping key is derived in Rust/WASM from a
-  WebAuthn PRF result with HKDF-SHA256. On PRF-missing platforms, a versioned PIN
-  fallback uses PBKDF2-SHA256 parameters authenticated in the wrapped record.
-  Neither PRF output, PIN, nor derived key is persisted.
+- A passkey PRF result derives the local app key or its AES-GCM wrapping
+  key. Legacy PIN records retain their authenticated PBKDF2 parameters.
+  Never persist PRF output, PINs or derived keys in plaintext.
 - This protects passive copies of both IndexedDB databases. Code already executing
   in the page after authorization can use the in-memory identity. Code before
   authorization can request a user-verifying passkey ceremony. Passkey protection
@@ -1092,8 +1091,12 @@ Browser OAuth providers are origin-bound.
   means CloudKit issued the unauthenticated web-auth challenge.
   - It does not by itself prove the API token or origin is wrong.
   - The failure signal is whether the real Apple-controlled sign-in click
-    produces a `ckWebAuthToken` through CloudKit's token store, cookie, or
-    session storage.
+    produces a `ckWebAuthToken` through the in-memory token store,
+    an Apple message or an existing provider cookie.
+  - Keep the Nook sign-in handoff in memory and clear it on teardown.
+    Remove old Nook token entries from `sessionStorage` without reading
+    their values. Only Rust-sealed credentials may persist in Nook.
+    Dropping a JavaScript reference cannot guarantee memory erasure.
   - Nook logs the native click path, control shape, sanitized redirect metadata,
     and token-storage presence under `icloud-oauth`.
   - Debug from those entries before rewriting the provider flow.

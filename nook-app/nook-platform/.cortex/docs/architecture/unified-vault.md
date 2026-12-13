@@ -77,9 +77,11 @@ flowchart TB
 - **`vault:{store_id}`**
   - **Value:** UTF-8 vault YAML
   - **Notes:** Derived local projection cache
-- **`device_identity_wrapped`**
-  - **Value:** Versioned AES-256-GCM ciphertext + WebAuthn PRF or PIN metadata
-  - **Notes:** Never synced; legacy `device_identity_secret` is deleted after migration
+- **`local_identity_keyring_v1`**
+  - Each entry holds passkey derivation metadata or a wrapped app key,
+    plus a sealed signer. Keep `device_identity_wrapped` as a legacy
+    protected record. A plaintext `device_identity_secret` blocks
+    [generation migration](../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
 - **`device_id`**
   - **Value:** Short fingerprint
   - **Notes:** UI only
