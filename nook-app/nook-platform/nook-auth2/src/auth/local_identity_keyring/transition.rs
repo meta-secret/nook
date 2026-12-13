@@ -2,24 +2,6 @@
 use super::{LocalIdentityKeyring, LocalIdentityKeyringEntryV2};
 use crate::{AppId, MultiDeviceError, WrappedDeviceIdentity};
 
-#[cfg(any(test, feature = "legacy-pin-fixtures"))]
-impl LocalIdentityKeyringEntryV2 {
-    /// Reproduce a released PIN-protected entry for compatibility tests.
-    pub fn legacy_pin_fixture(
-        identity_id: crate::IdentityId,
-        app_key: &crate::AppKey,
-        wrapped_app_key: WrappedDeviceIdentity,
-        signing_seed: &str,
-    ) -> crate::MultiDeviceResult<Self> {
-        if !matches!(wrapped_app_key, WrappedDeviceIdentity::Pin(_)) {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "expected a legacy PIN fixture".to_owned(),
-            ));
-        }
-        Self::seal_signing_seed(identity_id, app_key, wrapped_app_key, signing_seed)
-    }
-}
-
 pub struct WrappedAppKeyReplacement<'a> {
     pub app_id: &'a AppId,
     pub wrapped_app_key: WrappedDeviceIdentity,

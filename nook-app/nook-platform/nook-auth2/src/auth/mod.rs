@@ -18,10 +18,9 @@ pub mod sentinel_unlock;
 mod slip39;
 
 pub use domain_numbers::{
-    DeviceKeyDerivationIterations, EnrollmentKeyDerivationIterations, IdentityControlEpoch,
-    MockPasskeyCredentialCount, PasswordCharacterCount, PasswordWorkFactor,
-    SentinelParticipantCount, SentinelRecordCount, SentinelShareCount, SentinelShareIndex,
-    SentinelThreshold,
+    EnrollmentKeyDerivationIterations, IdentityControlEpoch, MockPasskeyCredentialCount,
+    PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
+    SentinelShareCount, SentinelShareIndex, SentinelThreshold,
 };
 
 #[cfg(any(test, feature = "mock-passkey"))]

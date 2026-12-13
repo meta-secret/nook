@@ -26,14 +26,8 @@ pub enum DeviceKeyProtectionError {
     #[error("Passkey PRF output must contain exactly 32 bytes.")]
     PrfOutputInvalid,
 
-    #[error("PIN must contain at least 6 characters.")]
-    PinTooShort,
-
     #[error("Unsupported device-key protection version: {0}.")]
     UnsupportedVersion(DeviceKeyProtectionVersion),
-
-    #[error("Unsupported device-key protection parameters.")]
-    UnsupportedParameters,
 
     #[error("Invalid device-key protection field: {0}.")]
     InvalidField(&'static str),
@@ -55,10 +49,4 @@ pub enum DeviceKeyProtectionError {
 
     #[error("Decrypted device identity is invalid.")]
     InvalidDeviceIdentity,
-
-    #[error("Failed to serialize the protected device identity.")]
-    Serialize(#[source] serde_json::Error),
-
-    #[error("Failed to parse the protected device identity.")]
-    Parse(#[source] serde_json::Error),
 }

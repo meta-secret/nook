@@ -4,14 +4,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Parameter-admitted ciphertext is decrypted once, without persistence or browser claims.
-use super::pin::{PinWrappingKeyInput, ValidatedPin};
 use super::{
     AES_GCM_NONCE_LEN, AGE_SECRET_KEY_PREFIX, Aead, Aes256Gcm, Array, Bech32, DeviceIdentitySecret,
     DeviceKeyProtectionError, DeviceKeyProtectionResult, Hrp, KeyInit, PASSKEY_WRAPPED_AAD_CONTEXT,
     PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION, PASSKEY_WRAPPING_SALT_LEN,
-    PIN_AAD_CONTEXT, PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_SALT_LEN, PasskeyKeyInput,
-    PasskeyWrappedLocalDeviceIdentity, Payload, PinKdf, WebAuthnPrfOutput, WrappedDeviceIdentity,
-    WrappedDeviceIdentityV1, Zeroize, Zeroizing,
+    PasskeyKeyInput, PasskeyWrappedLocalDeviceIdentity, Payload, WebAuthnPrfOutput,
+    WrappedDeviceIdentityV2, Zeroize, Zeroizing,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::str;
@@ -24,7 +22,6 @@ trait AuthenticatedLabel: Copy + Into<&'static str> {
     }
 }
 
-impl AuthenticatedLabel for PinKdf {}
 impl AuthenticatedLabel for super::PasskeyKdf {}
 impl AuthenticatedLabel for super::DeviceCipher {}
 impl AuthenticatedLabel for super::WrappedDeviceMode {}
@@ -63,96 +60,35 @@ impl PreparedIdentityDecryption {
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)
     }
 }
-impl WrappedDeviceIdentityV1 {
+impl WrappedDeviceIdentityV2 {
     /// Validate framing before storage. Authentication still requires the owning credential.
     pub fn validate_for_storage(&self) -> DeviceKeyProtectionResult<()> {
         // The writer seals the 77-byte Bech32 age PQ identity and appends a 16-byte GCM tag.
         const SEALED_IDENTITY_LEN: usize = 77 + 16;
         self.validate_protection_metadata()?;
-        if matches!(self, Self::PasskeyDerived(_) | Self::PasskeyWrappedLocal(_)) {
-            self.credential_id()?;
-            self.user_handle()?;
-            self.prf_input()?;
-        }
-        let (nonce, ciphertext) = match self {
+        self.credential_id()?;
+        self.user_handle()?;
+        self.prf_input()?;
+        let record = match self {
             Self::PasskeyDerived(_) => return Ok(()),
-            Self::PasskeyWrappedLocal(record) => {
-                ProtectionField {
-                    name: "hkdfSalt",
-                    encoded: &record.hkdf_salt,
-                }
-                .fixed::<PASSKEY_WRAPPING_SALT_LEN>()?;
-                (&record.nonce, &record.ciphertext)
-            }
-            Self::Pin(record) => {
-                ProtectionField {
-                    name: "salt",
-                    encoded: &record.salt,
-                }
-                .fixed::<PIN_SALT_LEN>()?;
-                (&record.nonce, &record.ciphertext)
-            }
+            Self::PasskeyWrappedLocal(record) => record,
         };
         ProtectionField {
+            name: "hkdfSalt",
+            encoded: &record.hkdf_salt,
+        }
+        .fixed::<PASSKEY_WRAPPING_SALT_LEN>()?;
+        ProtectionField {
             name: "nonce",
-            encoded: nonce,
+            encoded: &record.nonce,
         }
         .fixed::<AES_GCM_NONCE_LEN>()?;
         ProtectionField {
             name: "ciphertext",
-            encoded: ciphertext,
+            encoded: &record.ciphertext,
         }
         .fixed::<SEALED_IDENTITY_LEN>()?;
         Ok(())
-    }
-
-    pub fn unwrap_pin(&self, pin: &str) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
-        self.prepare_pin(pin)?.decrypt()
-    }
-    fn prepare_pin(&self, pin: &str) -> DeviceKeyProtectionResult<PreparedIdentityDecryption> {
-        let record = self;
-
-        let WrappedDeviceIdentity::Pin(record) = record else {
-            return Err(DeviceKeyProtectionError::UnsupportedParameters);
-        };
-        let pin = ValidatedPin::parse(pin)?;
-        if record.version != PIN_DEVICE_KEY_PROTECTION_VERSION {
-            return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
-        }
-        if u32::from(record.iterations) == 0 {
-            return Err(DeviceKeyProtectionError::UnsupportedParameters);
-        }
-
-        let salt = (ProtectionField {
-            name: "salt",
-            encoded: &record.salt,
-        })
-        .fixed::<PIN_SALT_LEN>()?;
-        let nonce = (ProtectionField {
-            name: "nonce",
-            encoded: &record.nonce,
-        })
-        .fixed::<AES_GCM_NONCE_LEN>()?;
-        let ciphertext = (ProtectionField {
-            name: "ciphertext",
-            encoded: &record.ciphertext,
-        })
-        .decode()?;
-        let key = pin.wrapping_key(&PinWrappingKeyInput {
-            salt: &salt,
-            iterations: record.iterations.into(),
-        })?;
-        let aad = DeviceIdentityAssociatedData::pin(&PinAssociatedData {
-            salt: &salt,
-            nonce: &nonce,
-            iterations: record.iterations.into(),
-        });
-        Ok(PreparedIdentityDecryption {
-            key,
-            nonce,
-            ciphertext,
-            aad,
-        })
     }
 }
 impl PasskeyWrappedLocalDeviceIdentity {
@@ -226,30 +162,7 @@ impl ProtectionField<'_> {
     }
 }
 pub(super) struct DeviceIdentityAssociatedData(Zeroizing<Vec<u8>>);
-pub(super) struct PinAssociatedData<'a> {
-    pub(super) salt: &'a [u8],
-    pub(super) nonce: &'a [u8],
-    pub(super) iterations: u32,
-}
 impl DeviceIdentityAssociatedData {
-    pub(super) fn pin(input: &PinAssociatedData<'_>) -> Zeroizing<Vec<u8>> {
-        let PinAssociatedData {
-            salt,
-            nonce,
-            iterations,
-        } = *input;
-
-        let mut aad = Self(Zeroizing::new(Vec::with_capacity(
-            PIN_AAD_CONTEXT.len() + salt.len() + nonce.len() + 16,
-        )));
-        aad.0.extend_from_slice(PIN_AAD_CONTEXT);
-        aad = aad.append(&PIN_DEVICE_KEY_PROTECTION_VERSION.to_be_bytes());
-        aad = aad.append(PinKdf::Pbkdf2Sha256.as_bytes());
-        aad = aad.append(&iterations.to_be_bytes());
-        aad = aad.append(salt);
-        aad = aad.append(nonce);
-        aad.0
-    }
     pub(super) fn passkey(record: &PasskeyWrappedLocalDeviceIdentity) -> Zeroizing<Vec<u8>> {
         let mut aad = Self(Zeroizing::new(Vec::new()));
         aad.0.extend_from_slice(PASSKEY_WRAPPED_AAD_CONTEXT);
@@ -298,7 +211,7 @@ mod tests {
         WebAuthnUserHandle,
     };
     use super::*;
-    use crate::DeviceIdentity;
+    use crate::{DeviceIdentity, WrappedDeviceIdentity};
 
     struct EncryptedIdentityFixture {
         identity: DeviceIdentitySecret,
@@ -387,17 +300,6 @@ mod tests {
               \0\0\0\x01a\0\0\0\x01b\0\0\0\x01c\0\0\0\x0bhkdf-sha256\
               \0\0\0\x01d\0\0\0\x0baes-256-gcm\0\0\0\x01e"
         );
-        let pin = PinAssociatedData {
-            iterations: 1,
-            salt: b"s",
-            nonce: b"n",
-        };
-        assert_eq!(
-            DeviceIdentityAssociatedData::pin(&pin).as_slice(),
-            b"nook/device-identity-pin-record/v2\0\0\0\x04\0\0\0\x02\
-              \0\0\0\x0dpbkdf2-sha256\0\0\0\x04\0\0\0\x01\
-              \0\0\0\x01s\0\0\0\x01n"
-        );
     }
 
     #[test]
@@ -439,7 +341,7 @@ mod tests {
         assert_eq!(fixture.record, original);
         let prepared = fixture.record.prepare(&fixture.output)?;
         fixture.record.ciphertext.clear();
-        fixture.record.version = PIN_DEVICE_KEY_PROTECTION_VERSION;
+        fixture.record.version = crate::DeviceKeyProtectionVersion::PASSKEY_DERIVED;
         assert_eq!(prepared.decrypt()?, fixture.identity);
         assert!(matches!(
             fixture.record.prepare(&fixture.output),
@@ -491,7 +393,6 @@ mod tests {
             ("protection", serde_json::json!("passkey-derived")),
             ("protection", serde_json::json!("pin")),
             ("protection", serde_json::json!("unexpected")),
-            ("protection", serde_json::json!(0)),
             ("deviceMode", serde_json::json!("standard")),
             ("deviceMode", serde_json::json!({"anti-hacker":null})),
             ("kdf", serde_json::json!("pbkdf2-sha256")),
@@ -504,7 +405,7 @@ mod tests {
                 .get_mut(field)
                 .ok_or_else(|| anyhow::anyhow!("missing field"))? = invalid;
             let raw = serde_json::to_string(&wire)?;
-            assert!(WrappedDeviceIdentity::parse(&raw).is_err());
+            assert!(serde_json::from_str::<WrappedDeviceIdentity>(&raw).is_err());
         }
         Ok(())
     }
@@ -513,7 +414,7 @@ mod tests {
     fn passkey_admission_retains_parameter_and_field_error_precedence() -> anyhow::Result<()> {
         let fixture = EncryptedIdentityFixture::new()?;
         let mut record = fixture.record.clone();
-        record.version = PIN_DEVICE_KEY_PROTECTION_VERSION;
+        record.version = crate::DeviceKeyProtectionVersion::PASSKEY_DERIVED;
         record.hkdf_salt = "!".to_owned();
         record.nonce = "!".to_owned();
         record.ciphertext = "!".to_owned();
@@ -542,20 +443,10 @@ mod tests {
             Err(DeviceKeyProtectionError::InvalidField("ciphertext"))
         ));
         let wrapped = WrappedDeviceIdentity::PasskeyWrappedLocal(record);
-        assert_eq!(WrappedDeviceIdentity::parse(&wrapped.to_json()?)?, wrapped);
-        Ok(())
-    }
-
-    #[test]
-    fn pin_preparation_can_end_without_changing_the_record() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?.secret_string();
-        let record = DeviceIdentityProtection::new(&identity).with_pin("123456")?;
-        let before = record.clone();
-        {
-            let _prepared = record.prepare_pin("123456")?;
-        }
-        assert_eq!(record, before);
-        assert_eq!(record.prepare_pin("123456")?.decrypt()?, identity);
+        assert!(matches!(
+            wrapped.validate_for_storage(),
+            Err(DeviceKeyProtectionError::InvalidField("ciphertext"))
+        ));
         Ok(())
     }
 

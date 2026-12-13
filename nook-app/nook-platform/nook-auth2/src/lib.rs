@@ -54,13 +54,13 @@ pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath, S3KeyPrefixV1, S3KeyPrefix
 
 pub use auth::device_key_protection::{
     AwaitingPasskeyAssertion, DeviceCipher, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-    DeviceKeyProtectionVersion, DeviceProtectionMode, PasskeyAssertionRequest,
-    PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf, PasskeyMemberSigner,
-    PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest,
-    PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationOutcome,
-    PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution, PinKdf, WebAuthnCredentialId,
-    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
-    WrappedDeviceIdentityV1, WrappedDeviceIdentityVersions, WrappedDeviceMode,
+    DeviceKeyProtectionVersion, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
+    PasskeyIdentityUnlock, PasskeyKdf, PasskeyMemberSigner, PasskeyProtectionInput,
+    PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest, PasskeyRegistration,
+    PasskeyRegistrationInput, PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput,
+    PasskeyRegistrationResolution, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
+    WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV2,
+    WrappedDeviceIdentityVersions, WrappedDeviceMode,
 };
 pub use auth::enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
@@ -95,9 +95,9 @@ pub use auth::identity_directory::{
 
 pub use auth::local_identity_keyring::{
     KeyringEntryRejection, KeyringRejection, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
-    LocalIdentityKeyringEntryV2 as LocalIdentityKeyringEntry, LocalIdentityKeyringV1,
-    LocalIdentityKeyringV2, LocalIdentityKeyringVersions, LocalIdentityProtection,
-    RemovedLocalIdentityKey, WrappedAppKeyReplacement,
+    LocalIdentityKeyringEntryV2 as LocalIdentityKeyringEntry, LocalIdentityKeyringV2,
+    LocalIdentityKeyringVersions, LocalIdentityProtection, RemovedLocalIdentityKey,
+    WrappedAppKeyReplacement,
 };
 #[cfg(any(test, feature = "mock-passkey"))]
 pub use auth::mock_passkey::{
@@ -106,10 +106,9 @@ pub use auth::mock_passkey::{
     MockPasskeyUserAuthorization, StoredMockPasskey,
 };
 pub use auth::{
-    DeviceKeyDerivationIterations, EnrollmentKeyDerivationIterations, IdentityControlEpoch,
-    MockPasskeyCredentialCount, PasswordCharacterCount, PasswordWorkFactor,
-    SentinelParticipantCount, SentinelRecordCount, SentinelShareCount, SentinelShareIndex,
-    SentinelThreshold,
+    EnrollmentKeyDerivationIterations, IdentityControlEpoch, MockPasskeyCredentialCount,
+    PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
+    SentinelShareCount, SentinelShareIndex, SentinelThreshold,
 };
 pub use nook_authenticator_domain::PasskeyDeviceProtectionMode;
 pub mod multi_device_api {

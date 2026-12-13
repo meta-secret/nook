@@ -7,8 +7,6 @@ description.workspace = true
 repository.workspace = true
 
 [features]
-# Only downstream tests need to construct historical PIN-protected records.
-legacy-pin-fixtures = []
 mock-passkey = []
 
 [dependencies]

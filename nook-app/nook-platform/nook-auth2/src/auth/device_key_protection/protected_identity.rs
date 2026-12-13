@@ -10,12 +10,10 @@ use super::{
     DeviceKeyProtectionVersion, Engine, Hkdf, Hrp, KeyInit,
     PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PASSKEY_WRAPPED_AAD_CONTEXT,
     PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION, PASSKEY_WRAPPING_HKDF_INFO,
-    PASSKEY_WRAPPING_SALT_LEN, PIN_AAD_CONTEXT, PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_MIN_LEN,
-    PIN_SALT_LEN, PasskeyDeviceProtectionMode, Payload, Pbkdf2Sha256, Serialize, Sha256,
+    PASSKEY_WRAPPING_SALT_LEN, PasskeyDeviceProtectionMode, Payload, Serialize, Sha256,
     URL_SAFE_NO_PAD, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
     Zeroize, Zeroizing,
 };
-use crate::DeviceKeyDerivationIterations;
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -23,51 +21,44 @@ use strum::{EnumString, IntoStaticStr};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "protection", rename_all = "kebab-case")]
-pub enum WrappedDeviceIdentityV1 {
+pub enum WrappedDeviceIdentityV2 {
     PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
     PasskeyDerived(PasskeyDerivedDeviceIdentity),
-    Pin(PinWrappedDeviceIdentity),
 }
 
 pub type WrappedDeviceIdentity = Current<WrappedDeviceIdentityVersions>;
 
-impl Versioned for WrappedDeviceIdentityV1 {
+impl Versioned for WrappedDeviceIdentityV2 {
     type Family = WrappedDeviceIdentityVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum WrappedDeviceIdentityVersions {
-    V1(WrappedDeviceIdentityV1),
+    V2(WrappedDeviceIdentityV2),
 }
 
-impl From<WrappedDeviceIdentityV1> for WrappedDeviceIdentityVersions {
-    fn from(value: WrappedDeviceIdentityV1) -> Self {
-        Self::V1(value)
+impl From<WrappedDeviceIdentityV2> for WrappedDeviceIdentityVersions {
+    fn from(value: WrappedDeviceIdentityV2) -> Self {
+        Self::V2(value)
     }
 }
 
 impl VersionFamily for WrappedDeviceIdentityVersions {
-    type Current = WrappedDeviceIdentityV1;
+    type Current = WrappedDeviceIdentityV2;
     const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
     fn curr(self) -> Current<Self> {
-        let Self::V1(value) = self;
+        let Self::V2(value) = self;
         value
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DeviceProtectionMode {
-    Pin,
-    Passkey,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, IntoStaticStr)]
@@ -78,21 +69,6 @@ pub enum PasskeyKdf {
 }
 
 impl TryFrom<String> for PasskeyKdf {
-    type Error = strum::ParseError;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        value.parse()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, IntoStaticStr)]
-#[serde(try_from = "String", into = "&'static str")]
-pub enum PinKdf {
-    #[strum(serialize = "pbkdf2-sha256")]
-    Pbkdf2Sha256,
-}
-
-impl TryFrom<String> for PinKdf {
     type Error = strum::ParseError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
@@ -155,22 +131,10 @@ pub struct PasskeyWrappedLocalDeviceIdentity {
     pub ciphertext: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PinWrappedDeviceIdentity {
-    pub version: DeviceKeyProtectionVersion,
-    pub kdf: PinKdf,
-    pub iterations: DeviceKeyDerivationIterations,
-    pub salt: String,
-    pub cipher: DeviceCipher,
-    pub nonce: String,
-    pub ciphertext: String,
-}
-
-impl WrappedDeviceIdentityV1 {
+impl WrappedDeviceIdentityV2 {
     /// Check the stored protection discriminator before a keyring rewrite.
     /// This does not derive a key, decrypt a record or authenticate its owner.
-    pub(crate) fn validate_protection_metadata(&self) -> DeviceKeyProtectionResult<()> {
+    fn validate_protection_metadata(&self) -> DeviceKeyProtectionResult<()> {
         match self {
             Self::PasskeyDerived(record) => {
                 if record.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
@@ -182,92 +146,59 @@ impl WrappedDeviceIdentityV1 {
                     return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
                 }
             }
-            Self::Pin(record) => {
-                if record.version != PIN_DEVICE_KEY_PROTECTION_VERSION {
-                    return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
-                }
-                if u32::from(record.iterations) == 0 {
-                    return Err(DeviceKeyProtectionError::UnsupportedParameters);
-                }
-            }
         }
         Ok(())
     }
 
     pub fn credential_id(&self) -> DeviceKeyProtectionResult<WebAuthnCredentialId> {
-        let bytes = match self {
-            Self::PasskeyDerived(record) => (ProtectionField {
-                name: "credentialId",
-                encoded: &record.credential_id,
-            })
-            .decode(),
-            Self::PasskeyWrappedLocal(record) => (ProtectionField {
-                name: "credentialId",
-                encoded: &record.credential_id,
-            })
-            .decode(),
-            Self::Pin(_) => Err(DeviceKeyProtectionError::UnsupportedParameters),
-        }?;
-        bytes.try_into()
+        let encoded = match self {
+            Self::PasskeyDerived(record) => &record.credential_id,
+            Self::PasskeyWrappedLocal(record) => &record.credential_id,
+        };
+        ProtectionField {
+            name: "credentialId",
+            encoded,
+        }
+        .decode()?
+        .try_into()
     }
 
     pub fn user_handle(&self) -> DeviceKeyProtectionResult<WebAuthnUserHandle> {
-        let bytes = match self {
-            Self::PasskeyDerived(record) => (ProtectionField {
-                name: "userHandle",
-                encoded: &record.user_handle,
-            })
-            .decode(),
-            Self::PasskeyWrappedLocal(record) => (ProtectionField {
-                name: "userHandle",
-                encoded: &record.user_handle,
-            })
-            .decode(),
-            Self::Pin(_) => Err(DeviceKeyProtectionError::UnsupportedParameters),
-        }?;
-        bytes.try_into()
+        let encoded = match self {
+            Self::PasskeyDerived(record) => &record.user_handle,
+            Self::PasskeyWrappedLocal(record) => &record.user_handle,
+        };
+        ProtectionField {
+            name: "userHandle",
+            encoded,
+        }
+        .decode()?
+        .try_into()
     }
 
     pub fn prf_input(&self) -> DeviceKeyProtectionResult<WebAuthnPrfInput> {
-        let bytes = match self {
-            Self::PasskeyDerived(record) => (ProtectionField {
-                name: "prfInput",
-                encoded: &record.prf_input,
-            })
-            .decode(),
-            Self::PasskeyWrappedLocal(record) => (ProtectionField {
-                name: "prfInput",
-                encoded: &record.prf_input,
-            })
-            .decode(),
-            Self::Pin(_) => Err(DeviceKeyProtectionError::UnsupportedParameters),
-        }?;
-        bytes.try_into()
+        let encoded = match self {
+            Self::PasskeyDerived(record) => &record.prf_input,
+            Self::PasskeyWrappedLocal(record) => &record.prf_input,
+        };
+        ProtectionField {
+            name: "prfInput",
+            encoded,
+        }
+        .decode()?
+        .try_into()
     }
 
     #[must_use]
-    pub fn protection_mode(&self) -> DeviceProtectionMode {
+    pub fn device_mode(&self) -> PasskeyDeviceProtectionMode {
         match self {
-            Self::PasskeyDerived(_) | Self::PasskeyWrappedLocal(_) => DeviceProtectionMode::Passkey,
-            Self::Pin(_) => DeviceProtectionMode::Pin,
-        }
-    }
-
-    /// Product `device_mode` for passkey-backed protection.
-    ///
-    /// Legacy PIN protection is not a `device_mode` value (`standard` / `anti-hacker`);
-    /// callers that need the storage kind should use [`Self::protection_mode`].
-    pub fn device_mode(&self) -> DeviceKeyProtectionResult<PasskeyDeviceProtectionMode> {
-        match self {
-            Self::PasskeyDerived(_) => Ok(PasskeyDeviceProtectionMode::Standard),
-            Self::PasskeyWrappedLocal(_) => Ok(PasskeyDeviceProtectionMode::AntiHacker),
-            Self::Pin(_) => Err(DeviceKeyProtectionError::UnsupportedParameters),
+            Self::PasskeyDerived(_) => PasskeyDeviceProtectionMode::Standard,
+            Self::PasskeyWrappedLocal(_) => PasskeyDeviceProtectionMode::AntiHacker,
         }
     }
 }
 
 mod cipher;
-mod pin;
 use cipher::{DeviceIdentityAssociatedData, ProtectionField};
 
 pub(super) use cipher::DeviceIdentitySecretEncoding;
@@ -372,7 +303,7 @@ impl<'a> DeviceIdentityProtection<'a> {
         Ok(WrappedDeviceIdentity::PasskeyWrappedLocal(record))
     }
 }
-impl WrappedDeviceIdentityV1 {
+impl WrappedDeviceIdentityV2 {
     pub fn passkey_derived(input: &PasskeyRecordMetadata<'_>) -> DeviceKeyProtectionResult<Self> {
         let PasskeyRecordMetadata {
             credential_id,
@@ -389,33 +320,6 @@ impl WrappedDeviceIdentityV1 {
                 kdf: PasskeyKdf::HkdfSha256,
             },
         ))
-    }
-    pub fn to_json(&self) -> DeviceKeyProtectionResult<String> {
-        let record = self;
-
-        serde_json::to_string(record).map_err(DeviceKeyProtectionError::Serialize)
-    }
-    pub fn parse(raw: &str) -> DeviceKeyProtectionResult<Self> {
-        // Flattening requires an object. Read the enum first, then require its
-        // buffered tag to be text because Serde also accepts variant indices.
-        #[derive(Deserialize)]
-        struct Object {
-            #[serde(flatten)]
-            record: WrappedDeviceIdentityV1,
-            #[serde(flatten)]
-            _tag: TextTag,
-        }
-
-        #[derive(Deserialize)]
-        struct TextTag {
-            #[serde(rename = "protection")]
-            _text: String,
-        }
-
-        let Object { record, .. } =
-            serde_json::from_str(raw).map_err(DeviceKeyProtectionError::Parse)?;
-        record.validate_protection_metadata()?;
-        Ok(WrappedDeviceIdentityVersions::V1(record).curr())
     }
 }
 impl PasskeyKeyInput<'_> {
@@ -448,53 +352,43 @@ mod tests {
         fn passkey_derived_record(&self) -> anyhow::Result<&'a PasskeyDerivedDeviceIdentity> {
             match self.record {
                 WrappedDeviceIdentity::PasskeyDerived(inner) => Ok(inner),
-                _ => Err(anyhow::anyhow!("expected passkey-derived record")),
+                WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
+                    Err(anyhow::anyhow!("expected passkey-derived record"))
+                }
             }
         }
         fn passkey_wrapped_record(&self) -> anyhow::Result<&'a PasskeyWrappedLocalDeviceIdentity> {
             match self.record {
                 WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => Ok(inner),
-                _ => Err(anyhow::anyhow!("expected passkey-wrapped-local record")),
+                WrappedDeviceIdentity::PasskeyDerived(_) => {
+                    Err(anyhow::anyhow!("expected passkey-wrapped-local record"))
+                }
             }
         }
     }
     #[test]
-    fn wrapped_identity_requires_named_fields_and_one_text_tag() {
+    fn wrapped_identity_rejects_retired_versions_and_duplicate_fields() {
         for invalid in [
-            r#"["passkey-derived",3,"id","user","prf","hkdf-sha256"]"#,
             r#"{"version":1}"#,
-            r#"{"protection":1,"version":3,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256"}"#,
+            r#"{"protection":"passkey-derived","version":2,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256"}"#,
             r#"{"protection":"passkey-derived","version":3,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256","protection":"passkey-derived"}"#,
             r#"{"protection":"passkey-derived","version":3,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256","version":3}"#,
         ] {
-            assert!(matches!(
-                WrappedDeviceIdentity::parse(invalid),
-                Err(DeviceKeyProtectionError::Parse(_))
-            ));
+            assert!(serde_json::from_str::<WrappedDeviceIdentity>(invalid).is_err());
         }
     }
 
     #[test]
-    fn malformed_identity_reports_the_json_error_location() -> anyhow::Result<()> {
-        let Err(DeviceKeyProtectionError::Parse(error)) = WrappedDeviceIdentity::parse("\n  !")
-        else {
-            anyhow::bail!("expected a native JSON parse error")
-        };
-        assert!(error.is_syntax());
-        assert_eq!(error.line(), 2);
-        assert_eq!(error.column(), 3);
-        Ok(())
-    }
-
-    #[test]
-    fn identity_metadata_is_checked_after_decoding() {
-        let mismatched = r#"{"version":2,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256","protection":"passkey-derived"}"#;
+    fn identity_metadata_is_checked_after_decoding() -> anyhow::Result<()> {
+        let mismatched = r#"{"version":4,"credentialId":"id","userHandle":"user","prfInput":"prf","kdf":"hkdf-sha256","protection":"passkey-derived"}"#;
+        let record: WrappedDeviceIdentity = serde_json::from_str(mismatched)?;
         assert!(matches!(
-            WrappedDeviceIdentity::parse(mismatched),
+            record.validate_for_storage(),
             Err(DeviceKeyProtectionError::UnsupportedVersion(
-                DeviceKeyProtectionVersion::PIN
+                DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL
             ))
         ));
+        Ok(())
     }
 
     #[test]
@@ -507,10 +401,11 @@ mod tests {
             user_handle: &user_handle,
             prf_input: &prf_input,
         })?;
-        let json = record.to_json()?;
-        let parsed = WrappedDeviceIdentity::parse(&json)?;
+        let json = serde_json::to_string(&WrappedDeviceIdentityVersions::from(record))?;
+        let parsed = serde_json::from_str::<WrappedDeviceIdentityVersions>(&json)?.curr();
+        parsed.validate_for_storage()?;
 
-        assert_eq!(parsed.protection_mode(), DeviceProtectionMode::Passkey);
+        assert_eq!(parsed.device_mode(), PasskeyDeviceProtectionMode::Standard);
         assert_eq!(parsed.credential_id()?, credential_id);
         assert_eq!(parsed.user_handle()?, user_handle);
         assert_eq!(parsed.prf_input()?, prf_input);
@@ -537,13 +432,15 @@ mod tests {
             mode: PasskeyDeviceProtectionMode::AntiHacker,
         })
         .complete(&prf_output)?;
-        let json = material.record().to_json()?;
-        let parsed = WrappedDeviceIdentity::parse(&json)?;
+        let json = serde_json::to_string(&WrappedDeviceIdentityVersions::from(
+            material.record().clone(),
+        ))?;
+        let parsed = serde_json::from_str::<WrappedDeviceIdentityVersions>(&json)?.curr();
+        parsed.validate_for_storage()?;
         let record = (ProtectedRecordFixture { record: &parsed }).passkey_wrapped_record()?;
 
-        assert_eq!(parsed.protection_mode(), DeviceProtectionMode::Passkey);
         assert_eq!(
-            parsed.device_mode()?,
+            parsed.device_mode(),
             PasskeyDeviceProtectionMode::AntiHacker
         );
         assert_eq!(

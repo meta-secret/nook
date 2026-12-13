@@ -66,20 +66,6 @@ impl From<MockPasskeyCredentialCount> for usize {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct DeviceKeyDerivationIterations(pub(crate) u32);
-impl From<u32> for DeviceKeyDerivationIterations {
-    fn from(value: u32) -> Self {
-        Self(value)
-    }
-}
-impl From<DeviceKeyDerivationIterations> for u32 {
-    fn from(value: DeviceKeyDerivationIterations) -> Self {
-        value.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
 pub struct EnrollmentKeyDerivationIterations(pub(crate) u32);
 impl From<u32> for EnrollmentKeyDerivationIterations {
     fn from(value: u32) -> Self {
