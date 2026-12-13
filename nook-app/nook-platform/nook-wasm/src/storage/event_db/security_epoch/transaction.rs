@@ -77,9 +77,13 @@ impl EventTransaction {
         })
     }
     pub(super) async fn complete(self) -> Result<(), NookError> {
-        self.transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("{}: {error:?}", self.kind.completion_context()))
-        })?;
+        self.transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("{}: {error:?}", self.kind.completion_context()))
+            })?;
         Ok(())
     }
 }

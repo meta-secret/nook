@@ -142,9 +142,13 @@ impl LocalKeyringRecoveryV1 {
                 NookError::IndexedDb(format!("Recovery cleanup delete error: {error:?}"))
             })?;
         }
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Recovery cleanup completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Recovery cleanup completion error: {error:?}"))
+            })?;
         Ok(())
     }
 }

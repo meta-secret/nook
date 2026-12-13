@@ -9,6 +9,7 @@
 )]
 use super::STORE;
 use crate::AuthProviderDatabase;
+use crate::NookDatabase;
 use crate::NookError;
 use crate::ProviderDbReadRawSnapshotFromStore;
 use nook_core::{
@@ -179,8 +180,8 @@ impl PreparedProviderSnapshotWrite {
         let result = transaction
             .done()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", completion.context(), e)))
-            .map(|_| ());
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", completion.context(), e)));
         drop(database);
         result
     }

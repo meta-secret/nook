@@ -322,9 +322,13 @@ impl NookDatabase {
             directory: &directory,
         })
         .await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Keyring update completion error: {error:?}"))
+            })?;
         Ok(value)
     }
 }
@@ -591,9 +595,22 @@ mod tests {
     use nook_core::{AppKey, KeyringDirectory, KeyringSelection};
 
     use super::*;
+    use rexie::{Error as RexieError, TransactionResult};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
+
+    #[test]
+    fn keyring_writes_require_a_committed_transaction() {
+        assert_eq!(
+            NookDatabase::require_commit(TransactionResult::Committed),
+            Ok(())
+        );
+        assert_eq!(
+            NookDatabase::require_commit(TransactionResult::Aborted),
+            Err(RexieError::TransactioncommitFailed)
+        );
+    }
 
     #[test]
     fn directory_decode_error_does_not_echo_stored_fields() {

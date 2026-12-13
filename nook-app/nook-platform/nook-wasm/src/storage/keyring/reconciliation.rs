@@ -189,11 +189,15 @@ impl<'a> KeyringReconciliationStore<'a> {
                 })?;
             }
         }
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "Reconciliation cleanup completion error: {error:?}"
-            ))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!(
+                    "Reconciliation cleanup completion error: {error:?}"
+                ))
+            })
     }
     async fn update(&self, update: ReconciliationUpdate) -> Result<(), NookError> {
         let store_id = self.store_id;

@@ -265,9 +265,13 @@ impl PreparedLocalKeyringRecovery {
         .delete(&store)
         .await?;
         recovery.write_pending(&store).await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring reset completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Keyring reset completion error: {error:?}"))
+            })?;
         Ok(recovery)
     }
 }

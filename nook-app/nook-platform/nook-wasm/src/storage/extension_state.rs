@@ -4,6 +4,7 @@
 //! `IndexedDB` alongside its other local-first state. Browser-vendor storage is
 //! intentionally not part of the vault persistence boundary.
 
+use crate::NookDatabase;
 use nook_companion_core::{ExtensionPairingRecord, ExtensionPairingState};
 use rexie::{ObjectStore, Rexie, TransactionMode};
 
@@ -153,12 +154,16 @@ impl ExtensionPairingDatabase {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension put error", error))
             })?;
         }
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_extension transaction done error", error
-            ))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!(
+                    "{}: {:?}",
+                    "nook_extension transaction done error", error
+                ))
+            })
     }
 }
 
@@ -184,12 +189,16 @@ impl ExtensionPairingDatabase {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension delete error", error))
             })?;
         }
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_extension transaction done error", error
-            ))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!(
+                    "{}: {:?}",
+                    "nook_extension transaction done error", error
+                ))
+            })
     }
 }
 

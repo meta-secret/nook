@@ -192,11 +192,15 @@ impl NookDatabase {
             .map_err(|e| {
                 NookError::IndexedDb(format!("nook_db {store_name} clear error: {e:?}"))
             })?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!(
-                "nook_db {store_name} clear completion error: {e:?}"
-            ))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!(
+                    "nook_db {store_name} clear completion error: {e:?}"
+                ))
+            })?;
         Ok(())
     }
 }
@@ -280,6 +284,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }
@@ -311,6 +316,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }
