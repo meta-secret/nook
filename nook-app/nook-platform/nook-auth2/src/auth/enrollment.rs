@@ -8,6 +8,7 @@
 use crate::{EnrollmentKeyDerivationIterations, IsoTimestamp, ProviderSecretText, S3KeyPrefix};
 use serde::{Deserialize, Serialize};
 use std::{fmt, marker::PhantomData};
+use strum::{EnumString, IntoStaticStr};
 
 use crate::errors::{EnrollmentError, EnrollmentResult};
 
@@ -162,14 +163,66 @@ pub enum PersonalEnrollmentProviderData {
     S3(S3EnrollmentConnection),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, IntoStaticStr)]
+#[serde(try_from = "String", into = "&'static str")]
+pub enum SharedProviderType {
+    #[strum(serialize = "oauth-file")]
+    OauthFile,
+}
+
+impl TryFrom<String> for SharedProviderType {
+    type Error = strum::ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.trim().parse()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, IntoStaticStr)]
+#[serde(try_from = "String", into = "&'static str")]
+pub enum SharedOAuthPreset {
+    #[strum(serialize = "google-drive")]
+    GoogleDrive,
+}
+
+impl TryFrom<String> for SharedOAuthPreset {
+    type Error = strum::ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, IntoStaticStr)]
+#[serde(try_from = "String", into = "&'static str")]
+pub enum JoinerIdentityKind {
+    #[strum(serialize = "email")]
+    Email,
+}
+
+impl TryFrom<String> for JoinerIdentityKind {
+    type Error = strum::ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.trim().parse()
+    }
+}
+
+impl JoinerIdentityKind {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        self.into()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum SharedEnrollmentProviderData {
     #[serde(rename = "shared-provider-grant")]
     GoogleDrive {
-        sync_provider_type: String,
-        oauth_preset: String,
-        joiner_identity_kind: String,
+        sync_provider_type: SharedProviderType,
+        oauth_preset: SharedOAuthPreset,
+        joiner_identity_kind: JoinerIdentityKind,
         /// Authorized Google account (email) the joining device signs in with.
         /// Drive access comes from the folder's permissions, not from this field.
         joiner_identity: String,
@@ -275,9 +328,9 @@ impl SharedEnrollmentProvider {
     pub fn google_drive(joiner_identity: String, storage_target_id: String) -> Self {
         Self {
             provider: SharedEnrollmentProviderData::GoogleDrive {
-                sync_provider_type: "oauth-file".to_owned(),
-                oauth_preset: "google-drive".to_owned(),
-                joiner_identity_kind: "email".to_owned(),
+                sync_provider_type: SharedProviderType::OauthFile,
+                oauth_preset: SharedOAuthPreset::GoogleDrive,
+                joiner_identity_kind: JoinerIdentityKind::Email,
                 joiner_identity,
                 storage_target_id,
             },
@@ -499,15 +552,57 @@ pub enum EnrollmentEntryLabel {
     Labeled(String),
 }
 
+// Unknown algorithm names survive only until checked admission reports the
+// protocol's dedicated error. They cannot be re-encoded as supported methods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::EnumString)]
+#[serde(from = "String")]
+pub enum EnrollmentKdf {
+    #[strum(serialize = "pbkdf2-sha256")]
+    #[serde(rename = "pbkdf2-sha256")]
+    Pbkdf2Sha256,
+    #[strum(disabled)]
+    #[serde(skip_serializing)]
+    Unsupported,
+}
+
+impl From<String> for EnrollmentKdf {
+    fn from(value: String) -> Self {
+        match value.parse() {
+            Ok(algorithm) => algorithm,
+            Err(_) => Self::Unsupported,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::EnumString)]
+#[serde(from = "String")]
+pub enum EnrollmentCipher {
+    #[strum(serialize = "aes-gcm-256")]
+    #[serde(rename = "aes-gcm-256")]
+    AesGcm256,
+    #[strum(disabled)]
+    #[serde(skip_serializing)]
+    Unsupported,
+}
+
+impl From<String> for EnrollmentCipher {
+    fn from(value: String) -> Self {
+        match value.parse() {
+            Ok(algorithm) => algorithm,
+            Err(_) => Self::Unsupported,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnrollmentCodeEnvelope {
     pub entry_id: String,
     pub entry_label: EnrollmentEntryLabel,
     pub issued_at: String,
-    pub kdf: String,
+    pub kdf: EnrollmentKdf,
     pub iterations: EnrollmentKeyDerivationIterations,
     pub salt: String,
-    pub cipher: String,
+    pub cipher: EnrollmentCipher,
     pub iv: String,
     pub ct: String,
 }
@@ -535,20 +630,17 @@ impl EnrollmentProvider {
             },
             EnrollmentProvider::SharedProviderGrant(provider) => match provider.data() {
                 SharedEnrollmentProviderData::GoogleDrive {
-                    sync_provider_type,
-                    oauth_preset,
-                    joiner_identity_kind,
+                    sync_provider_type: SharedProviderType::OauthFile,
+                    oauth_preset: SharedOAuthPreset::GoogleDrive,
+                    joiner_identity_kind: JoinerIdentityKind::Email,
                     joiner_identity,
                     storage_target_id,
                 } => {
-                    if sync_provider_type.trim() != "oauth-file"
-                        || oauth_preset != "google-drive"
-                        || joiner_identity_kind.trim() != "email"
-                        || (EnrollmentEmail {
-                            value: joiner_identity,
-                        })
-                        .check_plausibility()
-                        .is_err()
+                    if (EnrollmentEmail {
+                        value: joiner_identity,
+                    })
+                    .check_plausibility()
+                    .is_err()
                     {
                         return Err(EnrollmentError::MalformedSharedProviderGrant);
                     }
@@ -609,6 +701,23 @@ mod tests {
     };
     use crate::{EnrollmentError, IsoTimestamp, ProviderSecretText};
     use serde_json::json;
+
+    #[test]
+    fn shared_drive_requires_its_provider_preset_and_email_kind() -> anyhow::Result<()> {
+        let grant = SharedEnrollmentProvider::google_drive("a@b.c".into(), "folder".into());
+        for (name, invalid) in [
+            ("sync_provider_type", "github"),
+            ("oauth_preset", "icloud"),
+            ("joiner_identity_kind", "phone"),
+        ] {
+            let mut wire = serde_json::to_value(grant.data())?;
+            *wire
+                .get_mut(name)
+                .ok_or_else(|| anyhow::anyhow!("missing grant field"))? = invalid.into();
+            assert!(serde_json::from_value::<SharedEnrollmentProviderData>(wire).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn joiner_email_keeps_the_existing_permissive_plausibility_boundary() {

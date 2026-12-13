@@ -6,11 +6,10 @@
 //! PIN protection retains its existing trimming, randomness, and KDF order.
 use super::cipher::{DeviceIdentityAssociatedData, PinAssociatedData};
 use super::{
-    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aead, Aes256Gcm, Array, CIPHER_NAME, DeviceIdentityProtection,
+    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aead, Aes256Gcm, Array, DeviceCipher, DeviceIdentityProtection,
     DeviceKeyProtectionError, DeviceKeyProtectionResult, KeyInit,
-    PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_KDF_NAME, PIN_MIN_LEN, PIN_PBKDF2_ITERATIONS,
-    PIN_SALT_LEN, Payload, Pbkdf2Sha256, PinWrappedDeviceIdentity, WrappedDeviceIdentity,
-    Zeroizing,
+    PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_MIN_LEN, PIN_PBKDF2_ITERATIONS, PIN_SALT_LEN, Payload,
+    Pbkdf2Sha256, PinKdf, PinWrappedDeviceIdentity, WrappedDeviceIdentity, Zeroizing,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
@@ -79,11 +78,10 @@ impl DeviceIdentityProtection<'_> {
 
         Ok(WrappedDeviceIdentity::Pin(PinWrappedDeviceIdentity {
             version: PIN_DEVICE_KEY_PROTECTION_VERSION,
-            protection: "pin".to_owned(),
-            kdf: PIN_KDF_NAME.to_owned(),
+            kdf: PinKdf::Pbkdf2Sha256,
             iterations: PIN_PBKDF2_ITERATIONS.into(),
             salt: Engine::encode(&URL_SAFE_NO_PAD, salt.as_slice()),
-            cipher: CIPHER_NAME.to_owned(),
+            cipher: DeviceCipher::Aes256Gcm,
             nonce: Engine::encode(&URL_SAFE_NO_PAD, nonce.as_slice()),
             ciphertext: Engine::encode(&URL_SAFE_NO_PAD, &ciphertext),
         }))
@@ -172,11 +170,30 @@ mod tests {
         assert!(json.contains(r#""protection":"pin""#));
 
         let parsed = WrappedDeviceIdentity::parse(&json)?;
-        assert_eq!(parsed.protection_mode(), "pin");
+        assert_eq!(parsed.protection_mode(), crate::DeviceProtectionMode::Pin);
         let decrypted = parsed.unwrap_pin("123456")?;
         assert_eq!(decrypted, identity);
         Ok(())
     }
+    #[test]
+    fn pin_record_rejects_non_pin_algorithms_and_mixed_fields() -> anyhow::Result<()> {
+        let identity = DeviceIdentity::generate()?.secret_string();
+        let record = DeviceIdentityProtection::new(&identity).with_pin("123456")?;
+        for (name, value) in [
+            ("protection", "passkey-derived"),
+            ("kdf", "hkdf-sha256"),
+            ("cipher", "aes-gcm-256"),
+            ("deviceMode", "anti-hacker"),
+        ] {
+            let mut wire = serde_json::to_value(&record)?;
+            wire.as_object_mut()
+                .ok_or_else(|| anyhow::anyhow!("missing PIN record"))?
+                .insert(name.to_owned(), value.into());
+            assert!(serde_json::from_value::<WrappedDeviceIdentity>(wire).is_err());
+        }
+        Ok(())
+    }
+
     #[test]
     fn wrong_pin_does_not_decrypt() -> anyhow::Result<()> {
         let identity = DeviceIdentity::generate()?.secret_string();

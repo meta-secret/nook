@@ -19,8 +19,6 @@ const PBKDF2_ITERATIONS: u32 = 210_000;
 const SALT_LEN: usize = 16;
 const IV_LEN: usize = 12;
 const KEY_LEN: usize = 32;
-const ENROLLMENT_KDF: &str = "pbkdf2-sha256";
-const ENROLLMENT_CIPHER: &str = "aes-gcm-256";
 
 struct EnrollmentKeyDerivation<'a> {
     password: &'a str,

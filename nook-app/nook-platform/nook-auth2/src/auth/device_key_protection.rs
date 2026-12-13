@@ -105,9 +105,6 @@ const PIN_MIN_LEN: usize = 6;
 const PIN_PBKDF2_ITERATIONS: u32 = 600_000;
 const AES_KEY_LEN: usize = 32;
 const AES_GCM_NONCE_LEN: usize = 12;
-const KDF_NAME: &str = "hkdf-sha256";
-const PIN_KDF_NAME: &str = "pbkdf2-sha256";
-const CIPHER_NAME: &str = "aes-256-gcm";
 const DETERMINISTIC_PRF_INPUT_CONTEXT: &[u8] = b"nook/passkey-device-prf-input/v1";
 const DETERMINISTIC_IDENTITY_HKDF_INFO: &[u8] = b"nook/passkey-derived-age-pq/v1";
 /// The member's event signer, from the same PRF output as the app key.

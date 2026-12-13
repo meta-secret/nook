@@ -11,8 +11,6 @@ use super::{
 };
 use crate::{MultiDeviceError, MultiDeviceResult, auth::multi_device::DeflatedJson};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use serde::Deserialize;
-use serde_json::Value;
 
 use super::payload::{SentinelPayloadClassification, SentinelPayloadHeader};
 
@@ -107,13 +105,10 @@ impl SentinelGenesisLinkInput<'_> {
         let input = self.input;
         let trimmed = input.trim();
         if trimmed.starts_with('{') {
-            let value: Value = serde_json::from_str(trimmed)
-                .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
-            let header = SentinelPayloadHeader::deserialize(&value)
-                .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            let header = SentinelPayloadHeader::parse(trimmed)?;
             if let SentinelPayloadClassification::PublicKeyAnnouncement = header.classification() {
                 let announcement: SentinelGenesisPublicKeyAnnouncement =
-                    serde_json::from_value(value)
+                    serde_json::from_str(trimmed)
                         .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
                 announcement.validate()?;
                 return Ok(announcement.fingerprint);

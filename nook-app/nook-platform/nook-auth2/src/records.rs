@@ -85,24 +85,10 @@ pub enum SecretCategory {
 
 impl SecretTypeV1 {
     pub fn parse(value: &str) -> SecretPayloadResult<Self> {
-        match value {
-            "login" => Ok(Self::Login),
-            "api-key" => Ok(Self::ApiKey),
-            "seed-phrase" => Ok(Self::SeedPhrase),
-            "secure-note" => Ok(Self::SecureNote),
-            "passkey" => Ok(Self::Passkey),
-            "authenticator" => Ok(Self::Authenticator),
-            "credit-card" => Ok(Self::CreditCard),
-            "file-attachment" => Ok(Self::FileAttachment),
-            "person" => Ok(Self::Person),
-            "address" => Ok(Self::Address),
-            "identity-document" => Ok(Self::IdentityDocument),
-            "international-account" => Ok(Self::InternationalAccount),
-            "domestic-account" => Ok(Self::DomesticAccount),
-            _ => Err(SecretPayloadError::UnknownSecretType {
-                value: value.to_owned(),
-            }),
-        }
+        let tag = serde::de::value::StrDeserializer::<serde::de::value::Error>::new(value);
+        Self::deserialize(tag).map_err(|_| SecretPayloadError::UnknownSecretType {
+            value: value.to_owned(),
+        })
     }
 
     #[must_use]
