@@ -16,17 +16,17 @@ use tsify::Tsify;
 /// credential travels in this request.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct JoinIdentityPayload {
-    identity_id: String,
+pub struct JoinKeyringPayload {
+    keyring_id: String,
     member_label: String,
-    identity_events: Vec<String>,
+    keyring_events: Vec<String>,
     queue: QueueDisposition,
 }
 
 /// Where one vault of the keyring is read from when the extension opens it.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum IdentityVaultSource {
+pub enum KeyringVaultSource {
     /// The records the web app handed over when it added the extension.
     #[serde(rename_all = "camelCase")]
     Records {
@@ -42,36 +42,36 @@ pub enum IdentityVaultSource {
 /// this app.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct ConnectIdentityVaultPayload {
+pub struct ConnectKeyringVaultPayload {
     vault_store_id: String,
-    source: IdentityVaultSource,
+    source: KeyringVaultSource,
     queue: QueueDisposition,
 }
 
-/// Bring the unlocked identity's log up to date from its sync providers and
+/// Bring the unlocked keyring's log up to date from its sync providers and
 /// list the vaults the extension does not pair yet. The extension names the
 /// vaults it pairs; no credential travels in this request.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct RefreshIdentityVaultsPayload {
+pub struct RefreshKeyringVaultsPayload {
     paired_vault_store_ids: Vec<String>,
     queue: QueueDisposition,
 }
 
-/// Start connecting one more identity; `label` names the new local identity
-/// when the next identity needs its own app key.
+/// Start connecting one more keyring; `label` names the new local keyring
+/// when the next keyring needs its own app key.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct BeginIdentityConnectionPayload {
+pub struct BeginKeyringConnectionPayload {
     label: String,
     queue: QueueDisposition,
 }
 
-/// Use another identity of this extension: select the local identity that
+/// Use another keyring of this extension: select the local keyring that
 /// owns the app key and lock the current one until it is unlocked.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct ActivateIdentityPayload {
+pub struct ActivateKeyringPayload {
     app_id: String,
     queue: QueueDisposition,
 }
@@ -80,7 +80,7 @@ pub struct ActivateIdentityPayload {
 mod tests {
     use super::super::request::{ExtensionSessionRequest, ExtensionSessionRequestValidation};
 
-    const JOIN_IDENTITY: &str = r#"{"type":"nook:extension-session-join-identity","payload":{"identityId":"identity-1","memberLabel":"Nook Extension","identityEvents":["event-1"],"queue":{"kind":"message-default"}}}"#;
+    const JOIN_KEYRING: &str = r#"{"type":"nook:extension-session-join-keyring","payload":{"keyringId":"identity-1","memberLabel":"Nook Extension","keyringEvents":["event-1"],"queue":{"kind":"message-default"}}}"#;
 
     fn validated(request: &str) -> ExtensionSessionRequestValidation {
         ExtensionSessionRequestValidation::validate_extension_session_request_json(request)
@@ -89,14 +89,14 @@ mod tests {
     #[test]
     fn joining_a_keyring_carries_its_log_and_no_credential() -> anyhow::Result<()> {
         assert_eq!(
-            validated(JOIN_IDENTITY),
+            validated(JOIN_KEYRING),
             ExtensionSessionRequestValidation::Accepted
         );
-        let request: ExtensionSessionRequest = serde_json::from_str(JOIN_IDENTITY)?;
-        assert!(matches!(request, ExtensionSessionRequest::JoinIdentity(_)));
-        let with_token = JOIN_IDENTITY.replace(
-            r#""identityEvents":["event-1"],"#,
-            r#""identityEvents":["event-1"],"githubPat":"ghp_secret","#,
+        let request: ExtensionSessionRequest = serde_json::from_str(JOIN_KEYRING)?;
+        assert!(matches!(request, ExtensionSessionRequest::JoinKeyring(_)));
+        let with_token = JOIN_KEYRING.replace(
+            r#""keyringEvents":["event-1"],"#,
+            r#""keyringEvents":["event-1"],"githubPat":"ghp_secret","#,
         );
         assert_eq!(
             validated(&with_token),
@@ -107,8 +107,8 @@ mod tests {
 
     #[test]
     fn a_keyring_vault_opens_from_handed_over_records_or_a_mount() {
-        let from_records = r#"{"type":"nook:extension-session-connect-identity-vault","payload":{"vaultStoreId":"store_abcdefghijk","source":{"kind":"records","eventLogRecords":[]},"queue":{"kind":"message-default"}}}"#;
-        let from_mount = r#"{"type":"nook:extension-session-connect-identity-vault","payload":{"vaultStoreId":"store_abcdefghijk","source":{"kind":"mount","mountProviderId":"provider-1"},"queue":{"kind":"message-default"}}}"#;
+        let from_records = r#"{"type":"nook:extension-session-connect-keyring-vault","payload":{"vaultStoreId":"store_abcdefghijk","source":{"kind":"records","eventLogRecords":[]},"queue":{"kind":"message-default"}}}"#;
+        let from_mount = r#"{"type":"nook:extension-session-connect-keyring-vault","payload":{"vaultStoreId":"store_abcdefghijk","source":{"kind":"mount","mountProviderId":"provider-1"},"queue":{"kind":"message-default"}}}"#;
         for request in [from_records, from_mount] {
             assert_eq!(
                 validated(request),
@@ -127,8 +127,8 @@ mod tests {
     }
 
     #[test]
-    fn refreshing_identity_vaults_names_paired_vaults_and_no_credential() {
-        let request = r#"{"type":"nook:extension-session-refresh-identity-vaults","payload":{"pairedVaultStoreIds":["store_abcdefghijk"],"queue":{"kind":"message-default"}}}"#;
+    fn refreshing_keyring_vaults_names_paired_vaults_and_no_credential() {
+        let request = r#"{"type":"nook:extension-session-refresh-keyring-vaults","payload":{"pairedVaultStoreIds":["store_abcdefghijk"],"queue":{"kind":"message-default"}}}"#;
         assert_eq!(
             validated(request),
             ExtensionSessionRequestValidation::Accepted
@@ -144,10 +144,10 @@ mod tests {
     }
 
     #[test]
-    fn connecting_another_identity_carries_its_name() {
-        let begin = r#"{"type":"nook:extension-session-begin-identity-connection","payload":{"label":"Work","queue":{"kind":"message-default"}}}"#;
-        let cancel = r#"{"type":"nook:extension-session-cancel-identity-connection","payload":{"queue":{"kind":"message-default"}}}"#;
-        let activate = r#"{"type":"nook:extension-session-activate-identity","payload":{"appId":"app-1","queue":{"kind":"message-default"}}}"#;
+    fn connecting_another_keyring_carries_its_name() {
+        let begin = r#"{"type":"nook:extension-session-begin-keyring-connection","payload":{"label":"Work","queue":{"kind":"message-default"}}}"#;
+        let cancel = r#"{"type":"nook:extension-session-cancel-keyring-connection","payload":{"queue":{"kind":"message-default"}}}"#;
+        let activate = r#"{"type":"nook:extension-session-activate-keyring","payload":{"appId":"app-1","queue":{"kind":"message-default"}}}"#;
         for request in [begin, cancel, activate] {
             assert_eq!(
                 validated(request),

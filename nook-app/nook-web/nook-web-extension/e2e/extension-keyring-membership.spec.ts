@@ -39,7 +39,7 @@ test('the extension joins the keyring from the approval without reaching its pro
   testInfo.setTimeout(240_000)
 
   const context = await chromium.launchPersistentContext(
-    testInfo.outputPath('chromium-profile-identity-membership'),
+    testInfo.outputPath('chromium-profile-keyring-membership'),
     {
       channel: 'chromium',
       headless: true,

@@ -45,8 +45,9 @@ pub struct StoredExtensionPairingGrant {
     pub device_label: String,
     pub vault_store_id: StoreId,
     pub vault_name: String,
-    /// The name of the identity that owns this vault.
-    pub identity_label: String,
+    /// The name of the keyring that owns this vault.
+    #[serde(rename = "identityLabel")]
+    pub keyring_label: String,
     pub approved_at: ExtensionPairingApprovalEpochMilliseconds,
     pub scopes: Vec<ExtensionConnectScope>,
     pub sync_provider_count: ExtensionSyncProviderCount,
@@ -65,8 +66,8 @@ pub struct ExtensionPairingGrantApproval {
     pub device_label: String,
     pub vault_store_id: StoreId,
     pub vault_name: String,
-    /// The name of the identity that owns this vault.
-    pub identity_label: String,
+    /// The name of the keyring that owns this vault.
+    pub keyring_label: String,
     pub approved_at: ExtensionPairingApprovalEpochMilliseconds,
     pub scopes: Vec<ExtensionConnectScope>,
     pub sync_provider_count: ExtensionSyncProviderCount,
@@ -179,7 +180,7 @@ impl ExtensionPairingRecord {
                     || grant.device_signing_public_key.trim().is_empty()
                     || grant.device_label.trim().is_empty()
                     || grant.vault_name.trim().is_empty()
-                    || grant.identity_label.trim().is_empty()
+                    || grant.keyring_label.trim().is_empty()
                     || grant.approved_at.validate().is_err()
                     || grant.scopes.is_empty()
                     || grant.event_count.is_zero()
@@ -410,7 +411,7 @@ impl ExtensionPairingState {
             device_label: input.grant.device_label,
             vault_store_id: input.grant.vault_store_id,
             vault_name: input.grant.vault_name,
-            identity_label: input.grant.identity_label,
+            keyring_label: input.grant.keyring_label,
             approved_at: input.grant.approved_at,
             scopes: input.grant.scopes,
             sync_provider_count: input.grant.sync_provider_count,
@@ -582,7 +583,7 @@ mod tests {
                 device_label: "Nook Extension".to_owned(),
                 vault_store_id: Fixture::store(),
                 vault_name: "Personal".to_owned(),
-                identity_label: "Personal identity".to_owned(),
+                keyring_label: "Personal keyring".to_owned(),
                 approved_at: Fixture::approved_at("1753401600000")?,
                 scopes: vec![ExtensionConnectScope::PasswordFilling],
                 sync_provider_count: 1.into(),
@@ -596,6 +597,9 @@ mod tests {
             observed_at: "2026-07-25T00:00:01.000Z".to_owned(),
         };
 
+        let approval = serde_json::to_value(&input.grant)?;
+        assert_eq!(approval["keyringLabel"], input.grant.keyring_label);
+        assert!(approval.get("identityLabel").is_none());
         let state = ExtensionPairingState::create(input)?;
         state.validate()?;
         assert_eq!(state.selected_grant(), state.first_grant());
@@ -614,7 +618,7 @@ mod tests {
                 device_label: "Nook Extension".to_owned(),
                 vault_store_id: Fixture::store(),
                 vault_name: "Personal".to_owned(),
-                identity_label: "Personal identity".to_owned(),
+                keyring_label: "Personal keyring".to_owned(),
                 approved_at: Fixture::approved_at("1753401600000")?,
                 scopes: vec![ExtensionConnectScope::PasswordFilling],
                 sync_provider_count: 1.into(),
@@ -754,17 +758,18 @@ mod tests {
     }
 
     #[test]
-    fn grants_and_approvals_require_an_identity_label() -> anyhow::Result<()> {
+    fn grants_and_approvals_require_a_keyring_label() -> anyhow::Result<()> {
         let mut stored = serde_json::to_value(Fixture::grant())?;
         let fields = stored
             .as_object_mut()
             .ok_or_else(|| anyhow::anyhow!("expected a pairing grant"))?;
-        fields.remove("identityLabel");
+        assert!(fields.remove("identityLabel").is_some());
+        assert!(!fields.contains_key("keyringLabel"));
         assert!(serde_json::from_value::<ExtensionPairingGrantApproval>(stored.clone()).is_err());
         assert!(StoredExtensionPairingGrant::decode_json(&stored.to_string()).is_err());
 
         let mut input = Fixture::refresh_input(PairingSelection::Select);
-        input.grant.identity_label = " ".to_owned();
+        input.grant.keyring_label = " ".to_owned();
         assert!(
             StoredExtensionPairingGrant::validate_json(&serde_json::to_string(&input.grant)?)
                 .is_err()
@@ -777,9 +782,9 @@ mod tests {
     }
 
     #[test]
-    fn a_paired_vault_keeps_the_identity_it_was_approved_under() -> anyhow::Result<()> {
+    fn a_paired_vault_keeps_the_keyring_it_was_approved_under() -> anyhow::Result<()> {
         let mut input = Fixture::refresh_input(PairingSelection::Select);
-        input.grant.identity_label = "Work".to_owned();
+        input.grant.keyring_label = "Work".to_owned();
 
         let state = ExtensionPairingState::refresh_grant(input)?;
 
@@ -787,7 +792,7 @@ mod tests {
             state
                 .ordered_grants()
                 .first()
-                .map(|grant| grant.identity_label.as_str()),
+                .map(|grant| grant.keyring_label.as_str()),
             Some("Work")
         );
         Ok(())
@@ -922,7 +927,7 @@ mod tests {
                 device_label: "Nook Extension".to_owned(),
                 vault_store_id: Self::store(),
                 vault_name: "Personal".to_owned(),
-                identity_label: "Personal identity".to_owned(),
+                keyring_label: "Personal keyring".to_owned(),
                 approved_at: ExtensionPairingApprovalEpochMilliseconds::MINIMUM,
                 scopes: vec![ExtensionConnectScope::PasswordFilling],
                 sync_provider_count: 1.into(),

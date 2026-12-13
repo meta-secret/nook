@@ -1,6 +1,6 @@
 <!--
 What connects to what: the passkey opens this extension now;
-the identity and its vaults connect to it next. The Nook tab and the side
+the keyring and its vaults connect to it next. The Nook tab and the side
 panel lead their key ceremonies with it.
 -->
 <script lang="ts">
@@ -29,7 +29,7 @@ panel lead their key ceremonies with it.
   }
 
   const stage = $derived(DeviceProtectionStageMap.from(status))
-  /** First use: the key is being set up; the identity connects next. */
+  /** First use: the key is being set up; the keyring connects next. */
   const phase = $derived(DeviceProtectionStageMap.phase(stage))
 </script>
 

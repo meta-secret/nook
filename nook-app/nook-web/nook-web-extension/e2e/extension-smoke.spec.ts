@@ -33,7 +33,7 @@ import { ExtensionConnectScope } from '../../nook-web-shared/src/extension/exten
 import { ensurePasskeyProtectedPopup } from './helpers/passkey-device'
 import {
   approveExtensionConnect,
-  createWebsiteIdentityForConnect,
+  createWebsiteKeyringForConnect,
   leaveFirstRunReady,
 } from './helpers/extension-approval'
 import { lockExtensionSession } from './helpers/paired-passkey-extension'
@@ -42,7 +42,7 @@ import { ExtensionSessionMessageType } from '../src/offscreen/session-message-di
 import { ExtensionPairingApprovedMessageType } from '../../nook-web-shared/src/extension/runtime-messages'
 import { waitForVaultInitialized } from '../../nook-web-app/e2e/helpers/settings-auth'
 import {
-  openIdentitiesPage,
+  openKeyringsPage,
   openVaultPage,
 } from '../../nook-web-app/e2e/helpers/workspace-navigation'
 
@@ -545,7 +545,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
     const simplePage = await openSimpleVaultConnection(context, popupPage)
 
     await advanceCreateVaultWizardToFinalStep(simplePage)
-    await createWebsiteIdentityForConnect(simplePage, 'Unpair test vault')
+    await createWebsiteKeyringForConnect(simplePage, 'Unpair test vault')
 
     await approveExtensionConnect(simplePage)
     const receipt: ExtensionPairingReceipt = {
@@ -561,7 +561,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
       url.pathname.endsWith('/identities'),
     )
     await leaveFirstRunReady(simplePage)
-    // The first run ends on the identities; the vault's shell opens there.
+    // The first run ends on the keyrings page; the vault's shell opens there.
     await openVaultPage(simplePage)
     await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible()
 
@@ -569,14 +569,14 @@ test('keeps the extension in its keyring while the website locks it out and dele
     // open, and its next local vault needs nothing from the extension.
     await lockExtensionSession(context)
     await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible()
-    await openIdentitiesPage(simplePage)
+    await openKeyringsPage(simplePage)
     const unlockedCard = simplePage
-      .locator('[data-testid="identity-card"][data-status="unlocked"]')
+      .locator('[data-testid="keyring-card"][data-status="unlocked"]')
       .first()
     await expect(unlockedCard).toBeVisible({
       timeout: EXTENSION_UNLOCK_TIMEOUT_MS,
     })
-    await unlockedCard.getByTestId('identity-new-vault').click()
+    await unlockedCard.getByTestId('keyring-new-vault').click()
     await simplePage
       .getByTestId('login-vault-name-input')
       .fill('Second local vault')
@@ -584,7 +584,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
     // The new vault opens on the keyrings page, beside its card.
     await expect(
       simplePage
-        .locator('[data-testid="identity-vault-row"][data-state="open"]')
+        .locator('[data-testid="keyring-vault-row"][data-state="open"]')
         .or(simplePage.getByTestId('vault-panel'))
         .first(),
     ).toBeVisible({ timeout: EXTENSION_UNLOCK_TIMEOUT_MS })
@@ -595,7 +595,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
     await unlockExtensionThroughCompanion(companionUnlock)
     await simplePage
       .locator(
-        '[data-testid="identity-card"][data-status="unlocked"] [data-testid="identity-overview-toggle"]',
+        '[data-testid="keyring-card"][data-status="unlocked"] [data-testid="keyring-overview-toggle"]',
       )
       .first()
       .click()

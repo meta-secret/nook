@@ -194,7 +194,7 @@ describe('extensionDeviceProtectionStatus', () => {
     expect(rejected).toBe(true)
   })
 
-  test('rejects malformed unlocked device identity', async () => {
+  test('rejects malformed unlocked device keyring', async () => {
     const responses: unknown[] = [
       { ok: true },
       {
@@ -215,7 +215,7 @@ describe('extensionDeviceProtectionStatus', () => {
     expect(rejected).toBe(true)
   })
 
-  test('rejects empty unlocked device identity fields', async () => {
+  test('rejects empty unlocked device keyring fields', async () => {
     const responses: unknown[] = [
       { ok: true },
       {

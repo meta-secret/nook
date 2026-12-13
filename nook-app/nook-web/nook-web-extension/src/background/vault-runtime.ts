@@ -279,7 +279,7 @@ class BackgroundVaultRuntime {
     await this.ensureExtensionWasm()
     const manager = new NookVaultManager()
     try {
-      await manager.activate_local_identity_for_app_id(grant.deviceId)
+      await manager.activate_local_keyring_for_app_id(grant.deviceId)
       // The WASM import consumes the nested event objects. Preserve the caller's
       // records because pairing forwards the same canonical events to the
       // offscreen session after validating them in the background runtime.

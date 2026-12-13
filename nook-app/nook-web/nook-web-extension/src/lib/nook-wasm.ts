@@ -21,7 +21,7 @@ import {
   decode_extension_session_device_response,
   type ExtensionSessionDeviceWire,
   generate_password,
-  type NookIdentityConnectionStart,
+  type NookKeyringConnectionStart,
   resolve_preferred_app_locale,
   VaultApplication,
   type NookAppLocale,
@@ -59,7 +59,7 @@ export {
   DeviceMode,
   ExtensionSessionDeviceProtectionStatusWire as DeviceProtectionStatus,
 }
-export type { NookIdentityConnectionStart }
+export type { NookKeyringConnectionStart }
 
 type ExtensionControlPayload = { queue: ExtensionSessionQueue }
 
@@ -122,18 +122,18 @@ type ExtensionVaultSummaryRequest = {
   payload: CompanionVaultSummaryArgs & ExtensionControlPayload
 }
 
-type ExtensionBeginIdentityConnectionRequest = {
-  type: typeof ExtensionSessionMessageType.BeginIdentityConnection
+type ExtensionBeginKeyringConnectionRequest = {
+  type: typeof ExtensionSessionMessageType.BeginKeyringConnection
   payload: { label: string; queue: ExtensionSessionQueue }
 }
 
-type ExtensionCancelIdentityConnectionRequest = {
-  type: typeof ExtensionSessionMessageType.CancelIdentityConnection
+type ExtensionCancelKeyringConnectionRequest = {
+  type: typeof ExtensionSessionMessageType.CancelKeyringConnection
   payload: ExtensionControlPayload
 }
 
-type ExtensionActivateIdentityRequest = {
-  type: typeof ExtensionSessionMessageType.ActivateIdentity
+type ExtensionActivateKeyringRequest = {
+  type: typeof ExtensionSessionMessageType.ActivateKeyring
   payload: { appId: string; queue: ExtensionSessionQueue }
 }
 
@@ -143,9 +143,9 @@ type DeviceProtectionRequest =
   | ExtensionUnlockPasskeyRequest
 
 type ExtensionSessionRequest =
-  | ExtensionBeginIdentityConnectionRequest
-  | ExtensionCancelIdentityConnectionRequest
-  | ExtensionActivateIdentityRequest
+  | ExtensionBeginKeyringConnectionRequest
+  | ExtensionCancelKeyringConnectionRequest
+  | ExtensionActivateKeyringRequest
   | ExtensionStatusRequest
   | ExtensionBeginPasskeySetupRequest
   | DeviceProtectionRequest
@@ -625,16 +625,16 @@ class ExtensionWasmRuntime {
     return this.protectedDevice(request)
   }
 
-  /** Start connecting one more identity: the unlocked key joins it, or a
-   * new identity named `label` waits for its own passkey. */
-  async beginIdentityConnection(
+  /** Start connecting one more keyring: the unlocked key joins it, or a
+   * new keyring named `label` waits for its own passkey. */
+  async beginKeyringConnection(
     label: string,
-  ): Promise<NookIdentityConnectionStart> {
-    const request: ExtensionBeginIdentityConnectionRequest = {
-      type: ExtensionSessionMessageType.BeginIdentityConnection,
+  ): Promise<NookKeyringConnectionStart> {
+    const request: ExtensionBeginKeyringConnectionRequest = {
+      type: ExtensionSessionMessageType.BeginKeyringConnection,
       payload: { label, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
-    const responseRequest: ExtensionSessionResponseRequest<NookIdentityConnectionStart> =
+    const responseRequest: ExtensionSessionResponseRequest<NookKeyringConnectionStart> =
       {
         message: request,
         decode: (response) => {
@@ -648,16 +648,16 @@ class ExtensionWasmRuntime {
               response.start === 'new-key-staged')
           )
             return response.start
-          throw new Error('Extension identity connection did not start.')
+          throw new Error('Extension keyring connection did not start.')
         },
       }
     return this.sessionResponse(responseRequest)
   }
 
-  /** Drop the identity staged for a key the person did not set up. */
-  async cancelIdentityConnection(): Promise<void> {
-    const request: ExtensionCancelIdentityConnectionRequest = {
-      type: ExtensionSessionMessageType.CancelIdentityConnection,
+  /** Drop the keyring staged for a key the person did not set up. */
+  async cancelKeyringConnection(): Promise<void> {
+    const request: ExtensionCancelKeyringConnectionRequest = {
+      type: ExtensionSessionMessageType.CancelKeyringConnection,
       payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
     const responseRequest: ExtensionSessionResponseRequest<void> = {
@@ -667,10 +667,10 @@ class ExtensionWasmRuntime {
     await this.sessionResponse(responseRequest)
   }
 
-  /** Use another identity of this extension; it opens with its own unlock. */
-  async activateIdentity(appId: string): Promise<void> {
-    const request: ExtensionActivateIdentityRequest = {
-      type: ExtensionSessionMessageType.ActivateIdentity,
+  /** Use another keyring of this extension; it opens with its own unlock. */
+  async activateKeyring(appId: string): Promise<void> {
+    const request: ExtensionActivateKeyringRequest = {
+      type: ExtensionSessionMessageType.ActivateKeyring,
       payload: { appId, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
     const responseRequest: ExtensionSessionResponseRequest<void> = {
@@ -688,7 +688,7 @@ class ExtensionWasmRuntime {
       response.ok === true
     )
       return
-    throw new Error('Extension session refused the identity request.')
+    throw new Error('Extension session refused the keyring request.')
   }
 
   async generateSuggestedPassword(): Promise<string> {

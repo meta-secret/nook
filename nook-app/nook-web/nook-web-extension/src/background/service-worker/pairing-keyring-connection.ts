@@ -3,33 +3,33 @@ import type { StoredExtensionKeyring } from '../../../../nook-web-shared/src/ext
 import { ExtensionSessionMessageType } from '../../lib/extension-session-message-type'
 import { MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE } from '../../offscreen/session-request-adapter'
 import {
-  IdentityVaultPairing,
-  IdentityVaultSourceKind,
-  type IdentitySessionSend,
-  type IdentityVaultPair,
-  type IdentityVaultPairingRequest,
+  KeyringVaultPairing,
+  KeyringVaultSourceKind,
+  type KeyringSessionSend,
+  type KeyringVaultPair,
+  type KeyringVaultPairingRequest,
   type PairedVaultImport,
-  type PairingIdentityImportResult,
-} from './identity-vault-pairing'
+  type PairingKeyringImportResult,
+} from './keyring-vault-pairing'
 
 export type {
-  IdentitySessionSend,
+  KeyringSessionSend,
   PairedVaultImport,
   PairedVaultImportRequest,
-  PairingIdentityImportResult,
-} from './identity-vault-pairing'
+  PairingKeyringImportResult,
+} from './keyring-vault-pairing'
 
-export enum PairingIdentityConnectionFailure {
+export enum PairingKeyringConnectionFailure {
   JoinFailed = 'identity-join-failed',
   ProvidersNotTaken = 'keyring-providers-not-taken',
   KeyringNotRecorded = 'keyring-not-recorded',
 }
 
-export type PairingIdentityConnectionRequest = {
+export type PairingKeyringConnectionRequest = {
   /** The keyring the web app just added the extension to. */
   readonly approval: ExtensionKeyringApproval
   readonly importVault: PairedVaultImport
-  readonly sendSessionMessage: IdentitySessionSend
+  readonly sendSessionMessage: KeyringSessionSend
   /** Rust takes the keyring's providers sealed to this extension; answers
    * how many it took. */
   readonly takeKeyringProviders: (
@@ -50,7 +50,7 @@ type JoinReply =
 
 const rejectedJoin: JoinReply = { kind: JoinReplyKind.Rejected, reason: '' }
 
-/** The offscreen session's reply to joining an identity. */
+/** The offscreen session's reply to joining a keyring. */
 function decodeJoinReply(response: unknown): JoinReply {
   if (!response || typeof response !== 'object') return rejectedJoin
   if (
@@ -89,9 +89,9 @@ export type JoinedKeyring = {
   readonly syncProviderCount: number
 }
 
-export type PairingIdentityJoin =
+export type PairingKeyringJoin =
   | { readonly ok: true; readonly joined: JoinedKeyring }
-  | { readonly ok: false; readonly reason: PairingIdentityConnectionFailure }
+  | { readonly ok: false; readonly reason: PairingKeyringConnectionFailure }
 
 /**
  * After the web app approves the extension, the extension is an app of the
@@ -104,25 +104,27 @@ export type PairingIdentityJoin =
  * through its providers. A join or a vault that fails ends the import with
  * that failure, and a join that fails leaves nothing behind.
  */
-export class PairingIdentityConnection {
-  constructor(private readonly request: PairingIdentityConnectionRequest) {}
+export class PairingKeyringConnection {
+  constructor(private readonly request: PairingKeyringConnectionRequest) {}
 
-  async join(): Promise<PairingIdentityJoin> {
+  async join(): Promise<PairingKeyringJoin> {
     const { approval, sendSessionMessage } = this.request
-    const joinMessage: Parameters<IdentitySessionSend>[0] = {
-      type: ExtensionSessionMessageType.JoinIdentity,
+    // The web approval and IndexedDB records keep their published field names.
+    // Only the private offscreen session receives the internal keyring fields.
+    const joinMessage: Parameters<KeyringSessionSend>[0] = {
+      type: ExtensionSessionMessageType.JoinKeyring,
       payload: {
-        identityId: approval.identityId,
+        keyringId: approval.identityId,
         memberLabel: approval.deviceLabel,
-        identityEvents: approval.identityEvents,
+        keyringEvents: approval.identityEvents,
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }
     const joined = await sendSessionMessage(joinMessage)
     const join = joined.isOk() ? decodeJoinReply(joined.value) : rejectedJoin
     if (join.kind === JoinReplyKind.Rejected) {
-      console.warn('Extension could not join the identity', join.reason)
-      return { ok: false, reason: PairingIdentityConnectionFailure.JoinFailed }
+      console.warn('Extension could not join the keyring', join.reason)
+      return { ok: false, reason: PairingKeyringConnectionFailure.JoinFailed }
     }
     let syncProviderCount: number
     try {
@@ -132,7 +134,7 @@ export class PairingIdentityConnection {
     } catch {
       return {
         ok: false,
-        reason: PairingIdentityConnectionFailure.ProvidersNotTaken,
+        reason: PairingKeyringConnectionFailure.ProvidersNotTaken,
       }
     }
     const keyring: StoredExtensionKeyring = {
@@ -150,10 +152,10 @@ export class PairingIdentityConnection {
     } catch {
       return {
         ok: false,
-        reason: PairingIdentityConnectionFailure.KeyringNotRecorded,
+        reason: PairingKeyringConnectionFailure.KeyringNotRecorded,
       }
     }
-    const keyringJoined: PairingIdentityJoin = {
+    const keyringJoined: PairingKeyringJoin = {
       ok: true,
       joined: { storeIds: join.storeIds, keyring, syncProviderCount },
     }
@@ -162,23 +164,21 @@ export class PairingIdentityConnection {
 
   /** Pair each vault the web app handed over that the joined keyring
    * lists; a keyring with no vault has none, and is connected all the same. */
-  async pairVaults(
-    joined: JoinedKeyring,
-  ): Promise<PairingIdentityImportResult> {
+  async pairVaults(joined: JoinedKeyring): Promise<PairingKeyringImportResult> {
     const { approval, importVault, sendSessionMessage } = this.request
-    const pairingRequest: IdentityVaultPairingRequest = {
+    const pairingRequest: KeyringVaultPairingRequest = {
       importVault,
       sendSessionMessage,
     }
-    const pairing = new IdentityVaultPairing(pairingRequest)
+    const pairing = new KeyringVaultPairing(pairingRequest)
     let eventCount = 0
     for (const keyringVault of approval.vaults) {
       // A vault the keyring no longer lists is not paired.
       if (!joined.storeIds.includes(keyringVault.storeId)) continue
-      const vault: IdentityVaultPair = {
+      const vault: KeyringVaultPair = {
         vaultStoreId: keyringVault.storeId,
         source: {
-          kind: IdentityVaultSourceKind.Records,
+          kind: KeyringVaultSourceKind.Records,
           eventLogRecords: keyringVault.eventLogRecords,
         },
         keyring: joined.keyring,
@@ -188,7 +188,7 @@ export class PairingIdentityConnection {
       if (!imported.ok) return imported
       eventCount += imported.eventCount
     }
-    const connectedAll: PairingIdentityImportResult = { ok: true, eventCount }
+    const connectedAll: PairingKeyringImportResult = { ok: true, eventCount }
     return connectedAll
   }
 }

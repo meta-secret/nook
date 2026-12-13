@@ -72,16 +72,16 @@ describe('connect page step protocol', () => {
   })
 
   test('rejects unknown fields, so a step carries nothing else', () => {
-    const withIdentity: BrowserRuntimeMessageValue = {
+    const withKeyring: BrowserRuntimeMessageValue = {
       kind: ExtensionConnectStepKind.Unlock,
-      identity: 'Alice Martin',
+      keyring: 'Alice Martin',
     }
     const failedWithDetail: BrowserRuntimeMessageValue = {
       kind: ExtensionConnectStepKind.Failed,
       reason: ExtensionConnectFailureReason.Delivery,
       detail: 'event-log-import-failed',
     }
-    expect(decoding.decode(withIdentity)._tag).toBe('Failure')
+    expect(decoding.decode(withKeyring)._tag).toBe('Failure')
     expect(decoding.decode(failedWithDetail)._tag).toBe('Failure')
   })
 })

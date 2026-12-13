@@ -17,73 +17,73 @@ import { ProviderCredentialBuffer } from '../lib/provider-credential-staging'
 import type { ExtensionSessionMessageType } from '../lib/extension-session-message-type'
 import type { ExtensionSessionRequest } from './session-request-adapter'
 
-type JoinIdentityRequest = Extract<
+type JoinKeyringRequest = Extract<
   ExtensionSessionRequest,
-  { type: typeof ExtensionSessionMessageType.JoinIdentity }
+  { type: typeof ExtensionSessionMessageType.JoinKeyring }
 >
-type ConnectIdentityVaultRequest = Extract<
+type ConnectKeyringVaultRequest = Extract<
   ExtensionSessionRequest,
-  { type: typeof ExtensionSessionMessageType.ConnectIdentityVault }
+  { type: typeof ExtensionSessionMessageType.ConnectKeyringVault }
 >
 
-export type ExtensionIdentityManager = Pick<
+export type ExtensionKeyringManager = Pick<
   NookVaultManager,
   | 'load_auth_providers_snapshot'
-  | 'join_identity_from_log'
-  | 'identity_control_snapshot'
-  | 'connect_identity_vault'
-  | 'connect_identity_vault_from_records'
+  | 'join_keyring_from_log'
+  | 'keyring_control_snapshot'
+  | 'connect_keyring_vault'
+  | 'connect_keyring_vault_from_records'
   | 'export_event_log_records_js'
 >
 
-/** One vault of the joined identity, as the extension pairs it. */
-export type ExtensionIdentityVault = {
+/** One vault of the joined keyring, as the extension pairs it. */
+export type ExtensionKeyringVault = {
   readonly storeId: string
 }
 
-export type JoinIdentityResponse = {
+export type JoinKeyringResponse = {
   readonly ok: true
-  readonly identityId: string
-  readonly identityLabel: string
-  readonly vaults: ExtensionIdentityVault[]
+  readonly keyringId: string
+  readonly keyringLabel: string
+  readonly vaults: ExtensionKeyringVault[]
 }
 
-/** The identity join failed; the reason is the domain message, with no key
+/** The keyring join failed; the reason is the domain message, with no key
  * material, so the extension can say why. */
-export type JoinIdentityRefusal = {
+export type JoinKeyringRefusal = {
   readonly ok: false
   readonly reason: string
 }
 
-export type ConnectIdentityVaultResponse = {
+export type ConnectKeyringVaultResponse = {
   readonly ok: true
   readonly vaultName: string
   readonly eventLogRecords: EventLogStorageRecord[]
 }
 
-type IdentityMountRequest = {
-  readonly manager: ExtensionIdentityManager
+type KeyringMountRequest = {
+  readonly manager: ExtensionKeyringManager
   readonly mountProviderId: string
 }
 
-export type JoinExtensionIdentityRequest = {
-  readonly manager: ExtensionIdentityManager
-  readonly message: JoinIdentityRequest
+export type JoinExtensionKeyringRequest = {
+  readonly manager: ExtensionKeyringManager
+  readonly message: JoinKeyringRequest
 }
 
-export type ConnectExtensionIdentityVaultRequest = {
-  readonly manager: ExtensionIdentityManager
-  readonly message: ConnectIdentityVaultRequest
+export type ConnectExtensionKeyringVaultRequest = {
+  readonly manager: ExtensionKeyringManager
+  readonly message: ConnectKeyringVaultRequest
 }
 
 const failed = (): SessionOperationFailure =>
   new SessionOperationFailure(SessionOperationFailureKind.Failed)
 
-/** The session's own sealed provider the identity is reached through. */
+/** The session's own sealed provider the keyring is reached through. */
 async function mountArgs({
   manager,
   mountProviderId,
-}: IdentityMountRequest): Promise<
+}: KeyringMountRequest): Promise<
   Result<NookStorageConnection, SessionOperationFailure>
 > {
   const providers = decode_storage_providers(
@@ -99,38 +99,33 @@ async function mountArgs({
 }
 
 /**
- * Join the keyring the web app just added this app to, from the keyring's
- * log the approval carried: this app's key is a member there already, so
- * its local identity takes the keyring's id. Lists the keyring's vaults, so
- * each can be opened with the key the keyring grants this app.
+ * Join the keyring from the log carried in the approval. The web app has
+ * already added the extension's app key as a member. Return the vaults that
+ * the extension can open with its key.
  */
-export async function joinExtensionIdentity({
+export async function joinExtensionKeyring({
   manager,
   message,
-}: JoinExtensionIdentityRequest): Promise<
-  Result<JoinIdentityResponse | JoinIdentityRefusal, SessionOperationFailure>
+}: JoinExtensionKeyringRequest): Promise<
+  Result<JoinKeyringResponse | JoinKeyringRefusal, SessionOperationFailure>
 > {
-  const { identityId, memberLabel, identityEvents } = message.payload
+  const { keyringId, memberLabel, keyringEvents } = message.payload
   try {
-    await manager.join_identity_from_log(
-      identityId,
-      memberLabel,
-      identityEvents,
-    )
-    const snapshot = await manager.identity_control_snapshot(
+    await manager.join_keyring_from_log(keyringId, memberLabel, keyringEvents)
+    const snapshot = await manager.keyring_control_snapshot(
       await manager.load_auth_providers_snapshot(),
     )
-    const response: JoinIdentityResponse = {
+    const response: JoinKeyringResponse = {
       ok: true,
-      identityId: snapshot.identityId,
-      identityLabel: snapshot.identityLabel,
-      vaults: snapshot.vaults.map((vault): ExtensionIdentityVault => ({
+      keyringId: snapshot.keyringId,
+      keyringLabel: snapshot.keyringLabel,
+      vaults: snapshot.vaults.map((vault): ExtensionKeyringVault => ({
         storeId: vault.storeId,
       })),
     }
     return ok(response)
   } catch (failure) {
-    const refusal: JoinIdentityRefusal = {
+    const refusal: JoinKeyringRefusal = {
       ok: false,
       reason: failure instanceof Error ? failure.message : '',
     }
@@ -139,31 +134,31 @@ export async function joinExtensionIdentity({
 }
 
 /** Open the vault from where its source says, with the keyring's key. */
-async function openIdentityVault({
+async function openKeyringVault({
   manager,
   message,
-}: ConnectExtensionIdentityVaultRequest): Promise<
+}: ConnectExtensionKeyringVaultRequest): Promise<
   Result<NookSecretPage, SessionOperationFailure>
 > {
   const { vaultStoreId, source } = message.payload
   switch (source.kind) {
     case 'records':
       return ok(
-        await manager.connect_identity_vault_from_records(
+        await manager.connect_keyring_vault_from_records(
           vaultStoreId,
           NookExternalEventLogRecords.from_array(source.eventLogRecords),
           1,
         ),
       )
     case 'mount': {
-      const mountRequest: IdentityMountRequest = {
+      const mountRequest: KeyringMountRequest = {
         manager,
         mountProviderId: source.mountProviderId,
       }
       const args = await mountArgs(mountRequest)
       if (args.isErr()) return err(args.error)
       return ok(
-        await manager.connect_identity_vault(args.value, vaultStoreId, 1),
+        await manager.connect_keyring_vault(args.value, vaultStoreId, 1),
       )
     }
   }
@@ -175,16 +170,16 @@ async function openIdentityVault({
  * provider, enroll in it, and hand back its event log, which the extension
  * imports like an approved vault's.
  */
-export async function connectExtensionIdentityVault({
+export async function connectExtensionKeyringVault({
   manager,
   message,
-}: ConnectExtensionIdentityVaultRequest): Promise<
-  Result<ConnectIdentityVaultResponse, SessionOperationFailure>
+}: ConnectExtensionKeyringVaultRequest): Promise<
+  Result<ConnectKeyringVaultResponse, SessionOperationFailure>
 > {
   const { vaultStoreId } = message.payload
   try {
-    const opening: ConnectExtensionIdentityVaultRequest = { manager, message }
-    const page = await openIdentityVault(opening)
+    const opening: ConnectExtensionKeyringVaultRequest = { manager, message }
+    const page = await openKeyringVault(opening)
     if (page.isErr()) return err(page.error)
     page.value.free()
     const records = await manager.export_event_log_records_js()
@@ -199,7 +194,7 @@ export async function connectExtensionIdentityVault({
       if (entry.storeId === vaultStoreId) vaultName = entry.display_label('')
       entry.free()
     }
-    const response: ConnectIdentityVaultResponse = {
+    const response: ConnectKeyringVaultResponse = {
       ok: true,
       vaultName,
       eventLogRecords,
@@ -207,7 +202,7 @@ export async function connectExtensionIdentityVault({
     return ok(response)
   } catch (failure) {
     console.error(
-      'Extension could not open an identity vault',
+      'Extension could not open a keyring vault',
       failure instanceof Error ? failure.message : '',
     )
     return err(failed())

@@ -41,9 +41,9 @@ import {
   ExtensionPairingStorage,
   type ExtensionSessionStorageItems,
   type ExtensionSessionStorageWrite,
-} from './pairing-identity-storage'
+} from './pairing-keyring-storage'
 
-export { type ExtensionSessionStorageValue } from './pairing-identity-storage'
+export { type ExtensionSessionStorageValue } from './pairing-keyring-storage'
 
 export type SessionMessageRequest = [message: ExtensionSessionTransportRequest]
 
@@ -103,7 +103,7 @@ type WebsiteGrantsArgs = AvailableWebsiteGrantsArgs & {
 }
 
 /** Owns the browser runtime resources shared by these interactions. */
-class ExtensionPairingIdentity {
+class ExtensionPairingKeyring {
   private readonly pairingStorage = new ExtensionPairingStorage()
   private readonly connectTabs = new ExtensionConnectTabs(simpleVaultRuntime)
   randomNonce(): string {
@@ -385,4 +385,4 @@ class ExtensionPairingIdentity {
   }
 }
 
-export const extensionPairingIdentity = new ExtensionPairingIdentity()
+export const extensionPairingKeyring = new ExtensionPairingKeyring()

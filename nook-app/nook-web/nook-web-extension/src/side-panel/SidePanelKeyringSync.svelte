@@ -1,7 +1,7 @@
 <!--
-What the identity check after an unlock found: still checking, vaults that
+What the keyring check after an unlock found: still checking, vaults that
 wait for a grant, or a failed check. It shows wherever the unlocked panel
-shows its identity:vault sections or says none is connected, so a failure is
+shows its keyring:vault sections or says none is connected, so a failure is
 never silent.
 -->
 <script lang="ts">
@@ -15,14 +15,14 @@ never silent.
     type ExtensionTranslationRequest,
     extensionLocaleCatalog,
   } from '../lib/i18n'
-  import { IdentitySyncKind, type IdentitySync } from '../popup/popup-app-state'
+  import { KeyringSyncKind, type KeyringSync } from '../popup/popup-app-state'
 
-  type SidePanelIdentitySyncProps = {
+  type SidePanelKeyringSyncProps = {
     readonly i18n: ExtensionI18n
-    readonly identitySync: IdentitySync
+    readonly keyringSync: KeyringSync
   }
 
-  let { i18n, identitySync }: SidePanelIdentitySyncProps = $props()
+  let { i18n, keyringSync }: SidePanelKeyringSyncProps = $props()
 
   function translatePlain(key: I18nKey): string {
     return i18n.t(extensionLocaleCatalog.plainExtensionTranslation(key))
@@ -38,15 +38,15 @@ never silent.
   }
 </script>
 
-{#if identitySync.kind === IdentitySyncKind.Checking}
+{#if keyringSync.kind === KeyringSyncKind.Checking}
   <p class="side-panel-note" role="status" data-testid="side-panel-sync">
     {translatePlain(I18N_KEYS.ExtensionCompanionIdentitySyncChecking)}
   </p>
-{:else if identitySync.kind === IdentitySyncKind.Checked && identitySync.awaitingGrant > 0}
+{:else if keyringSync.kind === KeyringSyncKind.Checked && keyringSync.awaitingGrant > 0}
   <p class="side-panel-note" data-testid="side-panel-sync">
-    {awaitingNote(identitySync.awaitingGrant)}
+    {awaitingNote(keyringSync.awaitingGrant)}
   </p>
-{:else if identitySync.kind === IdentitySyncKind.Failed}
+{:else if keyringSync.kind === KeyringSyncKind.Failed}
   <p class="error-message" role="alert" data-testid="side-panel-sync">
     {translatePlain(I18N_KEYS.ExtensionCompanionIdentitySyncFailed)}
   </p>

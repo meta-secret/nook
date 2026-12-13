@@ -129,28 +129,28 @@ describe('paired vaults', () => {
     expect(missingVault._tag).toBe('Failure')
   })
 
-  test('keeps the identity a vault was approved under', async () => {
+  test('keeps the keyring a vault was approved under', async () => {
     const policy = await extensionPairingGrantPolicyReady
     const stored = await twoVaultStorage()
 
-    const identities = policy
+    const keyrings = policy
       .selectedPairingGrantFirst(stored)
       .map((grant) => [grant.vaultName, grant.identityLabel])
 
-    expect(identities).toEqual([
+    expect(keyrings).toEqual([
       ['Personal', 'Me'],
       ['Work', 'Acme'],
     ])
   })
 
-  test('groups vaults by identity in first appearance order', () => {
+  test('groups vaults by keyring in first appearance order', () => {
     const summary = (
       vaultName: string,
-      identityLabel: string,
+      keyringLabel: string,
     ): PairedVaultSummary => ({
       vaultStoreId: `store_${vaultName}`,
       vaultName,
-      identityLabel,
+      keyringLabel,
       deviceId: 'device',
       isDefault: false,
       fillsPasswords: true,
@@ -163,7 +163,7 @@ describe('paired vaults', () => {
     ]
 
     const groups = pairedVaultGroups({ keyrings: [], vaults }).map((group) => [
-      group.identityLabel,
+      group.keyringLabel,
       group.vaults.map((vault) => vault.vaultName),
     ])
 
@@ -173,14 +173,14 @@ describe('paired vaults', () => {
     ])
   })
 
-  test('keeps each identity under the extension key it joined with', () => {
+  test('keeps each keyring under the extension key it joined with', () => {
     const summary = (
       vaultName: string,
       deviceId: string,
     ): PairedVaultSummary => ({
       vaultStoreId: `store_${vaultName}`,
       vaultName,
-      identityLabel: 'Family',
+      keyringLabel: 'Family',
       deviceId,
       isDefault: false,
       fillsPasswords: true,
@@ -199,7 +199,7 @@ describe('paired vaults', () => {
       group.vaults.map((vault) => vault.vaultName),
     ])
 
-    // Two identities may share a name; their keys tell them apart.
+    // Two keyrings may share a name; their keys tell them apart.
     expect(groups).toEqual([
       ['device-first', ['Home', 'Kids']],
       ['device-second', ['Parents']],
@@ -209,21 +209,21 @@ describe('paired vaults', () => {
   test('lists a joined keyring with no vault after the keyrings with vaults', () => {
     const summary = (
       vaultName: string,
-      identityLabel: string,
+      keyringLabel: string,
       deviceId: string,
     ): PairedVaultSummary => ({
       vaultStoreId: `store_${vaultName}`,
       vaultName,
-      identityLabel,
+      keyringLabel,
       deviceId,
       isDefault: false,
       fillsPasswords: true,
       managesPasskeys: false,
     })
     const keyrings: PairedKeyringSummary[] = [
-      { identityLabel: 'Family', deviceId: 'device-family' },
+      { keyringLabel: 'Family', deviceId: 'device-family' },
       // A keyring that has a paired vault is listed once, with it.
-      { identityLabel: 'Acme', deviceId: 'device-acme' },
+      { keyringLabel: 'Acme', deviceId: 'device-acme' },
     ]
 
     const groups = pairedVaultGroups({
@@ -233,7 +233,7 @@ describe('paired vaults', () => {
         summary('Work', 'Acme', 'device-acme'),
       ],
     }).map((group) => [
-      group.identityLabel,
+      group.keyringLabel,
       group.deviceId,
       group.vaults.map((vault) => vault.vaultName),
     ])
@@ -247,11 +247,11 @@ describe('paired vaults', () => {
 
   test('a keyring joined with no vault is a group of its own', () => {
     const keyrings: PairedKeyringSummary[] = [
-      { identityLabel: 'Family', deviceId: 'device-family' },
+      { keyringLabel: 'Family', deviceId: 'device-family' },
     ]
 
     expect(pairedVaultGroups({ keyrings, vaults: [] })).toEqual([
-      { identityLabel: 'Family', deviceId: 'device-family', vaults: [] },
+      { keyringLabel: 'Family', deviceId: 'device-family', vaults: [] },
     ])
   })
 

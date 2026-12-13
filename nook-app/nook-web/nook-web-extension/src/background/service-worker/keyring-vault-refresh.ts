@@ -5,29 +5,29 @@ import type {
 import { ExtensionSessionMessageType } from '../../lib/extension-session-message-type'
 import { MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE } from '../../offscreen/session-request-adapter'
 import {
-  IdentityVaultPairing,
-  IdentityVaultSourceKind,
-  type IdentitySessionSend,
-  type IdentityVaultPair,
-  type IdentityVaultPairingRequest,
+  KeyringVaultPairing,
+  KeyringVaultSourceKind,
+  type KeyringSessionSend,
+  type KeyringVaultPair,
+  type KeyringVaultPairingRequest,
   type PairedVaultImport,
-} from './identity-vault-pairing'
+} from './keyring-vault-pairing'
 
-export enum IdentityVaultRefreshFailure {
-  RefreshFailed = 'identity-refresh-failed',
+export enum KeyringVaultRefreshFailure {
+  RefreshFailed = 'keyring-refresh-failed',
 }
 
-export type IdentityVaultRefreshResult =
+export type KeyringVaultRefreshResult =
   | {
       readonly ok: true
       /** Vaults paired now. */
       readonly paired: number
-      /** Vaults of the identity that do not grant this extension yet. */
+      /** Vaults of the keyring that do not grant this extension yet. */
       readonly awaitingGrant: number
     }
   | { readonly ok: false; readonly reason: string }
 
-export type IdentityVaultRefreshRequest = {
+export type KeyringVaultRefreshRequest = {
   /** The unlocked extension device (its app id). */
   readonly deviceId: string
   /** Every keyring the extension joined. */
@@ -35,7 +35,7 @@ export type IdentityVaultRefreshRequest = {
   /** Every vault grant the extension holds. */
   readonly grants: readonly StoredExtensionPairingGrant[]
   readonly importVault: PairedVaultImport
-  readonly sendSessionMessage: IdentitySessionSend
+  readonly sendSessionMessage: KeyringSessionSend
 }
 
 enum RefreshReplyKind {
@@ -48,7 +48,7 @@ type RefreshReply =
       readonly kind: RefreshReplyKind.Decoded
       readonly toPair: string[]
       readonly awaitingGrant: string[]
-      /** The identity's sync providers; the first one opens the vaults. */
+      /** The keyring's sync providers; the first one opens the vaults. */
       readonly mountProviderIds: string[]
     }
   | { readonly kind: RefreshReplyKind.Rejected }
@@ -65,7 +65,7 @@ function stringList(value: unknown): string[] | RefreshReplyKind.Rejected {
   return strings
 }
 
-/** The offscreen session's reply to refreshing the unlocked identity. */
+/** The offscreen session's reply to refreshing the unlocked keyring. */
 function decodeRefreshReply(response: unknown): RefreshReply {
   if (!response || typeof response !== 'object') return rejectedRefresh
   if (!('ok' in response) || response.ok !== true) return rejectedRefresh
@@ -103,17 +103,17 @@ function decodeRefreshReply(response: unknown): RefreshReply {
  * keyring, beside the paired vaults. A refresh or a vault that fails ends
  * with that failure.
  */
-export class IdentityVaultRefresh {
-  constructor(private readonly request: IdentityVaultRefreshRequest) {}
+export class KeyringVaultRefresh {
+  constructor(private readonly request: KeyringVaultRefreshRequest) {}
 
-  async refresh(): Promise<IdentityVaultRefreshResult> {
+  async refresh(): Promise<KeyringVaultRefreshResult> {
     const { deviceId, keyrings, grants, importVault, sendSessionMessage } =
       this.request
     const keyring = keyrings.find((joined) => joined.deviceId === deviceId)
     // An extension key that joined no keyring has nothing to refresh.
     if (!keyring) return { ok: true, paired: 0, awaitingGrant: 0 }
-    const refreshMessage: Parameters<IdentitySessionSend>[0] = {
-      type: ExtensionSessionMessageType.RefreshIdentityVaults,
+    const refreshMessage: Parameters<KeyringSessionSend>[0] = {
+      type: ExtensionSessionMessageType.RefreshKeyringVaults,
       payload: {
         pairedVaultStoreIds: grants.map((grant) => grant.vaultStoreId),
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
@@ -124,18 +124,18 @@ export class IdentityVaultRefresh {
       ? decodeRefreshReply(refreshed.value)
       : rejectedRefresh
     if (reply.kind === RefreshReplyKind.Rejected)
-      return { ok: false, reason: IdentityVaultRefreshFailure.RefreshFailed }
-    const pairingRequest: IdentityVaultPairingRequest = {
+      return { ok: false, reason: KeyringVaultRefreshFailure.RefreshFailed }
+    const pairingRequest: KeyringVaultPairingRequest = {
       importVault,
       sendSessionMessage,
     }
-    const pairing = new IdentityVaultPairing(pairingRequest)
+    const pairing = new KeyringVaultPairing(pairingRequest)
     // The keyring's first sync provider opens the vaults; it stays saved
     // in the session, so no credential travels here.
     for (const mountProviderId of reply.mountProviderIds.slice(0, 1)) {
-      const fromMount = (vaultStoreId: string): IdentityVaultPair => ({
+      const fromMount = (vaultStoreId: string): KeyringVaultPair => ({
         vaultStoreId,
-        source: { kind: IdentityVaultSourceKind.Mount, mountProviderId },
+        source: { kind: KeyringVaultSourceKind.Mount, mountProviderId },
         keyring,
         syncProviderCount: reply.mountProviderIds.length,
       })

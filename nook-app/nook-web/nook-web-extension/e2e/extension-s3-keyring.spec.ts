@@ -3,7 +3,7 @@ import enLocale from '../../nook-web-shared/src/vault-app/lib/extension/locales/
 import { LocalS3Identity } from '../scripts/local-s3'
 import {
   PairedVaultsMessageType,
-  type IdentityVaultsRefreshMessage,
+  type KeyringVaultsRefreshMessage,
 } from '../src/lib/paired-vaults'
 import { approveExtensionConnect } from './helpers/extension-approval'
 import {
@@ -24,13 +24,13 @@ import {
   createFirstRunKey,
   createIsolatedContext,
   disableVaultIdleLock,
-  issueIdentityEnrollmentCode,
+  issueKeyringEnrollmentCode,
   localizeAppLinkForE2e,
-  openVaultAfterIdentityJoin,
+  openVaultAfterKeyringJoin,
   openVaultPage,
-  openIdentitiesPage,
+  openKeyringsPage,
   readLocalVaultYamlFromIdb,
-  redeemIdentityEnrollmentCode,
+  redeemKeyringEnrollmentCode,
   triggerVaultSyncRefresh,
   uniqueS3KeyPrefix,
   uniqueSecretKey,
@@ -51,7 +51,7 @@ function itemCount(count: number): string {
 // Every save on a Nook page in the extension's browser also reaches the
 // extension through its page bridge, so the second secret comes from another
 // app of the keyring in a separate browser, after the extension's vault page
-// has closed: it reaches the extension only when the extension's identity
+// has closed: it reaches the extension only when the extension's keyring
 // refresh (what the popup asks for after an unlock) reads the vault through
 // S3 from its offscreen document.
 test('the extension joins a keyring on S3 and reads its vault through the local S3 server', async ({
@@ -84,17 +84,17 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
       },
       VAULT_NAME,
     )
-    await openIdentitiesPage(vaultPage)
-    await expect(vaultPage.getByTestId('identity-card-label')).toHaveText(
+    await openKeyringsPage(vaultPage)
+    await expect(vaultPage.getByTestId('keyring-card-label')).toHaveText(
       'Personal',
       { timeout: EXTENSION_UNLOCK_TIMEOUT_MS },
     )
-    const switcher = vaultPage.getByTestId('identity-switcher')
+    const switcher = vaultPage.getByTestId('keyring-switcher')
     await expect(switcher).toHaveAttribute('aria-expanded', 'false')
     await switcher.click()
-    await expect(vaultPage.getByTestId('identity-new')).toBeVisible()
-    await expect(vaultPage.getByTestId('identity-recover')).toBeVisible()
-    await expect(vaultPage.getByTestId('identity-switch-option')).toHaveCount(0)
+    await expect(vaultPage.getByTestId('keyring-new')).toBeVisible()
+    await expect(vaultPage.getByTestId('keyring-recover')).toBeVisible()
+    await expect(vaultPage.getByTestId('keyring-switch-option')).toHaveCount(0)
     await switcher.click()
     await disableVaultIdleLock(vaultPage)
     await openVaultPage(vaultPage)
@@ -109,7 +109,7 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
     )
     // While the vault is open, its member invites another app: the code
     // carries the open vault's key.
-    const issued = await issueIdentityEnrollmentCode(vaultPage)
+    const issued = await issueKeyringEnrollmentCode(vaultPage)
     const inviteLink = localizeAppLinkForE2e(vaultPage, issued.link)
 
     // Connect from the extension: the vault tab already open takes the
@@ -171,8 +171,8 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
       await expect(otherApp.getByTestId('join-this-device')).toBeVisible({
         timeout: EXTENSION_UNLOCK_TIMEOUT_MS,
       })
-      await redeemIdentityEnrollmentCode(otherApp, issued.passphrase)
-      await openVaultAfterIdentityJoin(otherApp)
+      await redeemKeyringEnrollmentCode(otherApp, issued.passphrase)
+      await openVaultAfterKeyringJoin(otherApp)
       await addSecret(
         otherApp,
         uniqueSecretKey('s3-extension-second'),
@@ -200,8 +200,8 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
 
     // The refresh reads the keyring's log and the vault's events from the
     // local server, so the second secret arrives only through S3.
-    const refresh: IdentityVaultsRefreshMessage = {
-      type: PairedVaultsMessageType.RefreshIdentity,
+    const refresh: KeyringVaultsRefreshMessage = {
+      type: PairedVaultsMessageType.RefreshKeyring,
       deviceId: grant.deviceId,
     }
     const refreshed = await popup.evaluate(

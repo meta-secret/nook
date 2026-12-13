@@ -1,8 +1,8 @@
 <!--
 All connections, in the panel: one companion keytag card per connected
-identity with its vaults. Each vault shows what it does and is the default
-for new logins or offers Make default; an identity other than the unlocked
-one offers Use this identity, which locks this one and opens that one with
+keyring with its vaults. Each vault shows what it does and is the default
+for new logins or offers Make default; a keyring other than the unlocked
+one offers Use this keyring, which locks this one and opens that one with
 its own unlock. Back returns to This site.
 -->
 <script lang="ts">
@@ -16,7 +16,7 @@ its own unlock. Back returns to This site.
   import type { ExtensionSessionDeviceState } from '../lib/nook-wasm'
   import type { PairedVaultGroup } from '../lib/paired-vaults'
   import {
-    SidePanelIdentityRelation,
+    SidePanelKeyringRelation,
     SidePanelManageKind,
     SidePanelViews,
     type SidePanelManage,
@@ -25,11 +25,11 @@ its own unlock. Back returns to This site.
   type SidePanelAllConnectionsProps = {
     readonly i18n: ExtensionI18n
     readonly groups: readonly PairedVaultGroup[]
-    /** The unlocked key, which names the current identity. */
+    /** The unlocked key, which names the current keyring. */
     readonly device: ExtensionSessionDeviceState
     readonly manage: SidePanelManage
     readonly onmakedefault: (vaultStoreId: string) => void
-    readonly onuseidentity: (deviceId: string) => void
+    readonly onusekeyring: (deviceId: string) => void
     readonly onback: () => void
   }
 
@@ -39,7 +39,7 @@ its own unlock. Back returns to This site.
     device,
     manage,
     onmakedefault,
-    onuseidentity,
+    onusekeyring,
     onback,
   }: SidePanelAllConnectionsProps = $props()
 
@@ -49,12 +49,12 @@ its own unlock. Back returns to This site.
 
   const busy = $derived(manage.kind === SidePanelManageKind.Busy)
 
-  function relation(group: PairedVaultGroup): SidePanelIdentityRelation {
-    const request: Parameters<typeof SidePanelViews.identityRelation>[0] = {
+  function relation(group: PairedVaultGroup): SidePanelKeyringRelation {
+    const request: Parameters<typeof SidePanelViews.keyringRelation>[0] = {
       group,
       device,
     }
-    return SidePanelViews.identityRelation(request)
+    return SidePanelViews.keyringRelation(request)
   }
 </script>
 
@@ -88,31 +88,28 @@ its own unlock. Back returns to This site.
     </p>
   {/if}
 
-  {#each groups as group (`${group.deviceId}:${group.identityLabel}`)}
-    {@const current = relation(group) === SidePanelIdentityRelation.Current}
+  {#each groups as group (`${group.deviceId}:${group.keyringLabel}`)}
+    {@const current = relation(group) === SidePanelKeyringRelation.Current}
     <article
-      class="side-panel-keytag side-panel-identity-card"
-      data-testid="side-panel-identity-card"
+      class="side-panel-keytag side-panel-keyring-card"
+      data-testid="side-panel-keyring-card"
       data-current={current}
     >
       <div class="side-panel-keytag-body">
         <div class="side-panel-keytag-heading">
-          <h2 class="side-panel-label side-panel-identity-name">
-            {group.identityLabel}
+          <h2 class="side-panel-label side-panel-keyring-name">
+            {group.keyringLabel}
           </h2>
           {#if current}
             <span
               class="side-panel-state"
               data-state="unlocked"
-              data-testid="side-panel-identity-state"
+              data-testid="side-panel-keyring-state"
             >
               {translatePlain(I18N_KEYS.ExtensionActionStateUnlocked)}
             </span>
           {:else}
-            <span
-              class="side-panel-tag"
-              data-testid="side-panel-identity-state"
-            >
+            <span class="side-panel-tag" data-testid="side-panel-keyring-state">
               {translatePlain(I18N_KEYS.ExtensionActionOtherIdentity)}
             </span>
           {/if}
@@ -192,8 +189,8 @@ its own unlock. Back returns to This site.
           <Button
             variant="plain"
             aria-disabled={busy}
-            data-testid="side-panel-use-identity"
-            onclick={() => onuseidentity(group.deviceId)}
+            data-testid="side-panel-use-keyring"
+            onclick={() => onusekeyring(group.deviceId)}
           >
             {translatePlain(I18N_KEYS.ExtensionCompanionUseIdentity)}
           </Button>

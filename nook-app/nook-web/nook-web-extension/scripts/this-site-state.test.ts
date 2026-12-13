@@ -93,12 +93,12 @@ type ListedSectionRequest = {
   readonly rows: SiteSecretRow[]
 }
 
-/** Identity:vault sections as Rust presents them, in Rust's order. */
+/** Keyring:vault sections as Rust presents them, in Rust's order. */
 class Sections {
   static listed(request: ListedSectionRequest): SiteSecretSection {
     return {
       vault_store_id: request.vaultStoreId,
-      identity: 'work',
+      keyring: 'work',
       vault: { kind: 'Named', name: 'Work' },
       content: { kind: 'Listed', rows: request.rows },
     }
@@ -108,7 +108,7 @@ class Sections {
   static empty(vaultStoreId: string): SiteSecretSection {
     return {
       vault_store_id: vaultStoreId,
-      identity: 'Personal',
+      keyring: 'Personal',
       vault: {
         kind: 'Unnamed',
         message_key: I18N_KEYS.LoginVaultPickerUnnamed,
@@ -175,7 +175,7 @@ function shownState(): ThisSiteState {
 }
 
 describe('This site listing', () => {
-  test("shows every identity:vault section Rust presented, empty ones included, in Rust's order", () => {
+  test("shows every keyring:vault section Rust presented, empty ones included, in Rust's order", () => {
     const listing: SidePanelSiteListing = {
       kind: SidePanelSiteListingKind.Ready,
       display_host: 'accounts.example.com',
@@ -548,7 +548,7 @@ describe('This site Fill', () => {
       Sections.empty('store-archive'),
     ]
     expect(ThisSiteViews.matchCount(one)).toBe(ThisSiteMatchCount.One)
-    // Rows count across sections, whichever identity or vault lists them.
+    // Rows count across sections, whichever keyring or vault lists them.
     const acrossVaults: SiteSecretSection[] = [
       Sections.listed(workOnly),
       Sections.listed(personalVault),

@@ -66,10 +66,10 @@ describe('device-protection ceremony stages', () => {
         DeviceProtectionPurposeKind.ExtensionKey,
       ),
     ).toBe(DeviceProtectionSetupWorkflow.Authenticate)
-    // The next identity's key is always new: there is nothing to reuse.
+    // The next keyring's key is always new: there is nothing to reuse.
     expect(
       DeviceProtectionStageMap.initialWorkflow(
-        DeviceProtectionPurposeKind.IdentityKey,
+        DeviceProtectionPurposeKind.KeyringKey,
       ),
     ).toBe(DeviceProtectionSetupWorkflow.Create)
   })
@@ -134,16 +134,16 @@ describe('device-protection ceremony copy', () => {
     )
   })
 
-  test('a new identity has its own passkey setup', () => {
-    const identityKey: DeviceProtectionCopyRequest = {
+  test('a new keyring has its own passkey setup', () => {
+    const keyringKey: DeviceProtectionCopyRequest = {
       stage: DeviceProtectionStage.Setup,
-      purpose: DeviceProtectionPurposeKind.IdentityKey,
+      purpose: DeviceProtectionPurposeKind.KeyringKey,
       workflow: DeviceProtectionSetupWorkflow.Create,
     }
-    expect(DeviceProtectionCopy.description(identityKey)).toBe(
+    expect(DeviceProtectionCopy.description(keyringKey)).toBe(
       I18N_KEYS.ExtensionDeviceSetupIdentityKeyDescription,
     )
-    expect(DeviceProtectionCopy.title(identityKey)).toBe(
+    expect(DeviceProtectionCopy.title(keyringKey)).toBe(
       I18N_KEYS.ExtensionDeviceSetupIdentityKeyTitle,
     )
   })

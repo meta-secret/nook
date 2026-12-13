@@ -7,7 +7,7 @@ import {
 
 /** A fresh website protects its own device and explicitly creates a local
  * vault before asking to pair. Consent takes the place of the vault panel. */
-export async function createWebsiteIdentityForConnect(
+export async function createWebsiteKeyringForConnect(
   vaultPage: Page,
   vaultName: string,
 ): Promise<void> {
@@ -68,13 +68,13 @@ export async function waitForExtensionPairingReady(
 
 /**
  * A vault created while pairing is the browser's first vault; setup ends on
- * the identities hub, which renders no authenticated vault shell. The open
+ * the keyrings hub, which renders no authenticated vault shell. The open
  * vault's row on its card shows that setup has finished.
  */
 export async function leaveFirstRunReady(vaultPage: Page): Promise<void> {
   const shell = vaultPage.getByTestId('authenticated-shell')
   const openRow = vaultPage.locator(
-    '[data-testid="identity-vault-row"][data-state="open"]',
+    '[data-testid="keyring-vault-row"][data-state="open"]',
   )
   await expect(shell.or(openRow).filter({ visible: true }).first()).toBeVisible(
     { timeout: 30_000 },

@@ -17,7 +17,7 @@ import {
   accountPickerAuthorizationIsCurrent,
   accountPickerSessions,
 } from './account-pickers'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import { SidePanelAddAuthenticatorOperation } from './side-panel-add-authenticator-operation'
 import { SidePanelCodeFillOperation } from './side-panel-code-fill-operation'
 import {
@@ -115,11 +115,11 @@ export class SidePanelSiteRoutes {
     authorizationGeneration: accountPickerAuthorizationGeneration,
     authorizationIsCurrent: accountPickerAuthorizationIsCurrent,
     authorizationCleanupPending: accountPickerAuthorizationCleanupPending,
-    passwordPairingGrants: extensionPairingIdentity.passwordPairingGrants.bind(
-      extensionPairingIdentity,
+    passwordPairingGrants: extensionPairingKeyring.passwordPairingGrants.bind(
+      extensionPairingKeyring,
     ),
-    sendSessionMessage: extensionPairingIdentity.sendSessionMessage.bind(
-      extensionPairingIdentity,
+    sendSessionMessage: extensionPairingKeyring.sendSessionMessage.bind(
+      extensionPairingKeyring,
     ),
     loginAccountAvailabilityForOrigin:
       accountPickerSessions.loginAccountAvailabilityForOrigin.bind(

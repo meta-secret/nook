@@ -16,7 +16,7 @@ import {
   accountPickerAuthorizationIsCurrent,
   accountPickerSessions,
 } from './account-pickers'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import { AUTHENTICATOR_PICKER_TTL_MS } from './account-pickers'
 import { extensionAuthenticatorSession } from './authenticator-session-adapter'
 
@@ -90,7 +90,7 @@ type WebsiteAuthenticatorOptionsDependencies = {
   accountPickerAuthorizationGeneration: typeof accountPickerAuthorizationGeneration
   accountPickerAuthorizationIsCurrent: typeof accountPickerAuthorizationIsCurrent
   authenticatorAccounts: typeof accountPickerSessions.authenticatorAccounts
-  availableWebsiteGrants: typeof extensionPairingIdentity.availableWebsiteGrants
+  availableWebsiteGrants: typeof extensionPairingKeyring.availableWebsiteGrants
 }
 
 type OpenWebsiteAuthenticatorPickerArgs = {
@@ -218,8 +218,8 @@ class AuthenticatorEnrollmentOperations {
         accountPickerSessions,
       ),
       availableWebsiteGrants:
-        extensionPairingIdentity.availableWebsiteGrants.bind(
-          extensionPairingIdentity,
+        extensionPairingKeyring.availableWebsiteGrants.bind(
+          extensionPairingKeyring,
         ),
     }
   }
@@ -246,7 +246,7 @@ class AuthenticatorEnrollmentOperations {
       return { ok: false, reason: 'authenticator-locked' }
     }
     const nookTypedArgs0_0: Parameters<
-      typeof extensionPairingIdentity.availableWebsiteGrants
+      typeof extensionPairingKeyring.availableWebsiteGrants
     >[0] = {
       origin: message.payload.origin,
       sender,
@@ -291,14 +291,14 @@ class AuthenticatorEnrollmentOperations {
       return { ok: true, status: WebsiteAuthenticatorResponseStatus.Locked }
     }
     const nookTypedArgs0_1: Parameters<
-      typeof extensionPairingIdentity.availableWebsiteGrants
+      typeof extensionPairingKeyring.availableWebsiteGrants
     >[0] = {
       origin: message.payload.origin,
       sender,
       forbiddenReason: 'authenticator-forbidden-origin',
     }
     const access =
-      await extensionPairingIdentity.availableWebsiteGrants(nookTypedArgs0_1)
+      await extensionPairingKeyring.availableWebsiteGrants(nookTypedArgs0_1)
     if ('response' in access) return access.response
     if (
       !sender.tab ||
@@ -308,7 +308,7 @@ class AuthenticatorEnrollmentOperations {
       return { ok: false, reason: 'authenticator-picker-tab-missing' }
     }
 
-    const requestId = extensionPairingIdentity.randomNonce()
+    const requestId = extensionPairingKeyring.randomNonce()
     const request: Parameters<
       typeof accountPickerSessions.storeAuthenticatorPicker
     >[0]['request'] = {
@@ -353,7 +353,7 @@ class AuthenticatorEnrollmentOperations {
     }
     const { request, authorizationGeneration } = loaded
     const grants = (
-      await extensionPairingIdentity.passwordPairingGrants()
+      await extensionPairingKeyring.passwordPairingGrants()
     ).filter((grant) =>
       request.allowedVaultStoreIds.includes(grant.vaultStoreId),
     )
@@ -390,7 +390,7 @@ class AuthenticatorEnrollmentOperations {
     }
     const { request, authorizationGeneration } = loaded
     const grants = (
-      await extensionPairingIdentity.passwordPairingGrants()
+      await extensionPairingKeyring.passwordPairingGrants()
     ).filter((grant) =>
       request.allowedVaultStoreIds.includes(grant.vaultStoreId),
     )
@@ -451,7 +451,7 @@ class AuthenticatorEnrollmentOperations {
     }
     const { request } = loaded
     const nookNamedArgs0_0: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: request.origin,
@@ -465,7 +465,7 @@ class AuthenticatorEnrollmentOperations {
     }
     if (
       !accountPickerSessions.isAuthenticatorPickerSender(sender) &&
-      (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookNamedArgs0_0) ||
+      (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookNamedArgs0_0) ||
         !AccountPickerPageTarget.matchesSender(websiteFrame))
     ) {
       return { ok: false, reason: 'authenticator-picker-forbidden' }
@@ -547,15 +547,15 @@ class AuthenticatorEnrollmentOperations {
     sender,
   }: WebsiteAuthenticatorEnrollPreviewArgs): Promise<AuthenticatorPreviewResponse> {
     const nookTypedArgs0_8: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: message.payload.origin,
     }
-    if (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_8)) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_8)) {
       return { ok: false, reason: 'authenticator-forbidden-origin' }
     }
-    const grants = await extensionPairingIdentity.passwordPairingGrants()
+    const grants = await extensionPairingKeyring.passwordPairingGrants()
     if (grants.length === 0) {
       return {
         ok: true,
@@ -633,17 +633,15 @@ class AuthenticatorEnrollmentOperations {
       return { ok: false, reason: 'authenticator-locked' }
     }
     const nookTypedArgs0_10: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: message.payload.origin,
     }
-    if (
-      !extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_10)
-    ) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_10)) {
       return { ok: false, reason: 'authenticator-forbidden-origin' }
     }
-    const grant = (await extensionPairingIdentity.passwordPairingGrants()).find(
+    const grant = (await extensionPairingKeyring.passwordPairingGrants()).find(
       (candidate) => candidate.vaultStoreId === message.payload.vaultStoreId,
     )
     if (!grant) return { ok: false, reason: 'authenticator-vault-not-granted' }
@@ -682,14 +680,12 @@ class AuthenticatorEnrollmentOperations {
     sender,
   }: WebsiteAuthenticatorEnrollCodeArgs): Promise<AuthenticatorCodeResponse> {
     const nookTypedArgs0_12: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: message.payload.origin,
     }
-    if (
-      !extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_12)
-    ) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_12)) {
       return { ok: false, reason: 'authenticator-forbidden-origin' }
     }
     this.purgeExpiredStagedEnrollments()
@@ -728,14 +724,12 @@ class AuthenticatorEnrollmentOperations {
     sender,
   }: WebsiteAuthenticatorEnrollConfirmArgs): Promise<AuthenticatorSecretResponse> {
     const nookTypedArgs0_14: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: message.payload.origin,
     }
-    if (
-      !extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_14)
-    ) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_14)) {
       return { ok: false, reason: 'authenticator-forbidden-origin' }
     }
     this.purgeExpiredStagedEnrollments()
@@ -815,14 +809,12 @@ class AuthenticatorEnrollmentOperations {
     AuthenticatorSuccessResponse | AuthenticatorFailureResponse
   > {
     const nookTypedArgs0_17: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: message.payload.origin,
     }
-    if (
-      !extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_17)
-    ) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_17)) {
       return { ok: false, reason: 'authenticator-forbidden-origin' }
     }
     const staged = this.stagedAuthenticatorEnrollments.get(
@@ -839,14 +831,12 @@ class AuthenticatorEnrollmentOperations {
     sender,
   }: WebsiteAuthenticatorEnrollPendingArgs): Promise<AuthenticatorPendingResponse> {
     const nookTypedArgs0_18: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: message.payload.origin,
     }
-    if (
-      !extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_18)
-    ) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_18)) {
       return { ok: false, reason: 'authenticator-forbidden-origin' }
     }
     this.purgeExpiredStagedEnrollments()

@@ -23,7 +23,7 @@ import {
   accountPickerSessions,
   LOGIN_PICKER_TTL_MS,
 } from './account-pickers'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import type { BrowserRuntimeMessageValue } from '../../lib/browser-runtime-message'
 import type { AccountPickerPageMessage } from './account-picker-page-target'
 import {
@@ -89,14 +89,14 @@ class LoginPickerOperations {
       return { ok: true, status: LoginPickerOpenStatus.Locked }
     }
     const nookTypedArgs0_0: Parameters<
-      typeof extensionPairingIdentity.availableWebsiteGrants
+      typeof extensionPairingKeyring.availableWebsiteGrants
     >[0] = {
       origin: message.payload.origin,
       sender,
       forbiddenReason: 'login-forbidden-origin',
     }
     const access =
-      await extensionPairingIdentity.availableWebsiteGrants(nookTypedArgs0_0)
+      await extensionPairingKeyring.availableWebsiteGrants(nookTypedArgs0_0)
     if ('response' in access) {
       if (!access.response.ok) return access.response
       return {
@@ -116,7 +116,7 @@ class LoginPickerOperations {
       return { ok: false, reason: 'login-picker-tab-missing' }
     }
 
-    const requestId = extensionPairingIdentity.randomNonce()
+    const requestId = extensionPairingKeyring.randomNonce()
     const request: Parameters<
       typeof accountPickerSessions.storeLoginPicker
     >[0]['request'] = {
@@ -207,7 +207,7 @@ class LoginPickerOperations {
       return { ok: false, reason: 'login-picker-page-unavailable' }
     }
     const grants = (
-      await extensionPairingIdentity.passwordPairingGrants()
+      await extensionPairingKeyring.passwordPairingGrants()
     ).filter((grant) =>
       request.allowedVaultStoreIds.includes(grant.vaultStoreId),
     )
@@ -249,7 +249,7 @@ class LoginPickerOperations {
         break
     }
     const grants = (
-      await extensionPairingIdentity.passwordPairingGrants()
+      await extensionPairingKeyring.passwordPairingGrants()
     ).filter((grant) =>
       request.allowedVaultStoreIds.includes(grant.vaultStoreId),
     )
@@ -319,7 +319,7 @@ class LoginPickerOperations {
       typeof LoginPickerFrameTarget
     >[0] = { request, sender }
     const nookNamedArgs0_0: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: request.origin,
@@ -334,7 +334,7 @@ class LoginPickerOperations {
     if (
       new LoginPickerFrameTarget(pickerFrameRequest).boundAdmission() !==
         LoginPickerFrameAdmission.Accepted &&
-      (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookNamedArgs0_0) ||
+      (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookNamedArgs0_0) ||
         !AccountPickerPageTarget.matchesSender(websiteFrame))
     ) {
       return { ok: false, reason: 'login-picker-forbidden' }

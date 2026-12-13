@@ -14,7 +14,7 @@ function vault(name: string, deviceId: string): PairedVaultSummary {
   return {
     vaultStoreId: `store-${name}`,
     vaultName: name,
-    identityLabel: 'Personal',
+    keyringLabel: 'Personal',
     deviceId,
     isDefault: false,
     fillsPasswords: true,
@@ -25,7 +25,7 @@ function vault(name: string, deviceId: string): PairedVaultSummary {
 describe('connected list on This site', () => {
   test('a keyring connected before it has a vault is a row of its own', () => {
     const connections: PairedConnections = {
-      keyrings: [{ identityLabel: 'Personal', deviceId: 'app-personal' }],
+      keyrings: [{ keyringLabel: 'Personal', deviceId: 'app-personal' }],
       vaults: [],
     }
 
@@ -38,8 +38,8 @@ describe('connected list on This site', () => {
   test('a keyring with vaults lists each vault and no empty row', () => {
     const connections: PairedConnections = {
       keyrings: [
-        { identityLabel: 'Personal', deviceId: 'app-personal' },
-        { identityLabel: 'Work', deviceId: 'app-work' },
+        { keyringLabel: 'Personal', deviceId: 'app-personal' },
+        { keyringLabel: 'Work', deviceId: 'app-work' },
       ],
       vaults: [
         vault('Passwords', 'app-personal'),

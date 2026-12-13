@@ -159,17 +159,17 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.ImportVault]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.JoinIdentity]:
+  [ExtensionSessionMessageType.JoinKeyring]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.ConnectIdentityVault]:
+  [ExtensionSessionMessageType.ConnectKeyringVault]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.RefreshIdentityVaults]:
+  [ExtensionSessionMessageType.RefreshKeyringVaults]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.BeginIdentityConnection]:
+  [ExtensionSessionMessageType.BeginKeyringConnection]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.CancelIdentityConnection]:
+  [ExtensionSessionMessageType.CancelKeyringConnection]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.ActivateIdentity]:
+  [ExtensionSessionMessageType.ActivateKeyring]:
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.UpdateVault]:
     ExtensionSessionRequestAudience.ServiceWorker,

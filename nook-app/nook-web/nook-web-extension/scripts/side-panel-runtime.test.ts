@@ -503,14 +503,14 @@ class SidePanelSources {
       ExtensionSessionMessageType.UnlockOptions,
       ExtensionSessionMessageType.UnlockPasskey,
     ],
-    // Use this identity: that identity then opens with its own unlock.
-    activateIdentity: [ExtensionSessionMessageType.ActivateIdentity],
-    // Connecting an identity: Rust picks the key, or stages one to drop.
-    beginIdentityConnection: [
-      ExtensionSessionMessageType.BeginIdentityConnection,
+    // Use this keyring: that keyring then opens with its own unlock.
+    activateKeyring: [ExtensionSessionMessageType.ActivateKeyring],
+    // Connecting a keyring: Rust picks the key, or stages one to drop.
+    beginKeyringConnection: [
+      ExtensionSessionMessageType.BeginKeyringConnection,
     ],
-    cancelIdentityConnection: [
-      ExtensionSessionMessageType.CancelIdentityConnection,
+    cancelKeyringConnection: [
+      ExtensionSessionMessageType.CancelKeyringConnection,
     ],
   }
 

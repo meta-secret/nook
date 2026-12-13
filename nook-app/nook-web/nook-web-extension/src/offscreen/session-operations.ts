@@ -34,24 +34,24 @@ import { type ExtensionSessionRequest } from './session-request-adapter'
 import { pendingLoginSaveOfferStore } from './login-save-offers'
 import {
   flushPasskeyEventToProviders,
-  type ActivatedExtensionIdentityOperation,
+  type ActivatedExtensionKeyringOperation,
   importExtensionVault,
   type ImportExtensionVaultArgs,
   openPasskeyVault,
   type ExtensionVaultGrant,
-  ActivatedExtensionIdentityLifecycle,
+  ActivatedExtensionKeyringLifecycle,
 } from './session-vault-operations'
 import { PasskeyBrowserBytes } from './session-key-material'
 import {
-  connectExtensionIdentityVault,
-  joinExtensionIdentity,
-} from './session-identity-operations'
+  connectExtensionKeyringVault,
+  joinExtensionKeyring,
+} from './session-keyring-operations'
 import {
-  activateExtensionIdentity,
-  beginExtensionIdentityConnection,
-  cancelExtensionIdentityConnection,
-  refreshExtensionIdentityVaults,
-} from './session-identity-membership'
+  activateExtensionKeyring,
+  beginExtensionKeyringConnection,
+  cancelExtensionKeyringConnection,
+  refreshExtensionKeyringVaults,
+} from './session-keyring-membership'
 import { extensionVaultGrant } from './session-vault-grant'
 import {
   type WebsitePasskeyOperationArgs,
@@ -338,38 +338,38 @@ export async function handleSessionMessage({
         }
         return importExtensionVault(importArgs)
       }
-      case ExtensionSessionMessageType.JoinIdentity: {
-        const joinRequest: Parameters<typeof joinExtensionIdentity>[0] = {
+      case ExtensionSessionMessageType.JoinKeyring: {
+        const joinRequest: Parameters<typeof joinExtensionKeyring>[0] = {
           manager: await getManager(),
           message,
         }
-        return joinExtensionIdentity(joinRequest)
+        return joinExtensionKeyring(joinRequest)
       }
-      case ExtensionSessionMessageType.ConnectIdentityVault: {
+      case ExtensionSessionMessageType.ConnectKeyringVault: {
         const connectRequest: Parameters<
-          typeof connectExtensionIdentityVault
+          typeof connectExtensionKeyringVault
         >[0] = { manager: await getManager(), message }
-        return connectExtensionIdentityVault(connectRequest)
+        return connectExtensionKeyringVault(connectRequest)
       }
-      case ExtensionSessionMessageType.RefreshIdentityVaults: {
+      case ExtensionSessionMessageType.RefreshKeyringVaults: {
         const refreshRequest: Parameters<
-          typeof refreshExtensionIdentityVaults
+          typeof refreshExtensionKeyringVaults
         >[0] = { manager: await getManager(), message }
-        return refreshExtensionIdentityVaults(refreshRequest)
+        return refreshExtensionKeyringVaults(refreshRequest)
       }
-      case ExtensionSessionMessageType.BeginIdentityConnection: {
+      case ExtensionSessionMessageType.BeginKeyringConnection: {
         const beginRequest: Parameters<
-          typeof beginExtensionIdentityConnection
+          typeof beginExtensionKeyringConnection
         >[0] = { manager: await getManager(), message }
-        return beginExtensionIdentityConnection(beginRequest)
+        return beginExtensionKeyringConnection(beginRequest)
       }
-      case ExtensionSessionMessageType.CancelIdentityConnection:
-        return cancelExtensionIdentityConnection(await getManager())
-      case ExtensionSessionMessageType.ActivateIdentity: {
-        const activateRequest: Parameters<typeof activateExtensionIdentity>[0] =
+      case ExtensionSessionMessageType.CancelKeyringConnection:
+        return cancelExtensionKeyringConnection(await getManager())
+      case ExtensionSessionMessageType.ActivateKeyring: {
+        const activateRequest: Parameters<typeof activateExtensionKeyring>[0] =
           { manager: await getManager(), message }
-        const activated = await activateExtensionIdentity(activateRequest)
-        // The other identity starts locked: queued work of this one ends.
+        const activated = await activateExtensionKeyring(activateRequest)
+        // The other keyring starts locked: queued work of this one ends.
         if (activated.isOk())
           context.resetOperations(
             new SessionOperationFailure(SessionOperationFailureKind.Locked),
@@ -414,14 +414,14 @@ export async function handleSessionMessage({
             )
           }
         }
-        const activationArgs: ActivatedExtensionIdentityOperation<
+        const activationArgs: ActivatedExtensionKeyringOperation<
           Awaited<ReturnType<typeof operation>>
         > = {
           activeManager,
           deviceId: grant.deviceId,
           operation,
         }
-        return new ActivatedExtensionIdentityLifecycle(activationArgs).run()
+        return new ActivatedExtensionKeyringLifecycle(activationArgs).run()
       }
       case ExtensionSessionMessageType.VaultSummary: {
         const payload = message.payload

@@ -2,7 +2,7 @@
  * 320-600px wide. It is the vault app's shell column in miniature: a
  * header band, the scrolling page and a status footer, divided by
  * hairlines. Lists and bands stay square. Gates, the connect card and the
- * identity cards are the companion's keytag cards, styled in
+ * keyring cards are the companion's keytag cards, styled in
  * side-panel-cards.css. Tokens and base element styles (button,
  * .secondary-button, input, label, .error-message, the key chain) come
  * from popup.css. */
@@ -273,7 +273,7 @@ html:has(.side-panel-body) {
   margin: 12px var(--side-panel-gutter) 0;
 }
 
-/* Setup, locked, a new identity's key, no identity and failure: one
+/* Setup, locked, a new keyring's key, no keyring and failure: one
  * keytag card centred in the page. */
 .side-panel-gate {
   display: grid;
@@ -409,7 +409,7 @@ html:has(.side-panel-body) {
   animation: side-panel-enter 140ms ease-out;
 }
 
-/* ---- This site and identities ------------------------------------------ */
+/* ---- This site and keyrings ------------------------------------------ */
 
 .side-panel-section {
   display: grid;
@@ -724,7 +724,7 @@ html:has(.side-panel-body) {
   margin-left: -8px;
 }
 
-/* Connect another identity: the card's action row after the sections, or
+/* Connect another keyring: the card's action row after the sections, or
  * the connect card itself once opened. */
 .side-panel-connections {
   display: grid;

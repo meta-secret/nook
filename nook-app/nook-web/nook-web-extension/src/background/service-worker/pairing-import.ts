@@ -26,12 +26,12 @@ import {
   setupStorageKey,
 } from '../pairing-grants'
 import { backgroundVaultRuntime } from '../vault-runtime'
-import { extensionPairingIdentity } from './pairing-identity'
-import { PairingIdentityConnection } from './pairing-identity-connection'
+import { extensionPairingKeyring } from './pairing-keyring'
+import { PairingKeyringConnection } from './pairing-keyring-connection'
 import type {
   PairedVaultImportRequest,
-  PairingIdentityImportResult,
-} from './identity-vault-pairing'
+  PairingKeyringImportResult,
+} from './keyring-vault-pairing'
 import { extensionSessionLifecycle } from './session-lifecycle'
 
 export enum PairingIngressFailure {
@@ -138,7 +138,7 @@ export type PairingImportResult =
 export async function importKeyringVault({
   grant,
   eventLogRecords,
-}: PairedVaultImportRequest): Promise<PairingIdentityImportResult> {
+}: PairedVaultImportRequest): Promise<PairingKeyringImportResult> {
   const pairingPolicy = await extensionPairingGrantPolicyReady
   const importArgs: Parameters<
     typeof backgroundVaultRuntime.importExtensionEventLog
@@ -151,8 +151,7 @@ export async function importKeyringVault({
   const openedSession =
     await extensionSessionLifecycle.ensureExtensionSessionDocument()
   if (openedSession.isErr()) return openedSession.error.response
-  const previousPairingState =
-    await extensionPairingIdentity.getPairingStorage()
+  const previousPairingState = await extensionPairingKeyring.getPairingStorage()
   const pairingItemsArgs: Parameters<
     typeof pairingPolicy.extensionPairingGrantStorageItems
   >[0] = { grant, imported }
@@ -166,20 +165,19 @@ export async function importKeyringVault({
     : Object.fromEntries(
         Object.entries(createdItems).filter(([key]) => key !== setupStorageKey),
       )
-  await extensionPairingIdentity.setPairingStorage(pairingItems)
+  await extensionPairingKeyring.setPairingStorage(pairingItems)
   const restoreArgs: RestorePairingStorageArgs = {
     previous: previousPairingState,
     written: pairingItems,
   }
   try {
     const resetMessage: Parameters<
-      typeof extensionPairingIdentity.sendSessionMessage
+      typeof extensionPairingKeyring.sendSessionMessage
     >[0] = {
       type: ExtensionSessionMessageType.Reset,
       payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
-    const reset =
-      await extensionPairingIdentity.sendSessionMessage(resetMessage)
+    const reset = await extensionPairingKeyring.sendSessionMessage(resetMessage)
     if (reset.isErr()) {
       await restorePairingStorage(restoreArgs)
       return reset.error.response
@@ -210,7 +208,7 @@ export async function importKeyringVault({
       },
     }
     const importDelivery =
-      await extensionPairingIdentity.sendSessionMessage(importMessage)
+      await extensionPairingKeyring.sendSessionMessage(importMessage)
     if (importDelivery.isErr()) {
       await restorePairingStorage(restoreArgs)
       return importDelivery.error.response
@@ -243,7 +241,7 @@ export async function importKeyringVault({
 /** Store the keyring the extension joined, beside its vault grants. */
 async function recordKeyring(keyring: StoredExtensionKeyring): Promise<void> {
   const pairingPolicy = await extensionPairingGrantPolicyReady
-  await extensionPairingIdentity.setPairingStorage(
+  await extensionPairingKeyring.setPairingStorage(
     pairingPolicy.keyringStorageItems(keyring),
   )
 }
@@ -259,17 +257,17 @@ export class PairingCredentialImportLifecycle {
   async import(): Promise<PairingImportResult> {
     try {
       const connectionRequest: ConstructorParameters<
-        typeof PairingIdentityConnection
+        typeof PairingKeyringConnection
       >[0] = {
         approval: this.message.payload,
         importVault: importKeyringVault,
         sendSessionMessage: (...request) =>
-          extensionPairingIdentity.sendSessionMessage(...request),
+          extensionPairingKeyring.sendSessionMessage(...request),
         takeKeyringProviders: (shares) =>
           backgroundVaultRuntime.takeKeyringProviderShares(shares),
         recordKeyring,
       }
-      const connection = new PairingIdentityConnection(connectionRequest)
+      const connection = new PairingKeyringConnection(connectionRequest)
       // Join first: a join that cannot run (a locked extension) stores
       // nothing.
       const keyring = await connection.join()
@@ -301,11 +299,11 @@ export type LocalEventLogUpdateResult =
 
 type LocalEventLogUpdateDependencies = {
   ensureSession: typeof extensionSessionLifecycle.ensureExtensionSessionDocument
-  persistPairingStorage: typeof extensionPairingIdentity.setPairingStorage
-  loadPairingStorage: typeof extensionPairingIdentity.getPairingStorage
+  persistPairingStorage: typeof extensionPairingKeyring.setPairingStorage
+  loadPairingStorage: typeof extensionPairingKeyring.getPairingStorage
   pairingPolicyReady: typeof extensionPairingGrantPolicyReady
   importEventLog: typeof backgroundVaultRuntime.importExtensionLocalEventLogUpdate
-  sendSession: typeof extensionPairingIdentity.sendSessionMessage
+  sendSession: typeof extensionPairingKeyring.sendSessionMessage
 }
 
 export function importLocalEventLogUpdate(
@@ -319,19 +317,19 @@ export function importLocalEventLogUpdate(
       extensionSessionLifecycle.ensureExtensionSessionDocument.bind(
         extensionSessionLifecycle,
       ),
-    persistPairingStorage: extensionPairingIdentity.setPairingStorage.bind(
-      extensionPairingIdentity,
+    persistPairingStorage: extensionPairingKeyring.setPairingStorage.bind(
+      extensionPairingKeyring,
     ),
-    loadPairingStorage: extensionPairingIdentity.getPairingStorage.bind(
-      extensionPairingIdentity,
+    loadPairingStorage: extensionPairingKeyring.getPairingStorage.bind(
+      extensionPairingKeyring,
     ),
     pairingPolicyReady: extensionPairingGrantPolicyReady,
     importEventLog:
       backgroundVaultRuntime.importExtensionLocalEventLogUpdate.bind(
         backgroundVaultRuntime,
       ),
-    sendSession: extensionPairingIdentity.sendSessionMessage.bind(
-      extensionPairingIdentity,
+    sendSession: extensionPairingKeyring.sendSessionMessage.bind(
+      extensionPairingKeyring,
     ),
   }
   return importLocalEventLogUpdateWithDependencies(delegated)
@@ -449,7 +447,7 @@ export async function importLocalEventLogUpdateWithDependencies({
       pairingPolicy.extensionStoredPairingGrantStorageItems(pairingItemsArgs)
     await persistPairingStorage(pairingItems)
     const nookTypedArgs0_4: Parameters<
-      typeof extensionPairingIdentity.sendSessionMessage
+      typeof extensionPairingKeyring.sendSessionMessage
     >[0] = {
       type: 'nook:extension-session-update-vault',
       payload: {

@@ -281,7 +281,7 @@ export class SidePanelSiteAccess {
   )
 
   /** Rust filters each vault's matches by the page need and presents one
-   * identity:vault section per vault. */
+   * keyring:vault section per vault. */
   presentSiteSecrets = Effect.fn(
     this.generatorContext,
     function* (request: SidePanelSiteSecretsPresentation) {
@@ -331,7 +331,7 @@ export class SidePanelSiteAccess {
     return {
       vault_store_id: grant.vaultStoreId,
       vault_name: grant.vaultName,
-      identity: {
+      keyring: {
         device_id: grant.deviceId,
         name: grant.identityLabel,
       },

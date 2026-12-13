@@ -23,8 +23,8 @@ import {
 } from './passkey-session-adapter'
 import {
   WebsitePasskeyRequestContextKind,
-  extensionPairingIdentity,
-} from './pairing-identity'
+  extensionPairingKeyring,
+} from './pairing-keyring'
 import { extensionSessionLifecycle } from './session-lifecycle'
 import { extensionSessionGrantIdentity } from '../pairing-grants'
 import {
@@ -64,11 +64,11 @@ type WebsitePasskeyOptionsArgs = {
 
 export type WebsitePasskeyOptionsDependencies = {
   ensureExtensionSessionDocument: typeof extensionSessionLifecycle.ensureExtensionSessionDocument
-  isAuthorizedWebsiteSender: typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+  isAuthorizedWebsiteSender: typeof extensionPairingKeyring.isAuthorizedWebsiteSender
   isUnlockedSessionStatus: typeof extensionSessionLifecycle.isUnlockedSessionStatus
-  passkeyPairingGrants: typeof extensionPairingIdentity.passkeyPairingGrants
-  requestOriginAndRpId: typeof extensionPairingIdentity.requestOriginAndRpId
-  sendSessionMessage: typeof extensionPairingIdentity.sendSessionMessage
+  passkeyPairingGrants: typeof extensionPairingKeyring.passkeyPairingGrants
+  requestOriginAndRpId: typeof extensionPairingKeyring.requestOriginAndRpId
+  sendSessionMessage: typeof extensionPairingKeyring.sendSessionMessage
 }
 
 type PerformWebsitePasskeyArgs = {
@@ -104,21 +104,21 @@ class WebsitePasskeyRequests {
           extensionSessionLifecycle,
         ),
       isAuthorizedWebsiteSender:
-        extensionPairingIdentity.isAuthorizedWebsiteSender.bind(
-          extensionPairingIdentity,
+        extensionPairingKeyring.isAuthorizedWebsiteSender.bind(
+          extensionPairingKeyring,
         ),
       isUnlockedSessionStatus:
         extensionSessionLifecycle.isUnlockedSessionStatus.bind(
           extensionSessionLifecycle,
         ),
-      passkeyPairingGrants: extensionPairingIdentity.passkeyPairingGrants.bind(
-        extensionPairingIdentity,
+      passkeyPairingGrants: extensionPairingKeyring.passkeyPairingGrants.bind(
+        extensionPairingKeyring,
       ),
-      requestOriginAndRpId: extensionPairingIdentity.requestOriginAndRpId.bind(
-        extensionPairingIdentity,
+      requestOriginAndRpId: extensionPairingKeyring.requestOriginAndRpId.bind(
+        extensionPairingKeyring,
       ),
-      sendSessionMessage: extensionPairingIdentity.sendSessionMessage.bind(
-        extensionPairingIdentity,
+      sendSessionMessage: extensionPairingKeyring.sendSessionMessage.bind(
+        extensionPairingKeyring,
       ),
     }
   }
@@ -145,18 +145,18 @@ class WebsitePasskeyRequests {
       return unavailable
     }
     if (!hostname) return unavailable
-    const grants = await extensionPairingIdentity.passkeyPairingGrants()
+    const grants = await extensionPairingKeyring.passkeyPairingGrants()
     if (grants.length === 0) {
       return { kind: MatchingPasskeyAvailabilityKind.Ready, accountCount: 0 }
     }
     const nookTypedArgs0_0: Parameters<
-      typeof extensionPairingIdentity.sendSessionMessage
+      typeof extensionPairingKeyring.sendSessionMessage
     >[0] = {
       type: 'nook:extension-session-status',
       payload: { queue: extensionSessionProbeDeadline(queueExpiresAt) },
     }
     const delivery =
-      await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_0)
+      await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_0)
     if (delivery.isErr()) return unavailable
     const status = delivery.value
     if (
@@ -169,7 +169,7 @@ class WebsitePasskeyRequests {
     let count = 0
     for (const grant of grants) {
       const nookTypedArgs0_1: Parameters<
-        typeof extensionPairingIdentity.sendSessionMessage
+        typeof extensionPairingKeyring.sendSessionMessage
       >[0] = {
         type: 'nook:extension-session-list-passkeys',
         payload: {
@@ -180,7 +180,7 @@ class WebsitePasskeyRequests {
         },
       }
       const delivery =
-        await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_1)
+        await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_1)
       if (delivery.isErr()) return unavailable
       const response = delivery.value
       const accountList = decode_website_passkey_account_list(response)
@@ -230,7 +230,7 @@ class WebsitePasskeyRequests {
     const resolvedDependencies = ((v) =>
       v ? v : this.websitePasskeyOptionsDependencies)(dependencies)
     const nookTypedArgs0_2: Parameters<
-      typeof extensionPairingIdentity.requestOriginAndRpId
+      typeof extensionPairingKeyring.requestOriginAndRpId
     >[0] = {
       ceremony: message.payload.ceremony,
       requestJson: message.payload.requestJson,
@@ -241,7 +241,7 @@ class WebsitePasskeyRequests {
       return { ok: false, reason: 'passkey-forbidden-origin' }
     }
     const nookNamedArgs0_0: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: context.origin,
@@ -259,7 +259,7 @@ class WebsitePasskeyRequests {
     const session = await resolvedDependencies.ensureExtensionSessionDocument()
     if (session.isErr()) return session.error.response
     const nookTypedArgs0_3: Parameters<
-      typeof extensionPairingIdentity.sendSessionMessage
+      typeof extensionPairingKeyring.sendSessionMessage
     >[0] = {
       type: 'nook:extension-session-status',
       payload: {
@@ -302,7 +302,7 @@ class WebsitePasskeyRequests {
     const options: WebsitePasskeyVaultOption[] = []
     for (const grant of grants) {
       const nookTypedArgs0_4: Parameters<
-        typeof extensionPairingIdentity.sendSessionMessage
+        typeof extensionPairingKeyring.sendSessionMessage
       >[0] = {
         type: 'nook:extension-session-list-passkeys',
         payload: {
@@ -361,23 +361,23 @@ class WebsitePasskeyRequests {
     sender,
   }: PerformWebsitePasskeyArgs): Promise<WebsitePasskeyPerformResponse> {
     const nookTypedArgs0_6: Parameters<
-      typeof extensionPairingIdentity.requestOriginAndRpId
+      typeof extensionPairingKeyring.requestOriginAndRpId
     >[0] = {
       ceremony: message.payload.ceremony,
       requestJson: message.payload.requestJson,
     }
     const context =
-      await extensionPairingIdentity.requestOriginAndRpId(nookTypedArgs0_6)
+      await extensionPairingKeyring.requestOriginAndRpId(nookTypedArgs0_6)
     if (context.kind === WebsitePasskeyRequestContextKind.Rejected) {
       return { ok: false, reason: 'passkey-forbidden-origin' }
     }
     const nookNamedArgs0_1: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: context.origin,
     }
-    if (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookNamedArgs0_1)) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookNamedArgs0_1)) {
       return { ok: false, reason: 'passkey-forbidden-origin' }
     }
     const nookTypedArgs0_1: Parameters<typeof this.passkeyRequestKey>[0] = {
@@ -390,9 +390,7 @@ class WebsitePasskeyRequests {
     }
     this.pendingWebsitePasskeyRequests.add(key)
     try {
-      const grant = (
-        await extensionPairingIdentity.passkeyPairingGrants()
-      ).find(
+      const grant = (await extensionPairingKeyring.passkeyPairingGrants()).find(
         (candidate) => candidate.vaultStoreId === message.payload.vaultStoreId,
       )
       if (!grant) return { ok: false, reason: 'passkey-vault-not-granted' }
@@ -427,7 +425,7 @@ class WebsitePasskeyRequests {
       }
 
       const nookTypedArgs0_7: Parameters<
-        typeof extensionPairingIdentity.sendSessionMessage
+        typeof extensionPairingKeyring.sendSessionMessage
       >[0] = {
         type:
           message.payload.ceremony === WebsitePasskeyCeremony.Create
@@ -446,7 +444,7 @@ class WebsitePasskeyRequests {
         },
       }
       const delivery =
-        await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_7)
+        await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_7)
       if (delivery.isErr()) return delivery.error.response
       const response = new SessionPasskeyResponse(delivery.value).decode()
       return response.isOk()
@@ -469,7 +467,7 @@ class WebsitePasskeyRequests {
     if (!this.pendingWebsitePasskeyRequests.has(key)) return { ok: true }
 
     const nookTypedArgs0_8: Parameters<
-      typeof extensionPairingIdentity.sendSessionMessage
+      typeof extensionPairingKeyring.sendSessionMessage
     >[0] = {
       type: 'nook:extension-session-cancel-passkey',
       payload: {
@@ -478,7 +476,7 @@ class WebsitePasskeyRequests {
       },
     }
     const delivery =
-      await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_8)
+      await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_8)
     if (delivery.isErr()) return delivery.error.response
     return { ok: true }
   }

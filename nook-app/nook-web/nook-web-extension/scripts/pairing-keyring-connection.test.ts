@@ -11,15 +11,15 @@ import type { ExtensionKeyringVault } from '../../nook-web-shared/src/extension/
 import { ExtensionConnectScope } from '../../nook-web-shared/src/extension/extension-connect-scope'
 import type { StoredExtensionKeyring } from '../src/background/pairing-grants'
 import {
-  PairingIdentityConnection,
-  PairingIdentityConnectionFailure,
-  type IdentitySessionSend,
+  PairingKeyringConnection,
+  PairingKeyringConnectionFailure,
+  type KeyringSessionSend,
   type PairedVaultImport,
   type PairedVaultImportRequest,
-  type PairingIdentityConnectionRequest,
-  type PairingIdentityImportResult,
-} from '../src/background/service-worker/pairing-identity-connection'
-import { IdentityVaultPairingFailure } from '../src/background/service-worker/identity-vault-pairing'
+  type PairingKeyringConnectionRequest,
+  type PairingKeyringImportResult,
+} from '../src/background/service-worker/pairing-keyring-connection'
+import { KeyringVaultPairingFailure } from '../src/background/service-worker/keyring-vault-pairing'
 import type { ExtensionSessionResponse } from '../src/offscreen/session'
 import { ExtensionSessionMessageType } from '../src/lib/extension-session-message-type'
 import { MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE } from '../src/offscreen/session-request-adapter'
@@ -145,14 +145,14 @@ class ConnectionFixture {
   readonly imported: PairedVaultImportRequest[] = []
   constructor(private readonly options: ConnectionFixtureOptions) {}
 
-  readonly send: IdentitySessionSend = (...request) => {
+  readonly send: KeyringSessionSend = (...request) => {
     const [message] = request
-    if (message.type === ExtensionSessionMessageType.JoinIdentity) {
+    if (message.type === ExtensionSessionMessageType.JoinKeyring) {
       this.steps.push('join')
       expect(message.payload).toMatchObject({
-        identityId: 'identity-personal',
+        keyringId: 'identity-personal',
         memberLabel: 'Nook Extension - Chrome',
-        identityEvents: ['identity-event-1'],
+        keyringEvents: ['identity-event-1'],
       })
       switch (this.options.join) {
         case JoinAnswer.Undelivered: {
@@ -173,13 +173,13 @@ class ConnectionFixture {
       }
       const joined: ExtensionSessionResponse = {
         ok: true,
-        identityId: 'identity-personal',
-        identityLabel: 'Personal',
+        keyringId: 'identity-personal',
+        keyringLabel: 'Personal',
         vaults: this.options.listedStoreIds.map((storeId) => ({ storeId })),
       }
       return Promise.resolve(ok(joined))
     }
-    expect(message.type).toBe(ExtensionSessionMessageType.ConnectIdentityVault)
+    expect(message.type).toBe(ExtensionSessionMessageType.ConnectKeyringVault)
     if (!('payload' in message)) throw new Error('expected a vault to open')
     const { payload } = message
     const storeId =
@@ -203,11 +203,11 @@ class ConnectionFixture {
   readonly importVault: PairedVaultImport = (request) => {
     this.steps.push(`import ${request.grant.vaultStoreId}`)
     this.imported.push(request)
-    const imported: PairingIdentityImportResult = { ok: true, eventCount: 5 }
+    const imported: PairingKeyringImportResult = { ok: true, eventCount: 5 }
     return Promise.resolve(imported)
   }
 
-  readonly takeKeyringProviders: PairingIdentityConnectionRequest['takeKeyringProviders'] =
+  readonly takeKeyringProviders: PairingKeyringConnectionRequest['takeKeyringProviders'] =
     (shares) => {
       this.steps.push('take providers')
       this.takenShares.push(shares)
@@ -216,7 +216,7 @@ class ConnectionFixture {
       return Promise.resolve(2)
     }
 
-  readonly recordKeyring: PairingIdentityConnectionRequest['recordKeyring'] = (
+  readonly recordKeyring: PairingKeyringConnectionRequest['recordKeyring'] = (
     keyring,
   ) => {
     this.steps.push('record keyring')
@@ -226,22 +226,22 @@ class ConnectionFixture {
     return Promise.resolve()
   }
 
-  connection(approved: ExtensionKeyringApproval): PairingIdentityConnection {
-    const request: PairingIdentityConnectionRequest = {
+  connection(approved: ExtensionKeyringApproval): PairingKeyringConnection {
+    const request: PairingKeyringConnectionRequest = {
       approval: approved,
       importVault: this.importVault,
       sendSessionMessage: this.send,
       takeKeyringProviders: this.takeKeyringProviders,
       recordKeyring: this.recordKeyring,
     }
-    return new PairingIdentityConnection(request)
+    return new PairingKeyringConnection(request)
   }
 }
 
 /** Join, then pair the vaults handed over, as the approval import does. */
 async function connectAll(
-  connection: PairingIdentityConnection,
-): Promise<PairingIdentityImportResult> {
+  connection: PairingKeyringConnection,
+): Promise<PairingKeyringImportResult> {
   const keyring = await connection.join()
   if (!keyring.ok) return keyring
   return connection.pairVaults(keyring.joined)
@@ -311,7 +311,7 @@ describe('connecting the extension to the keyring it was approved into', () => {
       deviceLabel: 'Nook Extension - Chrome',
       vaultStoreId: WORK_STORE,
       vaultName: 'Work',
-      identityLabel: 'Personal',
+      keyringLabel: 'Personal',
       approvedAt: 1_792_000_000_000,
       scopes: [
         ExtensionConnectScope.VaultAccess,
@@ -348,7 +348,7 @@ describe('connecting the extension to the keyring it was approved into', () => {
 
     expect(result).toEqual({
       ok: false,
-      reason: IdentityVaultPairingFailure.VaultConnectFailed,
+      reason: KeyringVaultPairingFailure.VaultConnectFailed,
     })
     // The keyring stays joined; the vault after the failed one is not tried.
     expect(fixture.recorded).toEqual([joinedKeyring()])
@@ -360,7 +360,7 @@ describe('connecting the extension to the keyring it was approved into', () => {
 type JoinStepFailure = {
   readonly name: string
   readonly options: ConnectionFixtureOptions
-  readonly reason: PairingIdentityConnectionFailure
+  readonly reason: PairingKeyringConnectionFailure
   /** The steps that ran, the failed one last. */
   readonly steps: string[]
 }
@@ -370,25 +370,25 @@ describe('a join step that fails stores nothing further', () => {
     {
       name: 'a join the session cannot receive',
       options: { ...allSucceed, join: JoinAnswer.Undelivered },
-      reason: PairingIdentityConnectionFailure.JoinFailed,
+      reason: PairingKeyringConnectionFailure.JoinFailed,
       steps: ['join'],
     },
     {
       name: 'a join the session refuses',
       options: { ...allSucceed, join: JoinAnswer.Refused },
-      reason: PairingIdentityConnectionFailure.JoinFailed,
+      reason: PairingKeyringConnectionFailure.JoinFailed,
       steps: ['join'],
     },
     {
       name: 'providers Rust does not take',
       options: { ...allSucceed, providersTaken: false },
-      reason: PairingIdentityConnectionFailure.ProvidersNotTaken,
+      reason: PairingKeyringConnectionFailure.ProvidersNotTaken,
       steps: ['join', 'take providers'],
     },
     {
       name: 'a keyring record that is not kept',
       options: { ...allSucceed, keyringRecorded: false },
-      reason: PairingIdentityConnectionFailure.KeyringNotRecorded,
+      reason: PairingKeyringConnectionFailure.KeyringNotRecorded,
       steps: ['join', 'take providers', 'record keyring'],
     },
   ]

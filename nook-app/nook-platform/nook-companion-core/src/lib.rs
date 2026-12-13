@@ -71,8 +71,8 @@ pub use nook_auth2::StoreId;
 
 pub use site_secret_listing::{
     SitePageNeed, SiteSecretAccount, SiteSecretAction, SiteSecretActionLabels, SiteSecretEmptyHint,
-    SiteSecretIdentity, SiteSecretIdentityDevice, SiteSecretIdentityName, SiteSecretItem,
-    SiteSecretItemId, SiteSecretKind, SiteSecretListing, SiteSecretListingRequest,
+    SiteSecretItem, SiteSecretItemId, SiteSecretKeyring, SiteSecretKeyringDevice,
+    SiteSecretKeyringName, SiteSecretKind, SiteSecretListing, SiteSecretListingRequest,
     SiteSecretListingSummary, SiteSecretMatches, SiteSecretMessageKey, SiteSecretRow,
     SiteSecretSavedHost, SiteSecretSection, SiteSecretSectionContent, SiteSecretTitle,
     SiteSecretVault, SiteSecretVaultLabel, SiteSecretVaultName, SiteSecretVaults,

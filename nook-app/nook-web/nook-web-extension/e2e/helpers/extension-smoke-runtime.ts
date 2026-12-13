@@ -21,7 +21,7 @@ import { SimpleVaultTarget } from '../../src/lib/simple-vault-target'
 import { extensionVaultTargetFromEnvironment } from '../../scripts/vault-target'
 import { startMockAuthServer } from '../mock-auth'
 import {
-  createWebsiteIdentityForConnect,
+  createWebsiteKeyringForConnect,
   waitForExtensionPairingReady,
 } from './extension-approval'
 import {
@@ -34,7 +34,7 @@ import { REAL_SIDE_PANEL_BROWSER_ARG } from './real-side-panel'
 
 export {
   attachNookLogsForTest,
-  createWebsiteIdentityForConnect,
+  createWebsiteKeyringForConnect,
   installMockPasskeyRuntime,
   SimpleVaultTarget,
   readExtensionPersistenceSnapshot,
@@ -112,9 +112,9 @@ export async function advanceCreateVaultWizardToFinalStep(page: Page) {
   const chooser = page.getByTestId('login-create-vault-chooser')
   await expect(chooser).toBeVisible({ timeout: EXTENSION_UNLOCK_TIMEOUT_MS })
 
-  // First run starts by creating the identity; its name is asked once setup
+  // First run starts by creating the keyring; its name is asked once setup
   // keeps it on this browser.
-  await expect(page.getByTestId('first-run-create-identity-btn')).toBeEnabled({
+  await expect(page.getByTestId('first-run-create-keyring-btn')).toBeEnabled({
     timeout: EXTENSION_UNLOCK_TIMEOUT_MS,
   })
 }

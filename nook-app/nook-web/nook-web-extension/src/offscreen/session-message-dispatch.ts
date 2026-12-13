@@ -114,18 +114,18 @@ function sessionMessagePriority(
     case ExtensionSessionMessageType.BeginPasskeySetup:
     case ExtensionSessionMessageType.UnlockOptions:
     case ExtensionSessionMessageType.UnlockPasskey:
-    case ExtensionSessionMessageType.BeginIdentityConnection:
-    case ExtensionSessionMessageType.CancelIdentityConnection:
-    case ExtensionSessionMessageType.ActivateIdentity:
+    case ExtensionSessionMessageType.BeginKeyringConnection:
+    case ExtensionSessionMessageType.CancelKeyringConnection:
+    case ExtensionSessionMessageType.ActivateKeyring:
       return SessionOperationPriority.Interactive
     case ExtensionSessionMessageType.ClassifyGrantAuthority:
     case ExtensionSessionMessageType.Status:
     case ExtensionSessionMessageType.FinishPasskeySetup:
     case ExtensionSessionMessageType.RecoverPasskey:
     case ExtensionSessionMessageType.ImportVault:
-    case ExtensionSessionMessageType.JoinIdentity:
-    case ExtensionSessionMessageType.ConnectIdentityVault:
-    case ExtensionSessionMessageType.RefreshIdentityVaults:
+    case ExtensionSessionMessageType.JoinKeyring:
+    case ExtensionSessionMessageType.ConnectKeyringVault:
+    case ExtensionSessionMessageType.RefreshKeyringVaults:
     case ExtensionSessionMessageType.UpdateVault:
     case ExtensionSessionMessageType.VaultSummary:
     case ExtensionSessionMessageType.ListPasskeys:

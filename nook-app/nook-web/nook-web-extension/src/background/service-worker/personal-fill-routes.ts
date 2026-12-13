@@ -19,7 +19,7 @@ import {
   accountPickerAuthorizationGeneration,
   accountPickerAuthorizationIsCurrent,
 } from './account-pickers'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import { PersonalFillSessionAdapter } from './personal-fill-session-adapter'
 import type { StoredExtensionPairingGrant } from '../pairing-grants'
 import {
@@ -37,7 +37,7 @@ import {
 } from './schema-runtime-message-route'
 
 type WebsiteGrantAccess = Awaited<
-  ReturnType<typeof extensionPairingIdentity.availableWebsiteGrants>
+  ReturnType<typeof extensionPairingKeyring.availableWebsiteGrants>
 >
 type WebsiteGrantRefusal = Exclude<
   WebsiteGrantAccess,
@@ -86,14 +86,14 @@ export class PersonalFillRoutes {
     request: PersonalFillGrantAccessRequest,
   ): Promise<PersonalFillGrantAccess> {
     const grantsRequest: Parameters<
-      typeof extensionPairingIdentity.availableWebsiteGrants
+      typeof extensionPairingKeyring.availableWebsiteGrants
     >[0] = {
       origin: request.origin,
       sender: request.sender,
       forbiddenReason: 'personal-fill-forbidden-origin',
     }
     const access =
-      await extensionPairingIdentity.availableWebsiteGrants(grantsRequest)
+      await extensionPairingKeyring.availableWebsiteGrants(grantsRequest)
     return PersonalFillRoutes.grantAccess(access)
   }
 
@@ -121,25 +121,23 @@ export class PersonalFillRoutes {
 
   private static pickers(): PersonalFillPickers {
     const session = new PersonalFillSessionAdapter(
-      extensionPairingIdentity.sendSessionMessage.bind(
-        extensionPairingIdentity,
-      ),
+      extensionPairingKeyring.sendSessionMessage.bind(extensionPairingKeyring),
     )
     const dependencies: PersonalFillPickerDependencies = {
       authorizationGeneration: accountPickerAuthorizationGeneration,
       generationIsCurrent: accountPickerAuthorizationIsCurrent,
       grantAccess: PersonalFillRoutes.websiteGrants,
-      passwordGrants: extensionPairingIdentity.passwordPairingGrants.bind(
-        extensionPairingIdentity,
+      passwordGrants: extensionPairingKeyring.passwordPairingGrants.bind(
+        extensionPairingKeyring,
       ),
-      isWebsiteSender: extensionPairingIdentity.isAuthorizedWebsiteSender.bind(
-        extensionPairingIdentity,
+      isWebsiteSender: extensionPairingKeyring.isAuthorizedWebsiteSender.bind(
+        extensionPairingKeyring,
       ),
       listRecords: session.listRecords.bind(session),
       revealValues: session.revealValues.bind(session),
       sendToPage: PersonalFillRoutes.sendToPage,
-      randomNonce: extensionPairingIdentity.randomNonce.bind(
-        extensionPairingIdentity,
+      randomNonce: extensionPairingKeyring.randomNonce.bind(
+        extensionPairingKeyring,
       ),
       now: Date.now,
       runtimeId: chrome.runtime.id,

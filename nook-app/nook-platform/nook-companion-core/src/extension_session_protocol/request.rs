@@ -4,9 +4,9 @@
 
 #![allow(dead_code)] // Serde reads the private wire fields during concrete decoding.
 
-use super::identity_membership::{
-    ActivateIdentityPayload, BeginIdentityConnectionPayload, ConnectIdentityVaultPayload,
-    JoinIdentityPayload, RefreshIdentityVaultsPayload,
+use super::keyring_membership::{
+    ActivateKeyringPayload, BeginKeyringConnectionPayload, ConnectKeyringVaultPayload,
+    JoinKeyringPayload, RefreshKeyringVaultsPayload,
 };
 use super::login_save::{
     DirectLoginSaveActionPayload, GrantedLoginSaveActionPayload, LoginSavePlanPayload,
@@ -382,18 +382,18 @@ pub enum ExtensionSessionRequest {
     UnlockPasskey(UnlockPasskeyPayload),
     #[serde(rename = "nook:extension-session-import-vault")]
     ImportVault(ImportVaultPayload),
-    #[serde(rename = "nook:extension-session-join-identity")]
-    JoinIdentity(JoinIdentityPayload),
-    #[serde(rename = "nook:extension-session-connect-identity-vault")]
-    ConnectIdentityVault(ConnectIdentityVaultPayload),
-    #[serde(rename = "nook:extension-session-refresh-identity-vaults")]
-    RefreshIdentityVaults(RefreshIdentityVaultsPayload),
-    #[serde(rename = "nook:extension-session-begin-identity-connection")]
-    BeginIdentityConnection(BeginIdentityConnectionPayload),
-    #[serde(rename = "nook:extension-session-cancel-identity-connection")]
-    CancelIdentityConnection(EmptyPayload),
-    #[serde(rename = "nook:extension-session-activate-identity")]
-    ActivateIdentity(ActivateIdentityPayload),
+    #[serde(rename = "nook:extension-session-join-keyring")]
+    JoinKeyring(JoinKeyringPayload),
+    #[serde(rename = "nook:extension-session-connect-keyring-vault")]
+    ConnectKeyringVault(ConnectKeyringVaultPayload),
+    #[serde(rename = "nook:extension-session-refresh-keyring-vaults")]
+    RefreshKeyringVaults(RefreshKeyringVaultsPayload),
+    #[serde(rename = "nook:extension-session-begin-keyring-connection")]
+    BeginKeyringConnection(BeginKeyringConnectionPayload),
+    #[serde(rename = "nook:extension-session-cancel-keyring-connection")]
+    CancelKeyringConnection(EmptyPayload),
+    #[serde(rename = "nook:extension-session-activate-keyring")]
+    ActivateKeyring(ActivateKeyringPayload),
     #[serde(rename = "nook:extension-session-update-vault")]
     UpdateVault(UpdateVaultPayload),
     ExportVaultEventLog(ExportVaultEventLogPayload),

@@ -88,17 +88,17 @@ class SiteRows {
   static personal(rows: SiteSecretRow[]): SiteSecretSection {
     return {
       vault_store_id: 'store_personalvlt',
-      identity: 'Alice Martin',
+      keyring: 'Alice Martin',
       vault: { kind: 'Named', name: 'Personal' },
       content: { kind: 'Listed', rows },
     }
   }
 
-  /** A vault the panel's loaded identities do not hold, saved unnamed. */
+  /** A vault the panel's loaded keyrings do not hold, saved unnamed. */
   static sideProject(rows: SiteSecretRow[]): SiteSecretSection {
     return {
       vault_store_id: 'store_workvaultxx',
-      identity: 'Side project',
+      keyring: 'Side project',
       vault: {
         kind: 'Unnamed',
         message_key: I18N_KEYS.LoginVaultPickerUnnamed,
@@ -309,7 +309,7 @@ test('a tab switch or a new address drops the list and lists the tab again', asy
   expect(await panel.sent(SidePanelSiteMessageType.ListLogins)).toBe(listed + 2)
 })
 
-test('typed rows sit under identity · vault sections; authenticators Fill code and the rest view only', async ({
+test('typed rows sit under keyring · vault sections; authenticators Fill code and the rest view only', async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
@@ -331,12 +331,12 @@ test('typed rows sit under identity · vault sections; authenticators Fill code 
     sections.nth(0).getByTestId('side-panel-site-vault-empty'),
   ).toHaveText('Nothing for this site')
   await expect(sections.nth(0).getByTestId('side-panel-item')).toHaveCount(0)
-  // Only the vault the unlocked identity does not hold is tagged.
+  // Only the vault the unlocked keyring does not hold is tagged.
   await expect(
-    sections.nth(0).getByTestId('side-panel-site-other-identity'),
+    sections.nth(0).getByTestId('side-panel-site-other-keyring'),
   ).toHaveCount(0)
   await expect(
-    sections.nth(1).getByTestId('side-panel-site-other-identity'),
+    sections.nth(1).getByTestId('side-panel-site-other-keyring'),
   ).toHaveText('Locked')
   const rows = sections.nth(1).getByTestId('side-panel-item')
   await expect(rows).toHaveCount(2)
@@ -406,11 +406,11 @@ test("a page that needs only 2FA codes shows Rust's typed empty state above the 
   await expect(page.getByTestId('side-panel-item')).toHaveCount(0)
 })
 
-test('Connect another identity opens the one Nook tab and the card follows its steps', async ({
+test('Connect another keyring opens the one Nook tab and the card follows its steps', async ({
   page,
 }) => {
   const panel = await openUnlocked(page)
-  await expect(page.getByTestId('side-panel-identities')).toHaveCount(0)
+  await expect(page.getByTestId('side-panel-keyrings')).toHaveCount(0)
   await expect(page.getByText('Keyrings', { exact: true })).toHaveCount(0)
   const connections = page.getByTestId('side-panel-connections')
   await expect(
@@ -425,7 +425,7 @@ test('Connect another identity opens the one Nook tab and the card follows its s
   await expect(card.getByRole('heading')).toHaveText('Connect another keyring')
   // The panel has no vault-name field and no join button of its own.
   await expect(page.getByTestId('side-panel-vault-name')).toHaveCount(0)
-  await expect(page.getByTestId('side-panel-join-identity')).toHaveCount(0)
+  await expect(page.getByTestId('side-panel-join-keyring')).toHaveCount(0)
   const line = card.getByTestId('side-panel-connect-step')
   await expect(line).toHaveText('Continue in the Nook tab.')
   // One begin-pairing for the panel's own window; the launcher never opens.
@@ -468,7 +468,7 @@ test('Connect another identity opens the one Nook tab and the card follows its s
   expect(await panel.pageDisconnected(port)).toBe(true)
 })
 
-test('approval on the connect page shows the new identity in the panel at once', async ({
+test('approval on the connect page shows the new keyring in the panel at once', async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
@@ -530,7 +530,7 @@ test('approving a keyring that has no vault yet shows it on This site at once', 
     message: { kind: ExtensionConnectStepKind.Approved },
   })
 
-  const connected = page.getByTestId('side-panel-connected-identity')
+  const connected = page.getByTestId('side-panel-connected-keyring')
   await expect(connected).toHaveCount(1)
   await expect(
     connected.getByTestId('side-panel-connected-keyring'),
@@ -542,7 +542,7 @@ test('approving a keyring that has no vault yet shows it on This site at once', 
   await expect(page.getByTestId('side-panel-connect-card')).toHaveCount(0)
 })
 
-test('with no identity the card leads with one Connect, and closing the Nook tab brings it back', async ({
+test('with no keyring the card leads with one Connect, and closing the Nook tab brings it back', async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
@@ -551,7 +551,7 @@ test('with no identity the card leads with one Connect, and closing the Nook tab
   await expect(card.getByRole('heading')).toHaveText('No keyring connected yet')
   await expect(card.getByTestId('side-panel-connect-close')).toHaveCount(0)
   await expect(card.getByTestId('side-panel-vault-name')).toHaveCount(0)
-  await expect(card.getByTestId('side-panel-join-identity')).toHaveCount(0)
+  await expect(card.getByTestId('side-panel-join-keyring')).toHaveCount(0)
   const start = card.getByTestId('side-panel-connect-start')
   await expect(start).toHaveText('Connect a keyring')
   await start.click()
@@ -582,7 +582,7 @@ test('with no identity the card leads with one Connect, and closing the Nook tab
   expect(await panel.pairings()).toEqual([1])
 })
 
-test('unlocking in the panel with no identity starts the connect at once', async ({
+test('unlocking in the panel with no keyring starts the connect at once', async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
@@ -629,20 +629,20 @@ test('ports of another connect, window or origin are refused, and an undecodable
   await expect(page.getByTestId('side-panel-connect-start')).toBeVisible()
 })
 
-test('a new identity sets up its own key in the panel and Cancel returns to the card', async ({
+test('a new keyring sets up its own key in the panel and Cancel returns to the card', async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
   await panel.open({ ...unlockedScenario, vaults: SidePanelStubVaults.None })
   await panel.update({ connectKey: SidePanelStubConnectKey.NewStaged })
   await page.getByTestId('side-panel-connect-start').click()
-  const ceremony = page.getByTestId('side-panel-identity-key')
+  const ceremony = page.getByTestId('side-panel-keyring-key')
   await expect(ceremony).toBeVisible()
   await expect(page.getByTestId('device-setup-chain')).toBeVisible()
   // A focus re-read does not replace the ceremony while it runs.
   await panel.focus()
   await expect(ceremony).toBeVisible()
-  await page.getByTestId('identity-key-cancel').click()
+  await page.getByTestId('keyring-key-cancel').click()
   await expect(page.getByTestId('side-panel-connect-card')).toBeVisible()
   expect(await panel.pairings()).toEqual([])
 })
@@ -662,7 +662,7 @@ test('a keyring joined with no vault yet is connected, with an empty slot', asyn
   await page.getByTestId('side-panel-manage').click()
   const card = page
     .getByTestId('side-panel-all-connections')
-    .getByTestId('side-panel-identity-card')
+    .getByTestId('side-panel-keyring-card')
   await expect(card).toHaveCount(1)
   await expect(card).toContainText('Alice Martin')
   await expect(card.getByTestId('side-panel-vault')).toHaveCount(0)
@@ -671,32 +671,32 @@ test('a keyring joined with no vault yet is connected, with an empty slot', asyn
   )
 })
 
-test('All connections lists identities in the panel and makes a vault the default', async ({
+test('All connections lists keyrings in the panel and makes a vault the default', async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
   await panel.open({
     ...unlockedScenario,
-    vaults: SidePanelStubVaults.TwoIdentities,
+    vaults: SidePanelStubVaults.TwoKeyrings,
   })
   await page.getByTestId('side-panel-manage').click()
   const connections = page.getByTestId('side-panel-all-connections')
   await expect(connections).toBeVisible()
   await expect(page.getByTestId('side-panel-site')).toHaveCount(0)
   await expect(page.getByTestId('side-panel-manage')).toHaveCount(0)
-  const cards = connections.getByTestId('side-panel-identity-card')
+  const cards = connections.getByTestId('side-panel-keyring-card')
   await expect(cards).toHaveCount(2)
-  // The unlocked identity first; the other one is locked and can be used.
+  // The unlocked keyring first; the other one is locked and can be used.
   await expect(cards.nth(0)).toHaveAttribute('data-current', 'true')
-  await expect(
-    cards.nth(0).getByTestId('side-panel-identity-state'),
-  ).toHaveText('Unlocked')
-  await expect(cards.nth(0).getByTestId('side-panel-use-identity')).toHaveCount(
+  await expect(cards.nth(0).getByTestId('side-panel-keyring-state')).toHaveText(
+    'Unlocked',
+  )
+  await expect(cards.nth(0).getByTestId('side-panel-use-keyring')).toHaveCount(
     0,
   )
-  await expect(
-    cards.nth(1).getByTestId('side-panel-identity-state'),
-  ).toHaveText('Locked')
+  await expect(cards.nth(1).getByTestId('side-panel-keyring-state')).toHaveText(
+    'Locked',
+  )
   await expect(
     cards.nth(0).getByTestId('side-panel-default-vault'),
   ).toBeVisible()
@@ -726,7 +726,7 @@ test('a refused Make default says so and keeps the default', async ({
   const panel = new SidePanelStubPage(page)
   await panel.open({
     ...unlockedScenario,
-    vaults: SidePanelStubVaults.TwoIdentities,
+    vaults: SidePanelStubVaults.TwoKeyrings,
   })
   await panel.update({ makeDefault: SidePanelStubAnswer.Refuse })
   await page.getByTestId('side-panel-manage').click()
@@ -737,17 +737,17 @@ test('a refused Make default says so and keeps the default', async ({
   await expect(page.getByTestId('side-panel-default-vault')).toHaveCount(1)
 })
 
-test("Use this identity switches in the panel to that identity's own unlock", async ({
+test("Use this keyring switches in the panel to that keyring's own unlock", async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
   await panel.open({
     ...unlockedScenario,
-    vaults: SidePanelStubVaults.TwoIdentities,
+    vaults: SidePanelStubVaults.TwoKeyrings,
   })
   await page.getByTestId('side-panel-manage').click()
-  await page.getByTestId('side-panel-use-identity').click()
-  expect(await panel.activatedIdentities()).toEqual([
+  await page.getByTestId('side-panel-use-keyring').click()
+  expect(await panel.activatedKeyrings()).toEqual([
     'side-panel-stub-other-device',
   ])
   await expect(page.getByTestId('side-panel-state')).toHaveText('Locked')
@@ -796,7 +796,7 @@ test('an unreadable vault list offers Try again', async ({ page }) => {
     page.getByText('Nook could not load your keyrings.'),
   ).toBeVisible()
   await panel.update({ vaults: SidePanelStubVaults.Paired })
-  await page.getByTestId('side-panel-retry-identities').click()
+  await page.getByTestId('side-panel-retry-keyrings').click()
   await expect(page.getByTestId('side-panel-connections')).toBeVisible()
 })
 
@@ -805,7 +805,7 @@ test('a vault change the extension took shows in the panel without a click', asy
 }) => {
   const panel = new SidePanelStubPage(page)
   // The active tab is a page Nook does not fill, so the panel lists
-  // the connected identities.
+  // the connected keyrings.
   const otherPage: SidePanelSiteListing = {
     kind: SidePanelSiteListingKind.PageUnavailable,
   }

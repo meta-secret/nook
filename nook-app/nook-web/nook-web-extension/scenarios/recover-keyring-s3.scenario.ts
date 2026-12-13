@@ -5,12 +5,12 @@ import {
   connectS3OnRecoveryScreen,
   flushRemoteEventsToSyncProviders,
   ManagePage,
-  openIdentitiesPage,
+  openKeyringsPage,
   openLoginProviderSetup,
   openManagePage,
   openStoreId,
   openReturningVaultRoutes,
-  openVaultAfterIdentityJoin,
+  openVaultAfterKeyringJoin,
   openVaultPage,
   uniqueS3KeyPrefix,
   type E2eS3Location,
@@ -26,7 +26,7 @@ import {
 /** The keyring card the recovery screen lists for the kept vault. */
 function listedKeyring(page: Page, storeId: string) {
   return page.locator(
-    `[data-testid="provider-identity"][data-store-ids~="${storeId}"]`,
+    `[data-testid="provider-keyring"][data-store-ids~="${storeId}"]`,
   )
 }
 
@@ -38,7 +38,7 @@ async function applyDecision(
 ): Promise<void> {
   await listedKeyring(page, storeId)
     .locator(
-      `[data-testid="provider-identity-decision"][data-decision="${decision}"]`,
+      `[data-testid="provider-keyring-decision"][data-decision="${decision}"]`,
     )
     .click()
 }
@@ -55,12 +55,12 @@ async function listKeyringOnRecoveryScreen(
   await page.getByTestId('login-connect-storage-btn').click()
   await connectS3OnRecoveryScreen(page, location)
   await expect(page.getByTestId('remote-vault-choice')).toBeVisible()
-  await expect(page.getByTestId('provider-identity')).toHaveCount(1)
+  await expect(page.getByTestId('provider-keyring')).toHaveCount(1)
   const card = listedKeyring(page, storeId)
   await expect(card).toBeVisible()
   await expect(
     card.locator(
-      '[data-testid="provider-identity-decision"][data-decision="askToJoin"]',
+      '[data-testid="provider-keyring-decision"][data-decision="askToJoin"]',
     ),
   ).toBeVisible()
   await expect(page.getByTestId('vault-panel')).toHaveCount(0)
@@ -111,7 +111,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
         await protectWithPasskey(joiner)
         await expect(
           listedKeyring(joiner, storeId).getByTestId(
-            'provider-identity-standing',
+            'provider-keyring-standing',
           ),
         ).toBeVisible()
         await expect(listedKeyring(joiner, storeId)).toHaveAttribute(
@@ -122,10 +122,10 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
     )
     await devices.step('first device: approves the join', async () => {
       await openManagePage(vault, ManagePage.Devices)
-      await vault.getByTestId('identity-sync-now-btn').click()
-      const request = vault.getByTestId('identity-join-request')
+      await vault.getByTestId('keyring-sync-now-btn').click()
+      const request = vault.getByTestId('keyring-join-request')
       await expect(request).toBeVisible()
-      await request.getByTestId('identity-join-request-approve').click()
+      await request.getByTestId('keyring-join-request-approve').click()
       await expect(request).toHaveCount(0)
     })
     await devices.step(
@@ -140,7 +140,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
           'joinApproved',
         )
         await applyDecision(joiner, storeId, 'finishJoining')
-        await openVaultAfterIdentityJoin(joiner)
+        await openVaultAfterKeyringJoin(joiner)
         expect(await openStoreId(joiner)).toBe(storeId)
         await expect(
           joiner
@@ -152,12 +152,12 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
     )
     let laterStoreId = ''
     await devices.step('first device: adds a second vault', async () => {
-      await openIdentitiesPage(vault)
-      await vault.getByTestId('identity-new-vault').click()
+      await openKeyringsPage(vault)
+      await vault.getByTestId('keyring-new-vault').click()
       await vault.getByTestId('login-vault-name-input').fill('Later')
       await vault.getByTestId('login-create-additional-vault-btn').click()
       await expect(
-        vault.locator('[data-testid="identity-vault-row"][data-state="open"]', {
+        vault.locator('[data-testid="keyring-vault-row"][data-state="open"]', {
           hasText: 'Later',
         }),
       ).toBeVisible()
@@ -175,10 +175,10 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
         // this browser yet, so Open vault reads it from the provider and
         // then shows it, leaving the keyrings page.
         await openManagePage(joiner, ManagePage.Devices)
-        await joiner.getByTestId('identity-sync-now-btn').click()
-        await openIdentitiesPage(joiner)
+        await joiner.getByTestId('keyring-sync-now-btn').click()
+        await openKeyringsPage(joiner)
         const away = joiner.locator(
-          `[data-testid="identity-vault-row"][data-store-id="${laterStoreId}"]`,
+          `[data-testid="keyring-vault-row"][data-store-id="${laterStoreId}"]`,
         )
         await expect(away).toHaveAttribute('data-state', 'unavailable')
         // Its name, read from S3 with the key the keyring granted, before
@@ -187,7 +187,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
         await away.click()
         await joiner.getByTestId('vault-panel-open').click()
         await expect(joiner.getByTestId('vault-panel')).toBeVisible()
-        await expect(joiner.getByTestId('identities-hub')).toHaveCount(0)
+        await expect(joiner.getByTestId('keyrings-hub')).toHaveCount(0)
         expect(await openStoreId(joiner)).toBe(laterStoreId)
       },
     )
