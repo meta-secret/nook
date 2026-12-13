@@ -1,7 +1,8 @@
 # Nook Typed Values and Lint Rollout
 
 Generic modeling and construction rules come from Meta-Cortex Rust development.
-This document covers Nook's closed sets, value inventory and compiler-lint rollout.
+This document covers Nook's closed sets, typed errors, value inventory
+and compiler-lint rollout.
 
 ## Closed sets in Rust
 
@@ -30,6 +31,61 @@ constants, a string newtype or a conversion back to text.
 - Preserve released wire names, signed and authenticated bytes, and
   [numeric and boolean JavaScript contracts](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#closed-choices-at-the-wasm-boundary).
   Verify those contracts independently when changing a Rust type.
+
+## Typed errors in Rust
+
+Use `Result<T, E>` for fallible operations throughout Nook. Define domain
+errors with `thiserror::Error` in the crate that owns the operation.
+This applies to private helpers, libraries, WASM, binaries, examples,
+preflight, generators, tools and build scripts. A `build.rs` that derives
+errors needs `thiserror` in `[build-dependencies]`. Keep infallible
+operations infallible.
+
+**Prohibited.** A catch-all message compiles but loses the distinction
+between failure cases. Never classify errors by parsing display text.
+Do not erase an error into `String`, `&str`, `()`, `Box<dyn Error>` or
+a wrapper around one of them.
+
+```rust
+#[derive(Debug, thiserror::Error)]
+enum MigrationError {
+    #[error("{0}")]
+    Message(String),
+}
+```
+
+**Required.** Give callers a variant for each failure and retain the
+typed facts they need. These two variants from
+[`MigrationError`](../../../../../nook-app/nook-platform/nook-app-common/src/versioned.rs)
+distinguish a source mismatch from an unsupported request.
+
+```rust
+use nook_app_common::{Migration, ObjectVersion};
+
+#[derive(Debug, thiserror::Error)]
+enum MigrationError {
+    #[error("declared source {declared} differs from the decoded version {actual}")]
+    SourceMismatch {
+        declared: ObjectVersion,
+        actual: ObjectVersion,
+    },
+    #[error("unsupported object migration {0:?}")]
+    Unsupported(Migration),
+    // Other variants omitted.
+}
+```
+
+- Preserve safe causes with `#[from]` and `?`. Use `#[source]` and
+  `map_err` when the caller must distinguish operations with the same
+  source type. A JSON-only helper can return `serde_json::Result<T>`.
+- If a cause can expose sensitive input, classify it immediately and
+  discard the unsafe details. Keep them out of `Debug`, `Display`,
+  source chains, browser exceptions and logs.
+- Honor error types required by Rust traits and foreign interfaces at
+  the adapter. Convert to the owning domain's error before propagation.
+  See [WASM failures](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#vault-failures).
+- Only tests may use `anyhow`. Declare it under `[dev-dependencies]`.
+  Propagate setup failures and assert the expected error variant.
 
 ## Inventory
 
