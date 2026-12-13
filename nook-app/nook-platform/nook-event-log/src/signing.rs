@@ -32,17 +32,13 @@ impl SigningIdentity {
         Ok((Self { signing_key }, seed))
     }
 
-    pub fn from_seed_hex(seed_hex: &str) -> EventResult<(Self, SigningSeedHex)> {
+    pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
         let seed = SigningSeedHex::parse(seed_hex)?;
         let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
         hex::decode_to_slice(seed.as_str(), bytes.as_mut_slice())
             .map_err(|_| EventError::SigningSeedWrongLength)?;
         let signing_key = SigningKey::from_bytes(&bytes);
-        Ok((Self { signing_key }, seed))
-    }
-
-    pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
-        Ok(Self::from_seed_hex(seed_hex)?.0)
+        Ok(Self { signing_key })
     }
 
     #[must_use]

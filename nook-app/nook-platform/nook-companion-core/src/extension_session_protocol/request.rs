@@ -182,13 +182,6 @@ pub struct UnlockPasskeyPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
-#[serde(deny_unknown_fields)]
-pub struct PinPayload {
-    pin: SessionSecretText,
-    queue: QueueDisposition,
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ImportVaultPayload {
@@ -385,8 +378,6 @@ pub enum ExtensionSessionRequest {
     UnlockOptions(EmptyPayload),
     #[serde(rename = "nook:extension-session-unlock-passkey")]
     UnlockPasskey(UnlockPasskeyPayload),
-    #[serde(rename = "nook:extension-session-unlock-pin")]
-    UnlockPin(PinPayload),
     #[serde(rename = "nook:extension-session-import-vault")]
     ImportVault(ImportVaultPayload),
     #[serde(rename = "nook:extension-session-join-identity")]
@@ -577,46 +568,40 @@ mod tests {
     }
 
     #[test]
-    fn new_pin_protection_is_unavailable_to_session_callers() {
-        let request = r#"{"type":"nook:extension-session-create-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#;
-        assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(request),
-            ExtensionSessionRequestValidation::Rejected
-        );
-        assert!(!ExtensionSessionRequest::DECL.contains("nook:extension-session-create-pin"));
-    }
-
-    #[test]
-    fn decoded_request_moves_the_redacted_pin_and_supports_explicit_cleanup() -> anyhow::Result<()>
-    {
-        let wire: ExtensionSessionRequestWire = serde_json::from_str(
+    fn session_rejects_retired_protection_requests() {
+        for request in [
+            r#"{"type":"nook:extension-session-create-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
             r#"{"type":"nook:extension-session-unlock-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
-        )?;
-        let ExtensionSessionRequest::UnlockPin(original) = &wire.0 else {
-            anyhow::bail!("missing original pin");
-        };
-        let allocation = original.pin.as_str().as_ptr();
-        assert!(!format!("{wire:?}").contains("123456"));
-        let mut decoded = wire.decoded();
-        let ExtensionSessionRequest::UnlockPin(payload) = &mut decoded else {
-            anyhow::bail!("decoded request must preserve its concrete variant");
-        };
-        assert_eq!(payload.pin.as_str().as_ptr(), allocation);
-        assert!(payload.pin.as_str() == "123456");
-        payload.pin.zeroize();
-        assert!(payload.pin.as_str().is_empty());
-        Ok(())
+        ] {
+            assert_eq!(
+                ExtensionSessionRequestValidation::validate_extension_session_request_json(request),
+                ExtensionSessionRequestValidation::Rejected
+            );
+        }
+        assert!(!ExtensionSessionRequest::DECL.contains("nook:extension-session-create-pin"));
+        assert!(!ExtensionSessionRequest::DECL.contains("nook:extension-session-unlock-pin"));
     }
 
     #[test]
-    fn prf_output_is_redacted_and_preserves_the_byte_array_wire() -> anyhow::Result<()> {
-        let mut bytes = SessionSecretBytes(vec![191, 242, 238]);
-        let rendering = format!("{bytes:?}");
+    fn passkey_unlock_moves_and_clears_redacted_prf_bytes() -> anyhow::Result<()> {
+        let wire: ExtensionSessionRequestWire = serde_json::from_str(
+            r#"{"type":"nook:extension-session-unlock-passkey","payload":{"prfOutput":[191,242,238],"queue":{"kind":"message-default"}}}"#,
+        )?;
+        let ExtensionSessionRequest::UnlockPasskey(original) = &wire.0 else {
+            anyhow::bail!("missing passkey unlock");
+        };
+        let allocation = original.prf_output.0.as_ptr();
+        let rendering = format!("{wire:?}");
         assert!(rendering.contains("[REDACTED]"));
         assert!(!rendering.contains("191"));
-        assert!(serde_json::to_string(&bytes)? == "[191,242,238]");
-        bytes.zeroize();
-        assert!(bytes.0.is_empty());
+        let mut decoded = wire.decoded();
+        let ExtensionSessionRequest::UnlockPasskey(payload) = &mut decoded else {
+            anyhow::bail!("decoded request must preserve its concrete variant");
+        };
+        assert_eq!(payload.prf_output.0.as_ptr(), allocation);
+        assert!(serde_json::to_string(&payload.prf_output)? == "[191,242,238]");
+        payload.prf_output.zeroize();
+        assert!(payload.prf_output.0.is_empty());
         Ok(())
     }
 
@@ -769,9 +754,9 @@ mod tests {
                 r#""prfOutput":[3],"#,
             ),
             (
-                "pin",
-                r#"{"type":"nook:extension-session-unlock-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
-                r#""pin":"123456","#,
+                "passkey unlock",
+                r#"{"type":"nook:extension-session-unlock-passkey","payload":{"prfOutput":[3],"queue":{"kind":"message-default"}}}"#,
+                r#""prfOutput":[3],"#,
             ),
             (
                 "passkey lookup",

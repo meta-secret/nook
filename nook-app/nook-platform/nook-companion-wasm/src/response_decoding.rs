@@ -510,7 +510,7 @@ mod wasm_tests {
                 ExtensionSessionStatusAvailability::Unavailable,
             ),
             (
-                r#"{"ok":true,"status":4}"#,
+                r#"{"ok":true,"status":3}"#,
                 ExtensionSessionStatusAvailability::Locked,
             ),
             (

@@ -10,12 +10,10 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub enum ExtensionSessionDeviceProtectionStatusWire {
+    // Retired protection states leave gaps in the browser wire tags.
     Loading = 0,
     Missing = 1,
-    Plaintext = 2,
     Passkey = 3,
-    Pin = 4,
-    // Retire the PIN setup tag without renumbering existing browser states.
     Unlocked = 6,
     Error = 7,
     #[default]
@@ -35,9 +33,7 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
         match value {
             0 => Ok(Self::Loading),
             1 => Ok(Self::Missing),
-            2 => Ok(Self::Plaintext),
             3 => Ok(Self::Passkey),
-            4 => Ok(Self::Pin),
             6 => Ok(Self::Unlocked),
             7 => Ok(Self::Error),
             value => Err(format!(
@@ -100,9 +96,7 @@ impl ExtensionSessionStatusAvailability {
         }
         match response.status {
             ExtensionSessionDeviceProtectionStatusWire::Missing
-            | ExtensionSessionDeviceProtectionStatusWire::Plaintext
-            | ExtensionSessionDeviceProtectionStatusWire::Passkey
-            | ExtensionSessionDeviceProtectionStatusWire::Pin => {
+            | ExtensionSessionDeviceProtectionStatusWire::Passkey => {
                 ExtensionSessionStatusAvailability::Locked
             }
             ExtensionSessionDeviceProtectionStatusWire::Unlocked
@@ -235,13 +229,17 @@ mod tests {
 
     #[test]
     fn classifies_only_supported_complete_session_states() -> anyhow::Result<()> {
-        assert!(decode(r#"{"ok":true,"status":5}"#).is_err());
+        for retired in [2, 4, 5] {
+            let json = format!(r#"{{"ok":true,"status":{retired}}}"#);
+            assert!(decode(&json).is_err());
+            assert!(serde_json::from_str::<ExtensionSessionOperationResponseWire>(&json).is_err());
+        }
         assert_eq!(
             u32::from(ExtensionSessionDeviceProtectionStatusWire::Unlocked),
             6
         );
         for unavailable in [
-            r#"{"ok":false,"status":4}"#,
+            r#"{"ok":false,"status":3}"#,
             r#"{"ok":true}"#,
             r#"{"ok":true,"status":0}"#,
             r#"{"ok":true,"status":7}"#,
@@ -253,7 +251,7 @@ mod tests {
                 ExtensionSessionStatusAvailability::Unavailable
             );
         }
-        for locked in [1, 2, 3, 4] {
+        for locked in [1, 3] {
             let json = format!(r#"{{"ok":true,"status":{locked}}}"#);
             assert_eq!(decode(&json)?, ExtensionSessionStatusAvailability::Locked);
         }
