@@ -517,11 +517,11 @@ pub use vault_access_diagnostics::{
     VaultKeyAccessDiagnosticStatus, VaultRecordDecryptabilityStatus, VaultSecretAccessDiagnostic,
 };
 pub use vault_architecture::{
-    DeviceMode, DeviceModeV1, DeviceModeVersions, OnboardingType, ProviderJoinerIdentity,
-    ProviderReplicationCapability, ReplicationSupport, ReplicationType, ReplicationTypeV1,
+    DeviceMode, DeviceModeV2, DeviceModeVersions, OnboardingType, ProviderJoinerIdentity,
+    ProviderReplicationCapability, ReplicationSupport, ReplicationType, ReplicationTypeV2,
     ReplicationTypeVersions, SentinelConfiguration, SentinelConfigurationV1,
     SentinelConfigurationVersions, SentinelPolicy, SharedJoinerIdentityKind, SharedReplication,
-    VaultApplication, VaultArchitecture, VaultConnectIntent, VaultType, VaultTypeV1,
+    VaultApplication, VaultArchitecture, VaultConnectIntent, VaultType, VaultTypeV2,
     VaultTypeVersions,
 };
 pub use vault_client_policy::{

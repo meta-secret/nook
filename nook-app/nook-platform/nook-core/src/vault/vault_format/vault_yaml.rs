@@ -353,9 +353,9 @@ mod tests {
   store_id: {version: V1, data: store_SMypl8K0w9Y}
   name: {data: Team, version: V1}
   architecture:
-    device_mode: {version: V1, data: anti-hacker}
-    vault_type: {version: V1, data: simple}
-    replication_type: {version: V1, data: personal}
+    device_mode: {version: V2, data: anti-hacker}
+    vault_type: {version: V2, data: simple}
+    replication_type: {version: V2, data: personal}
     sentinel: {version: V1, data: {state: disabled}}
   secrets:
   - id: secret_first000000
@@ -444,12 +444,18 @@ version: V2
             ),
             ("kind: secret", "kind: 0"),
             ("state: disabled", "state: 0"),
-            ("V1, data: simple", "V1, data: 0"),
+            ("V2, data: simple", "V2, data: 0"),
+            ("V2, data: simple", "V1, data: simple"),
+            ("V2, data: anti-hacker", "V1, data: anti-hacker"),
+            ("V2, data: personal", "V1, data: personal"),
+            ("V2, data: simple", "V2, data: ''"),
+            ("V2, data: anti-hacker", "V2, data: ''"),
+            ("V2, data: personal", "V2, data: ''"),
             ("V1, data: store_SMypl8K0w9Y", "V9, data: store_SMypl8K0w9Y"),
             ("store_SMypl8K0w9Y", "invalid"),
-            ("V1, data: anti-hacker", "V7, data: anti-hacker"),
-            ("V1, data: simple", "V9, data: simple"),
-            ("V1, data: personal", "V9, data: personal"),
+            ("V2, data: anti-hacker", "V7, data: anti-hacker"),
+            ("V2, data: simple", "V9, data: simple"),
+            ("V2, data: personal", "V9, data: personal"),
             ("V1, data: {state: disabled}", "V9, data: {state: disabled}"),
             ("V1, data: login", "V3, data: login"),
             ("V1, data: login", "V2, data: login"),

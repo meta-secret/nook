@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum DeviceModeV1 {
+pub enum DeviceModeV2 {
     /// Passkey PRF deterministically derives the local age/device identity.
     #[default]
     Standard,
@@ -18,9 +18,9 @@ pub enum DeviceModeV1 {
     AntiHacker,
 }
 
-impl Versioned for DeviceModeV1 {
+impl Versioned for DeviceModeV2 {
     type Family = DeviceModeVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub type DeviceMode = Current<DeviceModeVersions>;
@@ -28,32 +28,32 @@ pub type DeviceMode = Current<DeviceModeVersions>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum DeviceModeVersions {
-    V1(DeviceModeV1),
+    V2(DeviceModeV2),
 }
 
-impl From<DeviceModeV1> for DeviceModeVersions {
-    fn from(value: DeviceModeV1) -> Self {
-        Self::V1(value)
+impl From<DeviceModeV2> for DeviceModeVersions {
+    fn from(value: DeviceModeV2) -> Self {
+        Self::V2(value)
     }
 }
 
 impl VersionFamily for DeviceModeVersions {
-    type Current = DeviceModeV1;
+    type Current = DeviceModeV2;
     const ID: ObjectId = ObjectId::DeviceMode;
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
     fn curr(self) -> Current<Self> {
-        let Self::V1(value) = self;
+        let Self::V2(value) = self;
         value
     }
 }
 
-impl DeviceModeV1 {
+impl DeviceModeV2 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -64,7 +64,7 @@ impl DeviceModeV1 {
 
     pub fn parse(value: &str) -> ValidationResult<Self> {
         match value {
-            "" | "standard" => Ok(Self::Standard),
+            "standard" => Ok(Self::Standard),
             "anti-hacker" => Ok(Self::AntiHacker),
             other => Err(ValidationError::UnknownDeviceMode {
                 mode: other.to_owned(),
@@ -73,7 +73,7 @@ impl DeviceModeV1 {
     }
 }
 
-impl TryFrom<String> for DeviceModeV1 {
+impl TryFrom<String> for DeviceModeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
