@@ -63,30 +63,21 @@ by later events. The envelope therefore carries the hints separately.
   The reader wraps the result in `IdentityEventVersions::V1`.
   Calling `.curr()` preserves the body and signature. It sets provenance
   to `Unrecorded` without rewriting the stored event.
-- **Integer V2.** The serializer writes `version: 2` from
-  `IdentityEventV2::VERSION` even when the site is unknown.
-  A present `provenance` field uses a [nested map](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#nested-wire-format)
-  with `version` and `data` in either order. Its data must be `Recorded`
-  evidence. Evidence `"V1"` has a plain relying party ID state.
-  Evidence `"V2"` wraps that state in a second map tagged `"V1"`.
-  The event stays at integer version 2 when its evidence upgrades.
-- **Earlier drafts.** The reader accepts numeric pairs for nested
-  fields in an integer V2 envelope. The exact envelope version string
-  `2.0.0` selects a separate decoder for untagged evidence or its
-  absence. A later write uses the integer envelope and named maps.
-  Both signatures keep their original signed bytes.
-- **Invalid envelopes.** The [reader](../../../src/identity_control/wire/storage.rs)
-  requires a map. It rejects unsupported versions, unknown or duplicate
-  envelope fields and evidence in the wrong format. Omit `provenance`
-  for an unknown site. Null, explicit `Unrecorded` evidence and untagged
-  events carrying evidence all fail.
+- **Tagged V2.** Persist `IdentityEventVersions` directly in the
+  [family wire format](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#family-wire-format).
+  The tag is `"V2"`. Its `data` contains `body`, `signature` and
+  `provenance`. The provenance field holds `IdentityProvenanceVersions`.
+  Use `Unrecorded` when the site is unknown. For `Recorded` evidence,
+  V1 stores the relying party ID state directly and V2 stores
+  `CreationRpIdVersions`. Upgrading evidence leaves the event at V2.
+- **Invalid envelopes.** Reject missing, duplicate or extra fields,
+  malformed evidence and unsupported tags. Never retry a malformed
+  tagged event as V1. Numeric V2 tags, array pairs and the draft
+  string `"2.0.0"` are unsupported.
 
 The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-an-identity-event)
-advances to `2.0.0`. Original V1 readers can verify the body while
-ignoring extra envelope fields. A later write by one of those readers
-can drop the hints. A draft reader expecting the string `2.0.0`
-rejects the integer tag. An array-only draft reader cannot open
-evidence stored in named maps.
+is `2.0.0`. Original V1 readers cannot open the V2 envelope. The
+signed body, event ID and existing evidence signature survive migration.
 
 ### Site hints on identity events
 
@@ -103,8 +94,8 @@ the hardware or grant access.
   creation. Later syncs never supply missing hints.
 - **Public fields.** Folder readers can see the HTTP or HTTPS origin,
   including any nondefault port. It excludes credentials, paths, queries
-  and fragments. Unsupported origins omit the hints. A successful
-  WebAuthn operation in the active session can supply the separate
+  and fragments. Unsupported origins leave the site unrecorded.
+  A successful WebAuthn operation in the active session can supply the separate
   relying party ID. The hints contain no credential IDs or passkey cache.
 - **Private field.** The writer seals the reported platform using hybrid
   age. Only the founding app receives a copy at genesis. Vault registration
@@ -420,10 +411,10 @@ Behavior-focused Rust tests cover the log in
   ([storage tests](../../../src/identity_control/wire/storage.rs))
   - `signed_v1_migrates_without_rewriting_the_signed_body`
   - `malformed_and_unsupported_envelopes_have_no_fallback`
-- **Nested evidence and draft records**
+- **Independently versioned evidence**
   ([provenance tests](../../../src/identity_control/provenance.rs))
   - `only_the_evidence_upgrades_inside_a_current_envelope`
-  - `draft_copies_retain_both_signatures_when_reencoded`
+  - `legacy_and_tagged_copies_retain_the_signed_body_event_id_and_deduplication`
 - **Founder genesis, approval with DEK wrapping, member actions**
   - `approval_wraps_every_owned_vault_dek_to_the_joiner`
 - **Outsider writes, impersonated requests, self-approval**

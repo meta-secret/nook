@@ -15,9 +15,8 @@ Team owner: development core.
 ### Shared Leaf: `nook-app-common`
 
 - **Cross-cutting primitives:** Owns dependency-light facilities needed by sibling portable crates without depending on their auth, event, or vault domains.
-- **Versioned types.** Owns `ObjectVersion`, `Versioned`, `VersionFamily`,
-  `Nested` and registry descriptors. Shared code validates nested maps,
-  reads earlier draft arrays and checks explicit `.migrate()` requests.
+- **Versioned types.** Owns `ObjectVersion`, `Versioned`, `VersionFamily`
+  and registry descriptors. Shared code checks explicit `.migrate()` requests.
 - **Strict scope:** Authentication policy stays in `nook-auth2`, vault semantics stay in `nook-core`, and browser behavior stays in `nook-wasm` or the web packages.
 
 ### Persisted type ownership
@@ -35,12 +34,16 @@ Route a change by the type that owns the data.
   for genesis, identity reconciliation and recovery cleanup.
 - The owning crate lists supported payloads in its family enum.
   Set `VersionFamily::Current` to the payload with the highest numeric
-  `VERSION`, regardless of declaration order. Each nested family derives
-  Serde's `Serialize` and `Deserialize` with `version` and `data` fields.
+  `VERSION`, regardless of declaration order.
   Handle every variant in `curr()`. Return the current payload
   directly and resolve its children even when the parent is current.
-  Keep adjacent conversions and tests beside the enum. Never maintain
-  a second list of tags or migration steps.
+- Use the family enum directly for persisted roots and child fields,
+  including inside collections. Derive `Serialize` and `Deserialize`
+  with `#[serde(tag = "version", content = "data", deny_unknown_fields)]`.
+  Keep adjacent conversions and tests beside the enum. Never add a
+  version wrapper, custom Serde implementation, visitor or intermediate
+  reader to select a version. Isolate released codecs and signed bytes
+  at their owning boundaries.
 - Change `nook-app-common` for shared behavior. Change
   `tools/format-registry` for discovery and archive rules. The registry
   audits the Rust declarations. It never chooses runtime migrations.

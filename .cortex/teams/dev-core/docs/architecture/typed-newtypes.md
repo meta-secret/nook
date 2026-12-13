@@ -105,8 +105,9 @@ Do not duplicate validation in TypeScript.
 Use [`nook_app_common::ObjectVersion`](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#validating-an-object-version)
 for persisted payload versions. It wraps `NonZeroU32` and serializes as
 a positive integer. Keep the type in migration requests, descriptors
-and errors. The family enum defines the supported versions. Nested
-maps use the corresponding variant name, such as `"V2"` for version 2.
+and errors. The family enum defines the supported versions. Store
+the enum directly at roots and in child fields. Its `version` tag is
+the variant name, such as `"V2"` for version 2.
 
 Use `ObjectVersion::try_from(raw)` for a runtime `u32`. Reserve `.get()`
 for a boundary that needs the primitive. Schema discriminators, protocol

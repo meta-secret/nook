@@ -127,13 +127,12 @@ The inspector distinguishes the records that establish each observation.
   generation’s declared semantic version. The YAML projection and signed events
   have independent schema versions that this check does not read.
 - The protected local keyring occupies the fixed `local_identity_keyring_v1`
-  record in the same object store. Its top-level `version` is the envelope’s
-  integer discriminator. The reader recognizes `1` as format `1.0.0`
-  and `2` as format `2.0.0`. Version 2 stores each wrapped app key in
-  a map with `version` and `data`. The inspector skips entry contents,
-  so it cannot distinguish earlier draft arrays from current maps.
-  The current reader accepts both. Draft readers that expect arrays
-  cannot read a keyring after a current writer saves it with maps.
+  record in the same object store. The bounded WASM inspection skips
+  entry contents. It recognizes the released numeric `version: 1` with
+  top-level `entries` and the current tag `version: V2` with `data.entries`.
+  The picker uses numeric IDs `1` and `2` for formats `1.0.0` and `2.0.0`.
+  The V2 writer never stores a numeric `2` or repeats the keyring tag
+  inside `data`. Each wrapped app key has its own `version` and `data`.
   A readable future discriminator can be reported even when its semantic
   version is unknown. An unreadable envelope leaves its version undetermined.
 - Keyring control records use `identity_event:` keys in the `events` store.
