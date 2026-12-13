@@ -2209,10 +2209,12 @@ dependencies = [
 name = "nook-i18n"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "flate2",
  "serde",
  "serde_json",
  "strum",
+ "thiserror 2.0.21",
  "tsify",
  "wasm-bindgen",
 ]

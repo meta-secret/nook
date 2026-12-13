@@ -58,7 +58,7 @@ pub use event::{
     VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
 pub use event_bytes::{CanonicalEventBodyBytes, EventStorageBytes};
-pub use fingerprint::SecretFingerprint;
+pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{
     EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
     EventGraphReplacementEvidence, EventGraphVaultArchitecture, EventInsertStatus, EventLookup,

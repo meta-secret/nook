@@ -5,8 +5,41 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, thiserror::Error)]
+pub enum CatalogError {
+    #[error("{}: {source}", .path.display())]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{}: {source}", .path.display())]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("{directory}: {path}: missing Russian translation")]
+    MissingRussian {
+        directory: &'static str,
+        path: String,
+    },
+    #[error("{directory}: {path}: missing English translation")]
+    MissingEnglish {
+        directory: &'static str,
+        path: String,
+    },
+    #[error("{directory}: {path}: expected matching translation leaves or nonempty groups")]
+    MismatchedShape {
+        directory: &'static str,
+        path: String,
+    },
+    #[error("{directory}: {path}: translation path already owned by another feature")]
+    DuplicateOwner {
+        directory: &'static str,
+        path: String,
+    },
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Application {
@@ -168,15 +201,14 @@ impl<'de> Deserialize<'de> for SourceNode {
 }
 
 impl SourceNode {
-    fn read(path: &Path) -> io::Result<Self> {
-        let source = fs::read(path).map_err(|error| {
-            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+    fn read(path: &Path) -> Result<Self, CatalogError> {
+        let bytes = fs::read(path).map_err(|source| CatalogError::Read {
+            path: path.to_owned(),
+            source,
         })?;
-        serde_json::from_slice(&source).map_err(|error| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{}: {error}", path.display()),
-            )
+        serde_json::from_slice(&bytes).map_err(|source| CatalogError::Parse {
+            path: path.to_owned(),
+            source,
         })
     }
 }
@@ -191,7 +223,12 @@ enum CatalogNode {
 }
 
 impl CatalogNode {
-    fn pair(owner: Owner, path: &str, en: SourceNode, ru: SourceNode) -> io::Result<Self> {
+    fn pair(
+        owner: Owner,
+        path: &str,
+        en: SourceNode,
+        ru: SourceNode,
+    ) -> Result<Self, CatalogError> {
         match (en, ru) {
             (SourceNode::Text(en), SourceNode::Text(ru)) if !path.is_empty() => {
                 Ok(Self::Message { owner, en, ru })
@@ -200,25 +237,26 @@ impl CatalogNode {
                 let mut children = BTreeMap::new();
                 for (name, value) in en {
                     let next = Self::child_path(path, &name);
-                    let translated = ru.remove(&name).ok_or_else(|| {
-                        Self::invalid(owner, &next, "missing Russian translation")
-                    })?;
+                    let translated =
+                        ru.remove(&name)
+                            .ok_or_else(|| CatalogError::MissingRussian {
+                                directory: owner.directory(),
+                                path: next.clone(),
+                            })?;
                     children.insert(name, Self::pair(owner, &next, value, translated)?);
                 }
                 if let Some(name) = ru.keys().next() {
-                    return Err(Self::invalid(
-                        owner,
-                        &Self::child_path(path, name),
-                        "missing English translation",
-                    ));
+                    return Err(CatalogError::MissingEnglish {
+                        directory: owner.directory(),
+                        path: Self::child_path(path, name),
+                    });
                 }
                 Ok(Self::Group(children))
             }
-            _ => Err(Self::invalid(
-                owner,
-                path,
-                "expected matching translation leaves or nonempty groups",
-            )),
+            _ => Err(CatalogError::MismatchedShape {
+                directory: owner.directory(),
+                path: path.to_owned(),
+            }),
         }
     }
 
@@ -230,14 +268,7 @@ impl CatalogNode {
         }
     }
 
-    fn invalid(owner: Owner, path: &str, message: &str) -> io::Error {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("{}: {path}: {message}", owner.directory()),
-        )
-    }
-
-    fn merge(self, owner: Owner, path: &str, other: Self) -> io::Result<Self> {
+    fn merge(self, owner: Owner, path: &str, other: Self) -> Result<Self, CatalogError> {
         match (self, other) {
             (Self::Group(mut existing), Self::Group(incoming)) => {
                 for (name, node) in incoming {
@@ -250,11 +281,10 @@ impl CatalogNode {
                 }
                 Ok(Self::Group(existing))
             }
-            _ => Err(Self::invalid(
-                owner,
-                path,
-                "translation path already owned by another feature",
-            )),
+            _ => Err(CatalogError::DuplicateOwner {
+                directory: owner.directory(),
+                path: path.to_owned(),
+            }),
         }
     }
 
@@ -294,7 +324,7 @@ impl Catalogs {
             .map(move |owner| [Locale::En, Locale::Ru].map(|locale| locale.path(app_root, owner)))
     }
 
-    pub fn load(app_root: &Path) -> io::Result<Self> {
+    pub fn load(app_root: &Path) -> Result<Self, CatalogError> {
         let mut root = CatalogNode::Group(BTreeMap::new());
         for (owner, [english, russian]) in Owner::ALL.into_iter().zip(Self::source_files(app_root))
         {
@@ -316,11 +346,10 @@ impl Catalogs {
 mod tests {
     use super::{Application, CatalogNode, Catalogs, Locale, Owner, SourceNode};
     use serde_json::Value;
-    use std::error::Error;
     use std::io;
     use std::path::Path;
 
-    fn fragment(owner: Owner, en: &str, ru: &str) -> Result<CatalogNode, Box<dyn Error>> {
+    fn fragment(owner: Owner, en: &str, ru: &str) -> anyhow::Result<CatalogNode> {
         Ok(CatalogNode::pair(
             owner,
             "",
@@ -330,8 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn build_reads_bilingual_fragments_from_the_registered_feature_owners()
-    -> Result<(), Box<dyn Error>> {
+    fn build_reads_bilingual_fragments_from_the_registered_feature_owners() -> anyhow::Result<()> {
         // The module is shared with the codegen tool, whose manifest is outside nook-app.
         let app_root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
@@ -356,8 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn per_application_catalogs_include_their_features_in_both_languages()
-    -> Result<(), Box<dyn Error>> {
+    fn per_application_catalogs_include_their_features_in_both_languages() -> anyhow::Result<()> {
         let shared = fragment(
             Owner::Shared,
             r#"{"common":{"back":"Back"}}"#,
@@ -410,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn owners_can_share_a_group_but_must_not_define_the_same_leaf() -> Result<(), Box<dyn Error>> {
+    fn owners_can_share_a_group_but_must_not_define_the_same_leaf() -> anyhow::Result<()> {
         let bridge = r#"{"extension":{"consent":"Consent"}}"#;
         let popup = r#"{"extension":{"popup":"Popup"}}"#;
         let existing = fragment(Owner::ExtensionBridge, bridge, bridge)?.merge(

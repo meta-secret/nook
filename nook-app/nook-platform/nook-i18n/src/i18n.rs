@@ -40,15 +40,19 @@ impl From<SupportedAppLocale> for AppLocale {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum AppLocaleError {
+    #[error("unsupported locale does not have an application locale code")]
+    Unsupported,
+}
+
 impl TryFrom<AppLocale> for SupportedAppLocale {
-    type Error = &'static str;
+    type Error = AppLocaleError;
     fn try_from(locale: AppLocale) -> Result<Self, Self::Error> {
         match locale {
             AppLocale::English => Ok(Self::English),
             AppLocale::Russian => Ok(Self::Russian),
-            AppLocale::Unsupported => {
-                Err("unsupported locale does not have an application locale code")
-            }
+            AppLocale::Unsupported => Err(AppLocaleError::Unsupported),
         }
     }
 }
@@ -555,6 +559,10 @@ mod tests {
         assert_eq!(AppLocale::parse_app_locale("ru"), AppLocale::Russian);
         assert_eq!(AppLocale::parse_app_locale("en-US"), AppLocale::Unsupported);
         assert_eq!(AppLocale::parse_app_locale(" de "), AppLocale::Unsupported);
+        assert_eq!(
+            SupportedAppLocale::try_from(AppLocale::Unsupported),
+            Err(AppLocaleError::Unsupported)
+        );
     }
 
     #[test]
