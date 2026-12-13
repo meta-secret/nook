@@ -226,13 +226,16 @@ Validate it and serialize `LocalIdentityKeyringVersions::from(keyring)`
 directly, moving the keyring without cloning it. Verify the stored text
 matches the write exactly. Keep JSON out of the public domain API.
 
-For both IndexedDB and [generation migration](../../../src/vault/vault_generation.rs),
-deserialize tagged JSON directly into `LocalIdentityKeyringVersions`.
-Call `.curr()`, then `.validate()` on the resulting keyring before use.
+IndexedDB and [generation migration](../../../src/vault/vault_generation.rs)
+share `VaultGenerationValue::read_keyring()`. It deserializes tagged JSON
+directly into `LocalIdentityKeyringVersions`, then calls `.curr()` and
+`.validate()` before use.
 Generation migration also checks directory bindings and copies the
 original keyring bytes unchanged.
 
-Keep the released flat layout isolated at the storage boundary.
+Serde can accept positional arrays and numeric variant indices.
+Keep checks for named objects and text tags private to storage.
+Only the released flat V1 layout permits a numeric version.
 Never dispatch through dynamic JSON maps or a custom family deserializer.
 Numeric `version: 1` has top-level `entries` and no family tag on
 `wrappedAppKey`. Tagged `"V2"` has `data.entries` and a family tag on
