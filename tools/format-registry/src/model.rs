@@ -88,9 +88,9 @@ impl DiscoveredType {
             ObjectId::BrowserGenerationState
                 | ObjectId::DeviceMode
                 | ObjectId::EpochMetadataState
-                | ObjectId::IdentityEvent
-                | ObjectId::IdentityProvenance
-                | ObjectId::LocalIdentityKeyring
+                | ObjectId::KeyringEvent
+                | ObjectId::KeyringProvenance
+                | ObjectId::LocalKeyStore
                 | ObjectId::ReplicationType
                 | ObjectId::StoredVaultYaml
                 | ObjectId::VaultEvent

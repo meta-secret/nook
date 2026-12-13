@@ -2,8 +2,8 @@
 //! numbered contracts retain direct references to protect bytes already signed
 //! or persisted. Exceptions do not carry over to the next parent revision.
 use nook_app_common::ObjectId::{
-    DeviceSigningPublicKey, EpochMetadataState, EpochVaultName, IdentityControlOperation,
-    IdentityDirectory, IdentityEvent, IdentityMountTarget, MemberDevice, RecordTypeDeclaration,
+    DeviceSigningPublicKey, EpochMetadataState, EpochVaultName, KeyringControlOperation,
+    KeyringDirectory, KeyringEvent, KeyringMountTarget, MemberDevice, RecordTypeDeclaration,
     RecoveryStrength, S3KeyPrefix, SecretType, VaultEvent, VaultMetaRecord, VaultOperation,
 };
 use serde_json::Value;
@@ -11,8 +11,8 @@ use serde_json::Value;
 use super::document::Graph;
 use super::{DiscoveryError, Result};
 
-const DIRECTORY_V1: &str = "nook_auth2::auth::identity_directory::IdentityDirectoryV1";
-const DIRECTORY_MEMBER: &str = "nook_auth2::auth::identity::IdentityMember";
+const DIRECTORY_V1: &str = "nook_auth2::auth::keyring_directory::KeyringDirectoryV1";
+const DIRECTORY_MEMBER: &str = "nook_auth2::auth::keyring::KeyringMember";
 const MEMBER_KEY_V1: &str = "nook_auth2::wire::metadata::DeviceSigningPublicKeyV1";
 
 impl Graph {
@@ -88,20 +88,20 @@ impl Graph {
             | (RecordTypeDeclaration, 1, SecretType, 1)
             | (VaultMetaRecord, 2, SecretType | DeviceSigningPublicKey, 1)
             | (
-                IdentityControlOperation,
+                KeyringControlOperation,
                 1,
-                RecoveryStrength | DeviceSigningPublicKey | IdentityMountTarget | MemberDevice,
+                RecoveryStrength | DeviceSigningPublicKey | KeyringMountTarget | MemberDevice,
                 1,
             )
-            | (IdentityMountTarget, 1, S3KeyPrefix, 1) => true,
+            | (KeyringMountTarget, 1, S3KeyPrefix, 1) => true,
             (EpochMetadataState, 2, RecordTypeDeclaration, 1) => {
                 carrier == "nook_auth2::records::StoredSecretRecord"
             }
-            (IdentityDirectory, 1, DeviceSigningPublicKey, 1) => {
+            (KeyringDirectory, 1, DeviceSigningPublicKey, 1) => {
                 (owner, carrier, child) == (DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1)
             }
-            (IdentityEvent, 2, DeviceSigningPublicKey | IdentityControlOperation, 1) => {
-                carrier == "nook_event_log::identity_control::wire::IdentityEventBody"
+            (KeyringEvent, 2, DeviceSigningPublicKey | KeyringControlOperation, 1) => {
+                carrier == "nook_event_log::keyring_control::wire::KeyringEventBody"
             }
             _ => false,
         };
@@ -119,21 +119,21 @@ impl Graph {
     pub(super) fn frozen_component(&self, edge: (&str, &str)) -> bool {
         match edge {
             (
-                "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesisV1",
-                "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesisEvent",
+                "nook_wasm::storage::keyring::simple_genesis::PendingSimpleGenesisV1",
+                "nook_wasm::storage::keyring::simple_genesis::PendingSimpleGenesisEvent",
             )
             | (
-                "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliationV2",
-                "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliationProgress",
+                "nook_wasm::storage::keyring::reconciliation::progress::PendingKeyringReconciliationV2",
+                "nook_wasm::storage::keyring::reconciliation::progress::PendingKeyringReconciliationProgress",
             )
             | (
-                "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecoveryV1",
-                "nook_wasm::storage::identity_record::recovery::target::RetiredInstallation",
+                "nook_wasm::storage::keyring::recovery::cleanup::LocalKeyringRecoveryV1",
+                "nook_wasm::storage::keyring::recovery::target::RetiredInstallation",
             )
             | (
                 DIRECTORY_V1,
-                "nook_auth2::auth::identity_directory::IdentitySelection"
-                | "nook_auth2::auth::identity::IdentityVaultDekEpoch"
+                "nook_auth2::auth::keyring_directory::KeyringSelection"
+                | "nook_auth2::auth::keyring::KeyringVaultDekEpoch"
                 | "nook_auth2::member_label::MemberLabelState",
             ) => true,
             ("nook_core::vault::device_access::DeviceAccessProfileV1", component) => matches!(
@@ -181,18 +181,18 @@ fn a_directory_member_cannot_gain_a_second_frozen_key() {
 }
 
 #[test]
-fn identity_exceptions_apply_only_to_the_original_signed_body_and_directory_member() {
+fn keyring_exceptions_apply_only_to_the_original_signed_body_and_directory_member() {
     use super::document::{Declaration, Family};
 
     let mut graph = Graph::default();
     for (name, id, version) in [
-        ("event", IdentityEvent, 2),
-        (DIRECTORY_V1, IdentityDirectory, 1),
-        ("directory-v2", IdentityDirectory, 2),
+        ("event", KeyringEvent, 2),
+        (DIRECTORY_V1, KeyringDirectory, 1),
+        ("directory-v2", KeyringDirectory, 2),
         (MEMBER_KEY_V1, DeviceSigningPublicKey, 1),
         ("signed-key", DeviceSigningPublicKey, 1),
-        ("operation", IdentityControlOperation, 1),
-        ("evidence", nook_app_common::ObjectId::IdentityProvenance, 1),
+        ("operation", KeyringControlOperation, 1),
+        ("evidence", nook_app_common::ObjectId::KeyringProvenance, 1),
     ] {
         graph.families.insert(
             name.into(),
@@ -211,7 +211,7 @@ fn identity_exceptions_apply_only_to_the_original_signed_body_and_directory_memb
         );
     }
 
-    let body = "nook_event_log::identity_control::wire::IdentityEventBody";
+    let body = "nook_event_log::keyring_control::wire::KeyringEventBody";
     assert!(
         graph
             .fixed_child((DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1))

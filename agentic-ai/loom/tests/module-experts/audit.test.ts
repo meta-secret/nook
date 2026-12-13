@@ -365,7 +365,7 @@ describe('module expert audit', () => {
     const contextualAuthenticationConsumers = [
       'nook-app/nook-web/nook-web-extension/src/background/service-worker/account-pickers.ts',
       'nook-app/nook-web/nook-web-extension/src/background/service-worker/authentication-workflow-routing.ts',
-      'nook-app/nook-web/nook-web-extension/src/background/service-worker/pairing-identity.ts',
+      'nook-app/nook-web/nook-web-extension/src/background/service-worker/pairing-keyring.ts',
       'nook-app/nook-web/nook-web-extension/src/background/service-worker/website-login-options-wire-adapter.ts',
       'nook-app/nook-web/nook-web-extension/src/content/autofill/state.ts',
       'nook-app/nook-web/nook-web-shared/src/extension/password-form-classified-observations.ts',
@@ -385,7 +385,7 @@ describe('module expert audit', () => {
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HelpPage.svelte',
     );
     expect(discoveredConsumerPaths).toContain(
-      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identities/LockedIdentityPanel.svelte',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/keyrings/LockedKeyringPanel.svelte',
     );
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SeparateKeyNotice.svelte',
@@ -400,7 +400,7 @@ describe('module expert audit', () => {
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/guided-cloud-creation.ts',
     );
     expect(discoveredConsumerPaths).toContain(
-      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identities/identity-cards.svelte.ts',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/keyrings/keyring-cards.svelte.ts',
     );
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/App.svelte',

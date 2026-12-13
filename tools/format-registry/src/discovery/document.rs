@@ -238,9 +238,12 @@ impl Graph {
     // The original 1.0.0 archive predates the explicit suffix. Restore only
     // the qualified name of a checked family member at that exact revision.
     pub(super) fn archive_path<'a>(&self, path: &'a str) -> &'a str {
+        let published = super::keyring::published_path(path);
         match self.versions.get(path) {
-            Some(payload) if payload.version.get() == 1 => path.strip_suffix("V1").unwrap_or(path),
-            _ => path,
+            Some(payload) if payload.version.get() == 1 => {
+                published.strip_suffix("V1").unwrap_or(published)
+            }
+            _ => published,
         }
     }
 

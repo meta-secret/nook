@@ -5,6 +5,7 @@ mod conversions;
 mod document;
 mod error;
 mod frozen;
+mod keyring;
 mod nested;
 mod released;
 mod serde_model;
@@ -25,36 +26,41 @@ type Result<T> = std::result::Result<T, DiscoveryError>;
 #[strum(serialize_all = "camelCase")]
 enum RootFormat {
     PendingSimpleGenesis,
-    PendingIdentityReconciliation,
-    LocalIdentityRecovery,
-    IdentityDirectory,
+    #[strum(serialize = "pendingIdentityReconciliation")]
+    PendingKeyringReconciliation,
+    #[strum(serialize = "localIdentityRecovery")]
+    LocalKeyringRecovery,
+    #[strum(serialize = "identityDirectory")]
+    KeyringDirectory,
     DeviceAccessProfile,
     PasskeySecret,
     SecretSearchCatalogBucket,
     GithubCheckpoint,
     VaultProjection,
     VaultEvent,
-    IdentityEvent,
-    LocalIdentityKeyring,
+    #[strum(serialize = "identityEvent")]
+    KeyringEvent,
+    #[strum(serialize = "localIdentityKeyring")]
+    LocalKeyStore,
     BrowserVault,
 }
 
 const ROOTS: &[(RootFormat, &str)] = &[
     (
         RootFormat::PendingSimpleGenesis,
-        "nook_wasm::storage::identity_record::simple_genesis::PendingSimpleGenesis",
+        "nook_wasm::storage::keyring::simple_genesis::PendingSimpleGenesis",
     ),
     (
-        RootFormat::PendingIdentityReconciliation,
-        "nook_wasm::storage::identity_record::reconciliation::progress::PendingIdentityReconciliation",
+        RootFormat::PendingKeyringReconciliation,
+        "nook_wasm::storage::keyring::reconciliation::progress::PendingKeyringReconciliation",
     ),
     (
-        RootFormat::LocalIdentityRecovery,
-        "nook_wasm::storage::identity_record::recovery::cleanup::LocalIdentityRecovery",
+        RootFormat::LocalKeyringRecovery,
+        "nook_wasm::storage::keyring::recovery::cleanup::LocalKeyringRecovery",
     ),
     (
-        RootFormat::IdentityDirectory,
-        "nook_auth2::auth::identity_directory::IdentityDirectory",
+        RootFormat::KeyringDirectory,
+        "nook_auth2::auth::keyring_directory::KeyringDirectory",
     ),
     (
         RootFormat::DeviceAccessProfile,
@@ -82,12 +88,12 @@ const ROOTS: &[(RootFormat, &str)] = &[
     ),
     (RootFormat::VaultEvent, "nook_event_log::event::VaultEvent"),
     (
-        RootFormat::IdentityEvent,
-        "nook_event_log::identity_control::wire::IdentityEvent",
+        RootFormat::KeyringEvent,
+        "nook_event_log::keyring_control::wire::KeyringEvent",
     ),
     (
-        RootFormat::LocalIdentityKeyring,
-        "nook_auth2::auth::local_identity_keyring::LocalIdentityKeyring",
+        RootFormat::LocalKeyStore,
+        "nook_auth2::auth::local_key_store::LocalKeyStore",
     ),
     (
         RootFormat::BrowserVault,
@@ -229,6 +235,11 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
         let mut definitions = BTreeMap::new();
         for dependency in graph.closure(path, true)? {
             let archived = graph.archive_path(&dependency);
+            if definitions.contains_key(archived) {
+                return Err(DiscoveryError::AmbiguousPath {
+                    path: archived.to_owned(),
+                });
+            }
             match graph.versions.get(&dependency) {
                 Some(child) if dependency != *path => {
                     let id = graph.family(&child.family)?.id;
@@ -254,6 +265,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                 }
                 serde_model::check_hooks(archived, &sh.definition)?;
                 let mut value = serde_model::definition(&sh.definition)?;
+                keyring::archive_members(&dependency, &mut value)?;
                 graph.archive_references(&mut value)?;
                 if let Some(name) = archived.rsplit("::").next() {
                     value["name"] = name.into();
@@ -474,7 +486,7 @@ pub mod versioned {
             Self(core::num::NonZeroU32::new(value).expect("positive version"))
         }
     }
-    pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, IdentityMountTarget, S3KeyPrefix, StoredVaultYaml }
+    pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, KeyringMountTarget, S3KeyPrefix, StoredVaultYaml }
     pub type Current<T> = <T as VersionFamily>::Current;
     pub trait Versioned: Sized {
         type Family;
@@ -777,7 +789,7 @@ pub struct RootV1(models::Children);
 pub enum RootVersions { V1(RootV1) }
 impl Versioned for RootV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = RootVersions; }
 impl VersionFamily for RootVersions {
-    const ID: ObjectId = ObjectId::IdentityMountTarget; type Current = RootV1;
+    const ID: ObjectId = ObjectId::KeyringMountTarget; type Current = RootV1;
     fn curr(self) -> Current<Self> { let Self::V1(value) = self; value }
 }
 "#;
@@ -852,7 +864,7 @@ impl VersionFamily for UnregisteredVersions {{
         let baseline = inventory(root, &graph, &roots)?;
         let current = baseline
             .iter()
-            .find(|item| item.id == ObjectId::IdentityMountTarget)
+            .find(|item| item.id == ObjectId::KeyringMountTarget)
             .ok_or(DiscoveryError::MissingLivePayload)?;
         assert_eq!(current.rust_type, "nook_wasm::RootV1");
         assert_eq!(current.wire["root"], "nook_wasm::Root");
@@ -884,11 +896,11 @@ impl VersionFamily for UnregisteredVersions {{
             after[&ObjectId::S3KeyPrefix]
         );
         assert_eq!(
-            before[&ObjectId::IdentityMountTarget],
-            after[&ObjectId::IdentityMountTarget]
+            before[&ObjectId::KeyringMountTarget],
+            after[&ObjectId::KeyringMountTarget]
         );
         assert_eq!(
-            before[&ObjectId::IdentityMountTarget]["definitions"]["models::Unregistered"]["versioned"],
+            before[&ObjectId::KeyringMountTarget]["definitions"]["models::Unregistered"]["versioned"],
             "s3-key-prefix"
         );
 
@@ -900,7 +912,7 @@ pub enum RootVersions { V1(RootV1), V2(RootV2) }
 impl Versioned for RootV1 { type Family = RootVersions; const VERSION: ObjectVersion = ObjectVersion::new(1); }
 impl Versioned for RootV2 { type Family = RootVersions; const VERSION: ObjectVersion = ObjectVersion::new(2); }
 impl VersionFamily for RootVersions {
-    const ID: ObjectId = ObjectId::IdentityMountTarget;
+    const ID: ObjectId = ObjectId::KeyringMountTarget;
     type Current = RootV2;
     fn curr(self) -> Current<Self> {
         match self { Self::V1(old) => old.upgrade(), Self::V2(value) => value }
@@ -924,14 +936,14 @@ impl From<RootV1> for RootV2 {
         let objects = inventory(root, &graph, &[("fixture", "nook_wasm::RootV2")])?;
         let root = objects
             .iter()
-            .find(|item| item.id == ObjectId::IdentityMountTarget)
+            .find(|item| item.id == ObjectId::KeyringMountTarget)
             .ok_or(DiscoveryError::MissingLivePayload)?;
         assert_eq!(root.version, ObjectVersion::new(2));
         assert_eq!(root.archive_path, "nook_wasm::RootV2");
         assert_eq!(root.historical.len(), 1);
         assert_eq!(
             root.historical[0].wire,
-            before[&ObjectId::IdentityMountTarget]
+            before[&ObjectId::KeyringMountTarget]
         );
 
         let family = "nook_wasm::RootVersions";
