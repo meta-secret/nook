@@ -51,8 +51,7 @@ manager imports keep "identities" for their person and address items.
   **Locked** (current identity), **Not active here** (stored on this
   browser), or **Other installation**.
 - Lock and Unlock act on the identity, never on a vault. **Unlock** asks for
-  this device's passkey (or, for an identity protected by a PIN, shows a PIN
-  field on the card) and leaves the hub with the card unlocked; **Lock**
+  this device's passkey and leaves the card unlocked. **Lock**
   locks it again. A vault row opens that vault (asking for the passkey first
   when the identity is locked). **Manage** unlocks if
   needed and opens the identity's Overview.

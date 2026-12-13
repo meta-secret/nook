@@ -58,9 +58,14 @@ Nook replaces that with device keys and deliberate consent:
   the vault for you.
 - **Open machinery.** The code, protocols, and trade-offs are built in the open.
 
-Setting up or changing protection requires a passkey with WebAuthn PRF.
-Existing PINs still unlock their original installations. GitHub,
-Google Drive, iCloud, S3-compatible storage, and local-folder sync are
+**Breaking change.** Local unlock requires a passkey with WebAuthn PRF.
+PIN-protected identities, V1 keyrings and V1 wrapped keys inside V2
+keyrings no longer open. Startup
+[removes obsolete local identity records](nook-app/.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope)
+before migration without recovering their secrets. If these were your
+only keys, the encrypted vault may be inaccessible.
+
+GitHub, Google Drive, iCloud, S3-compatible storage, and local-folder sync are
 available today. Google Drive stores one folder per keyring under
 `meta-secret-nook` in My Drive. Each vault has its own subfolder.
 iCloud syncs through a share. You authorize other accounts on the folder
@@ -173,7 +178,7 @@ keys or user handles, Nook stops the entire import before saving any changes.
 
 ### When you come back
 
-- Unlock with this browser's passkey/PIN-protected device keys. The website and the
+- Unlock with this browser's passkey-protected device keys. The website and the
   browser extension are separate apps, each with its own app key and passkey;
   the website only ever unlocks with its own.
 - To recover from a backup, first choose the keyring that owns your vaults.
@@ -230,8 +235,7 @@ join. An enrolled device must approve that request.
 
 The shipped browser stores a local identity directory, selected identity, and
 `local_identity_keyring_v1`. It opens the signing seed from the protected
-keyring. A standalone legacy seed cannot restore access. A verified
-unlock can [remove a matching duplicate](nook-app/.cortex/docs/spec/devices-and-access.md#persistence-boundary).
+keyring. A standalone seed cannot restore access.
 Local encrypted identity-to-vault grants are implemented for Simple vaults.
 Sentinel vaults still require their own quorum ceremony.
 

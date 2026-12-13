@@ -28,8 +28,9 @@ material are derived projection, interchange, or migration context. See
   - **What it is:** App-key-sealed connection state in IndexedDB
   - **Persists when locked?:** Yes — sealed credentials only
 - **Local app key**
-  - **What it is:** Identity-owned wrapped hybrid age key in `local_identity_keyring_v1`
-  - **Persists when locked?:** Ciphertext persists; plaintext does not
+  - **What it is:** The app's hybrid age key, derived or unwrapped by passkey
+  - **Persists when locked?:** Only derivation metadata or the wrapped key
+    remains in `local_identity_keyring_v1`.
 - **Unlocked session**
   - **What it is:** Vault keys + encrypted records in WASM; metadata page plus explicitly revealed records in Svelte
   - **Persists when locked?:** **No** — cleared on Lock
@@ -46,7 +47,7 @@ concepts:
 - device identities;
 - `auth:` envelopes;
 - member roster encryption;
-- passkey-PRF/PIN wrapping; and
+- passkey-PRF derivation and wrapping; and
 - vault key resolution.
 
 Sync providers remain separate replica credentials. They do not define how a
@@ -141,13 +142,12 @@ It never deletes:
   - On success, restore identity in WASM memory and continue the same unlock
     action automatically.
   - Keep `DeviceProtectionGate` in `PasskeyAuthOverlay` as the interactive
-    surface for PIN input, missing identity/passkey recovery, and failed or
+    surface for passkey recovery and failed or
     cancelled passkey attempts.
 - **Gate meaning:** Present **Device setup — Step 1 of 2**, not vault login.
   - Explain that it prepares or unlocks the browser's protected device identity.
   - Explain that vault selection, vault creation, or identity recovery follows.
-  - Require passkey PRF for setup or a change of protection. PIN input
-    only opens an existing PIN record.
+  - Require passkey PRF for setup, unlock and changes to protection.
   - Vault creation reuses that persisted choice and does not render another
     selector.
 - **Missing local passkey record:** Show **Authenticate** as the primary action.
@@ -188,9 +188,8 @@ It never deletes:
     also offers the explicit
     [Create a keyring](auth-providers.md#create-a-keyring-from-an-empty-drive-listing)
     action before device authorization.
-  - Each keyring's way in asks for this browser's key when it needs one:
-    its passkey, or the website's own passkey/PIN device gate. The website
-    never asks the extension for its key.
+  - Keyring recovery uses the website's passkey. The website never
+    asks the extension for its key.
   - A recovered or joined keyring keeps the provider and lands on the
     keyrings page; its vaults open from its card.
 - **Staged credential continuity:** Device authorization may reload sealed
@@ -214,19 +213,19 @@ It never deletes:
 ### Extension device session
 
 - **Session lifetime:** The extension has a separate, revocable device identity.
-  - After passkey or PIN authorization, keep it in WASM memory in an offscreen
+  - After passkey authorization, keep it in WASM memory in an offscreen
     document for 15 minutes.
   - Reopening the side panel or the authentication tab does not repeat the
     ceremony.
-- **Persistence boundary:** Never persist decrypted identity, PIN, or passkey
+- **Persistence boundary:** Never persist decrypted identity or passkey
   PRF output to `chrome.storage`.
   - Expiry or browser shutdown zeroizes the manager and requires authorization
     again.
 - **Separate apps:** The website and the extension are separate apps, each
-  with its own app key and passkey or PIN.
+  with its own app key and passkey.
   - Each app locks and unlocks on its own. A lock on one never locks the
     other.
-  - The website's **Unlock** asks only for the website's own passkey or PIN.
+  - The website's **Unlock** asks only for the website's own passkey.
     It never asks the extension for its key or waits on the extension.
 
 ---
@@ -302,7 +301,7 @@ unrelated vaults. See [unified-vault.md](unified-vault.md).
 - Reveal and secret copy decrypt exactly one full record. Hide, action
   completion, page/search replacement, and lock free it.
 - The wrapped device key and encrypted blobs remain after lock. The plaintext
-  device identity is zeroized and requires passkey or PIN authorization again
+  device identity is zeroized and requires passkey authorization again
   depending on the stored wrapper.
 - Sync provider tokens in `nook_auth` remain after lock. They are storage
   credentials, not vault keys.

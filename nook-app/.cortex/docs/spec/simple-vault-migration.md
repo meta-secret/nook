@@ -79,8 +79,9 @@ requires information from the browser.
 - **Does this vault need migration now?** The selected build checks the
   local vault against its target format when opening it. A matching vault
   opens directly. When a supported predecessor needs conversion, the app
-  offers migration and waits for consent. Browsing Releases leaves the
-  vault untouched.
+  offers migration and waits for consent. Browsing Releases does not
+  run a migration. [Obsolete key cleanup](#identity-and-provider-scope)
+  runs separately at database entry.
 
 For example, a build reporting `["baseline"]` uses the v3.0.1 format.
 A build reporting `["baseline", "isolated"]` targets isolated storage and
@@ -128,11 +129,10 @@ The inspector distinguishes the records that establish each observation.
   have independent schema versions that this check does not read.
 - The protected local keyring occupies the fixed `local_identity_keyring_v1`
   record in the same object store. The bounded WASM inspection skips
-  entry contents. It recognizes the released numeric `version: 1` with
-  top-level `entries` and the current tag `version: V2` with `data.entries`.
-  The picker uses numeric IDs `1` and `2` for formats `1.0.0` and `2.0.0`.
-  The V2 writer never stores a numeric `2` or repeats the keyring tag
-  inside `data`. Each wrapped app key has its own `version` and `data`.
+  entry contents. It recognizes `version: V2` with `data.entries`.
+  Numeric legacy headers report an unknown format. The picker reports
+  inventory ID `2` for format `2.0.0`. A matching header cannot prove that
+  each nested `wrappedAppKey` has the required V2 tag.
   A readable future discriminator can be reported even when its semantic
   version is unknown. An unreadable envelope leaves its version undetermined.
 - Keyring control records use `identity_event:` keys in the `events` store.
@@ -160,8 +160,8 @@ v1. Both profiles have an empty list of migration sources.
 
 The `simple-browser-keyring-v1` reader rejects version 2 of the protected
 envelope even when it recognizes the database layout. The
-`simple-browser-keyring-v2` reader supports both versions. Neither browsing
-releases nor checking this device rewrites an older keyring.
+current `simple-browser-keyring-v2` reader accepts only V2. Neither
+browsing releases nor checking this device rewrites an older keyring.
 
 The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates identities
@@ -252,7 +252,8 @@ profile directly. It needs consent to migrate a populated baseline. See the
 ```mermaid
 flowchart LR
     Old["Baseline-targeting release"] --> Source[("Original nook_db")]
-    Source -->|"Read five stores"| Migration["Rust migration"]
+    Source -->|"Delete obsolete singleton keys"| Cleaned["Cleaned source"]
+    Cleaned -->|"Read five stores"| Migration["Rust migration"]
     Migration -->|"Stage eligible records"| Candidate[("Generation 2")]
     Candidate -->|"Read back"| Verify["Compare against source"]
     Verify -->|"Pass and activate"| Current["Open in isolated-layout release"]
@@ -293,7 +294,8 @@ storage layouts in the example. The current compiled layouts are
 
 ### Preservation condition
 
-Model the source as a finite map from a pair of store name and record key to
+After [startup cleanup](#identity-and-provider-scope), model the source
+as a finite map from a pair of store name and record key to
 the stored value. Rust preserves each value's storage type, including a text
 list or a byte array. A target passes the preservation check exactly when its
 key set equals the source key set and each corresponding value compares
@@ -308,8 +310,8 @@ Readers apply the event's original schema and signature checks.
 The same equality preserves the wrapped device identity used by the unlock
 path. Passkey availability still depends on the browser and authenticator.
 
-Copy the original envelope during a layout change. Reading an older
-[keyring or event](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#migrating-one-persisted-object)
+Copy the admitted V2 keyring unchanged during a layout change. Reading
+an older [signed event](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#migrating-one-persisted-object)
 can produce the current Rust type in memory. Only a separate write
 uses the current encoding.
 
@@ -376,12 +378,30 @@ depends on the provider.
 
 ### Identity and provider scope
 
-Either `signing_seed` or `device_identity_secret` blocks generation
-migration even when a protected keyring exists. Never copy or silently
-delete either row. Resolve protection in the source release first.
-Only a [verified protected signer](devices-and-access.md#persistence-boundary)
-can authorize removal of its own duplicate during unlock.
-Never adopt a plaintext seed as the signer.
+**Breaking change.** Startup deletes obsolete identity records even
+while locked, before migration or unlock. In each existing `nook_db`
+and `nook_simple_generation_2` database, delete these keys from the
+`vault` store without reading their values. Repeat before upgrade.
+
+- `signing_seed`
+- `device_identity_secret`
+- `device_identity_wrapped`
+- `device_id`
+- `identity_record_v1`
+
+Never salvage, compare or copy these values. Stop on a cleanup failure.
+Leave the current keyring, identity directory, vaults, signed events
+and unrelated rows intact. The read-only release inspector does not
+perform cleanup.
+
+**Re-enrollment.** The current build requires a V2 keyring with V2
+passkey records. It cannot unlock or recover a PIN identity, a V1
+keyring or a V1 wrapped key inside V2. Unsupported records can block
+setup. For disposable development data, use a fresh browser profile
+and enroll with a PRF-capable passkey. To reset a disposable profile
+in place, clear only the test origin's site data. This deletes local
+vaults too. Re-enrollment alone cannot restore access to prior data.
+
 Pending outbox entries also block cutover because two
 writers could deliver the same queued work. Sync those edits first.
 

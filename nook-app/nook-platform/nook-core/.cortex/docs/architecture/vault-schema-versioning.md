@@ -49,8 +49,8 @@ vault save counter distinct from this value.
 - **Local identity keyring**
   - `LocalIdentityKeyringVersions::V2` stores `entries` in `data`
     without a second keyring version. Each `wrappedAppKey` has its
-    own tag. [Storage](#reading-and-saving-a-local-keyring) also
-    accepts the released V1 layout. V1 readers reject V2.
+    own tag. [Storage](#reading-and-saving-a-local-keyring) requires
+    V2 at both levels.
 - **Persisted object version**
   - The `vault-operation` family owns a stable `ObjectId`.
     Its concrete enum `VaultOperationV1` has version `1` in both
@@ -184,7 +184,7 @@ version 3 fails with `Unsupported`.
 - **Cryptographic choices.** A share algorithm tag or key protection
   selector chooses a cryptographic operation. Never use that choice
   as a migration version. For example, `WrappedDeviceIdentityVersions`
-  uses the outer family tag. Inside its V1 payload, the
+  uses the outer family tag. Inside its V2 payload, the
   [`protection` tag](../../../../nook-auth2/.cortex/docs/spec/cryptography.md#wrapped-device-identity-tags)
   selects the record type and its allowed algorithms.
 
@@ -210,7 +210,7 @@ independently.
   variant contains `SecretTypeVersions`.
 - **[Keyring](../../../../nook-auth2/src/auth/local_identity_keyring.rs).**
   Each `LocalIdentityKeyringV2` entry holds `WrappedDeviceIdentityVersions`.
-  The upgrade preserves the wrapped key without decrypting it.
+  Its only supported variant is `V2(WrappedDeviceIdentityV2)`.
 - **[Identity event](../../../../nook-event-log/src/identity_control/wire.rs).**
   `IdentityEventV2` stores `IdentityProvenanceVersions` directly.
   `IdentityProvenanceV2` stores `CreationRpIdVersions` in recorded evidence.
@@ -235,14 +235,12 @@ original keyring bytes unchanged.
 
 Serde can accept positional arrays and numeric variant indices.
 Keep checks for named objects and text tags private to storage.
-Only the released flat V1 layout permits a numeric version.
 Never dispatch through dynamic JSON maps or a custom family deserializer.
-Numeric `version: 1` has top-level `entries` and no family tag on
-`wrappedAppKey`. Tagged `"V2"` has `data.entries` and a family tag on
-each `wrappedAppKey`. Both retain the `protection` tag. Reject mixed
-layouts and tagged V1. When adding V3, extend the family and its
-conversions without duplicating payload shapes or adding a storage
-version selector.
+The physical key `local_identity_keyring_v1` stays unchanged. Require
+`"V2"` on the root and on each `data.entries[].wrappedAppKey`. Reject
+numeric headers, V1 tags and unsupported protection methods. Neither
+family has a V1 reader or upgrade path. The passkey protection record
+versions remain 3 and 4. See [startup cleanup and re-enrollment](../../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
 
 ### Reading an identity event
 
@@ -472,8 +470,8 @@ writes that preserve an existing copy.
   event carries the tag `"V2"`.
 - **Projection and keyring.** `schemas.vaultProjection` and
   `schemas.localIdentityKeyring` each pair inventory ID `2` with
-  contract version `2.0.0`. The stored tag is `"V2"`. Each retains
-  a reader for the released V1 layout.
+  contract version `2.0.0`. The stored tag is `"V2"`. Only the
+  projection retains its released V1 reader.
 - **Browser layout.** The tagged build reports its compiled target in
   `simple.vaultSchema`. Its initial declared associations are format
   `baseline` with version `1.0.0` and format `isolated` with version
@@ -547,11 +545,10 @@ or an explicitly frozen encoding.
 - A family field refers to the child's stable ID and its
   `{version:Vn,data}` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
-- Keep the released `WrappedDeviceIdentityV1` descriptor only while
-  its derived `protection` tag, record fields and permitted algorithm
-  spellings preserve the original contract. Check valid historical
-  records against the Rust codec. Never treat arbitrary enums as
-  interchangeable with strings.
+- Preserve the historical V1 descriptors for `WrappedDeviceIdentity`
+  and `LocalIdentityKeyring` in the archive only. Check both current
+  V2 payloads against the compiled Rust families. The passkey-only
+  wrapped key revision leaves the enclosing keyring format at `2.0.0`.
 - The registry checks the exact parent and child versions allowed in
   `tools/format-registry/src/discovery/frozen.rs`.
   An exception never carries over to a new parent version. The exact

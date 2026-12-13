@@ -65,7 +65,7 @@ Sentinel participants join only through an owner-issued invitation URL.
 
 - **Existing vault unlock**
   - **Choice or state:** Device protection
-  - **Transition:** Passkey/PIN gate runs **first** when a local vault already exists on this browser.
+  - **Transition:** Passkey gate runs **first** when a local vault already exists on this browser.
 - **Create Sentinel**
   - **Choice or state:** Name (carried), then Sentinel policy
   - **Transition:** Choose participant count `N` and unlock threshold `T`; do not create/open a vault yet.

@@ -58,7 +58,7 @@ Nook card. Conditional mediation is left to the browser.
   - Set user verification when the website requires or prefers it. `preferred`
     is the `WebAuthn` default, and accounts such as Google reject passkey
     sign-in without it. Only `discouraged` leaves the flag clear. Extension
-    sessions unlock only with a passkey or PIN, so an unlocked session vouches
+    sessions unlock only with a passkey, so an unlocked session vouches
     for the user. Rust owns this decision.
   - Expire that session after 15 minutes. A locked session shows the card's
     locked notice; the browser runs only on request.

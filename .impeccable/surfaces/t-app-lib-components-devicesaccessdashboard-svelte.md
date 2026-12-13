@@ -8,7 +8,7 @@ related_targets: ["nook-app/nook-web/nook-web-shared/src/vault-app/lib/component
 # Devices & access surface brief
 
 ## User and moment
-Someone who cannot remember which passkey manager, browser profile, PIN, device identity, or vault relationship they used. They may have no vault, a locked vault, or an open vault.
+Someone who cannot remember which passkey manager, browser profile, device identity, or vault relationship they used. They may have no vault, a locked vault, or an open vault.
 
 ## Direction
 A hairline schematic of the access chain as the subject: passkey, browser device key, vaults, connected by labeled relations. Each link carries one identifier, and selecting a link replaces one panel below with that link's evidence, so the relationship and its detail never drift apart. A quiet readout rail keeps the always-true status beside the schematic instead of explaining how to read the page.
