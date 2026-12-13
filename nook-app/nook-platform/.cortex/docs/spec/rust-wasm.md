@@ -152,10 +152,12 @@ Never add version wrappers, hand-written Serde implementations,
 visitors or intermediate readers for version selection.
 
 Set `Current` to the payload with the highest numeric `VERSION` in
-the family, regardless of variant order. Call `.curr()` in Rust to
-resolve the decoded value and its children. Keep numeric `ObjectVersion`
-values in migration requests and errors. Never select a storage
-version in JavaScript.
+the family, regardless of variant order. Use `family.version()?` for
+a checked lookup. Propagate `VersionError` when the payload exceeds
+`Current`. Never substitute the current version on error. Call `.curr()`
+to resolve the decoded value and its children directly. Keep
+`ObjectVersion` in migration requests and errors. Never select a
+storage version in JavaScript.
 
 Accept only the current internal contract. Reject retired shapes,
 missing required ID prefixes and absent required fields without aliases,
