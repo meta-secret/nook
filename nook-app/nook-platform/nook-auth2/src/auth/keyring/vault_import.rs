@@ -1,15 +1,15 @@
 //! Vault import and authenticated epoch reconciliation.
-use super::super::identity_dek_grant::IdentityVaultGrantReconciliation;
+use super::super::keyring_dek_grant::KeyringVaultGrantReconciliation;
 use super::*;
 #[cfg(test)]
-use crate::{IdentityVaultBinding, MemberLabelState};
+use crate::{KeyringVaultBinding, MemberLabelState};
 
-impl IdentityRecord {
+impl Keyring {
     pub fn reconcile_vault_member(
         mut self,
-        request: IdentityVaultReconciliation<'_>,
-    ) -> Result<Self, IdentityRecordRejection> {
-        let IdentityVaultReconciliation {
+        request: KeyringVaultReconciliation<'_>,
+    ) -> Result<Self, KeyringRejection> {
+        let KeyringVaultReconciliation {
             app_key,
             store_id,
             reconciliation,
@@ -19,10 +19,10 @@ impl IdentityRecord {
                 .members
                 .iter()
                 .find(|member| member.app_id == *app_key.app_id())
-                .ok_or(MultiDeviceError::IdentityEnrollmentRequired)?;
+                .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
             if matches!(
                 existing.binding_to_app_key(app_key),
-                IdentityMemberKeyBinding::DifferentKeyMaterial
+                KeyringMemberKeyBinding::DifferentKeyMaterial
             ) {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
                     "existing app id has different key material".to_owned(),
@@ -34,12 +34,12 @@ impl IdentityRecord {
                 .position(|entry| entry.store_id == *store_id)
                 .ok_or_else(|| {
                     MultiDeviceError::InvalidDeviceIdentity(
-                        "identity does not own this vault".to_owned(),
+                        "keyring does not own this vault".to_owned(),
                     )
                 })?;
             let vault_dek = self.vault_deks.get(vault_dek_index).ok_or_else(|| {
                 MultiDeviceError::InvalidDeviceIdentity(
-                    "identity does not own this vault".to_owned(),
+                    "keyring does not own this vault".to_owned(),
                 )
             })?;
             let next_epoch = vault_dek.next_epoch(&reconciliation.epoch_update)?;
@@ -62,12 +62,12 @@ impl IdentityRecord {
                 ));
             }
             if vault_dek.reconciliation_with(app_key, &authorized_members, &keys, &next_epoch)
-                == IdentityVaultGrantReconciliation::Current
+                == KeyringVaultGrantReconciliation::Current
             {
                 return Ok(());
             }
             let mut rewrapped =
-                IdentityVaultDek::wrap_vault_keys_for_members(WrapVaultKeysForMembersRequest {
+                KeyringVaultDek::wrap_vault_keys_for_members(WrapVaultKeysForMembersRequest {
                     keys: &keys,
                     members: &authorized_members,
                     store_id: store_id.clone(),
@@ -76,7 +76,7 @@ impl IdentityRecord {
             if *vault_dek != rewrapped {
                 let stored = self.vault_deks.get_mut(vault_dek_index).ok_or_else(|| {
                     MultiDeviceError::InvalidDeviceIdentity(
-                        "identity does not own this vault".to_owned(),
+                        "keyring does not own this vault".to_owned(),
                     )
                 })?;
                 *stored = rewrapped;
@@ -86,8 +86,8 @@ impl IdentityRecord {
         })();
         match result {
             Ok(()) => Ok(self),
-            Err(cause) => Err(IdentityRecordRejection {
-                identity: self,
+            Err(cause) => Err(KeyringRejection {
+                keyring: self,
                 cause,
             }),
         }
@@ -95,9 +95,9 @@ impl IdentityRecord {
 
     pub fn import_vault(
         mut self,
-        request: IdentityVaultImport<'_>,
-    ) -> Result<Self, IdentityRecordRejection> {
-        let IdentityVaultImport {
+        request: KeyringVaultImport<'_>,
+    ) -> Result<Self, KeyringRejection> {
+        let KeyringVaultImport {
             app_key,
             store_id,
             reconciliation,
@@ -107,10 +107,10 @@ impl IdentityRecord {
                 .members
                 .iter()
                 .find(|member| member.app_id == *app_key.app_id())
-                .ok_or(MultiDeviceError::IdentityEnrollmentRequired)?;
+                .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
             if matches!(
                 existing.binding_to_app_key(app_key),
-                IdentityMemberKeyBinding::DifferentKeyMaterial
+                KeyringMemberKeyBinding::DifferentKeyMaterial
             ) {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
                     "existing app id has different key material".to_owned(),
@@ -135,16 +135,13 @@ impl IdentityRecord {
                 ));
             }
             let mut vault_dek =
-                IdentityVaultDek::wrap_vault_keys_for_members(WrapVaultKeysForMembersRequest {
+                KeyringVaultDek::wrap_vault_keys_for_members(WrapVaultKeysForMembersRequest {
                     keys: &keys,
                     members: &authorized_members,
                     store_id: store_id,
                 })?;
             vault_dek.key_epoch = reconciliation.epoch_update.committed_epoch();
-            if matches!(
-                vault_dek.key_epoch,
-                IdentityVaultDekEpoch::PendingCheckpoint
-            ) {
+            if matches!(vault_dek.key_epoch, KeyringVaultDekEpoch::PendingCheckpoint) {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
                     "vault import requires a verified checkpoint".to_owned(),
                 ));
@@ -155,8 +152,8 @@ impl IdentityRecord {
         })();
         match result {
             Ok(()) => Ok(self),
-            Err(cause) => Err(IdentityRecordRejection {
-                identity: self,
+            Err(cause) => Err(KeyringRejection {
+                keyring: self,
                 cause,
             }),
         }
@@ -169,12 +166,12 @@ mod tests {
     #[test]
     fn stale_dek_observation_cannot_overwrite_rotated_epoch() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let store = StoreId::parse("store_abcdefghijk")?;
-        let opened_identity = identity.generate_vault_dek(store.clone())?;
-        identity = opened_identity.identity;
-        let original = opened_identity.keys;
+        let opened_keyring = keyring.generate_vault_dek(store.clone())?;
+        keyring = opened_keyring.keyring;
+        let original = opened_keyring.keys;
         let previous = event_id('a')?;
         let current = event_id('b')?;
         let previous_checkpoint = event_id('c')?;
@@ -183,52 +180,52 @@ mod tests {
         let rotated_reconciliation = reconciliation_for_keys(
             &app_key,
             &rotated,
-            IdentityVaultDekEpochUpdate::Rotate {
+            KeyringVaultDekEpochUpdate::Rotate {
                 previous_key_epoch: previous.clone(),
                 previous_checkpoint_ancestors: vec![previous_checkpoint.clone()],
                 key_epoch: current.clone(),
                 checkpoint: current_checkpoint,
             },
         )?;
-        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
+        keyring = keyring.reconcile_vault_member(KeyringVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &rotated_reconciliation,
         })?;
-        let reconciled_control_epoch = identity.control_epoch;
-        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
+        let reconciled_control_epoch = keyring.control_epoch;
+        keyring = keyring.reconcile_vault_member(KeyringVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &rotated_reconciliation,
         })?;
-        assert_eq!(identity.control_epoch, reconciled_control_epoch);
+        assert_eq!(keyring.control_epoch, reconciled_control_epoch);
 
         let stale = reconciliation_for_keys(
             &app_key,
             &original,
-            IdentityVaultDekEpochUpdate::Observe {
-                key_epoch: IdentityVaultDekEpoch::Known {
+            KeyringVaultDekEpochUpdate::Observe {
+                key_epoch: KeyringVaultDekEpoch::Known {
                     key_epoch: previous,
                     checkpoint: previous_checkpoint,
                 },
                 checkpoint_ancestors: Vec::new(),
             },
         )?;
-        let rejected = match identity.reconcile_vault_member(IdentityVaultReconciliation {
+        let rejected = match keyring.reconcile_vault_member(KeyringVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &stale,
         }) {
             Err(rejected) => rejected,
-            Ok(_) => anyhow::bail!("Rejected identity transition unexpectedly succeeded"),
+            Ok(_) => anyhow::bail!("Rejected keyring transition unexpectedly succeeded"),
         };
-        identity = rejected.identity;
+        keyring = rejected.keyring;
         assert!(matches!(
             rejected.cause,
             MultiDeviceError::StaleVaultDekEpoch { .. }
         ));
         assert_eq!(
-            identity.open_vault_dek(IdentityVaultKeyOpening {
+            keyring.open_vault_dek(KeyringVaultKeyOpening {
                 app_key: &app_key,
                 store_id: store
             })?,
@@ -238,12 +235,12 @@ mod tests {
     }
 
     #[test]
-    fn reconciliation_excludes_identity_member_revoked_from_vault() -> anyhow::Result<()> {
+    fn reconciliation_excludes_keyring_member_revoked_from_vault() -> anyhow::Result<()> {
         let active = AppKey::generate()?;
         let revoked = AppKey::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &active, MemberLabelState::Unnamed)?;
-        identity = identity.add_member(IdentityMember {
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &active, MemberLabelState::Unnamed)?;
+        keyring = keyring.add_member(KeyringMember {
             app_id: revoked.app_id().clone(),
             auth_id: revoked.auth_id(),
             public_key: revoked.public_key(),
@@ -251,14 +248,14 @@ mod tests {
             label: MemberLabelState::Unnamed,
         })?;
         let store = StoreId::parse("store_abcdefghijk")?;
-        let opened_identity = identity.generate_vault_dek(store.clone())?;
-        identity = opened_identity.identity;
+        let opened_keyring = keyring.generate_vault_dek(store.clone())?;
+        keyring = opened_keyring.keyring;
         let rotated = crate::VaultKeys::generate()?;
         let mut reconciliation = reconciliation_for_keys(
             &active,
             &rotated,
-            IdentityVaultDekEpochUpdate::Observe {
-                key_epoch: IdentityVaultDekEpoch::Known {
+            KeyringVaultDekEpochUpdate::Observe {
+                key_epoch: KeyringVaultDekEpoch::Known {
                     key_epoch: event_id('e')?,
                     checkpoint: event_id('f')?,
                 },
@@ -267,22 +264,22 @@ mod tests {
         )?;
         reconciliation.authorized_auth_ids = vec![active.auth_id()];
 
-        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
+        keyring = keyring.reconcile_vault_member(KeyringVaultReconciliation {
             app_key: &active,
             store_id: &store,
             reconciliation: &reconciliation,
         })?;
 
         assert_eq!(
-            identity.open_vault_dek(IdentityVaultKeyOpening {
+            keyring.open_vault_dek(KeyringVaultKeyOpening {
                 app_key: &active,
                 store_id: store.clone()
             })?,
             rotated
         );
         assert!(
-            identity
-                .open_or_generate_vault_dek(IdentityVaultKeyOpening {
+            keyring
+                .open_or_generate_vault_dek(KeyringVaultKeyOpening {
                     app_key: &revoked,
                     store_id: store
                 })
@@ -294,26 +291,26 @@ mod tests {
     #[test]
     fn same_dek_epoch_accepts_an_advanced_event_checkpoint() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let store = StoreId::parse("store_abcdefghijk")?;
-        let opened_identity = identity.generate_vault_dek(store.clone())?;
-        identity = opened_identity.identity;
-        let keys = opened_identity.keys;
+        let opened_keyring = keyring.generate_vault_dek(store.clone())?;
+        keyring = opened_keyring.keyring;
+        let keys = opened_keyring.keys;
         let key_epoch = event_id('a')?;
         let first_checkpoint = event_id('b')?;
         let advanced_checkpoint = event_id('c')?;
         let first = reconciliation_for_keys(
             &app_key,
             &keys,
-            IdentityVaultDekEpochUpdate::Rotate {
+            KeyringVaultDekEpochUpdate::Rotate {
                 previous_key_epoch: key_epoch.clone(),
                 previous_checkpoint_ancestors: vec![key_epoch.clone()],
                 key_epoch: key_epoch.clone(),
                 checkpoint: first_checkpoint.clone(),
             },
         )?;
-        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
+        keyring = keyring.reconcile_vault_member(KeyringVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &first,
@@ -322,15 +319,15 @@ mod tests {
         let advanced = reconciliation_for_keys(
             &app_key,
             &keys,
-            IdentityVaultDekEpochUpdate::Observe {
-                key_epoch: IdentityVaultDekEpoch::Known {
+            KeyringVaultDekEpochUpdate::Observe {
+                key_epoch: KeyringVaultDekEpoch::Known {
                     key_epoch: key_epoch.clone(),
                     checkpoint: advanced_checkpoint.clone(),
                 },
                 checkpoint_ancestors: vec![first_checkpoint.clone()],
             },
         )?;
-        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
+        keyring = keyring.reconcile_vault_member(KeyringVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &advanced,
@@ -339,34 +336,34 @@ mod tests {
         let stale = reconciliation_for_keys(
             &app_key,
             &keys,
-            IdentityVaultDekEpochUpdate::Observe {
-                key_epoch: IdentityVaultDekEpoch::Known {
+            KeyringVaultDekEpochUpdate::Observe {
+                key_epoch: KeyringVaultDekEpoch::Known {
                     key_epoch: key_epoch.clone(),
                     checkpoint: first_checkpoint,
                 },
                 checkpoint_ancestors: Vec::new(),
             },
         )?;
-        let rejected = match identity.reconcile_vault_member(IdentityVaultReconciliation {
+        let rejected = match keyring.reconcile_vault_member(KeyringVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &stale,
         }) {
             Err(rejected) => rejected,
-            Ok(_) => anyhow::bail!("Rejected identity transition unexpectedly succeeded"),
+            Ok(_) => anyhow::bail!("Rejected keyring transition unexpectedly succeeded"),
         };
-        identity = rejected.identity;
+        keyring = rejected.keyring;
         assert!(matches!(
             rejected.cause,
             MultiDeviceError::StaleVaultDekEpoch { .. }
         ));
 
-        let IdentityVaultBinding::Bound(dek) = identity.vault_dek(&store) else {
+        let KeyringVaultBinding::Bound(dek) = keyring.vault_dek(&store) else {
             anyhow::bail!("committed vault binding must remain")
         };
         assert_eq!(
             &dek.key_epoch,
-            &IdentityVaultDekEpoch::Known {
+            &KeyringVaultDekEpoch::Known {
                 key_epoch,
                 checkpoint: advanced_checkpoint,
             }
@@ -377,9 +374,9 @@ mod tests {
     fn reconciliation_for_keys(
         app_key: &AppKey,
         keys: &VaultKeys,
-        epoch_update: IdentityVaultDekEpochUpdate,
-    ) -> anyhow::Result<IdentityVaultDekReconciliation> {
-        Ok(IdentityVaultDekReconciliation {
+        epoch_update: KeyringVaultDekEpochUpdate,
+    ) -> anyhow::Result<KeyringVaultDekReconciliation> {
+        Ok(KeyringVaultDekReconciliation {
             secrets_envelope: app_key
                 .public_key()
                 .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
@@ -391,8 +388,8 @@ mod tests {
         })
     }
 
-    fn event_id(fill: char) -> anyhow::Result<IdentityVaultEventId> {
-        Ok(IdentityVaultEventId::parse(&format!(
+    fn event_id(fill: char) -> anyhow::Result<KeyringVaultEventId> {
+        Ok(KeyringVaultEventId::parse(&format!(
             "sha256u:{}",
             fill.to_string().repeat(43)
         ))?)

@@ -1,33 +1,33 @@
-//! Semantic comparison for identity-held vault DEK grants.
+//! Semantic comparison for keyring-held vault DEK grants.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::identity::{IdentityMember, IdentityVaultDek, IdentityVaultDekEpoch, MemberDekEnvelope};
+use super::keyring::{KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch, MemberDekEnvelope};
 use super::multi_device::{AppKey, VaultKeys};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum IdentityVaultGrantReconciliation {
+pub(super) enum KeyringVaultGrantReconciliation {
     Current,
     RewrapRequired,
 }
 
-impl IdentityVaultDek {
+impl KeyringVaultDek {
     #[must_use]
     pub(super) fn reconciliation_with(
         &self,
         app_key: &AppKey,
-        members: &[IdentityMember],
+        members: &[KeyringMember],
         keys: &VaultKeys,
-        key_epoch: &IdentityVaultDekEpoch,
-    ) -> IdentityVaultGrantReconciliation {
+        key_epoch: &KeyringVaultDekEpoch,
+    ) -> KeyringVaultGrantReconciliation {
         if &self.key_epoch != key_epoch
             || self.secrets_envelopes.len() != members.len()
             || self.members_envelopes.len() != members.len()
         {
-            return IdentityVaultGrantReconciliation::RewrapRequired;
+            return KeyringVaultGrantReconciliation::RewrapRequired;
         }
         let covers_members = |envelopes: &[MemberDekEnvelope]| {
             members.iter().all(|member| {
@@ -39,68 +39,67 @@ impl IdentityVaultDek {
             })
         };
         if !covers_members(&self.secrets_envelopes) || !covers_members(&self.members_envelopes) {
-            return IdentityVaultGrantReconciliation::RewrapRequired;
+            return KeyringVaultGrantReconciliation::RewrapRequired;
         }
-        let super::identity::IdentityVaultAppEnvelopes::Granted { secrets, members } =
+        let super::keyring::KeyringVaultAppEnvelopes::Granted { secrets, members } =
             self.app_envelopes(app_key.app_id())
         else {
-            return IdentityVaultGrantReconciliation::RewrapRequired;
+            return KeyringVaultGrantReconciliation::RewrapRequired;
         };
         if app_key.decrypt_envelope(&secrets.envelope).ok().as_ref() == Some(&keys.secrets_key)
             && app_key.decrypt_envelope(&members.envelope).ok().as_ref() == Some(&keys.members_key)
         {
-            IdentityVaultGrantReconciliation::Current
+            KeyringVaultGrantReconciliation::Current
         } else {
-            IdentityVaultGrantReconciliation::RewrapRequired
+            KeyringVaultGrantReconciliation::RewrapRequired
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AppKey, IdentityMember, IdentityVaultDek, IdentityVaultDekEpoch, VaultKeys};
-    use crate::{IdentityRecord, IdentityVaultEventId, MemberLabelState, StoreId};
+    use super::{AppKey, KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch, VaultKeys};
+    use crate::{Keyring, KeyringVaultEventId, MemberLabelState, StoreId};
     use std::mem;
 
     struct GrantFixture {
         app: AppKey,
-        members: Vec<IdentityMember>,
+        members: Vec<KeyringMember>,
         keys: VaultKeys,
-        grant: IdentityVaultDek,
+        grant: KeyringVaultDek,
     }
 
     impl GrantFixture {
         fn new() -> anyhow::Result<Self> {
             let app = AppKey::generate()?;
             let second = AppKey::generate()?;
-            let mut identity =
-                IdentityRecord::create_with_app_key("Personal", &app, MemberLabelState::Unnamed)?;
-            let peer =
-                IdentityRecord::create_with_app_key("Peer", &second, MemberLabelState::Unnamed)?;
-            identity.members.extend(peer.members);
-            let opened_identity =
-                identity.generate_vault_dek(StoreId::parse("store_abcdefghijk")?)?;
-            identity = opened_identity.identity;
-            let keys = opened_identity.keys;
-            let grant = identity
+            let mut keyring =
+                Keyring::create_with_app_key("Personal", &app, MemberLabelState::Unnamed)?;
+            let peer = Keyring::create_with_app_key("Peer", &second, MemberLabelState::Unnamed)?;
+            keyring.members.extend(peer.members);
+            let opened_keyring =
+                keyring.generate_vault_dek(StoreId::parse("store_abcdefghijk")?)?;
+            keyring = opened_keyring.keyring;
+            let keys = opened_keyring.keys;
+            let grant = keyring
                 .vault_deks
                 .pop()
                 .ok_or_else(|| anyhow::anyhow!("missing grant"))?;
             Ok(Self {
                 app,
-                members: identity.members,
+                members: keyring.members,
                 keys,
                 grant,
             })
         }
 
-        fn matches(&self, grant: &IdentityVaultDek) -> bool {
+        fn matches(&self, grant: &KeyringVaultDek) -> bool {
             grant.reconciliation_with(
                 &self.app,
                 &self.members,
                 &self.keys,
-                &IdentityVaultDekEpoch::PendingCheckpoint,
-            ) == super::IdentityVaultGrantReconciliation::Current
+                &KeyringVaultDekEpoch::PendingCheckpoint,
+            ) == super::KeyringVaultGrantReconciliation::Current
         }
     }
 
@@ -152,9 +151,9 @@ mod tests {
     #[test]
     fn epoch_or_either_key_mismatch_requires_rewrapping() -> anyhow::Result<()> {
         let mut fixture = GrantFixture::new()?;
-        let epoch = IdentityVaultDekEpoch::Known {
-            key_epoch: IdentityVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?,
-            checkpoint: IdentityVaultEventId::parse(&format!("sha256u:{}", "b".repeat(43)))?,
+        let epoch = KeyringVaultDekEpoch::Known {
+            key_epoch: KeyringVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?,
+            checkpoint: KeyringVaultEventId::parse(&format!("sha256u:{}", "b".repeat(43)))?,
         };
         assert_eq!(
             fixture.grant.reconciliation_with(
@@ -163,7 +162,7 @@ mod tests {
                 &fixture.keys,
                 &epoch
             ),
-            super::IdentityVaultGrantReconciliation::RewrapRequired
+            super::KeyringVaultGrantReconciliation::RewrapRequired
         );
         let different = crate::VaultKeys::generate()?;
         let original = mem::replace(&mut fixture.keys.secrets_key, different.secrets_key);

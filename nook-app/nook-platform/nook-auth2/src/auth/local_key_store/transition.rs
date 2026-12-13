@@ -1,5 +1,5 @@
-//! Owned keyring transitions preserve the prior usable owner on rejection.
-use super::{LocalIdentityKeyring, LocalIdentityKeyringEntryV2};
+//! Owned local key store transitions preserve the prior usable owner on rejection.
+use super::{LocalKeyStore, LocalKeyStoreEntryV2};
 use crate::{AppId, MultiDeviceError, WrappedDeviceIdentity};
 
 pub struct WrappedAppKeyReplacement<'a> {
@@ -9,13 +9,13 @@ pub struct WrappedAppKeyReplacement<'a> {
 
 #[derive(Debug, thiserror::Error)]
 #[error("{cause}")]
-pub struct KeyringEntryRejection {
-    pub entry: LocalIdentityKeyringEntryV2,
+pub struct LocalKeyStoreEntryRejection {
+    pub entry: LocalKeyStoreEntryV2,
     #[source]
     pub cause: MultiDeviceError,
 }
 
-impl KeyringEntryRejection {
+impl LocalKeyStoreEntryRejection {
     pub fn into_cause(self) -> MultiDeviceError {
         self.cause
     }
@@ -23,20 +23,20 @@ impl KeyringEntryRejection {
 
 #[derive(Debug, thiserror::Error)]
 #[error("{cause}")]
-pub struct KeyringRejection {
-    pub keyring: LocalIdentityKeyring,
+pub struct LocalKeyStoreRejection {
+    pub key_store: LocalKeyStore,
     #[source]
     pub cause: MultiDeviceError,
 }
 
-impl KeyringRejection {
+impl LocalKeyStoreRejection {
     pub fn into_cause(self) -> MultiDeviceError {
         self.cause
     }
 }
 
 #[derive(Debug)]
-pub struct RemovedLocalIdentityKey {
-    pub keyring: LocalIdentityKeyring,
-    pub entry: LocalIdentityKeyringEntryV2,
+pub struct RemovedLocalKey {
+    pub key_store: LocalKeyStore,
+    pub entry: LocalKeyStoreEntryV2,
 }

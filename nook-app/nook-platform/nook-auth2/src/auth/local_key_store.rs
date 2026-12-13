@@ -1,4 +1,4 @@
-//! Portable local keyring records for independently protected identities.
+//! Portable local key store records for independently protected keyrings.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -18,43 +18,44 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AgeArmoredCiphertext, AppId, AppKey, DeviceSigningPublicKey, DeviceSigningPublicKeyV1,
-    IdentityId, MultiDeviceError, MultiDeviceResult, SigningSeedHex, WrappedDeviceIdentity,
+    KeyringId, MultiDeviceError, MultiDeviceResult, SigningSeedHex, WrappedDeviceIdentity,
     WrappedDeviceIdentityVersions,
 };
 
 mod transition;
 pub use transition::{
-    KeyringEntryRejection, KeyringRejection, RemovedLocalIdentityKey, WrappedAppKeyReplacement,
+    LocalKeyStoreEntryRejection, LocalKeyStoreRejection, RemovedLocalKey, WrappedAppKeyReplacement,
 };
 
-pub enum LocalIdentityProtection<'a> {
-    Protected(&'a LocalIdentityKeyringEntryV2),
+pub enum LocalKeyProtection<'a> {
+    Protected(&'a LocalKeyStoreEntryV2),
     Unprotected,
 }
 
-impl<'a> LocalIdentityProtection<'a> {
-    pub fn require_protected(self) -> MultiDeviceResult<&'a LocalIdentityKeyringEntryV2> {
+impl<'a> LocalKeyProtection<'a> {
+    pub fn require_protected(self) -> MultiDeviceResult<&'a LocalKeyStoreEntryV2> {
         match self {
             Self::Protected(entry) => Ok(entry),
             Self::Unprotected => Err(MultiDeviceError::InvalidDeviceIdentity(
-                "Identity has no protected local keyring entry".to_owned(),
+                "Keyring has no protected local key store entry".to_owned(),
             )),
         }
     }
 }
 
-pub const LOCAL_IDENTITY_KEYRING_VERSION: ObjectVersion = LocalIdentityKeyring::VERSION;
+pub const LOCAL_KEY_STORE_VERSION: ObjectVersion = LocalKeyStore::VERSION;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LocalIdentityKeyringEntryV2 {
-    identity_id: IdentityId,
+pub struct LocalKeyStoreEntryV2 {
+    #[serde(rename = "identityId")]
+    keyring_id: KeyringId,
     app_id: AppId,
     wrapped_app_key: WrappedDeviceIdentityVersions,
     signing_seed_envelope: AgeArmoredCiphertext,
 }
 
-impl LocalIdentityKeyringEntryV2 {
+impl LocalKeyStoreEntryV2 {
     fn validate_protection(key: &WrappedDeviceIdentity) -> MultiDeviceResult<()> {
         key.validate_for_storage().map_err(|_| {
             MultiDeviceError::InvalidDeviceIdentity("invalid wrapped app key metadata".to_owned())
@@ -78,7 +79,7 @@ impl LocalIdentityKeyringEntryV2 {
     }
 
     pub fn protected(
-        identity_id: IdentityId,
+        keyring_id: KeyringId,
         app_key: &AppKey,
         wrapped_app_key: WrappedDeviceIdentity,
         signing_seed: &str,
@@ -87,7 +88,7 @@ impl LocalIdentityKeyringEntryV2 {
         let signing_public_key = DeviceSigningPublicKey::derive_from_seed(signing_seed)?;
         let signing_seed_envelope = app_key.seal_utf8(signing_seed)?;
         let entry = Self {
-            identity_id,
+            keyring_id,
             app_id: app_key.app_id().clone(),
             wrapped_app_key: wrapped_app_key.into(),
             signing_seed_envelope,
@@ -101,8 +102,8 @@ impl LocalIdentityKeyringEntryV2 {
     }
 
     #[must_use]
-    pub fn identity_id(&self) -> &IdentityId {
-        &self.identity_id
+    pub fn keyring_id(&self) -> &KeyringId {
+        &self.keyring_id
     }
 
     #[must_use]
@@ -134,9 +135,9 @@ impl LocalIdentityKeyringEntryV2 {
     pub fn replace_wrapped_app_key(
         mut self,
         request: WrappedAppKeyReplacement<'_>,
-    ) -> Result<Self, KeyringEntryRejection> {
+    ) -> Result<Self, LocalKeyStoreEntryRejection> {
         if self.app_id != *request.app_id {
-            return Err(KeyringEntryRejection {
+            return Err(LocalKeyStoreEntryRejection {
                 entry: self,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
                     "cannot replace a wrapped app key owned by a different app id".to_owned(),
@@ -144,7 +145,7 @@ impl LocalIdentityKeyringEntryV2 {
             });
         }
         if let Err(cause) = Self::validate_protection(&request.wrapped_app_key) {
-            return Err(KeyringEntryRejection { entry: self, cause });
+            return Err(LocalKeyStoreEntryRejection { entry: self, cause });
         }
         self.wrapped_app_key = request.wrapped_app_key.into();
         Ok(self)
@@ -153,7 +154,7 @@ impl LocalIdentityKeyringEntryV2 {
     fn require_matching_app_key(&self, app_key: &AppKey) -> MultiDeviceResult<()> {
         if self.app_id != *app_key.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "local identity keyring app id does not match the unlocked app key".to_owned(),
+                "local key store app id does not match the unlocked app key".to_owned(),
             ));
         }
         Ok(())
@@ -179,32 +180,32 @@ impl DeviceSigningPublicKeyV1 {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LocalIdentityKeyringV2 {
-    entries: Vec<LocalIdentityKeyringEntryV2>,
+pub struct LocalKeyStoreV2 {
+    entries: Vec<LocalKeyStoreEntryV2>,
 }
 
-pub type LocalIdentityKeyring = Current<LocalIdentityKeyringVersions>;
+pub type LocalKeyStore = Current<LocalKeyStoreVersions>;
 
-impl Versioned for LocalIdentityKeyringV2 {
-    type Family = LocalIdentityKeyringVersions;
+impl Versioned for LocalKeyStoreV2 {
+    type Family = LocalKeyStoreVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
-pub enum LocalIdentityKeyringVersions {
-    V2(LocalIdentityKeyringV2),
+pub enum LocalKeyStoreVersions {
+    V2(LocalKeyStoreV2),
 }
 
-impl From<LocalIdentityKeyringV2> for LocalIdentityKeyringVersions {
-    fn from(keyring: LocalIdentityKeyringV2) -> Self {
-        Self::V2(keyring)
+impl From<LocalKeyStoreV2> for LocalKeyStoreVersions {
+    fn from(key_store: LocalKeyStoreV2) -> Self {
+        Self::V2(key_store)
     }
 }
 
-impl VersionFamily for LocalIdentityKeyringVersions {
-    type Current = LocalIdentityKeyringV2;
-    const ID: ObjectId = ObjectId::LocalIdentityKeyring;
+impl VersionFamily for LocalKeyStoreVersions {
+    type Current = LocalKeyStoreV2;
+    const ID: ObjectId = ObjectId::LocalKeyStore;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -213,17 +214,17 @@ impl VersionFamily for LocalIdentityKeyringVersions {
     }
 
     fn curr(self) -> Current<Self> {
-        let Self::V2(mut keyring) = self;
-        keyring.entries = keyring
+        let Self::V2(mut key_store) = self;
+        key_store.entries = key_store
             .entries
             .into_iter()
-            .map(LocalIdentityKeyringEntryV2::curr)
+            .map(LocalKeyStoreEntryV2::curr)
             .collect();
-        keyring
+        key_store
     }
 }
 
-impl LocalIdentityKeyringV2 {
+impl LocalKeyStoreV2 {
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/local-identity-keyring.json");
 
@@ -237,20 +238,20 @@ impl LocalIdentityKeyringV2 {
         }
     }
 
-    pub fn from_entries(entries: Vec<LocalIdentityKeyringEntryV2>) -> MultiDeviceResult<Self> {
-        let keyring = Self { entries };
-        keyring.validate()?;
-        Ok(keyring)
+    pub fn from_entries(entries: Vec<LocalKeyStoreEntryV2>) -> MultiDeviceResult<Self> {
+        let key_store = Self { entries };
+        key_store.validate()?;
+        Ok(key_store)
     }
 
     pub fn validate(&self) -> MultiDeviceResult<()> {
-        let mut identity_ids = HashSet::with_capacity(self.entries.len());
+        let mut keyring_ids = HashSet::with_capacity(self.entries.len());
         let mut app_ids = HashSet::with_capacity(self.entries.len());
         for entry in &self.entries {
             entry.validate_for_storage()?;
-            if !identity_ids.insert(entry.identity_id()) {
-                return Err(MultiDeviceError::DuplicateIdentity {
-                    identity_id: entry.identity_id().to_string(),
+            if !keyring_ids.insert(entry.keyring_id()) {
+                return Err(MultiDeviceError::DuplicateKeyring {
+                    keyring_id: entry.keyring_id().to_string(),
                 });
             }
             if !app_ids.insert(entry.app_id()) {
@@ -263,31 +264,29 @@ impl LocalIdentityKeyringV2 {
     }
 
     #[must_use]
-    pub fn entries(&self) -> &[LocalIdentityKeyringEntryV2] {
+    pub fn entries(&self) -> &[LocalKeyStoreEntryV2] {
         &self.entries
     }
 
     #[must_use]
-    pub fn entry(&self, identity_id: &IdentityId) -> LocalIdentityProtection<'_> {
+    pub fn entry(&self, keyring_id: &KeyringId) -> LocalKeyProtection<'_> {
         match self
             .entries
             .iter()
-            .find(|entry| entry.identity_id() == identity_id)
+            .find(|entry| entry.keyring_id() == keyring_id)
         {
-            Some(entry) => LocalIdentityProtection::Protected(entry),
-            None => LocalIdentityProtection::Unprotected,
+            Some(entry) => LocalKeyProtection::Protected(entry),
+            None => LocalKeyProtection::Unprotected,
         }
     }
 
     pub fn replace_wrapped_app_key(
         mut self,
         request: WrappedAppKeyReplacement<'_>,
-    ) -> Result<Self, KeyringRejection> {
-        if let Err(cause) =
-            LocalIdentityKeyringEntryV2::validate_protection(&request.wrapped_app_key)
-        {
-            return Err(KeyringRejection {
-                keyring: self,
+    ) -> Result<Self, LocalKeyStoreRejection> {
+        if let Err(cause) = LocalKeyStoreEntryV2::validate_protection(&request.wrapped_app_key) {
+            return Err(LocalKeyStoreRejection {
+                key_store: self,
                 cause,
             });
         }
@@ -296,18 +295,18 @@ impl LocalIdentityKeyringV2 {
             .iter()
             .position(|entry| entry.app_id() == request.app_id)
         {
-            None => Err(KeyringRejection {
-                keyring: self,
+            None => Err(LocalKeyStoreRejection {
+                key_store: self,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
-                    "wrapped app key has no local keyring owner".to_owned(),
+                    "wrapped app key has no local key store owner".to_owned(),
                 ),
             }),
             Some(index) => {
                 let Some(entry) = self.entries.get_mut(index) else {
-                    return Err(KeyringRejection {
-                        keyring: self,
+                    return Err(LocalKeyStoreRejection {
+                        key_store: self,
                         cause: MultiDeviceError::InvalidDeviceIdentity(
-                            "wrapped app key has no local keyring owner".to_owned(),
+                            "wrapped app key has no local key store owner".to_owned(),
                         ),
                     });
                 };
@@ -317,10 +316,10 @@ impl LocalIdentityKeyringV2 {
         }
     }
 
-    pub fn insert(mut self, entry: LocalIdentityKeyringEntryV2) -> Result<Self, KeyringRejection> {
+    pub fn insert(mut self, entry: LocalKeyStoreEntryV2) -> Result<Self, LocalKeyStoreRejection> {
         match self.admit_insertion(&entry) {
-            Err(cause) => Err(KeyringRejection {
-                keyring: self,
+            Err(cause) => Err(LocalKeyStoreRejection {
+                key_store: self,
                 cause,
             }),
             Ok(()) => {
@@ -330,13 +329,13 @@ impl LocalIdentityKeyringV2 {
         }
     }
 
-    fn admit_insertion(&self, entry: &LocalIdentityKeyringEntryV2) -> MultiDeviceResult<()> {
+    fn admit_insertion(&self, entry: &LocalKeyStoreEntryV2) -> MultiDeviceResult<()> {
         entry.validate_for_storage()?;
-        match self.entry(entry.identity_id()) {
-            LocalIdentityProtection::Protected(_) => Err(MultiDeviceError::DuplicateIdentity {
-                identity_id: entry.identity_id().to_string(),
+        match self.entry(entry.keyring_id()) {
+            LocalKeyProtection::Protected(_) => Err(MultiDeviceError::DuplicateKeyring {
+                keyring_id: entry.keyring_id().to_string(),
             }),
-            LocalIdentityProtection::Unprotected => {
+            LocalKeyProtection::Unprotected => {
                 if self
                     .entries
                     .iter()
@@ -351,18 +350,18 @@ impl LocalIdentityKeyringV2 {
         }
     }
 
-    pub fn replace(mut self, entry: LocalIdentityKeyringEntryV2) -> Result<Self, KeyringRejection> {
+    pub fn replace(mut self, entry: LocalKeyStoreEntryV2) -> Result<Self, LocalKeyStoreRejection> {
         match self.admit_replacement(&entry) {
-            Err(cause) => Err(KeyringRejection {
-                keyring: self,
+            Err(cause) => Err(LocalKeyStoreRejection {
+                key_store: self,
                 cause,
             }),
             Ok(index) => {
                 let Some(existing) = self.entries.get_mut(index) else {
-                    return Err(KeyringRejection {
-                        keyring: self,
-                        cause: MultiDeviceError::IdentityNotFound {
-                            identity_id: entry.identity_id().to_string(),
+                    return Err(LocalKeyStoreRejection {
+                        key_store: self,
+                        cause: MultiDeviceError::KeyringNotFound {
+                            keyring_id: entry.keyring_id().to_string(),
                         },
                     });
                 };
@@ -372,66 +371,66 @@ impl LocalIdentityKeyringV2 {
         }
     }
 
-    fn admit_replacement(&self, entry: &LocalIdentityKeyringEntryV2) -> MultiDeviceResult<usize> {
+    fn admit_replacement(&self, entry: &LocalKeyStoreEntryV2) -> MultiDeviceResult<usize> {
         entry.validate_for_storage()?;
         self.validate()?;
-        let index = self.entry_index(entry.identity_id())?;
+        let index = self.entry_index(entry.keyring_id())?;
         let existing =
             self.entries
                 .get(index)
-                .ok_or_else(|| MultiDeviceError::IdentityNotFound {
-                    identity_id: entry.identity_id().to_string(),
+                .ok_or_else(|| MultiDeviceError::KeyringNotFound {
+                    keyring_id: entry.keyring_id().to_string(),
                 })?;
         if existing.app_id() != entry.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "cannot replace a local identity keyring entry with a different app id".to_owned(),
+                "cannot replace a local key store entry with a different app id".to_owned(),
             ));
         }
         Ok(index)
     }
 
-    fn entry_index(&self, identity_id: &IdentityId) -> MultiDeviceResult<usize> {
+    fn entry_index(&self, keyring_id: &KeyringId) -> MultiDeviceResult<usize> {
         self.entries
             .iter()
-            .position(|entry| entry.identity_id() == identity_id)
-            .ok_or_else(|| MultiDeviceError::IdentityNotFound {
-                identity_id: identity_id.to_string(),
+            .position(|entry| entry.keyring_id() == keyring_id)
+            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
+                keyring_id: keyring_id.to_string(),
             })
     }
 
-    /// Rebind a protected entry to the replicated identity it was adopted into.
-    pub fn rebind_identity(
+    /// Rebind a protected entry to the replicated keyring it was adopted into.
+    pub fn rebind_keyring(
         mut self,
-        local_identity_id: &IdentityId,
-        replicated_identity_id: &IdentityId,
-    ) -> Result<Self, KeyringRejection> {
+        local_keyring_id: &KeyringId,
+        replicated_keyring_id: &KeyringId,
+    ) -> Result<Self, LocalKeyStoreRejection> {
         let admitted = self.validate().and_then(|()| {
             if self
                 .entries
                 .iter()
-                .any(|entry| entry.identity_id() == replicated_identity_id)
+                .any(|entry| entry.keyring_id() == replicated_keyring_id)
             {
-                return Err(MultiDeviceError::ReplicatedIdentityAlreadyLocal {
-                    identity_id: replicated_identity_id.to_string(),
+                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
+                    keyring_id: replicated_keyring_id.to_string(),
                 });
             }
-            self.entry_index(local_identity_id)
+            self.entry_index(local_keyring_id)
         });
         match admitted {
             Ok(index) => match self.entries.get_mut(index) {
                 Some(entry) => {
-                    entry.identity_id = replicated_identity_id.clone();
+                    entry.keyring_id = replicated_keyring_id.clone();
                     Ok(self)
                 }
-                None => Err(KeyringRejection {
-                    keyring: self,
-                    cause: MultiDeviceError::IdentityNotFound {
-                        identity_id: local_identity_id.to_string(),
+                None => Err(LocalKeyStoreRejection {
+                    key_store: self,
+                    cause: MultiDeviceError::KeyringNotFound {
+                        keyring_id: local_keyring_id.to_string(),
                     },
                 }),
             },
-            Err(cause) => Err(KeyringRejection {
-                keyring: self,
+            Err(cause) => Err(LocalKeyStoreRejection {
+                key_store: self,
                 cause,
             }),
         }
@@ -439,17 +438,17 @@ impl LocalIdentityKeyringV2 {
 
     pub fn remove(
         mut self,
-        identity_id: &IdentityId,
-    ) -> Result<RemovedLocalIdentityKey, KeyringRejection> {
-        match self.entry_index(identity_id) {
-            Err(cause) => Err(KeyringRejection {
-                keyring: self,
+        keyring_id: &KeyringId,
+    ) -> Result<RemovedLocalKey, LocalKeyStoreRejection> {
+        match self.entry_index(keyring_id) {
+            Err(cause) => Err(LocalKeyStoreRejection {
+                key_store: self,
                 cause,
             }),
             Ok(index) => {
                 let entry = self.entries.remove(index);
-                Ok(RemovedLocalIdentityKey {
-                    keyring: self,
+                Ok(RemovedLocalKey {
+                    key_store: self,
                     entry,
                 })
             }
@@ -457,7 +456,7 @@ impl LocalIdentityKeyringV2 {
     }
 }
 
-impl Default for LocalIdentityKeyringV2 {
+impl Default for LocalKeyStoreV2 {
     fn default() -> Self {
         Self::empty()
     }
@@ -472,7 +471,7 @@ mod tests {
     use crate::ValidationError;
 
     struct ProtectedEntryFixture {
-        entry: LocalIdentityKeyringEntryV2,
+        entry: LocalKeyStoreEntryV2,
         app_key: AppKey,
         signing_public_key: DeviceSigningPublicKey,
     }
@@ -493,12 +492,11 @@ mod tests {
 
         fn new() -> anyhow::Result<Self> {
             let app_key = AppKey::generate()?;
-            let identity_id = IdentityId::generate()?;
+            let keyring_id = KeyringId::generate()?;
             let wrapped = Self::wrap(&app_key)?;
             let seed = "11".repeat(32);
             let signing_public_key = DeviceSigningPublicKey::derive_from_seed(&seed)?;
-            let entry =
-                LocalIdentityKeyringEntryV2::protected(identity_id, &app_key, wrapped, &seed)?;
+            let entry = LocalKeyStoreEntryV2::protected(keyring_id, &app_key, wrapped, &seed)?;
             Ok(Self {
                 entry,
                 app_key,
@@ -506,7 +504,7 @@ mod tests {
             })
         }
 
-        fn expect_invalid_identity<T>(
+        fn expect_invalid_device_identity<T>(
             result: MultiDeviceResult<T>,
             expected: &str,
         ) -> anyhow::Result<()> {
@@ -516,7 +514,7 @@ mod tests {
                     Ok(())
                 }
                 Err(error) => Err(error.into()),
-                Ok(_) => anyhow::bail!("Invalid identity operation unexpectedly succeeded"),
+                Ok(_) => anyhow::bail!("Invalid device identity operation unexpectedly succeeded"),
             }
         }
 
@@ -538,16 +536,16 @@ mod tests {
             "11".repeat(33),
             "zz".repeat(32),
         ] {
-            ProtectedEntryFixture::expect_invalid_seed(LocalIdentityKeyringEntryV2::protected(
-                entry.identity_id().clone(),
+            ProtectedEntryFixture::expect_invalid_seed(LocalKeyStoreEntryV2::protected(
+                entry.keyring_id().clone(),
                 &app_key,
                 entry.wrapped_app_key().clone(),
                 &seed,
             ))?;
         }
-        ProtectedEntryFixture::expect_invalid_identity(
+        ProtectedEntryFixture::expect_invalid_device_identity(
             entry.open_signing_seed(&AppKey::generate()?),
-            "local identity keyring app id does not match the unlocked app key",
+            "local key store app id does not match the unlocked app key",
         )?;
         Ok(())
     }
@@ -566,37 +564,42 @@ mod tests {
     }
 
     #[test]
-    fn keyring_rejects_shared_app_keys_and_duplicate_identities() -> anyhow::Result<()> {
+    fn key_store_rejects_shared_app_keys_and_duplicate_keyrings() -> anyhow::Result<()> {
         let ProtectedEntryFixture {
             entry: first,
             app_key,
             ..
         } = ProtectedEntryFixture::new()?;
-        let duplicate_identity = first.clone();
-        assert!(
-            LocalIdentityKeyring::from_entries(vec![first.clone(), duplicate_identity]).is_err()
-        );
+        let duplicate_keyring = first.clone();
+        assert!(LocalKeyStore::from_entries(vec![first.clone(), duplicate_keyring]).is_err());
 
-        let shared_app_key = LocalIdentityKeyringEntryV2::protected(
-            IdentityId::generate()?,
+        let shared_app_key = LocalKeyStoreEntryV2::protected(
+            KeyringId::generate()?,
             &app_key,
             first.wrapped_app_key().clone(),
             &"22".repeat(32),
         )?;
-        assert!(LocalIdentityKeyring::from_entries(vec![first, shared_app_key]).is_err());
+        assert!(LocalKeyStore::from_entries(vec![first, shared_app_key]).is_err());
         Ok(())
     }
 
     #[test]
-    fn keyring_roundtrip_preserves_only_wrapped_private_material() -> anyhow::Result<()> {
+    fn key_store_roundtrip_preserves_only_wrapped_private_material() -> anyhow::Result<()> {
         let ProtectedEntryFixture {
             entry,
             app_key,
             signing_public_key,
         } = ProtectedEntryFixture::new()?;
-        let keyring = LocalIdentityKeyring::from_entries(vec![entry])?;
-        let encoded = serde_json::to_string(&LocalIdentityKeyringVersions::from(keyring))?;
-        let decoded = serde_json::from_str::<LocalIdentityKeyringVersions>(&encoded)?.curr();
+        let key_store = LocalKeyStore::from_entries(vec![entry])?;
+        let encoded = serde_json::to_string(&LocalKeyStoreVersions::from(key_store))?;
+        assert!(encoded.contains(r#""identityId":"idn_"#));
+        assert!(
+            serde_json::from_str::<LocalKeyStoreVersions>(
+                &encoded.replace("identityId", "keyringId")
+            )
+            .is_err()
+        );
+        let decoded = serde_json::from_str::<LocalKeyStoreVersions>(&encoded)?.curr();
         decoded.validate()?;
 
         assert!(!encoded.contains(app_key.secret_string().as_str()));
@@ -605,11 +608,11 @@ mod tests {
             decoded
                 .entries()
                 .first()
-                .ok_or_else(|| anyhow::anyhow!("decoded keyring must contain its entry"))?
+                .ok_or_else(|| anyhow::anyhow!("decoded local key store must contain its entry"))?
                 .signing_public_key(&app_key)?,
             signing_public_key
         );
-        let rewritten = serde_json::to_string(&LocalIdentityKeyringVersions::from(decoded))?;
+        let rewritten = serde_json::to_string(&LocalKeyStoreVersions::from(decoded))?;
         assert_eq!(rewritten.cmp(&encoded), Ordering::Equal);
         Ok(())
     }
@@ -628,21 +631,21 @@ mod tests {
         let crate::PasskeyMemberSigner::Derived(seed) = material.signer() else {
             anyhow::bail!("expected a derived signer")
         };
-        let id = IdentityId::generate()?;
-        let entry = LocalIdentityKeyringEntryV2::protected(
+        let id = KeyringId::generate()?;
+        let entry = LocalKeyStoreEntryV2::protected(
             id.clone(),
             &AppKey::from_secret_str(material.identity_secret())?,
             material.record().clone(),
             seed.as_str(),
         )?;
-        let wire = serde_json::to_string(&LocalIdentityKeyringVersions::from(
-            LocalIdentityKeyring::empty().insert(entry)?,
+        let wire = serde_json::to_string(&LocalKeyStoreVersions::from(
+            LocalKeyStore::empty().insert(entry)?,
         ))?;
         assert!(!wire.contains(seed.as_str()));
         assert!(!wire.contains(material.identity_secret().as_str()));
-        let keyring = serde_json::from_str::<LocalIdentityKeyringVersions>(&wire)?.curr();
-        keyring.validate()?;
-        let entry = keyring.entry(&id).require_protected()?;
+        let key_store = serde_json::from_str::<LocalKeyStoreVersions>(&wire)?.curr();
+        key_store.validate()?;
+        let entry = key_store.entry(&id).require_protected()?;
         let key = entry.wrapped_app_key();
         assert!(
             key.unlock_passkey(&crate::PasskeyIdentityUnlock {
@@ -661,7 +664,7 @@ mod tests {
     }
 
     #[test]
-    fn keyring_rejects_inconsistent_passkey_metadata() -> anyhow::Result<()> {
+    fn key_store_rejects_inconsistent_passkey_metadata() -> anyhow::Result<()> {
         let fixture = ProtectedEntryFixture::new()?;
         let mut entry = fixture.entry.clone();
         let WrappedDeviceIdentityVersions::V2(WrappedDeviceIdentity::PasskeyWrappedLocal(record)) =
@@ -670,14 +673,14 @@ mod tests {
             anyhow::bail!("expected a wrapped identity")
         };
         record.version = crate::DeviceKeyProtectionVersion::PASSKEY_DERIVED;
-        let invalid = LocalIdentityKeyringVersions::from(LocalIdentityKeyringV2 {
+        let invalid = LocalKeyStoreVersions::from(LocalKeyStoreV2 {
             entries: vec![entry.clone()],
         });
         let encoded = serde_json::to_string(&invalid)?;
-        let parsed: LocalIdentityKeyringVersions = serde_json::from_str(&encoded)?;
+        let parsed: LocalKeyStoreVersions = serde_json::from_str(&encoded)?;
         assert!(parsed.curr().validate().is_err());
-        assert!(LocalIdentityKeyring::empty().insert(entry.clone()).is_err());
-        let valid = LocalIdentityKeyring::empty().insert(fixture.entry)?;
+        assert!(LocalKeyStore::empty().insert(entry.clone()).is_err());
+        let valid = LocalKeyStore::empty().insert(fixture.entry)?;
         assert!(valid.replace(entry).is_err());
         Ok(())
     }
@@ -693,7 +696,8 @@ mod tests {
         #[derive(Deserialize, Serialize)]
         #[serde(rename_all = "camelCase")]
         struct Entry {
-            identity_id: IdentityId,
+            #[serde(rename = "identityId")]
+            keyring_id: KeyringId,
             app_id: AppId,
             wrapped_app_key: DataFirst<WrappedDeviceIdentity>,
             signing_seed_envelope: AgeArmoredCiphertext,
@@ -705,40 +709,40 @@ mod tests {
         }
 
         let fixture = ProtectedEntryFixture::new()?;
-        let expected = serde_json::to_string(&LocalIdentityKeyringVersions::from(
-            LocalIdentityKeyring::empty().insert(fixture.entry.clone())?,
+        let expected = serde_json::to_string(&LocalKeyStoreVersions::from(
+            LocalKeyStore::empty().insert(fixture.entry.clone())?,
         ))?;
         let current = r#""wrappedAppKey":{"version":"V2","data":{"#;
         assert!(expected.contains(current));
         let retired = expected.replace(current, r#""wrappedAppKey":{"version":"V1","data":{"#);
-        assert!(serde_json::from_str::<LocalIdentityKeyringVersions>(&retired).is_err());
+        assert!(serde_json::from_str::<LocalKeyStoreVersions>(&retired).is_err());
         let reordered: DataFirst<Payload> = serde_json::from_str(&expected)?;
-        let family: LocalIdentityKeyringVersions =
+        let family: LocalKeyStoreVersions =
             serde_json::from_str(&serde_json::to_string(&reordered)?)?;
         let decoded = family.curr();
         decoded.validate()?;
-        let entry = decoded.entry(fixture.entry.identity_id());
+        let entry = decoded.entry(fixture.entry.keyring_id());
         let signing_key = entry
             .require_protected()?
             .signing_public_key(&fixture.app_key)?;
         assert_eq!(signing_key, fixture.signing_public_key);
-        let rewritten = serde_json::to_string(&LocalIdentityKeyringVersions::from(decoded))?;
+        let rewritten = serde_json::to_string(&LocalKeyStoreVersions::from(decoded))?;
         assert_eq!(rewritten.cmp(&expected), Ordering::Equal);
         Ok(())
     }
 
     #[test]
-    fn keyring_family_writes_only_the_current_tag() -> anyhow::Result<()> {
-        let current = LocalIdentityKeyring::empty();
-        let encoded = serde_json::to_string(&LocalIdentityKeyringVersions::from(current))?;
+    fn key_store_family_writes_only_the_current_tag() -> anyhow::Result<()> {
+        let current = LocalKeyStore::empty();
+        let encoded = serde_json::to_string(&LocalKeyStoreVersions::from(current))?;
         assert_eq!(encoded, r#"{"version":"V2","data":{"entries":[]}}"#);
-        let reopened: LocalIdentityKeyringVersions = serde_json::from_str(&encoded)?;
-        assert_eq!(reopened.curr(), LocalIdentityKeyring::empty());
+        let reopened: LocalKeyStoreVersions = serde_json::from_str(&encoded)?;
+        assert_eq!(reopened.curr(), LocalKeyStore::empty());
         Ok(())
     }
 
     #[test]
-    fn keyring_family_rejects_unknown_versions_and_duplicate_fields() {
+    fn key_store_family_rejects_unknown_versions_and_duplicate_fields() {
         for invalid in [
             r#"{"version":1,"entries":[]}"#,
             r#"{"version":"V1","data":{"version":1,"entries":[]}}"#,
@@ -748,7 +752,7 @@ mod tests {
             r#"{"data":{"entries":[],"entries":[]},"version":"V2"}"#,
             r#"{"data":{"entries":[]},"version":"V2","extra":true}"#,
         ] {
-            assert!(serde_json::from_str::<LocalIdentityKeyringVersions>(invalid).is_err());
+            assert!(serde_json::from_str::<LocalKeyStoreVersions>(invalid).is_err());
         }
     }
 
@@ -760,7 +764,7 @@ mod tests {
             entry.signing_seed_envelope.as_str()
         ));
         assert!(matches!(
-            LocalIdentityKeyring::from_entries(vec![entry]),
+            LocalKeyStore::from_entries(vec![entry]),
             Err(MultiDeviceError::Validation(
                 ValidationError::AgeArmoredInvalid
             ))
@@ -776,16 +780,16 @@ mod tests {
             signing_public_key,
         } = ProtectedEntryFixture::new()?;
         let protected_wire = serde_json::to_string(&entry)?;
-        let protected: LocalIdentityKeyringEntryV2 = serde_json::from_str(&protected_wire)?;
+        let protected: LocalKeyStoreEntryV2 = serde_json::from_str(&protected_wire)?;
         assert_eq!(protected.signing_public_key(&app_key)?, signing_public_key);
 
         let omitted_wire = format!(
             r#"{{"identityId":{},"appId":{},"wrappedAppKey":{}}}"#,
-            serde_json::to_string(entry.identity_id())?,
+            serde_json::to_string(entry.keyring_id())?,
             serde_json::to_string(entry.app_id())?,
             serde_json::to_string(&entry.wrapped_app_key)?,
         );
-        assert!(serde_json::from_str::<LocalIdentityKeyringEntryV2>(&omitted_wire).is_err());
+        assert!(serde_json::from_str::<LocalKeyStoreEntryV2>(&omitted_wire).is_err());
         Ok(())
     }
 
@@ -819,20 +823,20 @@ mod tests {
     #[test]
     fn rebinding_moves_one_entry_and_refuses_an_existing_target() -> anyhow::Result<()> {
         let entry = ProtectedEntryFixture::new()?.entry;
-        let local = entry.identity_id().clone();
-        let replicated = IdentityId::generate()?;
-        let keyring = LocalIdentityKeyring::from_entries(vec![entry])?;
-        let rebound = keyring.rebind_identity(&local, &replicated)?;
+        let local = entry.keyring_id().clone();
+        let replicated = KeyringId::generate()?;
+        let key_store = LocalKeyStore::from_entries(vec![entry])?;
+        let rebound = key_store.rebind_keyring(&local, &replicated)?;
         assert_eq!(rebound.entries().len(), 1);
         assert!(matches!(
             rebound.entry(&replicated),
-            LocalIdentityProtection::Protected(_)
+            LocalKeyProtection::Protected(_)
         ));
         assert!(matches!(
             rebound.entry(&local),
-            LocalIdentityProtection::Unprotected
+            LocalKeyProtection::Unprotected
         ));
-        assert!(rebound.rebind_identity(&replicated, &replicated).is_err());
+        assert!(rebound.rebind_keyring(&replicated, &replicated).is_err());
         Ok(())
     }
 }

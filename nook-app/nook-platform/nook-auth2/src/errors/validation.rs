@@ -309,7 +309,8 @@ pub enum ValidationError {
     SymmetricKeyInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationIdentityInviteIdInvalid)]
-    IdentityInviteIdInvalid,
+    #[strum_discriminants(serde(rename = "identityInviteIdInvalid"))]
+    KeyringInviteIdInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationSecretFingerprintKeyInvalid)]
     SecretFingerprintKeyInvalid,
@@ -327,7 +328,8 @@ pub enum ValidationError {
     Sha256HexInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationIdentityVaultEventIdInvalid)]
-    IdentityVaultEventIdInvalid,
+    #[strum_discriminants(serde(rename = "identityVaultEventIdInvalid"))]
+    KeyringVaultEventIdInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationDeviceSigningPublicKeyInvalid)]
     DeviceSigningPublicKeyInvalid,
@@ -498,7 +500,7 @@ impl ValidationKind {
             Self::RoutingNumberRequired => keys::ErrorsKey::ValidationRoutingNumberRequired,
             Self::RoutingNumberInvalid => keys::ErrorsKey::ValidationRoutingNumberInvalid,
             Self::SymmetricKeyInvalid => keys::ErrorsKey::ValidationSymmetricKeyInvalid,
-            Self::IdentityInviteIdInvalid => keys::ErrorsKey::ValidationIdentityInviteIdInvalid,
+            Self::KeyringInviteIdInvalid => keys::ErrorsKey::ValidationIdentityInviteIdInvalid,
             Self::SecretFingerprintKeyInvalid => {
                 keys::ErrorsKey::ValidationSecretFingerprintKeyInvalid
             }
@@ -508,7 +510,7 @@ impl ValidationKind {
                 keys::ErrorsKey::ValidationDeviceIdentitySecretInvalid
             }
             Self::Sha256HexInvalid => keys::ErrorsKey::ValidationSha256HexInvalid,
-            Self::IdentityVaultEventIdInvalid => {
+            Self::KeyringVaultEventIdInvalid => {
                 keys::ErrorsKey::ValidationIdentityVaultEventIdInvalid
             }
             Self::DeviceSigningPublicKeyInvalid => {
@@ -559,6 +561,14 @@ mod tests {
             assert!(!wire.contains("private"), "{wire}");
             assert_eq!(serde_json::from_str::<ValidationKind>(&wire)?, kind);
         }
+        assert_eq!(
+            serde_json::to_string(&ValidationKind::KeyringInviteIdInvalid)?,
+            r#""identityInviteIdInvalid""#
+        );
+        assert_eq!(
+            serde_json::to_string(&ValidationKind::KeyringVaultEventIdInvalid)?,
+            r#""identityVaultEventIdInvalid""#
+        );
         assert_eq!(
             serde_json::to_value(ValidationKind::S3AccessKeyIdRequired)?,
             serde_json::json!("s3AccessKeyIdRequired")

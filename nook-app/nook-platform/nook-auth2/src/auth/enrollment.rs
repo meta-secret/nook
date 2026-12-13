@@ -399,18 +399,18 @@ impl EnrollmentProvider {
     }
 }
 
-/// Identity an enrollment code invites the joining installation into. The
-/// provider is the mount through which the joiner reaches that identity's
-/// control log; no vault is named by the code.
+/// The enrollment code invites the installation into a keyring. Its provider
+/// grants access to the control log without naming a vault.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EnrollmentIdentityTarget {
-    pub identity_id: crate::IdentityId,
+pub struct EnrollmentKeyringTarget {
+    #[serde(rename = "identity_id")]
+    pub keyring_id: crate::KeyringId,
     pub label: String,
 }
 
-impl EnrollmentIdentityTarget {
+impl EnrollmentKeyringTarget {
     fn check(&self) -> EnrollmentResult<()> {
-        crate::IdentityId::parse(self.identity_id.as_str()).map_err(|_| {
+        crate::KeyringId::parse(self.keyring_id.as_str()).map_err(|_| {
             EnrollmentError::MissingField {
                 field: "identity_id",
             }
@@ -426,14 +426,14 @@ impl EnrollmentIdentityTarget {
     #[cfg(test)]
     pub(crate) fn fixture(label: &str) -> Self {
         Self {
-            identity_id: crate::IdentityId::test_fixture(),
+            keyring_id: crate::KeyringId::test_fixture(),
             label: label.to_owned(),
         }
     }
 }
 
 /// Ed25519 seed of a one-time invite key. The issuing member records the
-/// matching public key in the identity log; the code's holder proves the
+/// matching public key in the keyring log; the code's holder proves the
 /// invite by signing its own keys with this seed. Redacted in `Debug`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -457,7 +457,7 @@ impl InviteSigningSeed {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnrollmentInviteVault {
     pub store_id: crate::StoreId,
-    pub key_epoch: crate::IdentityVaultEventId,
+    pub key_epoch: crate::KeyringVaultEventId,
     pub secrets_key: crate::SymmetricKey,
     pub members_key: crate::SymmetricKey,
 }
@@ -472,12 +472,12 @@ impl EnrollmentInviteVault {
     }
 }
 
-/// One-time invitation into an identity, carried inside the passphrase-
-/// encrypted enrollment code. The joiner signs itself into the identity with
+/// One-time invitation into a keyring, carried inside the passphrase-
+/// encrypted enrollment code. The joiner signs itself into the keyring with
 /// the seed and takes every owned vault's DEK from here, with no approval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnrollmentInvite {
-    pub invite_id: crate::IdentityInviteId,
+    pub invite_id: crate::KeyringInviteId,
     pub signing_seed: InviteSigningSeed,
     pub vaults: Vec<EnrollmentInviteVault>,
 }
@@ -497,11 +497,11 @@ impl EnrollmentInvite {
     #[cfg(test)]
     pub(crate) fn fixture() -> crate::ValidationResult<Self> {
         Ok(Self {
-            invite_id: crate::IdentityInviteId::parse("inv_abcdefghijk")?,
+            invite_id: crate::KeyringInviteId::parse("inv_abcdefghijk")?,
             signing_seed: InviteSigningSeed::generate()?,
             vaults: vec![EnrollmentInviteVault {
                 store_id: crate::StoreId::parse("store_abcdefghijk")?,
-                key_epoch: crate::IdentityVaultEventId::parse(
+                key_epoch: crate::KeyringVaultEventId::parse(
                     "sha256u:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
                 )?,
                 secrets_key: crate::SymmetricKey::generate()?,
@@ -530,7 +530,7 @@ impl EnrollmentInvite {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrollmentIssueInput {
     pub providers: EnrollmentProviders,
-    pub identity: EnrollmentIdentityTarget,
+    pub keyring: EnrollmentKeyringTarget,
     pub invite: EnrollmentInvite,
     pub entry_id: String,
     pub issued_at: String,
@@ -539,7 +539,7 @@ pub struct EnrollmentIssueInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecryptedEnrollmentPayload {
     pub providers: EnrollmentProviders,
-    pub identity: EnrollmentIdentityTarget,
+    pub keyring: EnrollmentKeyringTarget,
     pub invite: EnrollmentInvite,
     pub entry_id: String,
     pub issued_at: String,
@@ -610,7 +610,8 @@ pub struct EnrollmentCodeEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct EnrollmentProviderPayload<P = EnrollmentProviders, I = EnrollmentInvite> {
     providers: P,
-    identity: EnrollmentIdentityTarget,
+    #[serde(rename = "identity")]
+    keyring: EnrollmentKeyringTarget,
     invite: I,
 }
 
@@ -889,12 +890,18 @@ mod tests {
         ));
         let payload = EnrollmentProviderPayload {
             providers: super::EnrollmentProviders::single(provider),
-            identity: super::EnrollmentIdentityTarget::fixture("Shared identity"),
+            keyring: super::EnrollmentKeyringTarget::fixture("Shared keyring"),
             invite: super::EnrollmentInvite::fixture()?,
         };
         let encoded = serde_json::to_vec(&payload)?;
+        let wire = std::str::from_utf8(&encoded)?;
+        assert!(
+            wire.contains(
+                r#""identity":{"identity_id":"idn_abcdefghijk","label":"Shared keyring"}"#
+            )
+        );
         let decoded: EnrollmentProviderPayload = serde_json::from_slice(&encoded)?;
-        assert_eq!(decoded.identity.label, "Shared identity");
+        assert_eq!(decoded.keyring.label, "Shared keyring");
         match decoded.providers.first().data() {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 storage_target_id,

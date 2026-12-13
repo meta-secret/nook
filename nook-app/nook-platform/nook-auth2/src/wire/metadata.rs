@@ -73,23 +73,23 @@ impl TryFrom<String> for Sha256Hex {
     }
 }
 
-/// Content-addressed event reference used to version an identity-owned vault DEK.
+/// Content-addressed event reference used to version a keyring-owned vault DEK.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String")]
-pub struct IdentityVaultEventId(String);
+pub struct KeyringVaultEventId(String);
 
-impl IdentityVaultEventId {
+impl KeyringVaultEventId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let value = raw.trim();
         let Some(digest) = value.strip_prefix("sha256u:") else {
-            return Err(ValidationError::IdentityVaultEventIdInvalid);
+            return Err(ValidationError::KeyringVaultEventIdInvalid);
         };
         if digest.len() != 43
             || !digest
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         {
-            return Err(ValidationError::IdentityVaultEventIdInvalid);
+            return Err(ValidationError::KeyringVaultEventIdInvalid);
         }
         Ok(Self(value.to_owned()))
     }
@@ -100,19 +100,19 @@ impl IdentityVaultEventId {
     }
 }
 
-impl fmt::Display for IdentityVaultEventId {
+impl fmt::Display for KeyringVaultEventId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl AsRef<str> for IdentityVaultEventId {
+impl AsRef<str> for KeyringVaultEventId {
     fn as_ref(&self) -> &str {
         &self.0
     }
 }
 
-impl TryFrom<String> for IdentityVaultEventId {
+impl TryFrom<String> for KeyringVaultEventId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
@@ -306,13 +306,13 @@ mod tests {
     }
 
     #[test]
-    fn identity_vault_event_id_parse_and_serde() -> anyhow::Result<()> {
-        let event_id = IdentityVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
+    fn keyring_vault_event_id_parse_and_serde() -> anyhow::Result<()> {
+        let event_id = KeyringVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
         assert!(
-            IdentityVaultEventId::parse(event_id.as_str().trim_start_matches("sha256u:")).is_err()
+            KeyringVaultEventId::parse(event_id.as_str().trim_start_matches("sha256u:")).is_err()
         );
-        assert!(IdentityVaultEventId::parse("sha256u:short").is_err());
-        let roundtripped: IdentityVaultEventId =
+        assert!(KeyringVaultEventId::parse("sha256u:short").is_err());
+        let roundtripped: KeyringVaultEventId =
             serde_json::from_str(&serde_json::to_string(&event_id)?)?;
         assert_eq!(roundtripped, event_id);
         Ok(())

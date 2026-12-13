@@ -34,7 +34,7 @@
 //! Portable vault authentication and key-access primitives.
 //!
 //! This crate owns the browser-independent security layer for Nook vaults:
-//! device identities, passkey-PRF wrapping after the platform ceremony,
+//! device identities, keyrings, passkey-PRF wrapping after the platform ceremony,
 //! member authorization rows, and the vault key material
 //! those mechanisms resolve. Storage providers and replication stay outside
 //! this crate.
@@ -65,8 +65,8 @@ pub use auth::device_key_protection::{
 pub use auth::enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
     EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEmail, EnrollmentEntryLabel,
-    EnrollmentIdentityTarget, EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance,
-    EnrollmentIssueInput, EnrollmentKdf, EnrollmentLinkInput, EnrollmentProvider,
+    EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput,
+    EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentLinkInput, EnrollmentProvider,
     EnrollmentProviderDataRef, EnrollmentProviders, EnrollmentState, GithubEnrollmentToken,
     InviteSigningSeed, JoinerIdentityKind, OAuthAccountIdentity, OAuthFileEnrollment,
     PersonalCredentialTransfer, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,
@@ -74,30 +74,29 @@ pub use auth::enrollment::{
     SharedEnrollmentProviderData, SharedOAuthPreset, SharedProviderGrant, SharedProviderType,
     TypedEnrollmentProvider,
 };
-pub use auth::identity::{
-    IdentityId, IdentityInviteId, IdentityMember, IdentityMemberKeyBinding,
-    IdentityMemberSigningUpdate, IdentityMemberVaultGrant, IdentityRecord, IdentityRecordRejection,
-    IdentityVaultAppEnvelopes, IdentityVaultBinding, IdentityVaultDek, IdentityVaultDekEpoch,
-    IdentityVaultDekEpochUpdate, IdentityVaultDekReconciliation, IdentityVaultImport,
-    IdentityVaultKeyOpening, IdentityVaultKeys, IdentityVaultReconciliation, MemberDekEnvelope,
+pub use auth::keyring::{
+    Keyring, KeyringId, KeyringInviteId, KeyringMember, KeyringMemberKeyBinding,
+    KeyringMemberSigningUpdate, KeyringMemberVaultGrant, KeyringRejection,
+    KeyringVaultAppEnvelopes, KeyringVaultBinding, KeyringVaultDek, KeyringVaultDekEpoch,
+    KeyringVaultDekEpochUpdate, KeyringVaultDekReconciliation, KeyringVaultImport,
+    KeyringVaultKeyOpening, KeyringVaultKeys, KeyringVaultReconciliation, MemberDekEnvelope,
 };
-pub use auth::identity_directory::{
-    AdoptedIdentityLabel, AppKeyIdentityMembership, DirectoryMemberSigningUpdate,
-    DirectoryOwnedVaultOpening, DirectoryVaultImport, FreshIdentityNaming, IdentityConnectionKey,
-    IdentityConnectionKeyRequest, IdentityCreation, IdentityDirectory, IdentityDirectoryRejection,
-    IdentityDirectoryResolution, IdentityDirectoryV1, IdentityDirectoryVaultKeys,
-    IdentityDirectoryVersions, IdentityInvitationBinding, IdentityInvitationBindingRequest,
-    IdentityPublicName, IdentitySelection, LocalIdentityKeyRetirement, LocalIdentityLog,
-    PublicKeyringLabel, PublicKeyringLabelError, PublicKeyringLabelErrorKind, RecoveryRetirement,
-    ReplicatedIdentityAddition, ReplicatedIdentityAdoption, ReplicatedIdentityMembership,
+pub use auth::keyring_directory::{
+    AdoptedKeyringLabel, AppKeyMembership, DirectoryMemberSigningUpdate,
+    DirectoryOwnedVaultOpening, DirectoryVaultImport, FreshKeyringNaming, KeyringConnectionKey,
+    KeyringConnectionKeyRequest, KeyringCreation, KeyringDirectory, KeyringDirectoryRejection,
+    KeyringDirectoryResolution, KeyringDirectoryV1, KeyringDirectoryVaultKeys,
+    KeyringDirectoryVersions, KeyringInvitationBinding, KeyringInvitationBindingRequest,
+    KeyringPublicName, KeyringSelection, LocalKeyRetirement, LocalKeyringLog, PublicKeyringLabel,
+    PublicKeyringLabelError, PublicKeyringLabelErrorKind, RecoveryRetirement,
+    ReplicatedKeyringAddition, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
     ReplicatedVaultGrant,
 };
 
-pub use auth::local_identity_keyring::{
-    KeyringEntryRejection, KeyringRejection, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
-    LocalIdentityKeyringEntryV2 as LocalIdentityKeyringEntry, LocalIdentityKeyringV2,
-    LocalIdentityKeyringVersions, LocalIdentityProtection, RemovedLocalIdentityKey,
-    WrappedAppKeyReplacement,
+pub use auth::local_key_store::{
+    LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore, LocalKeyStoreEntryRejection,
+    LocalKeyStoreEntryV2 as LocalKeyStoreEntry, LocalKeyStoreRejection, LocalKeyStoreV2,
+    LocalKeyStoreVersions, RemovedLocalKey, WrappedAppKeyReplacement,
 };
 #[cfg(any(test, feature = "mock-passkey"))]
 pub use auth::mock_passkey::{
@@ -106,7 +105,7 @@ pub use auth::mock_passkey::{
     MockPasskeyUserAuthorization, StoredMockPasskey,
 };
 pub use auth::{
-    EnrollmentKeyDerivationIterations, IdentityControlEpoch, MockPasskeyCredentialCount,
+    EnrollmentKeyDerivationIterations, KeyringControlEpoch, MockPasskeyCredentialCount,
     PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
     SentinelShareCount, SentinelShareIndex, SentinelThreshold,
 };
@@ -163,12 +162,12 @@ pub use records::{
 };
 pub use wire::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
-    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
-    IdentityVaultEventId, IsoTimestamp, MemberLabel, OpaqueCiphertext, ProviderSecretText,
-    Sha256Hex, SigningSeedHex, SymmetricKey,
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
+    KeyringVaultEventId, MemberLabel, OpaqueCiphertext, ProviderSecretText, Sha256Hex,
+    SigningSeedHex, SymmetricKey,
 };
 
-pub use auth::identity_genesis::IdentityVaultGenesisRecordsRequest;
+pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;
 
 pub use auth::multi_device::{
     BuildMembersRecordsRequest, DecryptMemberEntryRequest, EncryptMemberEntryRequest,

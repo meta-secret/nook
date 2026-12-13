@@ -1,34 +1,34 @@
-//! Causal epoch validation for identity-held vault DEK grants.
+//! Causal epoch validation for keyring-held vault DEK grants.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::identity::{IdentityVaultDek, IdentityVaultDekEpoch, IdentityVaultDekEpochUpdate};
+use super::keyring::{KeyringVaultDek, KeyringVaultDekEpoch, KeyringVaultDekEpochUpdate};
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 
-impl IdentityVaultDek {
+impl KeyringVaultDek {
     pub(super) fn next_epoch(
         &self,
-        update: &IdentityVaultDekEpochUpdate,
-    ) -> MultiDeviceResult<IdentityVaultDekEpoch> {
+        update: &KeyringVaultDekEpochUpdate,
+    ) -> MultiDeviceResult<KeyringVaultDekEpoch> {
         let next = match (&self.key_epoch, update) {
             (
-                IdentityVaultDekEpoch::PendingCheckpoint,
-                IdentityVaultDekEpochUpdate::Observe {
-                    key_epoch: key_epoch @ IdentityVaultDekEpoch::Known { .. },
+                KeyringVaultDekEpoch::PendingCheckpoint,
+                KeyringVaultDekEpochUpdate::Observe {
+                    key_epoch: key_epoch @ KeyringVaultDekEpoch::Known { .. },
                     ..
                 },
             ) => key_epoch.clone(),
             (
-                IdentityVaultDekEpoch::Known {
+                KeyringVaultDekEpoch::Known {
                     key_epoch: current_epoch,
                     checkpoint: current_checkpoint,
                 },
-                IdentityVaultDekEpochUpdate::Observe {
+                KeyringVaultDekEpochUpdate::Observe {
                     key_epoch:
-                        IdentityVaultDekEpoch::Known {
+                        KeyringVaultDekEpoch::Known {
                             key_epoch,
                             checkpoint,
                         },
@@ -38,28 +38,28 @@ impl IdentityVaultDek {
                 && (current_checkpoint == checkpoint
                     || checkpoint_ancestors.contains(current_checkpoint)) =>
             {
-                IdentityVaultDekEpoch::Known {
+                KeyringVaultDekEpoch::Known {
                     key_epoch: key_epoch.clone(),
                     checkpoint: checkpoint.clone(),
                 }
             }
             (
-                IdentityVaultDekEpoch::PendingCheckpoint,
-                IdentityVaultDekEpochUpdate::Rotate {
+                KeyringVaultDekEpoch::PendingCheckpoint,
+                KeyringVaultDekEpochUpdate::Rotate {
                     key_epoch,
                     checkpoint,
                     ..
                 },
-            ) => IdentityVaultDekEpoch::Known {
+            ) => KeyringVaultDekEpoch::Known {
                 key_epoch: key_epoch.clone(),
                 checkpoint: checkpoint.clone(),
             },
             (
-                IdentityVaultDekEpoch::Known {
+                KeyringVaultDekEpoch::Known {
                     key_epoch: current_epoch,
                     checkpoint: current_checkpoint,
                 },
-                IdentityVaultDekEpochUpdate::Rotate {
+                KeyringVaultDekEpochUpdate::Rotate {
                     previous_key_epoch,
                     previous_checkpoint_ancestors,
                     key_epoch,
@@ -72,15 +72,15 @@ impl IdentityVaultDek {
                     && (current_checkpoint == checkpoint
                         || previous_checkpoint_ancestors.contains(current_checkpoint))) =>
             {
-                IdentityVaultDekEpoch::Known {
+                KeyringVaultDekEpoch::Known {
                     key_epoch: key_epoch.clone(),
                     checkpoint: checkpoint.clone(),
                 }
             }
             (current, update) => {
                 let expected = match update {
-                    IdentityVaultDekEpochUpdate::Observe { key_epoch, .. } => key_epoch.label(),
-                    IdentityVaultDekEpochUpdate::Rotate {
+                    KeyringVaultDekEpochUpdate::Observe { key_epoch, .. } => key_epoch.label(),
+                    KeyringVaultDekEpochUpdate::Rotate {
                         previous_key_epoch, ..
                     } => previous_key_epoch.to_string(),
                 };
@@ -94,7 +94,7 @@ impl IdentityVaultDek {
     }
 }
 
-impl IdentityVaultDekEpoch {
+impl KeyringVaultDekEpoch {
     fn label(&self) -> String {
         match self {
             Self::PendingCheckpoint => "pending-checkpoint".to_owned(),
@@ -109,9 +109,9 @@ impl IdentityVaultDekEpoch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::IdentityVaultEventId;
+    use crate::KeyringVaultEventId;
 
-    impl IdentityVaultEventId {
+    impl KeyringVaultEventId {
         fn fixture(fill: char) -> MultiDeviceResult<Self> {
             Ok(Self::parse(&format!(
                 "sha256u:{}",
@@ -123,15 +123,15 @@ mod tests {
     #[test]
     fn rotation_accepts_a_verified_descendant_chain_across_missed_epochs() -> MultiDeviceResult<()>
     {
-        let original_epoch = IdentityVaultEventId::fixture('a')?;
-        let original_checkpoint = IdentityVaultEventId::fixture('b')?;
-        let intermediate_epoch = IdentityVaultEventId::fixture('c')?;
-        let intermediate_checkpoint = IdentityVaultEventId::fixture('d')?;
-        let current_epoch = IdentityVaultEventId::fixture('e')?;
-        let current_checkpoint = IdentityVaultEventId::fixture('f')?;
-        let grant = IdentityVaultDek {
+        let original_epoch = KeyringVaultEventId::fixture('a')?;
+        let original_checkpoint = KeyringVaultEventId::fixture('b')?;
+        let intermediate_epoch = KeyringVaultEventId::fixture('c')?;
+        let intermediate_checkpoint = KeyringVaultEventId::fixture('d')?;
+        let current_epoch = KeyringVaultEventId::fixture('e')?;
+        let current_checkpoint = KeyringVaultEventId::fixture('f')?;
+        let grant = KeyringVaultDek {
             store_id: crate::StoreId::parse("store_abcdefghijk")?,
-            key_epoch: IdentityVaultDekEpoch::Known {
+            key_epoch: KeyringVaultDekEpoch::Known {
                 key_epoch: original_epoch.clone(),
                 checkpoint: original_checkpoint.clone(),
             },
@@ -139,7 +139,7 @@ mod tests {
             members_envelopes: Vec::new(),
         };
 
-        let next = grant.next_epoch(&IdentityVaultDekEpochUpdate::Rotate {
+        let next = grant.next_epoch(&KeyringVaultDekEpochUpdate::Rotate {
             previous_key_epoch: intermediate_epoch.clone(),
             previous_checkpoint_ancestors: vec![
                 original_epoch,
@@ -153,7 +153,7 @@ mod tests {
 
         assert_eq!(
             next,
-            IdentityVaultDekEpoch::Known {
+            KeyringVaultDekEpoch::Known {
                 key_epoch: current_epoch,
                 checkpoint: current_checkpoint,
             }
@@ -164,12 +164,12 @@ mod tests {
     #[test]
     fn observation_accepts_current_or_descendant_checkpoint_without_mutating_grant()
     -> anyhow::Result<()> {
-        let epoch = IdentityVaultEventId::fixture('a')?;
-        let checkpoint = IdentityVaultEventId::fixture('b')?;
-        let advanced = IdentityVaultEventId::fixture('c')?;
-        let grant = IdentityVaultDek {
+        let epoch = KeyringVaultEventId::fixture('a')?;
+        let checkpoint = KeyringVaultEventId::fixture('b')?;
+        let advanced = KeyringVaultEventId::fixture('c')?;
+        let grant = KeyringVaultDek {
             store_id: crate::StoreId::parse("store_abcdefghijk")?,
-            key_epoch: IdentityVaultDekEpoch::Known {
+            key_epoch: KeyringVaultDekEpoch::Known {
                 key_epoch: epoch.clone(),
                 checkpoint: checkpoint.clone(),
             },
@@ -177,16 +177,16 @@ mod tests {
             members_envelopes: Vec::new(),
         };
         let before = grant.clone();
-        let same = IdentityVaultDekEpochUpdate::Observe {
+        let same = KeyringVaultDekEpochUpdate::Observe {
             key_epoch: grant.key_epoch.clone(),
             checkpoint_ancestors: Vec::new(),
         };
         assert_eq!(grant.next_epoch(&same)?, grant.key_epoch);
-        let next = IdentityVaultDekEpoch::Known {
+        let next = KeyringVaultDekEpoch::Known {
             key_epoch: epoch,
             checkpoint: advanced,
         };
-        let descendant = IdentityVaultDekEpochUpdate::Observe {
+        let descendant = KeyringVaultDekEpochUpdate::Observe {
             key_epoch: next.clone(),
             checkpoint_ancestors: vec![checkpoint],
         };
@@ -197,12 +197,12 @@ mod tests {
 
     #[test]
     fn stale_updates_preserve_exact_epoch_diagnostics_and_grant() -> anyhow::Result<()> {
-        let epoch = IdentityVaultEventId::fixture('a')?;
-        let checkpoint = IdentityVaultEventId::fixture('b')?;
-        let other = IdentityVaultEventId::fixture('c')?;
-        let grant = IdentityVaultDek {
+        let epoch = KeyringVaultEventId::fixture('a')?;
+        let checkpoint = KeyringVaultEventId::fixture('b')?;
+        let other = KeyringVaultEventId::fixture('c')?;
+        let grant = KeyringVaultDek {
             store_id: crate::StoreId::parse("store_abcdefghijk")?,
-            key_epoch: IdentityVaultDekEpoch::Known {
+            key_epoch: KeyringVaultDekEpoch::Known {
                 key_epoch: epoch.clone(),
                 checkpoint: checkpoint.clone(),
             },
@@ -213,8 +213,8 @@ mod tests {
         let actual_label = format!("{epoch}@{checkpoint}");
         for (update, expected_label) in [
             (
-                IdentityVaultDekEpochUpdate::Observe {
-                    key_epoch: IdentityVaultDekEpoch::Known {
+                KeyringVaultDekEpochUpdate::Observe {
+                    key_epoch: KeyringVaultDekEpoch::Known {
                         key_epoch: epoch.clone(),
                         checkpoint: other.clone(),
                     },
@@ -223,14 +223,14 @@ mod tests {
                 format!("{epoch}@{other}"),
             ),
             (
-                IdentityVaultDekEpochUpdate::Observe {
-                    key_epoch: IdentityVaultDekEpoch::PendingCheckpoint,
+                KeyringVaultDekEpochUpdate::Observe {
+                    key_epoch: KeyringVaultDekEpoch::PendingCheckpoint,
                     checkpoint_ancestors: Vec::new(),
                 },
                 "pending-checkpoint".to_owned(),
             ),
             (
-                IdentityVaultDekEpochUpdate::Rotate {
+                KeyringVaultDekEpochUpdate::Rotate {
                     previous_key_epoch: other.clone(),
                     previous_checkpoint_ancestors: Vec::new(),
                     key_epoch: other.clone(),

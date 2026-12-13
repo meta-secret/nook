@@ -1,40 +1,40 @@
-//! Vault authorization rows derived from an identity's complete app-key roster.
+//! Vault authorization rows derived from a keyring's complete app-key roster.
 
-use super::identity::IdentityRecord;
+use super::keyring::Keyring;
 use super::multi_device::{AuthRecordIssuance, VaultKeys};
 use crate::BuildMembersRecordsRequest;
 use crate::{MultiDeviceError, MultiDeviceResult, StoredSecretRecord, VaultMember};
 
-/// Authorize every member of an identity in a new Simple vault.
-/// Named values required by IdentityRecord::identity_vault_genesis_records.
-pub struct IdentityVaultGenesisRecordsRequest<'a> {
-    pub identity: &'a IdentityRecord,
+/// Authorize every member of a keyring in a new Simple vault.
+/// Named values required by Keyring::keyring_vault_genesis_records.
+pub struct KeyringVaultGenesisRecordsRequest<'a> {
+    pub keyring: &'a Keyring,
     pub keys: &'a VaultKeys,
     pub enrolled_at: &'a str,
 }
 
-impl IdentityRecord {
-    pub fn identity_vault_genesis_records(
-        request: IdentityVaultGenesisRecordsRequest<'_>,
+impl Keyring {
+    pub fn keyring_vault_genesis_records(
+        request: KeyringVaultGenesisRecordsRequest<'_>,
     ) -> MultiDeviceResult<Vec<StoredSecretRecord>> {
-        let IdentityVaultGenesisRecordsRequest {
-            identity,
+        let KeyringVaultGenesisRecordsRequest {
+            keyring,
             keys,
             enrolled_at,
         } = request;
-        if identity.members.is_empty() {
+        if keyring.members.is_empty() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "identity must have at least one app key before vault genesis".to_owned(),
+                "keyring must have at least one app key before vault genesis".to_owned(),
             ));
         }
-        let mut records = Vec::with_capacity(identity.members.len().saturating_mul(2));
-        let mut roster = Vec::with_capacity(identity.members.len());
-        for member in &identity.members {
+        let mut records = Vec::with_capacity(keyring.members.len().saturating_mul(2));
+        let mut roster = Vec::with_capacity(keyring.members.len());
+        for member in &keyring.members {
             if member.public_key.try_app_id()? != member.app_id
                 || member.public_key.auth_id()? != member.auth_id
             {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "identity member key material does not match its identifiers".to_owned(),
+                    "keyring member key material does not match its identifiers".to_owned(),
                 ));
             }
             records.push(
@@ -67,15 +67,15 @@ impl IdentityRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AppKey, IdentityMember, MemberLabelState, VaultRecordView};
+    use crate::{AppKey, KeyringMember, MemberLabelState, VaultRecordView};
 
     #[test]
-    fn genesis_authorizes_every_identity_member() -> anyhow::Result<()> {
+    fn genesis_authorizes_every_keyring_member() -> anyhow::Result<()> {
         let first = AppKey::generate()?;
         let second = AppKey::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &first, MemberLabelState::Unnamed)?;
-        identity = identity.add_member(IdentityMember {
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &first, MemberLabelState::Unnamed)?;
+        keyring = keyring.add_member(KeyringMember {
             app_id: second.app_id().clone(),
             auth_id: second.auth_id(),
             public_key: second.public_key(),
@@ -83,12 +83,11 @@ mod tests {
             label: MemberLabelState::Named("Phone".to_owned()),
         })?;
         let keys = crate::VaultKeys::generate()?;
-        let records =
-            IdentityRecord::identity_vault_genesis_records(IdentityVaultGenesisRecordsRequest {
-                identity: &identity,
-                keys: &keys,
-                enrolled_at: "genesis",
-            })?;
+        let records = Keyring::keyring_vault_genesis_records(KeyringVaultGenesisRecordsRequest {
+            keyring: &keyring,
+            keys: &keys,
+            enrolled_at: "genesis",
+        })?;
 
         for app_key in [&first, &second] {
             assert_eq!(

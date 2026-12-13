@@ -25,7 +25,7 @@ impl MemberLabelState {
 mod tests {
     use super::*;
     use crate::multi_device_api::{AppKey, MemberEntry};
-    use crate::{DeviceSigningPublicKey, IdentityMember};
+    use crate::{DeviceSigningPublicKey, KeyringMember};
 
     #[test]
     fn named_label_roundtrips_as_a_wire_string() -> anyhow::Result<()> {
@@ -35,18 +35,18 @@ mod tests {
         assert_eq!(encoded, "\"Laptop\"");
         assert_eq!(serde_json::from_str::<MemberLabelState>(&encoded)?, label);
 
-        let identity_member = IdentityMember {
+        let keyring_member = KeyringMember {
             app_id: app.app_id().clone(),
             auth_id: app.auth_id(),
             public_key: app.public_key(),
             signing_public_key: DeviceSigningPublicKey::Unavailable,
             label: label.clone(),
         };
-        let encoded_identity_member = serde_json::to_string(&identity_member)?;
-        assert!(encoded_identity_member.contains("\"label\":\"Laptop\""));
+        let encoded_keyring_member = serde_json::to_string(&keyring_member)?;
+        assert!(encoded_keyring_member.contains("\"label\":\"Laptop\""));
         assert_eq!(
-            serde_json::from_str::<IdentityMember>(&encoded_identity_member)?,
-            identity_member
+            serde_json::from_str::<KeyringMember>(&encoded_keyring_member)?,
+            keyring_member
         );
 
         let roster_member = MemberEntry {
@@ -74,21 +74,21 @@ mod tests {
         assert_eq!(encoded, "null");
         assert_eq!(serde_json::from_str::<MemberLabelState>(&encoded)?, label);
 
-        let identity_member = IdentityMember {
+        let keyring_member = KeyringMember {
             app_id: app.app_id().clone(),
             auth_id: app.auth_id(),
             public_key: app.public_key(),
             signing_public_key: DeviceSigningPublicKey::Unavailable,
             label: label.clone(),
         };
-        let mut identity_wire = serde_json::to_value(&identity_member)?;
-        assert!(identity_wire.get("label").is_none());
-        let serde_json::Value::Object(identity_fields) = &mut identity_wire else {
-            return Err(anyhow::anyhow!("identity member wire must be an object"));
+        let mut keyring_wire = serde_json::to_value(&keyring_member)?;
+        assert!(keyring_wire.get("label").is_none());
+        let serde_json::Value::Object(keyring_fields) = &mut keyring_wire else {
+            return Err(anyhow::anyhow!("keyring member wire must be an object"));
         };
-        identity_fields.insert("label".to_owned(), serde_json::Value::Null);
+        keyring_fields.insert("label".to_owned(), serde_json::Value::Null);
         assert_eq!(
-            serde_json::from_value::<IdentityMember>(identity_wire)?.label,
+            serde_json::from_value::<KeyringMember>(keyring_wire)?.label,
             MemberLabelState::Unnamed
         );
 
