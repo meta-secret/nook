@@ -9,15 +9,26 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify, Deserialize)]
-#[serde(try_from = "u32")]
+#[serde(try_from = "u32", into = "u32")]
 #[tsify(type = "0 | 1")]
-pub struct WebsiteLoginSaveOfferDecision(u32);
+#[repr(u32)]
+pub enum WebsiteLoginSaveOfferDecision {
+    Create = 0,
+    Update = 1,
+}
+
+impl From<WebsiteLoginSaveOfferDecision> for u32 {
+    fn from(decision: WebsiteLoginSaveOfferDecision) -> Self {
+        decision as u32
+    }
+}
 
 impl TryFrom<u32> for WebsiteLoginSaveOfferDecision {
     type Error = String;
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
-            decision @ (0 | 1) => Ok(Self(decision)),
+            0 => Ok(Self::Create),
+            1 => Ok(Self::Update),
             _ => Err("login-save offer decision is not supported".to_owned()),
         }
     }
@@ -174,7 +185,6 @@ mod tests {
         AuthenticationWorkflowKind, LoginAuthFieldPresence, LoginSaveCaptureBaseline,
         LoginSubmissionPageUrl,
     };
-    use anyhow::Error as AnyhowError;
     struct Fixture;
     impl Fixture {
         fn offer(decision: WebsiteLoginSaveOfferDecision) -> anyhow::Result<WebsiteLoginSaveOffer> {
@@ -203,10 +213,15 @@ mod tests {
     #[test]
     fn preserves_save_decisions_and_capture_baseline_across_offer_and_pending() -> anyhow::Result<()>
     {
-        for decision in [0, 1] {
-            let offer = Fixture::offer(
-                WebsiteLoginSaveOfferDecision::try_from(decision).map_err(AnyhowError::msg)?,
-            )?;
+        for (decision, wire) in [
+            (WebsiteLoginSaveOfferDecision::Create, 0_u32),
+            (WebsiteLoginSaveOfferDecision::Update, 1_u32),
+        ] {
+            assert_eq!(
+                serde_json::from_str::<u32>(&serde_json::to_string(&decision)?)?,
+                wire
+            );
+            let offer = Fixture::offer(decision)?;
             let response = WebsiteLoginSaveOfferResponse::OfferAvailable {
                 offer: offer.clone(),
             };
@@ -227,8 +242,7 @@ mod tests {
     }
     #[test]
     fn rejects_blank_offer_metadata_and_missing_capture_baseline() -> anyhow::Result<()> {
-        let valid =
-            Fixture::offer(WebsiteLoginSaveOfferDecision::try_from(0).map_err(AnyhowError::msg)?)?;
+        let valid = Fixture::offer(WebsiteLoginSaveOfferDecision::Create)?;
         let mut offer = valid.clone();
         offer.offer_id.clear();
         assert!(
@@ -316,8 +330,7 @@ mod tests {
     #[test]
     fn offer_selection_rejects_conflicting_source_duplicate_and_unbounded_indices()
     -> anyhow::Result<()> {
-        let valid =
-            Fixture::offer(WebsiteLoginSaveOfferDecision::try_from(0).map_err(AnyhowError::msg)?)?;
+        let valid = Fixture::offer(WebsiteLoginSaveOfferDecision::Create)?;
         for selection in [
             LoginSaveCaptureSelection::ExplicitAuthentication,
             LoginSaveCaptureSelection::SubmittedLogin {

@@ -1,6 +1,11 @@
 //! Direct browser evidence that filling a one-time code advances the ceremony.
 
-const INPUT_EVENT_ATTRIBUTES: &[&str] = &["oninput", "onchange"];
+#[derive(strum::EnumString)]
+#[strum(serialize_all = "lowercase", ascii_case_insensitive)]
+enum InputEventAttribute {
+    OnInput,
+    OnChange,
+}
 
 #[derive(Debug)]
 struct SubmitTokenMismatch;
@@ -72,9 +77,7 @@ impl AuthenticationControlText<'_> {
         let Some((attribute, handler)) = line.split_once('=') else {
             return false;
         };
-        INPUT_EVENT_ATTRIBUTES
-            .iter()
-            .any(|expected| attribute.trim().eq_ignore_ascii_case(expected))
+        attribute.trim().parse::<InputEventAttribute>().is_ok()
             && AuthenticationControlText::new(handler).handler_submits_form()
     }
 }

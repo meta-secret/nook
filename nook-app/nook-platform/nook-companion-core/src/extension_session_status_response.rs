@@ -7,8 +7,8 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum ExtensionSessionDeviceProtectionStatusWire {
     Loading,
     Missing,
@@ -48,9 +48,9 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
     }
 }
 
-impl Serialize for ExtensionSessionDeviceProtectionStatusWire {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u32(*self as u32)
+impl From<ExtensionSessionDeviceProtectionStatusWire> for u32 {
+    fn from(value: ExtensionSessionDeviceProtectionStatusWire) -> Self {
+        value as u32
     }
 }
 

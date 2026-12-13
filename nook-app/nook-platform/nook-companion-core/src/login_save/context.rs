@@ -1,6 +1,7 @@
 //! Non-secret browser scope and capture-time baseline for an ephemeral save offer.
 use super::outcome::{LoginAuthFieldPresence, LoginControlLabel};
 use crate::LoginSubmissionOrigin;
+use crate::browser_tab_target::WebScheme;
 use crate::{AuthenticationWorkflowKind, CompanionEpochMilliseconds};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -124,10 +125,10 @@ impl TryFrom<String> for LoginSubmissionPageUrl {
             return Err(LoginSaveContextError::InvalidUrl);
         };
         let parsed = Url::parse(&value).map_err(|_| LoginSaveContextError::InvalidUrl)?;
-        match parsed.scheme() {
-            "https" | "http" => {}
-            _ => return Err(LoginSaveContextError::InvalidUrl),
-        }
+        parsed
+            .scheme()
+            .parse::<WebScheme>()
+            .map_err(|_| LoginSaveContextError::InvalidUrl)?;
         let true =
             (parsed.has_host() && parsed.username().is_empty() && parsed.password().is_none())
         else {

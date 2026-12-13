@@ -8,32 +8,31 @@ use super::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Tsify, Deserialize)]
-#[serde(try_from = "u8")]
-pub struct AuthenticationFormObservationPriority(u8);
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Tsify, Deserialize,
+)]
+#[serde(try_from = "u8", into = "u8")]
+#[tsify(type = "number")]
+#[repr(u8)]
+pub enum AuthenticationFormObservationPriority {
+    #[default]
+    UsernameOrPasskeyOnly = 1,
+    PasswordForm = 2,
+    GenericPassword = 3,
+    CurrentPassword = 4,
+    OneTimeCode = 5,
+}
 
 impl AuthenticationFormObservationPriority {
-    const USERNAME_OR_PASSKEY_ONLY: Self = Self(1);
-    const PASSWORD_FORM: Self = Self(2);
-    const GENERIC_PASSWORD: Self = Self(3);
-    const CURRENT_PASSWORD: Self = Self(4);
-    const ONE_TIME_CODE: Self = Self(5);
-
     #[must_use]
     pub(crate) const fn value(self) -> u8 {
-        self.0
+        self as u8
     }
 }
 
 impl From<AuthenticationFormObservationPriority> for u8 {
     fn from(value: AuthenticationFormObservationPriority) -> Self {
         value.value()
-    }
-}
-
-impl Default for AuthenticationFormObservationPriority {
-    fn default() -> Self {
-        Self::USERNAME_OR_PASSKEY_ONLY
     }
 }
 
@@ -48,11 +47,11 @@ impl TryFrom<u8> for AuthenticationFormObservationPriority {
     )]
     fn try_from(value: u8) -> Result<Self, Self::Error> {
         match value {
-            1 => Ok(Self::USERNAME_OR_PASSKEY_ONLY),
-            2 => Ok(Self::PASSWORD_FORM),
-            3 => Ok(Self::GENERIC_PASSWORD),
-            4 => Ok(Self::CURRENT_PASSWORD),
-            5 => Ok(Self::ONE_TIME_CODE),
+            1 => Ok(Self::UsernameOrPasskeyOnly),
+            2 => Ok(Self::PasswordForm),
+            3 => Ok(Self::GenericPassword),
+            4 => Ok(Self::CurrentPassword),
+            5 => Ok(Self::OneTimeCode),
             value => Err(format!(
                 "invalid authentication form observation priority: {value}"
             )),
@@ -65,15 +64,15 @@ impl AuthenticationPageObservation {
     #[must_use]
     pub const fn form_priority(self) -> AuthenticationFormObservationPriority {
         if self.one_time_code_field_count.is_nonzero() {
-            AuthenticationFormObservationPriority::ONE_TIME_CODE
+            AuthenticationFormObservationPriority::OneTimeCode
         } else if self.current_password_field_count.is_nonzero() {
-            AuthenticationFormObservationPriority::CURRENT_PASSWORD
+            AuthenticationFormObservationPriority::CurrentPassword
         } else if self.generic_password_field_count.is_single() {
-            AuthenticationFormObservationPriority::GENERIC_PASSWORD
+            AuthenticationFormObservationPriority::GenericPassword
         } else if self.password_field_count().is_nonzero() {
-            AuthenticationFormObservationPriority::PASSWORD_FORM
+            AuthenticationFormObservationPriority::PasswordForm
         } else {
-            AuthenticationFormObservationPriority::USERNAME_OR_PASSKEY_ONLY
+            AuthenticationFormObservationPriority::UsernameOrPasskeyOnly
         }
     }
 }

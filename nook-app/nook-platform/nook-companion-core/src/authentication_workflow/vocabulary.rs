@@ -2,13 +2,13 @@
 
 //! Stable browser-companion vocabulary for authentication workflows.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationWorkflowKind {
     Login,
     Signup,
@@ -32,12 +32,9 @@ impl AuthenticationWorkflowKind {
     }
 }
 
-impl Serialize for AuthenticationWorkflowKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationWorkflowKind> for u32 {
+    fn from(value: AuthenticationWorkflowKind) -> Self {
+        value as u32
     }
 }
 
@@ -64,8 +61,8 @@ impl TryFrom<u32> for AuthenticationWorkflowKind {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationWorkflowStage {
     Credentials,
     SecondFactor,
@@ -89,12 +86,9 @@ impl AuthenticationWorkflowStage {
     }
 }
 
-impl Serialize for AuthenticationWorkflowStage {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationWorkflowStage> for u32 {
+    fn from(value: AuthenticationWorkflowStage) -> Self {
+        value as u32
     }
 }
 
@@ -121,8 +115,8 @@ impl TryFrom<u32> for AuthenticationWorkflowStage {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationWorkflowAction {
     ContinueWithNook,
     GeneratePassword,
@@ -164,12 +158,9 @@ impl AuthenticationWorkflowAction {
     }
 }
 
-impl Serialize for AuthenticationWorkflowAction {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationWorkflowAction> for u32 {
+    fn from(value: AuthenticationWorkflowAction) -> Self {
+        value as u32
     }
 }
 

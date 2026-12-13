@@ -535,10 +535,16 @@ mod tests {
 mod wasm_tests {
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
-    use nook_companion_core::AuthenticationWorkflowSelectedFacts;
-    #[cfg(all(test, target_arch = "wasm32"))]
-    #[cfg(all(test, target_arch = "wasm32"))]
     use nook_companion_core::ExtensionSessionStatusAvailability;
+    #[cfg(all(test, target_arch = "wasm32"))]
+    #[cfg(all(test, target_arch = "wasm32"))]
+    use nook_companion_core::{
+        AuthenticationApprovalRequirement, AuthenticationSavedLoginCapability,
+        AuthenticationWorkflowAction, AuthenticationWorkflowKind,
+        AuthenticationWorkflowSelectedFacts, AuthenticationWorkflowSnapshot,
+        AuthenticationWorkflowStage, ExtensionSessionDeviceProtectionStatusWire,
+        WebsiteLoginMatchAvailabilityKind,
+    };
     use std::fmt;
     #[cfg(all(test, target_arch = "wasm32"))]
     use tsify::Ts;
@@ -573,33 +579,20 @@ mod wasm_tests {
     #[derive(Serialize)]
     struct SessionStatusFixture {
         ok: bool,
-        status: u8,
+        status: ExtensionSessionDeviceProtectionStatusWire,
         #[serde(skip_serializing_if = "SessionFixtureDevice::omitted")]
         device: SessionFixtureDevice,
     }
 
     #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct WorkflowSnapshotFixture {
-        kind: u8,
-        stage: u8,
-        action: u8,
-        current_step: u8,
-        total_steps: u8,
-        approval_requirement: &'static str,
-        saved_login_capability: &'static str,
-        observation_index: u32,
-    }
-
-    #[derive(Serialize)]
     struct WorkflowFixture {
         ok: bool,
-        snapshot: WorkflowSnapshotFixture,
+        snapshot: AuthenticationWorkflowSnapshot,
     }
 
     #[derive(Serialize)]
     struct LoginMatchesFixture {
-        kind: &'static str,
+        kind: WebsiteLoginMatchAvailabilityKind,
         count: u32,
     }
 
@@ -619,19 +612,19 @@ mod wasm_tests {
 
     #[derive(Deserialize)]
     struct LoginMatchesResult {
-        kind: String,
+        kind: WebsiteLoginMatchAvailabilityKind,
         count: u32,
     }
 
     #[derive(Serialize)]
     struct LockedLoginOptionsFixture {
         ok: bool,
-        status: &'static str,
+        status: WebsiteLoginMatchAvailabilityKind,
     }
 
     #[derive(Deserialize)]
     struct LoginAvailabilityResult {
-        kind: String,
+        kind: WebsiteLoginMatchAvailabilityKind,
     }
 
     fn js_error(error: impl fmt::Display) -> wasm_bindgen::JsError {
@@ -657,10 +650,22 @@ mod wasm_tests {
     fn session_status_bridge_classifies_supported_device_states()
     -> Result<(), wasm_bindgen::JsError> {
         for (status, expected) in [
-            (0, ExtensionSessionStatusAvailability::Unavailable),
-            (4, ExtensionSessionStatusAvailability::Locked),
-            (5, ExtensionSessionStatusAvailability::Unavailable),
-            (7, ExtensionSessionStatusAvailability::Unavailable),
+            (
+                ExtensionSessionDeviceProtectionStatusWire::Loading,
+                ExtensionSessionStatusAvailability::Unavailable,
+            ),
+            (
+                ExtensionSessionDeviceProtectionStatusWire::Pin,
+                ExtensionSessionStatusAvailability::Locked,
+            ),
+            (
+                ExtensionSessionDeviceProtectionStatusWire::PinSetup,
+                ExtensionSessionStatusAvailability::Unavailable,
+            ),
+            (
+                ExtensionSessionDeviceProtectionStatusWire::Error,
+                ExtensionSessionStatusAvailability::Unavailable,
+            ),
         ] {
             let fixture = SessionStatusFixture {
                 ok: true,
@@ -676,7 +681,7 @@ mod wasm_tests {
         }
         let unlocked = SessionStatusFixture {
             ok: true,
-            status: 6,
+            status: ExtensionSessionDeviceProtectionStatusWire::Unlocked,
             device: SessionFixtureDevice::Identity(SessionDeviceFixture {
                 device_id: "device",
                 device_public_key: "public",
@@ -697,19 +702,19 @@ mod wasm_tests {
         let fixture = RuntimeResponseFixture {
             workflow: WorkflowFixture {
                 ok: true,
-                snapshot: WorkflowSnapshotFixture {
-                    kind: 0,
-                    stage: 0,
-                    action: 4,
-                    current_step: 1,
-                    total_steps: 3,
-                    approval_requirement: "explicit-user-approval",
-                    saved_login_capability: "fill-saved-login",
-                    observation_index: 0,
+                snapshot: AuthenticationWorkflowSnapshot {
+                    kind: AuthenticationWorkflowKind::Login,
+                    stage: AuthenticationWorkflowStage::Credentials,
+                    action: AuthenticationWorkflowAction::UsePasskey,
+                    current_step: 1.into(),
+                    total_steps: 3.into(),
+                    approval_requirement: AuthenticationApprovalRequirement::ExplicitUserApproval,
+                    saved_login_capability: AuthenticationSavedLoginCapability::FillSavedLogin,
+                    observation_index: 0.into(),
                 },
             },
             login_matches: LoginMatchesFixture {
-                kind: "ready",
+                kind: WebsiteLoginMatchAvailabilityKind::Ready,
                 count: 2,
             },
             selected_facts: AuthenticationWorkflowSelectedFacts::Selected {
@@ -722,7 +727,10 @@ mod wasm_tests {
         let js_output = decoded.js_value();
         let result: RuntimeResponseResult =
             serde_wasm_bindgen::from_value(js_output).map_err(js_error)?;
-        assert_eq!(result.login_matches.kind, "ready");
+        assert_eq!(
+            result.login_matches.kind,
+            WebsiteLoginMatchAvailabilityKind::Ready
+        );
         assert_eq!(result.login_matches.count, 2);
         Ok(())
     }
@@ -731,7 +739,7 @@ mod wasm_tests {
     -> Result<(), wasm_bindgen::JsError> {
         let js_input = serde_wasm_bindgen::to_value(&LockedLoginOptionsFixture {
             ok: true,
-            status: "locked",
+            status: WebsiteLoginMatchAvailabilityKind::Locked,
         })
         .map_err(js_error)?;
         let wire = Ts::new_unchecked(js_input);
@@ -739,7 +747,7 @@ mod wasm_tests {
         let js_output = decoded.js_value();
         let result: LoginAvailabilityResult =
             serde_wasm_bindgen::from_value(js_output).map_err(js_error)?;
-        assert_eq!(result.kind, "locked");
+        assert_eq!(result.kind, WebsiteLoginMatchAvailabilityKind::Locked);
         Ok(())
     }
 
@@ -751,7 +759,7 @@ mod wasm_tests {
         let result: LoginAvailabilityResult =
             serde_wasm_bindgen::from_value(js_output).map_err(js_error)?;
 
-        assert_eq!(result.kind, "unavailable");
+        assert_eq!(result.kind, WebsiteLoginMatchAvailabilityKind::Unavailable);
         Ok(())
     }
 

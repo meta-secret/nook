@@ -3,6 +3,7 @@ use super::{
     PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
 };
 use crate::AuthenticationFieldCount;
+use crate::browser_tab_target::WebScheme;
 use url::Url;
 
 impl AuthenticationAdvanceControlObservation {
@@ -52,7 +53,7 @@ impl AuthenticationAdvanceControlObservation {
                 AuthenticationUsernameEvidence::Explicit
             )
             && self.source_origin == "https://account.booking.com"
-            && destination.scheme() == "https"
+            && destination.scheme().parse::<WebScheme>() == Ok(WebScheme::Https)
             && destination.host_str() == Some("account.booking.com")
             && destination.path() == "/sign-in"
             && destination.fragment().is_none()

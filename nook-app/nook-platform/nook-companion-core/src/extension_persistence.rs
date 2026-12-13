@@ -7,27 +7,24 @@
 
 //! Portable classification of browser-collected extension persistence state.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Extension persistence area inspected by smoke and migration checks.
 #[wasm_bindgen]
 #[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum ExtensionPersistenceArea {
     Pairing = 0,
     EventLog = 1,
     Provider = 2,
 }
 
-impl Serialize for ExtensionPersistenceArea {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<ExtensionPersistenceArea> for u32 {
+    fn from(value: ExtensionPersistenceArea) -> Self {
+        value as u32
     }
 }
 

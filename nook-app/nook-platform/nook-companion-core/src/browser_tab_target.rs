@@ -25,6 +25,14 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use url::Url;
 
+/// Protocols eligible for website authentication after URL normalization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+pub(crate) enum WebScheme {
+    Http,
+    Https,
+}
+
 /// Active-tab URL as reported by the browser, before Rust classifies it.
 #[derive(Serialize, Deserialize, Tsify)]
 #[serde(tag = "kind", deny_unknown_fields)]
@@ -90,9 +98,9 @@ impl BrowserTabUrl {
         let Ok(url) = Url::parse(&text) else {
             return BrowserTabTarget::NonWeb;
         };
-        match url.scheme() {
-            "http" | "https" => WebTabTarget::admit(&url),
-            _ => BrowserTabTarget::NonWeb,
+        match url.scheme().parse::<WebScheme>() {
+            Ok(WebScheme::Http | WebScheme::Https) => WebTabTarget::admit(&url),
+            Err(_) => BrowserTabTarget::NonWeb,
         }
     }
 }

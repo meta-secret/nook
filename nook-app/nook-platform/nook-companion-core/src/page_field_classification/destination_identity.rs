@@ -1,5 +1,6 @@
 //! Canonical same-origin destination evidence for authentication controls.
 
+use crate::browser_tab_target::WebScheme;
 use percent_encoding::percent_decode_str;
 use url::Url;
 
@@ -55,14 +56,14 @@ pub struct InvalidControlDestination;
 impl CanonicalControlDestination {
     fn microsoft_authorization_route(destination: &Url) -> MicrosoftAuthorizationRoute {
         match (
-            destination.scheme(),
+            destination.scheme().parse::<WebScheme>(),
             destination.host_str(),
             destination.port_or_known_default(),
             destination.path(),
             destination.fragment(),
         ) {
             (
-                "https",
+                Ok(WebScheme::Https),
                 Some("login.live.com"),
                 Some(443),
                 "/oauth20_authorize.srf",
@@ -134,7 +135,7 @@ impl CanonicalControlDestination {
     }
 
     fn is_http_url(url: &Url) -> bool {
-        matches!(url.scheme(), "http" | "https")
+        url.scheme().parse::<WebScheme>().is_ok()
             && url.username().is_empty()
             && url.password().is_none()
             && url.host_str().is_some()
@@ -159,7 +160,7 @@ impl CanonicalControlDestination {
     }
 
     fn tesla_account_authorization_route(url: &Url) -> Option<String> {
-        if url.scheme() != "https"
+        if url.scheme().parse::<WebScheme>() != Ok(WebScheme::Https)
             || url.host_str() != Some("auth.tesla.com")
             || url.port_or_known_default() != Some(443)
             || url.path() != "/oauth2/v1/authorize"
@@ -194,7 +195,7 @@ impl CanonicalControlDestination {
     }
 
     fn amazon_claim_authentication_route(url: &Url) -> Option<String> {
-        if url.scheme() != "https"
+        if url.scheme().parse::<WebScheme>() != Ok(WebScheme::Https)
             || url.host_str() != Some("www.amazon.com")
             || url.port_or_known_default() != Some(443)
             || url.path() != "/ax/claim"
@@ -224,7 +225,7 @@ impl CanonicalControlDestination {
             .iter()
             .find(|(key, _)| key == "openid.return_to")
             .and_then(|(_, value)| Url::parse(value).ok())?;
-        if return_to.scheme() != "https"
+        if return_to.scheme().parse::<WebScheme>() != Ok(WebScheme::Https)
             || return_to.host_str() != Some("www.amazon.com")
             || return_to.port_or_known_default() != Some(443)
         {
@@ -377,7 +378,8 @@ impl CanonicalControlDestination {
             Some(value) => Some(CanonicalControlDestination::decode_component(value)?),
             None => None,
         };
-        let is_microsoft_consumer_login_root = destination.scheme() == "https"
+        let secure = destination.scheme().parse::<WebScheme>() == Ok(WebScheme::Https);
+        let is_microsoft_consumer_login_root = secure
             && destination.host_str() == Some("login.live.com")
             && destination.port_or_known_default() == Some(443)
             && decoded_path == "/";
@@ -421,11 +423,11 @@ impl CanonicalControlDestination {
         Ok(CanonicalControlDestination {
             path_identity,
             route_identity,
-            has_provider_authority: destination.scheme() == "https"
+            has_provider_authority: secure
                 && destination
                     .host_str()
                     .is_some_and(Self::host_is_registered_authentication_provider),
-            has_microsoft_provider_authority: destination.scheme() == "https"
+            has_microsoft_provider_authority: secure
                 && destination.host_str().is_some_and(|host| {
                     ["live.com", "microsoft.com", "microsoftonline.com"]
                         .iter()
