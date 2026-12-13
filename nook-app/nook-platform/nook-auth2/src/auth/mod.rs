@@ -484,25 +484,21 @@ pub mod mock_passkey {
             validate_prf_input(&request.prf_input)?;
 
             let credential_id = self.match_credential_id(request)?;
-            let credential = self
-                .credentials
+            self.credentials
                 .get_mut(&credential_id)
-                .ok_or(MockPasskeyError::NoMatchingCredential)?;
-            if credential.rp_id != request.rp_id {
-                return Err(MockPasskeyError::RpIdMismatch);
-            }
-            credential.sign_count = credential.sign_count.saturating_add(1);
-
-            let assertion = MockPasskeyAssertion {
-                credential_id: credential.credential_id.clone(),
-                user_handle: credential.user_handle.clone(),
-                prf_output: Zeroizing::new(evaluate_mock_prf(
-                    &credential.secret,
-                    &request.prf_input,
-                )),
-                sign_count: credential.sign_count,
-            };
-            Ok(assertion)
+                .ok_or(MockPasskeyError::NoMatchingCredential)
+                .map(|credential| {
+                    credential.sign_count = credential.sign_count.saturating_add(1);
+                    MockPasskeyAssertion {
+                        credential_id: credential.credential_id.clone(),
+                        user_handle: credential.user_handle.clone(),
+                        prf_output: Zeroizing::new(evaluate_mock_prf(
+                            &credential.secret,
+                            &request.prf_input,
+                        )),
+                        sign_count: credential.sign_count,
+                    }
+                })
         }
 
         #[must_use]
@@ -543,16 +539,15 @@ pub mod mock_passkey {
             if request.allow_credentials.is_empty() {
                 let mut candidates = self
                     .credentials
-                    .values()
-                    .filter(|credential| credential.rp_id == request.rp_id)
-                    .map(|credential| credential.credential_id.clone());
-                let credential_id = candidates
+                    .iter()
+                    .filter(|(_, credential)| credential.rp_id == request.rp_id);
+                let (credential_id, _) = candidates
                     .next()
                     .ok_or(MockPasskeyError::NoMatchingCredential)?;
                 if candidates.next().is_some() {
                     return Err(MockPasskeyError::AmbiguousDiscoverableCredential);
                 }
-                return Ok(credential_id);
+                return Ok(credential_id.clone());
             }
 
             let mut saw_wrong_rp = false;
@@ -817,6 +812,29 @@ pub mod mock_passkey {
             );
 
             assert!(matches!(result, Err(MockPasskeyError::RpIdMismatch)));
+            assert_eq!(
+                authenticator
+                    .credential(registration.credential_id())?
+                    .sign_count(),
+                0
+            );
+            let discoverable = authenticator.authenticate(
+                &MockPasskeyAssertionRequest::discoverable(
+                    "example.com",
+                    WebAuthnPrfInput::deterministic().as_ref().to_vec(),
+                ),
+                MockPasskeyUserAuthorization::Approved,
+            );
+            assert!(matches!(
+                discoverable,
+                Err(MockPasskeyError::NoMatchingCredential)
+            ));
+            assert_eq!(
+                authenticator
+                    .credential(registration.credential_id())?
+                    .sign_count(),
+                0
+            );
             Ok(())
         }
 
