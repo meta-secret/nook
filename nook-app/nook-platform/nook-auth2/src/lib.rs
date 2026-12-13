@@ -97,7 +97,7 @@ pub use auth::local_identity_keyring::{
     KeyringEntryRejection, KeyringRejection, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
     LocalIdentityKeyringEntryV2 as LocalIdentityKeyringEntry, LocalIdentityKeyringV1,
     LocalIdentityKeyringV2, LocalIdentityKeyringVersions, LocalIdentityProtection,
-    RemovedLocalIdentityKey, WrappedAppKeyReplacement,
+    RemovedLocalIdentityKey, StoredLocalIdentityKeyring, WrappedAppKeyReplacement,
 };
 #[cfg(any(test, feature = "mock-passkey"))]
 pub use auth::mock_passkey::{
