@@ -412,8 +412,8 @@ mod tests {
 
         assert_eq!(AuthKeyId::from_digest_hex(DIGEST)?, auth);
         assert!(AuthKeyId::parse(DIGEST).is_err());
-        assert_eq!(AuthKeyId::parse(&format!(" key_{DIGEST} "))?, auth);
-        assert_eq!(auth.digest()?, DIGEST);
+        assert_eq!(AuthKeyId::parse(auth.as_str())?, auth);
+        assert!(AuthKeyId::parse(&format!(" key_{DIGEST} ")).is_err());
         assert!(AuthKeyId::digest_from(DIGEST).is_err());
         assert!(AuthKeyId::is_valid(auth.as_str()));
         assert!(AuthKeyId::from_digest_hex("not-hex").is_err());
