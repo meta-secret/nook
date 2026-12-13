@@ -77,8 +77,8 @@ mod tests {
         let evidence = authentication_recovery_copy_evidence(
             &(AuthenticationRecoveryCopyRequest {
                 texts: vec![
-                    "Save your recovery codes".to_owned(),
-                    "A1B2-C3D4-E5F6".to_owned(),
+                    "Save your recovery codes".to_owned().into(),
+                    "A1B2-C3D4-E5F6".to_owned().into(),
                 ],
             })
             .into_ts()
@@ -87,7 +87,7 @@ mod tests {
         .map_err(|_| JsError::new("Typed test operation failed."))?
         .to_rust()
         .map_err(|_| JsError::new("Typed test output could not be decoded."))?;
-        assert_eq!(evidence.copy, "Save your recovery codes");
+        assert!(evidence.copy.as_str() == "Save your recovery codes");
 
         Ok(())
     }
