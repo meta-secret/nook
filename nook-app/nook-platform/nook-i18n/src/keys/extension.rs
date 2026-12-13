@@ -163,8 +163,6 @@ pub enum ExtensionKey {
     DeviceSetupPasskeyElsewhere,
     DeviceSetupPasskeyUnlockNotAllowed,
     DeviceSetupPasskeyUseNotAllowed,
-    DeviceSetupPinSetupDescription,
-    DeviceSetupPinSetupTitle,
     DeviceSetupPinUnlockDescription,
     DeviceSetupSetupDescription,
     DeviceSetupSetupTitle,
@@ -623,8 +621,6 @@ impl ExtensionKey {
             Self::DeviceSetupPasskeyUseNotAllowed => {
                 "extension.device_setup.passkey_use_not_allowed"
             }
-            Self::DeviceSetupPinSetupDescription => "extension.device_setup.pin_setup_description",
-            Self::DeviceSetupPinSetupTitle => "extension.device_setup.pin_setup_title",
             Self::DeviceSetupPinUnlockDescription => {
                 "extension.device_setup.pin_unlock_description"
             }
