@@ -1,9 +1,6 @@
-//! Lexical admission of provider credentials into extension storage.
-//!
-//! Extension pairing persists website-sealed provider grants without an
-//! unlocked device session in the offscreen document. Admission observes only
-//! whether every credential carries the armor marker; it does not validate the
-//! armored bytes, their recipient, or authentication.
+//! Require a complete age envelope for each credential crossing a persistence boundary.
+//! Extension pairing can check the structure while locked. Opening the credential
+//! with the device identity authenticates it for the recipient.
 
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
@@ -11,17 +8,16 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::AGE_ARMOR_MARKER;
-use crate::{AuthProvidersSnapshot, ProviderSecretText, StorageProvider};
+use crate::{AgeArmoredCiphertext, AuthProvidersSnapshot, ProviderSecretText, StorageProvider};
 
-/// Marker compatibility is a storage admission check, not ciphertext validity.
+/// Storage requires structurally valid armor for every credential.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderCredentialStorageAdmission {
     MarkerCompatible,
     PlaintextPresent,
 }
 
-/// A lexical credential observation, not ciphertext validation or authorization.
+/// The observed envelope determines whether sealing is still required.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderCredentialEncoding {
     ArmorMarked,
@@ -31,7 +27,7 @@ pub enum ProviderCredentialEncoding {
 impl ProviderCredentialEncoding {
     #[must_use]
     pub fn observe(secret: &ProviderSecretText) -> Self {
-        if secret.expose().contains(AGE_ARMOR_MARKER) {
+        if AgeArmoredCiphertext::is_armored(secret.expose()) {
             Self::ArmorMarked
         } else {
             Self::Plaintext
@@ -69,8 +65,36 @@ impl StorageProvider {
 mod tests {
     use super::ProviderCredentialStorageAdmission;
     use crate::{
-        ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity, ProviderCredentialRejection,
+        AGE_ARMOR_MARKER, ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity,
+        ProviderCredentialRejection, ProviderSecretText,
     };
+
+    #[test]
+    fn a_marker_inside_a_plaintext_credential_never_authorizes_storage() -> anyhow::Result<()> {
+        let identity = DeviceIdentity::generate()?;
+        let mut snapshot = AuthProvidersSnapshot::credential_fixture()?;
+        for row in &mut snapshot.providers {
+            row.provider = row.provider.transition_secrets(|_| {
+                ProviderSecretText::try_from(format!("private-token {AGE_ARMOR_MARKER}"))
+            })?;
+        }
+        assert_eq!(
+            snapshot.credential_storage_admission(),
+            ProviderCredentialStorageAdmission::PlaintextPresent
+        );
+        let sealed = snapshot.sealed_credentials_projection(&identity)?;
+        assert_eq!(
+            sealed.credential_storage_admission(),
+            ProviderCredentialStorageAdmission::MarkerCompatible
+        );
+        assert!(!serde_json::to_string(&sealed)?.contains("private-token"));
+        let opened = sealed
+            .open_credentials(&identity)
+            .map_err(ProviderCredentialRejection::into_cause)?;
+        let unchanged = opened == snapshot;
+        assert!(unchanged);
+        Ok(())
+    }
 
     #[test]
     fn admission_accepts_sealed_credentials_only() -> anyhow::Result<()> {

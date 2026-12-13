@@ -39,14 +39,15 @@ pub use sync_policy::{
 #[serde(rename_all = "kebab-case")]
 pub enum DeviceProtectionStatus {
     #[default]
-    Loading,
-    Missing,
-    Plaintext,
-    Passkey,
-    Pin,
-    PinSetup,
-    Unlocked,
-    Error,
+    Loading = 0,
+    Missing = 1,
+    Plaintext = 2,
+    Passkey = 3,
+    /// Existing protected records can still be unlocked with their PIN.
+    Pin = 4,
+    // WASM value 5 was the retired PIN setup state.
+    Unlocked = 6,
+    Error = 7,
 }
 
 #[wasm_bindgen]
@@ -99,9 +100,7 @@ impl DeviceProtectionStatus {
             .map_err(|_| InvalidDeviceProtectionStatus)?;
         match status {
             Self::Missing | Self::Plaintext | Self::Passkey | Self::Pin => Ok(status),
-            Self::Loading | Self::PinSetup | Self::Unlocked | Self::Error => {
-                Err(InvalidDeviceProtectionStatus)
-            }
+            Self::Loading | Self::Unlocked | Self::Error => Err(InvalidDeviceProtectionStatus),
         }
     }
 
@@ -473,7 +472,6 @@ mod tests {
         );
         for transient in [
             DeviceProtectionStatus::Loading,
-            DeviceProtectionStatus::PinSetup,
             DeviceProtectionStatus::Unlocked,
             DeviceProtectionStatus::Error,
         ] {
@@ -483,6 +481,10 @@ mod tests {
             );
         }
         assert_eq!(DeviceProtectionStatus::Unlocked.as_str(), "unlocked");
+        assert_eq!(DeviceProtectionStatus::Pin as u32, 4);
+        assert_eq!(DeviceProtectionStatus::Unlocked as u32, 6);
+        assert_eq!(DeviceProtectionStatus::Error as u32, 7);
+        assert!(serde_json::from_str::<DeviceProtectionStatus>(r#""pin-setup""#).is_err());
     }
 
     #[test]

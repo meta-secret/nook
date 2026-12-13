@@ -1,9 +1,27 @@
 //! Structural admission at the YAML boundary. Serde dispatches the family variants.
 
+use super::VaultFormatDocument;
 use super::{StoredVaultYamlV1, StoredVaultYamlVersions, VaultFormatError, VaultFormatResult};
 use crate::VaultSchemaVersion;
 use nook_app_common::{VersionFamily, Versioned};
 use serde_yaml::{Mapping, Value};
+
+impl VaultFormatDocument<'_> {
+    /// Check the storage envelope of every protected field, even when this
+    /// device has no key with which to decrypt the projection.
+    pub fn validate_for_storage(&self) -> VaultFormatResult<()> {
+        if self
+            .deserialize_yaml()?
+            .iter()
+            .any(|record| !record.is_protected_for_storage())
+        {
+            return Err(VaultFormatError::InvalidAuthRecord(
+                "missing encrypted storage envelope".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
 
 impl StoredVaultYamlVersions {
     pub(super) fn decode(
