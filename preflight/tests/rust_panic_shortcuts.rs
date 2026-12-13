@@ -4,7 +4,9 @@ use std::{env, fs, ops::Deref};
 use anyhow::{Context, Result, bail};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, ItemFn, ItemMod, ItemUse, Macro, UseTree};
+use syn::{
+    Attribute, ItemFn, ItemMod, ItemUse, Macro, Meta, Token, UseTree, punctuated::Punctuated,
+};
 
 struct RepositoryFixture {
     path: PathBuf,
@@ -123,6 +125,32 @@ fn every_rust_workspace_keeps_panic_shortcuts_denied_in_tests() -> Result<()> {
 }
 
 #[test]
+fn anyhow_exemption_requires_a_test_only_configuration() -> Result<()> {
+    for (source, allowed) in [
+        ("#[cfg(test)] use anyhow as failures;", true),
+        (
+            "#[cfg(all(test, unix))] mod tests { use anyhow::Result; }",
+            true,
+        ),
+        ("#[cfg(not(test))] use anyhow as failures;", false),
+        (
+            "#[cfg(any(test, unix))] mod production { use anyhow::Result; }",
+            false,
+        ),
+        (
+            r#"#[cfg(feature = "test-data")] fn run() -> anyhow::Result<()> {}"#,
+            false,
+        ),
+        ("use anyhow;", false),
+    ] {
+        let mut visitor = RustPolicyVisitor::default();
+        visitor.visit_file(&syn::parse_file(source)?);
+        assert_eq!(visitor.production_anyhow.is_empty(), allowed, "{source}");
+    }
+    Ok(())
+}
+
+#[test]
 fn anyhow_is_available_only_to_rust_tests() -> Result<()> {
     let root = RepositoryFixture::repository_root();
     let mut files = Vec::new();
@@ -213,10 +241,23 @@ impl RustPolicyVisitor {
         attributes.iter().any(|attribute| {
             attribute.path().is_ident("cfg")
                 && attribute
-                    .meta
-                    .require_list()
-                    .is_ok_and(|list| list.tokens.to_string().contains("test"))
+                    .parse_args::<Meta>()
+                    .is_ok_and(|condition| Self::requires_test(&condition))
         })
+    }
+
+    // Only a condition that requires `test` excludes the item from production.
+    fn requires_test(condition: &Meta) -> bool {
+        match condition {
+            Meta::Path(path) => path.is_ident("test"),
+            Meta::List(list) if list.path.is_ident("all") => list
+                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                .is_ok_and(|terms| terms.iter().any(Self::requires_test)),
+            Meta::List(list) if list.path.is_ident("any") => list
+                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                .is_ok_and(|terms| terms.iter().all(Self::requires_test)),
+            Meta::NameValue(_) | Meta::List(_) => false,
+        }
     }
 
     fn inspect_use_tree(&mut self, tree: &UseTree) {
@@ -229,6 +270,13 @@ impl RustPolicyVisitor {
                 for item in &group.items {
                     self.inspect_use_tree(item);
                 }
+            }
+            UseTree::Name(name) if name.ident == "anyhow" => {
+                self.production_anyhow.push(name.ident.span().start().line);
+            }
+            UseTree::Rename(rename) if rename.ident == "anyhow" => {
+                self.production_anyhow
+                    .push(rename.ident.span().start().line);
             }
             UseTree::Name(_) | UseTree::Rename(_) | UseTree::Glob(_) => {}
         }
@@ -251,7 +299,7 @@ impl<'ast> Visit<'ast> for RustPolicyVisitor {
     }
 
     fn visit_item_use(&mut self, item: &'ast ItemUse) {
-        if !self.in_test {
+        if !self.in_test && !Self::cfg_test(&item.attrs) {
             self.inspect_use_tree(&item.tree);
         }
         visit::visit_item_use(self, item);

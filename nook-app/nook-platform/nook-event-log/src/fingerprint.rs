@@ -14,10 +14,16 @@ const SECRET_VERSION_FINGERPRINT_SCHEME: &str = "hmac-sha256:v2:";
 #[serde(try_from = "String")]
 pub struct SecretFingerprint(String);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum SecretFingerprintError {
+    #[error("secret fingerprint must not be empty")]
+    Empty,
+}
+
 impl SecretFingerprint {
-    pub fn parse(value: &str) -> Result<Self, &'static str> {
+    pub fn parse(value: &str) -> Result<Self, SecretFingerprintError> {
         if value.trim().is_empty() {
-            return Err("secret fingerprint must not be empty");
+            return Err(SecretFingerprintError::Empty);
         }
         Ok(Self(value.to_owned()))
     }
@@ -44,7 +50,7 @@ impl SecretFingerprint {
 }
 
 impl TryFrom<String> for SecretFingerprint {
-    type Error = &'static str;
+    type Error = SecretFingerprintError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
     }
@@ -52,12 +58,18 @@ impl TryFrom<String> for SecretFingerprint {
 
 #[cfg(test)]
 mod tests {
-    use super::SecretFingerprint;
+    use super::{SecretFingerprint, SecretFingerprintError};
 
     #[test]
     fn empty_fingerprints_are_rejected_at_the_wire_boundary() {
-        assert!(SecretFingerprint::parse("").is_err());
-        assert!(SecretFingerprint::parse("  ").is_err());
+        assert_eq!(
+            SecretFingerprint::parse(""),
+            Err(SecretFingerprintError::Empty)
+        );
+        assert_eq!(
+            SecretFingerprint::try_from("  ".to_owned()),
+            Err(SecretFingerprintError::Empty)
+        );
         assert!(serde_json::from_str::<SecretFingerprint>("\"\"").is_err());
     }
 }

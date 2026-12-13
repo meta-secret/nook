@@ -17,8 +17,7 @@ mod language_preference;
 mod locale_option;
 pub mod release_routes;
 
-pub use i18n::CatalogApplication;
-pub use i18n::SupportedAppLocale;
+pub use i18n::{AppLocaleError, CatalogApplication, SupportedAppLocale};
 pub use key::TranslationKey;
 pub use language_preference::AppLocale;
 
