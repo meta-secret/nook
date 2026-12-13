@@ -214,8 +214,7 @@ export class CheckReports {
     for (const report of this.reports)
       if (
         report.keyrings.some(
-          (keyring) =>
-            keyring.keyringId === keyringId && keyringOpens(keyring),
+          (keyring) => keyring.keyringId === keyringId && keyringOpens(keyring),
         )
       )
         return shortPasskeyId(report.credential.fingerprint);
@@ -226,10 +225,7 @@ export class CheckReports {
   keyringName(keyringId: string): string {
     for (const report of this.reports)
       for (const keyring of report.keyrings)
-        if (
-          keyring.keyringId === keyringId &&
-          keyring.name.state === "named"
-        )
+        if (keyring.keyringId === keyringId && keyring.name.state === "named")
           return keyring.name.name;
     return "";
   }

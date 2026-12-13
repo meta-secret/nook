@@ -9,10 +9,7 @@ import {
   type PasskeyCeremonyFailure,
 } from "$lib/auth/passkey-device-protection";
 import { KeyringSessionTransition } from "$lib/components/devices-access/keyring-session-transition";
-import {
-  KeyringJoinWaitKind,
-  KeyringRecoveryKind,
-} from "./keyring-join-wait";
+import { KeyringJoinWaitKind, KeyringRecoveryKind } from "./keyring-join-wait";
 import { LoginSetupKind } from "./state/provider.svelte";
 import { FirstRunStage } from "./state/ui.svelte";
 import {

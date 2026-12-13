@@ -196,10 +196,7 @@ export class ProviderPersistenceActions {
         const manager = state.admitManager();
         if (manager.isErr()) return storageErr(manager.error);
         try {
-          await manager.value.save_added_keyring_providers(
-            keyringId,
-            snapshot,
-          );
+          await manager.value.save_added_keyring_providers(keyringId, snapshot);
           return storageOk(ProviderSaveOutcome.Saved);
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));
