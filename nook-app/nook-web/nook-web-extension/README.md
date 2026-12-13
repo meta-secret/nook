@@ -2,9 +2,9 @@
 
 `nook-web-extension` is Nook's browser-integration package. The toolbar icon
 opens the extension's side panel, docked at full height beside the page and
-open across tab switches. The panel sets up and unlocks the extension device in
-place with a PIN or passkey, through the same ceremony as the authentication
-tab. It lists the current site's saved items in one section per connected
+open across tab switches. The panel uses the same passkey setup as the
+authentication tab. An existing PIN can still unlock its original key.
+The panel lists the current site's saved items in one section per connected
 identity and vault. Each login has an explicit Fill. The panel also offers Open
 vault and Lock. Connecting an identity opens, or reuses, one Nook tab on the
 Simple Vault connect route in the panel's window. Creating a first vault,
@@ -152,11 +152,9 @@ That suite includes:
   (`e2e/mock-auth/`, Svelte pages + static host) for plain login, login→2FA, and
   DOM quirks (hidden header password, SPA step-up, standalone OTP, etc.).
   Auth quirks run in the browser; TOTP verify uses `nook-core` via WASM.
-- PIN-initialized Pilot flows (`e2e/mock-auth-pilot.spec.ts`) that force
-  passkey unavailability, protect the extension device with PIN `123456`, pair
-  a vault, and complete Continue with Nook / Fill 2FA against mock auth — no
-  real third-party sites.
-- Expanded PIN Pilot coverage (`e2e/mock-auth-pilot-coverage.spec.ts`):
+- Pilot flows (`e2e/mock-auth-pilot.spec.ts`) that pair a vault and complete
+  Continue with Nook / Fill 2FA against mock auth.
+- Expanded Pilot coverage (`e2e/mock-auth-pilot-coverage.spec.ts`):
   multi-login chooser, no-match / empty 2FA, quirk fill-to-success, wrong
   password evidence, lock mid-flow, and multi-authenticator chooser (#547).
 
@@ -177,20 +175,16 @@ task extension:smoke:hosted PR=410
 Production is intentionally rejected because the smoke creates vault data.
 
 For a persistent Brave developer bootstrap that does the full pairing flow
-(install → PIN device protection → create Simple Vault → approve extension) and
+(install → passkey protection → create Simple Vault → approve extension) and
 leaves Brave open on the channel profile, use:
 
 ```bash
 task extension:setup:brave CHANNEL=dev
 task extension:setup:brave PR=410
-# Optional:
-# Defaults: NOOK_EXTENSION_SETUP_PIN=123456
-#           NOOK_EXTENSION_SETUP_VAULT_NAME=test
+# Optional: NOOK_EXTENSION_SETUP_VAULT_NAME=test
 ```
 
-This uses PIN instead of an OS passkey so the ceremony is scriptable. Re-running
-revalidates extension pairing storage so a stale setup marker is repaired;
-later launches can use
+Complete the passkey prompts in Brave. Later launches can use
 `task extension:run:brave CHANNEL=dev` on the same profile. Production is
 rejected because the task creates vault data.
 

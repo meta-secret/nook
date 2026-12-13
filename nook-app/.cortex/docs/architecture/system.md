@@ -75,10 +75,10 @@ Nook separates identity management from encrypted vault storage:
 flowchart TD
     subgraph UserDevice["User & Local Device"]
         Person["Person (User)"]
-        Passkey["Passkey / PIN"]
-        AppKey["Local App Key (app_id)<br/>(Private key in local storage)"]
+        Passkey["Passkey or existing PIN"]
+        AppKey["Local App Key (app_id)<br/>(Private key in memory)"]
         Person -->|"authenticates with"| Passkey
-        Passkey -->|"unwraps local"| AppKey
+        Passkey -->|"derives or unwraps"| AppKey
     end
 
     subgraph IdentityDomain["Identity Domain"]
@@ -117,7 +117,8 @@ flowchart TD
   - Each local identity owns one independently protected app private key
     (`app_id`).
   - A browser application may retain multiple wrapped app keys.
-  - Passkeys or PINs protect app keys.
+  - New or changed app-key protection requires a passkey. Existing
+    PIN records remain usable for unlock and recovery.
   - The browser extension is a separate application with its own app key.
   - Identity records replicate app public keys and passkey credential records.
   - Private app keys remain local.

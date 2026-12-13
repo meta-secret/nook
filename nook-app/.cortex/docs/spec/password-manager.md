@@ -42,12 +42,12 @@ flowchart TD
 ### A. Login & Storage Provider Flow
 
 1. **Device protection gate:**
-   - Before provider credentials or device keys are loaded, the user creates or authorizes passkey-backed WebAuthn PRF protection, or a local PIN fallback when PRF is unavailable.
+   - New protection requires a passkey with WebAuthn PRF. When PRF is unavailable, explain the requirement and stop setup.
 2. **Login gate (vault locked):** If no saved providers exist, the user sees a provider list (Local, GitHub). This is the primary entry point — not a settings page.
 3. **First-time setup:** User picks a storage provider. GitHub requires a one-time PAT entry; local needs no credentials. On successful connect, the provider (including a device-sealed GitHub PAT) is saved to IndexedDB (`nook_auth`). The vault is created with **device keys** as the default unlock method.
 4. **Return visits:** The login gate shows device-key unlock.
    - Device-key unlock starts passkey authorization directly when a wrapped passkey identity is present.
-   - PIN input, passkey recovery, and failed/cancelled attempts use the device-protection gate.
+   - Existing PIN unlock, passkey recovery, and failed/cancelled attempts use the device-protection gate.
    - After device authorization, the vault may auto-unlock when device keys work.
    - See [auth-providers.md](../../../nook-platform/.cortex/docs/architecture/auth-providers.md) §3.
 5. **Authenticated navigation:** see [unified-workspace.md](unified-workspace.md). The **Vault** page lists saved items. **Devices & onboarding** holds the enrolled-device roster, join approvals, and one-time invite codes. **Sync** lists storage providers and reconnect; **Import** holds the password-manager imports.
@@ -56,9 +56,9 @@ flowchart TD
    - Expanded security guidance keeps its full content height.
    - Every recommendation and action remains reachable while the page bar and the management navigation stay visible.
 6. **Encryption keys (auto-managed):**
-   - Before first connect, the user creates passkey-PRF protection or, when PRF is unavailable, a local PIN wrapper.
-   - Rust/WASM derives the AES key and stores the device private key as `device_identity_wrapped`.
-   - On connect, vault keys are generated and written to the vault file.
+   - Before first connect, the user authorizes the protected local identity.
+   - Rust/WASM derives or unwraps the local app key. Only protected
+     vault key envelopes may be written to storage.
    - GitHub only stores the encrypted vault file.
 7. **Vault connection:** Rust validates storage mode and PAT before I/O, loads/decrypts the vault, or initializes empty storage.
 8. **Future:** Sync providers replicate one local vault with version-based reconciliation — see [unified-vault.md](../../../nook-platform/.cortex/docs/architecture/unified-vault.md).
@@ -317,11 +317,11 @@ secrets:
 
 - **Database Name:** `nook_db`, version `1`, store `vault`
 - **Records:**
-  - `device_identity_wrapped` — versioned AES-256-GCM-wrapped hybrid age identity plus WebAuthn PRF or PIN metadata (never synced).
-  - `device_identity_secret` — legacy plaintext record, deleted after successful passkey migration.
+  - `local_identity_keyring_v1` holds the [protected app keys and sealed signers](devices-and-access.md#persistence-boundary).
+  - A plaintext `device_identity_secret` or `signing_seed` blocks generation migration.
   - `device_id` — short fingerprint for UI.
   - `vault:{store_id}` — local projection cache for one vault.
-  - Values are UTF-8 YAML text.
+  - Vault projections use YAML. The keyring uses JSON.
 
 ### D. GitHub Repository Adapter
 

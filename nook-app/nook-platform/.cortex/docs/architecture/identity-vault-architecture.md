@@ -17,7 +17,8 @@ and vaults. None of these names are interchangeable.
 - **Identity**
   - **Meaning:** Logical authorization subject. It possesses passkeys and therefore app keys. It owns per-vault DEKs.
 - **Passkey / device key**
-  - **Meaning:** WebAuthn credential or PIN/passphrase fallback that protects a local app key.
+  - **Meaning:** A WebAuthn PRF credential protects the local app key.
+    Previously enrolled PINs can still unlock their existing keys.
 - **App key**
   - **Meaning:** Installation-local asymmetric key for Simple, Sentinel, or the web extension. Replaces the former `DeviceIdentity` name.
 - **`app_id`**
@@ -39,10 +40,10 @@ Do not introduce those old names in new APIs.
 flowchart TD
     subgraph UserDevice["User & Local Device"]
         Person["Person (User)"]
-        Passkey["Passkey / PIN"]
-        AppKey["Local App Key (app_id)<br/>(Private key in local storage)"]
+        Passkey["Passkey or existing PIN"]
+        AppKey["Local App Key (app_id)<br/>(Private key in memory)"]
         Person -->|"authenticates with"| Passkey
-        Passkey -->|"unwraps local"| AppKey
+        Passkey -->|"derives or unwraps"| AppKey
     end
 
     subgraph IdentityDomain["Identity Domain"]
@@ -79,9 +80,8 @@ An identity is a logical account.
 A person may keep separate identities for personal, work, family, or recovery
 contexts.
 
-An identity must have at least one passkey or PIN/passphrase protector before
-it may create a vault.
-That protector unwraps a local app key.
+An identity must have a protected local app key before it may create
+a vault. Require a passkey to establish or change protection.
 The app public key is a member of the identity.
 
 The [identity control log](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md)
@@ -104,8 +104,8 @@ keyring can publish its name in the
 Private app keys never enter the replicated identity record. A recovery
 passphrase's keys enter it only sealed under its words; see
 [recover a keyring with a recovery passphrase](#recover-a-keyring-with-a-recovery-passphrase).
-Local private app keys live in `local_identity_keyring_v1`.
-Each entry binds one identity ID to one wrapped app key.
+The `local_identity_keyring_v1` record binds each identity ID to
+passkey derivation metadata or one wrapped app key.
 Each entry also stores an app-key-sealed event-signing seed.
 The browser writes the keyring and directory in one IndexedDB transaction.
 Identity-sealed sync-provider snapshots use the same app ID as their storage
@@ -114,10 +114,10 @@ credentials or overwrite them.
 After an Add identity protection action persists and adopts another app key,
 the browser clears the prior decrypted provider grants and provider drafts.
 Cancellation or failure preserves the prior session.
-Protecting an identity that has no keyring entry yet adopts the signer the
-session already signs with; an identity without vaults or signing evidence
-mints its first signer. Existing signing evidence without its seed fails closed
-instead of silently changing signer identity.
+Activation requires a protected signer bound to the unlocked app key.
+If protection disappears, stop even if the session still holds a signer.
+Never use a standalone plaintext seed for signing or recovery. A verified
+protected signer permits [matching duplicate cleanup](../../../../.cortex/docs/spec/devices-and-access.md#persistence-boundary).
 Extension import binds the grant's protected local identity before importing
 event bytes or provider state. A blocked activation leaves both untouched.
 An extension grant imported for another app ID becomes the persisted local
@@ -300,8 +300,10 @@ Passwords and other secret items remain vault content.
 
 Unlock path:
 
-1. Passkey or PIN unwraps the local app key.
-2. The app key unwraps the identity-held DEK envelope for that vault.
+1. A passkey derives or unwraps the local app key. A supported PIN
+   unwraps it.
+2. The app key opens the keyring's sealed signing seed and the
+   identity-held DEK envelope for that vault.
 3. The DEK decrypts vault secrets.
 
 ## Passkey locality
@@ -321,7 +323,7 @@ A passkey-derived member derives its event signer from the passkey too.
 - **Creation**
   - Every passkey-derived member signs with its derived signer, so the
     identity log lists a signer the passkey can re-derive.
-  - A PIN member, or a passkey-wrapped random app key, keeps its own
+  - An existing PIN member or a passkey-wrapped random app key keeps its own
     installation signer. One signer per app key keeps a revoked
     installation's signatures revoked.
 - **Restoration**
@@ -448,7 +450,7 @@ none of their own.
    keyring's signed readable name before recovery. A historical sealed name
    remains available through authorized recovery.
 4. The device's key is chosen and protected as for a join request
-   (`begin_identity_join`, then passkey or PIN).
+   (`begin_identity_join`, then passkey).
 5. WASM checks the typed words against the list, unseals the recovery
    member's keys, opens every Simple vault with its envelopes, and signs
    `member-approved` for the device's fresh app key, device `own`.

@@ -31,7 +31,7 @@ a manifest is not evidence that every feature uses that crate.
   - **Implemented purpose:** Passkey PRF to app identity, member signer, or app-identity wrapping key; Sentinel derivation contexts
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection.rs`, `nook-app/nook-platform/nook-auth2/src/auth/multi_device/sentinel.rs`
 - **PBKDF2-SHA256**
-  - **Implemented purpose:** PIN fallback wrapping key
+  - **Implemented purpose:** Deriving the key to open an existing PIN record
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection/protected_identity.rs`
 - **Ed25519**
   - **Implemented purpose:** Event signatures and actor identity
@@ -111,10 +111,10 @@ authentication of released records.
 
 ## Current protection parameters
 
-- **PIN-wrapped app identity**
+- **Existing PIN-wrapped app identity**
   - Record version: `2`.
   - KDF: PBKDF2-SHA256.
-  - New-record iteration count: `600,000`.
+  - Use the authenticated iteration count from the record.
   - Salt: 32 random bytes.
   - Cipher: AES-256-GCM.
   - Nonce: 12 random bytes.
@@ -169,7 +169,8 @@ parameters are not the production defaults.
   - Symmetric vault key for protected membership catalog entries.
 - Hybrid age app identity
   - Opens app-addressed vault-key envelopes.
-  - Private material is protected by passkey or PIN mode.
+  - Require passkey protection for new keys and changes. A PIN can
+    unlock or recover its existing wrapped key.
 - App Ed25519 signing identity
   - Signs canonical event bodies.
   - Must remain distinct from the age encryption identity.

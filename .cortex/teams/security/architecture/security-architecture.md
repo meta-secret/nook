@@ -104,6 +104,17 @@ allocators, dependencies, browsers or the operating system.
 
 ### Locked and unlocked boundary
 
+Never write plaintext private keys, signing seeds or vault decryption
+keys to a database, even temporarily. Require a PRF-capable passkey
+for all new or changed app-key protection, including extension setup,
+recovery rewrapping, import and restore. A PIN can unlock an existing
+PIN record. A missing PRF result must stop new protection.
+The app key opens its sealed Ed25519
+signer and authorized vault key envelopes. Public keys, identifiers
+and protocol metadata can remain readable. A listed vault or cached
+signer alone cannot authorize activation. See the
+[local signer rules](../../../../nook-app/.cortex/docs/spec/devices-and-access.md#persistence-boundary).
+
 Persisted IndexedDB state contains encrypted records, wrapped identities,
 public metadata, and replication configuration. Unlock reconstructs an
 in-memory vault session from accepted key material.
@@ -177,9 +188,9 @@ for the full ownership model.
   - Passkey-derived mode uses WebAuthn PRF output and HKDF-SHA256.
   - The same PRF output derives the member's Ed25519 event signer under its
     own HKDF label.
-  - Passkey-wrapped and PIN fallback records use AES-256-GCM with bound
+  - Passkey-wrapped and existing PIN records use AES-256-GCM with bound
     metadata as additional authenticated data.
-  - PIN fallback derives its wrapping key with PBKDF2-SHA256 and the persisted
+  - PIN unlock derives its wrapping key with PBKDF2-SHA256 and the persisted
     iteration count.
 - **Event authenticity**
   - Uses Ed25519 signatures over canonical event bodies.
@@ -214,7 +225,7 @@ Nook has several implemented access paths. They do not collapse into one
 generic recovery credential.
 
 - Passkey protection derives or unwraps an app encryption identity.
-- PIN fallback unwraps a locally stored app identity.
+- A PIN can open its existing local identity for unlock or recovery.
 - SLIP-0039 recovers encoded protected material from a threshold of mnemonic
   shares.
 - Sentinel recovery reconstructs protected material from authorized encrypted
