@@ -22,6 +22,7 @@
 //! logging never blocks callers. Levels are `tracing`'s own [`Level`]; a level
 //! string that names none of the five is refused, never read as another.
 
+use crate::NookDatabase;
 use crate::NookError;
 use crate::TypedOutput;
 use js_sys::Date;
@@ -379,6 +380,7 @@ impl LoggerState {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
         Ok(())
     }
@@ -730,6 +732,7 @@ impl LoggerState {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
         Ok(())
     }
@@ -751,6 +754,7 @@ impl LoggerState {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("logs clear completion error: {e:?}")))?;
         Ok(())
     }

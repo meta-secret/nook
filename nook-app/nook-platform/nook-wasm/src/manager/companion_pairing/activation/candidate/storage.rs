@@ -83,7 +83,7 @@ impl WritableActivationTransaction {
         self.transaction
             .done()
             .await
-            .map(|_| ())
+            .and_then(NookDatabase::require_commit)
             .map_err(|_| CompanionPairingCandidateFailure::Storage)
     }
 }

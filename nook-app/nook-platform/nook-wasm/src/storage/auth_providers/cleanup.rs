@@ -1,6 +1,7 @@
 //! Lifecycle operations for identity-scoped provider snapshots in `nook_auth`.
 
 use super::{AuthProviderDatabase, DB_NAME, NookError, STORE};
+use crate::NookDatabase;
 use rexie::{Rexie, TransactionMode};
 
 impl AuthProviderDatabase {
@@ -31,12 +32,16 @@ impl AuthProviderDatabase {
             .map_err(|e| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_auth scoped delete error", e))
             })?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_auth scoped delete completion error", e
-            ))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!(
+                    "{}: {:?}",
+                    "nook_auth scoped delete completion error", e
+                ))
+            })?;
         Ok(())
     }
 }
@@ -65,9 +70,13 @@ impl AuthProviderDatabase {
             .clear()
             .await
             .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear error", e)))?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear completion error", e))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear completion error", e))
+            })?;
         Ok(())
     }
 }

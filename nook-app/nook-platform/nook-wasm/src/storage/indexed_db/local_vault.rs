@@ -438,6 +438,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }

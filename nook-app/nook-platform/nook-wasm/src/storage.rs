@@ -4,7 +4,7 @@
 //! `nook_core::StorageMode`. New backends (S3, IPFS, …) become new
 //! submodules with the same async function shape.
 
-use rexie::{ObjectStore, Rexie, TransactionMode};
+use rexie::{Error as RexieError, ObjectStore, Rexie, TransactionMode, TransactionResult};
 
 use crate::NookError;
 use std::{cell::RefCell, ops::Deref, rc::Rc};
@@ -68,6 +68,14 @@ impl Deref for NookDatabase {
 }
 
 impl NookDatabase {
+    /// Rexie reports an abort as a completed transaction even when the last request succeeded.
+    pub(crate) fn require_commit(outcome: TransactionResult) -> rexie::Result<()> {
+        match outcome {
+            TransactionResult::Committed => Ok(()),
+            TransactionResult::Aborted => Err(RexieError::TransactioncommitFailed),
+        }
+    }
+
     pub(crate) async fn open_nook_database() -> Result<NookDatabase, NookError> {
         if crate::ConfiguredVaultApplication::simple_configured()
             && generation::SimpleGeneration::uses_isolated_layout()

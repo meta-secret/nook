@@ -227,6 +227,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }
@@ -251,6 +252,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }
@@ -561,9 +563,13 @@ impl NookDatabase {
             NookError::IndexedDb(format!("Event cleanup store error: {error:?}"))
         })?;
         Self::clear_event_rows(&store, store_id).await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Event cleanup completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Event cleanup completion error: {error:?}"))
+            })?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_PROJECTIONS,
             key: &NookDatabase::heads_key(store_id),
@@ -601,9 +607,13 @@ impl NookDatabase {
             bytes,
         })
         .await?;
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!("Event transaction completion error: {error:?}"))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Event transaction completion error: {error:?}"))
+            })
     }
 }
 

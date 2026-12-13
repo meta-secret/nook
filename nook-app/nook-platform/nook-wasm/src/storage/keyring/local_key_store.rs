@@ -364,9 +364,13 @@ impl NookDatabase {
             directory: &directory,
         })
         .await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring switch completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Keyring switch completion error: {error:?}"))
+            })?;
         Ok(LocalKeyringSelection {
             selected_app_id: app_id,
             previous,
@@ -450,9 +454,13 @@ impl NookDatabase {
             key_store,
         })
         .await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring rebind completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Keyring rebind completion error: {error:?}"))
+            })?;
         Ok(())
     }
 }
@@ -526,9 +534,13 @@ impl NookDatabase {
         }
         .save_added(keyring_id.clone(), signer)
         .await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring add completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Keyring add completion error: {error:?}"))
+            })?;
         Ok(added.selection)
     }
 }

@@ -7,6 +7,8 @@
 
 mod cleanup;
 mod publication;
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+use crate::NookDatabase;
 use crate::NookError;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use publication::ProviderSnapshotStore;
@@ -140,9 +142,13 @@ impl AuthProviderDatabase {
         }
         .write(snapshot)
         .await?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction done error", e))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction done error", e))
+            })?;
         Ok(())
     }
 }

@@ -127,9 +127,13 @@ impl NookDatabase {
             .map_err(|error| {
                 NookError::IndexedDb(format!("Atomic string update write error: {error:?}"))
             })?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Atomic string update completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Atomic string update completion error: {error:?}"))
+            })?;
         Ok(StringUpdateResult::Applied)
     }
 }

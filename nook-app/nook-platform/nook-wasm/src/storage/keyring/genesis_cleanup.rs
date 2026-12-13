@@ -44,8 +44,12 @@ impl SimpleGenesisCompletion<'_> {
                 })?;
             }
         }
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!("Genesis cleanup completion error: {error:?}"))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Genesis cleanup completion error: {error:?}"))
+            })
     }
 }
