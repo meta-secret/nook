@@ -385,8 +385,6 @@ pub enum ExtensionSessionRequest {
     UnlockOptions(EmptyPayload),
     #[serde(rename = "nook:extension-session-unlock-passkey")]
     UnlockPasskey(UnlockPasskeyPayload),
-    #[serde(rename = "nook:extension-session-create-pin")]
-    CreatePin(PinPayload),
     #[serde(rename = "nook:extension-session-unlock-pin")]
     UnlockPin(PinPayload),
     #[serde(rename = "nook:extension-session-import-vault")]
@@ -579,18 +577,28 @@ mod tests {
     }
 
     #[test]
+    fn new_pin_protection_is_unavailable_to_session_callers() {
+        let request = r#"{"type":"nook:extension-session-create-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#;
+        assert_eq!(
+            ExtensionSessionRequestValidation::validate_extension_session_request_json(request),
+            ExtensionSessionRequestValidation::Rejected
+        );
+        assert!(!ExtensionSessionRequest::DECL.contains("nook:extension-session-create-pin"));
+    }
+
+    #[test]
     fn decoded_request_moves_the_redacted_pin_and_supports_explicit_cleanup() -> anyhow::Result<()>
     {
         let wire: ExtensionSessionRequestWire = serde_json::from_str(
-            r#"{"type":"nook:extension-session-create-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
+            r#"{"type":"nook:extension-session-unlock-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
         )?;
-        let ExtensionSessionRequest::CreatePin(original) = &wire.0 else {
+        let ExtensionSessionRequest::UnlockPin(original) = &wire.0 else {
             anyhow::bail!("missing original pin");
         };
         let allocation = original.pin.as_str().as_ptr();
         assert!(!format!("{wire:?}").contains("123456"));
         let mut decoded = wire.decoded();
-        let ExtensionSessionRequest::CreatePin(payload) = &mut decoded else {
+        let ExtensionSessionRequest::UnlockPin(payload) = &mut decoded else {
             anyhow::bail!("decoded request must preserve its concrete variant");
         };
         assert_eq!(payload.pin.as_str().as_ptr(), allocation);
@@ -673,6 +681,10 @@ mod tests {
             ExtensionSessionRequestValidation::validate_extension_session_request_json(&valid),
             ExtensionSessionRequestValidation::Accepted
         );
+
+        let mut with_pin = valid_request;
+        with_pin["payload"]["pin"] = "123456".into();
+        assert!(serde_json::from_value::<ExtensionSessionRequestWire>(with_pin).is_err());
 
         let malformed_provider = valid.replace(
             r#"{"id":"provider","type":"github"}"#,
