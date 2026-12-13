@@ -452,13 +452,14 @@ impl AppKey {
 mod tests {
     use super::*;
     use crate::JoinRequestIssuance;
+    use std::cmp::Ordering;
 
     #[test]
     fn sealed_text_is_redacted_and_invalid_utf8_does_not_echo_plaintext() -> anyhow::Result<()> {
         let key = AppKey::generate()?;
         let marker = "private-test-marker";
         let mut opened = key.open_utf8(&key.seal_utf8(marker)?)?;
-        assert_eq!(opened.as_str().cmp(marker), std::cmp::Ordering::Equal);
+        assert_eq!(opened.as_str().cmp(marker), Ordering::Equal);
         assert!(!format!("{opened:?}").contains(marker));
         opened.zeroize_plaintext();
         assert!(opened.as_str().is_empty());

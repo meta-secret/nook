@@ -20,6 +20,7 @@ use nook_app_common::{
 };
 use std::fmt;
 
+use age::secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -178,7 +179,7 @@ impl RecoveryPhrase {
 
     /// The canonical text scrypt runs on: the list words, lowercase, one
     /// space apart. However the words were typed, the same words give it.
-    fn scrypt_passphrase(&self) -> age::secrecy::SecretString {
+    fn scrypt_passphrase(&self) -> SecretString {
         self.words().join(" ").into()
     }
 }

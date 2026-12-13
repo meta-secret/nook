@@ -10,6 +10,7 @@ use crate::{
 use nook_app_common::VersionFamily;
 use serde_json::Value;
 use serde_yaml::{Mapping, Value as Yaml};
+use std::str;
 
 impl KeyringEventVersions {
     // Serde also accepts positional structs and ordinal variant tags. Require
@@ -24,19 +25,19 @@ impl KeyringEventVersions {
     }
 
     fn read_storage(bytes: &EventStorageBytes) -> EventResult<Self> {
-        let input = std::str::from_utf8(bytes.as_ref()).map_err(|e| {
+        let input = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("keyring event bytes are not UTF-8: {e}"))
         })?;
         let fields: Mapping =
-            serde_yaml::from_str(input).map_err(EventError::invalid_event_yaml)?;
+            serde_yaml::from_str(input).map_err(|error| EventError::invalid_event_yaml(&error))?;
         let data = Self::tagged_data(&fields)?;
         if !matches!(data.get("body"), Some(Yaml::Mapping(_))) {
             return Err(EventError::ParseStoredEvent(
                 "expected a signed body mapping".to_owned(),
             ));
         }
-        let Self::V2(current) =
-            serde_yaml::from_str::<Self>(input).map_err(EventError::invalid_event_yaml)?;
+        let Self::V2(current) = serde_yaml::from_str::<Self>(input)
+            .map_err(|error| EventError::invalid_event_yaml(&error))?;
         current.provenance.require_evidence_shape(data)?;
         Ok(Self::V2(current))
     }
@@ -145,13 +146,13 @@ mod tests {
         let fixture = Fixture::new()?;
         let (signer, _) = SigningIdentity::generate()?;
         let bare = fixture.genesis_for(&signer)?;
-        let signed = bare.clone().with_provenance(ProvenanceSigning {
+        let with_evidence = bare.clone().with_provenance(ProvenanceSigning {
             origin: CreationOrigin::try_from("https://app.nokey.sh".to_owned())?,
             rp_id: CreationRpIdV1::Observed(ObservedRpId::try_from("nokey.sh".to_owned())?),
             recipients: vec![],
             signer: &signer,
         })?;
-        let written = signed.serialize_storage_yaml()?;
+        let written = with_evidence.serialize_storage_yaml()?;
         let mut record: Yaml = serde_yaml::from_slice(written.as_ref())?;
         for path in [
             &[][..],
@@ -173,7 +174,7 @@ mod tests {
         let reversed = serde_yaml::to_string(&record)?.into_bytes().into();
         assert_ne!(written, reversed);
         let restored = KeyringEvent::parse_storage_bytes(&reversed)?;
-        assert_eq!(restored, signed);
+        assert_eq!(restored, with_evidence);
         assert_eq!(restored.validate_envelope(&fixture.keyring_id)?, bare.id()?);
         assert_eq!(restored.serialize_storage_yaml()?, written);
         Ok(())
@@ -199,7 +200,13 @@ mod tests {
         );
         assert_eq!(current.serialize_storage_yaml()?, bytes);
         let mut flat = serde_yaml::to_value(&signed.body)?;
-        flat["signature"] = serde_yaml::to_value(&signed.signature)?;
+        let Some(fields) = flat.as_mapping_mut() else {
+            anyhow::bail!("expected an event body mapping");
+        };
+        fields.insert(
+            Yaml::from("signature"),
+            serde_yaml::to_value(&signed.signature)?,
+        );
         let flat = serde_yaml::to_string(&flat)?.into_bytes().into();
         assert!(KeyringEvent::parse_storage_bytes(&flat).is_err());
         Ok(())
@@ -218,7 +225,7 @@ mod tests {
         for invalid in [
             named.clone(),
             format!(r#"["V2",{named}]"#),
-            format!(r#"[2,{named}]"#),
+            format!("[2,{named}]"),
             format!(r#"{{"data":{named}}}"#),
             format!(r#"{{"version":1,"data":{named}}}"#),
             format!(r#"{{"version":"2.0.0","data":{named}}}"#),

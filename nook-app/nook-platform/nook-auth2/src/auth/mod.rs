@@ -33,6 +33,7 @@ pub mod mock_passkey {
     //! production browser ceremony; real web builds still use `navigator.credentials`.
 
     use std::collections::HashMap;
+    use std::fmt;
 
     use getrandom::fill;
     use sha2::{Digest, Sha256};
@@ -250,8 +251,8 @@ pub mod mock_passkey {
         }
     }
 
-    impl std::fmt::Debug for MockPasskeyRegistration {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    impl fmt::Debug for MockPasskeyRegistration {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
             formatter.write_str("MockPasskeyRegistration([REDACTED])")
         }
     }
@@ -301,8 +302,8 @@ pub mod mock_passkey {
         }
     }
 
-    impl std::fmt::Debug for MockPasskeyAssertion {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    impl fmt::Debug for MockPasskeyAssertion {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
             formatter.write_str("MockPasskeyAssertion([REDACTED])")
         }
     }
@@ -365,8 +366,8 @@ pub mod mock_passkey {
         }
     }
 
-    impl std::fmt::Debug for StoredMockPasskey {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    impl fmt::Debug for StoredMockPasskey {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
             formatter.write_str("StoredMockPasskey([REDACTED])")
         }
     }
@@ -646,6 +647,7 @@ pub mod mock_passkey {
     #[cfg(test)]
     mod tests {
         use crate::{PasskeyRecordMetadata, WrappedDeviceIdentity};
+        use std::cmp::Ordering;
 
         use super::*;
         use crate::{
@@ -686,7 +688,7 @@ pub mod mock_passkey {
             assert_eq!(registration.user_handle(), assertion.user_handle());
             assert_eq!(
                 registration.prf_output().cmp(assertion.prf_output()),
-                std::cmp::Ordering::Equal
+                Ordering::Equal
             );
             assert_eq!(assertion.sign_count(), 1);
             assert!(

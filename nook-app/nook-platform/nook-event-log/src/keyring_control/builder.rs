@@ -394,6 +394,7 @@ mod tests {
     #![allow(clippy::too_many_lines)]
 
     use crate::keyring_control::test_fixtures::*;
+    use std::cmp::Ordering;
 
     #[test]
     fn the_keyring_name_is_sealed_to_every_member_including_one_joining() -> anyhow::Result<()> {
@@ -415,7 +416,10 @@ mod tests {
         let sealed = state
             .sealed_name_for(founder.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the founder must hold the name"))?;
-        assert!(founder.app.open_utf8(sealed)?.as_str() == "Personal");
+        assert_eq!(
+            founder.app.open_utf8(sealed)?.as_str().cmp("Personal"),
+            Ordering::Equal
+        );
         assert!(!sealed.as_str().contains("Personal"));
 
         // Approval re-seals the name so the joining member can read it too.
@@ -440,7 +444,10 @@ mod tests {
             let sealed = state
                 .sealed_name_for(member.app.app_id())
                 .ok_or_else(|| anyhow::anyhow!("every member must hold the name"))?;
-            assert!(member.app.open_utf8(sealed)?.as_str() == "Family");
+            assert_eq!(
+                member.app.open_utf8(sealed)?.as_str().cmp("Family"),
+                Ordering::Equal
+            );
         }
 
         // A stranger cannot rename the keyring.
@@ -458,7 +465,10 @@ mod tests {
         let sealed = state
             .sealed_name_for(founder.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the founder must still hold the name"))?;
-        assert!(founder.app.open_utf8(sealed)?.as_str() == "Family");
+        assert_eq!(
+            founder.app.open_utf8(sealed)?.as_str().cmp("Family"),
+            Ordering::Equal
+        );
         Ok(())
     }
 

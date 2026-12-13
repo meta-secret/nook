@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn signer_redacts_diagnostics_and_owns_a_zeroizing_key() -> anyhow::Result<()> {
         let (identity, _) = SigningIdentity::generate()?;
-        let _: &dyn zeroize::ZeroizeOnDrop = identity.signing_key();
+        let _key: &dyn zeroize::ZeroizeOnDrop = identity.signing_key();
         assert_eq!(format!("{identity:?}"), "SigningIdentity([REDACTED])");
         let invalid = "private-input-marker";
         let Err(error) = SigningIdentity::from_seed_hex_stored(invalid) else {

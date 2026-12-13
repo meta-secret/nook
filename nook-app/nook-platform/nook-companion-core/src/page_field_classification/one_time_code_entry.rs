@@ -77,9 +77,10 @@ pub enum PageInputMode {
 
 impl From<&str> for PageInputMode {
     fn from(raw: &str) -> Self {
-        match raw.trim().eq_ignore_ascii_case(Self::Numeric.as_ref()) {
-            true => Self::Numeric,
-            false => Self::Other,
+        if raw.trim().eq_ignore_ascii_case(Self::Numeric.as_ref()) {
+            Self::Numeric
+        } else {
+            Self::Other
         }
     }
 }

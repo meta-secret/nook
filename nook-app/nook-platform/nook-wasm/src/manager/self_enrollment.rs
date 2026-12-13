@@ -6,7 +6,6 @@
 
 use super::NookVaultManager;
 use crate::BrowserTimestamp;
-use crate::NookDatabase;
 use crate::NookError;
 use nook_core::{
     BuildMembersRecordsRequest, DeviceSigningPublicKey, MemberFromIdentityRequest, MemberLabel,
@@ -72,6 +71,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::NookDatabase;
 
     use nook_core::AppKey;
     use wasm_bindgen_test::*;

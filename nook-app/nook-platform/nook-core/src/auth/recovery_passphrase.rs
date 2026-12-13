@@ -13,6 +13,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use std::fmt;
+
 use nook_auth2::{
     AdoptedKeyringLabel, AppId, AppKey, IsoTimestamp, KeyringPublicName, MemberLabel,
     RecoveryPassphraseError, RecoveryPhrase, RecoverySecret, RecoveryStrength, TypedRecoveryWords,
@@ -22,6 +24,7 @@ use nook_event_log::{
     KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringNaming,
     KeyringRecoveryAddition, KeyringRecoveryApproval, SigningIdentity,
 };
+use zeroize::ZeroizeOnDrop;
 
 use super::keyring_join::KeyringJoinProgress;
 use super::opened_keyring_vaults::OpenedKeyringVaults;

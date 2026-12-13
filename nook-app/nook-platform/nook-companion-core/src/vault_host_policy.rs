@@ -3,6 +3,8 @@
 //! Extension Manifest wiring stays in the host. Hostname classification,
 //! base-URL normalization, and exclude-match construction live here.
 
+use std::net::Ipv4Addr;
+
 /// Configured vault base URL used for host and manifest policy.
 pub struct VaultHostPolicy<'a> {
     base_url: &'a str,
@@ -74,7 +76,7 @@ impl VaultHostPolicy<'_> {
             Ok(WebScheme::Https) => {}
             Ok(WebScheme::Http)
                 if url.host_str() == Some(KnownSimpleVault::Localhost.hostname())
-                    || url.host() == Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST)) => {}
+                    || url.host() == Some(url::Host::Ipv4(Ipv4Addr::LOCALHOST)) => {}
             Ok(WebScheme::Http) | Err(_) => return Err(VaultHostPolicyError::InsecureNonLocalhost),
         }
         match (url.username(), url.password()) {

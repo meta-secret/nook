@@ -9,6 +9,7 @@
 )]
 
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
@@ -35,8 +36,8 @@ impl AuthenticatorCodeExpiryEpochMilliseconds {
 #[tsify(type = "string")]
 pub struct AuthenticatorCodeSecret(String);
 
-impl std::fmt::Debug for AuthenticatorCodeSecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for AuthenticatorCodeSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("[REDACTED]")
     }
 }
@@ -155,12 +156,16 @@ impl AuthenticatorCodeResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
 
     #[test]
     fn browser_secret_preserves_wire_and_redacts_diagnostics() -> anyhow::Result<()> {
         let mut secret = AuthenticatorCodeSecret("819260".to_owned());
         assert_eq!(format!("{secret:?}"), "[REDACTED]");
-        assert!(serde_json::to_string(&secret)? == serde_json::to_string("819260")?);
+        assert_eq!(
+            serde_json::to_string(&secret)?.cmp(&serde_json::to_string("819260")?),
+            Ordering::Equal
+        );
         secret.zeroize();
         assert!(secret.0.is_empty());
         Ok(())

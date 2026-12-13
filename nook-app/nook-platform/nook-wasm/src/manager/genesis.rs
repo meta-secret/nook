@@ -40,9 +40,9 @@ impl NookVaultManager {
             .await?;
         let keyring = match NookDatabase::load_keyring(&pending.keyring_id).await? {
             StoredKeyring::Registered(value) => Ok(value),
-            StoredKeyring::NotRegistered => {
-                Err({ NookError::Database("Pending genesis keyring no longer exists.".to_owned()) })
-            }
+            StoredKeyring::NotRegistered => Err(NookError::Database(
+                "Pending genesis keyring no longer exists.".to_owned(),
+            )),
         }?;
         self.apply_keyring_genesis_vault_keys(&keyring, &keys)?;
         Ok(pending)

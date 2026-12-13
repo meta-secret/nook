@@ -476,6 +476,7 @@ impl ExtensionSessionRequestValidation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
 
     struct ProviderTypeWire {
         tag: &'static str,
@@ -602,7 +603,12 @@ mod tests {
             anyhow::bail!("decoded request must preserve its concrete variant");
         };
         assert_eq!(payload.prf_output.0.as_ptr(), allocation);
-        assert!(serde_json::to_string(&payload.prf_output)? == "[191,242,238]");
+        assert_eq!(
+            serde_json::to_string(&payload.prf_output)?
+                .as_str()
+                .cmp("[191,242,238]"),
+            Ordering::Equal
+        );
         payload.prf_output.zeroize();
         assert!(payload.prf_output.0.is_empty());
         Ok(())
@@ -637,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_concrete_provider_and_event_log_elements() {
+    fn validates_concrete_provider_and_event_log_elements() -> anyhow::Result<()> {
         let valid_event = serde_json::json!({
             "schema_version": 3,
             "store_id": "store_testtoken11",
@@ -671,7 +677,13 @@ mod tests {
         );
 
         let mut with_pin = valid_request;
-        with_pin["payload"]["pin"] = "123456".into();
+        let Some(payload) = with_pin
+            .get_mut("payload")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            anyhow::bail!("expected an object payload");
+        };
+        payload.insert("pin".to_owned(), "123456".into());
         assert!(serde_json::from_value::<ExtensionSessionRequestWire>(with_pin).is_err());
 
         let malformed_provider = valid.replace(
@@ -693,6 +705,7 @@ mod tests {
             ),
             ExtensionSessionRequestValidation::Rejected
         );
+        Ok(())
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::errors::{ValidationError, ValidationResult};
 use age::pq::{Identity, Recipient};
 use age::secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
+use std::str::Utf8Error;
 use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -210,7 +211,7 @@ impl DecryptedPlaintext {
     }
 
     /// Transfer the plaintext allocation on success and wipe malformed bytes on failure.
-    pub(crate) fn from_utf8(mut bytes: Zeroizing<Vec<u8>>) -> Result<Self, std::str::Utf8Error> {
+    pub(crate) fn from_utf8(mut bytes: Zeroizing<Vec<u8>>) -> Result<Self, Utf8Error> {
         String::from_utf8(mem::take(&mut *bytes))
             .map(Self::from_trusted)
             .map_err(|error| {
@@ -478,6 +479,7 @@ mod tests {
     use super::*;
     use age::pq::Identity;
     use age::secrecy::ExposeSecret;
+    use std::cmp::Ordering;
     use tsify::Tsify;
 
     struct WipedOnDrop;
@@ -575,7 +577,7 @@ mod tests {
         assert!(pk.as_str().starts_with("age1pq1"));
         assert_eq!(pk.as_str(), public);
         let sk = DeviceIdentitySecret::parse(secret)?;
-        assert_eq!(sk.as_str().cmp(secret), std::cmp::Ordering::Equal);
+        assert_eq!(sk.as_str().cmp(secret), Ordering::Equal);
         assert_eq!(format!("{sk:?}"), "DeviceIdentitySecret([REDACTED])");
         Ok(())
     }
@@ -637,7 +639,7 @@ mod tests {
         let encoded = identity.to_string();
         let secret = encoded.expose_secret();
         let wrapped = DeviceIdentitySecret::parse(secret)?;
-        assert_eq!(wrapped.as_ref().cmp(secret), std::cmp::Ordering::Equal);
+        assert_eq!(wrapped.as_ref().cmp(secret), Ordering::Equal);
         assert_eq!(format!("{wrapped:?}"), "DeviceIdentitySecret([REDACTED])");
         let json = Zeroizing::new(serde_json::to_string(&wrapped)?);
         assert_eq!(
@@ -646,7 +648,7 @@ mod tests {
         );
         assert_eq!(
             Zeroizing::new(wrapped.into_inner()).as_str().cmp(secret),
-            std::cmp::Ordering::Equal
+            Ordering::Equal
         );
         Ok(())
     }

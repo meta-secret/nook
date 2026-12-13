@@ -1,5 +1,7 @@
 //! Signed vault event-log errors.
 
+use std::fmt;
+
 use crate::canonical::EventId;
 use nook_auth2::{AuthKeyId, ValidationError};
 use thiserror::Error;
@@ -171,18 +173,18 @@ pub enum EventError {
     KeyringApprovalIncomplete { store_id: String },
 }
 
-impl std::fmt::Debug for EventError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for EventError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Raw inputs remain available to callers matching the typed error.
         // Nested diagnostics must not render untrusted field contents.
-        std::fmt::Debug::fmt(&EventErrorKind::from(self), formatter)
+        fmt::Debug::fmt(&EventErrorKind::from(self), formatter)
     }
 }
 
 impl EventError {
     // Serde errors may quote an entire untrusted YAML scalar. Keep its
     // location so the offending record can be diagnosed without its content.
-    pub(crate) fn invalid_event_yaml(error: serde_yaml::Error) -> Self {
+    pub(crate) fn invalid_event_yaml(error: &serde_yaml::Error) -> Self {
         let message = match error.location() {
             Some(location) => format!(
                 "YAML parse failed at line {}, column {}",

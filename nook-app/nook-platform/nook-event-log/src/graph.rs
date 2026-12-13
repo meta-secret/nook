@@ -11,6 +11,7 @@ use nook_replication::{
 };
 pub use roster::{VaultAuthorizedRoster, VaultRosterMember};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
 
 /// Why an event is not yet applicable to projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,7 +89,7 @@ pub struct EventGraph {
 /// devices where an omitted parent might happen to exist in local storage.
 pub(crate) struct ManifestClosure<'a, Policy>(pub(crate) &'a CausalGraph<EventId, Policy>);
 
-impl<Policy: Clone + std::fmt::Display> ManifestClosure<'_, Policy> {
+impl<Policy: Clone + Display> ManifestClosure<'_, Policy> {
     pub(crate) fn validate(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
         let mut roots = 0;
         for id in ids {
@@ -271,9 +272,9 @@ impl EventGraph {
                     EventInsertStatus::Quarantined(reason)
                 }
                 CausalInsertStatus::Duplicate => EventInsertStatus::Duplicate,
-                CausalInsertStatus::Conflict => EventInsertStatus::Quarantined(
-                    "Conflicting causal parent sets for the same event id".to_owned(),
-                ),
+                CausalInsertStatus::Conflict => {
+                    EventInsertStatus::Quarantined(CausalQuarantineReason::ConflictingParents)
+                }
             }
         };
         Ok(EventGraphInsertion {

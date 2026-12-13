@@ -479,8 +479,8 @@ impl VaultEventV2 {
         let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("event storage bytes are not UTF-8: {e}"))
         })?;
-        let stored =
-            serde_yaml::from_str::<VaultEventV2>(text).map_err(EventError::invalid_event_yaml)?;
+        let stored = serde_yaml::from_str::<VaultEventV2>(text)
+            .map_err(|error| EventError::invalid_event_yaml(&error))?;
         stored.body.schema_version.require_supported()?;
         Ok(VaultEventVersions::V2(stored).curr())
     }
@@ -632,9 +632,15 @@ mod tests {
             "members_checkpoint_hash": "00".repeat(32)
         });
         assert!(serde_json::from_value::<VaultOperation>(checkpoint.clone()).is_err());
-        checkpoint["rotated_meta_records"] = json!(null);
+        let Some(fields) = checkpoint.as_object_mut() else {
+            anyhow::bail!("expected a checkpoint object");
+        };
+        fields.insert("rotated_meta_records".to_owned(), json!(null));
         assert!(serde_json::from_value::<VaultOperation>(checkpoint.clone()).is_err());
-        checkpoint["rotated_meta_records"] = json!([]);
+        let Some(records) = checkpoint.get_mut("rotated_meta_records") else {
+            anyhow::bail!("missing metadata");
+        };
+        *records = json!([]);
         let operation: VaultOperation = serde_json::from_value(checkpoint.clone())?;
         assert_eq!(serde_json::to_value(&operation)?, checkpoint);
         assert!(matches!(

@@ -4,7 +4,6 @@ mod public_name;
 mod recovery;
 mod replication;
 mod storage;
-pub use crate::MemberLabelState;
 pub use invitation::{
     FreshKeyringNaming, KeyringConnectionKey, KeyringConnectionKeyRequest,
     KeyringInvitationBinding, KeyringInvitationBindingRequest, LocalKeyringLog,
@@ -555,6 +554,7 @@ impl Default for KeyringDirectoryV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MemberLabelState;
 
     fn known_epoch(epoch: char, checkpoint: char) -> anyhow::Result<crate::KeyringVaultDekEpoch> {
         let id = |fill: char| {

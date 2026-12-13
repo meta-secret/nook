@@ -153,8 +153,16 @@ mod tests {
     fn a_keyring_with_no_vault_is_stored_under_its_id() -> anyhow::Result<()> {
         let joined = keyring("identity-personal", "1753401600000")?;
         let record = serde_json::to_value(&joined)?;
-        assert_eq!(record["identityId"], joined.keyring_id);
-        assert_eq!(record["identityLabel"], joined.keyring_label);
+        assert_eq!(
+            record.get("identityId").and_then(serde_json::Value::as_str),
+            Some(joined.keyring_id.as_str())
+        );
+        assert_eq!(
+            record
+                .get("identityLabel")
+                .and_then(serde_json::Value::as_str),
+            Some(joined.keyring_label.as_str())
+        );
         assert!(record.get("keyringId").is_none());
         assert!(record.get("keyringLabel").is_none());
         assert_eq!(

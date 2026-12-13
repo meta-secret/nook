@@ -2,7 +2,9 @@
 #[cfg(test)]
 use super::{CausalEventInsertion, CausalQuarantine, EventParents, TestPolicy};
 use super::{CausalGraph, CausalQuarantineReason};
-impl<Id: Clone + Ord, Policy: Clone + std::fmt::Display> CausalGraph<Id, Policy> {
+use std::fmt::Display;
+
+impl<Id: Clone + Ord, Policy: Clone + Display> CausalGraph<Id, Policy> {
     #[must_use]
     pub fn union(self, other: &Self) -> Self {
         let mut merged = self;

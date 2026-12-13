@@ -10,6 +10,7 @@ use crate::{
     AuthenticationWorkflowStage,
 };
 use serde::{Deserialize, Serialize};
+use std::mem;
 use tsify::Tsify;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -36,7 +37,7 @@ impl TryFrom<String> for GoogleLoginAuthorizationGeneration {
 impl From<GoogleLoginAuthorizationGeneration> for String {
     fn from(value: GoogleLoginAuthorizationGeneration) -> Self {
         let GoogleLoginAuthorizationGeneration(mut value) = value;
-        std::mem::take(&mut *value)
+        mem::take(&mut *value)
     }
 }
 

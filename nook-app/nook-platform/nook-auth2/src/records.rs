@@ -14,6 +14,7 @@ use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
+use serde::de::value;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -85,7 +86,7 @@ pub enum SecretCategory {
 
 impl SecretTypeV1 {
     pub fn parse(value: &str) -> SecretPayloadResult<Self> {
-        let tag = serde::de::value::StrDeserializer::<serde::de::value::Error>::new(value);
+        let tag = value::StrDeserializer::<value::Error>::new(value);
         Self::deserialize(tag).map_err(|_| SecretPayloadError::UnknownSecretType {
             value: value.to_owned(),
         })

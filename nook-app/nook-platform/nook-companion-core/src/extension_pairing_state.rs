@@ -559,7 +559,7 @@ mod tests {
         let state = ExtensionPairingState::from_entries(serde_json::from_value(input)?);
         state.validate()?;
         let stored = state.to_entries();
-        assert!(serde_json::to_value(stored)? == serde_json::to_value(expected)?);
+        assert!(serde_json::to_value(stored)?.eq(&serde_json::to_value(expected)?));
         Ok(())
     }
 
@@ -598,7 +598,12 @@ mod tests {
         };
 
         let approval = serde_json::to_value(&input.grant)?;
-        assert_eq!(approval["keyringLabel"], input.grant.keyring_label);
+        assert_eq!(
+            approval
+                .get("keyringLabel")
+                .and_then(serde_json::Value::as_str),
+            Some(input.grant.keyring_label.as_str())
+        );
         assert!(approval.get("identityLabel").is_none());
         let state = ExtensionPairingState::create(input)?;
         state.validate()?;

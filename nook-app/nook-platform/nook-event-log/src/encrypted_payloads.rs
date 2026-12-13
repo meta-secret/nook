@@ -178,9 +178,9 @@ mod tests {
         invalid.ciphertext = OpaqueCiphertext::from_trusted("private-input-marker".to_owned());
         body.operations
             .push(VaultOperationV2::SecretCreated { secret: invalid });
-        let signed = VaultEvent::sign(body, &signer)?;
-        signed.validate_envelope(&store()?)?;
-        let bytes = VaultEvent::serialize_event_storage_yaml(&signed)?;
+        let event = VaultEvent::sign(body, &signer)?;
+        event.validate_envelope(&store()?)?;
+        let bytes = VaultEvent::serialize_event_storage_yaml(&event)?;
         let remote = VaultEvent::parse_remote_event_storage_bytes(&bytes)?;
         let Err(error) = remote.validate_encrypted_payloads() else {
             anyhow::bail!("accepted a signed plaintext secret");

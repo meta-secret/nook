@@ -6,7 +6,7 @@ use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, ser};
 
 use super::{KeyringDirectory, KeyringDirectoryV1, KeyringDirectoryVersions};
 use crate::{DeviceSigningPublicKeyVersions, MultiDeviceResult};
@@ -84,7 +84,7 @@ impl KeyringDirectoryV1 {
 
     pub fn encode(&self) -> serde_json::Result<String> {
         self.validate_envelopes()
-            .map_err(<serde_json::Error as serde::ser::Error>::custom)?;
+            .map_err(<serde_json::Error as ser::Error>::custom)?;
         serde_json::to_string(self)
     }
 }

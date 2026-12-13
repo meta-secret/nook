@@ -113,16 +113,23 @@ impl AuthenticationRecoveryCopyRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
     #[test]
     fn recovery_copy_never_discloses_candidates() -> anyhow::Result<()> {
         let encoded = r#"{"texts":["Save your recovery codes","A1B2-C3D4-E5F6"]}"#;
         let request: AuthenticationRecoveryCopyRequest = serde_json::from_str(encoded)?;
         assert!(!format!("{request:?}").contains("A1B2-C3D4-E5F6"));
-        assert!(serde_json::to_string(&request)? == encoded);
+        assert_eq!(
+            serde_json::to_string(&request)?.as_str().cmp(encoded),
+            Ordering::Equal
+        );
 
         let evidence = request.project();
         assert!(!format!("{evidence:?}").contains("Save your recovery codes"));
-        assert!(evidence.copy.as_str() == "Save your recovery codes");
+        assert_eq!(
+            evidence.copy.as_str().cmp("Save your recovery codes"),
+            Ordering::Equal
+        );
         assert_eq!(evidence.hint, AuthenticationBackupCodesObservation::Present);
         Ok(())
     }

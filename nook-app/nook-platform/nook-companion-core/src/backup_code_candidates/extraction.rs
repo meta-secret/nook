@@ -59,6 +59,7 @@ impl AuthenticationBackupCodeExtractionRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
     #[test]
     fn action_projection_backup_preserves_extraction_and_output_bounds() -> anyhow::Result<()> {
         let text = (0..65)
@@ -76,7 +77,7 @@ mod tests {
             .codes
             .first()
             .ok_or_else(|| anyhow::anyhow!("missing code"))?;
-        assert!(first.0.as_str() == "CODE-0000");
+        assert_eq!(first.0.as_str().cmp("CODE-0000"), Ordering::Equal);
         let text = ["1".repeat(64), "2".repeat(65), "ordinary prose".to_owned()].join("\n");
         let result = AuthenticationBackupCodeExtractionRequest {
             text: text.try_into()?,

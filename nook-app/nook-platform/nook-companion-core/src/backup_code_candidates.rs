@@ -4,6 +4,7 @@
 //! recovery codes versus prose, URLs, or hint copy.
 
 use crate::recovery_code_language::{AuthenticationCodeHint, AuthenticationCodeSubject};
+use std::mem;
 use zeroize::Zeroizing;
 
 /// Borrowed page copy used for recovery-code discovery and extraction.
@@ -62,7 +63,7 @@ impl BackupCodePageText<'_> {
     pub fn extract_backup_code_candidates(&self) -> Vec<String> {
         self.protected_candidates()
             .into_iter()
-            .map(|mut candidate| std::mem::take(&mut *candidate))
+            .map(|mut candidate| mem::take(&mut *candidate))
             .collect()
     }
 

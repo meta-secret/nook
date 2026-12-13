@@ -702,6 +702,7 @@ mod tests {
     };
     use crate::{EnrollmentError, IsoTimestamp, ProviderSecretText};
     use serde_json::json;
+    use std::str;
 
     #[test]
     fn shared_drive_requires_its_provider_preset_and_email_kind() -> anyhow::Result<()> {
@@ -894,7 +895,7 @@ mod tests {
             invite: super::EnrollmentInvite::fixture()?,
         };
         let encoded = serde_json::to_vec(&payload)?;
-        let wire = std::str::from_utf8(&encoded)?;
+        let wire = str::from_utf8(&encoded)?;
         assert!(
             wire.contains(
                 r#""identity":{"identity_id":"idn_abcdefghijk","label":"Shared keyring"}"#

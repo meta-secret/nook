@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::{fmt, mem};
 
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -58,8 +59,8 @@ pub struct OpenedSentinelShare {
     pub device_id: String,
 }
 
-impl std::fmt::Debug for OpenedSentinelShare {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for OpenedSentinelShare {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("OpenedSentinelShare([REDACTED])")
     }
 }
@@ -181,7 +182,7 @@ impl SentinelShareEnvelope {
                     threshold,
                     required_participants,
                     share_index,
-                    share: Zeroizing::new(std::mem::take(share)),
+                    share: Zeroizing::new(mem::take(share)),
                 };
                 let json = Zeroizing::new(
                     serde_json::to_vec(&plaintext)
