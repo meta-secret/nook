@@ -63,17 +63,13 @@ impl PasskeyDetailRead<'_> {
             .map_err(VaultError::from)?;
         let parsed = SecretValue::from_yaml_str(SecretType::Passkey, plaintext.as_str());
         plaintext.zeroize_plaintext();
-        let mut value = parsed.map_err(VaultError::from)?;
-        let details = if let SecretValue::Passkey(passkey) = &value {
-            passkey.details().map_err(VaultError::from)
-        } else {
-            value.zeroize_plaintext();
+        let value = parsed.map_err(VaultError::from)?;
+        let SecretValue::Passkey(passkey) = &value else {
             return Err(PasskeyDetailReadError::WrongKind);
         };
-        value.zeroize_plaintext();
         Ok(ResolvedPasskeyDetails {
             current_record_id: record.record.key.clone(),
-            details: details?,
+            details: passkey.details().map_err(VaultError::from)?,
         })
     }
 

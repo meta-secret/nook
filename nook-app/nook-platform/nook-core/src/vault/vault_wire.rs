@@ -53,7 +53,7 @@ impl AsRef<str> for StoredVaultYaml {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(from = "String")]
 pub struct SecretPayloadYaml(String);
 
@@ -74,9 +74,15 @@ impl SecretPayloadYaml {
     }
 }
 
+impl fmt::Debug for SecretPayloadYaml {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SecretPayloadYaml([REDACTED])")
+    }
+}
+
 impl fmt::Display for SecretPayloadYaml {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
+        fmt::Debug::fmt(self, formatter)
     }
 }
 
@@ -150,5 +156,21 @@ impl TryFrom<String> for StoredVaultYaml {
 impl From<String> for SecretPayloadYaml {
     fn from(value: String) -> Self {
         Self(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn payload_formatting_redacts_the_yaml_without_changing_serialization() -> anyhow::Result<()> {
+        let marker = "private-payload";
+        let payload = SecretPayloadYaml::from_trusted(marker.to_owned());
+        assert!(!format!("{payload} {payload:?}").contains(marker));
+        let unchanged = payload.as_str() == marker
+            && serde_json::to_string(&payload)? == serde_json::to_string(marker)?;
+        assert!(unchanged);
+        Ok(())
     }
 }

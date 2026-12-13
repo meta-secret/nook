@@ -9,7 +9,8 @@ use crate::SessionError;
 
 use crate::errors::{MultiDeviceError, VaultResult};
 use crate::{
-    DeviceIdentity, StoreId, VaultFormatDocument, VaultRecordView, VaultStoreIdentity, VaultType,
+    DeviceIdentity, StoreId, SymmetricKey, VaultFormatDocument, VaultRecordView,
+    VaultStoreIdentity, VaultType,
 };
 
 /// The vault a session reads, which decides the projection caches that may
@@ -40,7 +41,7 @@ impl<'a> VaultProjectionCache<'a> {
         self,
         identity: &DeviceIdentity,
         scope: ProjectionCacheScope<'_>,
-    ) -> VaultResult<(String, String)> {
+    ) -> VaultResult<(SymmetricKey, SymmetricKey)> {
         if self.yaml.trim().is_empty() {
             return Err(SessionError::EmptyProjectionCache.into());
         }
@@ -59,7 +60,7 @@ impl<'a> VaultProjectionCache<'a> {
     }
 
     /// Resolve both vault keys without accepting a sentinel projection cache.
-    pub fn unlock(self, identity: &DeviceIdentity) -> VaultResult<(String, String)> {
+    pub fn unlock(self, identity: &DeviceIdentity) -> VaultResult<(SymmetricKey, SymmetricKey)> {
         if self.yaml.trim().is_empty() {
             return Err(SessionError::EmptyProjectionCache.into());
         }
@@ -72,7 +73,7 @@ impl<'a> VaultProjectionCache<'a> {
         let record_view = VaultRecordView::new(&records);
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
-        Ok((secrets_key.into_inner(), members_key.into_inner()))
+        Ok((secrets_key, members_key))
     }
 }
 
@@ -93,8 +94,8 @@ mod tests {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
         let (secrets_key, members_key) =
             VaultProjectionCache::new(yaml.as_str()).unlock(&identity)?;
-        assert_eq!(secrets_key, keys.secrets_key.as_str());
-        assert_eq!(members_key, keys.members_key.as_str());
+        let matching = secrets_key == keys.secrets_key && members_key == keys.members_key;
+        assert!(matching);
         Ok(())
     }
 
@@ -110,13 +111,8 @@ mod tests {
         };
         let own = VaultProjectionCache::new(yaml.as_str())
             .unlock_for(&identity, ProjectionCacheScope::Vault(&cached))?;
-        assert_eq!(
-            own,
-            (
-                keys.secrets_key.as_str().to_owned(),
-                keys.members_key.as_str().to_owned()
-            )
-        );
+        let matching = own.0 == keys.secrets_key && own.1 == keys.members_key;
+        assert!(matching);
 
         let other = StoreId::generate()?;
         let refused = VaultProjectionCache::new(yaml.as_str())
@@ -130,7 +126,8 @@ mod tests {
 
         let unselected = VaultProjectionCache::new(yaml.as_str())
             .unlock_for(&identity, ProjectionCacheScope::Unselected)?;
-        assert_eq!(unselected, own);
+        let same_keys = unselected == own;
+        assert!(same_keys);
         assert!(matches!(
             VaultProjectionCache::new(" ")
                 .unlock_for(&identity, ProjectionCacheScope::Vault(&other)),

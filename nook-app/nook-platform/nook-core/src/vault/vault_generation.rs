@@ -823,7 +823,8 @@ mod tests {
             .unwrap_pin("migration fixture test only")?;
         let app = crate::AppKey::from_secret_str(&material)?;
         assert_eq!(app.app_id(), entry.app_id());
-        assert_eq!(entry.open_signing_seed(&app)?.as_str(), "11".repeat(32));
+        let matches_fixture = entry.open_signing_seed(&app)?.as_str() == "11".repeat(32);
+        assert!(matches_fixture);
         assert!(
             entry
                 .wrapped_app_key()

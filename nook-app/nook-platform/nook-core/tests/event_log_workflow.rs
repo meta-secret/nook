@@ -18,7 +18,7 @@ use harness::{
 };
 use nook_core::{
     AppendEventInput, EncryptedSecretPayload, EventError, EventId, IsoTimestamp, OpaqueCiphertext,
-    SecretFingerprint, SecretId, SecretType, SecretValue, SecureNoteSecret, StoreId, SymmetricKey,
+    SecretFingerprint, SecretId, SecretType, SecretValue, SecureNoteSecret, StoreId,
     VaultOperation, VaultResult, VaultSecurityEpochRotationInput,
 };
 use nook_event_log::{EventQuarantineReason, VaultRejection};
@@ -69,9 +69,8 @@ impl EventLogDevice {
 #[test]
 fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     let mut device = EventLogDevice::genesis("owner")?;
-    let (signing, seed) = SigningIdentity::generate()?;
+    let (signing, _) = SigningIdentity::generate()?;
     device.session.signing = signing;
-    device.session.signing_seed = seed.into_inner();
     let before = device.session.clone();
     let trigger = VaultOperation::DeviceRevoked {
         device_id: DeviceId::parse("abcd1234ef567890")?,
@@ -106,7 +105,6 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     device.expect_quarantine_unchanged(result.map(|_| ()), &expected_id, &before)?;
 
     let new_keys = nook_core::VaultKeys::generate()?;
-    let old_secrets_key = SymmetricKey::parse(&device.secrets_key)?;
     let result = match device
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
@@ -114,7 +112,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
             trigger,
             new_keys: &new_keys,
             user_records: &[],
-            old_secrets_key: &old_secrets_key,
+            old_secrets_key: &device.secrets_key,
             members_records: &[],
             rotated_meta_records: Vec::new(),
             created_at: TS,
@@ -261,9 +259,8 @@ impl SecureNoteFixture<'_> {
             title: title.to_owned(),
             note: note.to_owned(),
         });
-        let secrets_key = SymmetricKey::parse(&device.secrets_key)?;
-        let identity_fingerprint = value.identity_fingerprint(&secrets_key)?;
-        let fingerprint = value.fingerprint(&secrets_key)?;
+        let identity_fingerprint = value.identity_fingerprint(&device.secrets_key)?;
+        let fingerprint = value.fingerprint(&device.secrets_key)?;
         let ciphertext = device.crypto.encrypt_value(value.to_yaml()?.as_str())?;
         let operation = VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload::from_armored(

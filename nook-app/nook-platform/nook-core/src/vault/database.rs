@@ -16,10 +16,20 @@ use crate::secret_types::{
 use crate::vault_crypto::VaultCrypto;
 use crate::vault_wire::{StoredVaultBlob, StoredVaultYaml, SymmetricKey};
 use std::collections::HashMap;
+use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Database {
     records: HashMap<SecretId, SecretRecord>,
+}
+
+impl fmt::Debug for Database {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Database")
+            .field("count", &self.records.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for Database {
@@ -134,7 +144,8 @@ impl Database {
         let user_records = multi_device::VaultRecordView::new(stored_records)
             .user_records()
             .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
-        let mut records = HashMap::new();
+        // Each value owns its cleanup, including replacement and partial loads.
+        let mut database = Self::new();
         for stored in user_records {
             let RecordTypeDeclarationV1::Secret(secret_type) = stored.secret_type else {
                 return Err(DatabaseError::MissingSecretType {
@@ -144,16 +155,9 @@ impl Database {
             let decrypted =
                 crypto.decrypt_value(&AgeArmoredCiphertext::parse(stored.value.as_str())?)?;
             let value = SecretValue::from_yaml_str(secret_type, decrypted.as_str())?;
-            records.insert(
-                stored.key.clone(),
-                SecretRecord {
-                    id: stored.key.clone(),
-                    secret_type,
-                    data: value,
-                },
-            );
+            database.insert(stored.key.clone(), value);
         }
-        Ok(Self { records })
+        Ok(database)
     }
 
     fn to_stored_records(&self, passphrase: &str) -> DatabaseResult<Vec<StoredSecretRecord>> {
@@ -234,6 +238,23 @@ mod tests {
             key: value.to_owned(),
             expires_at: String::new(),
         })
+    }
+
+    #[test]
+    fn replacing_a_record_keeps_only_the_new_value_and_redacts_the_session() {
+        let mut database = Database::new();
+        let id = sid("private-record");
+        database.insert(id.clone(), api_key("retired-key"));
+        database.insert(id.clone(), api_key("current-key"));
+        let debug = format!("{database:?}");
+        assert!(!debug.contains("private-record"));
+        assert!(!debug.contains("current-key"));
+        let replaced = database.records.get(&id).is_some_and(
+            |record| matches!(&record.data, SecretValue::ApiKey(key) if key.key == "current-key"),
+        );
+        assert!(replaced);
+        database.clear();
+        assert!(database.records.is_empty());
     }
 
     fn sample_db() -> Database {

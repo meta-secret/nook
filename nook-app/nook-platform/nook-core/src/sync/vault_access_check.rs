@@ -208,7 +208,9 @@ impl PasskeyAccessCheck<'_> {
             let name = match &state.public_name {
                 IdentityPublicName::Published(name) => ProviderVaultName::named(name.as_str()),
                 IdentityPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                    Some(sealed) => ProviderVaultName::named(&self.app_key.open_utf8(sealed)?),
+                    Some(sealed) => {
+                        ProviderVaultName::named(self.app_key.open_utf8(sealed)?.as_str())
+                    }
                     None => ProviderVaultName::Unknown,
                 },
             };

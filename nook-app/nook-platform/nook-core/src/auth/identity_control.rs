@@ -244,17 +244,21 @@ impl IdentityNameStatus<'_> {
             .members
             .iter()
             .all(|member| self.state.sealed_name_for(&member.keys.app_id).is_some());
+        let opened;
         let name = match self.state.sealed_name_for(self.app_key.app_id()) {
             Some(_) if everyone_holds_it => return Ok(None),
-            Some(sealed) => self.app_key.open_utf8(sealed)?,
-            None if self.state.sealed_name.is_empty() => self.name.trim().to_owned(),
+            Some(sealed) => {
+                opened = self.app_key.open_utf8(sealed)?;
+                opened.as_str()
+            }
+            None if self.state.sealed_name.is_empty() => self.name.trim(),
             None => return Ok(None),
         };
         if name.trim().is_empty() {
             return Ok(None);
         }
         Ok(Some(self.state.naming_operation(&IdentityNaming {
-            name: &name,
+            name,
             joining: None,
         })?))
     }
@@ -495,7 +499,7 @@ mod tests {
             let sealed = state
                 .sealed_name_for(member.app.app_id())
                 .ok_or_else(|| anyhow::anyhow!("every member must hold the name"))?;
-            assert_eq!(member.app.open_utf8(sealed)?, "Personal");
+            assert_eq!(member.app.open_utf8(sealed)?.as_str(), "Personal");
         }
         assert!(status(&named, &scenario.founder, "Personal")?.is_none());
         // Another device's own name never overwrites the log's.
@@ -530,7 +534,11 @@ mod tests {
             .find(|sealed| &sealed.app_id == scenario.joiner.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the joiner must be a recipient"))?;
         assert_eq!(
-            scenario.joiner.app.open_utf8(&resealed.name_ciphertext)?,
+            scenario
+                .joiner
+                .app
+                .open_utf8(&resealed.name_ciphertext)?
+                .as_str(),
             "Personal"
         );
         Ok(())

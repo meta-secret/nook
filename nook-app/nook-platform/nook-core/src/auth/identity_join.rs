@@ -66,7 +66,7 @@ impl IdentityJoinAnswer<'_> {
                 .pending_join(self.app_id)
                 .map(|request| &request.member);
             operations.push(self.state.naming_operation(&IdentityNaming {
-                name: &name,
+                name: name.as_str(),
                 joining,
             })?);
         }
@@ -115,7 +115,7 @@ impl IdentityMemberAdd<'_> {
         {
             let name = self.approver.open_utf8(sealed)?;
             operations.push(self.state.naming_operation(&IdentityNaming {
-                name: &name,
+                name: name.as_str(),
                 joining: Some(self.member),
             })?);
         }
@@ -563,7 +563,7 @@ mod tests {
         let sealed = state
             .sealed_name_for(asking.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the joiner must hold the identity name"))?;
-        assert_eq!(asking.app.open_utf8(sealed)?, "Family");
+        assert_eq!(asking.app.open_utf8(sealed)?.as_str(), "Family");
         Ok(())
     }
 
@@ -606,7 +606,7 @@ mod tests {
         let sealed = state
             .sealed_name_for(extension.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the added app must hold the identity name"))?;
-        assert_eq!(extension.app.open_utf8(sealed)?, "Family");
+        assert_eq!(extension.app.open_utf8(sealed)?.as_str(), "Family");
         assert_eq!(
             IdentityJoinProgress::of(&state, extension.app.app_id()),
             IdentityJoinProgress::Approved
