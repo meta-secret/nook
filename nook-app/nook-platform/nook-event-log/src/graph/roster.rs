@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use nook_auth2::{DeviceId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel};
+use nook_auth2::{AppId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel};
 
 use super::EventGraph;
 use crate::event::VaultOperation;
@@ -16,7 +16,7 @@ use crate::{EventId, EventResult};
 /// One device authorized by the vault's signed event graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VaultRosterMember {
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub signing_public_key: DeviceSigningPublicKey,
     pub label: MemberLabel,
@@ -26,7 +26,7 @@ pub struct VaultRosterMember {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VaultAuthorizedRoster {
     pub members: Vec<VaultRosterMember>,
-    pub revoked: Vec<DeviceId>,
+    pub revoked: Vec<AppId>,
 }
 
 impl EventGraph {
@@ -34,8 +34,8 @@ impl EventGraph {
     /// same device. A revocation concurrent with an approval wins.
     pub fn authorized_roster(&self) -> EventResult<VaultAuthorizedRoster> {
         let mut approvals: Vec<(EventId, VaultRosterMember)> = Vec::new();
-        let mut revocations: Vec<(EventId, DeviceId)> = Vec::new();
-        let mut labels: BTreeMap<DeviceId, MemberLabel> = BTreeMap::new();
+        let mut revocations: Vec<(EventId, AppId)> = Vec::new();
+        let mut labels: BTreeMap<AppId, MemberLabel> = BTreeMap::new();
         for id in self.topological_order()? {
             let Some(event) = self.events.get(&id) else {
                 continue;
@@ -67,7 +67,7 @@ impl EventGraph {
                 }
             }
         }
-        let mut members: BTreeMap<DeviceId, VaultRosterMember> = BTreeMap::new();
+        let mut members: BTreeMap<AppId, VaultRosterMember> = BTreeMap::new();
         for (approval, member) in approvals {
             let survives = revocations
                 .iter()
@@ -107,7 +107,7 @@ mod tests {
 
     fn approval(device: &str, signer: &ed25519_dalek::SigningKey) -> EventResult<VaultOperation> {
         Ok(VaultOperation::JoinApproved {
-            device_id: DeviceId::parse(device)?,
+            device_id: AppId::parse(device)?,
             encryption_public_key: DevicePublicKey::from_trusted(format!("age-{device}")),
             signing_public_key: public_key(signer),
             label: MemberLabel::from_trusted(String::new()),
@@ -138,7 +138,7 @@ mod tests {
         let rename = signed_operation(
             vec![approve_tablet_id],
             VaultOperation::MemberRenamed {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 label: MemberLabel::from_trusted("Phone".to_owned()),
             },
             &owner,
@@ -147,7 +147,7 @@ mod tests {
         let revoke = signed_operation(
             vec![rename_id],
             VaultOperation::DeviceRevoked {
-                device_id: DeviceId::parse("fedcba9876543210")?,
+                device_id: AppId::parse("fedcba9876543210")?,
             },
             &owner,
         )?;
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(member.device_id.as_str(), "0123456789abcdef");
         assert_eq!(member.label.as_str(), "Phone");
         assert_eq!(member.signing_public_key, public_key(&phone));
-        assert_eq!(roster.revoked, vec![DeviceId::parse("fedcba9876543210")?]);
+        assert_eq!(roster.revoked, vec![AppId::parse("fedcba9876543210")?]);
         Ok(())
     }
 }

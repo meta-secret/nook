@@ -1,13 +1,11 @@
-//! Published V1 events use a flat signed record. New writes always carry the
-//! family tag, with the signed body and provenance in separate fields.
+//! Tagged identity events keep signed bodies and provenance in separate fields.
 
 use super::{
-    EventError, EventId, EventResult, IdentityEventBody, IdentityEventV1, IdentityEventV2,
-    IdentityEventVersions,
+    EventError, EventId, EventResult, IdentityEventBody, IdentityEventV2, IdentityEventVersions,
 };
 use crate::{
-    CanonicalEventBodyBytes, CreationRpIdV1, EventStorageBytes, IdentityProvenanceV1,
-    IdentityProvenanceV2, IdentityProvenanceVersions,
+    CanonicalEventBodyBytes, CreationRpIdV1, EventStorageBytes, IdentityProvenanceV2,
+    IdentityProvenanceVersions,
 };
 use nook_app_common::VersionFamily;
 use serde_json::Value;
@@ -26,42 +24,21 @@ impl IdentityEventVersions {
     }
 
     fn read_storage(bytes: &EventStorageBytes) -> EventResult<Self> {
-        // Every signed body field is required by the frozen derive. Count
-        // fields as well to reject extras that flatten would silently drop.
-        const BODY_FIELDS: usize = 7;
         let input = std::str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("identity event bytes are not UTF-8: {e}"))
         })?;
         let fields: Mapping =
             serde_yaml::from_str(input).map_err(EventError::invalid_event_yaml)?;
-        if !fields.contains_key("version") && !fields.contains_key("data") {
-            if fields.len() != BODY_FIELDS + 1 {
-                return Err(EventError::ParseStoredEvent(
-                    "invalid legacy identity event fields".to_owned(),
-                ));
-            }
-            return serde_yaml::from_str::<IdentityEventV1>(input)
-                .map(Self::V1)
-                .map_err(EventError::invalid_event_yaml);
-        }
         let data = Self::tagged_data(&fields)?;
-        match serde_yaml::from_str::<Self>(input).map_err(EventError::invalid_event_yaml)? {
-            Self::V1(_) => Err(EventError::ParseStoredEvent(
-                "legacy identity events must be flat".to_owned(),
-            )),
-            Self::V2(current) => {
-                match data.get("body") {
-                    Some(Yaml::Mapping(body)) if body.len() == BODY_FIELDS => {}
-                    _ => {
-                        return Err(EventError::ParseStoredEvent(
-                            "invalid signed body fields".to_owned(),
-                        ));
-                    }
-                }
-                current.provenance.require_evidence_shape(data)?;
-                Ok(Self::V2(current))
-            }
+        if !matches!(data.get("body"), Some(Yaml::Mapping(_))) {
+            return Err(EventError::ParseStoredEvent(
+                "expected a signed body mapping".to_owned(),
+            ));
         }
+        let Self::V2(current) =
+            serde_yaml::from_str::<Self>(input).map_err(EventError::invalid_event_yaml)?;
+        current.provenance.require_evidence_shape(data)?;
+        Ok(Self::V2(current))
     }
 }
 
@@ -78,15 +55,7 @@ impl IdentityProvenanceVersions {
             return Err(invalid());
         };
         let (observation, fields) = match (self, data.get("rp_id")) {
-            (
-                Self::V1(IdentityProvenanceV1::Unrecorded)
-                | Self::V2(IdentityProvenanceV2::Unrecorded),
-                None,
-            ) if data.len() == 1 => return Ok(()),
-            (
-                Self::V1(IdentityProvenanceV1::Recorded { rp_id, .. }),
-                Some(Yaml::Mapping(fields)),
-            ) => (rp_id, fields),
+            (Self::V2(IdentityProvenanceV2::Unrecorded), None) if data.len() == 1 => return Ok(()),
             (
                 Self::V2(IdentityProvenanceV2::Recorded { rp_id, .. }),
                 Some(Yaml::Mapping(fields)),
@@ -146,7 +115,7 @@ mod tests {
         CreationOrigin, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest, ObservedRpId,
         ProvenanceSigning, SigningIdentity,
     };
-    use nook_app_common::{Migration, MigrationError, Versioned};
+    use nook_app_common::Versioned;
 
     impl Fixture {
         fn genesis_for(&self, signer: &SigningIdentity) -> EventResult<IdentityEvent> {
@@ -162,16 +131,12 @@ mod tests {
             })
         }
 
-        fn signed_v1(&self) -> anyhow::Result<IdentityEventV1> {
-            let genesis = self
-                .log
+        fn signed_genesis(&self) -> anyhow::Result<IdentityEvent> {
+            self.log
                 .genesis_id()
                 .and_then(|id| self.log.event(id))
-                .ok_or_else(|| anyhow::anyhow!("fixture has no genesis"))?;
-            Ok(IdentityEventV1 {
-                body: genesis.body.clone(),
-                signature: genesis.signature.clone(),
-            })
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("fixture has no genesis"))
         }
     }
 
@@ -218,55 +183,34 @@ mod tests {
     }
 
     #[test]
-    fn signed_v1_migrates_without_rewriting_the_signed_body() -> anyhow::Result<()> {
+    fn current_envelope_preserves_signed_bytes_and_rejects_flat_events() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let legacy = fixture.signed_v1()?;
-        let bytes: EventStorageBytes = serde_yaml::to_string(&legacy)?.into_bytes().into();
+        let signed = fixture.signed_genesis()?;
+        let bytes = signed.serialize_storage_yaml()?;
         let decoded = IdentityEventVersions::read_storage(&bytes)?;
-        assert_eq!(decoded.version(), IdentityEventV1::VERSION);
-        assert_eq!(
-            serde_yaml::from_slice::<IdentityEventV1>(bytes.as_ref())?,
-            legacy
-        );
-        assert!(serde_yaml::from_slice::<IdentityEventV2>(bytes.as_ref()).is_err());
+        assert_eq!(decoded.version(), IdentityEventV2::VERSION);
         let current = IdentityEvent::parse_storage_bytes(&bytes)?;
-        assert_eq!(IdentityEventVersions::V1(legacy.clone()).curr(), current);
-        assert_eq!(current.provenance()?, &IdentityProvenanceV2::Unrecorded);
-        assert_eq!(current.body, legacy.body);
-        assert_eq!(current.signature, legacy.signature);
+        assert_eq!(current.provenance(), &IdentityProvenanceV2::Unrecorded);
         assert_eq!(
             current.body.to_canonical_bytes()?,
-            legacy.body.to_canonical_bytes()?
+            signed.body.to_canonical_bytes()?
         );
+        assert_eq!(current.signature, signed.signature);
         assert_eq!(
             current.validate_envelope(&fixture.identity_id)?,
-            legacy.body.event_id()?
+            signed.id()?
         );
-        let target = IdentityEventVersions::V1(legacy).migrate(Migration {
-            from: IdentityEventV1::VERSION,
-            to: IdentityEventV2::VERSION,
-        })?;
-        assert_eq!(target.version(), IdentityEventV2::VERSION);
-        assert_eq!(target.curr(), current);
-        let written = current.serialize_storage_yaml()?;
-        let decoded = IdentityEventVersions::read_storage(&written)?;
-        assert_eq!(decoded.version(), IdentityEventV2::VERSION);
-        assert_eq!(IdentityEvent::parse_storage_bytes(&written)?, current);
-        assert_eq!(
-            serde_yaml::from_slice::<IdentityEventVersions>(written.as_ref())?.curr(),
-            current
-        );
-        assert!(serde_yaml::from_slice::<IdentityEventV1>(written.as_ref()).is_err());
+        assert_eq!(current.serialize_storage_yaml()?, bytes);
+        let mut flat = serde_yaml::to_value(&signed.body)?;
+        flat["signature"] = serde_yaml::to_value(&signed.signature)?;
+        let flat = serde_yaml::to_string(&flat)?.into_bytes().into();
+        assert!(IdentityEvent::parse_storage_bytes(&flat).is_err());
         Ok(())
     }
 
     #[test]
     fn only_tagged_current_events_with_explicit_evidence_are_accepted() -> anyhow::Result<()> {
-        let legacy = Fixture::new()?.signed_v1()?;
-        let tagged_legacy = IdentityEventVersions::V1(legacy);
-        let bytes = serde_yaml::to_string(&tagged_legacy)?.into_bytes().into();
-        assert!(IdentityEvent::parse_storage_bytes(&bytes).is_err());
-        let current = tagged_legacy.curr();
+        let current = Fixture::new()?.signed_genesis()?;
         let named = serde_json::to_string(&current)?;
         let record = serde_json::to_string(&IdentityEventVersions::V2(current.clone()))?;
         let evidence = serde_json::to_string(&current.provenance)?;
@@ -281,11 +225,16 @@ mod tests {
             format!(r#"{{"data":{named}}}"#),
             format!(r#"{{"version":1,"data":{named}}}"#),
             format!(r#"{{"version":"2.0.0","data":{named}}}"#),
+            format!(r#"{{"version":"V1","data":{named}}}"#),
             format!(r#"{{"version":"V3","data":{named}}}"#),
             format!(r#"{{"version":"V2","data":{named},"extra":0}}"#),
             format!(r#"{{"version":"V2","data":{named},"data":{named}}}"#),
             record.replace(&format!(r#","provenance":{evidence}"#), ""),
             record.replace(&evidence, "null"),
+            record.replace(
+                &evidence,
+                r#"{"version":"V1","data":{"state":"Unrecorded"}}"#,
+            ),
             record.replace(&evidence, r#"[1,{"state":"Unrecorded"}]"#),
             record.replace(&evidence, r#"["V2",{"state":"Unrecorded"}]"#),
             record.replace(&evidence, r#"{"state":"Unrecorded"}"#),
@@ -304,8 +253,8 @@ mod tests {
 
     #[test]
     fn positional_data_cannot_substitute_for_an_envelope() -> anyhow::Result<()> {
-        let legacy = Fixture::new()?.signed_v1()?;
-        let body = legacy.body;
+        let signed = Fixture::new()?.signed_genesis()?;
+        let body = signed.body;
         let positional = (
             IdentityEventV2::VERSION,
             body.schema_version,
@@ -315,7 +264,7 @@ mod tests {
             body.parents,
             body.created_at,
             body.operations,
-            legacy.signature,
+            signed.signature,
         );
         let yaml = serde_yaml::to_string(&positional)?.into_bytes().into();
         assert!(IdentityEvent::parse_storage_bytes(&yaml).is_err());
@@ -324,52 +273,14 @@ mod tests {
 
     #[test]
     fn malformed_and_unsupported_envelopes_have_no_fallback() -> anyhow::Result<()> {
-        let legacy = Fixture::new()?.signed_v1()?;
-        let yaml = serde_yaml::to_string(&legacy)?;
+        let signed = Fixture::new()?.signed_genesis()?;
+        let yaml = serde_yaml::to_string(&IdentityEventVersions::V2(signed))?;
         for field in [
-            "version: null",
-            "version: []",
-            "version: {}",
-            "version: -1",
-            "version: 0",
-            "version: 4294967296",
-            "version: 1",
-            "version: 2",
             "version: V2",
-            "version: 2.0.0",
+            "version: 2",
+            "version: null",
             "data: {}",
-            "version: 3",
-            "version: 2.0",
-            "version: '2'",
-            "version: 2\nversion: 2",
-            "version: 1.0.0",
-            "version: 2.0.0-beta",
-            "version: 2.0.0+future",
-            "version: 2.1.0",
-            "version: 3.0.0",
-            "version: 2.0.0\nversion: 2.0.0",
             "extra: true",
-            "version: 2.0.0\nextra: true",
-            "version: 2\nextra: true",
-            "version: 2\nprovenance: [1, {state: Unrecorded}]",
-            "version: 2\nprovenance: [2, {state: Unrecorded}]",
-            "version: 2\nprovenance: [3, {state: Unrecorded}]",
-            "version: 2\nprovenance: {version: V1, data: {state: Unrecorded}}",
-            "version: 2\nprovenance: {data: {state: Unrecorded}, version: V2}",
-            "version: 2\nprovenance: {version: V2}",
-            "version: 2\nprovenance: {version: V2, data: null}",
-            "version: 2\nprovenance: {state: Unrecorded}",
-            "version: 2\nprovenance: null",
-            "schema_version: 1",
-            "provenance: null",
-            "provenance: {state: Unrecorded}",
-            "version: 2.0.0\nprovenance: null",
-            "version: 2.0.0\nprovenance: {}",
-            "version: 2.0.0\nprovenance: []",
-            "version: 2.0.0\nprovenance: {state: Recorded}",
-            "version: 2.0.0\nprovenance: {state: Future}",
-            "version: 2.0.0\nprovenance: {state: Unrecorded}",
-            "version: 2.0.0\nprovenance: {state: Unrecorded, origin: 'https://nokey.sh'}",
         ] {
             let record = format!("{yaml}{field}\n");
             assert!(
@@ -377,14 +288,6 @@ mod tests {
                 "{field}"
             );
         }
-        let downgrade = Migration {
-            from: IdentityEventV2::VERSION,
-            to: IdentityEventV1::VERSION,
-        };
-        assert!(matches!(
-            IdentityEventVersions::V1(legacy).migrate(downgrade),
-            Err(MigrationError::SourceMismatch { .. })
-        ));
         Ok(())
     }
 }

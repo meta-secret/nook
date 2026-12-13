@@ -176,9 +176,8 @@ impl IdentityControlLog {
             }
         };
         if let Some(existing) = self.events.get_mut(&id) {
-            // An older writer can strip the optional envelope. Keep a verified
-            // annotation regardless of arrival order, without reapplying the
-            // original operation or changing the causal graph.
+            // Unrecorded and annotated copies share a signed body. Keep verified
+            // evidence regardless of arrival order, without replaying the operation.
             match existing.compare_copy(&event) {
                 EventCopyComparison::KeepExisting => {}
                 EventCopyComparison::PreferIncoming => *existing = event,

@@ -1,7 +1,7 @@
 //! Cryptographic key epochs for device revocation and access changes.
 
 use crate::canonical::EventId;
-use crate::event::{VaultOperation, VaultOperationV1};
+use crate::event::{VaultOperation, VaultOperationV2};
 
 /// Identifies the epoch protecting private event payloads.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -63,7 +63,7 @@ pub struct EpochRecord {
 }
 
 /// Detect whether an operation starts a new key epoch.
-impl VaultOperationV1 {
+impl VaultOperationV2 {
     #[must_use]
     pub fn operation_starts_epoch(operation: &VaultOperation) -> EpochTransition {
         match operation {
@@ -190,14 +190,14 @@ mod tests {
         );
         assert_eq!(
             VaultOperation::operation_starts_epoch(&VaultOperation::DeviceRevoked {
-                device_id: crate::DeviceId::parse("0123456789abcdef")?,
+                device_id: crate::AppId::parse("0123456789abcdef")?,
             }),
             EpochTransition::Rotated(EpochRotationReason::DeviceRevoked)
         );
         assert_eq!(
             VaultOperation::operation_starts_epoch(&VaultOperation::SecretCreated {
                 secret: event::EncryptedSecretPayload {
-                    id: crate::SecretId::from_vault_record("s"),
+                    id: crate::SecretId::from_vault_record("secret_epoch000001"),
                     secret_type: crate::SecretType::ApiKey,
                     ciphertext: crate::OpaqueCiphertext::from_trusted("c".to_owned()),
                     identity_fingerprint: crate::SecretFingerprint::from_trusted(
@@ -210,7 +210,7 @@ mod tests {
         );
         assert_eq!(
             VaultOperation::operation_starts_epoch(&VaultOperation::SentinelParticipantEnrolled {
-                device_id: crate::DeviceId::parse("0123456789abcdef")?,
+                device_id: crate::AppId::parse("0123456789abcdef")?,
                 encryption_public_key: crate::DevicePublicKey::from_trusted(
                     "age-public-key".to_owned(),
                 ),

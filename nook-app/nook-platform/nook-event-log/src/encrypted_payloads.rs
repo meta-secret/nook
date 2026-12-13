@@ -3,13 +3,12 @@
 //! field. These checks need no recipient keys and do not replace authentication.
 
 use crate::{
-    AgeArmoredCiphertext, EpochMetadataStateV1, EpochVaultNameV1, EventResult,
-    IdentityControlOperationV1, IdentityEventV2, IdentityProvenanceV1, IdentityProvenanceV2,
-    IdentityProvenanceVersions, VaultEventV1, VaultOperationV1,
+    AgeArmoredCiphertext, EpochVaultNameV1, EventResult, IdentityControlOperationV1,
+    IdentityEventV2, IdentityProvenanceV2, VaultEventV2, VaultOperationV2,
 };
 use nook_auth2::ValidationError;
 
-impl VaultEventV1 {
+impl VaultEventV2 {
     /// Check every protected field before admitting this event to durable storage.
     pub fn validate_encrypted_payloads(&self) -> EventResult<()> {
         for operation in &self.body.operations {
@@ -19,7 +18,7 @@ impl VaultEventV1 {
     }
 }
 
-impl VaultOperationV1 {
+impl VaultOperationV2 {
     fn validate_encrypted_payloads(&self) -> EventResult<()> {
         let armored = AgeArmoredCiphertext::is_armored;
         let protected = match self {
@@ -47,11 +46,9 @@ impl VaultOperationV1 {
                 vault_name,
                 ..
             } => {
-                if let EpochMetadataStateV1::Replace(records) = rotated_meta_records {
-                    for record in records {
-                        if !record.is_protected_for_storage() {
-                            return Err(ValidationError::AgeArmoredInvalid.into());
-                        }
+                for record in rotated_meta_records.records() {
+                    if !record.is_protected_for_storage() {
+                        return Err(ValidationError::AgeArmoredInvalid.into());
                     }
                 }
                 if let EpochVaultNameV1::Named(name) = vault_name
@@ -85,15 +82,9 @@ impl IdentityEventV2 {
         for operation in &self.body.operations {
             operation.validate_encrypted_payloads()?;
         }
-        match &self.provenance {
-            IdentityProvenanceVersions::V1(IdentityProvenanceV1::Unrecorded)
-            | IdentityProvenanceVersions::V2(IdentityProvenanceV2::Unrecorded) => {}
-            IdentityProvenanceVersions::V1(IdentityProvenanceV1::Recorded {
-                recipients, ..
-            })
-            | IdentityProvenanceVersions::V2(IdentityProvenanceV2::Recorded {
-                recipients, ..
-            }) => {
+        match self.provenance() {
+            IdentityProvenanceV2::Unrecorded => {}
+            IdentityProvenanceV2::Recorded { recipients, .. } => {
                 for recipient in recipients {
                     if !AgeArmoredCiphertext::is_armored(recipient.ciphertext.as_str()) {
                         return Err(ValidationError::AgeArmoredInvalid.into());
@@ -168,7 +159,7 @@ mod tests {
             SecretFingerprint::from_trusted("identity".to_owned()),
             SecretFingerprint::from_trusted("version".to_owned()),
         );
-        let [VaultOperationV1::VaultImported { secrets, .. }] = body.operations.as_mut_slice()
+        let [VaultOperationV2::VaultImported { secrets, .. }] = body.operations.as_mut_slice()
         else {
             anyhow::bail!("missing genesis import");
         };
@@ -186,7 +177,7 @@ mod tests {
         let mut invalid = secret;
         invalid.ciphertext = OpaqueCiphertext::from_trusted("private-input-marker".to_owned());
         body.operations
-            .push(VaultOperationV1::SecretCreated { secret: invalid });
+            .push(VaultOperationV2::SecretCreated { secret: invalid });
         let signed = VaultEvent::sign(body, &signer)?;
         signed.validate_envelope(&store()?)?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&signed)?;
@@ -200,10 +191,10 @@ mod tests {
 
     #[test]
     fn a_checkpoint_cannot_hide_a_plaintext_name() {
-        let checkpoint = VaultOperationV1::EpochCheckpoint {
+        let checkpoint = VaultOperationV2::EpochCheckpoint {
             secrets: vec![],
             members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
-            rotated_meta_records: EpochMetadataStateV1::Replace(vec![]),
+            rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
             vault_name: EpochVaultNameV1::Named(OpaqueCiphertext::from_trusted(
                 "private-input-marker".to_owned(),
             )),

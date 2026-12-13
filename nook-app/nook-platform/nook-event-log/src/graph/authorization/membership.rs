@@ -95,7 +95,7 @@ mod tests {
     use crate::event::SentinelShareIssuedPayload;
     use crate::test_support::{public_key, signing_key};
     use crate::{EventInsertStatus, EventResult};
-    use nook_auth2::{AgeArmoredCiphertext, DeviceId, DevicePublicKey, MemberLabel};
+    use nook_auth2::{AgeArmoredCiphertext, AppId, DevicePublicKey, MemberLabel};
     #[test]
     fn simple_membership_requires_only_self_signed_membership_operations() -> EventResult<()> {
         let joiner_key = signing_key();
@@ -105,7 +105,7 @@ mod tests {
         let join_request = signed_operation(
             vec![parent.clone()],
             VaultOperation::JoinRequested {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-joiner".to_owned()),
                 signing_public_key: public_key(&joiner_key),
                 label: MemberLabel::from_trusted("Phone".to_owned()),
@@ -117,7 +117,7 @@ mod tests {
         let mismatched_request = signed_operation(
             vec![parent.clone()],
             VaultOperation::JoinRequested {
-                device_id: DeviceId::parse("fedcba9876543210")?,
+                device_id: AppId::parse("fedcba9876543210")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-other".to_owned()),
                 signing_public_key: public_key(&other_key),
                 label: MemberLabel::from_trusted("Other".to_owned()),
@@ -129,7 +129,7 @@ mod tests {
         let join_approval = signed_operation(
             vec![parent],
             VaultOperation::JoinApproved {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-joiner".to_owned()),
                 signing_public_key: public_key(&joiner_key),
                 label: MemberLabel::from_trusted("Phone".to_owned()),
@@ -164,7 +164,7 @@ mod tests {
         let enrol = signed_operation(
             vec![genesis_id],
             VaultOperation::SentinelParticipantEnrolled {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
                 signing_public_key: public_key(&stranger_key),
                 label: MemberLabel::from_trusted("phone".to_owned()),
@@ -194,7 +194,7 @@ mod tests {
         let sentinel_enrol = signed_operation(
             vec![genesis_id],
             VaultOperation::SentinelParticipantEnrolled {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
                 signing_public_key: public_key(&joiner_key),
                 label: MemberLabel::from_trusted("phone".to_owned()),
@@ -225,8 +225,8 @@ mod tests {
             vec![genesis_id],
             VaultOperation::SentinelSharesIssued {
                 shares: vec![SentinelShareIssuedPayload {
-                    device_id: DeviceId::parse("0123456789abcdef")?,
-                    version: crate::SentinelShareVersion::LEGACY,
+                    device_id: AppId::parse("0123456789abcdef")?,
+                    version: crate::SentinelShareVersion::CURRENT,
                     threshold: 2.into(),
                     required_participants: 2.into(),
                     share_index: 1.into(),
@@ -260,7 +260,7 @@ mod tests {
             .body
             .operations
             .push(VaultOperation::SentinelParticipantEnrolled {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
                 signing_public_key: public_key(&root_key),
                 label: MemberLabel::from_trusted("owner".to_owned()),

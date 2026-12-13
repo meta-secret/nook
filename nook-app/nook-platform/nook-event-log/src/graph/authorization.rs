@@ -202,7 +202,7 @@ pub(super) mod tests {
     use crate::test_support::{ChildSecret, actor, epoch, public_key, signing_key, store};
     use crate::{EventGraphRejection, EventId, EventInsertStatus, EventResult};
     use ed25519_dalek::SigningKey;
-    use nook_auth2::{AgeArmoredCiphertext, DeviceId, DevicePublicKey, IsoTimestamp, MemberLabel};
+    use nook_auth2::{AgeArmoredCiphertext, AppId, DevicePublicKey, IsoTimestamp, MemberLabel};
 
     pub(in crate::graph) fn signed_operation(
         parents: Vec<EventId>,
@@ -239,7 +239,7 @@ pub(super) mod tests {
         label: &str,
     ) -> EventResult<VaultOperation> {
         Ok(VaultOperation::JoinApproved {
-            device_id: DeviceId::parse(device_id)?,
+            device_id: AppId::parse(device_id)?,
             encryption_public_key: DevicePublicKey::from_trusted(encryption_public_key.to_owned()),
             signing_public_key: public_key(signing_key),
             label: MemberLabel::from_trusted(label.to_owned()),
@@ -321,7 +321,7 @@ pub(super) mod tests {
 
         let stranger_event = ChildSecret {
             parents: vec![genesis_id],
-            secret_id: "secret_unauth0001",
+            secret_id: "secret_unauth00010",
         }
         .sign(&stranger_key)?;
         let stranger_id = stranger_event.id()?;
@@ -347,7 +347,7 @@ pub(super) mod tests {
         let join = signed_operation(
             vec![genesis_id],
             VaultOperation::JoinRequested {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
                 signing_public_key: public_key(&joiner_key),
                 label: MemberLabel::from_trusted("phone".to_owned()),
@@ -377,7 +377,7 @@ pub(super) mod tests {
 
         let child = ChildSecret {
             parents: vec![enrol_id],
-            secret_id: "secret_joiner0001",
+            secret_id: "secret_joiner00010",
         }
         .sign(&joiner_key)?;
         let insertion = graph.insert_fixture_event(child)?;
@@ -401,7 +401,7 @@ pub(super) mod tests {
 
         let child = ChildSecret {
             parents: vec![approval_id],
-            secret_id: "secret_joiner0001",
+            secret_id: "secret_joiner00010",
         }
         .sign(&joiner_key)?;
         let insertion = graph.insert_fixture_event(child)?;
@@ -413,7 +413,7 @@ pub(super) mod tests {
     fn revoked_actor_cannot_append_after_observing_revocation() -> EventResult<()> {
         let root_key = signing_key();
         let joiner_key = signing_key();
-        let device_id = DeviceId::parse("0123456789abcdef")?;
+        let device_id = AppId::parse("0123456789abcdef")?;
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -469,7 +469,7 @@ pub(super) mod tests {
         let enrol = signed_operation(
             vec![genesis_id],
             VaultOperation::SentinelParticipantEnrolled {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
                 signing_public_key: public_key(&joiner_key),
                 label: MemberLabel::from_trusted("phone".to_owned()),
@@ -483,7 +483,7 @@ pub(super) mod tests {
 
         let child = ChildSecret {
             parents: vec![enrol_id],
-            secret_id: "secret_joiner0001",
+            secret_id: "secret_joiner00010",
         }
         .sign(&joiner_key)?;
         let insertion = graph.insert_fixture_event(child)?;

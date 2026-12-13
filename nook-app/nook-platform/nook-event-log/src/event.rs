@@ -6,14 +6,16 @@ use nook_app_common::{
 use nook_auth2::RecordTypeDeclarationV1;
 use std::{fmt, str};
 
+#[cfg(test)]
+use crate::EpochMetadataState;
 use crate::canonical::{Ed25519Signature, EventId};
 use crate::signing::SigningIdentity;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes};
-use crate::{EpochMetadataState, EpochMetadataStateV1, EpochVaultNameV1};
+use crate::{EpochMetadataStateV2, EpochVaultNameV1};
 use crate::{SecretFingerprint, SentinelShareVersion};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_auth2::{
-    AgeArmoredCiphertext, AuthKeyId, DeviceId, DevicePublicKey, DeviceSigningPublicKey,
+    AgeArmoredCiphertext, AppId, AuthKeyId, DevicePublicKey, DeviceSigningPublicKey,
     DeviceSigningPublicKeyV1, IsoTimestamp, MemberLabel, OpaqueCiphertext,
     SENTINEL_SHARE_RECORD_PREFIX, SecretId, SecretType, SecretTypeV1, SentinelParticipantCount,
     SentinelShareIndex, SentinelThreshold, Sha256Hex, StoreId, StoredRecordPayload,
@@ -38,13 +40,12 @@ impl VaultEventSchemaVersion {
     /// Independently declared semantic version of the current writer contract.
     pub const SCHEMA_SEMVER: Version = Version::new(3, 0, 0);
 
-    pub const V2: Self = Self(2);
     pub const V3: Self = Self(3);
     pub const CURRENT: Self = Self::V3;
 
     #[must_use]
     pub const fn is_supported(self) -> bool {
-        matches!(self, Self::V2 | Self::V3)
+        matches!(self, Self::CURRENT)
     }
 
     fn require_supported(self) -> EventResult<()> {
@@ -111,7 +112,7 @@ impl EncryptedSecretPayload {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 pub struct SentinelShareIssuedPayload {
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub version: SentinelShareVersion,
     pub threshold: SentinelThreshold,
     pub required_participants: SentinelParticipantCount,
@@ -123,7 +124,7 @@ pub struct SentinelShareIssuedPayload {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, tsify::Tsify)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 #[tsify(rename = "VaultOperation")]
-pub enum VaultOperationV1 {
+pub enum VaultOperationV2 {
     VaultImported {
         source_content_hash: Sha256Hex,
         secrets: Vec<EncryptedSecretPayload>,
@@ -144,14 +145,14 @@ pub enum VaultOperationV1 {
         rejected_secret_ids: Vec<SecretId>,
     },
     JoinRequested {
-        device_id: DeviceId,
+        device_id: AppId,
         encryption_public_key: DevicePublicKey,
         #[tsify(type = "DeviceSigningPublicKey")]
         signing_public_key: DeviceSigningPublicKeyV1,
         label: MemberLabel,
     },
     JoinApproved {
-        device_id: DeviceId,
+        device_id: AppId,
         encryption_public_key: DevicePublicKey,
         #[tsify(type = "DeviceSigningPublicKey")]
         signing_public_key: DeviceSigningPublicKeyV1,
@@ -165,7 +166,7 @@ pub enum VaultOperationV1 {
     /// vault keys remain threshold-shared rather than encrypted in full to
     /// each device.
     SentinelParticipantEnrolled {
-        device_id: DeviceId,
+        device_id: AppId,
         encryption_public_key: DevicePublicKey,
         #[tsify(type = "DeviceSigningPublicKey")]
         signing_public_key: DeviceSigningPublicKeyV1,
@@ -176,14 +177,14 @@ pub enum VaultOperationV1 {
         shares: Vec<SentinelShareIssuedPayload>,
     },
     JoinDenied {
-        device_id: DeviceId,
+        device_id: AppId,
     },
     MemberRenamed {
-        device_id: DeviceId,
+        device_id: AppId,
         label: MemberLabel,
     },
     DeviceRevoked {
-        device_id: DeviceId,
+        device_id: AppId,
     },
     VaultCleared,
     /// The vault's display name under `secrets_key`; the last in topological order wins.
@@ -193,14 +194,8 @@ pub enum VaultOperationV1 {
     EpochCheckpoint {
         secrets: Vec<EncryptedSecretPayload>,
         members_checkpoint_hash: Sha256Hex,
-        #[serde(
-            default,
-            skip_serializing_if = "EpochMetadataState::is_legacy_retain",
-            serialize_with = "EpochMetadataState::serialize_epoch_metadata_state"
-        )]
-        // This custom serde field emits Replace records as an array and omits LegacyRetain.
-        #[tsify(type = "StoredSecretRecord[]", optional)]
-        rotated_meta_records: EpochMetadataStateV1,
+        #[tsify(type = "StoredSecretRecord[]")]
+        rotated_meta_records: EpochMetadataStateV2,
         #[serde(
             default,
             skip_serializing_if = "crate::EpochVaultName::is_unnamed",
@@ -213,40 +208,40 @@ pub enum VaultOperationV1 {
 
 pub type VaultOperation = Current<VaultOperationVersions>;
 
-impl Versioned for VaultOperationV1 {
+impl Versioned for VaultOperationV2 {
     type Family = VaultOperationVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub enum VaultOperationVersions {
-    V1(VaultOperationV1),
+    V2(VaultOperationV2),
 }
 
 impl VersionFamily for VaultOperationVersions {
     const ID: ObjectId = ObjectId::VaultOperation;
-    type Current = VaultOperationV1;
+    type Current = VaultOperationV2;
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
     fn curr(self) -> Current<Self> {
-        let Self::V1(operation) = self;
+        let Self::V2(operation) = self;
         operation.migrate_children()
     }
 }
 
-impl VaultOperationV1 {
+impl VaultOperationV2 {
     /// Whether immutable operation history proves Sentinel architecture.
     pub(crate) fn is_sentinel_architecture_evidence(&self) -> bool {
         match self {
             Self::SentinelParticipantEnrolled { .. } | Self::SentinelSharesIssued { .. } => true,
             Self::EpochCheckpoint {
-                rotated_meta_records: EpochMetadataState::Replace(records),
+                rotated_meta_records,
                 ..
-            } => records.iter().any(|record| {
+            } => rotated_meta_records.records().iter().any(|record| {
                 record
                     .key
                     .as_str()
@@ -270,7 +265,7 @@ pub struct VaultEventBody {
     pub created_at: IsoTimestamp,
     pub key_epoch: EventId,
     #[tsify(type = "VaultOperation[]")]
-    pub operations: Vec<VaultOperationV1>,
+    pub operations: Vec<VaultOperationV2>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,7 +310,7 @@ impl VaultEventBody {
             .iter()
             .filter(|op| matches!(op, VaultOperation::EpochCheckpoint { .. }))
             .count();
-        if checkpoints == 0 || self.schema_version < VaultEventSchemaVersion::V3 {
+        if checkpoints == 0 {
             return Ok(EpochCheckpointRequirement::NotRequired);
         }
         if checkpoints != 1 || self.operations.len() != 1 {
@@ -360,7 +355,7 @@ impl VaultEventBody {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 #[tsify(rename = "VaultEvent")]
-pub struct VaultEventV1 {
+pub struct VaultEventV2 {
     #[serde(flatten)]
     pub body: VaultEventBody,
     pub signature: Ed25519Signature,
@@ -368,27 +363,27 @@ pub struct VaultEventV1 {
 
 pub type VaultEvent = Current<VaultEventVersions>;
 
-impl Versioned for VaultEventV1 {
+impl Versioned for VaultEventV2 {
     type Family = VaultEventVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub enum VaultEventVersions {
-    V1(VaultEventV1),
+    V2(VaultEventV2),
 }
 
 impl VersionFamily for VaultEventVersions {
     const ID: ObjectId = ObjectId::VaultEvent;
-    type Current = VaultEventV1;
+    type Current = VaultEventV2;
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
     fn curr(self) -> Current<Self> {
-        let Self::V1(mut event) = self;
+        let Self::V2(mut event) = self;
         event.body = event.body.resolve_signed_fields();
         event
     }
@@ -404,7 +399,7 @@ pub struct GenesisImportRequest<'a> {
     pub signing_key: &'a SigningKey,
 }
 
-impl VaultEventV1 {
+impl VaultEventV2 {
     pub fn id(&self) -> EventResult<EventId> {
         self.body.event_id()
     }
@@ -445,19 +440,6 @@ impl VaultEventV1 {
                 actual: self.body.store_id.as_str().to_owned(),
             });
         }
-        if self.body.schema_version >= VaultEventSchemaVersion::V3 {
-            for operation in &self.body.operations {
-                if let VaultOperation::EpochCheckpoint {
-                    rotated_meta_records: EpochMetadataState::LegacyRetain,
-                    ..
-                } = operation
-                {
-                    return Err(EventError::MissingEpochCheckpointReplacement {
-                        field: crate::EpochCheckpointField::RotatedMetaRecords,
-                    });
-                }
-            }
-        }
         if self.body.parents.is_empty()
             && !self
                 .body
@@ -480,7 +462,7 @@ impl VaultEventV1 {
 ///
 /// Event ids and signatures still use canonical compact JSON body bytes. The
 /// persisted event envelope is pretty YAML so humans can inspect provider files.
-impl VaultEventV1 {
+impl VaultEventV2 {
     pub fn serialize_event_storage_yaml(event: &VaultEvent) -> EventResult<EventStorageBytes> {
         let mut yaml =
             serde_yaml::to_string(event).map_err(|e| EventError::EventSerialize(e.to_string()))?;
@@ -492,20 +474,20 @@ impl VaultEventV1 {
 }
 
 /// Parse a stored event from YAML bytes.
-impl VaultEventV1 {
+impl VaultEventV2 {
     pub fn parse_event_storage_bytes(bytes: &EventStorageBytes) -> EventResult<VaultEvent> {
         let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("event storage bytes are not UTF-8: {e}"))
         })?;
         let stored =
-            serde_yaml::from_str::<VaultEventV1>(text).map_err(EventError::invalid_event_yaml)?;
+            serde_yaml::from_str::<VaultEventV2>(text).map_err(EventError::invalid_event_yaml)?;
         stored.body.schema_version.require_supported()?;
-        Ok(VaultEventVersions::V1(stored).curr())
+        Ok(VaultEventVersions::V2(stored).curr())
     }
 }
 
 /// Parse a remote event and classify errors for provider sync.
-impl VaultEventV1 {
+impl VaultEventV2 {
     pub fn parse_remote_event_storage_bytes(bytes: &EventStorageBytes) -> EventResult<VaultEvent> {
         VaultEvent::parse_event_storage_bytes(bytes).map_err(|error| match error {
             EventError::ParseStoredEvent(message) => EventError::ParseRemoteEvent(message),
@@ -520,7 +502,7 @@ pub struct GenesisImportPayload {
     pub secrets: Vec<EncryptedSecretPayload>,
 }
 
-impl VaultEventV1 {
+impl VaultEventV2 {
     pub fn build_genesis_import_event(
         request: GenesisImportRequest<'_>,
     ) -> EventResult<VaultEvent> {
@@ -590,40 +572,34 @@ mod tests {
     }
 
     #[test]
-    fn object_migration_preserves_signed_checkpoint_schemas_and_storage_bytes() -> anyhow::Result<()>
-    {
+    fn current_checkpoints_preserve_signed_schema_and_storage_bytes() -> anyhow::Result<()> {
         let signing_key = test_signing_key();
         let genesis = empty_genesis_event(&signing_key)?;
         let parent = genesis.id()?;
-        for (schema, metadata, name) in [
-            (
-                VaultEventSchemaVersion::V2,
-                EpochMetadataStateV1::LegacyRetain,
-                EpochVaultNameV1::Unnamed,
-            ),
-            (
-                VaultEventSchemaVersion::V3,
-                EpochMetadataStateV1::Replace(Vec::new()),
-                EpochVaultNameV1::Named(OpaqueCiphertext::from_trusted("ciphertext".to_owned())),
-            ),
+        for name in [
+            EpochVaultNameV1::Unnamed,
+            EpochVaultNameV1::Named(OpaqueCiphertext::from_trusted("ciphertext".to_owned())),
         ] {
             let body = VaultEventBody {
-                schema_version: schema,
+                schema_version: VaultEventSchemaVersion::CURRENT,
                 parents: vec![parent.clone()],
                 key_epoch: parent.clone(),
-                operations: vec![VaultOperationV1::EpochCheckpoint {
+                operations: vec![VaultOperationV2::EpochCheckpoint {
                     vault_name: name,
                     secrets: Vec::new(),
                     members_checkpoint_hash: Sha256Hex::from_trusted("0".repeat(64)),
-                    rotated_meta_records: metadata,
+                    rotated_meta_records: EpochMetadataState::from(Vec::new()),
                 }],
                 ..genesis.body.clone()
             };
-            let signed = VaultEventV1::sign(body, &signing_key)?;
-            let bytes = VaultEventV1::serialize_event_storage_yaml(&signed)?;
+            let signed = VaultEventV2::sign(body, &signing_key)?;
+            let bytes = VaultEventV2::serialize_event_storage_yaml(&signed)?;
             let current = VaultEvent::parse_remote_event_storage_bytes(&bytes)?;
             assert_eq!(current.validate_envelope(&store()?)?, signed.id()?);
-            assert_eq!(current.body.schema_version, schema);
+            assert_eq!(
+                current.body.schema_version,
+                VaultEventSchemaVersion::CURRENT
+            );
             assert_eq!(
                 current.body.to_canonical_bytes()?,
                 signed.body.to_canonical_bytes()?
@@ -638,10 +614,10 @@ mod tests {
     fn an_operation_cannot_migrate_to_an_unimplemented_object_revision() {
         use nook_app_common::{Migration, MigrationError};
         let requested = Migration {
-            from: VaultOperationV1::VERSION,
-            to: ObjectVersion::new(2),
+            from: VaultOperationV2::VERSION,
+            to: ObjectVersion::new(1),
         };
-        let operation = VaultOperationVersions::V1(VaultOperationV1::VaultCleared);
+        let operation = VaultOperationVersions::V2(VaultOperationV2::VaultCleared);
         assert!(matches!(
             operation.migrate(requested),
             Err(MigrationError::Unsupported(route)) if route == requested
@@ -649,32 +625,24 @@ mod tests {
     }
 
     #[test]
-    fn checkpoint_distinguishes_explicit_empty_metadata_from_legacy_omission() -> anyhow::Result<()>
-    {
-        let operation: VaultOperation = serde_json::from_value(json!({
-            "type": "epoch-checkpoint",
-            "secrets": [],
-            "members_checkpoint_hash": "00".repeat(32),
-            "rotated_meta_records": []
-        }))?;
-        assert!(matches!(
-            operation,
-            VaultOperation::EpochCheckpoint {
-                rotated_meta_records: EpochMetadataState::Replace(records),
-                ..
-            } if records.is_empty()
-        ));
-        let legacy: VaultOperation = serde_json::from_value(json!({
+    fn checkpoint_requires_metadata_even_when_replacement_is_empty() -> anyhow::Result<()> {
+        let mut checkpoint = json!({
             "type": "epoch-checkpoint",
             "secrets": [],
             "members_checkpoint_hash": "00".repeat(32)
-        }))?;
+        });
+        assert!(serde_json::from_value::<VaultOperation>(checkpoint.clone()).is_err());
+        checkpoint["rotated_meta_records"] = json!(null);
+        assert!(serde_json::from_value::<VaultOperation>(checkpoint.clone()).is_err());
+        checkpoint["rotated_meta_records"] = json!([]);
+        let operation: VaultOperation = serde_json::from_value(checkpoint.clone())?;
+        assert_eq!(serde_json::to_value(&operation)?, checkpoint);
         assert!(matches!(
-            legacy,
+            operation,
             VaultOperation::EpochCheckpoint {
-                rotated_meta_records: EpochMetadataState::LegacyRetain,
+                rotated_meta_records,
                 ..
-            }
+            } if rotated_meta_records.records().is_empty()
         ));
         Ok(())
     }
@@ -690,34 +658,10 @@ mod tests {
             vault_name: crate::EpochVaultName::Unnamed,
             secrets: Vec::new(),
             members_checkpoint_hash: Sha256Hex::from_trusted("0".repeat(64)),
-            rotated_meta_records: EpochMetadataState::Replace(vec![malformed_share]),
+            rotated_meta_records: EpochMetadataState::from(vec![malformed_share]),
         };
 
         assert!(operation.is_sentinel_architecture_evidence());
-    }
-
-    #[test]
-    fn current_checkpoint_requires_explicit_replacement_fields() -> anyhow::Result<()> {
-        let signing_key = test_signing_key();
-        let mut body = empty_genesis_event(&signing_key)?.body;
-        body.operations.push(VaultOperation::EpochCheckpoint {
-            vault_name: crate::EpochVaultName::Unnamed,
-            secrets: Vec::new(),
-            members_checkpoint_hash: Sha256Hex::from_trusted("0".repeat(64)),
-            rotated_meta_records: EpochMetadataState::LegacyRetain,
-        });
-        let current = VaultEvent::sign(body.clone(), &signing_key)?;
-        assert!(matches!(
-            current.validate_envelope(&StoreId::parse("store_testtoken11")?),
-            Err(EventError::MissingEpochCheckpointReplacement {
-                field: crate::EpochCheckpointField::RotatedMetaRecords
-            })
-        ));
-
-        body.schema_version = VaultEventSchemaVersion::V2;
-        VaultEvent::sign(body, &signing_key)?
-            .validate_envelope(&StoreId::parse("store_testtoken11")?)?;
-        Ok(())
     }
 
     #[test]
@@ -754,7 +698,7 @@ mod tests {
         body.parents = vec![parent.clone()];
         body.key_epoch = parent.clone();
         body.operations = vec![VaultOperation::DeviceRevoked {
-            device_id: DeviceId::parse("0123456789abcdef")?,
+            device_id: AppId::parse("0123456789abcdef")?,
         }];
         assert_eq!(body.genesis_import_contents(), GenesisImportContents::Other);
         assert_eq!(
@@ -766,7 +710,7 @@ mod tests {
             vault_name: crate::EpochVaultName::Unnamed,
             secrets: Vec::new(),
             members_checkpoint_hash: Sha256Hex::from_trusted("0".repeat(64)),
-            rotated_meta_records: EpochMetadataState::Replace(Vec::new()),
+            rotated_meta_records: EpochMetadataState::from(Vec::new()),
         }];
         assert!(matches!(
             body.epoch_checkpoint_requirement()?,
@@ -795,44 +739,30 @@ mod tests {
     fn storage_and_remote_admission_reject_unknown_vault_schemas() -> anyhow::Result<()> {
         let key = test_signing_key();
         let mut body = empty_genesis_event(&key)?.body;
-        let future = VaultEventSchemaVersion(99);
-        body.schema_version = future;
-        let signed = VaultEventV1::sign(body, &key)?;
-        let bytes = VaultEventV1::serialize_event_storage_yaml(&signed)?;
-        assert!(matches!(
-            VaultEvent::parse_event_storage_bytes(&bytes),
-            Err(EventError::UnsupportedSchemaVersion { version }) if version == future
-        ));
-        assert!(matches!(
-            VaultEvent::parse_remote_event_storage_bytes(&bytes),
-            Err(EventError::UnsupportedSchemaVersion { version }) if version == future
-        ));
-        assert!(matches!(
-            crate::CheckedRemoteEvent::parse(&signed.id()?, &bytes),
-            Err(EventError::UnsupportedSchemaVersion { version }) if version == future
-        ));
-        Ok(())
-    }
-
-    #[test]
-    fn schema_one_event_is_rejected() -> anyhow::Result<()> {
-        let signing_key = test_signing_key();
-        let mut event = empty_genesis_event(&signing_key)?;
-        event.body.schema_version = VaultEventSchemaVersion::V2;
-        let event = VaultEvent::sign(event.body, &signing_key)?;
-        event.validate_envelope(&StoreId::parse("store_testtoken11")?)?;
-        let mut event = event;
-        event.body.schema_version = VaultEventSchemaVersion(1);
-
-        let err = event
-            .validate_envelope(&StoreId::parse("store_testtoken11")?)
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("event test should reject invalid input"))?;
-        assert!(matches!(
-            err,
-            EventError::UnsupportedSchemaVersion { version }
-                if version == VaultEventSchemaVersion(1)
-        ));
+        for unsupported in [
+            VaultEventSchemaVersion(1),
+            VaultEventSchemaVersion(2),
+            VaultEventSchemaVersion(99),
+        ] {
+            body.schema_version = unsupported;
+            let signed = VaultEventV2::sign(body.clone(), &key)?;
+            assert!(
+                matches!(signed.validate_envelope(&store()?), Err(EventError::UnsupportedSchemaVersion { version }) if version == unsupported)
+            );
+            let bytes = VaultEventV2::serialize_event_storage_yaml(&signed)?;
+            assert!(matches!(
+                VaultEvent::parse_event_storage_bytes(&bytes),
+                Err(EventError::UnsupportedSchemaVersion { version }) if version == unsupported
+            ));
+            assert!(matches!(
+                VaultEvent::parse_remote_event_storage_bytes(&bytes),
+                Err(EventError::UnsupportedSchemaVersion { version }) if version == unsupported
+            ));
+            assert!(matches!(
+                crate::CheckedRemoteEvent::parse(&signed.id()?, &bytes),
+                Err(EventError::UnsupportedSchemaVersion { version }) if version == unsupported
+            ));
+        }
         Ok(())
     }
 
@@ -898,7 +828,7 @@ mod tests {
                         "cd".repeat(32)
                     )),
                     fingerprint: SecretFingerprint::from_trusted(format!(
-                        "hmac-sha256:v1:{}",
+                        "hmac-sha256:v2:{}",
                         "ab".repeat(32)
                     )),
                 }],
@@ -911,7 +841,8 @@ mod tests {
         assert!(yaml.starts_with("schema_version: 3\n"));
         assert!(yaml.contains("operations:\n- type: vault-imported\n"));
         assert!(yaml.contains("\n  secrets:\n  - id: secret_abc12345678\n"));
-        assert!(yaml.contains("fingerprint: hmac-sha256:v1:"));
+        assert!(yaml.contains("identity_fingerprint: hmac-sha256:v1:"));
+        assert!(yaml.contains("fingerprint: hmac-sha256:v2:"));
         assert!(yaml.contains("\nsignature: ed25519:"));
         assert!(yaml.ends_with('\n'));
         assert!(!yaml.trim_start().starts_with('{'));

@@ -398,12 +398,12 @@ mod tests {
         let root = VaultEvent::fixture_genesis(&key)?;
         let middle = ChildSecret {
             parents: vec![root.id()?],
-            secret_id: "secret_child00001",
+            secret_id: "secret_child000010",
         }
         .sign(&key)?;
         let tip = ChildSecret {
             parents: vec![middle.id()?, root.id()?],
-            secret_id: "secret_child00002",
+            secret_id: "secret_child000020",
         }
         .sign(&key)?;
         let complete = BTreeSet::from([root.id()?, middle.id()?, tip.id()?]);
@@ -430,7 +430,7 @@ mod tests {
         let genesis = VaultEvent::fixture_genesis(&key)?;
         let child = ChildSecret {
             parents: vec![genesis.id()?],
-            secret_id: "secret_child00001",
+            secret_id: "secret_child000010",
         }
         .sign(&key)?;
 
@@ -490,7 +490,7 @@ mod tests {
 
         let child = ChildSecret {
             parents: vec![genesis_id.clone()],
-            secret_id: "secret_pending001",
+            secret_id: "secret_pending0010",
         }
         .sign(&key)?;
 
@@ -547,7 +547,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("genesis insert must establish a graph head"))?;
         let child = ChildSecret {
             parents: vec![head.clone()],
-            secret_id: "secret_child00001",
+            secret_id: "secret_child000010",
         }
         .sign(&key)?;
         let child_id = child.id()?;
@@ -597,7 +597,7 @@ mod tests {
 
         let join = ChildSecret {
             parents: vec![a_id, b_id],
-            secret_id: "secret_joinmerge1",
+            secret_id: "secret_joinmerge10",
         }
         .sign(&key)?;
         graph = graph.insert_fixture_event(join)?.graph;
@@ -678,7 +678,7 @@ mod tests {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),
                 members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
-                rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
+                rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
             },
             &key,
         )?;
@@ -733,7 +733,7 @@ mod tests {
 
         let child = ChildSecret {
             parents: vec![genesis_id],
-            secret_id: "secret_replacement_evidence",
+            secret_id: "secret_replacement",
         }
         .sign(&root_key)?;
         let child_id = child.id()?;
@@ -752,7 +752,7 @@ mod tests {
 
         let pending = ChildSecret {
             parents: vec![unknown],
-            secret_id: "secret_pending_evidence",
+            secret_id: "secret_pending_evi",
         }
         .sign(&root_key)?;
         let pending_graph = EventGraph::new()

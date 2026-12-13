@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "The V2 identity event stores its signed body, signature and versioned provenance under data. Provenance explicitly records whether the actor supplied evidence. Readers accept original untagged events without changing signed bytes.",
+    "summary": "The V2 identity event stores its signed body, signature and versioned provenance under data. Provenance explicitly records whether the actor supplied evidence. Readers require a V2 identity event with V2 provenance. The signed body remains unchanged.",
     "enumChanges": [
       {
         "operation": "added",

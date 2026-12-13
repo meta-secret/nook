@@ -11,10 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     EventGraphRejection, EventId, EventResult, EventStorageBytes, LocalEventStore, VaultEvent,
-    VaultEventV1, VaultOperation,
+    VaultEventV2, VaultOperation,
 };
 
-impl VaultEventV1 {
+impl VaultEventV2 {
     pub(crate) fn starts_security_epoch(&self) -> bool {
         self.body
             .operations
@@ -28,7 +28,7 @@ enum CheckpointCommit<'a> {
     Commits(&'a EventId),
 }
 
-impl VaultEventV1 {
+impl VaultEventV2 {
     fn committed_epoch_parent(&self) -> CheckpointCommit<'_> {
         let is_checkpoint = self
             .body
@@ -93,8 +93,7 @@ impl crate::EventGraph {
             order.push(id);
             order.extend(checkpoint.map(|id| (*id).clone()));
         }
-        // Pre-V3 checkpoints did not have a sole-operation requirement. A
-        // checkpoint that itself parents another must never drop a write.
+        // Pair ordering must account for every signed event.
         if order.len() != all.len() {
             return Err(crate::EventError::IncompleteEventManifest);
         }
@@ -129,8 +128,8 @@ impl crate::EventGraph {
         let crate::EventLookup::Recorded(event) = self.get(trigger) else {
             return Err(crate::EventError::IncompleteEventManifest);
         };
-        // Both current trigger-first writes and legacy checkpoint-first writes
-        // must reduce to a complete history by removing the one visible half.
+        // Native feeds can expose either half of a signed pair while syncing.
+        // Removing the visible half must leave a complete history.
         // This also rejects descendants and any unrelated missing ancestors.
         let mut prefix = observed.clone();
         prefix.remove(trigger);
@@ -294,7 +293,7 @@ impl LocalEventStore {
     }
 }
 
-impl VaultEventV1 {
+impl VaultEventV2 {
     fn publish_priority(&self) -> u8 {
         if matches!(self.committed_epoch_parent(), CheckpointCommit::Commits(_)) {
             0
@@ -370,7 +369,7 @@ mod tests {
     use super::*;
     use crate::test_support;
     use crate::{
-        DeviceId, DeviceSigningPublicKey, EpochMetadataState, EventError, GenesisImportPayload,
+        AppId, DeviceSigningPublicKey, EpochMetadataState, EventError, GenesisImportPayload,
         GenesisImportRequest, IsoTimestamp, Sha256Hex, SigningIdentity, StoreId, VaultEventBody,
         VaultEventSchemaVersion,
     };
@@ -438,7 +437,7 @@ mod tests {
                 vec![previous.clone()],
                 previous,
                 VaultOperation::DeviceRevoked {
-                    device_id: DeviceId::parse("0123456789abcdef")?,
+                    device_id: AppId::parse("0123456789abcdef")?,
                 },
             )?;
             let trigger_id = trigger.id()?;
@@ -450,7 +449,7 @@ mod tests {
                     vault_name: crate::EpochVaultName::Unnamed,
                     secrets: Vec::new(),
                     members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
-                    rotated_meta_records: EpochMetadataState::Replace(Vec::new()),
+                    rotated_meta_records: EpochMetadataState::from(Vec::new()),
                 },
             )?;
             let checkpoint_id = checkpoint.id()?;
@@ -469,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn native_order_repairs_only_one_exact_signed_pair_without_admitting_it() -> EventResult<()> {
+    fn either_visible_half_requires_one_verified_pair_before_repair() -> EventResult<()> {
         let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::new()?;
         let root = local
             .event_ids()
@@ -506,36 +505,6 @@ mod tests {
             )?);
             assert!(graph.native_publication(&foreign).is_err());
         }
-        Ok(())
-    }
-
-    #[test]
-    fn legacy_mixed_checkpoint_cannot_authorize_pair_repair() -> EventResult<()> {
-        let key = test_support::signing_key();
-        let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::signed(&key)?;
-        let mut body = VaultEvent::parse_event_storage_bytes(&checkpoint.1)?.body;
-        body.schema_version = VaultEventSchemaVersion::V2;
-        body.operations.push(VaultOperation::VaultCleared);
-        let mixed = VaultEvent::sign(body, &key)?;
-        let mut prefix = local.event_ids().into_iter().collect::<BTreeSet<_>>();
-        prefix.insert(trigger.0.clone());
-        let graph = LocalGraphProjection {
-            local: &local,
-            remote: &[
-                trigger,
-                (
-                    mixed.id()?,
-                    VaultEvent::serialize_event_storage_yaml(&mixed)?,
-                ),
-            ],
-            store_id: STORE,
-            excluded: &BTreeSet::new(),
-        }
-        .build()?;
-        assert!(graph.native_publication(&prefix).is_err());
-        prefix.insert(mixed.id()?);
-        // A complete legacy graph remains readable without losing any writes.
-        assert_eq!(graph.native_publication(&prefix)?.order.len(), prefix.len());
         Ok(())
     }
 
@@ -666,7 +635,7 @@ mod tests {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),
                 members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
-                rotated_meta_records: EpochMetadataState::Replace(Vec::new()),
+                rotated_meta_records: EpochMetadataState::from(Vec::new()),
             },
         )?;
         let remote = vec![
@@ -710,7 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn quarantines_a_legacy_local_trigger_and_its_remote_descendant() -> EventResult<()> {
+    fn quarantines_an_incomplete_local_trigger_and_its_remote_descendant() -> EventResult<()> {
         let EpochPairFixture(mut local, trigger, _) = EpochPairFixture::new()?;
         local = local.put_event(crate::LocalEventWrite {
             event_id: trigger.0.clone(),

@@ -8,29 +8,13 @@ use crate::{
     EpochVaultName, EpochVaultNameVersions, IdentityControlOperation, IdentityControlOperationV1,
     IdentityControlOperationVersions, IdentityEvent, IdentityEventBody, IdentityMemberKeys,
     IdentityMountTarget, IdentityMountTargetVersions, IdentityProvenance, MemberDevice,
-    MemberDeviceVersions, VaultEvent, VaultEventBody, VaultOperation, VaultOperationV1,
+    MemberDeviceVersions, VaultEvent, VaultEventBody, VaultOperation, VaultOperationV2,
     VaultOperationVersions,
 };
 use nook_app_common::{VersionFamily, Versioned, VersionedObject};
 use nook_auth2::{DeviceSigningPublicKeyVersions, RecoveryStrengthVersions, SecretTypeVersions};
 
-/// Only the latest revision can appear in the current writer inventory.
-///
-/// ```compile_fail,E0271
-/// use nook_app_common::Versioned;
-/// use nook_event_log::IdentityEventV1;
-/// let _ = IdentityEventV1::descriptor();
-/// ```
-///
-/// Asking for the current payload of a V1 event returns the upgraded type.
-///
-/// ```compile_fail,E0308
-/// use nook_app_common::VersionFamily;
-/// use nook_event_log::{IdentityEventV1, IdentityEventVersions};
-/// fn stale(event: IdentityEventV1) -> IdentityEventV1 {
-///     IdentityEventVersions::V1(event).curr()
-/// }
-/// ```
+/// Current writer inventory for the signed event formats.
 pub struct VersionedTypes;
 
 impl VersionedTypes {
@@ -59,7 +43,7 @@ impl EncryptedSecretPayload {
     }
 }
 
-impl VaultOperationV1 {
+impl VaultOperationV2 {
     #[must_use]
     pub(crate) fn migrate_children(self) -> Self {
         match self {
@@ -128,7 +112,7 @@ impl VaultOperationV1 {
                     .map(EncryptedSecretPayload::curr)
                     .collect(),
                 members_checkpoint_hash,
-                rotated_meta_records: EpochMetadataStateVersions::V1(rotated_meta_records).curr(),
+                rotated_meta_records: EpochMetadataStateVersions::V2(rotated_meta_records).curr(),
                 vault_name: EpochVaultNameVersions::V1(vault_name).curr(),
             },
             Self::SecretDeleted { .. }
@@ -223,7 +207,7 @@ impl VaultEventBody {
         self.operations = self
             .operations
             .into_iter()
-            .map(VaultOperationVersions::V1)
+            .map(VaultOperationVersions::V2)
             .map(VersionFamily::curr)
             .collect();
         self

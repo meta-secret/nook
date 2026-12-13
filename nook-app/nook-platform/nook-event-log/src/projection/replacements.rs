@@ -207,12 +207,12 @@ mod tests {
     use nook_auth2::SecretId;
     use std::collections::BTreeSet;
 
-    const ROOT: &str = "secret_original1";
-    const LEFT: &str = "secret_newaaaaaaa";
-    const RIGHT: &str = "secret_newbbbbbbb";
-    const THIRD: &str = "secret_newccccccc";
-    const LEFT_TIP: &str = "secret_newddddddd";
-    const RIGHT_TIP: &str = "secret_neweeeeeee";
+    const ROOT: &str = "secret_original100";
+    const LEFT: &str = "secret_newaaaaaaa0";
+    const RIGHT: &str = "secret_newbbbbbbb0";
+    const THIRD: &str = "secret_newccccccc0";
+    const LEFT_TIP: &str = "secret_newddddddd0";
+    const RIGHT_TIP: &str = "secret_neweeeeeee0";
 
     struct Fork {
         key: SigningKey,
@@ -728,7 +728,7 @@ mod tests {
                 &fork.key,
                 heads,
                 VaultOperation::DeviceRevoked {
-                    device_id: nook_auth2::DeviceId::parse("fedcba9876543210")?,
+                    device_id: nook_auth2::AppId::parse("fedcba9876543210")?,
                 },
             )?;
             let mut secrets = Vec::new();
@@ -750,7 +750,7 @@ mod tests {
                 secrets,
                 vault_name: crate::EpochVaultName::Unnamed,
                 members_checkpoint_hash: Fixture::genesis_source_hash(),
-                rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
+                rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
             }];
             let checkpoint = VaultEvent::sign(body, &fork.key)?;
             Ok([revoke, checkpoint])
