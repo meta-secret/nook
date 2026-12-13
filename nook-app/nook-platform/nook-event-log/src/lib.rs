@@ -24,6 +24,7 @@
 
 mod builder;
 mod canonical;
+mod encrypted_payloads;
 mod epoch;
 mod epoch_checkpoint_state;
 mod epoch_vault_name;
