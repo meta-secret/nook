@@ -208,7 +208,7 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
   }
   const pairedVaults = [
     {
-      vaultStoreId: 'store-personal',
+      vaultStoreId: 'store_personalvlt',
       vaultName: 'Personal',
       identityLabel: 'Alice Martin',
       deviceId: device.deviceId,
@@ -226,7 +226,7 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
     connects: [],
     removals: [],
     pagePorts: [],
-    defaultStore: 'store-personal',
+    defaultStore: 'store_personalvlt',
     makeDefault: protocol.accept,
     activatedIdentities: [],
     vaults: scenario.vaults,
@@ -252,7 +252,7 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
     }
   }
   const otherIdentityVault = {
-    vaultStoreId: 'store-office',
+    vaultStoreId: 'store_officevault',
     vaultName: 'Office',
     identityLabel: 'Alice at Work',
     deviceId: 'side-panel-stub-other-device',
@@ -296,7 +296,7 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
             ...pairedVaults,
             {
               ...pairedVaults[0],
-              vaultStoreId: 'store-work',
+              vaultStoreId: 'store_workvaultxx',
               vaultName: 'Work',
               isDefault: false,
             },

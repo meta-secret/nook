@@ -46,7 +46,7 @@ class InstalledVaultEventLogListenerFixture {
     {
       eventId: 'sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo',
       event: {
-        schema_version: 2,
+        schema_version: 3,
         store_id: 'store_abcdefghijk',
         actor_id: `key_${'0'.repeat(64)}`,
         actor_signing_public_key: '0'.repeat(64),
@@ -128,7 +128,6 @@ class InstalledVaultEventLogListenerFixture {
         break
       case ExtensionSessionMessageType.ClassifyGrantAuthority:
       case ExtensionSessionMessageType.Reset:
-      case ExtensionSessionMessageType.MigrateAuthProviders:
       case ExtensionSessionMessageType.Status:
       case ExtensionSessionMessageType.BeginPasskeySetup:
       case ExtensionSessionMessageType.FinishPasskeySetup:
@@ -196,7 +195,6 @@ class InstalledVaultEventLogListenerFixture {
       }
       case ExtensionSessionMessageType.ClassifyGrantAuthority:
       case ExtensionSessionMessageType.Reset:
-      case ExtensionSessionMessageType.MigrateAuthProviders:
       case ExtensionSessionMessageType.BeginPasskeySetup:
       case ExtensionSessionMessageType.FinishPasskeySetup:
       case ExtensionSessionMessageType.RecoverPasskey:

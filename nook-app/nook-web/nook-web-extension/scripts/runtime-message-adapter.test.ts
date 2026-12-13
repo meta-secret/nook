@@ -190,8 +190,7 @@ const selectedWorkflowFacts = {
     readonlyPasswordFieldCount: 0,
   },
   ceremony: {
-    oneTimeCodeProgression: 'advance-control-required',
-    oneTimeCodeHandlerSignal: '',
+    oneTimeCodeHandlerSignals: [],
     authenticationContext: {
       authenticationUsername: 'absent',
       sourceOrigin: 'https://example.test',
@@ -200,11 +199,11 @@ const selectedWorkflowFacts = {
     },
     manualCheckpoint: 'absent',
     advanceControl: 'absent',
+    implicitSubmissionMethod: 'absent',
   },
   authenticator: {
     authenticatorSetup: 'absent',
     backupCodesCopy: '',
-    passkeyControl: 'absent',
     passkeyAccountAvailability: 'unavailable',
     matchingPasskeyAccountCount: 0,
     detailedPasskeyControl: { kind: 'absent' },

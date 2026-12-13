@@ -296,7 +296,7 @@ export class LoginCredentialFillAction {
             formScope: currentWorkflow.formScope,
             submissionApproval,
             approvedAdvanceControls:
-              approvedAdvanceControl?.kind === 'observed'
+              approvedAdvanceControl.kind === 'observed'
                 ? approvedAdvanceControl.observations
                 : [],
           }

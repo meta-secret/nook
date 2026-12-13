@@ -1,9 +1,11 @@
 import { AuthenticationObservationFixture } from './authentication-observation-fixture'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
 import { beforeAll, describe, expect, test } from 'bun:test'
+import { handleCompanionWasmMessage } from '../src/offscreen/session-companion-wasm-operations'
+import { CompanionWasmSessionMessageType } from '../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import type {
+  AuthenticationImplicitSubmitActuationObservation,
   AuthenticationObservationBindingToken,
-  AuthenticationPasskeyControlObservation,
 } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import {
   AuthenticationWorkflowApproval as AuthenticationWorkflowApprovalSchema,
@@ -14,9 +16,6 @@ import {
 beforeAll(async () => {
   await companionWasmReady
 })
-
-const passkeyControlPresent =
-  'present' satisfies AuthenticationPasskeyControlObservation
 
 const validMessage = {
   type: 'nook:authentication-workflow-snapshot',
@@ -129,7 +128,7 @@ describe('authentication workflow snapshot messages', () => {
             ...approvedFacts,
             ceremony: {
               ...approvedFacts.ceremony,
-              oneTimeCodeHandlerSignal: 'onchange=submitNewChallenge()',
+              oneTimeCodeHandlerSignals: ['onchange=submitNewChallenge()'],
             },
           },
         },
@@ -178,6 +177,7 @@ describe('authentication workflow snapshot messages', () => {
                     destinationIdentity:
                       'https://auth.tesla.com/oauth2/v1/authorize',
                     label: 'Next',
+                    machineIdentity: '',
                     submissionMethod: 'get',
                     submissionDestinationSource: 'omitted',
                   },
@@ -205,6 +205,7 @@ describe('authentication workflow snapshot messages', () => {
       formIdentity: '',
       destinationIdentity: 'https://www.airbnb.com/login',
       label: 'Continue',
+      machineIdentity: '',
       submissionMethod: 'get',
       submissionDestinationSource: 'omitted',
     }
@@ -266,24 +267,62 @@ describe('authentication workflow snapshot messages', () => {
     }
   })
 
-  test('accepts the generated passkey presence representation', () => {
-    expect(
-      AuthenticationWorkflowSnapshotMessageSchema.admit({
-        ...validMessage,
-        payload: {
-          ...validMessage.payload,
-          observations: [
-            {
-              ...validObservation,
-              authenticator: {
-                ...validObservation.authenticator,
-                passkeyControl: passkeyControlPresent,
-              },
-            },
-          ],
+  test('honors the implicit submission decision even on a login route', async () => {
+    const facts = AuthenticationObservationFixture.login('https://example.test')
+    const implicit: AuthenticationImplicitSubmitActuationObservation = {
+      fields: facts.fields,
+      ceremony: {
+        ...facts.ceremony,
+        authenticationContext: {
+          ...facts.ceremony.authenticationContext,
+          formIdentity: 'Login',
+          destinationIdentity: 'https://example.test/session',
         },
-      }).kind,
-    ).toBe('accepted')
+        advanceControl: 'implicit-submission',
+        implicitSubmissionMethod: 'post',
+      },
+      controlLabel: '',
+      controlMachineIdentity: '',
+    }
+    const message: Parameters<typeof handleCompanionWasmMessage>[0] = {
+      type: CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies,
+      payload: {
+        transportability: [],
+        advanceControls: [],
+        passwordDisclosureControls: [],
+        passkeyCandidates: [],
+        pageFacts: [],
+        implicitSubmissions: [
+          implicit,
+          { ...implicit, controlLabel: 'Sign in' },
+          { ...implicit, controlMachineIdentity: 'reset' },
+        ],
+      },
+    }
+    const decision = await handleCompanionWasmMessage(message)
+    expect(decision.isOk()).toBe(true)
+    if (decision.isOk())
+      expect(decision.value).toMatchObject({
+        implicitSubmissions: [true, false, false],
+      })
+  })
+
+  test('rejects observations without detailed control evidence', () => {
+    const missingAdvanceControl = structuredClone(validObservation)
+    Reflect.deleteProperty(missingAdvanceControl, 'detailedAdvanceControl')
+    const missingPasskeyControl = structuredClone(validObservation)
+    Reflect.deleteProperty(
+      missingPasskeyControl.authenticator,
+      'detailedPasskeyControl',
+    )
+    for (const observation of [missingAdvanceControl, missingPasskeyControl]) {
+      expect(
+        AuthenticationWorkflowSnapshotMessageSchema.admit({
+          ...validMessage,
+          payload: { ...validMessage.payload, observations: [observation] },
+        }).kind,
+      ).toBe('rejected')
+    }
   })
 
   test('accepts bounded passkey and OTP candidate facts', () => {
@@ -302,6 +341,7 @@ describe('authentication workflow snapshot messages', () => {
                   'oninput=this.form.requestSubmit()',
                 ],
                 advanceControl: 'implicit-submission',
+                implicitSubmissionMethod: 'post',
               },
               authenticator: {
                 ...observation.authenticator,
@@ -323,6 +363,8 @@ describe('authentication workflow snapshot messages', () => {
                         formIdentity: 'login',
                         destinationIdentity: 'https://login.example.com/login',
                         label: 'Use passkey',
+                        machineIdentity: 'passkey',
+                        submissionMethod: 'absent',
                         submissionDestinationSource: 'omitted',
                       },
                     },
@@ -449,6 +491,8 @@ describe('authentication workflow snapshot messages', () => {
       destinationIdentity: '/login',
       submissionDestinationSource: 'authored',
       label: 'Sign in',
+      machineIdentity: 'login',
+      submissionMethod: 'post',
     }
     expect(
       AuthenticationWorkflowSnapshotMessageSchema.admit({

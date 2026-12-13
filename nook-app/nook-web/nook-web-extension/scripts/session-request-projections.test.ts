@@ -13,6 +13,7 @@ describe('extension session request projections', () => {
       devicePublicKey: 'public',
       deviceSigningPublicKey: 'signing',
       vaultName: 'Private vault',
+      identityLabel: 'Personal',
       deviceLabel: 'Laptop',
       approvedAt: 1_786_320_000_000,
       scopes: ['password-filling'],

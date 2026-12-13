@@ -1,4 +1,4 @@
-import { Effect, Option } from 'effect'
+import { Effect } from 'effect'
 import {
   GoogleLoginContinuationDecision,
   type GoogleLoginPageObservation,
@@ -480,34 +480,15 @@ export class GoogleLoginDocumentContinuation {
   ): RevalidatedAuthenticationActResult {
     const { currentWorkflow, approvedFacts, revalidateCurrentWorkflow } =
       request.action
-    let advanceControls: NonNullable<
-      Parameters<
-        typeof passwordFormInteraction.submitLoginForm
-      >[0]['approvedAdvanceControls']
-    > = []
-    const advanceObservation = Option.fromNullishOr(
-      approvedFacts.detailedAdvanceControl,
-    )
-    switch (advanceObservation._tag) {
-      case 'Some':
-        switch (advanceObservation.value.kind) {
-          case 'observed':
-            advanceControls = advanceObservation.value.observations
-            break
-          case 'absent':
-            break
-        }
-        break
-      case 'None':
-        break
-    }
+    const advanceControl = approvedFacts.detailedAdvanceControl
     const submission: Parameters<
       typeof passwordFormInteraction.submitLoginForm
     >[0] = {
       kind: PasswordFormQueryKind.Scoped,
       root: currentWorkflow.root,
       formScope: currentWorkflow.formScope,
-      approvedAdvanceControls: advanceControls,
+      approvedAdvanceControls:
+        advanceControl.kind === 'observed' ? advanceControl.observations : [],
       submissionApproval: {
         isApproved: () =>
           this.retention(request.advance.selection) ===

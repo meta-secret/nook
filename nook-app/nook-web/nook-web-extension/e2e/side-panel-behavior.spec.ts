@@ -37,7 +37,7 @@ class SiteRows {
   static login(secretId: string, account: string): SiteSecretRow {
     return {
       kind: 'Login',
-      item_id: { vault_store_id: 'store-personal', secret_id: secretId },
+      item_id: { vault_store_id: 'store_personalvlt', secret_id: secretId },
       type_label_key: I18N_KEYS.VaultTypesLogin,
       title: 'accounts.example.com',
       account,
@@ -53,7 +53,10 @@ class SiteRows {
   static authenticator(): SiteSecretRow {
     return {
       kind: 'Authenticator',
-      item_id: { vault_store_id: 'store-work', secret_id: 'totp-namecheap' },
+      item_id: {
+        vault_store_id: 'store_workvaultxx',
+        secret_id: 'secret_totpcode002',
+      },
       type_label_key: I18N_KEYS.VaultTypesAuthenticator,
       title: 'Namecheap',
       account: 'bynull',
@@ -69,7 +72,10 @@ class SiteRows {
   static passkey(): SiteSecretRow {
     return {
       kind: 'Passkey',
-      item_id: { vault_store_id: 'store-work', secret_id: 'passkey-namecheap' },
+      item_id: {
+        vault_store_id: 'store_workvaultxx',
+        secret_id: 'secret_passkey0001',
+      },
       type_label_key: I18N_KEYS.VaultTypesPasskey,
       title: 'Namecheap',
       account: 'bynull',
@@ -81,8 +87,8 @@ class SiteRows {
   /** Alice Martin's Personal vault: the stub's one paired, unlocked vault. */
   static personal(rows: SiteSecretRow[]): SiteSecretSection {
     return {
-      vault_store_id: 'store-personal',
-      identity: { kind: 'Named', name: 'Alice Martin' },
+      vault_store_id: 'store_personalvlt',
+      identity: 'Alice Martin',
       vault: { kind: 'Named', name: 'Personal' },
       content: { kind: 'Listed', rows },
     }
@@ -91,8 +97,8 @@ class SiteRows {
   /** A vault the panel's loaded identities do not hold, saved unnamed. */
   static sideProject(rows: SiteSecretRow[]): SiteSecretSection {
     return {
-      vault_store_id: 'store-work',
-      identity: { kind: 'Named', name: 'Side project' },
+      vault_store_id: 'store_workvaultxx',
+      identity: 'Side project',
       vault: {
         kind: 'Unnamed',
         message_key: I18N_KEYS.LoginVaultPickerUnnamed,
@@ -130,13 +136,15 @@ class SiteRows {
 
 const accountsSite = SiteRows.listing('accounts.example.com', [
   SiteRows.personal([
-    SiteRows.login('login-alice', 'alice@example.com'),
-    SiteRows.login('login-work', 'alice@company.example'),
+    SiteRows.login('secret_loginone001', 'alice@example.com'),
+    SiteRows.login('secret_logintwo002', 'alice@company.example'),
   ]),
 ])
 
 const newsSite = SiteRows.listing('news.example.org', [
-  SiteRows.personal([SiteRows.login('login-news', 'reader@example.com')]),
+  SiteRows.personal([
+    SiteRows.login('secret_loginnew003', 'reader@example.com'),
+  ]),
 ])
 
 const unlockedScenario: SidePanelStubScenario = {

@@ -42,6 +42,7 @@ const storedPasswordGrant: StoredExtensionPairingGrant = {
   devicePublicKey: 'device-public-key',
   deviceSigningPublicKey: 'device-signing-key',
   vaultName: 'Personal',
+  identityLabel: 'Personal',
   deviceLabel: 'Laptop',
   approvedAt: 1_786_320_000_000,
   scopes: ['password-filling'],

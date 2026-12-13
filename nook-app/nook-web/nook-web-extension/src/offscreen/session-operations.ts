@@ -75,10 +75,6 @@ type PasskeyUnlockMaterial = {
 }
 
 type SessionAcknowledgement = { readonly ok: true }
-type AuthProviderMigrationResponse = {
-  readonly ok: true
-  readonly migrated: boolean
-}
 type SessionStatusResponse =
   | {
       readonly ok: true
@@ -224,25 +220,6 @@ export async function handleSessionMessage({
         const activeManager = await getManager()
         activeManager.reset_vault_session()
         const response: SessionAcknowledgement = { ok: true }
-        return ok(response)
-      }
-      case ExtensionSessionMessageType.MigrateAuthProviders: {
-        const activeManager = await getManager()
-        if (
-          (await activeManager.device_protection_status()) !==
-          DeviceProtectionStatus.Unlocked
-        ) {
-          const response: AuthProviderMigrationResponse = {
-            ok: true,
-            migrated: false,
-          }
-          return ok(response)
-        }
-        await activeManager.load_auth_providers_snapshot()
-        const response: AuthProviderMigrationResponse = {
-          ok: true,
-          migrated: true,
-        }
         return ok(response)
       }
       case ExtensionSessionMessageType.Status: {

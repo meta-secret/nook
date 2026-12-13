@@ -4,13 +4,11 @@ import {
 } from '../../../nook-web-shared/src/generated/i18n-keys'
 import type {
   SiteSecretEmptyHint,
-  SiteSecretIdentityHeader,
   SiteSecretListing,
   SiteSecretListingSummary,
   SiteSecretRow,
   SiteSecretSection,
   SiteSecretSectionContent,
-  SiteSecretVaultLabel,
 } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import {
   SidePanelCodeFillKind,
@@ -83,10 +81,6 @@ export type ThisSiteSections = readonly SiteSecretSection[]
 
 /** One section's display rows, in Rust's order. */
 type ThisSiteRows = readonly SiteSecretRow[]
-
-/** What a section header names: its identity or its vault, saved or unnamed. */
-export type ThisSiteSectionLabel =
-  SiteSecretIdentityHeader | SiteSecretVaultLabel
 
 /** The sections a ready listing shows, and how many rows they list. */
 export type ThisSiteSectionList = {

@@ -74,9 +74,7 @@ describe('ExtensionSessionMessageDispatcher lifecycle cancellation', () => {
         decodeProviders,
         handleMessage: async (message) => {
           events.push(`start ${message.type}`)
-          if (
-            message.type === ExtensionSessionMessageType.MigrateAuthProviders
-          ) {
+          if (message.type === ExtensionSessionMessageType.UnlockPasskey) {
             dispatcher.resetOperations()
             activated.resolve()
             await finishActivation.promise
@@ -87,8 +85,11 @@ describe('ExtensionSessionMessageDispatcher lifecycle cancellation', () => {
       })
 
     const activating = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.MigrateAuthProviders,
-      payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
+      type: ExtensionSessionMessageType.UnlockPasskey,
+      payload: {
+        prfOutput: [1, 2, 3],
+        queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
+      },
     })
     await activated.promise
     const status = dispatcher.enqueue({
@@ -97,15 +98,15 @@ describe('ExtensionSessionMessageDispatcher lifecycle cancellation', () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(events).toEqual([
-      `start ${ExtensionSessionMessageType.MigrateAuthProviders}`,
+      `start ${ExtensionSessionMessageType.UnlockPasskey}`,
     ])
 
     finishActivation.resolve()
     await activating
     await status
     expect(events).toEqual([
-      `start ${ExtensionSessionMessageType.MigrateAuthProviders}`,
-      `end ${ExtensionSessionMessageType.MigrateAuthProviders}`,
+      `start ${ExtensionSessionMessageType.UnlockPasskey}`,
+      `end ${ExtensionSessionMessageType.UnlockPasskey}`,
       `start ${ExtensionSessionMessageType.Status}`,
       `end ${ExtensionSessionMessageType.Status}`,
     ])

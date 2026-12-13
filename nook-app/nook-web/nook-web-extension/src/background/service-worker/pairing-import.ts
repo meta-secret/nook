@@ -172,18 +172,6 @@ export async function importKeyringVault({
     written: pairingItems,
   }
   try {
-    const migrationMessage: Parameters<
-      typeof extensionPairingIdentity.sendSessionMessage
-    >[0] = {
-      type: ExtensionSessionMessageType.MigrateAuthProviders,
-      payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
-    }
-    const migration =
-      await extensionPairingIdentity.sendSessionMessage(migrationMessage)
-    if (migration.isErr()) {
-      await restorePairingStorage(restoreArgs)
-      return migration.error.response
-    }
     const resetMessage: Parameters<
       typeof extensionPairingIdentity.sendSessionMessage
     >[0] = {

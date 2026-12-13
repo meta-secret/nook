@@ -208,6 +208,7 @@ describe('focused service-worker release route', () => {
         deviceId: 'device',
         devicePublicKey: 'public',
         deviceSigningPublicKey: 'signing',
+        identityLabel: 'Personal',
         deviceLabel: 'fixture',
         vaultStoreId: 'store_abcdefghijk',
         vaultName: 'fixture',

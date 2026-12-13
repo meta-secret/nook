@@ -75,6 +75,7 @@ const routedGrant: StoredExtensionPairingGrant = {
   devicePublicKey: 'device-public-key',
   deviceSigningPublicKey: 'device-signing-public-key',
   vaultName: 'Private vault',
+  identityLabel: 'Personal',
   deviceLabel: 'Test browser',
   approvedAt: 1_789_084_800_000,
   scopes: ['password-filling'],
@@ -85,8 +86,8 @@ const routedGrant: StoredExtensionPairingGrant = {
 }
 
 const routedVaultEvent = {
-  schema_version: 2,
-  store_id: 'store_testtoken11',
+  schema_version: 3,
+  store_id: routedGrant.vaultStoreId,
   actor_id: `key_${'0'.repeat(64)}`,
   actor_signing_public_key: '0'.repeat(64),
   parents: [],

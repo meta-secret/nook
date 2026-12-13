@@ -3,7 +3,6 @@ import type { ExtensionSessionRequest } from '../../../nook-web-shared/src/exten
 export const ExtensionSessionMessageType = {
   ClassifyGrantAuthority: 'nook:extension-session-classify-grant-authority',
   Reset: 'nook:extension-session-reset',
-  MigrateAuthProviders: 'nook:extension-session-migrate-auth-providers',
   Status: 'nook:extension-session-status',
   BeginPasskeySetup: 'nook:extension-session-begin-passkey-setup',
   FinishPasskeySetup: 'nook:extension-session-finish-passkey-setup',

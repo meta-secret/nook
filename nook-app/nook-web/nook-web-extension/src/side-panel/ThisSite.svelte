@@ -33,6 +33,7 @@ its address, the panel's visibility or the lock state changes.
     SiteSecretPageOffer,
     SiteSecretRow,
     SiteSecretSection,
+    SiteSecretVaultLabel,
   } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
   import type { ExtensionSessionDeviceState } from '../lib/nook-wasm'
   import type {
@@ -86,7 +87,6 @@ its address, the panel's visibility or the lock state changes.
     type ThisSiteFill,
     type ThisSiteFillOutcome,
     type ThisSiteFillSend,
-    type ThisSiteSectionLabel,
     type ThisSiteSectionList,
     type ThisSiteState,
     type ThisSiteView,
@@ -203,8 +203,8 @@ its address, the panel's visibility or the lock state changes.
     return i18n.t(request)
   }
 
-  /** A section's identity or vault name: saved, or Rust's unnamed label. */
-  function labelText(label: ThisSiteSectionLabel): string {
+  /** The vault's saved name or Rust's unnamed label. */
+  function labelText(label: SiteSecretVaultLabel): string {
     switch (label.kind) {
       case 'Named':
         return label.name
@@ -226,7 +226,7 @@ its address, the panel's visibility or the lock state changes.
   /** A section's caption: its vault, then its keyring when the names differ. */
   function sectionCaption(section: SiteSecretSection): string {
     const vault = labelText(section.vault)
-    const keyring = labelText(section.identity)
+    const keyring = section.identity
     return keyring === vault ? vault : `${vault} · ${keyring}`
   }
 
@@ -241,16 +241,9 @@ its address, the panel's visibility or the lock state changes.
    * order. */
   const rows = $derived(connectedRows(groups))
 
-  /** A keyring's name, or the generic one for a keyring with none. */
-  function keyringName(group: PairedVaultGroup): string {
-    return group.identityLabel
-      ? group.identityLabel
-      : translatePlain(I18N_KEYS.ExtensionCompanionOtherVaults)
-  }
-
   /** Its keyring's name under a connected vault, when the two differ. */
   function keyringLines({ group, vault }: ConnectedVault): readonly string[] {
-    const keyring = keyringName(group)
+    const keyring = group.identityLabel
     return keyring === vaultName(vault) ? [] : [keyring]
   }
 
@@ -496,14 +489,14 @@ with no vault yet shows as itself, its empty line below its name. -->
             </span>
           {:else}
             <span class="side-panel-vault-tile is-empty" aria-hidden="true">
-              {keyringName(row.group).slice(0, 1)}
+              {row.group.identityLabel.slice(0, 1)}
             </span>
             <span class="side-panel-connected-copy">
               <span
                 class="side-panel-connected-name"
                 data-testid="side-panel-connected-keyring"
               >
-                {keyringName(row.group)}
+                {row.group.identityLabel}
               </span>
               <span
                 class="side-panel-connected-keyring"

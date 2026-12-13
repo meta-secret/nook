@@ -113,10 +113,10 @@ export async function authenticationWorkflowMessageResponse({
   try {
     await companionWasmReady
     const passkeyEvidenceIsSafe = message.payload.observations.map(
-      (observation) => {
-        const evidence = observation.authenticator.detailedPasskeyControl
-        return evidence ? authenticationPasskeyEvidenceIsSafe(evidence) : false
-      },
+      (observation) =>
+        authenticationPasskeyEvidenceIsSafe(
+          observation.authenticator.detailedPasskeyControl,
+        ),
     )
     const needsPasskeyLookup = passkeyEvidenceIsSafe.some(Boolean)
     const passkeyLookupNotRequired: MatchingPasskeyAvailability = {
