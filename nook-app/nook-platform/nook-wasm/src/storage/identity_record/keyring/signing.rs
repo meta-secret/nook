@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 /// Where a newly protected member's event signer comes from.
 #[derive(Clone, Copy)]
 pub(crate) enum MemberSigner<'a> {
-    /// The installation's own: the session's signer, or a newly minted one.
+    /// Use the protected installation signer. Only an eligible new identity may provision one.
     Installation,
     /// Derived from the protecting passkey beside its app key, so the
     /// passkey re-derives it wherever it re-derives the app key.
