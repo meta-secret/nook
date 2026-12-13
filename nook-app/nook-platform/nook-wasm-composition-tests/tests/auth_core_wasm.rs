@@ -1,32 +1,22 @@
 use anyhow::Result;
 use nook_core::{PasswordGenerationOptions, VaultApplication};
 use nook_wasm::ConfiguredVaultApplication;
-
-struct AuthCoreWasmComposition;
-
-impl AuthCoreWasmComposition {
-    fn symmetric_key() -> Result<nook_auth2::SymmetricKey> {
-        Ok(nook_auth2::SymmetricKey::parse(&"ab".repeat(32))?)
-    }
-}
+use secrecy::{ExposeSecret, SecretString};
 
 #[test]
 fn auth2_key_is_accepted_by_core_crypto() -> Result<()> {
-    let key = AuthCoreWasmComposition::symmetric_key()?;
+    let key = nook_auth2::SymmetricKey::generate()?;
     let crypto = nook_core::VaultCrypto::new(&key)?;
     let ciphertext = crypto.encrypt_value("composition boundary")?;
-    assert_eq!(
-        crypto.decrypt_value(&ciphertext)?.as_str(),
-        "composition boundary"
-    );
+    assert!(crypto.decrypt_value(&ciphertext)?.as_str() == "composition boundary");
     Ok(())
 }
 
 #[test]
 fn core_password_options_generate_the_wasm_default_password() -> Result<()> {
     let options = PasswordGenerationOptions::default();
-    let password = PasswordGenerationOptions::generate(options)?;
-    assert_eq!(password.len(), 20);
+    let password = SecretString::from(PasswordGenerationOptions::generate(options)?);
+    assert_eq!(password.expose_secret().len(), 20);
     Ok(())
 }
 
