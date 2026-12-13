@@ -152,11 +152,11 @@ Never add version wrappers, hand-written Serde implementations,
 visitors or intermediate readers for version selection.
 
 Set `Current` to the payload with the highest numeric `VERSION` in
-the family, regardless of variant order. Use `family.version()?` for
-a checked lookup. Propagate `VersionError` when the payload exceeds
-`Current`. Never substitute the current version on error. Call `.curr()`
-to resolve the decoded value and its children directly. Keep
-`ObjectVersion` in migration requests and errors. Never select a
+the family, regardless of variant order. The registry verifies this
+choice. `family.version()` returns the decoded payload's `ObjectVersion`
+directly. Call `.curr()` to resolve the value and its children. Handle
+invalid input when decoding and invalid requests when calling `.migrate()`.
+Keep `ObjectVersion` in migration requests and errors. Never select a
 storage version in JavaScript.
 
 Accept only the current internal contract. Reject retired shapes,

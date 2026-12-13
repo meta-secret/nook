@@ -161,9 +161,9 @@ version 3 fails with `Unsupported`.
 - At a boundary that supplies a raw `u32`, use
   `ObjectVersion::try_from(raw)` and handle invalid input.
 - Use `ObjectVersion` for `VERSION`, `CURRENT`, descriptors, both
-  `Migration` endpoints and all version fields in `VersionError` and
-  `MigrationError`. Use `.get()` only where the underlying number
-  is required, such as a fixed integer codec or a constant comparison.
+  `Migration` endpoints and all version fields in `MigrationError`.
+  Use `.get()` only where the underlying number is required, such as
+  a fixed integer codec or a constant comparison.
 - Serde encodes `ObjectVersion` itself as a positive integer. Family
   maps carry the matching variant name, such as `"V2"` for version 2.
 
@@ -288,12 +288,12 @@ the rule without keeping obsolete production variants.
 2. Implement `From<ModeV2> for ModeV4` beside the existing V1-to-V2
    conversion. For example, `ModeV2::Offline` becomes a V4 payload
    with `Location::Local`. Set `type Current = ModeV4;` in
-   `VersionFamily`. Return each payload's checked version directly.
+   `VersionFamily`. Return the matched payload's declared version.
    In `advance()` take one adjacent step, leaving V4 unchanged.
    In `curr()` return V4 directly.
 
    ```rust
-   fn version(&self) -> Result<ObjectVersion, VersionError> {
+   fn version(&self) -> ObjectVersion {
        match self {
            Self::V1(value) => VersionedObject::version_of(value),
            Self::V2(value) => VersionedObject::version_of(value),
@@ -314,18 +314,17 @@ the rule without keeping obsolete production variants.
 
    ```rust
    let mode = ModeVersions::V1(ModeV1);
-   let from = mode.version()?;
+   let from = mode.version();
    let intermediate = mode.migrate(Migration {
        from,
        to: ModeV2::VERSION,
    })?;
    ```
 
-   `.migrate()` uses `?` to propagate a failed version lookup as
-   `MigrationError::Version` before checking the source and after every
-   `advance()`. A mismatched source returns `SourceMismatch`. Equal
-   versions preserve the variant. A higher supported target requires
-   one or more calls to `advance()`.
+   `.migrate()` checks the request against the decoded variant. A
+   mismatched source returns `SourceMismatch`. Equal versions preserve
+   the variant. A higher supported target requires one or more calls
+   to `advance()`.
    A downgrade or unknown destination fails with `Unsupported`.
    A step that fails to increase the version returns `TargetMismatch`.
 
@@ -340,13 +339,11 @@ the rule without keeping obsolete production variants.
   `descriptor()` to that type.
   `Versioned::upgrade` requires a `From` conversion within the family.
   Its constant check requires a higher target.
-- **Version lookup.** `VersionFamily::version` returns
-  `Result<ObjectVersion, VersionError>`. It delegates to
-  `VersionedObject::version_of`, a `const fn` that returns the same
-  result type. A payload newer than `Current` yields
-  `VersionError::CurrentTooOld { family, current, payload }` even in a
-  constant expression. The error carries the family's `ObjectId` and both
-  versions. `curr()` and the descriptor getters remain infallible.
+- **Version lookup.** `VersionedObject::version_of` is a `const fn`
+  that returns `T::VERSION` directly, without an assertion or comparison
+  against `Current`. `VersionFamily::version` returns the matched
+  payload's `ObjectVersion`. Both lookups are infallible, as are
+  `curr()` and the descriptor getters.
 - **Registry.** The [declaration audit](#auditing-versioned-structs-and-enums)
   verifies each `Vn` name against its payload's `ObjectVersion` and
   checks the family's Serde derives and attributes. It rejects
