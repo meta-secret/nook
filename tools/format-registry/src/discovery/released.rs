@@ -11,6 +11,7 @@ use super::{DiscoveryError, Result};
 const PROTECTED: &str = "nook_auth2::auth::device_key_protection::protected_identity";
 const SIGNING_KEY: &str = "nook_auth2::wire::metadata::DeviceSigningPublicKeyV1";
 const STRING: &str = "alloc::string::String";
+const SEARCH_ENTRY: &str = "nook_core::vault::vault_search_catalog::SecretSearchCatalogEntry";
 const SIGNING_CODEC: &str = r#"#[serde(try_from = "String", into = "String")]"#;
 const PARAMETER_CODEC: &str = r#"#[serde(try_from = "String", into = "&'static str")]"#;
 
@@ -36,6 +37,41 @@ impl Parameter {
 }
 
 impl Graph {
+    // The first bucket descriptor recorded the Rust type even for the
+    // in-memory search cache. Only this skipped slot can retain that spelling.
+    fn released_search_cache(&mut self) -> Result<()> {
+        let invalid = || DiscoveryError::ReleasedCodec {
+            path: format!("{SEARCH_ENTRY}::normalized_search_text"),
+        };
+        let Some(Ok(entry)) = self.shapes.get_mut(SEARCH_ENTRY) else {
+            return Err(invalid());
+        };
+        if entry.kind != ShapeKind::Struct
+            || !self.serializers.contains(SEARCH_ENTRY)
+            || !self.deserializers.contains(SEARCH_ENTRY)
+            || self.handwritten.contains(SEARCH_ENTRY)
+        {
+            return Err(invalid());
+        }
+        let cache = entry
+            .definition
+            .pointer_mut("/body/fields")
+            .and_then(Value::as_array_mut)
+            .and_then(|fields| {
+                fields
+                    .iter_mut()
+                    .find(|field| field["name"] == "normalized_search_text")
+            })
+            .ok_or_else(invalid)?;
+        if cache["attrs"] != json!(["#[serde(skip)]"])
+            || cache["ty"] != json!({"path":"secrecy::SecretString","args":null})
+        {
+            return Err(invalid());
+        }
+        cache["ty"]["path"] = STRING.into();
+        Ok(())
+    }
+
     // Check both directions of the compiler-resolved Serde conversion.
     fn derived(&self, path: &str, attr: &str, links: &[&str]) -> Result<&Shape> {
         let shape = self.shape(path)?;
@@ -61,6 +97,7 @@ impl Graph {
     pub(super) fn released_shapes(mut self) -> Result<Self> {
         use Parameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
 
+        self.released_search_cache()?;
         self.derived(SIGNING_KEY, SIGNING_CODEC, &[STRING])?;
         let wrapped = format!("{PROTECTED}::WrappedDeviceIdentityV2");
         self.derived(
@@ -175,6 +212,66 @@ fn check_protection_records() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn search_cache(owner: &str, field: Value) -> Graph {
+        let mut graph = Graph::default();
+        let entry = Shape {
+            kind: ShapeKind::Struct,
+            links: BTreeSet::new(),
+            definition: json!({
+                "kind":"struct","name":"SecretSearchCatalogEntry","attrs":[],
+                "body":{"style":"struct","fields":[
+                    {"name":"item","attrs":[],"ty":{"primitive":"u32"}},
+                    field
+                ]}
+            }),
+        };
+        graph.shapes.insert(owner.to_owned(), Ok(entry));
+        graph.serializers.insert(owner.to_owned());
+        graph.deserializers.insert(owner.to_owned());
+        graph
+    }
+
+    #[test]
+    fn only_the_skipped_search_cache_keeps_its_published_string_descriptor() -> Result<()> {
+        let cache = json!({
+            "name":"normalized_search_text","attrs":["#[serde(skip)]"],
+            "ty":{"path":"secrecy::SecretString","args":null}
+        });
+        let mut graph = search_cache(SEARCH_ENTRY, cache.clone());
+        let mut expected = graph.shape(SEARCH_ENTRY)?.definition.clone();
+        expected["body"]["fields"][1]["ty"]["path"] = STRING.into();
+        graph.released_search_cache()?;
+        assert_eq!(graph.shape(SEARCH_ENTRY)?.definition, expected);
+
+        assert!(
+            search_cache("other::SecretSearchCatalogEntry", cache.clone())
+                .released_search_cache()
+                .is_err()
+        );
+        for (key, value) in [
+            ("name", json!("other_field")),
+            ("attrs", json!([])),
+            ("attrs", json!(["#[serde(skip_serializing)]"])),
+            ("attrs", json!(["#[serde(skip_deserializing)]"])),
+            ("attrs", json!(["#[serde(skip)]", "#[serde(default)]"])),
+            ("ty", json!({"path":STRING,"args":null})),
+            ("ty", json!({"path":"other::SecretString","args":null})),
+            ("ty", json!({"path":"secrecy::SecretString","args":[]})),
+        ] {
+            let mut changed = cache.clone();
+            changed[key] = value;
+            assert!(
+                search_cache(SEARCH_ENTRY, changed)
+                    .released_search_cache()
+                    .is_err()
+            );
+        }
+        let mut custom = search_cache(SEARCH_ENTRY, cache);
+        custom.handwritten.insert(SEARCH_ENTRY.to_owned());
+        assert!(custom.released_search_cache().is_err());
+        Ok(())
+    }
 
     #[test]
     fn released_protection_tags_survive_but_invalid_scalar_shapes_are_rejected() -> Result<()> {
