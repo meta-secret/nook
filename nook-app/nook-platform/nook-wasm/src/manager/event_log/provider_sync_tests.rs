@@ -280,7 +280,7 @@ async fn wasm_sentinel_epoch_adoption_fails_closed_before_key_lookup() -> anyhow
 async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -> anyhow::Result<()>
 {
     let mut manager = NookVaultManager::new();
-    let event_id = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
+    let (event_id, bytes, _) = event_fixture()?;
 
     manager
         .queue_event_outbox_for_current_provider(&event_id, b"no provider")
@@ -289,12 +289,25 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
         provider: ProviderCacheRef::fixture("local-outbox-test"),
         connection: nook_core::StorageConnection::Local,
     });
-    manager
+    let rejected = manager
         .queue_event_outbox_for_current_provider(&event_id, b"queued")
+        .await;
+    assert!(matches!(
+        rejected,
+        Err(NookError::Serialization(message)) if message == "Invalid stored vault event"
+    ));
+    assert!(
+        NookDatabase::load_outbox("local-outbox-test")
+            .await?
+            .is_empty()
+    );
+
+    manager
+        .queue_event_outbox_for_current_provider(&event_id, bytes.as_ref())
         .await?;
     assert_eq!(
         NookDatabase::load_outbox("local-outbox-test").await?,
-        vec![(event_id.to_string(), b"queued".to_vec())]
+        vec![(event_id.to_string(), Vec::from(bytes))]
     );
     NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
         provider_id: "local-outbox-test",
