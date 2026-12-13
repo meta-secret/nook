@@ -31,7 +31,7 @@ mod boundary_reason;
 mod function_ownership;
 mod implementation_surface;
 mod trusted_value_declarations;
-use boundary_reason::BoundaryReason;
+use boundary_reason::{Boundary, BoundaryReason};
 use implementation_surface::{ImplementationSurface, NumericNewtype, NumericNewtypePrimitive};
 
 dylint_linting::dylint_library!();
@@ -874,13 +874,16 @@ impl BoundarySuppression<'_, '_> {
                 continue;
             } else if matches!(scope, SuppressionScope::Broad) {
                 "crate, module, type, variant, and other blanket expectations are forbidden"
-            } else if let BoundaryReason::Declared(reason) = BoundaryReason::from(attribute) {
-                if valid_boundary_reason(reason.as_str()) {
-                    continue;
-                }
-                "reason must identify exactly a serialization, database, or FFI boundary"
             } else {
-                "a nonempty boundary reason must be present"
+                match BoundaryReason::from(attribute) {
+                    BoundaryReason::Undeclared => "a nonempty boundary reason must be present",
+                    BoundaryReason::Declared(
+                        Boundary::Serialization | Boundary::Database | Boundary::Ffi,
+                    ) => continue,
+                    BoundaryReason::Declared(Boundary::Invalid | Boundary::Framework) => {
+                        "reason must identify exactly a serialization, database, or FFI boundary"
+                    }
+                }
             };
 
             let diagnostic_span = attribute.path_span().unwrap_or_else(|| attribute.span());
@@ -906,20 +909,6 @@ fn attribute_mentions_api_lint(attribute: &Attribute) -> bool {
                     .is_some_and(|segment| segment.ident.name.as_str() == "raw_numeric_public_api")
             })
         })
-    })
-}
-
-fn valid_boundary_reason(reason: &str) -> bool {
-    [
-        "serialization boundary:",
-        "database boundary:",
-        "FFI boundary:",
-    ]
-    .iter()
-    .any(|prefix| {
-        reason
-            .strip_prefix(prefix)
-            .is_some_and(|detail| !detail.trim().is_empty())
     })
 }
 

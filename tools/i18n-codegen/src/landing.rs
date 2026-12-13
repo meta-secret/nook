@@ -3,10 +3,15 @@
 mod catalog;
 #[path = "../../../nook-app/nook-platform/nook-i18n/src/locale_option.rs"]
 mod locale_option;
+use crate::catalogs::Locale;
 use crate::render::{HEADER, pascal_case, typescript_string};
 use catalog::Messages;
 use locale_option::LocaleOption;
 use regex::Regex;
+use serde::{
+    Deserialize, Serialize,
+    de::value::{Error as DecodeError, StrDeserializer},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -19,14 +24,26 @@ use std::{
 
 type Outputs = Result<Vec<(PathBuf, String)>, Box<dyn Error>>;
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum RenderAttribute {
+    #[serde(rename = "data-i18n")]
+    Text,
+    #[serde(rename = "data-i18n-html")]
+    Html,
+    #[serde(rename = "data-i18n-aria-label")]
+    AriaLabel,
+    #[serde(rename = "data-i18n-detail")]
+    Detail,
+}
+
+#[derive(Serialize, Deserialize)]
 struct RenderTarget {
-    attribute: String,
+    attribute: RenderAttribute,
     selector: String,
     text: String,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct LandingView {
     labels: BTreeMap<String, String>,
     targets: Vec<RenderTarget>,
@@ -34,31 +51,66 @@ struct LandingView {
 
 const APP: &str = "nook-app/nook-web/nook-web-app";
 const SELECTOR_JS: &str = "nook-app/nook-web/nook-web-shared/src/generated/pre-engine.js";
-const LABELS: &[&str] = &[
-    "meta.title",
-    "meta.description",
-    "extension.unavailable",
-    "extension.loading",
-    "extension.add_store",
-    "extension.download_zip",
-    "extension.install_status",
-    "github.link_label",
-    "github.stars_accessible",
-    "theme.switch_dark",
-    "theme.switch_light",
-    "crypto.term_detail",
-];
 
-fn placeholders(template: &str) -> Result<BTreeSet<&str>, Box<dyn Error>> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Placeholder {
+    Channel,
+    Count,
+    Detail,
+    Term,
+    Version,
+}
+
+struct LandingLabel {
+    key: &'static str,
+    placeholders: &'static [Placeholder],
+}
+
+impl LandingLabel {
+    const fn plain(key: &'static str) -> Self {
+        Self {
+            key,
+            placeholders: &[],
+        }
+    }
+
+    const ALL: &'static [Self] = &[
+        Self::plain("meta.title"),
+        Self::plain("meta.description"),
+        Self::plain("extension.unavailable"),
+        Self::plain("extension.loading"),
+        Self::plain("extension.add_store"),
+        Self::plain("extension.download_zip"),
+        Self {
+            key: "extension.install_status",
+            placeholders: &[Placeholder::Channel, Placeholder::Version],
+        },
+        Self::plain("github.link_label"),
+        Self {
+            key: "github.stars_accessible",
+            placeholders: &[Placeholder::Count],
+        },
+        Self::plain("theme.switch_dark"),
+        Self::plain("theme.switch_light"),
+        Self {
+            key: "crypto.term_detail",
+            placeholders: &[Placeholder::Detail, Placeholder::Term],
+        },
+    ];
+}
+
+fn placeholders(template: &str) -> Result<BTreeSet<Placeholder>, Box<dyn Error>> {
     let mut names = BTreeSet::new();
     let mut text = template;
     while let Some((prefix, tail)) = text.split_once('{') {
         let (name, rest) = tail.split_once('}').ok_or("unclosed landing placeholder")?;
-        if prefix.contains('}') || name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase())
-        {
+        if prefix.contains('}') {
             return Err(format!("invalid landing placeholder in {template}").into());
         }
-        names.insert(name);
+        names.insert(Placeholder::deserialize(
+            StrDeserializer::<DecodeError>::new(name),
+        )?);
         text = rest;
     }
     if text.contains('}') {
@@ -69,7 +121,8 @@ fn placeholders(template: &str) -> Result<BTreeSet<&str>, Box<dyn Error>> {
 
 pub(crate) fn outputs(root: &Path) -> Outputs {
     let landing = root.join(APP).join("src/landing");
-    let catalogs = ["en", "ru"].map(|code| -> Result<Messages, Box<dyn Error>> {
+    let catalogs = [Locale::En, Locale::Ru].map(|locale| -> Result<Messages, Box<dyn Error>> {
+        let code = locale.code();
         let bytes = fs::read(landing.join("locales").join(format!("{code}.json")))?;
         Ok(catalog::read(&bytes)?)
     });
@@ -87,12 +140,11 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
             return Err(format!("duplicate landing key variant {name}").into());
         }
         writeln!(keys, "  {name}: {},", typescript_string(key))?;
-        let expected: &[&str] = match key.as_str() {
-            "extension.install_status" => &["channel", "version"],
-            "github.stars_accessible" => &["count"],
-            "crypto.term_detail" => &["detail", "term"],
-            _ => &[],
-        };
+        let expected = LandingLabel::ALL
+            .iter()
+            .find(|label| label.key == key.as_str())
+            .map(|label| label.placeholders)
+            .unwrap_or_default();
         for message in [&en[key], &ru[key]] {
             if !placeholders(message)?
                 .into_iter()
@@ -124,27 +176,30 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
         .collect::<BTreeSet<_>>();
 
     let mut views = BTreeMap::new();
-    for (code, messages) in [("en", &en), ("ru", &ru)] {
+    for (locale, messages) in [(Locale::En, &en), (Locale::Ru, &ru)] {
         let mut rendered = Vec::new();
         for (attribute, key) in &targets {
             let text = messages
                 .get(key)
                 .ok_or_else(|| format!("unknown landing markup key {key}"))?;
             rendered.push(RenderTarget {
-                attribute: attribute.clone(),
+                attribute: RenderAttribute::deserialize(StrDeserializer::<DecodeError>::new(
+                    attribute,
+                ))?,
                 selector: format!("[{attribute}=\"{key}\"]"),
                 text: text.clone(),
             });
         }
         let mut labels = BTreeMap::new();
-        for key in LABELS {
+        for label in LandingLabel::ALL {
+            let key = label.key;
             let text = messages
-                .get(*key)
+                .get(key)
                 .ok_or_else(|| format!("missing landing label {key}"))?;
             labels.insert(pascal_case(key), text.clone());
         }
         views.insert(
-            code,
+            locale.code(),
             LandingView {
                 labels,
                 targets: rendered,
@@ -268,9 +323,9 @@ mod tests {
     }
 
     fn messages() -> Messages {
-        let mut messages: Messages = LABELS
+        let mut messages: Messages = LandingLabel::ALL
             .iter()
-            .map(|key| ((*key).to_owned(), (*key).to_owned()))
+            .map(|label| (label.key.to_owned(), label.key.to_owned()))
             .collect();
         for (key, template) in [
             ("extension.install_status", "{channel} · {version}"),
@@ -321,6 +376,8 @@ mod tests {
     fn malformed_or_inconsistent_format_placeholders_fail_generation() {
         for text in [
             "{channel}",
+            "{channel}{count}",
+            "{Channel}{version}",
             "{channel}{version",
             "{wrong!}",
             "{channel}} {version}",
@@ -345,6 +402,7 @@ mod tests {
             .find(|(p, _)| p.ends_with("generated-views.json"))
             .unwrap();
         let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.1).unwrap();
+        assert_eq!(views["ru"].targets[0].attribute, RenderAttribute::Text);
         assert_eq!(views["ru"].targets[0].text, "Русский заголовок");
         assert_eq!(
             views["ru"].targets[0].selector,
@@ -357,5 +415,20 @@ mod tests {
                 .to_string()
                 .contains("unknown landing markup key")
         );
+    }
+
+    #[test]
+    fn target_attributes_retain_their_html_spelling() -> serde_json::Result<()> {
+        for (attribute, expected) in [
+            (RenderAttribute::Text, "data-i18n"),
+            (RenderAttribute::Html, "data-i18n-html"),
+            (RenderAttribute::AriaLabel, "data-i18n-aria-label"),
+            (RenderAttribute::Detail, "data-i18n-detail"),
+        ] {
+            let wire = serde_json::to_string(&attribute)?;
+            assert_eq!(wire, serde_json::to_string(expected)?);
+            assert_eq!(serde_json::from_str::<RenderAttribute>(&wire)?, attribute);
+        }
+        Ok(())
     }
 }

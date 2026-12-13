@@ -1,4 +1,4 @@
-use super::boundary_reason::BoundaryReason;
+use super::boundary_reason::{Boundary, BoundaryReason};
 use clippy_utils::{diagnostics::span_lint_and_help, is_test_function};
 use rustc_ast::attr::AttributeExt;
 use rustc_hir::{Attribute, HirId, Item, ItemKind, Node, def::DefKind};
@@ -158,16 +158,6 @@ impl FunctionOwnership {
             })
         })
     }
-
-    fn valid_reason(reason: &str) -> bool {
-        ["FFI boundary:", "framework boundary:"]
-            .iter()
-            .any(|prefix| {
-                reason
-                    .strip_prefix(prefix)
-                    .is_some_and(|detail| !detail.trim().is_empty())
-            })
-    }
 }
 
 impl<'tcx> LateLintPass<'tcx> for FunctionOwnership {
@@ -218,13 +208,14 @@ impl<'tcx> LateLintPass<'tcx> for FunctionOwnership {
             Node::Item(item) if Self::requires_owner(cx, item))
         {
             "expectations must be on an authored free function requiring a boundary exception"
-        } else if let BoundaryReason::Declared(reason) = BoundaryReason::from(attribute) {
-            if Self::valid_reason(reason.as_str()) {
-                return;
-            }
-            "reason must name a concrete `FFI boundary:` or `framework boundary:`"
         } else {
-            "a nonempty boundary reason must be present"
+            match BoundaryReason::from(attribute) {
+                BoundaryReason::Undeclared => "a nonempty boundary reason must be present",
+                BoundaryReason::Declared(Boundary::Ffi | Boundary::Framework) => return,
+                BoundaryReason::Declared(
+                    Boundary::Invalid | Boundary::Serialization | Boundary::Database,
+                ) => "reason must name a concrete `FFI boundary:` or `framework boundary:`",
+            }
         };
         span_lint_and_help(
             cx,
