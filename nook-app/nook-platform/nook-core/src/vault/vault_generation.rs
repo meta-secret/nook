@@ -27,7 +27,7 @@ use tsify::Tsify;
 
 use crate::{
     AgeArmoredCiphertext, EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, StoreId,
-    VaultEvent, VaultFormatDocument, VaultStoreIdentity,
+    VaultCrypto, VaultEvent, VaultFormatDocument, VaultStoreIdentity,
 };
 
 /// Format identity is independent of release and save revision. The normal
@@ -404,10 +404,12 @@ impl VaultGenerationImage {
             if key.starts_with("secret_search:") {
                 return Err(VaultGenerationMigrationError::InvalidRecord);
             }
-            if key.starts_with("secret_search_v2:")
-                && !AgeArmoredCiphertext::is_armored(value.text()?)
-            {
-                return Err(VaultGenerationMigrationError::InvalidRecord);
+            if key.starts_with("secret_search_v2:") {
+                let envelope = AgeArmoredCiphertext::parse(value.text()?)
+                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+                if !VaultCrypto::is_search_catalog_envelope(&envelope) {
+                    return Err(VaultGenerationMigrationError::InvalidRecord);
+                }
             }
             if let Some(id) = key.strip_prefix("vault:") {
                 let document = VaultFormatDocument::new(value.text()?);
@@ -673,8 +675,7 @@ mod tests {
     fn every_admitted_store_and_value_is_preserved() -> anyhow::Result<()> {
         use VaultGenerationStoreV1::{Events, Outbox, Projections, ProviderReceipts, Vault};
         let keys = crate::VaultKeys::generate()?;
-        let encrypted =
-            crate::VaultCrypto::for_search_catalog(&keys.secrets_key)?.encrypt_value("{}")?;
+        let encrypted = VaultCrypto::for_search_catalog(&keys.secrets_key)?.encrypt_value("{}")?;
         let source = SourceFixture::image(vec![
             (
                 Vault,
