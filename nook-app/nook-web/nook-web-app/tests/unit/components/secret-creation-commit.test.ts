@@ -49,7 +49,7 @@ class ApiKeyCreation {
     this.sync.mockResolvedValue(err(this.failure))
   }
 
-  async submit() {
+  async clickSave() {
     const view = render(SecretVault, {
       vault: this.vault,
       isSaving: false,
@@ -71,6 +71,11 @@ class ApiKeyCreation {
       target: { value: 'test-only' },
     })
     await fireEvent.click(view.getByTestId('save-secret-btn'))
+    return view
+  }
+
+  async submit() {
+    const view = await this.clickSave()
     await waitFor(() => expect(this.vault.errorMsg).toBeTruthy())
     expect(this.success).not.toHaveBeenCalled()
     expect(this.vault.isSaving).toBe(false)
@@ -79,6 +84,34 @@ class ApiKeyCreation {
 }
 
 describe('creating a secret across the local commit boundary', () => {
+  test('keeps the editor open until the native save completes', async () => {
+    const creation = new ApiKeyCreation()
+    const commit = new EventTarget()
+    creation.add.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          commit.addEventListener('complete', () => resolve(), { once: true })
+        }),
+    )
+    creation.sync.mockResolvedValue(
+      ok({ publishedEventRecordCount: 0, outboxFlushes: [] }),
+    )
+
+    const view = await creation.clickSave()
+    await waitFor(() => expect(creation.add).toHaveBeenCalledOnce())
+    expect(view.getByTestId('add-secret-panel')).toBeTruthy()
+    expect(creation.refresh).not.toHaveBeenCalled()
+    expect(creation.success).not.toHaveBeenCalled()
+
+    commit.dispatchEvent(new Event('complete'))
+    await waitFor(() =>
+      expect(view.queryByTestId('add-secret-panel')).toBeFalsy(),
+    )
+    expect(creation.refresh).toHaveBeenCalledBefore(creation.success)
+    expect(creation.success).toHaveBeenCalledOnce()
+    expect(creation.vault.isSaving).toBe(false)
+  })
+
   test('closes the saved draft and keeps the sync error visible when publication fails', async () => {
     const creation = new ApiKeyCreation()
     const view = await creation.submit()

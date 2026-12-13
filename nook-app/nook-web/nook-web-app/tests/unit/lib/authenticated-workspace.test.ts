@@ -4,9 +4,30 @@ import {
   AuthenticatedWorkspaceState,
   type AuthenticatedWorkspaceVisibility,
 } from '../../../e2e/helpers/authenticated-workspace'
+import { VaultWorkspace } from '../../../e2e/helpers/vault-workspace'
 
 afterEach(() => {
   document.body.replaceChildren()
+})
+
+test('the archived Simple workspace targets only v3.0.1 controls', () => {
+  document.body.innerHTML = `
+    <button data-testid="first-run-create-identity-btn">Create</button>
+    <button data-testid="identity-vault-row" data-state="open">Open</button>
+    <button data-testid="identity-vault-row" data-state="available">Unlock</button>
+  `
+  const archived = VaultWorkspace.simpleV301
+  expect(document.querySelector(archived.selectors.firstRun)?.textContent).toBe(
+    'Create',
+  )
+  expect(document.querySelector(archived.openRow)?.textContent).toBe('Open')
+  expect(document.querySelector(archived.availableRow)?.textContent).toBe(
+    'Unlock',
+  )
+  const current = VaultWorkspace.current
+  expect(document.querySelector(current.selectors.firstRun)).toBeFalsy()
+  expect(document.querySelector(current.openRow)).toBeFalsy()
+  expect(document.querySelector(current.availableRow)).toBeFalsy()
 })
 
 describe('authenticated workspace observation', () => {

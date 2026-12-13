@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS, UI_TIMEOUT_MS } from './environment'
+import { VaultWorkspace } from './vault-workspace'
 
 /** Press a control that is visible and enabled right now. A panel can
  * re-render between that check and the press; the caller's next poll then
@@ -110,17 +111,16 @@ export async function visibleWorkspaceControl({
 }
 
 /** Return to the open vault's secret list from any workspace page. */
-export async function openVaultPage(page: Page): Promise<void> {
+export async function openVaultPage(
+  page: Page,
+  workspace = VaultWorkspace.current,
+): Promise<void> {
   const panel = '[data-testid="vault-panel"]'
   const enter = `[data-testid="vault-panel-open"]:enabled, ${SETUP_OPEN_EXISTING_VAULT}:enabled`
-  const openRow =
-    '[data-testid="keyring-vault-row"][data-state="open"]:not([aria-expanded="true"])'
-  const keyrings =
-    'body:has([data-testid="setup-back-to-cloud"]) [data-testid="header-keyrings-btn"]'
-  const flowBack =
-    '[data-testid="add-device-back"], [data-testid="keyring-page-back"]'
-  const pageBack =
-    'body:not(:has([data-testid="vault-page-bar"], [data-testid="keyrings-hub"])) [data-testid="page-bar-back"]'
+  const openRow = `${workspace.openRow}:not([aria-expanded="true"])`
+  const keyrings = `body:has([data-testid="setup-back-to-cloud"]) ${workspace.selectors.header}`
+  const flowBack = `[data-testid="add-device-back"], ${workspace.selectors.back}`
+  const pageBack = `body:not(:has([data-testid="vault-page-bar"], ${workspace.selectors.hub})) [data-testid="page-bar-back"]`
   const selectors = [
     panel,
     '[data-testid="dashboard-vault-import"] [data-testid="import-category-back"]',

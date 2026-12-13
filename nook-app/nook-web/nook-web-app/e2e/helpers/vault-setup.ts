@@ -7,6 +7,7 @@ import {
   waitForVaultAppMount,
 } from './vault-runtime'
 import { openVaultPage, showKeyringCards } from './workspace-navigation'
+import { VaultWorkspace } from './vault-workspace'
 
 /** Fresh Simple devices reach their invite and backup from the returning chooser. */
 export async function openReturningVaultRoutes(page: Page): Promise<void> {
@@ -84,13 +85,13 @@ export async function openFirstVaultSetup(page: Page) {
  * inside the keyrings hub and the cards follow it, so the row, not the
  * hub, shows that setup has finished. */
 export function openVaultRow(page: Page): Locator {
-  return page.locator('[data-testid="keyring-vault-row"][data-state="open"]')
+  return page.locator(VaultWorkspace.current.openRow)
 }
 
 /** First run's first screen: create the keyring. Its passkey comes next;
  * no vault exists until the keyring is settled. */
 export async function startFirstRun(page: Page): Promise<void> {
-  const create = page.getByTestId('first-run-create-keyring-btn')
+  const create = page.locator(VaultWorkspace.current.selectors.firstRun)
   await expect(create).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await create.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
@@ -180,13 +181,14 @@ export async function nameFirstVault(
 export async function createFirstLocalVault(
   page: Page,
   vaultName: string,
+  workspace = VaultWorkspace.current,
 ): Promise<void> {
   await page.getByTestId('setup-open-vault').click()
   await nameFirstVault(page, vaultName)
-  await expect(openVaultRow(page)).toBeVisible({
+  await expect(page.locator(workspace.openRow)).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await openVaultPage(page)
+  await openVaultPage(page, workspace)
 }
 
 /** Explicitly create in the selected cloud after discovery has completed. */
@@ -292,7 +294,7 @@ export async function createLocalVaultOnLogin(
 
   // Fresh setup protects the device before naming its offline vault.
   // A browser that already has a keyring names its next vault immediately.
-  const createKeyring = page.getByTestId('first-run-create-keyring-btn')
+  const createKeyring = page.locator(VaultWorkspace.current.selectors.firstRun)
   const nameInput = page.getByTestId('login-vault-name-input')
   await expect(createKeyring.or(nameInput).first()).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
