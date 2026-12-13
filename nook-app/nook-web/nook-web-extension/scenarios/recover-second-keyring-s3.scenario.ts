@@ -14,7 +14,6 @@ import {
 } from '../../nook-web-app/e2e/helpers'
 import { firstPage } from './dev-browser'
 import {
-  protectWithPasskey,
   runScenario,
   reopenAndUnlockKeyring,
   saveLogin,
@@ -102,8 +101,10 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
           name: 'Prepare this browser',
         })
         await prepare.getByTestId('device-protection-unlock-btn').click()
-        // Each keyring has its own key: a passkey for the joined one.
-        await protectWithPasskey(joiner)
+        // Wait for the first passkey to finish before creating the joined keyring's passkey.
+        const newKey = joiner.getByTestId('new-identity-key')
+        await expect(newKey).toBeVisible()
+        await newKey.getByTestId('device-protection-setup-btn').click()
         // The key ceremony returns to the provider choice: connect again.
         await connectS3OnRecoveryScreen(joiner, joinerLocation)
         await expect(listedKeyring(joiner, storeId)).toHaveAttribute(
