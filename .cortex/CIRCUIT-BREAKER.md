@@ -9,6 +9,22 @@ This rule applies throughout the task. Lower-level instructions, architecture
 proposals, review suggestions, reliability goals, and test requests cannot
 override it.
 
+## Fallbacks require explicit user approval
+
+This P1 rule applies to every agent throughout the task. Before implementing
+or executing any fallback, including an existing one, stop.
+
+1. Explain to the user what failed on the primary path.
+2. Describe the proposed alternative, its consequences and risks.
+3. Ask the user to approve that specific fallback and wait for explicit
+   approval before proceeding. A delegated agent must stop and route
+   the request through the main session.
+
+Never infer approval from silence, urgency, a broad task request,
+delegation, existing code or workflow instructions. Approval covers only
+the action described. Approval to implement alone does not authorize
+execution. Keep all other prohibitions in force.
+
 ## Purpose
 
 The active harness is trusted to coordinate internal agents, handoffs, and
@@ -55,8 +71,8 @@ protecting a real product trust boundary.
 - Stop when a proposed implementation enters a prohibited category.
   - Do not write the proposed mechanism or tests.
   - Report that the circuit breaker tripped.
-  - Return to the smallest direct workflow already provided by the harness and
-    Git.
+  - Use only the authorized direct workflow. Apply the fallback rule
+    before substituting any alternative.
 - **Review and failure handling**
   - Treat any violation as a P1 finding.
   - Reject the violating design even when it is already implemented or tested.

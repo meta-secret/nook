@@ -660,8 +660,8 @@ mod wasm_tests {
                 ExtensionSessionStatusAvailability::Locked,
             ),
             (
-                ExtensionSessionDeviceProtectionStatusWire::PinSetup,
-                ExtensionSessionStatusAvailability::Unavailable,
+                ExtensionSessionDeviceProtectionStatusWire::Passkey,
+                ExtensionSessionStatusAvailability::Locked,
             ),
             (
                 ExtensionSessionDeviceProtectionStatusWire::Error,

@@ -7,6 +7,8 @@ description.workspace = true
 repository.workspace = true
 
 [features]
+# Only downstream tests need to construct historical PIN-protected records.
+legacy-pin-fixtures = []
 mock-passkey = []
 
 [dependencies]
@@ -34,7 +36,7 @@ thiserror = "2.0.21"
 strum = { version = "0.27.2", features = ["derive"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"] }
 wasm-bindgen = "0.2.130"
-zeroize = { version = "1.9.2", features = ["derive"] }
+zeroize = { version = "1.9.2", features = ["derive", "serde"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4.3", features = ["wasm_js"] }

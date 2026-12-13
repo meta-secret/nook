@@ -10,16 +10,16 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub enum ExtensionSessionDeviceProtectionStatusWire {
-    Loading,
-    Missing,
-    Plaintext,
-    Passkey,
-    Pin,
-    PinSetup,
-    Unlocked,
-    Error,
+    Loading = 0,
+    Missing = 1,
+    Plaintext = 2,
+    Passkey = 3,
+    Pin = 4,
+    // Retire the PIN setup tag without renumbering existing browser states.
+    Unlocked = 6,
+    Error = 7,
     #[default]
-    Unknown,
+    Unknown = 8,
 }
 
 impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
@@ -38,7 +38,6 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
             2 => Ok(Self::Plaintext),
             3 => Ok(Self::Passkey),
             4 => Ok(Self::Pin),
-            5 => Ok(Self::PinSetup),
             6 => Ok(Self::Unlocked),
             7 => Ok(Self::Error),
             value => Err(format!(
@@ -112,7 +111,6 @@ impl ExtensionSessionStatusAvailability {
                 ExtensionSessionStatusAvailability::Unlocked
             }
             ExtensionSessionDeviceProtectionStatusWire::Loading
-            | ExtensionSessionDeviceProtectionStatusWire::PinSetup
             | ExtensionSessionDeviceProtectionStatusWire::Error
             | ExtensionSessionDeviceProtectionStatusWire::Unlocked
             | ExtensionSessionDeviceProtectionStatusWire::Unknown => {
@@ -237,11 +235,15 @@ mod tests {
 
     #[test]
     fn classifies_only_supported_complete_session_states() -> anyhow::Result<()> {
+        assert!(decode(r#"{"ok":true,"status":5}"#).is_err());
+        assert_eq!(
+            u32::from(ExtensionSessionDeviceProtectionStatusWire::Unlocked),
+            6
+        );
         for unavailable in [
             r#"{"ok":false,"status":4}"#,
             r#"{"ok":true}"#,
             r#"{"ok":true,"status":0}"#,
-            r#"{"ok":true,"status":5}"#,
             r#"{"ok":true,"status":7}"#,
             r#"{"ok":true,"status":6}"#,
             r#"{"ok":true,"status":6,"device":{"deviceId":"","devicePublicKey":"public","deviceSigningPublicKey":"signing"}}"#,
