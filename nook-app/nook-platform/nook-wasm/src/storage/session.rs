@@ -1,8 +1,10 @@
 use gloo_storage::{SessionStorage, Storage};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, strum::EnumString)]
 pub(crate) enum VaultSessionLock {
+    #[strum(serialize = "true", serialize = "1")]
     Locked,
+    #[strum(serialize = "false", serialize = "0")]
     Unlocked,
 }
 const VAULT_SESSION_LOCKED_KEY: &str = "nook_vault_session_locked";
@@ -18,7 +20,7 @@ impl VaultSessionLock {
             .get_item(VAULT_SESSION_LOCKED_KEY)
             .ok()
             .flatten()
-            .is_some_and(|value| value == "1" || value == "true")
+            .is_some_and(|value| matches!(value.parse::<Self>(), Ok(Self::Locked)))
     }
 }
 

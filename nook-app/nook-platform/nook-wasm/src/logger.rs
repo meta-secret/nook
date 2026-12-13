@@ -235,6 +235,13 @@ impl LoggerState {
     }
 }
 
+#[derive(strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+enum ReservedLogField {
+    Message,
+    Scope,
+}
+
 /// Collects the `message`, an optional `scope` field, and any remaining fields
 /// (rendered as a JSON object) from a `tracing` event.
 #[derive(Default)]
@@ -246,10 +253,10 @@ struct FieldVisitor {
 
 impl FieldVisitor {
     fn push(&mut self, name: &str, value: String) {
-        match name {
-            "message" => self.message = value,
-            "scope" => self.scope = LogScope::Explicit(value),
-            _ => self.fields.push((name.to_owned(), value)),
+        match name.parse::<ReservedLogField>() {
+            Ok(ReservedLogField::Message) => self.message = value,
+            Ok(ReservedLogField::Scope) => self.scope = LogScope::Explicit(value),
+            Err(_) => self.fields.push((name.to_owned(), value)),
         }
     }
 

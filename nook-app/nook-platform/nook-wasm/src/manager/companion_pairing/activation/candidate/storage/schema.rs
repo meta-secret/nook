@@ -1,26 +1,12 @@
 //! Write-only V1 schema for inert activation candidate publication.
 
 use super::super::{CompanionPairingCandidateFailure, PairingActivationCandidate};
+use nook_app_common::ObjectVersion;
 use nook_companion_core::{CompanionPairingApproval, CompanionPairingEpochMilliseconds};
 use nook_core::{Sha256Hex, VaultApplication};
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
 type SchemaResult<T> = Result<T, CompanionPairingCandidateFailure>;
-
-#[derive(Clone, Copy)]
-struct PairingActivationSchemaVersion;
-
-impl Serialize for PairingActivationSchemaVersion {
-    fn serialize<SerializerType>(
-        &self,
-        serializer: SerializerType,
-    ) -> Result<SerializerType::Ok, SerializerType::Error>
-    where
-        SerializerType: Serializer,
-    {
-        serializer.serialize_u32(1)
-    }
-}
 
 #[derive(Serialize)]
 #[serde(deny_unknown_fields)]
@@ -32,7 +18,7 @@ struct ActivationEventRow {
 #[derive(Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ActivationGate {
-    schema_version: PairingActivationSchemaVersion,
+    schema_version: ObjectVersion,
     request_id: String,
     vault_store_id: String,
     application: VaultApplication,
@@ -99,7 +85,7 @@ impl EncodedCandidate {
         Ok(Self {
             gate_key: CandidateSchema::gate_key(candidate.vault_store_id.as_str()),
             gate: ActivationGate {
-                schema_version: PairingActivationSchemaVersion,
+                schema_version: ObjectVersion::new(1),
                 request_id: candidate.request_id.clone(),
                 vault_store_id: candidate.vault_store_id.as_str().to_owned(),
                 application: candidate.application,

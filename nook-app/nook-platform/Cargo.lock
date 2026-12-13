@@ -2249,6 +2249,7 @@ dependencies = [
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
+ "strum",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

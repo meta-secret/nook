@@ -9,6 +9,37 @@ use std::collections::{HashMap, HashSet};
 
 use crate::storage::omittable_list::OmittableList;
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize, strum::EnumString)]
+#[serde(try_from = "String")]
+pub(super) enum RecordKind {
+    #[default]
+    #[serde(skip)]
+    #[strum(disabled)]
+    Unspecified,
+    NookLogEvent,
+}
+
+impl TryFrom<String> for RecordKind {
+    type Error = strum::ParseError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(super) enum Comparator {
+    Equals,
+    BeginsWith,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum RecordOperation {
+    Create,
+    ForceDelete,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ICloudZone {
@@ -34,14 +65,14 @@ pub(super) struct ICloudLookup {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ICloudQuery {
-    pub(super) record_type: &'static str,
+    pub(super) record_type: RecordKind,
     pub(super) filter_by: Vec<ICloudFilter>,
 }
 /// One query condition on a queryable string field.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ICloudFilter {
-    pub(super) comparator: &'static str,
+    pub(super) comparator: Comparator,
     pub(super) field_name: &'static str,
     pub(super) field_value: ICloudTextField,
 }
@@ -53,7 +84,7 @@ pub(super) struct ICloudDelete {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ICloudDeleteOperation {
-    pub(super) operation_type: &'static str,
+    pub(super) operation_type: RecordOperation,
     pub(super) record: ICloudRecordReference,
 }
 #[derive(Serialize)]
@@ -71,13 +102,13 @@ pub(super) struct ICloudCreate {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ICloudCreateOperation {
-    pub(super) operation_type: &'static str,
+    pub(super) operation_type: RecordOperation,
     pub(super) record: ICloudCreateRecord,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ICloudCreateRecord {
-    pub(super) record_type: &'static str,
+    pub(super) record_type: RecordKind,
     pub(super) record_name: String,
     pub(super) fields: ICloudEventFields,
     /// Every event record is a child of the share root, so it joins the share.
@@ -214,7 +245,7 @@ pub(super) enum RecordResult {
     },
     Event {
         #[serde(rename = "recordType")]
-        kind: String,
+        kind: RecordKind,
         parent: ICloudRecordReference,
         #[serde(flatten)]
         record: ICloudRecord,
@@ -262,7 +293,7 @@ impl ICloudRecordsResponse {
                             record,
                         }),
                         None,
-                    ) if kind == super::ICLOUD_EVENT_RECORD_TYPE
+                    ) if matches!(kind, RecordKind::NookLogEvent)
                         && parent.record_name == target.root_record_name
                         && record.record_name == name =>
                     {

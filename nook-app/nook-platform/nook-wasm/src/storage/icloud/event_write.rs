@@ -75,7 +75,7 @@ impl ICloudEventStore<'_> {
         Self::with_icloud_zone(
             ICloudCreate {
                 operations: [ICloudCreateOperation {
-                    operation_type: "create",
+                    operation_type: super::wire::RecordOperation::Create,
                     record: ICloudCreateRecord {
                         record_type: ICLOUD_EVENT_RECORD_TYPE,
                         record_name: record_name.to_owned(),

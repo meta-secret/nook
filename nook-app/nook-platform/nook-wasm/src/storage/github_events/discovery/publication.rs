@@ -134,11 +134,28 @@ struct Answer {
     errors: Vec<ApiError>,
     data: Option<Data>,
 }
+#[derive(Deserialize, strum::EnumString)]
+#[cfg_attr(test, derive(Serialize))]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+#[serde(from = "String", rename_all = "SCREAMING_SNAKE_CASE")]
+enum CommitRefusal {
+    Unprocessable,
+    StaleData,
+    Conflict,
+    Other,
+}
+
+impl From<String> for CommitRefusal {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Other)
+    }
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
 struct ApiError {
     #[serde(rename = "type")]
-    kind: Option<String>,
+    kind: Option<CommitRefusal>,
 }
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
@@ -162,11 +179,26 @@ struct Commit {
 struct Tree {
     oid: GitSha,
 }
+#[derive(Deserialize, strum::EnumString)]
+#[cfg_attr(test, derive(Serialize))]
+#[strum(serialize_all = "lowercase")]
+#[serde(from = "String", rename_all = "lowercase")]
+enum BlobEncoding {
+    Base64,
+    Other,
+}
+
+impl From<String> for BlobEncoding {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Other)
+    }
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
 struct Blob {
     sha: GitSha,
-    encoding: String,
+    encoding: BlobEncoding,
     content: String,
 }
 
@@ -175,8 +207,12 @@ impl Answer {
         if !self.errors.is_empty() {
             if self.errors.iter().all(|error| {
                 matches!(
-                    error.kind.as_deref(),
-                    Some("UNPROCESSABLE" | "STALE_DATA" | "CONFLICT")
+                    error.kind.as_ref(),
+                    Some(
+                        CommitRefusal::Unprocessable
+                            | CommitRefusal::StaleData
+                            | CommitRefusal::Conflict
+                    )
                 )
             }) {
                 return Err(NookError::CloudInventoryConflict);
@@ -434,7 +470,7 @@ impl GitHubEventStore<'_> {
             return Err(Operation::BlobRead.answered(status));
         }
         let blob: Blob = GitHubRepository::bounded(Operation::BlobRead, response).await?;
-        if blob.sha != *sha || blob.encoding != "base64" {
+        if blob.sha != *sha || !matches!(blob.encoding, BlobEncoding::Base64) {
             return Err(NookError::CloudInventoryConflict);
         }
         let bytes: EventStorageBytes = STANDARD
@@ -521,7 +557,7 @@ mod tests {
                 &format!("/git/blobs/{}", sha.0),
                 &serde_json::to_string(&Blob {
                     sha: sha.clone(),
-                    encoding: "base64".into(),
+                    encoding: BlobEncoding::Base64,
                     content: STANDARD.encode(bytes),
                 })?,
             ))
@@ -566,7 +602,7 @@ mod tests {
         let mut discovery = work.observed(&repo, BTreeMap::new())?;
         let refused = Answer {
             errors: vec![ApiError {
-                kind: Some("UNPROCESSABLE".into()),
+                kind: Some(CommitRefusal::Unprocessable),
             }],
             data: None,
         };

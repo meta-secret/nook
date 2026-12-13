@@ -22,9 +22,8 @@ use super::drive::wire::{
 };
 use super::omittable_list::OmittableList;
 use crate::NookError;
-use serde::de::IgnoredAny;
 
-const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
+use nook_core::DRIVE_FOLDER_MIME_TYPE;
 
 /// One page of a namespace-folder listing.
 #[derive(Deserialize)]
@@ -32,17 +31,8 @@ const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
 struct NamespaceFolderList {
     #[serde(default)]
     incomplete_search: bool,
-    files: OmittableList<NamespaceFolderRow>,
+    files: OmittableList<NamespaceFolder>,
     next_page_token: PageCompletion,
-}
-
-/// A listed row: a folder with every field the listing asks for, or a
-/// malformed row that makes placement ambiguous.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum NamespaceFolderRow {
-    Folder(NamespaceFolder),
-    Unrelated(IgnoredAny),
 }
 
 #[derive(Deserialize)]
@@ -50,7 +40,7 @@ enum NamespaceFolderRow {
 struct NamespaceFolder {
     id: String,
     name: String,
-    mime_type: String,
+    mime_type: nook_core::DriveMimeType,
     created_time: CreatedTime,
 }
 
@@ -71,7 +61,7 @@ pub(crate) struct ListedNamespaceFolder {
 #[serde(rename_all = "camelCase")]
 struct NamespaceFolderMetadata<'a> {
     name: &'a str,
-    mime_type: &'a str,
+    mime_type: nook_core::DriveMimeType,
     parents: [&'a str; 1],
 }
 
@@ -172,13 +162,8 @@ impl DriveNamespace<'_> {
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::IncompleteListing)
                 );
             }
-            for row in files.into_rows() {
-                let NamespaceFolderRow::Folder(folder) = row else {
-                    return Err(
-                        DriveRequest::NamespaceLookup.malformed(AnswerDefect::UnexpectedShape)
-                    );
-                };
-                if folder.mime_type == DRIVE_FOLDER_MIME_TYPE
+            for folder in files.into_rows() {
+                if folder.mime_type == nook_core::DriveMimeType::Folder
                     && match query {
                         FolderQuery::Children => true,
                         FolderQuery::Named(name) => folder.name == name,
@@ -203,7 +188,7 @@ impl DriveNamespace<'_> {
                     .header("User-Agent", "nook-wasm")
                     .json(&NamespaceFolderMetadata {
                         name,
-                        mime_type: DRIVE_FOLDER_MIME_TYPE,
+                        mime_type: nook_core::DriveMimeType::Folder,
                         parents: [Self::parent_id(parent)],
                     }),
             )
@@ -372,13 +357,8 @@ mod tests {
             "createdTime": "2026-11-01T12:00:00Z",
         }))?;
         assert!(DriveNamespace::select(&[folder, duplicate]).is_err());
-        // A page may omit files and token; a row missing a field is skipped.
-        let page: NamespaceFolderList = serde_json::from_str(r#"{"files":[{"id":"x"}]}"#)?;
-        assert_eq!(page.next_page_token, PageCompletion::Complete);
-        assert!(matches!(
-            page.files.into_rows().first(),
-            Some(NamespaceFolderRow::Unrelated(_))
-        ));
+        // Missing files are allowed, but incomplete rows make placement ambiguous.
+        assert!(serde_json::from_str::<NamespaceFolderList>(r#"{"files":[{"id":"x"}]}"#).is_err());
         assert!(serde_json::from_str::<NamespaceFolderList>("{}").is_ok());
         Ok(())
     }

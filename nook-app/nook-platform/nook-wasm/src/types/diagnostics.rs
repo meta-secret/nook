@@ -248,7 +248,7 @@ impl NookIdentityHealth {
 pub struct NookVaultAccessReport {
     device_id: String,
     auth_id: String,
-    key_status: String,
+    key_status: nook_core::VaultKeyAccessDiagnosticStatus,
     key_explanation: String,
     current_epoch: nook_core::DiagnosticEpoch,
     auth_key_ids: Vec<String>,
@@ -270,7 +270,7 @@ pub enum NookDiagnosticEpochState {
 pub struct NookVaultEpochHistoryDiagnostic {
     epoch_id: String,
     started_by: String,
-    reason: String,
+    reason: nook_core::EpochRotationReason,
 }
 
 #[wasm_bindgen]
@@ -287,7 +287,7 @@ impl NookVaultEpochHistoryDiagnostic {
 
     #[wasm_bindgen(getter)]
     pub fn reason(&self) -> String {
-        self.reason.clone()
+        self.reason.as_str().to_owned()
     }
 }
 
@@ -296,8 +296,8 @@ impl NookVaultEpochHistoryDiagnostic {
 pub struct NookVaultSecretAccessDiagnostic {
     secret_id: String,
     secret_type: nook_core::SecretType,
-    status: String,
-    epoch_status: String,
+    status: nook_core::VaultRecordDecryptabilityStatus,
+    epoch_status: nook_core::VaultEpochDiagnosticStatus,
     epoch: nook_core::DiagnosticEpoch,
     explanation: String,
 }
@@ -316,12 +316,12 @@ impl NookVaultSecretAccessDiagnostic {
 
     #[wasm_bindgen(getter)]
     pub fn status(&self) -> String {
-        self.status.clone()
+        self.status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
     pub fn epoch_status(&self) -> String {
-        self.epoch_status.clone()
+        self.epoch_status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = epochId)]
@@ -345,7 +345,7 @@ impl NookVaultSecretAccessDiagnostic {
 pub struct NookVaultEventAccessDiagnostic {
     event_id: String,
     key_epoch: String,
-    epoch_status: String,
+    epoch_status: nook_core::VaultEpochDiagnosticStatus,
     encrypted_payloads: u32,
     explanation: String,
 }
@@ -364,7 +364,7 @@ impl NookVaultEventAccessDiagnostic {
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
     pub fn epoch_status(&self) -> String {
-        self.epoch_status.clone()
+        self.epoch_status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = encryptedPayloads)]
@@ -399,7 +399,7 @@ impl NookVaultAccessReport {
 
     #[wasm_bindgen(getter, js_name = keyStatus)]
     pub fn key_status(&self) -> String {
-        self.key_status.clone()
+        self.key_status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = keyExplanation)]
@@ -448,7 +448,7 @@ impl NookVaultAccessReport {
         Ok(Self {
             device_id: report.key_access.device_id.as_str().to_owned(),
             auth_id: report.key_access.auth_id.as_str().to_owned(),
-            key_status: report.key_access.status.as_str().to_owned(),
+            key_status: report.key_access.status,
             key_explanation: report.key_access.explanation,
             current_epoch: report.current_epoch,
             auth_key_ids: report
@@ -471,8 +471,8 @@ impl NookVaultAccessReport {
                 .map(|entry| NookVaultSecretAccessDiagnostic {
                     secret_id: entry.secret_id.as_str().to_owned(),
                     secret_type: entry.secret_type,
-                    status: entry.status.as_str().to_owned(),
-                    epoch_status: entry.epoch_status.as_str().to_owned(),
+                    status: entry.status,
+                    epoch_status: entry.epoch_status,
                     epoch: entry.epoch,
                     explanation: entry.explanation,
                 })
@@ -483,7 +483,7 @@ impl NookVaultAccessReport {
                 .map(|entry| NookVaultEventAccessDiagnostic {
                     event_id: entry.event_id,
                     key_epoch: entry.key_epoch,
-                    epoch_status: entry.epoch_status.as_str().to_owned(),
+                    epoch_status: entry.epoch_status,
                     encrypted_payloads: u32::try_from(usize::from(entry.encrypted_payloads))
                         .unwrap_or(u32::MAX),
                     explanation: entry.explanation,
@@ -596,24 +596,24 @@ mod browser_tests {
         let history = NookVaultEpochHistoryDiagnostic {
             epoch_id: "epoch-1".into(),
             started_by: "device-1".into(),
-            reason: "rotation".into(),
+            reason: nook_core::EpochRotationReason::AccessGrant,
         };
         assert_eq!(history.epoch_id(), "epoch-1");
         assert_eq!(history.started_by(), "device-1");
-        assert_eq!(history.reason(), "rotation");
+        assert_eq!(history.reason(), "access-grant");
 
         let secret_unknown = NookVaultSecretAccessDiagnostic {
             secret_id: "secret-1".into(),
             secret_type: nook_core::SecretType::Login,
-            status: "blocked".into(),
-            epoch_status: "unknown".into(),
+            status: nook_core::VaultRecordDecryptabilityStatus::UnknownEpoch,
+            epoch_status: nook_core::VaultEpochDiagnosticStatus::UnknownEpoch,
             epoch: DiagnosticEpoch::Unknown,
             explanation: "missing epoch".into(),
         };
         assert_eq!(secret_unknown.secret_id(), "secret-1");
         assert_eq!(secret_unknown.secret_type(), nook_core::SecretType::Login);
-        assert_eq!(secret_unknown.status(), "blocked");
-        assert_eq!(secret_unknown.epoch_status(), "unknown");
+        assert_eq!(secret_unknown.status(), "unknown_epoch");
+        assert_eq!(secret_unknown.epoch_status(), "unknown_epoch");
         assert_eq!(
             secret_unknown.epoch_state(),
             NookDiagnosticEpochState::Unknown
@@ -631,20 +631,20 @@ mod browser_tests {
         let event = NookVaultEventAccessDiagnostic {
             event_id: "event-1".into(),
             key_epoch: "epoch-2".into(),
-            epoch_status: "current".into(),
+            epoch_status: nook_core::VaultEpochDiagnosticStatus::CurrentEpoch,
             encrypted_payloads: 3,
             explanation: "available".into(),
         };
         assert_eq!(event.event_id(), "event-1");
         assert_eq!(event.key_epoch(), "epoch-2");
-        assert_eq!(event.epoch_status(), "current");
+        assert_eq!(event.epoch_status(), "current_epoch");
         assert_eq!(event.encrypted_payloads(), 3);
         assert_eq!(event.explanation(), "available");
 
         let report = NookVaultAccessReport {
             device_id: "device-1".into(),
             auth_id: "auth-1".into(),
-            key_status: "ready".into(),
+            key_status: nook_core::VaultKeyAccessDiagnosticStatus::EnrolledDecryptable,
             key_explanation: "authorized".into(),
             current_epoch: DiagnosticEpoch::Known("epoch-2".into()),
             auth_key_ids: vec!["auth-1".into()],
@@ -655,7 +655,7 @@ mod browser_tests {
         };
         assert_eq!(report.device_id(), "device-1");
         assert_eq!(report.auth_id(), "auth-1");
-        assert_eq!(report.key_status(), "ready");
+        assert_eq!(report.key_status(), "enrolled_decryptable");
         assert_eq!(report.key_explanation(), "authorized");
         assert_eq!(report.current_epoch().unwrap(), "epoch-2");
         assert_eq!(

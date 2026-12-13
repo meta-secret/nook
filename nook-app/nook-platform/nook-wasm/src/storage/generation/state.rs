@@ -26,18 +26,18 @@ impl VersionFamily for GenerationStateVersions {
 
 impl GenerationStateV1 {
     pub(super) fn decode(stored: &str) -> Result<Self, NookError> {
-        let state = match stored {
-            "active" => GenerationStateV1::Active,
-            "retired" => GenerationStateV1::Retired,
-            "staged" => GenerationStateV1::Staged,
-            "retained" => GenerationStateV1::Retained(None),
-            sealed => {
-                let digest = sealed
-                    .strip_prefix("retained:")
-                    .ok_or_else(SimpleGeneration::failure)?;
-                let seal = Sha256Hex::parse(digest).map_err(|_| SimpleGeneration::failure())?;
-                GenerationStateV1::Retained(Some(seal))
-            }
+        let (name, seal) = stored
+            .split_once(':')
+            .map_or((stored, None), |(name, seal)| (name, Some(seal)));
+        let state = name
+            .parse::<Self>()
+            .map_err(|_| SimpleGeneration::failure())?;
+        let state = match (state, seal) {
+            (Self::Retained(None), Some(digest)) => Self::Retained(Some(
+                Sha256Hex::parse(digest).map_err(|_| SimpleGeneration::failure())?,
+            )),
+            (Self::Empty, _) | (_, Some(_)) => return Err(SimpleGeneration::failure()),
+            (state, None) => state,
         };
         Ok(GenerationStateVersions::V1(state).curr())
     }

@@ -67,15 +67,10 @@ pub fn bind_icloud_share(
     root_record_name: &str,
     short_guid: &str,
 ) -> Result<String, crate::NookRejection> {
-    let role = match role.trim() {
-        "owner" => ICloudShareRole::Owner,
-        "participant" => ICloudShareRole::Participant,
-        other => {
-            return Err(NookError::invariant(&format!(
-                "Unknown iCloud share role: {other}"
-            )).into());
-        }
-    };
+    let role = role.trim();
+    let role = role
+        .parse::<ICloudShareRole>()
+        .map_err(|_| NookError::invariant(&format!("Unknown iCloud share role: {role}")))?;
     Ok(ICloudSharedTarget::new(
         role,
         zone_name,

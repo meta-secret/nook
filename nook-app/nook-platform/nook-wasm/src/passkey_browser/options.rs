@@ -402,7 +402,10 @@ impl BrowserPasskeyClient {
             return CreationRpId::Unrecorded;
         };
         let location = window.location();
-        let Ok("https:" | "http:") = location.protocol().as_deref() else {
+        let Ok(protocol) = location.protocol() else {
+            return CreationRpId::Unrecorded;
+        };
+        let Ok(_) = protocol.parse::<super::WebProtocol>() else {
             return CreationRpId::Unrecorded;
         };
         let id = match Self::relying_party(rp_id) {

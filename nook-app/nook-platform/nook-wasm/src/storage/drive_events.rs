@@ -20,7 +20,7 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use nook_core::GenesisImportRequest;
 use nook_core::ProviderSecretText;
 use reqwest::Client;
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::str;
 
@@ -123,7 +123,7 @@ pub(crate) struct DriveEventStore<'a> {
 struct DriveEventListResponse {
     #[serde(default)]
     incomplete_search: bool,
-    files: OmittableList<DriveEventListRow>,
+    files: OmittableList<DriveEventFile>,
     next_page_token: PageCompletion,
 }
 /// An event file row with every field the listing asks for.
@@ -151,14 +151,6 @@ impl From<nook_core::Sha256Hex> for DriveChecksum {
     fn from(value: nook_core::Sha256Hex) -> Self {
         Self::Known(value)
     }
-}
-/// Drive listings can contain unrelated or malformed files. Only admitted rows
-/// participate; strict write metadata below remains a separate contract.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum DriveEventListRow {
-    File(DriveEventFile),
-    Malformed(IgnoredAny),
 }
 #[derive(Serialize)]
 struct DriveEventProperties {
@@ -208,13 +200,11 @@ impl DriveEventStore<'_> {
     /// The admitted event files of one page's rows; the event id is parsed
     /// here, once.
     fn listed_events_from_rows(
-        rows: Vec<DriveEventListRow>,
+        rows: Vec<DriveEventFile>,
     ) -> Result<Vec<ListedDriveEvent>, NookError> {
         let mut events = Vec::new();
-        for row in rows {
-            if let DriveEventListRow::File(file) = row
-                && let ListedEvent::Event(event_id) = Self::drive_listed_event_id(&file)
-            {
+        for file in rows {
+            if let ListedEvent::Event(event_id) = Self::drive_listed_event_id(&file) {
                 events.push(ListedDriveEvent {
                     event_id: EventId::parse(&event_id)?,
                     created: file.created_time,
@@ -342,14 +332,7 @@ impl DriveEventStore<'_> {
             if incomplete_search {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
             }
-            let rows = files.into_rows();
-            if rows
-                .iter()
-                .any(|row| matches!(row, DriveEventListRow::Malformed(_)))
-            {
-                return Err(DriveRequest::EventList.malformed(AnswerDefect::UnexpectedShape));
-            }
-            event_ids.extend(Self::listed_events_from_rows(rows)?);
+            event_ids.extend(Self::listed_events_from_rows(files.into_rows())?);
             if let PageCompletion::Continue(token) = &next_page_token
                 && (token.trim().is_empty() || !seen.insert(token.clone()))
             {
@@ -838,10 +821,7 @@ mod tests {
                 row("file-a", FIRST),
                 unattested,
                 wrong,
-                no_time,
                 {"id": "notes", "name": "notes.yaml", "createdTime": "2026-11-01T12:00:00Z"},
-                {"name": 3},
-                null,
             ],
             "nextPageToken": "next",
         }))?;
@@ -850,6 +830,14 @@ mod tests {
             PageCompletion::Continue("next".to_owned())
         );
         assert_eq!(listed(page)?, [format!("sha256u:{FIRST}")]);
+        for invalid in [
+            no_time,
+            serde_json::json!({"name": 3}),
+            serde_json::Value::Null,
+        ] {
+            let page = serde_json::json!({"files": [row("file-a", FIRST), invalid]});
+            assert!(serde_json::from_value::<DriveEventListResponse>(page).is_err());
+        }
         Ok(())
     }
 

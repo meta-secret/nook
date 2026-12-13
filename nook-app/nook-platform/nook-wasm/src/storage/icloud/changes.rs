@@ -19,7 +19,9 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use super::ICloudLocation;
-use super::wire::{EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone};
+use super::wire::{
+    EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone, RecordKind,
+};
 use super::{
     ICLOUD_CONTENT_FIELD, ICLOUD_EVENT_ID_FIELD, ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD,
     ICloudEventStore,
@@ -62,6 +64,18 @@ struct ZoneIndex {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct RecordName(String);
 
+#[derive(strum::EnumString)]
+enum ReservedZone {
+    #[strum(serialize = "_defaultZone")]
+    Default,
+}
+
+#[derive(strum::EnumString)]
+enum ReservedLocation {
+    #[strum(serialize = "share-root")]
+    ShareRoot,
+}
+
 #[derive(Serialize, PartialEq, Eq)]
 #[serde(untagged)]
 enum ZoneHistory {
@@ -89,7 +103,7 @@ impl ZoneHistory {
 struct ChangesRequest<'a> {
     zones: [RequestedZone<'a>; 1],
     desired_keys: [&'static str; 3],
-    desired_record_types: [&'static str; 1],
+    desired_record_types: [RecordKind; 1],
     results_limit: u16,
 }
 
@@ -150,12 +164,18 @@ struct ReturnedZone {
 }
 
 #[derive(Deserialize, Default)]
-#[serde(untagged)]
+#[serde(from = "String")]
 enum ZoneOwner {
     Named(String),
     #[serde(skip)]
     #[default]
     CurrentAccount,
+}
+
+impl From<String> for ZoneOwner {
+    fn from(value: String) -> Self {
+        Self::Named(value)
+    }
 }
 
 impl ReturnedZone {
@@ -188,12 +208,18 @@ struct ChangedRecord {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(untagged)]
+#[serde(from = "ICloudRecordReference")]
 enum RecordParent {
     Named(ICloudRecordReference),
     #[serde(skip)]
     #[default]
     Missing,
+}
+
+impl From<ICloudRecordReference> for RecordParent {
+    fn from(value: ICloudRecordReference) -> Self {
+        Self::Named(value)
+    }
 }
 
 impl ChangedRecord {
@@ -224,14 +250,6 @@ impl ChangedRecord {
         }
         Ok(())
     }
-}
-
-/// Tombstones can omit the type; live records must match the requested projection.
-#[derive(Default, Deserialize)]
-enum RecordKind {
-    #[default]
-    Unspecified,
-    NookLogEvent,
 }
 
 impl ZoneIndex {
@@ -303,7 +321,9 @@ impl ZoneIndex {
             // The SDK creates one NookLogEvent as the share root. It is
             // deliberately outside all event logs and has no event id.
             if record.record_name == self.target.root_record_name {
-                if location == "share-root" && record.event_id() == EventIdentity::Missing {
+                if location.parse::<ReservedLocation>().is_ok()
+                    && record.event_id() == EventIdentity::Missing
+                {
                     continue;
                 }
                 return Err(NookError::CloudInventoryConflict);
@@ -439,7 +459,7 @@ impl ICloudLocation<'_> {
         // Taking the previous index first leaves a cold start on any error,
         // including expiry, loss of access or cancellation between pages.
         let prior = mem::take(discovery);
-        if self.share.zone_name == "_defaultZone" {
+        if self.share.zone_name.parse::<ReservedZone>().is_ok() {
             if matches!(prior.0, DiscoveryState::Restored(_)) {
                 return Err(NookError::CloudInventoryConflict);
             }
@@ -521,7 +541,7 @@ mod tests {
             #[serde(rename = "recordName")]
             name: String,
             #[serde(rename = "recordType")]
-            kind: &'static str,
+            kind: RecordKind,
             fields: Metadata,
             parent: ICloudRecordReference,
         },

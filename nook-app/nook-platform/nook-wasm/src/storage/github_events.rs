@@ -92,7 +92,7 @@ impl GitHubEventStore<'_> {
         }
         if status == StatusCode::CONFLICT
             && serde_json::from_str::<GitHubTreeConflict>(text)
-                .is_ok_and(|body| body.message == "Git Repository is empty.")
+                .is_ok_and(|body| matches!(body.message, TreeConflict::EmptyRepository))
         {
             return Ok(TreeDiscovery::EmptyRepository);
         }
@@ -109,7 +109,7 @@ impl GitHubEventStore<'_> {
     fn event_ids_from_tree(entries: &[GitTreeEntry], root: &str) -> Vec<String> {
         entries
             .iter()
-            .filter(|entry| entry.entry_type == "blob")
+            .filter(|entry| entry.entry_type == EntryKind::Blob)
             .filter_map(
                 |entry| match Self::event_id_from_tree_path(root, &entry.path) {
                     TreeEvent::Event(id) => Some(id),
@@ -155,7 +155,63 @@ impl GitTreeResponse {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
 struct GitHubTreeConflict {
-    message: String,
+    message: TreeConflict,
+}
+
+#[derive(Deserialize, strum::EnumString)]
+#[cfg_attr(test, derive(serde::Serialize))]
+#[serde(try_from = "String")]
+enum TreeConflict {
+    #[strum(serialize = "Git Repository is empty.")]
+    #[serde(rename = "Git Repository is empty.")]
+    EmptyRepository,
+}
+
+impl TryFrom<String> for TreeConflict {
+    type Error = strum::ParseError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, serde::Serialize, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+#[serde(try_from = "String", rename_all = "lowercase")]
+enum EntryKind {
+    Blob,
+    Tree,
+    Commit,
+}
+
+impl TryFrom<String> for EntryKind {
+    type Error = strum::ParseError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, serde::Serialize, strum::EnumString)]
+#[serde(from = "String")]
+enum FileMode {
+    #[serde(rename = "100644")]
+    #[strum(serialize = "100644")]
+    Regular,
+    #[serde(rename = "100755")]
+    #[strum(serialize = "100755")]
+    Executable,
+    Other,
+}
+
+impl From<String> for FileMode {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Other)
+    }
+}
+
+#[derive(strum::EnumString)]
+#[strum(ascii_case_insensitive)]
+enum EventExtension {
+    Yaml,
 }
 
 #[derive(Deserialize)]
@@ -163,7 +219,7 @@ struct GitHubTreeConflict {
 struct GitTreeEntry {
     path: String,
     #[serde(rename = "type")]
-    entry_type: String,
+    entry_type: EntryKind,
 }
 
 impl GitHubEventStore<'_> {
@@ -175,7 +231,9 @@ impl GitHubEventStore<'_> {
             return TreeEvent::Unrelated;
         };
         if let Some(extension) = Path::new(name).extension()
-            && extension.eq_ignore_ascii_case("yaml")
+            && extension
+                .to_str()
+                .is_some_and(|name| name.parse::<EventExtension>().is_ok())
             && let Some(stem) = Path::new(name).file_stem()
             && let Some(digest) = stem.to_str()
             && Self::is_sha256_base64url_digest(digest)
@@ -193,7 +251,7 @@ impl GitHubEventStore<'_> {
     ) -> Vec<nook_core::PlacedNamespace> {
         let mut placed = entries
             .iter()
-            .filter(|entry| entry.entry_type == "blob")
+            .filter(|entry| entry.entry_type == EntryKind::Blob)
             .filter_map(|entry| nook_core::PlacedNamespace::from_event_path(&entry.path))
             .filter(|namespace| namespace.location().kind() == kind)
             .collect::<Vec<_>>();
@@ -465,7 +523,11 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("tree entry fixture must be present"))?;
         assert_eq!(entry.path, "nook-log/v1/events/event.yaml");
-        assert_eq!(entry.entry_type, "blob");
+        assert_eq!(entry.entry_type, EntryKind::Blob);
+        assert!(
+            serde_json::from_str::<GitTreeEntry>(r#"{"path":"event.yaml","type":{"blob":null}}"#)
+                .is_err()
+        );
         let repo: GitHubRepoResponse = serde_json::from_str(r#"{"default_branch":"main"}"#)?;
         assert_eq!(repo.default_branch, "main");
         Ok(())

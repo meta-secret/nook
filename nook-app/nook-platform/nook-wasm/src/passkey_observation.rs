@@ -127,11 +127,10 @@ impl BrowserPasskeyObservation<'_> {
     fn attachment(&self) -> nook_core::PasskeyAuthenticatorAttachment {
         let credential = self.credential;
         let credential: &ObservedPublicKeyCredential = credential.unchecked_ref();
-        match credential.authenticator_attachment().as_deref() {
-            Some("platform") => PasskeyAuthenticatorAttachment::Platform,
-            Some("cross-platform") => PasskeyAuthenticatorAttachment::CrossPlatform,
-            _ => PasskeyAuthenticatorAttachment::Unknown,
-        }
+        credential
+            .authenticator_attachment()
+            .and_then(|name| name.parse::<PasskeyAuthenticatorAttachment>().ok())
+            .unwrap_or_default()
     }
 }
 
@@ -142,13 +141,8 @@ impl BrowserPasskeyObservation<'_> {
             let Some(value) = value.as_string() else {
                 continue;
             };
-            let transport = match value.as_str() {
-                "ble" => PasskeyTransport::Ble,
-                "hybrid" => PasskeyTransport::Hybrid,
-                "internal" => PasskeyTransport::Internal,
-                "nfc" => PasskeyTransport::Nfc,
-                "usb" => PasskeyTransport::Usb,
-                _ => continue,
+            let Ok(transport) = value.parse::<PasskeyTransport>() else {
+                continue;
             };
             if !values.contains(&transport) {
                 values.push(transport);
