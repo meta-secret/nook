@@ -60,3 +60,57 @@ export async function openHistoricalStorage(
   )
   await page.goto(destination)
 }
+
+/** Check the original database for the upgraded generation locator. */
+export function countCommittedGenerationLocators(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const request = indexedDB.open('nook_db', 2)
+        request.onerror = () =>
+          reject(new Error('Cannot read baseline database'))
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('projections', 'readonly')
+          const count = tx
+            .objectStore('projections')
+            .count('simple_generation_2_committed_image_sha256')
+          tx.oncomplete = () => {
+            db.close()
+            resolve(count.result)
+          }
+          tx.onabort = () => {
+            db.close()
+            reject(new Error('Cannot inspect baseline projections'))
+          }
+        }
+      }),
+  )
+}
+
+/** Read the original row directly after migration. */
+export function readHistoricalRow(
+  page: Page,
+  row: HistoricalRow,
+): Promise<string> {
+  return page.evaluate(
+    (input) =>
+      new Promise<string>((resolve, reject) => {
+        const request = indexedDB.open('nook_db', 2)
+        request.onerror = () =>
+          reject(new Error('Cannot reopen historical database'))
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction(input.store, 'readonly')
+          const loaded = tx.objectStore(input.store).get(input.key)
+          loaded.onsuccess = () => resolve(String(loaded.result))
+          tx.onabort = () => {
+            db.close()
+            reject(new Error('Cannot read historical row'))
+          }
+          tx.oncomplete = () => db.close()
+        }
+      }),
+    row,
+  )
+}

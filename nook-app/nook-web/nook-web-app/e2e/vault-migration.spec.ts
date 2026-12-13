@@ -1,8 +1,10 @@
 import { createAuthenticator } from './helpers/native-passkey'
 import {
+  countCommittedGenerationLocators,
   HistoricalStore,
   type HistoricalRow,
   openHistoricalStorage,
+  readHistoricalRow,
 } from './helpers/historical-storage'
 import {
   catalogTest,
@@ -36,29 +38,7 @@ test('opens Simple storage only after explicit migration and retains the histori
     expect(databases.map(({ name }) => name)).not.toContain(
       'nook_simple_generation_2',
     )
-    const locatorCount = await page.evaluate(
-      () =>
-        new Promise<number>((resolve, reject) => {
-          const request = indexedDB.open('nook_db', 2)
-          request.onerror = () =>
-            reject(new Error('Cannot read baseline database'))
-          request.onsuccess = () => {
-            const db = request.result
-            const tx = db.transaction('projections', 'readonly')
-            const count = tx
-              .objectStore('projections')
-              .count('simple_generation_2_committed_image_sha256')
-            tx.oncomplete = () => {
-              db.close()
-              resolve(count.result)
-            }
-            tx.onabort = () => {
-              db.close()
-              reject(new Error('Cannot inspect baseline projections'))
-            }
-          }
-        }),
-    )
+    const locatorCount = await countCommittedGenerationLocators(page)
     expect(locatorCount).toBe(0)
     return
   }
@@ -91,26 +71,7 @@ test('opens Simple storage only after explicit migration and retains the histori
   await page.reload()
   await unlockVaultOnLogin(page)
   expect(await revealSecretValue(page, label)).toBe(value)
-  const retained = await page.evaluate(
-    (input) =>
-      new Promise<string>((resolve, reject) => {
-        const request = indexedDB.open('nook_db', 2)
-        request.onerror = () =>
-          reject(new Error('Cannot reopen historical database'))
-        request.onsuccess = () => {
-          const db = request.result
-          const tx = db.transaction(input.store, 'readonly')
-          const loaded = tx.objectStore(input.store).get(input.key)
-          loaded.onsuccess = () => resolve(String(loaded.result))
-          tx.onabort = () => {
-            db.close()
-            reject(new Error('Cannot read historical row'))
-          }
-          tx.oncomplete = () => db.close()
-        }
-      }),
-    row,
-  )
+  const retained = await readHistoricalRow(page, row)
   expect(retained).toBe(row.value)
   await page.goto('/releases/')
   await page.getByTestId('check-device-formats').click()
