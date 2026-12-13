@@ -35,50 +35,57 @@ const vaultAccess = (label: string, verified: boolean) => ({
 })
 
 describe('access chain nodes', () => {
-  test('gives every link exactly one identifier of its own', () => {
-    const [passkey, deviceKey, vaults] = new AccessChainPresentation(
-      vault,
-    ).buildAccessChainNodes({
-      input: {
-        protection: DeviceAccessProtectionKind.PasskeyStandard,
-        passkeyName: known('Work laptop'),
-        credentialId: known('passkey_1234'),
-        deviceId: known('device_5678'),
-        vaults: [vaultAccess('Family', true), vaultAccess('Archive', false)],
-      },
-    })
+  test.each([
+    DeviceAccessProtectionKind.PasskeyStandard,
+    DeviceAccessProtectionKind.PasskeyAntiHacker,
+  ])(
+    'gives every link exactly one identifier of its own for %s',
+    (protection) => {
+      const [passkey, deviceKey, vaults] = new AccessChainPresentation(
+        vault,
+      ).buildAccessChainNodes({
+        input: {
+          protection,
+          passkeyName: known('Work laptop'),
+          credentialId: known('passkey_1234'),
+          deviceId: known('device_5678'),
+          vaults: [vaultAccess('Family', true), vaultAccess('Archive', false)],
+        },
+      })
 
-    if (!passkey || !deviceKey || !vaults)
-      expect.fail('the complete access chain must contain three nodes')
-    expect(passkey.stage).toBe(AccessChainStage.Unlock)
-    expect(passkey.title).toBe('Work laptop')
-    expect(passkey.detail).toEqual({
-      kind: AccessNodeDetailKind.Identifier,
-      value: 'passkey_1234',
-    })
-    expect(passkey.incoming.kind).toBe(AccessChainLinkKind.Origin)
+      if (!passkey || !deviceKey || !vaults)
+        expect.fail('the complete access chain must contain three nodes')
+      expect(passkey.stage).toBe(AccessChainStage.Unlock)
+      expect(passkey.caption).toBe(I18N_KEYS.DevicesAccessStagePasskey)
+      expect(passkey.title).toBe('Work laptop')
+      expect(passkey.detail).toEqual({
+        kind: AccessNodeDetailKind.Identifier,
+        value: 'passkey_1234',
+      })
+      expect(passkey.incoming.kind).toBe(AccessChainLinkKind.Origin)
 
-    expect(deviceKey.detail).toEqual({
-      kind: AccessNodeDetailKind.Identifier,
-      value: 'device_5678',
-    })
-    expect(deviceKey.incoming).toEqual({
-      kind: AccessChainLinkKind.Relation,
-      label: I18N_KEYS.DevicesAccessLinkUnlocks,
-    })
+      expect(deviceKey.detail).toEqual({
+        kind: AccessNodeDetailKind.Identifier,
+        value: 'device_5678',
+      })
+      expect(deviceKey.incoming).toEqual({
+        kind: AccessChainLinkKind.Relation,
+        label: I18N_KEYS.DevicesAccessLinkUnlocks,
+      })
 
-    // Vault ids would flood the diagram, so the last link summarizes instead.
-    // Only the opened vault is named; the count keeps the rest visible.
-    expect(vaults.title).toBe('Family')
-    expect(vaults.detail).toEqual({
-      kind: AccessNodeDetailKind.Summary,
-      value: `${I18N_KEYS.DevicesAccessVerifiedSummary}(${JSON.stringify({ verified: '1', total: '2' })})`,
-    })
-    expect(vaults.incoming).toEqual({
-      kind: AccessChainLinkKind.Relation,
-      label: I18N_KEYS.DevicesAccessLinkOpens,
-    })
-  })
+      // Vault ids would flood the diagram, so the last link summarizes instead.
+      // Only the opened vault is named; the count keeps the rest visible.
+      expect(vaults.title).toBe('Family')
+      expect(vaults.detail).toEqual({
+        kind: AccessNodeDetailKind.Summary,
+        value: `${I18N_KEYS.DevicesAccessVerifiedSummary}(${JSON.stringify({ verified: '1', total: '2' })})`,
+      })
+      expect(vaults.incoming).toEqual({
+        kind: AccessChainLinkKind.Relation,
+        label: I18N_KEYS.DevicesAccessLinkOpens,
+      })
+    },
+  )
 
   test('keeps one vault name on the link and counts the rest', () => {
     const [, , vaults] = new AccessChainPresentation(
@@ -149,7 +156,7 @@ describe('access chain nodes', () => {
     expect(vaults.detail.kind).toBe(AccessNodeDetailKind.Absent)
   })
 
-  test('promises neither a passkey nor a PIN before the browser is prepared', () => {
+  test('leaves the unlock method unspecified before the browser is prepared', () => {
     const [unlock] = new AccessChainPresentation(vault).buildAccessChainNodes({
       input: {
         protection: DeviceAccessProtectionKind.Missing,
@@ -189,22 +196,5 @@ describe('access chain nodes', () => {
         protection: DeviceAccessProtectionKind.CompanionSession,
       }),
     ).toBe(I18N_KEYS.DevicesAccessCompanionIdentity)
-  })
-
-  test('names a PIN-protected link by who can present it, not by a stored id', () => {
-    const [pin] = new AccessChainPresentation(vault).buildAccessChainNodes({
-      input: {
-        protection: DeviceAccessProtectionKind.PinOrPassphrase,
-        passkeyName: unknown,
-        credentialId: known('passkey_ignored'),
-        deviceId: known('device_5678'),
-        vaults: [],
-      },
-    })
-
-    if (!pin) expect.fail('the access chain must contain a PIN node')
-    expect(pin.caption).toBe(I18N_KEYS.DevicesAccessStagePin)
-    expect(pin.title).toBe(I18N_KEYS.DevicesAccessPinNodeTitle)
-    expect(pin.detail.kind).toBe(AccessNodeDetailKind.Absent)
   })
 })

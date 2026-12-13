@@ -26,7 +26,7 @@ function receiving(locale = en) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(locale)
   vault.isInitializing = false
-  vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   vi.spyOn(EnrollmentPresentation, 'valid').mockReturnValue(true)
   const decrypt = vi
     .spyOn(EnrollmentPresentation, 'open')
@@ -54,9 +54,7 @@ test.each([en, ru])(
     expect(
       view.getByRole('heading', { name: locale.add_device.receiver_opened }),
     ).toBeTruthy()
-    expect(
-      view.getByText(locale.first_run.guide.protect_pin_purpose),
-    ).toBeTruthy()
+    expect(view.getByText(locale.first_run.guide.protect_purpose)).toBeTruthy()
     vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
     await tick()
     expect(view.getByText(locale.first_run.guide.protect_purpose)).toBeTruthy()
@@ -108,20 +106,15 @@ test.each([en, ru])(
   },
 )
 
-test.each([DeviceProtectionStatus.Pin, DeviceProtectionStatus.Passkey])(
-  'an existing protected browser cannot replace its device key (%s)',
-  async (status) => {
-    const { vault, view } = receiving()
-    vault.deviceProtectionStatus = status
-    await fireEvent.click(view.getByTestId('receiver-protect-device'))
-    expect(view.queryByTestId('receiver-add-new-device')).toBeFalsy()
-    expect(view.queryByText(en.receiver.restore_device)).toBeFalsy()
-  },
-)
+test('an existing protected browser cannot replace its device key', async () => {
+  const { view } = receiving()
+  await fireEvent.click(view.getByTestId('receiver-protect-device'))
+  expect(view.queryByTestId('receiver-add-new-device')).toBeFalsy()
+  expect(view.queryByText(en.receiver.restore_device)).toBeFalsy()
+})
 
 test('a browser unlocked for the invite explains that its existing key will be used', async () => {
   const { vault, view } = receiving()
-  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   vi.spyOn(
     DeviceProtectionActions.prototype,
     'unlockDeviceProtection',
@@ -145,7 +138,7 @@ test('cancelled protection holds no invitation phrase or authorization to replay
   expect(
     view
       .getByTestId('receiver-actions')
-      .contains(view.getByTestId('device-protection-pin-unlock-btn')),
+      .contains(view.getByTestId('device-protection-unlock-btn')),
   ).toBe(true)
   await fireEvent.click(view.getByTestId('receiver-cancel-protection'))
   await waitFor(() =>

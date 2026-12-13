@@ -145,29 +145,26 @@ test('a browser that cannot install the extension chooses storage right after pr
   expect(progress.current).toContain(en.first_run.guide.choose_storage)
 })
 
-test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.Pin])(
-  'shows completed protection and extension steps and an active storage decision for %s',
-  (method) => {
-    const vault = storageChoice()
-    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-    vault.deviceProtectionLockedStatus = method
-    const view = render(FirstRunStorageStep, { vault })
-    const progress = within(view.getByTestId('local-setup-progress'))
-    expect(
-      progress.getByRole('listitem', { current: 'step' }).textContent,
-    ).toContain(en.first_run.guide.choose_storage)
-    const done = progress.getAllByRole('listitem', { current: false })
-    expect(done).toHaveLength(2)
-    // Finished steps keep saying what was done, not only their number.
-    expect(
-      done.map((item) => item.querySelector('.caption-text')?.textContent),
-    ).toEqual([en.first_run.guide.protect_device, en.first_run.guide.extension])
-    for (const item of done) {
-      expect(item.classList.contains('complete')).toBe(true)
-      expect(item.textContent).toContain(en.first_run.guide.complete)
-    }
-  },
-)
+test('shows completed protection and extension steps and an active storage decision', () => {
+  const vault = storageChoice()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey
+  const view = render(FirstRunStorageStep, { vault })
+  const progress = within(view.getByTestId('local-setup-progress'))
+  expect(
+    progress.getByRole('listitem', { current: 'step' }).textContent,
+  ).toContain(en.first_run.guide.choose_storage)
+  const done = progress.getAllByRole('listitem', { current: false })
+  expect(done).toHaveLength(2)
+  // Finished steps keep saying what was done, not only their number.
+  expect(
+    done.map((item) => item.querySelector('.caption-text')?.textContent),
+  ).toEqual([en.first_run.guide.protect_device, en.first_run.guide.extension])
+  for (const item of done) {
+    expect(item.classList.contains('complete')).toBe(true)
+    expect(item.textContent).toContain(en.first_run.guide.complete)
+  }
+})
 
 test.each([en, ru])(
   'offers multi-device first without connecting until a choice is made',

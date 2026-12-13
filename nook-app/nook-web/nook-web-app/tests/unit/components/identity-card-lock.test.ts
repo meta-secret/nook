@@ -193,7 +193,7 @@ describe('identity card unlock', () => {
     async (locale) => {
       const vault = VaultStateTestFixture.create()
       vault.translations = JSON.stringify(locale)
-      vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
       const openHelp = vi.spyOn(vault, 'openHelp').mockReturnValue()
       const onUnlock = vi.fn()
       const props: ComponentProps<typeof IdentityCard> = {
@@ -204,12 +204,12 @@ describe('identity card unlock', () => {
       }
       const view = render(IdentityCard, props)
       const copy = locale.workspace
-      const tip = view.getByRole('region', { name: copy.tip_pin_title })
+      const tip = view.getByRole('region', { name: copy.tip_passkey_title })
       expect(
         tip.querySelector('form, input, details, ol, [role=tablist]'),
       ).toBeFalsy()
       expect(tip.querySelectorAll('button')).toHaveLength(1)
-      expect(tip.textContent).toContain(copy.tip_pin)
+      expect(tip.textContent).toContain(copy.tip_passkey)
       expect(
         view.getByTestId('identity-tip-art').getAttribute('aria-hidden'),
       ).toBe('true')
@@ -224,7 +224,6 @@ describe('identity card unlock', () => {
       await fireEvent.click(unlock)
       expect(onUnlock).toHaveBeenCalledExactlyOnceWith('identity-personal')
 
-      vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
       await view.rerender({ busy: true })
       expect(unlock.hasAttribute('disabled')).toBe(true)
       expect(

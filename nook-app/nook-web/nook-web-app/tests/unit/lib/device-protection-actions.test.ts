@@ -32,12 +32,7 @@ vi.mock('$lib/runtime/log', () => ({
   },
 }))
 
-import {
-  DeviceMode,
-  DeviceProtectionStatus,
-  NookVaultManager,
-  type NookFailure,
-} from '$app-wasm'
+import { DeviceMode, DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
 import {
   PasskeyCeremonyFailure,
   PasskeyDeviceProtectionSuccess,
@@ -54,7 +49,6 @@ import {
   DeviceProtectionActionOutcome,
   DeviceProtectionLockOutcome,
 } from '$lib/vault/device-protection.svelte'
-import { NookFailureFixture } from '../nook-failure-fixture'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import type { DeviceIdentityInitializationSnapshot } from '$lib/vault/action-contexts'
 
@@ -126,8 +120,6 @@ describe('device protection actions', () => {
 
   test.each([
     DeviceProtectionStatus.Passkey,
-    DeviceProtectionStatus.Pin,
-    DeviceProtectionStatus.Plaintext,
     DeviceProtectionStatus.Loading,
     DeviceProtectionStatus.Error,
     DeviceProtectionStatus.Unlocked,
@@ -215,65 +207,39 @@ describe('device protection actions', () => {
     expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
   })
 
-  test('keeps a legacy PIN refusal private and leaves the device locked', async () => {
+  test('an unavailable PRF keeps the device locked without starting a new ceremony', async () => {
     const state = DeviceProtectionTestState.create()
-    state.deviceProtectionStatus = DeviceProtectionStatus.Pin
-    const manager = state.admitManager()._unsafeUnwrap()
-    const failure: NookFailure = {
-      kind: 'crypto',
-      detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
+    const diagnostic: PasskeyCeremonyDiagnostic = {
+      action: 'unlock',
+      failure: {
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'prfUnavailable' },
+      },
     }
-    vi.spyOn(manager, 'unlock_pin_device_identity').mockRejectedValue(
-      new NookFailureFixture(failure),
+    authorizePasskeyProtection.mockResolvedValue(
+      err(new PasskeyCeremonyFailure(diagnostic)),
     )
     const request: Parameters<
-      DeviceProtectionActions['unlockPinDeviceProtection']
-    >[0] = {
-      pin: '9562',
-      initializeSession: true,
-    }
+      DeviceProtectionActions['unlockDeviceProtection']
+    >[0] = { initializeSession: true }
     const outcome = await new DeviceProtectionActions(
       state,
-    ).unlockPinDeviceProtection(request)
+    ).unlockDeviceProtection(request)
     expect(outcome).toBe(DeviceProtectionActionOutcome.Incomplete)
-    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Pin)
-    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionPinSecurityNote)
-    expect(warnWithContext).toHaveBeenCalledOnce()
-    const logs = JSON.stringify(warnWithContext.mock.calls)
-    expect(logs).toContain(I18N_KEYS.DeviceProtectionPinUnlockFailed)
-    expect(logs).toContain('pinTooShort')
-    expect(logs).not.toContain('9562')
-    expect(logs).not.toContain('secret')
+    expect(authorizePasskeyProtection).toHaveBeenCalledOnce()
+    expect(createPasskeyProtection).not.toHaveBeenCalled()
+    expect(recoverPasskeyProtection).not.toHaveBeenCalled()
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Passkey)
+    expect(state.errorMsg).toBe(
+      I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
+    )
     expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
+    expect(warnWithContext).toHaveBeenCalledExactlyOnceWith({
+      message: 'passkey ceremony did not complete',
+      serializedContext: JSON.stringify(diagnostic),
+    })
   })
 
-  test('presents a typed PIN unlock failure without initializing', async () => {
-    const unlockPinDeviceIdentity = vi.fn(async () => {
-      throw new Error('native PIN failure')
-    })
-    const state = DeviceProtectionTestState.create()
-    const manager = state.admitManager()
-    if (manager.isErr()) expect.fail('test manager must be available')
-    vi.spyOn(manager.value, 'unlock_pin_device_identity').mockImplementation(
-      unlockPinDeviceIdentity,
-    )
-
-    await new DeviceProtectionActions(state).unlockPinDeviceProtection({
-      pin: '000000',
-      initializeSession: true,
-    })
-
-    expect(unlockPinDeviceIdentity).toHaveBeenCalledWith('000000')
-    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionPinUnlockFailed)
-    const logs = JSON.stringify(warnWithContext.mock.calls)
-    expect(logs).toContain(I18N_KEYS.DeviceProtectionPinUnlockFailed)
-    expect(logs).not.toContain('000000')
-    expect(logs).not.toContain('native PIN failure')
-    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
-    expect(state.deviceProtectionStatus).not.toBe(
-      DeviceProtectionStatus.Unlocked,
-    )
-  })
   test('returns readiness after pending authorization despite a concurrent presentation error', async () => {
     let resolveAuthorization!: (
       result: Result<PasskeyDeviceProtectionSuccess, PasskeyCeremonyFailure>,

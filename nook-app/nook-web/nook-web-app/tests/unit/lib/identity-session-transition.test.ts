@@ -105,7 +105,7 @@ describe('leaving an identity', () => {
 })
 
 describe('using another identity', () => {
-  test('reads its own keyring log once its providers load, with a passkey as with a PIN', async () => {
+  test('reads its own keyring log once its providers load, with a passkey', async () => {
     const vault = VaultStateTestFixture.create()
     const loaded: AuthProvidersSnapshot = {
       providers: [],
@@ -156,7 +156,7 @@ function switchingWorkspace() {
     snapshot: emptyKeyring,
   }
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-  vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Pin
+  vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey
   const join: IdentityJoinIntent = {
     source: { kind: 'currentProvider' },
     identityId: 'previous-join',
@@ -273,7 +273,7 @@ test('only one switch reaches storage and a superseded status lookup cannot leav
     .mockResolvedValue()
   vi.spyOn(manager, 'device_protection_status').mockImplementation(async () => {
     vault.sessionEpoch += 1
-    vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Error
     return DeviceProtectionStatus.Passkey
   })
   const first = new IdentitySwitch(vault).to('idn_first')
@@ -281,6 +281,6 @@ test('only one switch reaches storage and a superseded status lookup cannot leav
   expect(await second).toBe(IdentitySwitchOutcome.Failed)
   expect(await first).toBe(IdentitySwitchOutcome.Failed)
   expect(activate).toHaveBeenCalledExactlyOnceWith('idn_first')
-  expect(vault.deviceProtectionStatus).toBe(DeviceProtectionStatus.Pin)
+  expect(vault.deviceProtectionStatus).toBe(DeviceProtectionStatus.Error)
   expect(vault.identityTransitionPending).toBe(false)
 })

@@ -116,15 +116,8 @@ async function readRecoveryStorage(
             keyring &&
             typeof keyring === 'object' &&
             Object.getOwnPropertyDescriptor(keyring, name)?.value
-          let payload: unknown
-          switch (keyringField('version')) {
-            case 'V2':
-              payload = keyringField('data')
-              break
-            case 1:
-              payload = keyring
-              break
-          }
+          const payload =
+            keyringField('version') === 'V2' && keyringField('data')
           const entries =
             payload &&
             typeof payload === 'object' &&
@@ -138,8 +131,6 @@ async function readRecoveryStorage(
           const db = request.result
           const transaction = db.transaction('vault', 'readonly')
           const store = transaction.objectStore('vault')
-          const legacyWrapped = store.get('device_identity_wrapped')
-          const appKeyWrapped = store.get('app_key_wrapped')
           const identityKeyring = store.get('local_identity_keyring_v1')
           const registry = store.get('vault_registry')
           transaction.onerror = () => reject(transaction.error)
@@ -147,9 +138,7 @@ async function readRecoveryStorage(
             db.close()
             const keyringStored = hasStoredKeyring(identityKeyring.result)
             resolve({
-              wrappedIdentityStored: Boolean(
-                legacyWrapped.result || appKeyWrapped.result || keyringStored,
-              ),
+              wrappedIdentityStored: keyringStored,
               registryStored: Boolean(registry.result),
             })
           }
@@ -421,9 +410,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
         await expect(page.getByRole('alert')).toHaveText(
           /blocked passkeys at this address.*localhost.*same port/i,
         )
-        await expect(
-          page.getByTestId('device-protection-pin-setup-btn'),
-        ).toBeHidden()
+        await expect(page.locator('input[type="password"]')).toHaveCount(0)
         await expect(page.getByTestId('first-run-extension-step')).toHaveCount(
           0,
         )

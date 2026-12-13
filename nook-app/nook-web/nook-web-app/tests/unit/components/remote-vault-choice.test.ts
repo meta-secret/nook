@@ -475,7 +475,6 @@ describe('Recovery vault choice', () => {
 
   test.each([
     DeviceProtectionStatus.Unlocked,
-    DeviceProtectionStatus.Pin,
     DeviceProtectionStatus.Passkey,
   ] as const)(
     'a known member opens using its existing device protection (%s)',
@@ -498,37 +497,20 @@ describe('Recovery vault choice', () => {
         vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
         return Promise.resolve(DeviceProtectionActionOutcome.Ready)
       }
-      const pin = vi
-        .spyOn(DeviceProtectionActions.prototype, 'unlockPinDeviceProtection')
-        .mockImplementation(unlock)
       const passkey = vi
         .spyOn(DeviceProtectionActions.prototype, 'unlockDeviceProtection')
         .mockImplementation(unlock)
 
       const open = view.getByTestId('provider-identity-decision')
       await fireEvent.click(open)
-      if (protection !== DeviceProtectionStatus.Unlocked) {
-        expect(run).not.toHaveBeenCalled()
-        await fireEvent.click(view.getByTestId('passkey-auth-overlay-dismiss'))
-        expect(run).not.toHaveBeenCalled()
-        await fireEvent.click(open)
-      }
       switch (protection) {
-        case DeviceProtectionStatus.Pin:
-          await fireEvent.input(
-            view.getByTestId('device-protection-pin-unlock-input'),
-            { target: { value: '123456' } },
-          )
-          await fireEvent.click(
-            view.getByTestId('device-protection-pin-unlock-btn'),
-          )
-          expect(pin).toHaveBeenCalledWith({
-            pin: '123456',
-            initializeSession: false,
-          })
-          expect(passkey).not.toHaveBeenCalled()
-          break
         case DeviceProtectionStatus.Passkey:
+          expect(run).not.toHaveBeenCalled()
+          await fireEvent.click(
+            view.getByTestId('passkey-auth-overlay-dismiss'),
+          )
+          expect(run).not.toHaveBeenCalled()
+          await fireEvent.click(open)
           await fireEvent.click(
             view.getByTestId('device-protection-unlock-btn'),
           )
@@ -537,7 +519,6 @@ describe('Recovery vault choice', () => {
         case DeviceProtectionStatus.Unlocked:
           expect(view.queryAllByTestId('passkey-auth-overlay')).toHaveLength(0)
           expect(passkey).not.toHaveBeenCalled()
-          expect(pin).not.toHaveBeenCalled()
       }
       await vi.waitFor(() =>
         expect(keep).toHaveBeenCalledWith(ProviderFolderBinding.Named),

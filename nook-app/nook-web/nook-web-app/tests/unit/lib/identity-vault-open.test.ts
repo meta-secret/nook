@@ -121,7 +121,7 @@ test('locking the receiver while a granted vault is loading releases the late pa
   const action = vault.identityControl.openVault('work')
   await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce())
   vault.sessionEpoch += 1
-  vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   vault.receivedVaultAccess = false
   const release = vi.fn()
   finish({
