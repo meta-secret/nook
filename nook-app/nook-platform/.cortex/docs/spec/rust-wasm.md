@@ -153,9 +153,14 @@ visitors or intermediate readers for version selection.
 
 Set `Current` to the payload with the highest numeric `VERSION` in
 the family, regardless of variant order. The registry verifies this
-choice. `family.version()` returns the decoded payload's `ObjectVersion`
-directly. Call `.curr()` to resolve the value and its children. Handle
-invalid input when decoding and invalid requests when calling `.migrate()`.
+choice and checks that `From` conversions link adjacent payloads. Rust
+checks the conversion types. Use `From` or `Into` directly in the family’s
+`advance()` for one step and in `curr()` for all steps to the current
+payload. Resolve its children even when the parent is current.
+
+`family.version()` returns the payload's `ObjectVersion` directly.
+Both `version()` and `curr()` are infallible. Handle invalid input when
+decoding and invalid requests when calling `.migrate()`.
 Keep `ObjectVersion` in migration requests and errors. Never select a
 storage version in JavaScript.
 

@@ -96,9 +96,9 @@ to the Rust crate that reads and writes each type.
    exhaustively in `version()`. Set `VersionFamily::Current` to the
    payload with the highest numeric `VERSION`. Declaration order has
    no effect. Use `Current<FooVersions>` in application code. Keep
-   each `From` conversion beside its types. For explicit migrations,
-   `advance()` uses `.upgrade()` to reach the next higher supported
-   version and leaves the current variant unchanged. A family with
+   each adjacent `From<Old> for New` beside its concrete payloads.
+   In the family’s `advance()`, call `New::from(value)` or `value.into()`
+   for one step and leave the current variant unchanged. A family with
    one variant uses the default `advance()`.
 3. **Persist the family enum directly.** Use `FooVersions` for roots
    and child fields, including inside collections. Derive `Serialize`
@@ -109,8 +109,8 @@ to the Rust crate that reads and writes each type.
    or intermediate readers for version selection. Keep one tag list.
 4. **Resolve every decoded variant.** Each family implements
    `fn curr(self) -> Current<Self>`. Match the variants exhaustively
-   and apply typed upgrades directly. Resolve each nested child with
-   `.curr()` even when the parent is current. Reject malformed storage
+   and chain the same conversions. Resolve each child with `.curr()`
+   even when the parent is current. Reject malformed storage
    during decoding. Never use a migration loop, error, panic or
    fallback in `curr()`.
 5. **Keep frozen encodings explicit.** Never pin a new independent field
@@ -204,9 +204,8 @@ In the [migration tests](../../../../nook-app-common/src/versioned.rs),
 a V1 profile keeps its V1 label while its mode moves from V2 to V4.
 The mode family supports V1, V2 and V4. Even if V4 appears first in
 the enum, V4 is current and V2 is its immediate predecessor. From V1,
-`curr()` reaches V4 with
-`value.upgrade::<ModeV2>().upgrade()`. An explicit migration can stop
-at V2. A request for V3 fails.
+`curr()` reaches V4 with `ModeV4::from(ModeV2::from(value))`.
+An explicit migration can stop at V2. A request for V3 fails.
 
 Adding a version tag to a previously untagged field changes the parent
 format. Once a parent accepts a tagged child, the child can advance
@@ -301,10 +300,18 @@ the rule without keeping obsolete production variants.
        }
    }
 
+   fn advance(self) -> Self {
+       match self {
+           Self::V1(value) => Self::V2(value.into()),
+           Self::V2(value) => Self::V4(value.into()),
+           current @ Self::V4(_) => current,
+       }
+   }
+
    fn curr(self) -> Current<Self> {
        match self {
-           Self::V1(value) => value.upgrade::<ModeV2>().upgrade(),
-           Self::V2(value) => value.upgrade(),
+           Self::V1(value) => ModeV4::from(ModeV2::from(value)),
+           Self::V2(value) => ModeV4::from(value),
            Self::V4(value) => value,
        }
    }
@@ -337,8 +344,8 @@ the rule without keeping obsolete production variants.
 - **Compile time.** Exhaustive matches expose missing variants.
   Rust requires `Current` to belong to the family and restricts
   `descriptor()` to that type.
-  `Versioned::upgrade` requires a `From` conversion within the family.
-  Its constant check requires a higher target.
+  Rust checks the input and output types of each conversion. The standard
+  library supplies `From<T> for T`. Rust does not compare version numbers.
 - **Version lookup.** `VersionedObject::version_of` is a `const fn`
   that returns `T::VERSION` directly, without an assertion or comparison
   against `Current`. `VersionFamily::version` returns the matched
@@ -349,8 +356,9 @@ the rule without keeping obsolete production variants.
   checks the family's Serde derives and attributes. It rejects
   duplicate numbers and sorts by numeric `VERSION` to check adjacency.
   `Current` must name the highest version. A separate `CURRENT` override
-  fails the audit. Between registered payloads it requires `From`
-  for every adjacent upgrade and rejects every other conversion.
+  fails the audit. For distinct registered payloads, the registry
+  requires a `From` implementation for each adjacent forward step
+  within a family and rejects other declared `From` conversions.
   Multiple variants require an `advance()` override.
 - **Storage tests.** Exercise each supported tag and conversion. The
   registry checks declarations. Tests must verify that the methods
