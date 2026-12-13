@@ -1,5 +1,7 @@
 import {
   create_icloud_shared_storage_target,
+  seal_auth_providers_for_device_public_key,
+  type AuthProvidersSnapshot,
   type ProviderSecretText,
   type S3Connection,
   type StorageProvider,
@@ -23,10 +25,24 @@ export type ProviderRows = StorageProvider[]
  * unscoped, never synced, created at one time, with an id named after its
  * variant. Credentials are TEST-ONLY texts or the sealed fixture armor. */
 export class ProviderRowFixture {
-  /** Age armor, as a pairing or import payload carries a credential: Rust's
-   * pairing admission requires the marker. TEST-ONLY. */
-  static readonly SEALED: ProviderSecretText =
-    '-----BEGIN AGE ENCRYPTED FILE-----\nTEST-ONLY-fixture'
+  static #sealedCredential?: ProviderSecretText
+
+  /** Seal after WASM startup and reuse the same ciphertext for round trips. */
+  static get SEALED(): ProviderSecretText {
+    if (this.#sealedCredential) return this.#sealedCredential
+    const snapshot: AuthProvidersSnapshot = {
+      providers: [this.github(this.PLAINTEXT)],
+      activeVaultStoreId: { state: 'unselected' },
+    }
+    const [row] = seal_auth_providers_for_device_public_key(
+      this.SEALING_RECIPIENT,
+      snapshot,
+    ).providers
+    if (row?.provider.type !== 'github')
+      throw new Error('Expected a sealed GitHub provider fixture')
+    this.#sealedCredential = row.provider.token
+    return this.#sealedCredential
+  }
   static readonly PLAINTEXT: ProviderSecretText =
     'TEST-ONLY-provider-credential-not-real'
   /** A second credential, for expected rows that must differ from the row

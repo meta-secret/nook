@@ -1,6 +1,7 @@
 import { RuntimeLoginSaveCaptureFixture } from './runtime-login-save-capture-fixture'
 import { err, ok } from 'neverthrow'
 import { describe, expect, test } from 'bun:test'
+import type { ExtensionSessionReadyResponse } from '../src/lib/extension-session-readiness'
 import type { ExtensionSessionRequest } from '../src/offscreen/session-request-adapter'
 type BrowserFixtureFields<Value> = Value extends string | number | boolean
   ? Value
@@ -60,12 +61,15 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
       },
     }
     const stagedPayloads: { stored_json: string }[] = []
-    const dispatcher = new ExtensionSessionMessageDispatcher({
+    type ControlResponse =
+      | ExtensionSessionReadyResponse
+      | ReturnType<typeof classifySessionGrantAuthority>
+    const dispatcher = new ExtensionSessionMessageDispatcher<ControlResponse>({
       decodeProviders,
       handleMessage: async (message) => {
         if (message.type === ExtensionSessionMessageType.UnlockOptions) {
           events.push('interactive')
-          return ok({ ok: true })
+          return ok({ ok: true as const })
         }
         if (message.type === ExtensionSessionMessageType.Status) {
           events.push('block-started')

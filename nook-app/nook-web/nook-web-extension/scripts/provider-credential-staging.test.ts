@@ -131,14 +131,18 @@ describe('provider rows through the generated package', () => {
     for (const row of ProviderRowFixture.every(ProviderRowFixture.SEALED)) {
       expect(decode_extension_pairing_storage_provider(row)).toEqual(row)
     }
-    for (const row of CredentialRows.every(ProviderRowFixture.PLAINTEXT)) {
-      const cause: NookFailure = {
-        kind: 'engine',
-        detail: {
-          kind: 'precondition',
-          detail: 'providerCredentialUnencrypted',
-        },
-      }
+    const cause: NookFailure = {
+      kind: 'engine',
+      detail: {
+        kind: 'precondition',
+        detail: 'providerCredentialUnencrypted',
+      },
+    }
+    const markerOnly = '-----BEGIN AGE ENCRYPTED FILE-----\nTEST-ONLY-fixture'
+    for (const row of [
+      ...CredentialRows.every(ProviderRowFixture.PLAINTEXT),
+      ...CredentialRows.every(markerOnly),
+    ]) {
       throws(() => decode_extension_pairing_storage_provider(row), {
         name: 'NookFailure',
         cause,
