@@ -67,8 +67,12 @@ impl From<JoinConnectEnrollment> for u32 {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown join enrollment state")]
+pub struct UnknownJoinEnrollmentState;
+
 impl TryFrom<u32> for JoinConnectEnrollment {
-    type Error = String;
+    type Error = UnknownJoinEnrollmentState;
 
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -88,7 +92,7 @@ impl TryFrom<u32> for JoinConnectEnrollment {
             state if state == JoinEnrollmentState::Pending as u32 => {
                 Ok(Self(JoinEnrollmentState::Pending))
             }
-            other => Err(format!("join enrollment state {other} is unknown")),
+            _ => Err(UnknownJoinEnrollmentState),
         }
     }
 }
@@ -178,6 +182,10 @@ mod tests {
 
     #[test]
     fn the_join_state_keeps_its_numeric_wire_form() -> anyhow::Result<()> {
+        assert_eq!(
+            JoinConnectEnrollment::try_from(u32::MAX),
+            Err(UnknownJoinEnrollmentState)
+        );
         let wire = serde_json::json!({
             "authentication": "unauthenticated",
             "joinState": 2,

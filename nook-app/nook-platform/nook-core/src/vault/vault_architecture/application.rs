@@ -16,11 +16,13 @@ pub enum VaultConnectIntent {
     AddSyncProvider,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown vault connect intent")]
+pub struct UnknownVaultConnectIntent(#[from] strum::ParseError);
+
 impl VaultConnectIntent {
-    pub fn parse(value: &str) -> Result<Self, String> {
-        value
-            .parse()
-            .map_err(|_| format!("unknown vault connect intent: {value}"))
+    pub fn parse(value: &str) -> Result<Self, UnknownVaultConnectIntent> {
+        Ok(value.parse()?)
     }
 
     #[must_use]
@@ -186,6 +188,14 @@ mod tests {
 
         assert!(VaultApplication::UnifiedDevelopment.supports_extension());
         assert!(VaultApplication::Extension.supports_extension());
+    }
+
+    #[test]
+    fn unknown_vault_intent_does_not_echo_the_input() {
+        assert!(
+            matches!(VaultConnectIntent::parse("sensitive-input"), Err(error)
+            if error.to_string() == "unknown vault connect intent" && !format!("{error:?}").contains("sensitive-input"))
+        );
     }
 
     #[test]

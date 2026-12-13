@@ -1,7 +1,6 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::window;
-use crate::NookError;
 use crate::TypedOutput;
 use crate::storage::drive_shared::DriveVaultFolderConnection;
 use nook_core::{ClientRunMode, RuntimeConfigValue, VaultRuntimePolicy};
@@ -105,10 +104,7 @@ pub struct NookClientRunModeUtil;
 #[wasm_bindgen]
 impl NookClientRunModeUtil {
     pub fn parse(mode: &str) -> Result<NookClientRunMode, crate::NookRejection> {
-        ClientRunMode::try_from(mode)
-            .map(Into::into)
-            .map_err(|error| NookError::invariant(&error))
-            .map_err(Into::into)
+        Ok(ClientRunMode::try_from(mode)?.into())
     }
 }
 

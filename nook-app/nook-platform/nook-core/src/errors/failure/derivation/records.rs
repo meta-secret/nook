@@ -147,7 +147,7 @@ mod tests {
             ),
             (
                 NookFailure::from(&VaultHostPolicyError::InvalidUrl(
-                    "https://user:secret@example.test".to_owned(),
+                    url::ParseError::RelativeUrlWithoutBase,
                 )),
                 NookFailure::Vault(VaultFailure::VaultHost(
                     VaultHostPolicyErrorKind::InvalidUrl,

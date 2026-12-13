@@ -17,7 +17,9 @@ pub use connection::{
     ActiveVaultStore, JoinEnrollmentState, VaultConnectGateDecision, VaultConnectProbeDecision,
     VaultSwitchDecision,
 };
-pub use join_connect::{JoinConnectEnrollment, JoinConnectRequest, JoinConnectSource};
+pub use join_connect::{
+    JoinConnectEnrollment, JoinConnectRequest, JoinConnectSource, UnknownJoinEnrollmentState,
+};
 pub use sync_policy::{
     UnauthenticatedSyncDecision, VaultAccessObservation, VaultStorageSyncDecision,
     VaultSyncTimerStartDecision, VaultSyncTimerTickDecision,

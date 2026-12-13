@@ -124,6 +124,16 @@ pub enum NookError {
     CloudInventoryConflict,
     #[error(transparent)]
     TypedBoundary(#[from] TypedBoundaryError),
+    #[error(transparent)]
+    ClientRunMode(#[from] nook_core::UnknownClientRunMode),
+    #[error(transparent)]
+    VaultConnectIntent(#[from] nook_core::UnknownVaultConnectIntent),
+    #[error(transparent)]
+    ExtensionSession(#[from] nook_companion_core::ExtensionSessionOperationError),
+    #[error("Identity label cannot be empty.")]
+    EmptyLocalIdentityLabel,
+    #[error("Sync timestamp must be a non-negative safe integer.")]
+    InvalidSyncTimestamp,
     /// A log level string that names none of the five levels.
     #[error("Unknown log level.")]
     UnknownLogLevel,

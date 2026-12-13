@@ -202,11 +202,15 @@ struct Entry {
 #[serde(try_from = "String")]
 struct Release(Version);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid Simple release tag")]
+struct InvalidSimpleReleaseTag;
+
 impl TryFrom<String> for Release {
-    type Error = &'static str;
+    type Error = InvalidSimpleReleaseTag;
 
     fn try_from(tag: String) -> Result<Self, Self::Error> {
-        Self::parse(&tag).ok_or("invalid Simple release tag")
+        Self::parse(&tag).ok_or(InvalidSimpleReleaseTag)
     }
 }
 
@@ -598,6 +602,15 @@ mod tests {
                 .iter()
                 .any(|row| row.tag == "v4.0.0" && row.migration == SimpleReleaseMigration::Ordinary)
         );
+    }
+
+    #[test]
+    fn invalid_tag_diagnostics_exclude_the_supplied_tag() {
+        assert!(matches!(
+            Release::try_from("sensitive-input".to_owned()),
+            Err(InvalidSimpleReleaseTag)
+        ));
+        assert!(Release::try_from("v3.0.1".to_owned()).is_ok());
     }
 
     #[test]

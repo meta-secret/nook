@@ -100,7 +100,12 @@ impl From<&NookError> for NookFailure {
                 Self::Flow(FlowFailure::ProviderSync(sync.as_ref().into()))
             }
             NookError::IndexedDb(_) => Self::LocalStore(LocalStoreFailure::Transaction),
-            NookError::Database(_) => Self::Engine(EngineFailure::Precondition(
+            NookError::ClientRunMode(_)
+            | NookError::VaultConnectIntent(_)
+            | NookError::ExtensionSession(_)
+            | NookError::EmptyLocalIdentityLabel
+            | NookError::InvalidSyncTimestamp
+            | NookError::Database(_) => Self::Engine(EngineFailure::Precondition(
                 EnginePrecondition::StateInvariant,
             )),
             NookError::Json(_) | NookError::Serialization(_) => {
@@ -385,6 +390,40 @@ mod tests {
     };
     use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[test]
+    fn boundary_errors_keep_their_public_category_without_untrusted_input() -> anyhow::Result<()> {
+        let Err(mode) = nook_core::ClientRunMode::try_from("private-input") else {
+            anyhow::bail!("expected an unknown client run mode");
+        };
+        let Err(intent) = nook_core::VaultConnectIntent::parse("private-input") else {
+            anyhow::bail!("expected an unknown connection intent");
+        };
+        let response: nook_companion_core::ExtensionSessionOperationResponseWire =
+            serde_json::from_str(
+                r#"{"ok":false,"error":"private-input","reason":"private-input"}"#,
+            )?;
+        let Err(session) = response.into_status() else {
+            anyhow::bail!("expected an unsuccessful extension session");
+        };
+        for error in [
+            NookError::from(mode),
+            NookError::from(intent),
+            NookError::from(session),
+            NookError::InvalidSyncTimestamp,
+            NookError::EmptyLocalIdentityLabel,
+        ] {
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::Engine(EngineFailure::Precondition(
+                    EnginePrecondition::StateInvariant
+                ))
+            );
+            assert!(!error.to_string().contains("private-input"));
+            assert!(!format!("{error:?}").contains("private-input"));
+        }
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     fn a_join_keeps_its_request_and_rollback_without_forwarding_browser_data()
