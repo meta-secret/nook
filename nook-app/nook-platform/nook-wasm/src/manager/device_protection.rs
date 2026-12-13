@@ -25,10 +25,8 @@ use nook_core::{
     PasskeyDeviceProtectionMode, PasskeyRecoveryRequest, PasskeyRegistration,
     PasskeyRegistrationInput, PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput,
     WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
-    WrappedDeviceIdentity,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroizing;
 
 enum AssertionPurpose {
     RecoverMember,
@@ -192,16 +190,9 @@ impl NookVaultManager {
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
-        let ProtectedLocalIdentity {
-            wrapped_identity: wrapped,
-            ..
-        } = *identity;
-        Ok(match wrapped {
-            WrappedDeviceIdentity::Pin(_) => DeviceProtectionDeviceModeState::Pin,
-            WrappedDeviceIdentity::PasskeyDerived(_) => DeviceProtectionDeviceModeState::Standard,
-            WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
-                DeviceProtectionDeviceModeState::AntiHacker
-            }
+        Ok(match identity.wrapped_identity.device_mode() {
+            PasskeyDeviceProtectionMode::Standard => DeviceProtectionDeviceModeState::Standard,
+            PasskeyDeviceProtectionMode::AntiHacker => DeviceProtectionDeviceModeState::AntiHacker,
         })
     }
 
@@ -221,10 +212,7 @@ impl NookVaultManager {
     ) -> Result<NookPasskeySetup, NookError> {
         if !self.is_creating_local_identity()
             && !self.device.has_private_key()
-            && matches!(
-                self.persisted_device_protection_status().await?,
-                DeviceProtectionStatus::Passkey | DeviceProtectionStatus::Pin
-            )
+            && self.persisted_device_protection_status().await? == DeviceProtectionStatus::Passkey
         {
             return Err(NookError::Refusal(
                 nook_core::Refusal::DeviceProtectionAuthorizationRequired,
@@ -553,35 +541,6 @@ impl NookVaultManager {
         self.unlock_with_prf(WebAuthnPrfOutput::try_from(prf_output))
             .await
             .map_err(Into::into)
-    }
-
-    #[wasm_bindgen]
-    pub async fn unlock_pin_device_identity(
-        &mut self,
-        pin: String,
-    ) -> Result<(), crate::NookRejection> {
-        let pin = Zeroizing::new(pin);
-        let result = async {
-            let ProtectedLocalIdentity {
-                app_id: stored_device_id,
-                wrapped_identity: record,
-            } = *match self.load_protected_local_identity().await? {
-                ProtectedIdentityLookup::Configured(value) => Ok(value),
-                ProtectedIdentityLookup::Unconfigured => Err({
-                    NookError::IndexedDb("No PIN-protected device identity found.".to_owned())
-                }),
-            }?;
-            let secret = record.unwrap_pin(&pin)?;
-            let identity = DeviceIdentity::from_secret_str(&secret)?;
-            if identity.device_id().as_str() != stored_device_id.as_str() {
-                return Err(NookError::AppProtection(
-                    nook_core::AppProtectionFailure::BindingMismatch,
-                ));
-            }
-            self.adopt_unlocked_local_identity(identity, &record).await
-        }
-        .await;
-        result.map_err(Into::into)
     }
 }
 

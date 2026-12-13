@@ -13,8 +13,6 @@ use crate::{NookDatabase, NookError};
 use identity_record::{LocalIdentityRecovery, PendingSimpleGenesis};
 use nook_core::{AppId, IdentityId, PublicKeyringLabel};
 use wasm_bindgen::prelude::wasm_bindgen;
-#[cfg(test)]
-use zeroize::Zeroizing;
 
 use super::{NookVaultManager, StorageSession};
 
@@ -79,29 +77,21 @@ impl NookVaultManager {
         }
     }
 
-    /// Historical wrapped records are admitted only by fixture storage.
+    /// Use the production passkey-backed identity commit for browser tests.
     #[cfg(test)]
-    pub(crate) async fn legacy_pin_fixture(
-        &mut self,
-        pin: String,
-    ) -> Result<(), crate::NookRejection> {
-        let pin = Zeroizing::new(pin);
+    pub(crate) async fn protect_passkey_fixture(&mut self) -> Result<(), crate::NookRejection> {
         let app_key = nook_core::AppKey::generate()?;
-        let record =
-            nook_core::DeviceIdentityProtection::new(&app_key.secret_string()).with_pin(&pin)?;
-        let (label, target) = Self::identity_target(&self.device.pending_local_identity_label);
-        let saved = NookDatabase::save_legacy_member_fixture(IdentityDbSaveProtectedMember {
-            app_key: &app_key,
-            record: &record,
-            label,
-            signer: MemberSigner::Installation,
-            target,
-        })
-        .await?;
-        self.reset_local_identity_session();
-        self.use_unlocked_app_key(&app_key, saved.signing_public_key);
-        self.device.pending_local_identity_label = LocalIdentityCreation::ExistingIdentity;
+        let record = NookDatabase::passkey_fixture(&app_key)?;
+        self.persist_and_adopt_local_identity(app_key, &record, MemberSigner::Installation)
+            .await?;
         Ok(())
+    }
+
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    pub(in crate::manager) async fn unlock_passkey_fixture(
+        &mut self,
+    ) -> Result<(), crate::NookRejection> {
+        self.unlock_device_identity(vec![41; 32]).await
     }
 
     pub(in crate::manager) async fn save_invited_device(
@@ -372,7 +362,7 @@ mod browser_tests {
             .await
             .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
         manager
-            .legacy_pin_fixture("personal identity pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("protect personal identity: {error:?}"))?;
         let personal_app_id = manager.device.public_app_id();
@@ -381,7 +371,7 @@ mod browser_tests {
             .await
             .map_err(|error| anyhow::anyhow!("begin work identity: {error:?}"))?;
         manager
-            .legacy_pin_fixture("work identity pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("protect work identity: {error:?}"))?;
         assert_ne!(manager.device.public_app_id(), personal_app_id);

@@ -137,7 +137,7 @@ mod wasm_tests {
             .await
             .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
         manager
-            .legacy_pin_fixture("correct horse battery staple".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("protect extension identity: {error:?}"))?;
         let identity = manager.device_identity()?;

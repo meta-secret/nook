@@ -393,17 +393,7 @@ impl NookVaultManager {
         &mut self,
         identity: &nook_core::DeviceIdentity,
     ) -> Result<(), NookError> {
-        let setup = nook_core::DeviceKeyProtectionSetup::generate()?;
-        let credential =
-            nook_core::WebAuthnCredentialId::try_from(setup.user_handle().as_ref().to_vec())?;
-        let output = nook_core::WebAuthnPrfOutput::try_from(vec![41; 32])?;
-        let record = nook_core::DeviceIdentityProtection::new(&identity.secret_string())
-            .with_passkey(&nook_core::PasskeyProtectionInput {
-                credential_id: &credential,
-                user_handle: setup.user_handle(),
-                prf_input: setup.prf_input(),
-                prf_output: &output,
-            })?;
+        let record = NookDatabase::passkey_fixture(identity)?;
         let saved = NookDatabase::save_new_protected_local_identity(
             crate::storage::identity_record::IdentityDbSaveNewProtectedLocalIdentity {
                 app_key: identity,

@@ -143,7 +143,7 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("clean fixture"))?;
         manager
-            .legacy_pin_fixture("pull-proof-test-pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|_| anyhow::anyhow!("protect fixture"))?;
         manager.initialize_genesis_vault(&manager.device_identity()?)?;

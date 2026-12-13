@@ -8,7 +8,7 @@ use crate::storage::identity_record::MemberSigner;
 use crate::{BrowserPasskeyClient, NookPasskeyUnlockOptions};
 use nook_core::{
     AppKey, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock, PasskeyRegistration,
-    PasskeyRegistrationInput, PublicKeyringLabel, WrappedDeviceIdentity,
+    PasskeyRegistrationInput, PublicKeyringLabel,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -17,7 +17,6 @@ use wasm_bindgen::prelude::wasm_bindgen;
 pub enum NookFirstRunIdentityPreparation {
     Ready,
     ProtectSeparateKey,
-    RegisterSeparatePasskey,
 }
 
 #[wasm_bindgen]
@@ -43,7 +42,7 @@ impl NookVaultManager {
             return Ok(NookFirstRunIdentityPreparation::Ready);
         }
         Self::ensure_no_pending_vault_creation().await?;
-        let StoredIdentityProtection::Protected(entry) =
+        let StoredIdentityProtection::Protected(_) =
             NookDatabase::load_entry_for_app_id(key.app_id()).await?
         else {
             return Err(NookError::invariant("No protection for the selected applicant.").into());
@@ -52,15 +51,7 @@ impl NookVaultManager {
             label: label.as_str().to_owned(),
             applicant: key.app_id().clone(),
         };
-        Ok(match entry.wrapped_app_key() {
-            WrappedDeviceIdentity::Pin(_) => {
-                NookFirstRunIdentityPreparation::RegisterSeparatePasskey
-            }
-            WrappedDeviceIdentity::PasskeyWrappedLocal(_)
-            | WrappedDeviceIdentity::PasskeyDerived(_) => {
-                NookFirstRunIdentityPreparation::ProtectSeparateKey
-            }
-        })
+        Ok(NookFirstRunIdentityPreparation::ProtectSeparateKey)
     }
 
     /// Verify the applicant's credential again and wrap an independent

@@ -238,7 +238,7 @@ mod browser_tests {
                 .storage_bytes()?;
             let mut manager = NookVaultManager::new();
             WasmFixture::js(manager.delete_local_browser_data().await)?;
-            WasmFixture::js(manager.legacy_pin_fixture("joiner pin".to_owned()).await)?;
+            WasmFixture::js(manager.protect_passkey_fixture().await)?;
             WasmFixture::js(
                 manager
                     .bind_local_identity_to_invitation(
@@ -292,16 +292,16 @@ mod browser_tests {
         }
     }
 
-    /// A PIN-protected installation with one local vault.
+    /// A passkey-protected installation with one local vault.
     struct Founder {
         manager: NookVaultManager,
     }
 
     impl Founder {
-        async fn new(pin: &str) -> anyhow::Result<Self> {
+        async fn new() -> anyhow::Result<Self> {
             let mut manager = NookVaultManager::new();
             WasmFixture::js(manager.delete_local_browser_data().await)?;
-            WasmFixture::js(manager.legacy_pin_fixture(pin.to_owned()).await)?;
+            WasmFixture::js(manager.protect_passkey_fixture().await)?;
             WasmFixture::js(
                 manager
                     .connect_fresh(&StorageConnection::Local.encode()?)
@@ -393,7 +393,7 @@ mod browser_tests {
         use crate::storage::local_folder::{LocalFolderEventWrite, LocalFolderHandles};
         use nook_core::{PlacedNamespace, StoreId, VaultEvent};
 
-        let mut founder = Founder::new("listed founder").await?;
+        let mut founder = Founder::new().await?;
         WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
         WasmFixture::js(
             founder
@@ -508,7 +508,7 @@ mod browser_tests {
         )
     )]
     async fn founder_replicates_its_identity_and_manages_member_apps() -> anyhow::Result<()> {
-        let mut founder = Founder::new("identity founder pin").await?;
+        let mut founder = Founder::new().await?;
         let created =
             WasmFixture::js(founder.manager.ensure_identity_control_log().await)?.decode()?;
         assert_eq!(created, NookIdentityLogEnsureOutcome::Created);
@@ -748,7 +748,7 @@ mod browser_tests {
     )]
     async fn invite_redemption_reports_expiry_and_only_allows_replay_on_the_joined_device()
     -> anyhow::Result<()> {
-        let mut founder = Founder::new("founder pin").await?;
+        let mut founder = Founder::new().await?;
         WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
         let identity_id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
         let code = founder.issue_code(&identity_id).await?;
@@ -810,11 +810,7 @@ mod browser_tests {
     async fn a_fresh_app_binds_its_local_identity_to_an_invitation() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        WasmFixture::js(
-            manager
-                .legacy_pin_fixture("identity joiner pin".to_owned())
-                .await,
-        )?;
+        WasmFixture::js(manager.protect_passkey_fixture().await)?;
         let invited = IdentityId::generate()?;
         WasmFixture::js(
             manager
@@ -856,7 +852,7 @@ mod browser_tests {
         )
     )]
     async fn a_device_that_only_has_the_event_log_learns_the_vault_name() -> anyhow::Result<()> {
-        let mut founder = Founder::new("vault name pin").await?;
+        let mut founder = Founder::new().await?;
         let store_id = founder.store_id();
         assert!(founder.manager.set_vault_name(" ").await.is_err());
         WasmFixture::js(founder.manager.set_vault_name("  Family  ").await)?;
@@ -906,7 +902,7 @@ mod browser_tests {
             FlowFailure, InviteJoinStep, NookFailure, ProviderJoinStep, ProviderSwitchBack,
             TokenSource,
         };
-        let mut founder = Founder::new("founder pin").await?;
+        let mut founder = Founder::new().await?;
         WasmFixture::js(founder.manager.ensure_identity_control_log().await)?;
         let id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
         let code = founder.issue_code(&id).await?;
