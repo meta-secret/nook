@@ -7,7 +7,7 @@ use crate::event::VaultEvent;
 use crate::{EventCount, EventError, EventResult};
 use nook_replication::{
     CausalEventInsertion, CausalGraph, CausalGraphError, CausalInsertStatus, CausalQuarantine,
-    EventParents,
+    CausalQuarantineReason, EventParents,
 };
 pub use roster::{VaultAuthorizedRoster, VaultRosterMember};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,12 +18,26 @@ pub enum EventPendingReason {
     MissingParents(Vec<EventId>),
 }
 
+pub type EventQuarantineReason = CausalQuarantineReason<VaultRejection>;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum VaultRejection {
+    #[error("Event actor {0} was not authorized in causal history")]
+    UnauthorizedActor(nook_auth2::AuthKeyId),
+    #[error("Invalid security epoch checkpoint: {0}")]
+    InvalidCheckpoint(crate::EpochCheckpointIssue),
+    #[error("Same event id with different canonical bytes")]
+    ConflictingBytes,
+    #[error("hash mismatch at event path")]
+    HashMismatch,
+}
+
 /// Validation outcome when inserting into the graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventInsertStatus {
     Applied,
     Pending(EventPendingReason),
-    Quarantined(String),
+    Quarantined(EventQuarantineReason),
     Duplicate,
 }
 
@@ -66,15 +80,15 @@ pub enum EventGraphVaultArchitecture {
 #[derive(Debug, Clone, Default)]
 pub struct EventGraph {
     events: BTreeMap<EventId, VaultEvent>,
-    causal: CausalGraph<EventId>,
+    causal: CausalGraph<EventId, VaultRejection>,
 }
 
 /// Both identity and vault graphs populate their causal index from verified,
 /// signed envelopes. Inspect every advertised edge once, including on warm
 /// devices where an omitted parent might happen to exist in local storage.
-pub(crate) struct ManifestClosure<'a>(pub(crate) &'a CausalGraph<EventId>);
+pub(crate) struct ManifestClosure<'a, Policy>(pub(crate) &'a CausalGraph<EventId, Policy>);
 
-impl ManifestClosure<'_> {
+impl<Policy: Clone + std::fmt::Display> ManifestClosure<'_, Policy> {
     pub(crate) fn validate(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
         let mut roots = 0;
         for id in ids {
@@ -191,7 +205,7 @@ impl EventGraph {
     }
 
     #[must_use]
-    pub fn quarantined(&self) -> &BTreeMap<EventId, String> {
+    pub fn quarantined(&self) -> &BTreeMap<EventId, EventQuarantineReason> {
         self.causal.quarantined()
     }
 
@@ -226,13 +240,13 @@ impl EventGraph {
             Ok(EventGraphAdmission::Conflict(event_id)) => {
                 self.causal = self.causal.quarantine(CausalQuarantine {
                     id: event_id,
-                    reason: "Same event id with different canonical bytes".to_owned(),
+                    reason: EventQuarantineReason::Policy(VaultRejection::ConflictingBytes),
                 });
                 return Ok(EventGraphInsertion {
                     graph: self,
-                    status: EventInsertStatus::Quarantined(
-                        "hash mismatch at event path".to_owned(),
-                    ),
+                    status: EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
+                        VaultRejection::HashMismatch,
+                    )),
                 });
             }
             Ok(EventGraphAdmission::Insert(event_id)) => event_id,
@@ -673,9 +687,11 @@ mod tests {
 
         let insertion = graph.insert_fixture_event(checkpoint)?;
         graph = insertion.graph;
-        assert!(matches!(insertion.status,
-            EventInsertStatus::Quarantined(reason)
-                if reason.contains("parent must be one security rotation trigger")
+        assert!(matches!(
+            insertion.status,
+            EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
+                VaultRejection::InvalidCheckpoint(crate::EpochCheckpointIssue::ParentNotRotation)
+            ))
         ));
         assert!(matches!(
             graph.replacement_evidence(),

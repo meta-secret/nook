@@ -269,7 +269,7 @@ impl EventGraph {
             }
             if event.body.parents.as_slice() != [event.body.key_epoch.clone()] {
                 return Err(EventError::InvalidEpochCheckpointStructure {
-                    reason: "checkpoint does not directly commit its key epoch",
+                    reason: crate::EpochCheckpointIssue::UncommittedEpoch,
                 });
             }
             checkpoints.push(event_id);
@@ -285,7 +285,7 @@ impl EventGraph {
             .collect::<Vec<_>>();
         if current.len() > 1 {
             return Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "multiple concurrent epoch checkpoints remain",
+                reason: crate::EpochCheckpointIssue::ConcurrentCheckpoints,
             });
         }
         Ok(match current.into_iter().next() {

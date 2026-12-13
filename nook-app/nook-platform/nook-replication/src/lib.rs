@@ -20,7 +20,7 @@ mod replica_store;
 
 pub use causal_graph::{
     CausalEventInsertion, CausalGraph, CausalGraphError, CausalGraphEventCount, CausalInsertStatus,
-    CausalInsertion, CausalQuarantine, EventParents,
+    CausalInsertion, CausalQuarantine, CausalQuarantineReason, EventParents,
 };
 pub use replica_store::{
     RemoteEventLogClassification, ReplicaDequeue, ReplicaEventBytes, ReplicaEventWrite,

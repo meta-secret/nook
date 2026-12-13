@@ -34,12 +34,68 @@ struct ProtonPassVault {
     items: Vec<ProtonPassItem>,
 }
 
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(from = "u8")]
+enum ProtonPassState {
+    #[default]
+    Ordinary,
+    Trashed,
+}
+
+impl From<u8> for ProtonPassState {
+    fn from(state: u8) -> Self {
+        match state {
+            2 => Self::Trashed,
+            _ => Self::Ordinary,
+        }
+    }
+}
+
+// Proton's type fields are strings. Reject maps and numeric variant indices
+// while still counting unknown item types as unsupported.
+#[derive(Debug, Clone, Copy, Deserialize, strum::EnumString)]
+#[serde(from = "String")]
+#[strum(serialize_all = "camelCase")]
+enum ProtonPassItemKind {
+    Login,
+    Note,
+    CreditCard,
+    Identity,
+    #[strum(disabled)]
+    Unsupported,
+}
+
+impl From<String> for ProtonPassItemKind {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unsupported)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, strum::EnumString)]
+#[serde(from = "String")]
+#[strum(serialize_all = "lowercase")]
+enum ProtonPassFieldKind {
+    Totp,
+    Timestamp,
+    Text,
+    Hidden,
+    #[default]
+    #[strum(disabled)]
+    Unsupported,
+}
+
+impl From<String> for ProtonPassFieldKind {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unsupported)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProtonPassItem {
     data: ProtonPassItemData,
     #[serde(default)]
-    state: u8,
+    state: ProtonPassState,
     #[serde(default)]
     pinned: bool,
     #[serde(default)]
@@ -54,7 +110,7 @@ struct ProtonPassItemData {
     #[serde(default)]
     extra_fields: Vec<ProtonPassField>,
     #[serde(rename = "type")]
-    item_type: String,
+    item_type: ProtonPassItemKind,
     #[serde(default)]
     content: ProtonPassContent,
 }
@@ -104,7 +160,7 @@ struct ProtonPassField {
     #[serde(default)]
     field_name: String,
     #[serde(rename = "type", default)]
-    field_type: String,
+    field_type: ProtonPassFieldKind,
     #[serde(default)]
     data: ProtonPassFieldContent,
 }
@@ -158,11 +214,11 @@ impl ProtonPassField {
         let ProtonPassFieldContent::Object(data) = &self.data else {
             return Err(ExportFieldExclusion::UnsupportedValue);
         };
-        match self.field_type.as_str() {
-            "totp" => data.totp_uri.text(),
-            "timestamp" => data.timestamp.text(),
-            "text" | "hidden" => data.content.text(),
-            _ => Err(ExportFieldExclusion::UnsupportedValue),
+        match self.field_type {
+            ProtonPassFieldKind::Totp => data.totp_uri.text(),
+            ProtonPassFieldKind::Timestamp => data.timestamp.text(),
+            ProtonPassFieldKind::Text | ProtonPassFieldKind::Hidden => data.content.text(),
+            ProtonPassFieldKind::Unsupported => Err(ExportFieldExclusion::UnsupportedValue),
         }
     }
 }
@@ -196,7 +252,7 @@ impl ProtonPassVaultItem<'_> {
         if !vault_name.trim().is_empty() {
             metadata.push(("vault".to_owned(), vault_name.trim().to_owned()));
         }
-        if item.state == 2 {
+        if let ProtonPassState::Trashed = item.state {
             metadata.push(("state".to_owned(), "trashed".to_owned()));
         }
         if item.pinned {
@@ -373,8 +429,8 @@ impl ProtonPassExport {
                     item,
                     vault_name: &vault.name,
                 };
-                let disposition = match item.item.data.item_type.as_str() {
-                    "login" => {
+                let disposition = match item.item.data.item_type {
+                    ProtonPassItemKind::Login => {
                         let keys = mem::take(&mut item.item.data.content.passkeys);
                         let converted = keys.convert();
                         if converted.keep_login(&item.item.data) {
@@ -384,10 +440,12 @@ impl ProtonPassExport {
                         passkey_skips = passkey_skips.absorb(converted.skips);
                         continue;
                     }
-                    "note" => ImportItemDisposition::Imported(item.note()),
-                    "creditCard" => item.credit_card(),
-                    "identity" => item.identity(),
-                    _ => ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind),
+                    ProtonPassItemKind::Note => ImportItemDisposition::Imported(item.note()),
+                    ProtonPassItemKind::CreditCard => item.credit_card(),
+                    ProtonPassItemKind::Identity => item.identity(),
+                    ProtonPassItemKind::Unsupported => {
+                        ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
+                    }
                 };
                 skipped_unsupported += disposition.append(&mut items);
             }
@@ -404,8 +462,24 @@ impl ProtonPassExport {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProtonPassExpiration, ProtonPassExport, ProtonPassField};
+    use super::{ProtonPassExpiration, ProtonPassExport, ProtonPassField, ProtonPassItemKind};
     use crate::SecretValue;
+
+    #[test]
+    fn item_labels_preserve_case_and_reject_non_strings() -> serde_json::Result<()> {
+        assert!(matches!(
+            serde_json::from_str::<ProtonPassItemKind>(r#""creditCard""#)?,
+            ProtonPassItemKind::CreditCard
+        ));
+        assert!(matches!(
+            serde_json::from_str::<ProtonPassItemKind>(r#""CreditCard""#)?,
+            ProtonPassItemKind::Unsupported
+        ));
+        for malformed in ["0", "null", r#"{"login":null}"#] {
+            assert!(serde_json::from_str::<ProtonPassItemKind>(malformed).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn dynamic_fields_keep_type_selection_and_exact_text() -> anyhow::Result<()> {

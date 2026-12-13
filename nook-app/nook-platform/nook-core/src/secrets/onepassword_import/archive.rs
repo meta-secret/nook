@@ -9,14 +9,44 @@ use super::{OnePasswordImportError, OnePasswordImportPlan};
 use serde::Deserialize;
 use std::io::{Cursor, Read};
 use zip::{ZipArchive, result};
-const SUPPORTED_1PUX_VERSION: u32 = 3;
+#[derive(Debug, Deserialize)]
+#[serde(from = "u32")]
+enum ExportVersion {
+    V3,
+    Unsupported(super::UnsupportedOnePasswordExportVersion),
+}
+
+impl From<u32> for ExportVersion {
+    fn from(version: u32) -> Self {
+        match version {
+            3 => Self::V3,
+            value => Self::Unsupported(value.into()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(from = "String")]
+enum ExportDescription {
+    Unencrypted,
+    Unsupported,
+}
+
+impl From<String> for ExportDescription {
+    fn from(description: String) -> Self {
+        match description.as_str() {
+            "1Password Unencrypted Export" => Self::Unencrypted,
+            _ => Self::Unsupported,
+        }
+    }
+}
 pub(super) const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExportAttributes {
-    version: u32,
-    description: String,
+    version: ExportVersion,
+    description: ExportDescription,
 }
 
 pub(super) struct OnePasswordArchive<'a> {
@@ -39,15 +69,13 @@ impl<'a> OnePasswordArchive<'a> {
         let attributes_json = read.text;
         let attributes: ExportAttributes = serde_json::from_str(&attributes_json)
             .map_err(OnePasswordImportError::InvalidAttributes)?;
-        if attributes.description != "1Password Unencrypted Export" {
+        if let ExportDescription::Unsupported = attributes.description {
             return Err(OnePasswordImportError::archive(
                 "export.attributes has an unexpected description",
             ));
         }
-        if attributes.version != SUPPORTED_1PUX_VERSION {
-            return Err(OnePasswordImportError::UnsupportedVersion(
-                attributes.version.into(),
-            ));
+        if let ExportVersion::Unsupported(version) = attributes.version {
+            return Err(OnePasswordImportError::UnsupportedVersion(version));
         }
         Ok(CheckedOnePasswordArchive {
             archive: read.archive,
@@ -67,11 +95,19 @@ impl CheckedOnePasswordArchive<'_> {
         ExportData::parse(&data.text).map(ExportData::plan)
     }
 }
+#[derive(Clone, Copy)]
 enum OnePasswordEntry {
     Attributes,
     Data,
 }
 impl OnePasswordEntry {
+    fn too_large(self) -> OnePasswordImportError {
+        match self {
+            Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
+            Self::Data => OnePasswordImportError::ExportDataTooLarge,
+        }
+    }
+
     fn specification(self) -> (&'static str, u64) {
         match self {
             Self::Attributes => ("export.attributes", 64 * 1024),
@@ -97,22 +133,14 @@ impl<'a> BoundedOnePasswordZip<'a> {
             other => OnePasswordImportError::archive(other),
         })?;
         if file.size() > max_bytes {
-            return Err(if name == "export.data" {
-                OnePasswordImportError::ExportDataTooLarge
-            } else {
-                OnePasswordImportError::ArchiveTooLarge
-            });
+            return Err(entry.too_large());
         }
         let mut text = String::new();
         file.take(max_bytes + 1)
             .read_to_string(&mut text)
             .map_err(OnePasswordImportError::archive)?;
         if u64::try_from(text.len()).unwrap_or(u64::MAX) > max_bytes {
-            return Err(if name == "export.data" {
-                OnePasswordImportError::ExportDataTooLarge
-            } else {
-                OnePasswordImportError::ArchiveTooLarge
-            });
+            return Err(entry.too_large());
         }
         Ok(ReadOnePasswordEntry {
             archive: self,

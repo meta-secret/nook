@@ -1,6 +1,6 @@
 //! Check issuance, proofs and competing claims against the causal history.
 
-use super::IdentityControlLog;
+use super::{IdentityControlLog, IdentityRejection};
 use crate::EventId;
 use crate::identity_control::wire::{
     IdentityControlOperation, IdentityEvent, IdentityInvite, IdentityInviteProof,
@@ -65,16 +65,16 @@ impl IdentityControlLog {
     /// Why an invite join is refused: no issued invite, a failed proof, or
     /// an invite another join already used. Of several joins on one invite,
     /// the lowest event id wins, so every replica keeps the same one.
-    pub(super) fn invite_join_rejection(
+    pub(super) fn validate_invite_join(
         &self,
         id: &EventId,
         event: &IdentityEvent,
-    ) -> Option<String> {
-        let (invite_id, _, _) = event.invite_join()?;
+    ) -> Result<(), IdentityRejection> {
+        let Some((invite_id, _, _)) = event.invite_join() else {
+            return Ok(());
+        };
         if !self.invite_join_holds(event) {
-            return Some(format!(
-                "Invite {invite_id} was not issued in causal history or its proof does not verify"
-            ));
+            return Err(IdentityRejection::InvalidInvite(invite_id.clone()));
         }
         let used_first = self.events.iter().any(|(other_id, other)| {
             other_id < id
@@ -83,7 +83,10 @@ impl IdentityControlLog {
                     .is_some_and(|(other_invite, _, _)| other_invite == invite_id)
                 && self.invite_join_holds(other)
         });
-        used_first.then(|| format!("Invite {invite_id} was already used"))
+        if used_first {
+            return Err(IdentityRejection::InviteUsed(invite_id.clone()));
+        }
+        Ok(())
     }
 }
 

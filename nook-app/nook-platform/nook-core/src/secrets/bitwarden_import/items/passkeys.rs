@@ -41,13 +41,37 @@ pub(super) enum CredentialEntry {
 #[derive(Deserialize, ZeroizeOnDrop)]
 struct EncodedKey(String);
 
+// The four labels must be strings. Bare Serde unit enums can also admit
+// ordinal indexes or single-key maps from an untagged credential record.
+#[derive(Deserialize)]
+#[serde(from = "String")]
+enum CredentialLabel {
+    PublicKey,
+    Ecdsa,
+    P256,
+    Discoverable,
+    Unsupported,
+}
+
+impl From<String> for CredentialLabel {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "public-key" => Self::PublicKey,
+            "ECDSA" => Self::Ecdsa,
+            "P-256" => Self::P256,
+            "true" => Self::Discoverable,
+            _ => Self::Unsupported,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct ExportedCredential {
     credential_id: String,
-    key_type: String,
-    key_algorithm: String,
-    key_curve: String,
+    key_type: CredentialLabel,
+    key_algorithm: CredentialLabel,
+    key_curve: CredentialLabel,
     key_value: EncodedKey,
     rp_id: String,
     #[serde(default)]
@@ -58,7 +82,7 @@ pub(super) struct ExportedCredential {
     #[serde(default)]
     user_display_name: BitwardenText,
     counter: String,
-    discoverable: String,
+    discoverable: CredentialLabel,
     #[serde(default, rename = "creationDate")]
     _created: IgnoredAny,
 }
@@ -124,12 +148,17 @@ impl ExportedCredential {
     }
 
     fn convert(&self, login_name: &str) -> Option<SecretValue> {
-        if self.key_type != "public-key"
-            || self.key_algorithm != "ECDSA"
-            || self.key_curve != "P-256"
-            || self.discoverable != "true"
-            || !self.counter.bytes().all(|byte| byte.is_ascii_digit())
-        {
+        let Self {
+            key_type: CredentialLabel::PublicKey,
+            key_algorithm: CredentialLabel::Ecdsa,
+            key_curve: CredentialLabel::P256,
+            discoverable: CredentialLabel::Discoverable,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        if !self.counter.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }
         let pkcs8 = Zeroizing::new(URL_SAFE_NO_PAD.decode(&self.key_value.0).ok()?);

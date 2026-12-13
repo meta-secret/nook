@@ -9,19 +9,46 @@ mod invite;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_auth2::{AppId, AuthKeyId, IdentityId};
+use nook_auth2::{AppId, AuthKeyId, IdentityId, IdentityInviteId};
 use nook_replication::{CausalEventInsertion, CausalGraph, CausalInsertStatus, CausalQuarantine};
 
 use super::wire::{IdentityControlOperation, IdentityEvent, MemberDevice};
 use crate::graph::ManifestClosure;
 use crate::{EventCopyComparison, EventError, EventId, EventResult, EventStorageBytes};
 
+pub type IdentityQuarantineReason = nook_replication::CausalQuarantineReason<IdentityRejection>;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum IdentityRejection {
+    #[error("A recovery passphrase must be a new member of the identity")]
+    RecoveryAlreadyMember,
+    #[error("Identity actor {0} was not an identity member in causal history")]
+    NonMember(AuthKeyId),
+    #[error("Invite {0} was already used")]
+    InviteUsed(IdentityInviteId),
+    #[error("Invite {0} was not issued in causal history or its proof does not verify")]
+    InvalidInvite(IdentityInviteId),
+    #[error(
+        "Recovery passphrase {0} may only approve a new app key on its own device or remove itself"
+    )]
+    RecoveryActionDenied(AppId),
+    #[error(
+        "Recovery passphrase {recovery} was removed by {revocation}, which this event does not precede"
+    )]
+    RecoveryRevoked {
+        recovery: AppId,
+        revocation: EventId,
+    },
+    #[error("{0}")]
+    InvalidHistory(String),
+}
+
 /// Outcome of inserting one identity control event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdentityEventInsertStatus {
     Applied,
     Pending { missing_parents: Vec<EventId> },
-    Quarantined { reason: String },
+    Quarantined { reason: IdentityQuarantineReason },
     Duplicate,
 }
 
@@ -30,7 +57,7 @@ pub enum IdentityEventInsertStatus {
 pub struct IdentityControlLog {
     identity_id: IdentityId,
     events: BTreeMap<EventId, IdentityEvent>,
-    causal: CausalGraph<EventId>,
+    causal: CausalGraph<EventId, IdentityRejection>,
 }
 
 /// A rejected insertion returns the unchanged log with its cause.
@@ -122,7 +149,7 @@ impl IdentityControlLog {
     }
 
     #[must_use]
-    pub fn quarantined(&self) -> &BTreeMap<EventId, String> {
+    pub fn quarantined(&self) -> &BTreeMap<EventId, IdentityQuarantineReason> {
         self.causal.quarantined()
     }
 
@@ -378,14 +405,15 @@ impl IdentityControlLog {
     /// Why a member's event is refused: a recovery passphrase signs anything
     /// but an approval of a new app key on its own device or its own removal,
     /// or a recovery passphrase is added under an app that is a member.
-    fn member_action_rejection(
+    fn validate_member_action(
         event: &IdentityEvent,
         members: &BTreeMap<AppId, EffectiveMember>,
-    ) -> Option<String> {
+    ) -> Result<(), IdentityRejection> {
         let actor = &event.body.actor_id;
         let (acting_app, acting) = members
             .iter()
-            .find(|(_, member)| member.actors.contains(actor))?;
+            .find(|(_, member)| member.actors.contains(actor))
+            .ok_or_else(|| IdentityRejection::NonMember(actor.clone()))?;
         let mut operations = event.body.operations.iter();
         match acting.role {
             MemberRole::Recovery => operations
@@ -396,10 +424,8 @@ impl IdentityControlLog {
                         members,
                     })
                 })
-                .map(|_| {
-                    format!(
-                        "Recovery passphrase {acting_app} may only approve a new app key on its own device or remove itself"
-                    )
+                .map_or(Ok(()), |_| {
+                    Err(IdentityRejection::RecoveryActionDenied(acting_app.clone()))
                 }),
             MemberRole::App => operations
                 .find(|operation| match operation {
@@ -422,7 +448,7 @@ impl IdentityControlLog {
                     | IdentityControlOperation::IdentityNamed { .. }
                     | IdentityControlOperation::IdentityPublicNameSet { .. } => false,
                 })
-                .map(|_| "A recovery passphrase must be a new member of the identity".to_owned()),
+                .map_or(Ok(()), |_| Err(IdentityRejection::RecoveryAlreadyMember)),
         }
     }
 
@@ -458,34 +484,21 @@ impl IdentityControlLog {
         }
     }
 
-    #[expect(
-        clippy::match_bool,
-        reason = "membership in the causal past is matched through a native pattern"
-    )]
-    fn unauthorized_reason(&self, id: &EventId) -> EventResult<Option<String>> {
+    fn validate_authorization(&self, id: &EventId) -> Result<(), IdentityRejection> {
         let Some(event) = self.events.get(id) else {
-            return Ok(None);
+            return Ok(());
         };
         if event.body.is_genesis() || event.is_self_signed_join_request() {
-            return Ok(None);
+            return Ok(());
         }
         if event.invite_join().is_some() {
-            return Ok(self.invite_join_rejection(id, event));
+            return self.validate_invite_join(id, event);
         }
-        let members = self.effective_members(&self.ancestry(&event.body.parents))?;
-        let is_member = members
-            .values()
-            .any(|member| member.actors.contains(&event.body.actor_id));
-        match is_member {
-            true => match Self::member_action_rejection(event, &members) {
-                Some(reason) => Ok(Some(reason)),
-                None => self.revoked_recovery_rejection(id, event, &members),
-            },
-            false => Ok(Some(format!(
-                "Identity actor {} was not an identity member in causal history",
-                event.body.actor_id
-            ))),
-        }
+        let members = self
+            .effective_members(&self.ancestry(&event.body.parents))
+            .map_err(|error| IdentityRejection::InvalidHistory(error.to_string()))?;
+        Self::validate_member_action(event, &members)?;
+        self.validate_recovery_authority(id, event, &members)
     }
 
     /// Why an event a recovery passphrase signed is refused although its
@@ -493,17 +506,17 @@ impl IdentityControlLog {
     /// that passphrase the event does not causally precede. A revoked
     /// passphrase's words cannot add a device by building on heads from
     /// before its removal.
-    fn revoked_recovery_rejection(
+    fn validate_recovery_authority(
         &self,
         id: &EventId,
         event: &IdentityEvent,
         members: &BTreeMap<AppId, EffectiveMember>,
-    ) -> EventResult<Option<String>> {
+    ) -> Result<(), IdentityRejection> {
         let actor = &event.body.actor_id;
         let Some((recovery, _)) = members.iter().find(|(_, member)| {
             member.actors.contains(actor) && matches!(member.role, MemberRole::Recovery)
         }) else {
-            return Ok(None);
+            return Ok(());
         };
         let applicable = self.causal.applicable_ids();
         for revocation_id in applicable {
@@ -521,16 +534,18 @@ impl IdentityControlLog {
             }
             // Only a revocation its signer was entitled to make counts.
             let signer_was_member = self
-                .effective_members(&self.ancestry(&revocation.body.parents))?
+                .effective_members(&self.ancestry(&revocation.body.parents))
+                .map_err(|error| IdentityRejection::InvalidHistory(error.to_string()))?
                 .values()
                 .any(|member| member.actors.contains(&revocation.body.actor_id));
             if signer_was_member {
-                return Ok(Some(format!(
-                    "Recovery passphrase {recovery} was removed by {revocation_id}, which this event does not precede"
-                )));
+                return Err(IdentityRejection::RecoveryRevoked {
+                    recovery: recovery.clone(),
+                    revocation: revocation_id.clone(),
+                });
             }
         }
-        Ok(None)
+        Ok(())
     }
 
     fn quarantine_unauthorized(mut self) -> Self {
@@ -543,12 +558,13 @@ impl IdentityControlLog {
                 .collect::<Vec<_>>();
             let mut changed = false;
             for id in candidates {
-                let reason = match self.unauthorized_reason(&id) {
-                    Ok(Some(reason)) => reason,
-                    Ok(None) => continue,
-                    Err(error) => error.to_string(),
+                let Err(reason) = self.validate_authorization(&id) else {
+                    continue;
                 };
-                self.causal = self.causal.quarantine(CausalQuarantine { id, reason });
+                self.causal = self.causal.quarantine(CausalQuarantine {
+                    id,
+                    reason: IdentityQuarantineReason::Policy(reason),
+                });
                 changed = true;
             }
             if !changed {
@@ -613,7 +629,9 @@ mod tests {
         )?;
         assert!(matches!(
             status,
-            IdentityEventInsertStatus::Quarantined { .. }
+            IdentityEventInsertStatus::Quarantined {
+                reason: IdentityQuarantineReason::Policy(IdentityRejection::NonMember(_))
+            }
         ));
         assert_eq!(
             member_label(&fixture.state()?, fixture.founder.app.app_id()),

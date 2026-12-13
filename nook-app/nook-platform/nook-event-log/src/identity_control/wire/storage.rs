@@ -5,7 +5,10 @@ use super::{
     EventError, EventId, EventResult, IdentityEventBody, IdentityEventV1, IdentityEventV2,
     IdentityEventVersions,
 };
-use crate::{CanonicalEventBodyBytes, EventStorageBytes};
+use crate::{
+    CanonicalEventBodyBytes, CreationRpIdV1, EventStorageBytes, IdentityProvenanceV1,
+    IdentityProvenanceV2, IdentityProvenanceVersions,
+};
 use nook_app_common::VersionFamily;
 use serde_json::Value;
 use serde_yaml::{Mapping, Value as Yaml};
@@ -18,34 +21,6 @@ impl IdentityEventVersions {
             (Some(Yaml::String(_)), Some(Yaml::Mapping(data))) => Ok(data),
             _ => Err(EventError::ParseStoredEvent(
                 "expected a text version and a data mapping".to_owned(),
-            )),
-        }
-    }
-
-    // Unit variants can discard extra fields or accept explicit null content.
-    fn require_state(fields: &Mapping) -> EventResult<()> {
-        match fields.get("state") {
-            Some(Yaml::String(state)) if state != "Unrecorded" || fields.len() == 1 => Ok(()),
-            _ => Err(EventError::ParseStoredEvent(
-                "invalid evidence state".to_owned(),
-            )),
-        }
-    }
-
-    fn require_evidence_shape(fields: &Mapping) -> EventResult<()> {
-        let Some(Yaml::Mapping(evidence)) = fields.get("provenance") else {
-            return Err(EventError::ParseStoredEvent(
-                "expected tagged provenance".to_owned(),
-            ));
-        };
-        let data = Self::tagged_data(evidence)?;
-        Self::require_state(data)?;
-        match data.get("rp_id") {
-            None => Ok(()),
-            Some(Yaml::Mapping(rp)) if rp.contains_key("state") => Self::require_state(rp),
-            Some(Yaml::Mapping(rp)) => Self::require_state(Self::tagged_data(rp)?),
-            Some(_) => Err(EventError::ParseStoredEvent(
-                "expected an RP mapping".to_owned(),
             )),
         }
     }
@@ -74,7 +49,7 @@ impl IdentityEventVersions {
             Self::V1(_) => Err(EventError::ParseStoredEvent(
                 "legacy identity events must be flat".to_owned(),
             )),
-            current @ Self::V2(_) => {
+            Self::V2(current) => {
                 match data.get("body") {
                     Some(Yaml::Mapping(body)) if body.len() == BODY_FIELDS => {}
                     _ => {
@@ -83,9 +58,45 @@ impl IdentityEventVersions {
                         ));
                     }
                 }
-                Self::require_evidence_shape(data)?;
-                Ok(current)
+                current.provenance.require_evidence_shape(data)?;
+                Ok(Self::V2(current))
             }
+        }
+    }
+}
+
+impl IdentityProvenanceVersions {
+    // A derived unit variant can discard extra fields or accept explicit
+    // null content. Inspect the decoded variant, never a second tag list.
+    fn require_evidence_shape(&self, fields: &Mapping) -> EventResult<()> {
+        let invalid = || EventError::ParseStoredEvent("invalid evidence state".to_owned());
+        let Some(Yaml::Mapping(evidence)) = fields.get("provenance") else {
+            return Err(invalid());
+        };
+        let data = IdentityEventVersions::tagged_data(evidence)?;
+        let Some(Yaml::String(_)) = data.get("state") else {
+            return Err(invalid());
+        };
+        let (observation, fields) = match (self, data.get("rp_id")) {
+            (
+                Self::V1(IdentityProvenanceV1::Unrecorded)
+                | Self::V2(IdentityProvenanceV2::Unrecorded),
+                None,
+            ) if data.len() == 1 => return Ok(()),
+            (
+                Self::V1(IdentityProvenanceV1::Recorded { rp_id, .. }),
+                Some(Yaml::Mapping(fields)),
+            ) => (rp_id, fields),
+            (
+                Self::V2(IdentityProvenanceV2::Recorded { rp_id, .. }),
+                Some(Yaml::Mapping(fields)),
+            ) => (rp_id.signed(), IdentityEventVersions::tagged_data(fields)?),
+            _ => return Err(invalid()),
+        };
+        match (fields.get("state"), observation) {
+            (Some(Yaml::String(_)), CreationRpIdV1::Unrecorded) if fields.len() == 1 => Ok(()),
+            (Some(Yaml::String(_)), CreationRpIdV1::Observed(_)) => Ok(()),
+            _ => Err(invalid()),
         }
     }
 }
@@ -132,9 +143,8 @@ mod tests {
     use super::*;
     use crate::identity_control::test_fixtures::Fixture;
     use crate::{
-        CreationOrigin, CreationRpIdV1, IdentityEvent, IdentityEventSigning,
-        IdentityGenesisRequest, IdentityProvenanceV2, ObservedRpId, ProvenanceSigning,
-        SigningIdentity,
+        CreationOrigin, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest, ObservedRpId,
+        ProvenanceSigning, SigningIdentity,
     };
     use nook_app_common::{Migration, MigrationError, Versioned};
 

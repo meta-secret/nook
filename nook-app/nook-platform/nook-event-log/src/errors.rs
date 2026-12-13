@@ -1,11 +1,33 @@
 //! Signed vault event-log errors.
 
 use crate::canonical::EventId;
-use nook_auth2::ValidationError;
+use nook_auth2::{AuthKeyId, ValidationError};
 use thiserror::Error;
 
 use crate::event::VaultEventSchemaVersion;
 use crate::identity_control::IdentityEventSchemaVersion;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum EpochCheckpointIssue {
+    #[error("checkpoint does not directly commit its key epoch")]
+    UncommittedEpoch,
+    #[error("checkpoint key epoch must equal its direct parent id")]
+    EpochParentMismatch,
+    #[error("checkpoint must be the event's sole operation")]
+    MultipleOperations,
+    #[error("checkpoint must have exactly one direct parent")]
+    ParentCount,
+    #[error("checkpoint parent must be one security rotation trigger")]
+    ParentNotRotation,
+    #[error("multiple concurrent epoch checkpoints remain")]
+    ConcurrentCheckpoints,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "snake_case")]
+pub enum EpochCheckpointField {
+    RotatedMetaRecords,
+}
 
 pub type EventResult<T> = Result<T, EventError>;
 
@@ -28,7 +50,10 @@ pub enum EventError {
     ConflictingSecretVersion,
 
     #[error("local event {event_id} was quarantined: {reason}")]
-    LocalAppendQuarantined { event_id: EventId, reason: String },
+    LocalAppendQuarantined {
+        event_id: EventId,
+        reason: crate::EventQuarantineReason,
+    },
 
     #[error(
         "vault {store_id} sits in more than one identity folder; sync stopped before choosing one"
@@ -89,16 +114,16 @@ pub enum EventError {
     },
 
     #[error("event actor {actor_id} was not authorized in causal history")]
-    UnauthorizedActor { actor_id: String },
+    UnauthorizedActor { actor_id: AuthKeyId },
 
     #[error("unsupported event schema version {version}")]
     UnsupportedSchemaVersion { version: VaultEventSchemaVersion },
 
     #[error("current epoch checkpoint must include {field}")]
-    MissingEpochCheckpointReplacement { field: &'static str },
+    MissingEpochCheckpointReplacement { field: EpochCheckpointField },
 
     #[error("invalid current epoch checkpoint: {reason}")]
-    InvalidEpochCheckpointStructure { reason: &'static str },
+    InvalidEpochCheckpointStructure { reason: EpochCheckpointIssue },
 
     #[error("event store_id does not match vault (expected {expected}, got {actual})")]
     EventStoreIdMismatch { expected: String, actual: String },

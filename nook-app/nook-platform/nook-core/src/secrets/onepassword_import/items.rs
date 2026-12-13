@@ -18,10 +18,59 @@ use crate::{CreditCardSecret, LoginSecret, SecretValue, SecureNoteSecret};
 use serde::Deserialize;
 use serde_json::Value;
 use std::iter;
-const LOGIN_CATEGORY_UUID: &str = "001";
-const CREDIT_CARD_CATEGORY_UUID: &str = "002";
-const SECURE_NOTE_CATEGORY_UUID: &str = "003";
-const PASSWORD_CATEGORY_UUID: &str = "005";
+// The 1PUX category is a string identifier even when all its digits
+// happen to be numeric. Unknown categories retain skip accounting.
+#[derive(Debug, Clone, Copy, Deserialize, strum::EnumString)]
+#[serde(from = "String")]
+enum OnePasswordCategory {
+    #[strum(serialize = "001")]
+    Login,
+    #[strum(serialize = "002")]
+    CreditCard,
+    #[strum(serialize = "003")]
+    SecureNote,
+    #[strum(serialize = "004")]
+    Identity,
+    #[strum(serialize = "005")]
+    Password,
+    #[strum(serialize = "101")]
+    BankAccount,
+    #[strum(serialize = "103")]
+    DriverLicense,
+    #[strum(serialize = "105")]
+    Membership,
+    #[strum(serialize = "106")]
+    Passport,
+    #[strum(serialize = "108")]
+    SocialSecurity,
+    #[strum(disabled)]
+    Unsupported,
+}
+
+impl From<String> for OnePasswordCategory {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unsupported)
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(from = "String")]
+enum OnePasswordState {
+    Archived,
+    #[default]
+    Other,
+}
+
+impl From<String> for OnePasswordState {
+    fn from(state: String) -> Self {
+        if state.eq_ignore_ascii_case("archived") {
+            Self::Archived
+        } else {
+            Self::Other
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(super) struct ExportData {
     accounts: Vec<OnePasswordAccount>,
@@ -67,8 +116,8 @@ impl From<OnePasswordItemEnvelope> for OnePasswordItem {
 #[serde(rename_all = "camelCase")]
 struct OnePasswordItem {
     #[serde(default)]
-    state: String,
-    category_uuid: String,
+    state: OnePasswordState,
+    category_uuid: OnePasswordCategory,
     #[serde(default)]
     details: OnePasswordDetails,
     #[serde(default)]
@@ -96,9 +145,9 @@ struct OnePasswordLoginField {
     #[serde(default)]
     name: String,
     #[serde(default, alias = "type")]
-    field_type: String,
+    field_type: OnePasswordFieldType,
     #[serde(default)]
-    designation: String,
+    designation: OnePasswordDesignation,
 }
 
 #[derive(Debug, Deserialize)]
@@ -325,7 +374,7 @@ impl OnePasswordVaultItem<'_> {
         if !vault_name.trim().is_empty() {
             metadata.push(("vault".to_owned(), vault_name.trim().to_owned()));
         }
-        if item.state.eq_ignore_ascii_case("archived") {
+        if let OnePasswordState::Archived = item.state {
             metadata.push(("state".to_owned(), "archived".to_owned()));
         }
         if !item.overview.tags.is_empty() {
@@ -355,15 +404,49 @@ impl OnePasswordVaultItem<'_> {
         metadata
     }
 }
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(from = "String")]
+enum OnePasswordFieldType {
+    Password,
+    #[default]
+    Other,
+}
+
+impl From<String> for OnePasswordFieldType {
+    fn from(field: String) -> Self {
+        if field.eq_ignore_ascii_case("P") {
+            Self::Password
+        } else {
+            Self::Other
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(from = "String")]
+enum OnePasswordDesignation {
+    Credential(OnePasswordCredential),
+    #[default]
+    Other,
+}
+
+impl From<String> for OnePasswordDesignation {
+    fn from(designation: String) -> Self {
+        designation.parse().map_or(Self::Other, Self::Credential)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
 enum OnePasswordCredential {
     Username,
     Password,
 }
 impl OnePasswordCredential {
-    fn lookup(self) -> (&'static str, &'static [&'static str]) {
+    fn fallback_names(self) -> &'static [&'static str] {
         match self {
-            Self::Username => ("username", &["username", "email"]),
-            Self::Password => ("password", &["password"]),
+            Self::Username => &["username", "email"],
+            Self::Password => &["password"],
         }
     }
 }
@@ -375,16 +458,22 @@ enum OnePasswordCredentialSource {
 }
 impl OnePasswordItem {
     fn credential_source(&self, kind: OnePasswordCredential) -> OnePasswordCredentialSource {
-        let (designation, fallback_names) = kind.lookup();
+        let fallback_names = kind.fallback_names();
         let index = self
             .details
             .login_fields
             .iter()
-            .position(|field| field.designation.eq_ignore_ascii_case(designation))
+            .position(|field| field.designation == OnePasswordDesignation::Credential(kind))
             .or_else(|| {
                 self.details.login_fields.iter().position(|field| {
                     fallback_names.contains(&field.name.trim().to_ascii_lowercase().as_str())
-                        || (designation == "password" && field.field_type.eq_ignore_ascii_case("P"))
+                        || matches!(
+                            (kind, field.field_type),
+                            (
+                                OnePasswordCredential::Password,
+                                OnePasswordFieldType::Password
+                            )
+                        )
                 })
             })
             .filter(|index| {
@@ -546,19 +635,21 @@ impl OnePasswordVaultItem<'_> {
     fn item(self) -> ImportItemDisposition {
         let item = &self.item;
 
-        match item.category_uuid.as_str() {
-            LOGIN_CATEGORY_UUID | PASSWORD_CATEGORY_UUID => {
+        match item.category_uuid {
+            OnePasswordCategory::Login | OnePasswordCategory::Password => {
                 ImportItemDisposition::Imported(self.login())
             }
-            SECURE_NOTE_CATEGORY_UUID => ImportItemDisposition::Imported(self.secure_note()),
-            CREDIT_CARD_CATEGORY_UUID => self.credit_card(),
-            personal::IDENTITY_CATEGORY_UUID => self.identity(),
-            personal::PASSPORT_CATEGORY_UUID => self.passport(),
-            personal::DRIVER_LICENSE_CATEGORY_UUID => self.driver_license(),
-            personal::BANK_ACCOUNT_CATEGORY_UUID => self.bank_account(),
-            personal::SOCIAL_SECURITY_CATEGORY_UUID => self.social_security(),
-            personal::MEMBERSHIP_CATEGORY_UUID => self.membership(),
-            _ => ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind),
+            OnePasswordCategory::SecureNote => ImportItemDisposition::Imported(self.secure_note()),
+            OnePasswordCategory::CreditCard => self.credit_card(),
+            OnePasswordCategory::Identity => self.identity(),
+            OnePasswordCategory::Passport => self.passport(),
+            OnePasswordCategory::DriverLicense => self.driver_license(),
+            OnePasswordCategory::BankAccount => self.bank_account(),
+            OnePasswordCategory::SocialSecurity => self.social_security(),
+            OnePasswordCategory::Membership => self.membership(),
+            OnePasswordCategory::Unsupported => {
+                ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
+            }
         }
     }
 }
@@ -614,8 +705,24 @@ impl ExportData {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExportData, OnePasswordExpiry, OnePasswordFieldValue};
+    use super::{ExportData, OnePasswordCategory, OnePasswordExpiry, OnePasswordFieldValue};
     use crate::SecretValue;
+
+    #[test]
+    fn category_codes_require_the_original_string_shape() -> serde_json::Result<()> {
+        assert!(matches!(
+            serde_json::from_str::<OnePasswordCategory>(r#""001""#)?,
+            OnePasswordCategory::Login
+        ));
+        assert!(matches!(
+            serde_json::from_str::<OnePasswordCategory>(r#""1""#)?,
+            OnePasswordCategory::Unsupported
+        ));
+        for malformed in ["1", "null", r#"{"001":null}"#] {
+            assert!(serde_json::from_str::<OnePasswordCategory>(malformed).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn dynamic_fields_preserve_wrapper_precedence_and_recursive_values() -> anyhow::Result<()> {

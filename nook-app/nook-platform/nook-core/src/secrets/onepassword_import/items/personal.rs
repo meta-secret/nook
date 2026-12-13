@@ -15,13 +15,6 @@ use crate::secrets::import_support::personal::{
 use crate::{AddressFields, IdentityDocumentFields, IdentityDocumentKind, PersonFields};
 use serde_json::Value;
 
-pub(super) const IDENTITY_CATEGORY_UUID: &str = "004";
-pub(super) const BANK_ACCOUNT_CATEGORY_UUID: &str = "101";
-pub(super) const DRIVER_LICENSE_CATEGORY_UUID: &str = "103";
-pub(super) const MEMBERSHIP_CATEGORY_UUID: &str = "105";
-pub(super) const PASSPORT_CATEGORY_UUID: &str = "106";
-pub(super) const SOCIAL_SECURITY_CATEGORY_UUID: &str = "108";
-
 /// Section fields of one item, addressed by their 1PUX field id.
 struct OnePasswordTypedFields<'a> {
     sections: &'a [OnePasswordSection],

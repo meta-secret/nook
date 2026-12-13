@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod membership;
 use nook_auth2::{AuthKeyId, DeviceSigningPublicKey};
 
-use super::{EventGraph, EventGraphRejection, VaultEvent};
+use super::{EventGraph, EventGraphRejection, EventQuarantineReason, VaultEvent, VaultRejection};
 use crate::event::VaultOperation;
 use crate::signing::SigningIdentity;
 use crate::{
@@ -13,7 +13,7 @@ use nook_replication::CausalQuarantine;
 
 enum EventQuarantineDecision {
     Retain,
-    Quarantine(String),
+    Quarantine(EventQuarantineReason),
 }
 
 impl EventGraph {
@@ -29,7 +29,7 @@ impl EventGraph {
             Ok(())
         } else {
             Err(EventError::UnauthorizedActor {
-                actor_id: event.body.actor_id.as_str().to_owned(),
+                actor_id: event.body.actor_id.clone(),
             })
         }
     }
@@ -77,14 +77,14 @@ impl EventGraph {
             .any(|parent| self.causal.quarantined().contains_key(parent))
         {
             Ok(EventQuarantineDecision::Quarantine(
-                "Ancestor event was rejected".to_owned(),
+                EventQuarantineReason::AncestorRejected,
             ))
         } else {
             match self.validate_epoch_checkpoint_structure(event) {
                 Err(EventError::InvalidEpochCheckpointStructure { reason }) => {
-                    Ok(EventQuarantineDecision::Quarantine(format!(
-                        "Invalid security epoch checkpoint: {reason}"
-                    )))
+                    Ok(EventQuarantineDecision::Quarantine(
+                        EventQuarantineReason::Policy(VaultRejection::InvalidCheckpoint(reason)),
+                    ))
                 }
                 // Only checkpoint structure errors classify an event for quarantine here.
                 Ok(()) | Err(_) => self.classify_event_actor_quarantine(event),
@@ -99,9 +99,9 @@ impl EventGraph {
         match self.validate_event_actor_authorized(event) {
             Ok(()) => Ok(EventQuarantineDecision::Retain),
             Err(EventError::UnauthorizedActor { actor_id }) => {
-                Ok(EventQuarantineDecision::Quarantine(format!(
-                    "Event actor {actor_id} was not authorized in causal history"
-                )))
+                Ok(EventQuarantineDecision::Quarantine(
+                    EventQuarantineReason::Policy(VaultRejection::UnauthorizedActor(actor_id)),
+                ))
             }
             Err(cause) => Err(cause),
         }
@@ -127,7 +127,7 @@ impl EventGraph {
                 match parent.body.security_rotation_trigger() {
                     SecurityRotationTrigger::Other => {
                         Err(EventError::InvalidEpochCheckpointStructure {
-                            reason: "checkpoint parent must be one security rotation trigger",
+                            reason: crate::EpochCheckpointIssue::ParentNotRotation,
                         })
                     }
                     SecurityRotationTrigger::DeviceRevoked => Ok(()),
@@ -511,7 +511,9 @@ pub(super) mod tests {
             .map_err(EventGraphRejection::into_cause)?;
         assert!(matches!(
             inserted.status,
-            EventInsertStatus::Quarantined(reason) if reason == "hash mismatch at event path"
+            EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
+                VaultRejection::HashMismatch
+            ))
         ));
         assert!(inserted.graph.quarantined().contains_key(&incoming_id));
 
