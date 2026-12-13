@@ -1,6 +1,7 @@
 use super::AuthenticationPageObservationFactsBatch;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
 const OBSERVATION_BINDING_VERSION: &str = "nook-auth-observation-v1:";
 
@@ -8,7 +9,7 @@ const OBSERVATION_BINDING_VERSION: &str = "nook-auth-observation-v1:";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "string")]
-pub struct AuthenticationObservationBindingToken(String);
+pub struct AuthenticationObservationBindingToken(Zeroizing<String>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("authentication observation facts cannot be bound")]
@@ -22,11 +23,15 @@ impl AuthenticationObservationBindingToken {
         if !facts.is_valid_binding() {
             return Err(AuthenticationObservationBindingError);
         }
-        let canonical =
-            serde_json::to_string(facts).map_err(|_| AuthenticationObservationBindingError)?;
-        Ok(AuthenticationObservationBindingToken(format!(
-            "{OBSERVATION_BINDING_VERSION}{canonical}"
-        )))
+        let canonical = Zeroizing::new(
+            serde_json::to_string(facts).map_err(|_| AuthenticationObservationBindingError)?,
+        );
+        let mut binding = Zeroizing::new(String::with_capacity(
+            OBSERVATION_BINDING_VERSION.len() + canonical.len(),
+        ));
+        binding.push_str(OBSERVATION_BINDING_VERSION);
+        binding.push_str(&canonical);
+        Ok(Self(binding))
     }
 }
 
@@ -122,6 +127,27 @@ mod tests {
         assert!(!AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(
             &binding, &readonly
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_copy_and_its_binding_are_redacted_without_changing_the_wire() -> anyhow::Result<()>
+    {
+        let mut facts = bound_password_observation();
+        let observation = facts
+            .observations
+            .first_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing observation"))?;
+        observation.authenticator.backup_codes_copy = "CANARY-8675309".to_owned().into();
+        assert!(!format!("{facts:?}").contains("CANARY-8675309"));
+        let binding =
+            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
+                &facts,
+            )?;
+        assert!(!format!("{binding:?}").contains("CANARY-8675309"));
+        let encoded = serde_json::to_string(&binding)?;
+        let round_trip: AuthenticationObservationBindingToken = serde_json::from_str(&encoded)?;
+        assert!(AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(&round_trip, &facts));
         Ok(())
     }
 

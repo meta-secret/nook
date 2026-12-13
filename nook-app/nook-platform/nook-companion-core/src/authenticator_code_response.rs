@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MAX_SAFE_JAVASCRIPT_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -30,10 +30,16 @@ impl AuthenticatorCodeExpiryEpochMilliseconds {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize, Tsify)]
+#[derive(Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "string")]
 pub struct AuthenticatorCodeSecret(String);
+
+impl std::fmt::Debug for AuthenticatorCodeSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
 
 impl AuthenticatorCodeSecret {
     fn is_valid(&self) -> bool {
@@ -71,7 +77,8 @@ pub struct AuthenticatorCodeReadyWire {
 #[serde(deny_unknown_fields)]
 pub struct AuthenticatorCodeRejectedWire {
     ok: bool,
-    reason: String,
+    #[tsify(type = "string")]
+    reason: Zeroizing<String>,
 }
 
 #[derive(Debug, Deserialize, Tsify)]
@@ -105,7 +112,8 @@ pub enum AuthenticatorCodeResponse {
     },
     Rejected {
         kind: AuthenticatorCodeResponseKind,
-        reason: String,
+        #[tsify(type = "string")]
+        reason: Zeroizing<String>,
     },
 }
 
@@ -147,6 +155,16 @@ impl AuthenticatorCodeResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_secret_preserves_wire_and_redacts_diagnostics() -> anyhow::Result<()> {
+        let mut secret = AuthenticatorCodeSecret("819260".to_owned());
+        assert_eq!(format!("{secret:?}"), "[REDACTED]");
+        assert!(serde_json::to_string(&secret)? == serde_json::to_string("819260")?);
+        secret.zeroize();
+        assert!(secret.0.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn decodes_six_to_eight_digit_totp_codes() {

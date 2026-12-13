@@ -103,6 +103,7 @@ pub fn contains_backup_code_candidate(text: &str) -> bool {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
+    let text = zeroize::Zeroizing::new(text);
     BackupCodePageText::new(&text).extract_backup_code_candidates()
 }
 

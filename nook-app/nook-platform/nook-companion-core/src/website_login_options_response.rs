@@ -11,6 +11,7 @@ use crate::WebsiteLoginMatchAvailability;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -18,7 +19,8 @@ pub struct WebsiteLoginAccountWire {
     vault_store_id: String,
     vault_name: String,
     secret_id: String,
-    username: String,
+    #[tsify(type = "string")]
+    username: Zeroizing<String>,
     website_url: String,
     website_host: String,
 }
@@ -29,7 +31,8 @@ pub enum WebsiteLoginOptionsAvailableWire {
     Ready {
         ok: bool,
         #[serde(rename = "authorizationGeneration")]
-        authorization_generation: String,
+        #[tsify(type = "string")]
+        authorization_generation: Zeroizing<String>,
         accounts: Vec<WebsiteLoginAccountWire>,
     },
     Locked {
@@ -64,7 +67,8 @@ pub struct WebsiteLoginAccountOption {
     pub vault_store_id: String,
     pub vault_name: String,
     pub secret_id: String,
-    pub username: String,
+    #[tsify(type = "string")]
+    pub username: Zeroizing<String>,
     pub website_url: String,
     pub website_host: String,
 }
@@ -74,7 +78,8 @@ pub struct WebsiteLoginAccountOption {
 pub enum WebsiteLoginOptions {
     Ready {
         kind: WebsiteLoginOptionsKind,
-        authorization_generation: String,
+        #[tsify(type = "string")]
+        authorization_generation: Zeroizing<String>,
         accounts: Vec<WebsiteLoginAccountOption>,
     },
     Locked {
@@ -202,10 +207,11 @@ mod tests {
     #[test]
     fn decodes_every_login_options_variant_and_invariant() -> anyhow::Result<()> {
         let ready = r#"{"ok":true,"status":"ready","authorizationGeneration":"epoch-1","accounts":[{"vaultStoreId":"vault","vaultName":"Personal","secretId":"secret","username":"alice","websiteUrl":"https://example.com","websiteHost":"example.com"}]}"#;
-        assert!(matches!(
-            WebsiteLoginOptions::from_json(ready)?,
-            WebsiteLoginOptions::Ready { .. }
-        ));
+        let projected = WebsiteLoginOptions::from_json(ready)?;
+        let diagnostics = format!("{projected:?}");
+        assert!(!diagnostics.contains("alice"));
+        assert!(!diagnostics.contains("epoch-1"));
+        assert!(matches!(projected, WebsiteLoginOptions::Ready { .. }));
         for serialized in [
             r#"{"ok":true,"status":"locked"}"#,
             r#"{"ok":true,"status":"unavailable"}"#,

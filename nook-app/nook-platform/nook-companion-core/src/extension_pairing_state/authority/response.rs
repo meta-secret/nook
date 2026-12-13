@@ -12,14 +12,16 @@ enum GrantAuthorityResponseWire {
     Authorized { grant: StoredExtensionPairingGrant },
 }
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
-pub struct GrantAuthorityResponseJson(String);
+#[tsify(type = "string")]
+pub struct GrantAuthorityResponseJson(Zeroizing<String>);
 
 impl From<String> for GrantAuthorityResponseJson {
     fn from(value: String) -> Self {
-        Self(value)
+        Self(Zeroizing::new(value))
     }
 }
 
