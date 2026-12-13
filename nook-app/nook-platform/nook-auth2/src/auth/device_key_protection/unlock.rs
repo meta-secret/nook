@@ -6,8 +6,8 @@
 //! Deterministic derivation and stored-identity checks, without browser authorization claims.
 use super::protected_identity::DeviceIdentitySecretEncoding;
 use super::{
-    DETERMINISTIC_IDENTITY_HKDF_INFO, DETERMINISTIC_PRF_INPUT_CONTEXT,
-    DETERMINISTIC_SIGNER_HKDF_INFO, DeviceIdentity, DeviceIdentitySecret, DeviceKeyProtectionError,
+    AppKey, DETERMINISTIC_IDENTITY_HKDF_INFO, DETERMINISTIC_PRF_INPUT_CONTEXT,
+    DETERMINISTIC_SIGNER_HKDF_INFO, DeviceIdentitySecret, DeviceKeyProtectionError,
     DeviceKeyProtectionResult, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
     PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
@@ -112,9 +112,9 @@ impl WrappedDeviceIdentityV2 {
             }
             WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => inner.unwrap(prf_output)?,
         };
-        let identity = DeviceIdentity::from_secret_str(&secret)
+        let identity = AppKey::from_secret_str(&secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if identity.device_id().as_str() != stored_device_id {
+        if identity.app_id().as_str() != stored_device_id {
             return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
         }
         Ok(secret)

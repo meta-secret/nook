@@ -1,35 +1,17 @@
-use super::{DeviceIdentity, JoinRequest, VaultMetaState, VaultRecordView};
+use super::{AppKey, JoinRequest, VaultMetaState, VaultRecordView};
 use crate::errors::MultiDeviceResult;
-use crate::{
-    BuildMembersRecordsRequest, MemberFromIdentityRequest, ResolveMemberRosterRequest,
-    RosterAddMemberRequest, VaultMember,
-};
-use crate::{DeviceId, StoredSecretRecord, SymmetricKey};
-
-/// If this device holds `members_key` but has no roster row, add itself (fallback when approver missed it).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SelfRosterSync {
-    Current,
-    Updated(Vec<StoredSecretRecord>),
-}
-
-/// Named values required by VaultMetaState::ensure_self_in_roster.
-pub struct EnsureSelfInRosterRequest<'a> {
-    pub records: &'a [StoredSecretRecord],
-    pub identity: &'a DeviceIdentity,
-    pub members_key: &'a SymmetricKey,
-}
+use crate::{AppId, StoredSecretRecord};
 
 /// Named values required by VaultMetaState::assess_connect_access.
 pub struct AssessConnectAccessRequest<'a> {
     pub records: &'a [StoredSecretRecord],
-    pub identity: &'a DeviceIdentity,
+    pub identity: &'a AppKey,
 }
 
 /// Named values required by VaultMetaState::device_is_enrolled.
 pub struct DeviceIsEnrolledRequest<'a> {
     pub records: &'a [StoredSecretRecord],
-    pub identity: &'a DeviceIdentity,
+    pub identity: &'a AppKey,
 }
 
 /// A device has either requested enrollment or has no pending request.
@@ -42,39 +24,7 @@ pub enum DeviceJoinStatus {
 /// Named values required by VaultMetaState::pending_join_for_device.
 pub struct PendingJoinForDeviceRequest<'a> {
     pub records: &'a [StoredSecretRecord],
-    pub device_id: &'a DeviceId,
-}
-
-impl VaultMetaState {
-    pub fn ensure_self_in_roster(
-        request: EnsureSelfInRosterRequest<'_>,
-    ) -> MultiDeviceResult<SelfRosterSync> {
-        let EnsureSelfInRosterRequest {
-            records,
-            identity,
-            members_key,
-        } = request;
-        let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-            records: records,
-            members_key: members_key,
-        })?;
-        if roster.iter().any(|m| m.auth_id == identity.auth_id()) {
-            return Ok(SelfRosterSync::Current);
-        }
-        let updated = VaultMember::roster_add_member(RosterAddMemberRequest {
-            roster: roster,
-            member: VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: identity,
-                enrolled_at: "self-sync",
-            }),
-        });
-        Ok(SelfRosterSync::Updated(VaultMember::build_members_records(
-            BuildMembersRecordsRequest {
-                roster: updated,
-                members_key: members_key,
-            },
-        )?))
-    }
+    pub device_id: &'a AppId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,10 +42,10 @@ impl VaultMetaState {
         let state = VaultMetaState::from_stored_records(records)?;
         if state.auth.contains_key(&identity.auth_id())
             || state.members.contains_key(&identity.auth_id())
-            || state.sentinel_shares.contains_key(identity.device_id())
+            || state.sentinel_shares.contains_key(identity.app_id())
         {
             Ok(ConnectAccessStatus::Ready)
-        } else if state.joins.contains_key(identity.device_id()) {
+        } else if state.joins.contains_key(identity.app_id()) {
             Ok(ConnectAccessStatus::JoinPending)
         } else {
             Ok(ConnectAccessStatus::NeedsEnrollment)
@@ -133,16 +83,16 @@ impl VaultMetaState {
 
 #[cfg(test)]
 mod tests {
-    use super::super::fixtures::{EnrollmentFixture, PendingEnrollment};
+    use super::super::fixtures::EnrollmentFixture;
 
     use super::super::{JoinRequestIssuance, VaultKeys, VaultRecordView};
     use super::*;
-    use crate::{GenesisMembersRecordsRequest, ReplaceMemberRecordsRequest};
+    use crate::{GenesisMembersRecordsRequest, VaultMember};
 
     #[test]
     fn sentinel_member_row_without_auth_counts_as_enrolled() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let participant = DeviceIdentity::generate()?;
+        let participant = AppKey::generate()?;
         let members = VaultMember::genesis_members_records(GenesisMembersRecordsRequest {
             identity: &participant,
             members_key: &keys.members_key,
@@ -174,10 +124,17 @@ mod tests {
     -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let pending = DeviceIdentity::generate()?;
-        let stranger = DeviceIdentity::generate()?;
+        let pending = AppKey::generate()?;
+        let stranger = AppKey::generate()?;
 
-        records.push(JoinRequestIssuance::new(&pending, EnrollmentFixture::ENROLLED_AT).issue()?);
+        records.push(
+            JoinRequestIssuance::with_signing_key(
+                &pending,
+                EnrollmentFixture::ENROLLED_AT,
+                &crate::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+            )
+            .issue()?,
+        );
 
         assert_eq!(
             VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
@@ -199,58 +156,6 @@ mod tests {
                 identity: &stranger
             })?,
             ConnectAccessStatus::NeedsEnrollment
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn ensure_self_in_roster_adds_missing_current_identity_once() -> anyhow::Result<()> {
-        let keys = VaultKeys::generate()?;
-        let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let joiner = DeviceIdentity::generate()?;
-        records.push(JoinRequestIssuance::new(&joiner, EnrollmentFixture::ENROLLED_AT).issue()?);
-        records = EnrollmentFixture { keys: &keys }.approve_pending_join(PendingEnrollment {
-            approver: &genesis,
-            records,
-            joiner: &joiner,
-        })?;
-
-        let mut missing_joiner_roster = records
-            .iter()
-            .filter(|record| record.key.as_str() != joiner.auth_id().member_record_key())
-            .cloned()
-            .collect::<Vec<_>>();
-        let SelfRosterSync::Updated(repaired) =
-            VaultMetaState::ensure_self_in_roster(EnsureSelfInRosterRequest {
-                records: &missing_joiner_roster,
-                identity: &joiner,
-                members_key: &keys.members_key,
-            })?
-        else {
-            panic!("missing roster member should produce an update");
-        };
-        VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-            records: &mut missing_joiner_roster,
-            member_records: repaired,
-        })?;
-
-        let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-            records: &missing_joiner_roster,
-            members_key: &keys.members_key,
-        })?;
-        assert_eq!(roster.len(), 2);
-        assert!(
-            roster
-                .iter()
-                .any(|member| member.auth_id == joiner.auth_id())
-        );
-        assert_eq!(
-            VaultMetaState::ensure_self_in_roster(EnsureSelfInRosterRequest {
-                records: &missing_joiner_roster,
-                identity: &joiner,
-                members_key: &keys.members_key
-            })?,
-            SelfRosterSync::Current
         );
         Ok(())
     }

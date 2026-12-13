@@ -1,15 +1,15 @@
-//! Legacy vault import and authenticated epoch reconciliation.
+//! Vault import and authenticated epoch reconciliation.
 use super::super::identity_dek_grant::IdentityVaultGrantReconciliation;
 use super::*;
 #[cfg(test)]
 use crate::{IdentityVaultBinding, MemberLabelState};
 
 impl IdentityRecord {
-    pub fn reconcile_legacy_vault_member(
+    pub fn reconcile_vault_member(
         mut self,
-        request: IdentityLegacyVaultReconciliation<'_>,
+        request: IdentityVaultReconciliation<'_>,
     ) -> Result<Self, IdentityRecordRejection> {
-        let IdentityLegacyVaultReconciliation {
+        let IdentityVaultReconciliation {
             app_key,
             store_id,
             reconciliation,
@@ -34,12 +34,12 @@ impl IdentityRecord {
                 .position(|entry| entry.store_id == *store_id)
                 .ok_or_else(|| {
                     MultiDeviceError::InvalidDeviceIdentity(
-                        "identity does not own this legacy vault".to_owned(),
+                        "identity does not own this vault".to_owned(),
                     )
                 })?;
             let vault_dek = self.vault_deks.get(vault_dek_index).ok_or_else(|| {
                 MultiDeviceError::InvalidDeviceIdentity(
-                    "identity does not own this legacy vault".to_owned(),
+                    "identity does not own this vault".to_owned(),
                 )
             })?;
             let next_epoch = vault_dek.next_epoch(&reconciliation.epoch_update)?;
@@ -76,7 +76,7 @@ impl IdentityRecord {
             if *vault_dek != rewrapped {
                 let stored = self.vault_deks.get_mut(vault_dek_index).ok_or_else(|| {
                     MultiDeviceError::InvalidDeviceIdentity(
-                        "identity does not own this legacy vault".to_owned(),
+                        "identity does not own this vault".to_owned(),
                     )
                 })?;
                 *stored = rewrapped;
@@ -93,11 +93,11 @@ impl IdentityRecord {
         }
     }
 
-    pub fn import_legacy_vault(
+    pub fn import_vault(
         mut self,
-        request: IdentityLegacyVaultImport<'_>,
+        request: IdentityVaultImport<'_>,
     ) -> Result<Self, IdentityRecordRejection> {
-        let IdentityLegacyVaultImport {
+        let IdentityVaultImport {
             app_key,
             store_id,
             reconciliation,
@@ -141,6 +141,14 @@ impl IdentityRecord {
                     store_id: store_id,
                 })?;
             vault_dek.key_epoch = reconciliation.epoch_update.committed_epoch();
+            if matches!(
+                vault_dek.key_epoch,
+                IdentityVaultDekEpoch::PendingCheckpoint
+            ) {
+                return Err(MultiDeviceError::InvalidDeviceIdentity(
+                    "vault import requires a verified checkpoint".to_owned(),
+                ));
+            }
             self.vault_deks.push(vault_dek);
             self.control_epoch = self.control_epoch.next();
             Ok(())
@@ -152,37 +160,6 @@ impl IdentityRecord {
                 cause,
             }),
         }
-    }
-
-    /// Synthesize an identity from a legacy vault member + auth envelopes.
-    pub fn synthesize_from_legacy_vault(
-        label: impl Into<String>,
-        member: IdentityMember,
-        store_id: StoreId,
-        secrets_envelope: AgeArmoredCiphertext,
-        members_envelope: AgeArmoredCiphertext,
-        key_epoch: IdentityVaultDekEpoch,
-    ) -> MultiDeviceResult<Self> {
-        let identity_id = IdentityId::generate()?;
-        Ok(Self {
-            identity_id,
-            label: label.into(),
-            control_epoch: IdentityControlEpoch::INITIAL,
-            members: vec![member.clone()],
-            reserved_joins: Vec::new(),
-            vault_deks: vec![IdentityVaultDek {
-                store_id,
-                key_epoch,
-                secrets_envelopes: vec![MemberDekEnvelope {
-                    app_id: member.app_id.clone(),
-                    envelope: secrets_envelope,
-                }],
-                members_envelopes: vec![MemberDekEnvelope {
-                    app_id: member.app_id,
-                    envelope: members_envelope,
-                }],
-            }],
-        })
     }
 }
 
@@ -213,13 +190,13 @@ mod tests {
                 checkpoint: current_checkpoint,
             },
         )?;
-        identity = identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
+        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &rotated_reconciliation,
         })?;
         let reconciled_control_epoch = identity.control_epoch;
-        identity = identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
+        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &rotated_reconciliation,
@@ -237,15 +214,14 @@ mod tests {
                 checkpoint_ancestors: Vec::new(),
             },
         )?;
-        let rejected =
-            match identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
-                app_key: &app_key,
-                store_id: &store,
-                reconciliation: &stale,
-            }) {
-                Err(rejected) => rejected,
-                Ok(_) => anyhow::bail!("Rejected identity transition unexpectedly succeeded"),
-            };
+        let rejected = match identity.reconcile_vault_member(IdentityVaultReconciliation {
+            app_key: &app_key,
+            store_id: &store,
+            reconciliation: &stale,
+        }) {
+            Err(rejected) => rejected,
+            Ok(_) => anyhow::bail!("Rejected identity transition unexpectedly succeeded"),
+        };
         identity = rejected.identity;
         assert!(matches!(
             rejected.cause,
@@ -282,13 +258,16 @@ mod tests {
             &active,
             &rotated,
             IdentityVaultDekEpochUpdate::Observe {
-                key_epoch: IdentityVaultDekEpoch::LegacyUnknown,
+                key_epoch: IdentityVaultDekEpoch::Known {
+                    key_epoch: event_id('e')?,
+                    checkpoint: event_id('f')?,
+                },
                 checkpoint_ancestors: Vec::new(),
             },
         )?;
         reconciliation.authorized_auth_ids = vec![active.auth_id()];
 
-        identity = identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
+        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
             app_key: &active,
             store_id: &store,
             reconciliation: &reconciliation,
@@ -334,7 +313,7 @@ mod tests {
                 checkpoint: first_checkpoint.clone(),
             },
         )?;
-        identity = identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
+        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &first,
@@ -351,7 +330,7 @@ mod tests {
                 checkpoint_ancestors: vec![first_checkpoint.clone()],
             },
         )?;
-        identity = identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
+        identity = identity.reconcile_vault_member(IdentityVaultReconciliation {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &advanced,
@@ -368,15 +347,14 @@ mod tests {
                 checkpoint_ancestors: Vec::new(),
             },
         )?;
-        let rejected =
-            match identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
-                app_key: &app_key,
-                store_id: &store,
-                reconciliation: &stale,
-            }) {
-                Err(rejected) => rejected,
-                Ok(_) => anyhow::bail!("Rejected identity transition unexpectedly succeeded"),
-            };
+        let rejected = match identity.reconcile_vault_member(IdentityVaultReconciliation {
+            app_key: &app_key,
+            store_id: &store,
+            reconciliation: &stale,
+        }) {
+            Err(rejected) => rejected,
+            Ok(_) => anyhow::bail!("Rejected identity transition unexpectedly succeeded"),
+        };
         identity = rejected.identity;
         assert!(matches!(
             rejected.cause,

@@ -32,14 +32,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{
-    AppKey, DeviceSigningPublicKey, IdentityId, IdentityLegacyVaultImport,
-    IdentityLegacyVaultReconciliation, IdentityMember, IdentityRecord, IdentityVaultKeyOpening,
-    StoreId,
+    AppKey, IdentityId, IdentityMember, IdentityRecord, IdentityVaultImport,
+    IdentityVaultKeyOpening, IdentityVaultReconciliation, StoreId,
 };
 
 mod transition;
 pub use transition::{
-    DirectoryLegacyVaultImport, DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening,
+    DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening, DirectoryVaultImport,
     IdentityCreation, IdentityDirectoryRejection, IdentityDirectoryResolution,
     IdentityDirectoryVaultKeys, LocalIdentityKeyRetirement,
 };
@@ -69,10 +68,9 @@ pub enum IdentityDirectoryVersions {
 
 pub type IdentityDirectory = Current<IdentityDirectoryVersions>;
 
-enum LegacyImportDestination {
+enum VaultImportDestination {
     VaultOwner(IdentityId),
     AppKeyOwner(IdentityId),
-    NewIdentity,
 }
 
 impl IdentityDirectoryV1 {
@@ -216,21 +214,19 @@ impl IdentityDirectoryV1 {
         }
     }
 
-    /// Associate an imported legacy vault without guessing that the active
-    /// identity owns it. Existing ownership wins; otherwise the vault receives
-    /// a synthesized identity because the legacy record has no identity id.
-    pub fn import_legacy_vault(
+    /// Import the current vault grants into an existing, enrolled identity.
+    pub fn import_vault(
         self,
-        request: DirectoryLegacyVaultImport<'_>,
+        request: DirectoryVaultImport<'_>,
     ) -> Result<IdentityDirectoryResolution, IdentityDirectoryRejection> {
-        match self.legacy_import_destination(&request) {
+        match self.vault_import_destination(&request) {
             Err(cause) => Err(IdentityDirectoryRejection {
                 directory: self,
                 cause,
             }),
-            Ok(LegacyImportDestination::VaultOwner(identity_id)) => {
+            Ok(VaultImportDestination::VaultOwner(identity_id)) => {
                 let directory = self.take_identity(&identity_id)?.update(|identity| {
-                    identity.reconcile_legacy_vault_member(IdentityLegacyVaultReconciliation {
+                    identity.reconcile_vault_member(IdentityVaultReconciliation {
                         app_key: request.app_key,
                         store_id: &request.store_id,
                         reconciliation: &request.reconciliation,
@@ -242,9 +238,9 @@ impl IdentityDirectoryV1 {
                 }
                 .select())
             }
-            Ok(LegacyImportDestination::AppKeyOwner(identity_id)) => {
+            Ok(VaultImportDestination::AppKeyOwner(identity_id)) => {
                 let directory = self.take_identity(&identity_id)?.update(|identity| {
-                    identity.import_legacy_vault(IdentityLegacyVaultImport {
+                    identity.import_vault(IdentityVaultImport {
                         app_key: request.app_key,
                         store_id: request.store_id,
                         reconciliation: &request.reconciliation,
@@ -256,76 +252,36 @@ impl IdentityDirectoryV1 {
                 }
                 .select())
             }
-            Ok(LegacyImportDestination::NewIdentity) => self.import_new_legacy_identity(request),
         }
     }
 
-    fn legacy_import_destination(
+    fn vault_import_destination(
         &self,
-        request: &DirectoryLegacyVaultImport<'_>,
-    ) -> MultiDeviceResult<LegacyImportDestination> {
+        request: &DirectoryVaultImport<'_>,
+    ) -> MultiDeviceResult<VaultImportDestination> {
         self.ensure_app_key_active(request.app_key)?;
         match self
             .identities
             .iter()
             .find(|record| record.owns_vault(&request.store_id))
         {
-            Some(record) => Ok(LegacyImportDestination::VaultOwner(
+            Some(record) => Ok(VaultImportDestination::VaultOwner(
                 record.identity_id.clone(),
             )),
             None => match self.identity_for_app_key(request.app_key)? {
                 AppKeyIdentityMembership::Enrolled(identity_id) => {
-                    Ok(LegacyImportDestination::AppKeyOwner(identity_id))
+                    Ok(VaultImportDestination::AppKeyOwner(identity_id))
                 }
-                AppKeyIdentityMembership::Unenrolled => Ok(LegacyImportDestination::NewIdentity),
+                AppKeyIdentityMembership::Unenrolled => {
+                    Err(MultiDeviceError::IdentityEnrollmentRequired)
+                }
             },
-        }
-    }
-
-    fn import_new_legacy_identity(
-        mut self,
-        request: DirectoryLegacyVaultImport<'_>,
-    ) -> Result<IdentityDirectoryResolution, IdentityDirectoryRejection> {
-        let DirectoryLegacyVaultImport {
-            label,
-            app_key,
-            store_id,
-            reconciliation,
-        } = request;
-        let member = IdentityMember {
-            app_id: app_key.app_id().clone(),
-            auth_id: app_key.auth_id(),
-            public_key: app_key.public_key(),
-            signing_public_key: DeviceSigningPublicKey::Unavailable,
-            label: MemberLabelState::Unnamed,
-        };
-        match IdentityRecord::synthesize_from_legacy_vault(
-            label,
-            member,
-            store_id,
-            reconciliation.secrets_envelope,
-            reconciliation.members_envelope,
-            reconciliation.epoch_update.committed_epoch(),
-        ) {
-            Err(cause) => Err(IdentityDirectoryRejection {
-                directory: self,
-                cause,
-            }),
-            Ok(record) => {
-                let identity_id = record.identity_id.clone();
-                self.identities.push(record);
-                Ok(IdentityDirectoryResolution {
-                    directory: self,
-                    identity_id,
-                }
-                .select())
-            }
         }
     }
 
     pub fn reconcile_vault_dek(
         self,
-        request: IdentityLegacyVaultReconciliation<'_>,
+        request: IdentityVaultReconciliation<'_>,
     ) -> Result<IdentityDirectoryResolution, IdentityDirectoryRejection> {
         match self.reconciliation_owner(&request) {
             Err(cause) => Err(IdentityDirectoryRejection {
@@ -335,7 +291,7 @@ impl IdentityDirectoryV1 {
             Ok(identity_id) => {
                 let directory = self
                     .take_identity(&identity_id)?
-                    .update(|identity| identity.reconcile_legacy_vault_member(request))?;
+                    .update(|identity| identity.reconcile_vault_member(request))?;
                 Ok(IdentityDirectoryResolution {
                     directory,
                     identity_id,
@@ -346,7 +302,7 @@ impl IdentityDirectoryV1 {
 
     fn reconciliation_owner(
         &self,
-        request: &IdentityLegacyVaultReconciliation<'_>,
+        request: &IdentityVaultReconciliation<'_>,
     ) -> MultiDeviceResult<IdentityId> {
         self.ensure_app_key_active(request.app_key)?;
         self.identities
@@ -682,7 +638,7 @@ mod tests {
         let app_key = AppKey::generate()?;
         let record =
             IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let key = DeviceSigningPublicKey::parse(&"11".repeat(32))?;
+        let key = crate::DeviceSigningPublicKey::parse(&"11".repeat(32))?;
         let signed =
             record
                 .clone()
@@ -791,9 +747,9 @@ mod tests {
     #[allow(
         unknown_lints,
         non_local_effect_before_unhandled_error,
-        reason = "the contract intentionally exercises rejected legacy reconciliation and verifies that state stays unchanged"
+        reason = "the contract intentionally exercises rejected vault reconciliation and verifies that state stays unchanged"
     )]
-    fn imported_legacy_vault_reuses_matching_identity_without_enrolling_unrelated_key()
+    fn imported_vault_reuses_matching_identity_without_enrolling_unrelated_key()
     -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
         let mut directory = IdentityDirectory::empty();
@@ -806,43 +762,30 @@ mod tests {
         let personal = resolved_identity.identity_id;
         let store_id = crate::StoreId::generate()?;
         let keys = crate::VaultKeys::generate()?;
-        let imported = IdentityRecord::synthesize_from_legacy_vault(
-            "Imported",
-            IdentityMember {
-                app_id: app_key.app_id().clone(),
-                auth_id: app_key.auth_id(),
-                public_key: app_key.public_key(),
-                signing_public_key: crate::DeviceSigningPublicKey::Unavailable,
-                label: MemberLabelState::Unnamed,
-            },
-            store_id.clone(),
-            app_key
-                .public_key()
-                .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
-            app_key
-                .public_key()
-                .seal_bytes(keys.members_key.as_str().as_bytes())?,
-            crate::IdentityVaultDekEpoch::LegacyUnknown,
-        )?;
-        let imported_vault = imported
-            .vault_deks
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("import fixture must contain its vault DEK"))?;
-        let secrets_envelope = imported_vault
-            .secrets_envelopes
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("import fixture must contain a secrets envelope"))?
-            .envelope
-            .clone();
-        let members_envelope = imported_vault
-            .members_envelopes
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("import fixture must contain a members envelope"))?
-            .envelope
-            .clone();
+        let secrets_envelope = app_key
+            .public_key()
+            .seal_bytes(keys.secrets_key.as_str().as_bytes())?;
+        let members_envelope = app_key
+            .public_key()
+            .seal_bytes(keys.members_key.as_str().as_bytes())?;
+        let unbound = IdentityDirectory::empty().import_vault(DirectoryVaultImport {
+            app_key: &app_key,
+            store_id: store_id.clone(),
+            reconciliation: observed_reconciliation(
+                &app_key,
+                secrets_envelope.clone(),
+                members_envelope.clone(),
+            )?,
+        });
+        assert!(matches!(
+            unbound,
+            Err(IdentityDirectoryRejection {
+                cause: MultiDeviceError::IdentityEnrollmentRequired,
+                ..
+            })
+        ));
 
-        let resolved_identity = directory.import_legacy_vault(DirectoryLegacyVaultImport {
-            label: "Imported",
+        let resolved_identity = directory.import_vault(DirectoryVaultImport {
             app_key: &app_key,
             store_id: store_id.clone(),
             reconciliation: observed_reconciliation(
@@ -866,8 +809,7 @@ mod tests {
             known_epoch('e', 'f')?
         );
 
-        let resolved_identity = directory.import_legacy_vault(DirectoryLegacyVaultImport {
-            label: "Ignored",
+        let resolved_identity = directory.import_vault(DirectoryVaultImport {
             app_key: &app_key,
             store_id: store_id,
             reconciliation: observed_reconciliation(&app_key, secrets_envelope, members_envelope)?,
@@ -896,8 +838,7 @@ mod tests {
         let recovered_members_envelope = recovered_app_key
             .public_key()
             .seal_bytes(keys.members_key.as_str().as_bytes())?;
-        let result = directory.import_legacy_vault(DirectoryLegacyVaultImport {
-            label: "Ignored",
+        let result = directory.import_vault(DirectoryVaultImport {
             app_key: &recovered_app_key,
             store_id: imported_vault.store_id,
             reconciliation: observed_reconciliation(

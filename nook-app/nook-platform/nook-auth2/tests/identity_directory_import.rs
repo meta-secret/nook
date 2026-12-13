@@ -4,8 +4,7 @@ use nook_auth2::{
     IdentityVaultDekEpochUpdate, IdentityVaultDekReconciliation, StoreId, VaultKeys,
 };
 use nook_auth2::{
-    DirectoryLegacyVaultImport, DirectoryOwnedVaultOpening, IdentityCreation,
-    IdentityVaultKeyOpening,
+    DirectoryOwnedVaultOpening, DirectoryVaultImport, IdentityCreation, IdentityVaultKeyOpening,
 };
 
 fn envelopes_for(
@@ -47,15 +46,23 @@ fn imported_vault_reuses_identity_that_owns_app_key() -> anyhow::Result<()> {
     let imported_keys = VaultKeys::generate()?;
     let (secrets_envelope, members_envelope) = envelopes_for(&app_key, &imported_keys)?;
 
-    let resolved_identity = directory.import_legacy_vault(DirectoryLegacyVaultImport {
-        label: "Imported",
+    let resolved_identity = directory.import_vault(DirectoryVaultImport {
         app_key: &app_key,
         store_id: imported_store.clone(),
         reconciliation: IdentityVaultDekReconciliation {
             secrets_envelope,
             members_envelope,
             epoch_update: IdentityVaultDekEpochUpdate::Observe {
-                key_epoch: IdentityVaultDekEpoch::LegacyUnknown,
+                key_epoch: IdentityVaultDekEpoch::Known {
+                    key_epoch: nook_auth2::IdentityVaultEventId::parse(&format!(
+                        "sha256u:{}",
+                        "e".repeat(43)
+                    ))?,
+                    checkpoint: nook_auth2::IdentityVaultEventId::parse(&format!(
+                        "sha256u:{}",
+                        "f".repeat(43)
+                    ))?,
+                },
                 checkpoint_ancestors: Vec::new(),
             },
             authorized_auth_ids: vec![app_key.auth_id()],

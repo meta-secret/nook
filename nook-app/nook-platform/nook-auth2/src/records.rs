@@ -7,7 +7,7 @@
 //! `nook-core`; this crate only needs the record tag and ciphertext/JSON row
 //! wrapper used by authentication metadata.
 
-// The signed row's historical Serde callback must keep its original path.
+// The signed row pins this Serde callback path.
 use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
 use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
@@ -171,7 +171,7 @@ impl AsRef<str> for StoredRecordPayload {
     }
 }
 
-/// An explicit secret tag or the historical untyped record representation.
+/// A signed scalar secret tag, omitted for metadata rows.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
 pub enum RecordTypeDeclarationV1 {
@@ -203,15 +203,6 @@ impl Versioned for RecordTypeDeclarationV2 {
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationV2 {
-    fn from(value: RecordTypeDeclarationV1) -> Self {
-        match value {
-            RecordTypeDeclarationV1::Secret(kind) => Self::Secret(SecretTypeVersions::V1(kind)),
-            RecordTypeDeclarationV1::Undeclared => Self::Undeclared,
-        }
-    }
-}
-
 impl RecordTypeDeclarationV2 {
     /// Reconstitute the scalar declaration expected by the signed event row.
     #[must_use]
@@ -226,13 +217,15 @@ impl RecordTypeDeclarationV2 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum RecordTypeDeclarationVersions {
-    V1(RecordTypeDeclarationV1),
     V2(RecordTypeDeclarationV2),
 }
 
 impl From<RecordTypeDeclarationV1> for RecordTypeDeclarationVersions {
     fn from(value: RecordTypeDeclarationV1) -> Self {
-        Self::V1(value)
+        Self::V2(match value {
+            RecordTypeDeclarationV1::Secret(kind) => RecordTypeDeclarationV2::Secret(kind.into()),
+            RecordTypeDeclarationV1::Undeclared => RecordTypeDeclarationV2::Undeclared,
+        })
     }
 }
 
@@ -242,32 +235,19 @@ impl From<RecordTypeDeclarationV2> for RecordTypeDeclarationVersions {
     }
 }
 
-impl RecordTypeDeclarationVersions {
-    fn into_v2(self) -> RecordTypeDeclarationV2 {
-        match self {
-            Self::V1(value) => value.upgrade(),
-            Self::V2(value) => value,
-        }
-    }
-}
-
 impl VersionFamily for RecordTypeDeclarationVersions {
     type Current = RecordTypeDeclarationV2;
     const ID: ObjectId = ObjectId::RecordTypeDeclaration;
 
-    fn advance(self) -> Self {
-        Self::V2(self.into_v2())
-    }
-
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
     fn curr(self) -> Current<Self> {
-        match self.into_v2() {
+        let Self::V2(current) = self;
+        match current {
             RecordTypeDeclarationV2::Secret(kind) => {
                 RecordTypeDeclarationV2::Secret(kind.curr().into())
             }
@@ -300,10 +280,10 @@ pub struct StoredSecretRecord {
 }
 
 impl StoredSecretRecord {
-    /// Migrate the declaration independently while retaining the original opaque payload.
+    /// Resolve the scalar declaration independently while retaining the original opaque payload.
     #[must_use]
     pub fn curr(mut self) -> Self {
-        self.secret_type = RecordTypeDeclarationVersions::V1(self.secret_type)
+        self.secret_type = RecordTypeDeclarationVersions::from(self.secret_type)
             .curr()
             .into_stored();
         self
@@ -320,22 +300,22 @@ mod tests {
     fn record_declaration_rejects_unknown_migrations() -> anyhow::Result<()> {
         let declaration = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
         let wrong_source = Migration {
-            from: RecordTypeDeclarationV2::VERSION,
-            to: RecordTypeDeclarationV1::VERSION,
+            from: RecordTypeDeclarationV1::VERSION,
+            to: RecordTypeDeclarationV2::VERSION,
         };
         assert!(matches!(
-            RecordTypeDeclarationVersions::V1(declaration).migrate(wrong_source),
+            RecordTypeDeclarationVersions::from(declaration).migrate(wrong_source),
             Err(MigrationError::SourceMismatch {
-                declared: RecordTypeDeclarationV2::VERSION,
-                actual: RecordTypeDeclarationV1::VERSION
+                declared: RecordTypeDeclarationV1::VERSION,
+                actual: RecordTypeDeclarationV2::VERSION
             })
         ));
         let unknown_target = Migration {
-            from: RecordTypeDeclarationV1::VERSION,
+            from: RecordTypeDeclarationV2::VERSION,
             to: ObjectVersion::new(3),
         };
         assert!(matches!(
-            RecordTypeDeclarationVersions::V1(declaration).migrate(unknown_target),
+            RecordTypeDeclarationVersions::from(declaration).migrate(unknown_target),
             Err(MigrationError::Unsupported(request)) if request == unknown_target
         ));
         assert_eq!(serde_json::to_string(&declaration)?, r#""api-key""#);
@@ -343,9 +323,9 @@ mod tests {
     }
 
     #[test]
-    fn both_declaration_versions_resolve_the_same_nested_secret_type() {
+    fn signed_scalar_projects_the_current_nested_secret_type() {
         let original = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
-        let current: RecordTypeDeclarationV2 = RecordTypeDeclarationVersions::V1(original).curr();
+        let current: RecordTypeDeclarationV2 = RecordTypeDeclarationVersions::from(original).curr();
         let nested = SecretTypeVersions::V1(SecretTypeV1::ApiKey);
         assert_eq!(current, RecordTypeDeclarationV2::Secret(nested));
         let resolved = RecordTypeDeclarationVersions::V2(current).curr();
@@ -353,10 +333,15 @@ mod tests {
     }
 
     #[test]
-    fn legacy_declaration_resolves_to_named_versions_at_both_levels() -> anyhow::Result<()> {
+    fn scalar_projection_uses_only_current_tagged_versions() -> anyhow::Result<()> {
         let original = RecordTypeDeclarationV1::Secret(SecretTypeV1::ApiKey);
-        let legacy = RecordTypeDeclarationVersions::V1(original);
-        let current = RecordTypeDeclarationVersions::V2(legacy.curr());
+        let current = RecordTypeDeclarationVersions::from(original);
+        assert!(
+            serde_json::from_str::<RecordTypeDeclarationVersions>(
+                r#"{"version":"V1","data":"api-key"}"#
+            )
+            .is_err()
+        );
         let encoded = serde_json::to_string(&current)?;
         assert_eq!(
             encoded,
@@ -450,7 +435,7 @@ mod tests {
     #[test]
     fn stored_secret_record_uses_disk_field_names() -> anyhow::Result<()> {
         let record = StoredSecretRecord {
-            key: SecretId::from_vault_record("secret_token001"),
+            key: SecretId::from_vault_record("secret_abcdefghijk"),
             secret_type: RecordTypeDeclaration::Secret(SecretType::ApiKey),
             value: StoredRecordPayload::from_trusted("ciphertext".to_owned()),
         };
@@ -466,7 +451,7 @@ mod tests {
         assert_eq!(current.classify()?.to_stored()?, record);
 
         let auth_row = StoredSecretRecord {
-            key: SecretId::from_vault_record("auth:key"),
+            key: SecretId::from_vault_record("0123456789abcdef"),
             secret_type: RecordTypeDeclaration::Undeclared,
             value: StoredRecordPayload::from_trusted("{}".to_owned()),
         };
@@ -476,12 +461,14 @@ mod tests {
             serde_json::from_value::<StoredSecretRecord>(encoded_auth_row)?.curr(),
             auth_row
         );
-        let explicit_null = serde_json::json!({"id": "auth:key", "type": null, "data": "{}"});
+        let explicit_null =
+            serde_json::json!({"id": "0123456789abcdef", "type": null, "data": "{}"});
         assert_eq!(
             serde_json::from_value::<StoredSecretRecord>(explicit_null)?,
             auth_row
         );
-        let unknown_type = serde_json::json!({"id": "auth:key", "type": "unknown", "data": "{}"});
+        let unknown_type =
+            serde_json::json!({"id": "0123456789abcdef", "type": "unknown", "data": "{}"});
         assert!(serde_json::from_value::<StoredSecretRecord>(unknown_type).is_err());
         Ok(())
     }

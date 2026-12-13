@@ -1,6 +1,5 @@
 //! Typed key-access and crypto strings.
 
-use crate::CompactToken;
 use crate::errors::{ValidationError, ValidationResult};
 use age::pq::{Identity, Recipient};
 use age::secrecy::ExposeSecret;
@@ -472,9 +471,6 @@ impl From<String> for OpaqueCiphertext {
         Self(value)
     }
 }
-
-/// Alias for compact URL-safe base64 ids (`generate_id` — 11 chars).
-pub type Url64EncodedString = CompactToken;
 
 #[cfg(test)]
 #[allow(clippy::unnecessary_wraps)]

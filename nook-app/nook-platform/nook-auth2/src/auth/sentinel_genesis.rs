@@ -9,13 +9,13 @@
 //! together only after the complete `N`-participant roster has been verified.
 //! Sentinel roots are split with the current extendable SLIP-0039 format.
 
-use super::multi_device::{DeviceIdentity, VaultMetaRecord};
+use super::multi_device::{AppKey, VaultMetaRecord};
 mod links;
 mod payload;
 mod session;
 pub use super::sentinel_genesis_types::*;
 use crate::{
-    CompactToken, DeviceId, DevicePublicKey, DeviceSigningPublicKey, MultiDeviceError,
+    AppId, CompactToken, DevicePublicKey, DeviceSigningPublicKey, MultiDeviceError,
     MultiDeviceResult, StoredSecretRecord,
 };
 use ed25519_dalek::{Signer, SigningKey};
@@ -30,14 +30,14 @@ const GENESIS_VERSION: SentinelGenesisVersion = SentinelGenesisVersion::CURRENT;
 
 /// Identity, signing capability, and label for one participant response or announcement.
 pub struct SentinelGenesisResponder<'a> {
-    pub identity: &'a DeviceIdentity,
+    pub identity: &'a AppKey,
     pub signing_key: &'a SigningKey,
     pub label: String,
 }
 /// Request and recipient expected by the caller accepting one delivery.
 pub struct SentinelGenesisDeliveryRecipient<'a> {
     pub expected_request: &'a SentinelGenesisRequest,
-    pub identity: &'a DeviceIdentity,
+    pub identity: &'a AppKey,
 }
 /// A validated response request, retaining the exact request and signing key.
 ///
@@ -127,7 +127,7 @@ struct ResponseSigningContext<'a> {
 }
 struct AnnouncementSigningData<'a> {
     version: SentinelGenesisVersion,
-    device_id: &'a DeviceId,
+    device_id: &'a AppId,
     encryption_public_key: &'a DevicePublicKey,
     signing_public_key: &'a DeviceSigningPublicKey,
     label: &'a str,
@@ -142,7 +142,7 @@ impl SentinelGenesisPublicKeyAnnouncement {
         } = responder;
         let encryption_public_key = identity.public_key();
         let signing_public_key = DeviceSigningPublicKey::from_signing_key(signing_key);
-        let device_id = identity.device_id().clone();
+        let device_id = identity.app_id().clone();
         let fingerprint = ParticipantKeys {
             encryption: &encryption_public_key,
             signing: &signing_public_key,
@@ -193,7 +193,7 @@ impl SentinelGenesisRequest {
         let encryption_public_key = identity.public_key();
         let signing_public_key = DeviceSigningPublicKey::from_signing_key(signing_key);
         let participant = SentinelGenesisParticipant {
-            device_id: identity.device_id().clone(),
+            device_id: identity.app_id().clone(),
             fingerprint: ParticipantKeys {
                 encryption: &encryption_public_key,
                 signing: &signing_public_key,
@@ -273,8 +273,8 @@ impl SentinelGenesisShareDelivery {
         }
     }
 
-    fn validate_recipient(&self, identity: &DeviceIdentity) -> MultiDeviceResult<()> {
-        if self.device_id != *identity.device_id()
+    fn validate_recipient(&self, identity: &AppKey) -> MultiDeviceResult<()> {
+        if self.device_id != *identity.app_id()
             || self.encryption_public_key != identity.public_key()
         {
             Err(MultiDeviceError::SentinelGenesisDeliveryRecipientMismatch)
@@ -511,12 +511,8 @@ mod tests {
         fn participant(
             request: &SentinelGenesisRequest,
             label: &str,
-        ) -> anyhow::Result<(
-            DeviceIdentity,
-            SigningKey,
-            SentinelGenesisParticipantResponse,
-        )> {
-            let identity = DeviceIdentity::generate()?;
+        ) -> anyhow::Result<(AppKey, SigningKey, SentinelGenesisParticipantResponse)> {
+            let identity = AppKey::generate()?;
             let signing = Self::signing_key()?;
             let response = request
                 .prepare_response(SentinelGenesisResponder {
@@ -531,11 +527,11 @@ mod tests {
 
     #[test]
     fn checked_response_preserves_request_signer_and_validation_order() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let signing = Fixture::signing_key()?;
         let session =
             SentinelGenesisSession::start(&owner, &signing, 2.into(), 2.into(), "Owner".into())?;
-        let peer = DeviceIdentity::generate()?;
+        let peer = AppKey::generate()?;
         let peer_signing = Fixture::signing_key()?;
         let mut invalid = session.request().clone();
         invalid.signature.clear();
@@ -579,7 +575,7 @@ mod tests {
         response.verify_signature()?;
         assert_eq!(response.session_id, session.request().session_id);
         assert_eq!(response.participant.label, "é".repeat(80));
-        assert_eq!(response.participant.device_id, *peer.device_id());
+        assert_eq!(response.participant.device_id, *peer.app_id());
         let checked = session
             .request()
             .prepare_response(SentinelGenesisResponder {
@@ -595,7 +591,7 @@ mod tests {
     #[test]
     fn checked_delivery_binds_original_and_preserves_recipient_before_signature_error()
     -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let signing = Fixture::signing_key()?;
         let session =
             SentinelGenesisSession::start(&owner, &signing, 2.into(), 2.into(), "Owner".into())?;
@@ -608,7 +604,7 @@ mod tests {
         let delivery = issued
             .deliveries
             .iter()
-            .find(|delivery| delivery.device_id == *peer.device_id())
+            .find(|delivery| delivery.device_id == *peer.app_id())
             .ok_or_else(|| IoError::other("peer delivery must exist"))?;
         delivery.validate_for_storage(&request)?;
         let mut unsealed = delivery.clone();
@@ -715,7 +711,7 @@ mod tests {
 
     #[test]
     fn standalone_public_key_announcement_is_rejected_for_enrollment() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -724,7 +720,7 @@ mod tests {
             2.into(),
             "Owner".into(),
         )?;
-        let peer = DeviceIdentity::generate()?;
+        let peer = AppKey::generate()?;
         let peer_signing = Fixture::signing_key()?;
         let announcement =
             SentinelGenesisPublicKeyAnnouncement::create(SentinelGenesisResponder {
@@ -754,7 +750,7 @@ mod tests {
 
     #[test]
     fn owner_can_name_a_verified_session_bound_participant() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -773,13 +769,13 @@ mod tests {
             .get(1)
             .ok_or_else(|| anyhow::anyhow!("peer participant must be collected"))?;
         assert_eq!(participant.label, "Ada's iPhone");
-        assert_eq!(participant.device_id, peer.device_id().clone());
+        assert_eq!(participant.device_id, peer.app_id().clone());
         Ok(())
     }
 
     #[test]
     fn response_is_session_bound_signed_and_unique() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -807,7 +803,7 @@ mod tests {
 
     #[test]
     fn tampered_response_and_cross_session_response_fail() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let first = SentinelGenesisSession::start(
             &owner,
@@ -816,7 +812,7 @@ mod tests {
             2.into(),
             "Owner".into(),
         )?;
-        let second_owner = DeviceIdentity::generate()?;
+        let second_owner = AppKey::generate()?;
         let second_signing = Fixture::signing_key()?;
         let second = SentinelGenesisSession::start(
             &second_owner,
@@ -855,7 +851,7 @@ mod tests {
 
     #[test]
     fn finalize_is_all_participants_or_nothing_and_deliveries_are_verified() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let incomplete = SentinelGenesisSession::start(
             &owner,
@@ -891,7 +887,7 @@ mod tests {
         let peer_delivery = issued
             .deliveries
             .iter()
-            .find(|delivery| delivery.device_id == *peer.device_id())
+            .find(|delivery| delivery.device_id == *peer.app_id())
             .ok_or_else(|| IoError::other("peer delivery must exist"))?;
         let accepted = peer_delivery
             .check(&SentinelGenesisDeliveryRecipient {
@@ -914,7 +910,7 @@ mod tests {
 
     #[test]
     fn no_full_key_envelope_and_quorum_is_required() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,

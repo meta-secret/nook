@@ -35,13 +35,13 @@ pub struct IdentityMemberSigningUpdate<'a> {
     pub signing_public_key: &'a DeviceSigningPublicKey,
 }
 
-pub struct IdentityLegacyVaultReconciliation<'a> {
+pub struct IdentityVaultReconciliation<'a> {
     pub app_key: &'a AppKey,
     pub store_id: &'a StoreId,
     pub reconciliation: &'a IdentityVaultDekReconciliation,
 }
 
-pub struct IdentityLegacyVaultImport<'a> {
+pub struct IdentityVaultImport<'a> {
     pub app_key: &'a AppKey,
     pub store_id: StoreId,
     pub reconciliation: &'a IdentityVaultDekReconciliation,
