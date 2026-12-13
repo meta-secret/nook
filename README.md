@@ -60,10 +60,9 @@ Nook replaces that with device keys and deliberate consent:
 
 **Breaking change.** Local unlock requires a passkey with WebAuthn PRF.
 PIN-protected identities, V1 keyrings and V1 wrapped keys inside V2
-keyrings no longer open. Startup
-[removes obsolete local identity records](nook-app/.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope)
-before migration without recovering their secrets. If these were your
-only keys, the encrypted vault may be inaccessible.
+keyrings no longer open. Unknown vault records remain in place and
+[block migration](nook-app/.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
+If these were your only keys, the encrypted vault may be inaccessible.
 
 GitHub, Google Drive, iCloud, S3-compatible storage, and local-folder sync are
 available today. Google Drive stores one folder per keyring under

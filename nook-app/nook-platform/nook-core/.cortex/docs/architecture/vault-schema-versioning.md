@@ -240,7 +240,7 @@ The physical key `local_identity_keyring_v1` stays unchanged. Require
 `"V2"` on the root and on each `data.entries[].wrappedAppKey`. Reject
 numeric headers, V1 tags and unsupported protection methods. Neither
 family has a V1 reader or upgrade path. The passkey protection record
-versions remain 3 and 4. See [startup cleanup and re-enrollment](../../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
+versions remain 3 and 4. See [migration eligibility](../../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope).
 
 ### Reading an identity event
 

@@ -117,8 +117,6 @@ Activation requires a protected signer bound to the unlocked app key.
 The event-log session caches only the signing public key for preliminary
 checks and history. Open the signer from the protected keyring for each
 signature, including genesis. Stop if protection disappears or changes.
-[Startup cleanup](../../../../.cortex/docs/spec/simple-vault-migration.md#identity-and-provider-scope)
-deletes standalone plaintext seeds without reading them.
 Extension import binds the grant's protected local identity before importing
 event bytes or provider state. A blocked activation leaves both untouched.
 An extension grant imported for another app ID becomes the persisted local

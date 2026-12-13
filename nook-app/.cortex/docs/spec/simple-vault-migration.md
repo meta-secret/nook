@@ -80,8 +80,7 @@ requires information from the browser.
   local vault against its target format when opening it. A matching vault
   opens directly. When a supported predecessor needs conversion, the app
   offers migration and waits for consent. Browsing Releases does not
-  run a migration. [Obsolete key cleanup](#identity-and-provider-scope)
-  runs separately at database entry.
+  run a migration.
 
 For example, a build reporting `["baseline"]` uses the v3.0.1 format.
 A build reporting `["baseline", "isolated"]` targets isolated storage and
@@ -194,7 +193,7 @@ direct match with the original release, the staged copy’s prompt directs
 the user to select that predecessor to open it.
 
 - **Before cutover.** A staged target is still a candidate. Failed
-  activation leaves the cleaned source in place. Access still requires
+  activation leaves the source in place. Access still requires
   a compatible reader and usable credentials.
 - **After cutover.** The same requirements apply to any surviving
   predecessor. Edits made after migration belong to whichever local copy
@@ -252,8 +251,7 @@ profile directly. It needs consent to migrate a populated baseline. See the
 ```mermaid
 flowchart LR
     Old["Baseline-targeting release"] --> Source[("Original nook_db")]
-    Source -->|"Delete obsolete singleton keys"| Cleaned["Cleaned source"]
-    Cleaned -->|"Read five stores"| Migration["Rust migration"]
+    Source -->|"Read five stores"| Migration["Rust migration"]
     Migration -->|"Stage eligible records"| Candidate[("Generation 2")]
     Candidate -->|"Read back"| Verify["Compare against source"]
     Verify -->|"Pass and activate"| Current["Open in isolated-layout release"]
@@ -294,8 +292,7 @@ storage layouts in the example. The current compiled layouts are
 
 ### Preservation condition
 
-After [startup cleanup](#identity-and-provider-scope), model the source
-as a finite map from a pair of store name and record key to
+Model the source as a finite map from a pair of store name and record key to
 the stored value. Rust preserves each value's storage type, including a text
 list or a byte array. A target passes the preservation check exactly when its
 key set equals the source key set and each corresponding value compares
@@ -331,9 +328,8 @@ uses the current encoding.
    candidate active before ordinary writes. If publication completed before an interruption, the next open
    may activate only the candidate matching the recorded locator.
 
-An interruption preserves the baseline database but cannot restore keys
-deleted during startup cleanup. A staged candidate without a cutover
-locator remains separate from ordinary writes. Once
+An interruption preserves the baseline database. A staged candidate
+without a cutover locator remains separate from ordinary writes. Once
 active, generation 2 receives the isolated release's local writes.
 Both generations remain after the first transition.
 
@@ -379,29 +375,11 @@ depends on the provider.
 
 ### Identity and provider scope
 
-**Breaking change.** Startup deletes obsolete identity records even
-while locked, before migration or unlock. In each existing `nook_db`
-and `nook_simple_generation_2` database, delete these keys from the
-`vault` store without reading their values. Repeat before upgrade.
-
-- `signing_seed`
-- `device_identity_secret`
-- `device_identity_wrapped`
-- `device_id`
-- `identity_record_v1`
-
-Never salvage, compare or copy these values. Stop on a cleanup failure.
-Leave the current keyring, identity directory, vaults, signed events
-and unrelated rows intact. The read-only release inspector does not
-perform cleanup.
-
-**Re-enrollment.** The current build requires a V2 keyring with V2
-passkey records. It cannot unlock or recover a PIN identity, a V1
-keyring or a V1 wrapped key inside V2. Unsupported records can block
-setup. For disposable development data, use a fresh browser profile
-and enroll with a PRF-capable passkey. To reset a disposable profile
-in place, clear only the test origin's site data. This deletes local
-vaults too. Re-enrollment alone cannot restore access to prior data.
+The current build requires a V2 keyring with V2 passkey records. It
+cannot unlock or recover a PIN identity, a V1 keyring or a V1 wrapped
+key inside V2. Opening a database leaves unknown rows in the `vault`
+store untouched. Generation migration rejects a source containing
+such rows and leaves them in place.
 
 Pending outbox entries also block cutover because two
 writers could deliver the same queued work. Sync those edits first.

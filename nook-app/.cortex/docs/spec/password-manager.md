@@ -318,7 +318,6 @@ secrets:
 - **Database Name:** `nook_db`, version `1`, store `vault`
 - **Records:**
   - `local_identity_keyring_v1` holds the [protected app keys and sealed signers](devices-and-access.md#persistence-boundary).
-  - [Startup cleanup](simple-vault-migration.md#identity-and-provider-scope) deletes obsolete singleton records without reading them.
   - `vault:{store_id}` — local projection cache for one vault.
   - Vault projections use YAML. The keyring uses JSON.
 

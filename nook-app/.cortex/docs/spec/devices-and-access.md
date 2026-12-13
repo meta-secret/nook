@@ -160,10 +160,6 @@ defines what the picker can disclose before and after a passkey check.
   - Do not auto-open a known vault while **Devices & access** owns an identity
     transition. Re-enter the catalog-driven local unlock path only after the
     user leaves the dashboard.
-- **Obsolete key cleanup**
-  - [Startup cleanup](simple-vault-migration.md#identity-and-provider-scope)
-    deletes the standalone `signing_seed` by key without reading it,
-    even when locked. Never compare, import or reseal it.
   - Require the selected app's sealed signer. A public key cannot restore
     a missing private key. Reject unsupported keyrings without replacing them.
 - **Local identity directory:** Use `identity_directory_v1`.

@@ -3,9 +3,8 @@
 `nook-web-extension` is Nook's browser-integration package. The toolbar icon
 opens the extension's side panel, docked at full height beside the page and
 open across tab switches. The panel uses the same passkey setup as the
-authentication tab. Unlock also requires a passkey. To replace an unsupported
-development keyring, enroll the extension in a fresh browser profile and
-pair it again. The website and extension have separate storage.
+authentication tab. Unlock also requires a passkey. The website and
+extension have separate storage.
 The panel lists the current site's saved items in one section per connected
 identity and vault. Each login has an explicit Fill. The panel also offers Open
 vault and Lock. Connecting an identity opens, or reuses, one Nook tab on the

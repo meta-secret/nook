@@ -108,8 +108,8 @@ Never write plaintext private keys, signing seeds or vault decryption
 keys to a database, even temporarily. Require a PRF-capable passkey
 for setup, unlock, changes, recovery, import and restore on the web
 and in the extension. Stop if the required PRF result is missing.
-Never use a standalone seed for signing or recovery. Delete obsolete
-singleton records by key before migration, without reading their values.
+Never use a standalone seed for signing or recovery. Leave unknown
+vault rows untouched and reject them during generation migration.
 The app key opens its sealed Ed25519 seed and authorized vault key
 envelopes. Public keys, identifiers and protocol metadata can remain
 readable. Neither a vault listing nor a cached signing public key
