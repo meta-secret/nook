@@ -757,13 +757,58 @@ mod tests {
     #[wasm_bindgen_test]
     fn keyring_header_rejects_malformed_or_oversize_records_and_ignores_entries()
     -> anyhow::Result<()> {
-        let current = serde_json::to_string(&LocalIdentityKeyring::empty())?;
+        let current = LocalIdentityKeyring::empty().encode()?;
         assert_eq!(
             KeyringReader::inspect(&JsString::from(current.as_str())),
             SimpleKeyringHeader::V2
         );
         for (data, expected) in [
-            (r#"[2,[]]"#, SimpleKeyringHeader::Unknown),
+            (
+                r#" {"data":{"entries":[{"version":3}]},"version":"V2"}"#,
+                SimpleKeyringHeader::V2,
+            ),
+            (r#"[1,[]]"#, SimpleKeyringHeader::Unknown),
+            (r#"["V2",{"entries":[]}]"#, SimpleKeyringHeader::Unknown),
+            (
+                r#"{"version":"V1","data":{"entries":[]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V3","data":{"entries":[]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":[[]]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":{}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":{"entries":[],"entries":[]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":{"entries":[]},"entries":[]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","version":1,"entries":[]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":{"entries":[]}}[]"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":2,"data":{"entries":[]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":2,"entries":[]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
             (
                 r#"{"version":0,"entries":[]}"#,
                 SimpleKeyringHeader::Unknown,

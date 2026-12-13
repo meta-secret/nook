@@ -406,10 +406,7 @@ mod browser_tests {
                 .origin()
                 .map_err(|_| anyhow::anyhow!("missing test origin"))?
         );
-        assert_eq!(
-            rp_id.as_ref().signed(),
-            &nook_core::CreationRpId::Unrecorded
-        );
+        assert_eq!(rp_id.signed(), &nook_core::CreationRpId::Unrecorded);
         assert_eq!(
             IdentityControlState::project(&log)?.public_name,
             IdentityPublicName::Unpublished
