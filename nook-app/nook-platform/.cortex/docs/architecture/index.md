@@ -4,7 +4,7 @@
   - Description: Local-first vault model; scalar `vault_version` sync retained as historical context
   - Status: Partially historical — provider sync superseded by vault-event-log.md (see the signed vault event log catalog below)
 - **[vault-architecture-modes.md](vault-architecture-modes.md)**
-  - Description: Vault modes and identity-control architecture
+  - Description: Vault modes and keyring-control architecture
   - Status: Implemented + target
 - **[sentinel-genesis.md](sentinel-genesis.md)**
   - Description: Provider-free Sentinel reverse onboarding, threshold policy, and atomic genesis
@@ -12,11 +12,11 @@
 - **[auth-providers.md](auth-providers.md)**
   - Description: Login gate, `nook_auth` sync-provider credentials, shared Drive/iCloud targets and authorized accounts, S3-compatible storage, OAuth origins
   - Status: Active
-- **[identity-vault-architecture.md](identity-vault-architecture.md)**
-  - Description: Identity and vault ownership boundaries
-  - Status: Implemented, including replicated identity control
-- **[provider-identity-decisions.md](provider-identity-decisions.md)**
-  - Description: Per-identity decisions on a sync provider: leave, add to this browser, ask to join, finish joining; setup actions; card presentation
+- **[keyring-vault-architecture.md](keyring-vault-architecture.md)**
+  - Description: Keyring and vault ownership boundaries
+  - Status: Implemented, including replicated keyring control
+- **[provider-keyring-decisions.md](provider-keyring-decisions.md)**
+  - Description: Per-keyring decisions on a sync provider: leave, add to this browser, ask to join, finish joining; setup actions; card presentation
   - Status: Implemented
 - **[vault-session-and-lock.md](vault-session-and-lock.md)**
   - Description: Lock session, vault vs sync providers, multi-vault model

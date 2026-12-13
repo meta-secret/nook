@@ -1,36 +1,39 @@
-# Identity Control Log
+# Keyring Control Log
 
 ## Overview
 
-**Status:** Implemented in `nook-event-log` (`identity_control`), the
-identity mount plan in `nook-core`, and browser storage and sync in
+**Status:** Implemented in `nook-event-log` (`keyring_control`), the
+keyring mount plan in `nook-core`, and browser storage and sync in
 `nook-wasm`.
 
-The identity control log is the replicated membership authority of one
-identity. Vaults are built on top of it: a vault belongs to exactly one
-identity, and an installation reaches a vault through the identity that owns it.
+The keyring control log is the replicated membership authority of one
+keyring. Vaults are built on top of it: a vault belongs to exactly one
+keyring, and an installation reaches a vault through the keyring that owns it.
 
 - **Records:** app-key members, recovery passphrase members, pending joins,
   revocations, per-vault DEK envelopes, and credential-free sync-provider
   mounts.
 - **Mechanics:** the vault log's canonical JSON, Ed25519 actor signatures, and
   causal DAG.
-- **Namespace:** its own remote and local namespace. Identity events never
-  enter a vault event set, and vault events never enter an identity event set.
+- **Namespace:** its own remote and local namespace. Keyring events never
+  enter a vault event set, and vault events never enter a keyring event set.
 
-See [identity-vault-architecture.md](../../../../.cortex/docs/architecture/identity-vault-architecture.md)
-for the identity and vault domain model and
+See [keyring-vault-architecture.md](../../../../.cortex/docs/architecture/keyring-vault-architecture.md)
+for the keyring and vault domain model and
 [vault-event-log.md](vault-event-log.md) for the vault log it composes with.
 
 ## Required actions
 
-### Sign every identity event as its actor
+### Sign every keyring event as its actor
 
-Each event body binds the identity it belongs to and the member that wrote it.
+Each event body binds the keyring it belongs to and the member that wrote it.
+Use `keyring_id` in Rust. Preserve `identity_id`, the `idn_` prefix and
+operation names such as `identity-created` in the signed representation.
+The provenance signature still uses the purpose `IdentityProvenanceV1`.
 
 - **Body fields**
   - `schema_version`: `1`.
-  - `identity_id`: the `idn_` identifier of the owning identity.
+  - `identity_id`: the `idn_` identifier of the owning keyring.
   - `actor_id`: SHA-256 digest of `actor_signing_public_key`.
   - `actor_signing_public_key`: the writer's Ed25519 key, hex encoded.
   - `parents`: every applicable head the writer observed.
@@ -42,33 +45,33 @@ Each event body binds the identity it belongs to and the member that wrote it.
 - **Genesis:** the parentless event holds exactly one `identity-created`
   operation, signed by the founder it names.
 
-Envelope validation rejects a wrong identity, an unsupported schema, a second
+Envelope validation rejects a wrong keyring, an unsupported schema, a second
 genesis, a malformed member tuple, or a bad signature before the event is
 indexed.
 
 **Prohibited:** accept a remote `member-renamed` event because its signature
-verifies, even though its `identity_id` names a different identity.
+verifies, even though its `identity_id` names a different keyring.
 
 **Required:** reject the event at envelope validation. A valid signature proves
-who wrote the bytes. It does not move the event into another identity's log.
+who wrote the bytes. It does not move the event into another keyring's log.
 
-### Reading an identity event envelope
+### Reading a keyring event envelope
 
 The signed body keeps `schema_version: 1`. Its canonical bytes determine
 the event ID and the provider path. Site hints stay outside those bytes.
 
-Persist `IdentityEventVersions::V2` directly in the
+Persist `KeyringEventVersions::V2` directly in the
 [family wire format](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#family-wire-format).
 Its `data` contains `body`, `signature` and `provenance`. Require
-`IdentityProvenanceVersions::V2` with explicit `Unrecorded` or `Recorded`
+`KeyringProvenanceVersions::V2` with explicit `Unrecorded` or `Recorded`
 evidence. A recorded relying party ID uses `CreationRpIdVersions::V1`.
 
-The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-an-identity-event)
+The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-a-keyring-event)
 is `2.0.0`. Reject flat events, unknown tags, missing or duplicate
 fields, extra envelope fields and malformed evidence. Never infer a
 site or silently discard evidence.
 
-### Site hints on identity events
+### Site hints on keyring events
 
 For `Recorded` provenance the actor supplies a second Ed25519 signature.
 It covers the purpose, event ID, origin, relying party ID state and
@@ -79,7 +82,7 @@ The signature authenticates the actor’s report. It cannot attest to
 the hardware or grant access.
 
 - **Source.** The browser can record its origin when it starts the
-  identity log or registers a vault. Registration can happen after vault
+  keyring log or registers a vault. Registration can happen after vault
   creation. Later syncs never supply missing hints.
 - **Public fields.** Folder readers can see the HTTP or HTTPS origin,
   including any nondefault port. It excludes credentials, paths, queries
@@ -107,7 +110,7 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
     signing seed.
 - **`member-joined-by-invite`**
   - Holds the `invite_id`, the joiner's member keys, the invite key's
-    signature over the identity id, the invite id, and those member keys, and
+    signature over the keyring id, the invite id, and those member keys, and
     one DEK grant per vault the invite carried.
   - It must be the event's only operation, and its actor must be the joiner's
     own signing key.
@@ -115,9 +118,9 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
 - **`member-join-requested`**
   - Holds the asking app key's member keys. It must be the event's only
     operation, signed by that key.
-  - A browser that cannot open the identity writes it for a fresh app key.
+  - A browser that cannot open the keyring writes it for a fresh app key.
 - **`member-approved`**
-  - Holds the joiner's member keys and one DEK grant per vault the identity
+  - Holds the joiner's member keys and one DEK grant per vault the keyring
     keeps, at each vault's current key epoch.
   - Holds the `device` the joiner runs on: `own`, or `same-as` a current
     member's `app_id`. An approved join request is `own`. The web app adds
@@ -125,7 +128,7 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
     from the web app's browser.
   - The device must not be the joiner's own `app_id`.
   - The projection counts one device per app member, except a member on
-    another current member's device. The identity's protection asks for a
+    another current member's device. The keyring's protection asks for a
     second device by that count, so the extension in the same browser does
     not satisfy it. A founder and an invite holder each run on a device of
     their own. A recovery passphrase is on no device and is never counted.
@@ -139,7 +142,7 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
     vault in the same event, so the recovery member holds every vault's
     current DEK. Vaults registered later wrap to it like any member.
   - Several labelled recovery passphrases may coexist.
-  - It is part of identity event schema `1`.
+  - It is part of keyring event schema `1`.
 - **`member-join-denied`**
   - Answers a pending request without admitting its app key.
 - **`member-revoked`**
@@ -148,7 +151,7 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
 - **`member-renamed`**
   - Replaces a member's label.
 - **`vault-registered`**
-  - Binds a vault `store_id` to the identity.
+  - Binds a vault `store_id` to the keyring.
   - Holds the vault's key epoch and DEK envelopes for every active member.
 - **`vault-dek-granted`**
   - Wraps one vault key epoch to every active member after a rotation.
@@ -164,14 +167,14 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
     its own key and region.
   - A provider row matches its mount by this record, whatever region the row
     signs with.
-  - The `s3` target uses identity event schema `1`.
+  - The `s3` target uses keyring event schema `1`.
 - **`identity-named`**
   - Seals the name to each active member's hybrid age recipient. It remains
     readable in authorized recovery.
 - **`identity-public-name-set`**
   - Holds a readable `name` string. Require trimmed, nonblank text with
     at most 80 Unicode characters and no control characters.
-  - An active app member signs the operation for this identity.
+  - An active app member signs the operation for this keyring.
 
 A member tuple carries `app_id`, the hybrid age recipient, the Ed25519
 signing public key, and a label. Validation derives `app_id` from the
@@ -187,7 +190,7 @@ requires.
 
 ### Readable keyring names in the signed log
 
-Readers of a sync folder can read the signed identity log. The log exposes
+Readers of a sync folder can read the signed keyring log. The log exposes
 device labels, public keys, wrapped DEKs, registered vault IDs, and
 credential-free mount targets. Vault names live in the local vault registry
 and encrypted vault metadata.
@@ -210,7 +213,7 @@ remain in the signed history.
 
 ### Authorize actors from causal history
 
-An event's actor must be an identity member in that event's causal past.
+An event's actor must be a keyring member in that event's causal past.
 
 - The genesis actor is a member from genesis onward.
 - `member-approved` makes the approved member's signer a member in every
@@ -252,9 +255,9 @@ the revoked app because it was applied last.
 survives when the revocation is its causal ancestor, so every replica agrees
 the app is revoked.
 
-### Project identity state deterministically
+### Project keyring state deterministically
 
-`IdentityControlState::project` folds applicable events in topological order.
+`KeyringControlState::project` folds applicable events in topological order.
 Ties break by event ID.
 
 - **Members:** the effective members with their latest labels, each of kind
@@ -274,7 +277,7 @@ Ties break by event ID.
 - **Mounts:** mounted records minus unmounted ones.
 - **Heads:** the applicable heads the next append extends.
 
-**Prohibited:** open a vault with whichever identity envelope was granted last
+**Prohibited:** open a vault with whichever keyring envelope was granted last
 when the vault has rotated its keys.
 
 **Required:** look up the envelope for the vault's own current key epoch. A
@@ -284,12 +287,12 @@ the DEK can close with `vault-dek-granted`.
 ### Store the log once per provider mount
 
 Every remote mount keeps one root, `meta-secret-nook`, with a folder per
-identity. An identity's folder holds its log in `log` and each vault it filed
+keyring. A keyring's folder holds its log in `log` and each vault it filed
 in a folder named by the store id. Events are immutable and content-addressed,
 so replicas converge by set union. `PlacedNamespace` owns the layout.
 
 - **Path-addressed providers (GitHub, local folder, S3)**
-  - Identity log: `meta-secret-nook/{identity_id}/log/events/{digest}.yaml`.
+  - Keyring log: `meta-secret-nook/{identity_id}/log/events/{digest}.yaml`.
   - Vault: `meta-secret-nook/{identity_id}/{store_id}/events/{digest}.yaml`.
   - S3 keeps the same paths as object keys below the mount's optional key
     prefix, `[prefix/]meta-secret-nook/...`. The
@@ -304,33 +307,33 @@ so replicas converge by set union. `PlacedNamespace` owns the layout.
     `vault:{store_id}:{identity_id}`, so one log can be listed and deleted on
     its own, and a vault is found by its store id prefix.
 - **Filing a vault**
-  - A vault is filed once, under the identity that first writes it to the
-    provider, and stays in that folder. An identity that later shares the
+  - A vault is filed once, under the keyring that first writes it to the
+    provider, and stays in that folder. A keyring that later shares the
     vault reads and writes it there.
   - Sync finds the vault's folder by store id (`VaultPlacement`). A vault the
-    provider does not hold yet is filed under the identity of this
-    installation's unlocked app key. A vault found in two identity folders
+    provider does not hold yet is filed under the keyring of this
+    installation's unlocked app key. A vault found in two keyring folders
     stops sync, because choosing one would fork its log.
 - **Browser**
   - `nook_db.events` holds `identity_event:{identity_id}:{event_id}` rows and
     an `identity_event_index:{identity_id}` index in one transaction.
 
 - **Discovery**
-  - `EventLogNamespaceKind` lists the identities or vaults a target holds.
-  - Recovering from a provider lists the identities it keeps, each with one
+  - `EventLogNamespaceKind` lists the keyrings or vaults a target holds.
+  - Recovering from a provider lists the keyrings it keeps, each with one
     decision, as
-    [identity decisions](../../../../.cortex/docs/architecture/provider-identity-decisions.md)
+    [keyring decisions](../../../../.cortex/docs/architecture/provider-keyring-decisions.md)
     describe. Their vault namespaces feed the summary that
     [provider vault listing](vault-event-log.md#provider-vault-listing)
     describes; no vault is opened on its own.
-- **Identity sync**
-  - List each mount's identity namespace, fetch missing events, validate them,
+- **Keyring sync**
+  - List each mount's keyring namespace, fetch missing events, validate them,
     and union them locally.
   - Put every local event the mount lacks.
   - Report a failed mount on the Sync page; the next sync retries it.
 
-**Prohibited:** store identity events in a vault namespace or vault events in
-the identity namespace.
+**Prohibited:** store keyring events in a vault namespace or vault events in
+the keyring namespace.
 
 **Required:** address every log through `EventLogLocation`; there is no shared
 event root.
@@ -365,40 +368,40 @@ approves a new app key on its own device or revokes itself.
 
 ### Start the log with its founder
 
-An identity with no control log gets one when this installation first needs it:
+A keyring with no control log gets one when this installation first needs it:
 the founder-signed `identity-created` genesis. Each vault joins the log as it
 opens here (`vault-registered`, wrapped to this member), and every other app
 joins with a one-time invite a member issued. Vault rosters never become
-identity members on their own.
+keyring members on their own.
 
 ## Prohibited actions
 
-- Do not let a provider credential or an enrollment code grant identity
+- Do not let a provider credential or an enrollment code grant keyring
   membership.
 - Do not let a recovery passphrase do more than a recovery member may: approve
   a new app key on its own device, or revoke itself.
-- Do not accept an identity event whose actor is not an identity member in its
+- Do not accept a keyring event whose actor is not a keyring member in its
   causal past, except a self-signed join that holds an issued invite or a
   self-signed join request.
-- Do not store identity events in a vault namespace or vault events in the
-  identity namespace.
+- Do not store keyring events in a vault namespace or vault events in the
+  keyring namespace.
 - Do not persist private app keys, signing seeds, or plaintext DEKs in the
-  identity log. The one exception is a recovery member's hybrid age identity
+  keyring log. The one exception is a recovery member's hybrid age identity
   secret and signing seed, sealed under its generated words with age scrypt
   at work factor 18 in `recovery-key-added`.
 
 ## Testing requirements
 
-Behavior-focused Rust tests cover the log in
-`nook-event-log/src/identity_control/tests.rs`,
-`nook-event-log/src/location.rs`, and `nook-event-log/src/graph/roster.rs`.
+Behavior-focused Rust tests live beside the [builder](../../../src/keyring_control/builder.rs),
+[graph](../../../src/keyring_control/graph.rs), [wire types](../../../src/keyring_control/wire.rs),
+[locations](../../../src/location.rs) and [vault roster](../../../src/graph/roster.rs).
 
 - **Envelope revisions and signed bytes**
-  ([storage tests](../../../src/identity_control/wire/storage.rs))
+  ([storage tests](../../../src/keyring_control/wire/storage.rs))
   - `current_envelope_preserves_signed_bytes_and_rejects_flat_events`
   - `only_tagged_current_events_with_explicit_evidence_are_accepted`
 - **Independently versioned evidence**
-  ([provenance tests](../../../src/identity_control/provenance.rs))
+  ([provenance tests](../../../src/keyring_control/provenance.rs))
   - `annotated_and_unrecorded_copies_retain_the_signed_body_event_id_and_deduplication`
 - **Founder genesis, approval with DEK wrapping, member actions**
   - `approval_wraps_every_owned_vault_dek_to_the_joiner`
@@ -414,33 +417,34 @@ Behavior-focused Rust tests cover the log in
   - `denied_and_rerequested_joins_follow_causal_resolution`
 - **Join by request: asking, answering, completing** (nook-core)
   - `a_locked_browser_asks_once_and_its_request_waits_for_a_member`
-  - `a_join_request_is_approved_with_every_vault_dek_of_the_identity`
+  - `a_join_request_is_approved_with_every_vault_dek_of_the_keyring`
   - `only_a_member_holding_every_vault_dek_can_approve`
   - `a_denied_request_adds_nothing`
-  - `completion_adds_the_identity_under_its_original_id_beside_the_one_in_use`
+  - `completion_adds_the_keyring_under_its_original_id_beside_the_one_in_use`
 - **Revocation, envelope removal, rewrap after rotation**
   - `revocation_drops_envelopes_and_blocks_later_actions`
 - **Concurrent revoke versus reapproval**
   - `concurrent_revocation_wins_over_concurrent_reapproval`
 - **Order independence and pending parents**
   - `projection_is_independent_of_delivery_order_and_resolves_pending_parents`
-- **Identity binding, forged genesis, tampering**
-  - `envelopes_bind_to_one_identity_and_one_founder_genesis`
+- **Keyring binding, forged genesis, tampering**
+  - `envelopes_bind_to_one_keyring_and_one_founder_genesis`
 - **Remote namespaces**
-  - `vault_and_identity_namespaces_never_overlap`
-  - `namespace_ids_are_read_back_from_paths_and_tags`
-- **Historical sealed identity name and authorized recovery**
-  - `the_identity_name_is_sealed_to_every_member_including_one_joining`
+  - `vaults_sit_in_their_keyring_folder_beside_its_log`
+  - `only_event_files_directly_under_a_namespace_name_it`
+  - `cloudkit_tags_carry_both_ids_and_find_a_vault_by_prefix`
+- **Historical sealed keyring name and authorized recovery**
+  - `the_keyring_name_is_sealed_to_every_member_including_one_joining`
   - `the_log_name_wins_and_reaches_every_member` (nook-core)
 - **Provider listing facts and access checks** (nook-core)
   - `a_signed_log_tells_its_devices_their_newest_join_and_its_vaults`
   - `a_folder_without_log_events_has_no_facts_and_a_damaged_log_fails`
   - `the_log_tells_this_browser_where_its_join_request_stands`
-  - `the_member_passkey_opens_its_identity_and_every_vault_it_keeps`
-  - `another_passkey_opens_no_identity_and_no_vault`
+  - `the_member_passkey_opens_its_keyring_and_every_vault_it_keeps`
+  - `another_passkey_opens_no_keyring_and_no_vault`
 - **Recovery passphrases: every vault DEK, several coexisting, restricted
   signer, no device, rotation after removal**
-  (`identity_control/recovery.rs`)
+  (`keyring_control/recovery.rs`)
   - `a_recovery_passphrase_holds_every_vault_dek_including_later_ones`
   - `several_labelled_recovery_passphrases_coexist`
   - `a_recovery_passphrase_approves_a_new_app_key_that_opens_every_vault`

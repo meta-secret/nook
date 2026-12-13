@@ -247,7 +247,7 @@ Reachable external reexports and inherited methods must pass before staged crate
 - [x] `sentinel_genesis` command — typed participant count and threshold
 - [x] `sentinel_unlock` — validated `SentinelUnlockVersion`
 - [x] `sentinel_onboarding` — validated `SentinelOnboardingVersion`
-- [x] `identity` — `IdentityControlEpoch`
+- [x] `keyring` — `KeyringControlEpoch`
 - [x] password generation — `PasswordCharacterCount` for requested length
 - [x] passkey secrets — validated `PasskeySecretVersion`
 - [x] passkey secrets — `PasskeySignatureCount`

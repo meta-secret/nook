@@ -39,7 +39,7 @@ deployment behavior. Encryption at rest does not remove those dependencies.
 - **Vault keys**
   - `secrets_key` encrypts secret values.
   - `members_key` protects membership catalog material.
-  - Identity-owned envelopes distribute current keys to authorized apps.
+  - Keyring-owned envelopes distribute current keys to authorized apps.
 - **App encryption identity**
   - Uses a hybrid age identity (ML-KEM-768 + X25519) to open recipient envelopes.
   - The private identity is passkey-derived or passkey-wrapped
@@ -52,7 +52,7 @@ deployment behavior. Encryption at rest does not remove those dependencies.
   - Each recovery path has its own format and acceptance rules.
 - **Provider credentials**
   - Replication credentials are sealed locally.
-  - They authorize storage transport. They do not prove identity membership or
+  - They authorize storage transport. They do not prove keyring membership or
     grant vault decryption by themselves.
 
 ## Trust boundaries
@@ -159,7 +159,7 @@ the stronger local evidence.
 
 1. An app owns a hybrid age encryption identity and a separate Ed25519 event
    signer.
-2. An identity owns vault key envelopes for authorized apps.
+2. A keyring owns vault key envelopes for authorized apps.
 3. A vault uses separate `secrets_key` and `members_key` values.
 4. Secret records are encrypted under vault key material.
 5. Membership changes and security triggers update authorization history and
@@ -169,12 +169,12 @@ The following values are intentionally not interchangeable:
 
 - provider credential and app identity;
 - app encryption key and event-signing key;
-- identity and vault;
+- keyring and vault;
 - vault identifier and vault key;
 - public device metadata and verified key possession; and
 - encrypted replica and trusted materialized state.
 
-See [Identity, app keys, passkeys, and vault keys](../../../../nook-app/nook-platform/.cortex/docs/architecture/identity-vault-architecture.md)
+See [Keyring, app keys, passkeys, and vault keys](../../../../nook-app/nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md)
 for the full ownership model.
 
 ## Encryption and integrity layers

@@ -250,8 +250,8 @@ retained roster; event replay therefore never silently discards Sentinel members
 ## Sync and Access
 
 Sync is a post-genesis backup/replication concern for both vault types. A
-vault reaches another browser only with its recovered or joined identity, as
-[recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+vault reaches another browser only with its recovered or joined keyring, as
+[recover a keyring from a sync provider](keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
 states:
 
 - **Simple access:** fetch the encrypted vault, then use an enrolled device key
@@ -260,8 +260,8 @@ states:
   require an enrolled participant share plus a valid quorum ceremony. Provider
   credentials alone grant storage access, not Sentinel access.
 
-Identity recovery and vault creation are separate top-level workflows. Opening
-a vault that arrived with the identity detects its type from validated
+Keyring recovery and vault creation are separate top-level workflows. Opening
+a vault that arrived with the keyring detects its type from validated
 metadata and routes to the matching access ceremony. Sentinel genesis itself
 does not require a provider.
 

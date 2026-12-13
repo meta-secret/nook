@@ -52,7 +52,7 @@ flowchart TD
         Wasm --> I18n
         Wasm --> Common
         EventLog --> Common
-        EventLog --> Auth2["nook-auth2<br/>(identity and vault authorization)"]
+        EventLog --> Auth2["nook-auth2<br/>(keyring and vault authorization)"]
         EventLog --> Replication["nook-replication<br/>(causal DAG mechanics)"]
         Auth2 --> I18n
         Auth2 --> Common
@@ -69,7 +69,7 @@ flowchart TD
 
 ### Security-domain model
 
-Nook separates identity management from encrypted vault storage:
+Nook separates keyring management from encrypted vault storage:
 
 ```mermaid
 flowchart TD
@@ -81,15 +81,15 @@ flowchart TD
         Passkey -->|"derives or unwraps"| AppKey
     end
 
-    subgraph IdentityDomain["Identity Domain"]
-        Identity["Identity (A, B, ...)"]
-        IdentityLog["Encrypted Identity Control Log<br/>(Members, public keys, passkey records)"]
+    subgraph KeyringDomain["Keyring Domain"]
+        Keyring["Keyring (A, B, ...)"]
+        KeyringLog["Signed Keyring Control Log<br/>(Members, public keys, mounts)"]
         DekEnvelopes["Per-Vault DEK Envelopes<br/>(DEK encrypted to App Public Keys)"]
 
-        Person -->|"owns or selects"| Identity
-        Identity -->|"governed by"| IdentityLog
-        Identity -->|"generates & holds"| DekEnvelopes
-        AppKey -.->|"public key member in"| IdentityLog
+        Person -->|"owns or selects"| Keyring
+        Keyring -->|"governed by"| KeyringLog
+        Keyring -->|"generates & holds"| DekEnvelopes
+        AppKey -.->|"public key member in"| KeyringLog
         AppKey -->|"unwraps DEK from"| DekEnvelopes
     end
 
@@ -97,41 +97,41 @@ flowchart TD
         Vault["Vault (store_id)"]
         VaultLog["Encrypted Vault Event Log<br/>(Secrets, event DAG, projection)"]
 
-        Identity -->|"authorizes & owns"| Vault
+        Keyring -->|"authorizes & owns"| Vault
         Vault -->|"contains"| VaultLog
         DekEnvelopes -->|"provides DEK to decrypt"| VaultLog
     end
 
     subgraph ReplicationDomain["Replication Transport"]
         Provider["Replication Provider<br/>(GitHub, Drive, etc.)"]
-        Provider -->|"syncs"| IdentityLog
+        Provider -->|"syncs"| KeyringLog
         Provider -->|"syncs"| VaultLog
     end
 ```
 
-- **Identity:** An identity is a logical account.
-  - It possesses passkeys and therefore app keys.
+- **Keyring:** A keyring is a logical account.
+  - It authorizes members by their app public keys.
   - It owns each vault DEK.
-  - One person may use multiple identities.
-- **Browser application:** A browser application holds a local identity keyring.
-  - Each local identity owns one independently protected app private key
+  - One person may use multiple keyrings.
+- **Browser application:** A browser application holds a local key store.
+  - Each local keyring owns one independently protected app private key
     (`app_id`).
   - A browser application may retain multiple wrapped app keys.
   - Protect and unlock app keys only with a WebAuthn PRF passkey.
   - The browser extension is a separate application with its own app key.
-  - Identity records replicate app public keys and passkey credential records.
-  - Private app keys remain local.
+  - The keyring log replicates members' public keys.
+  - Passkey credential records and private app keys remain local.
 - **Vault:** A vault owns its `store_id`, secret ciphertext, signed event log,
   and projection.
-  - It cannot exist without an authorizing identity.
+  - It cannot exist without an authorizing keyring.
   - It cannot hold a DEK by itself.
   - Passwords are vault content.
 - **Provider:** A provider is a caller-supplied replication adapter.
-  - It is never an identity or unlock factor.
+  - It is never a keyring or unlock factor.
   - Its credentials stay sealed to a local app key.
 
 The normative model is in
-[identity-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md).
+[keyring-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md).
 
 ---
 
@@ -148,7 +148,7 @@ Detailed package design, module breakdowns, and service boundaries live in
   migration requests. Each [owning crate](packages.md#persisted-type-ownership)
   declares its persisted family enums, conversions and `curr()` implementations.
 - **`nook-i18n` (Localization):** Owns the translation runtime and assembles locale bundles from feature-owned messages.
-- **`nook-auth2` (Identity & Authorization):** Owns logical identities, app-key derivation, passkey PRF wrapping, and per-vault DEK authorization envelopes.
+- **`nook-auth2` (Keyring & Authorization):** Owns logical keyrings, app-key derivation, passkey PRF wrapping, and per-vault DEK authorization envelopes.
 - **`nook-replication` (Replication Mechanics):** Owns causal DAG index calculations, topological event ordering, and provider-agnostic replica repair.
 - **`nook-event-log` (Signed Vault History):** Owns content-addressed event encoding, Ed25519 signatures, authorization graphs, and encrypted projection state.
 - **`nook-core` (Application Domain Core):** Owns vault application services, sync reconciliation, crypto operations, search indexing, and domain workflows.
@@ -174,7 +174,7 @@ Nook operates on three primary data flows: multi-device vault unlock, incrementa
 
 ### Multi-Device Vault Unlock & Hydration
 
-1. **Device Identity Unlock:** The client performs a WebAuthn PRF ceremony or local credential check to unwrap the local private app key into ephemeral memory.
+1. **Device Identity Unlock:** The client uses a WebAuthn PRF ceremony to derive or unwrap the local private app key into ephemeral memory.
 2. **Authorization Key Retrieval:** The unlocked device key retrieves the vault Data Encryption Key (DEK) and membership keys from the authorization envelope.
 3. **Session Hydration:** The in-memory domain database decrypts stored secret records into typed session state.
 4. **Sync Reconciliation:** The client reconciles local projection heads against remote replication provider event logs.
@@ -230,12 +230,12 @@ when a change crosses crates.
 - **Vault-coupled joins**
   - **Format:** YAML `joins:` list
   - **Location:** Transient device join wire
-- **Local identity keyring**
-  - **Format:** A tagged V2 keyring holds V2 passkey records and
+- **Local key store**
+  - **Format:** `LocalKeyStoreV2` holds V2 passkey records and
     sealed signer seeds. Each record carries derivation metadata or a
     wrapped hybrid age app key.
   - **Location:** IndexedDB `local_identity_keyring_v1`
-- **[Identity directory](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#local-directory-phase)**
+- **[Keyring directory](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md#local-directory-phase)**
   - Public membership and local selection use the V1 JSON format.
     The IndexedDB key `identity_directory_v1` identifies the version.
 - **Replication-provider connections**
@@ -258,18 +258,18 @@ Vault revision detail:
 
 Authorization and membership detail:
 
-- The identity control log owns membership, app public keys and
+- The keyring control log owns membership, app public keys and
   per-vault DEK envelopes.
 - The projection caches `auth:` envelopes for `secrets_key` and
   `members_key` and `members:` rows encrypted with `members_key`.
-  These rows cannot establish identity membership.
-- Vault creation requires an identity, an app key and a DEK.
+  These rows cannot establish keyring membership.
+- Vault creation requires a keyring, an app key and a DEK.
 
 App key detail:
 
 - Standard mode derives the app key from a passkey PRF. High security
   wraps a fresh installation-specific app key locally.
-- Identity records sync only app public keys and passkey records.
+- Keyring records sync only app public keys and passkey records.
 
 Provider connections detail:
 
@@ -281,7 +281,7 @@ Provider connections detail:
 - [auth-providers.md](../../../nook-platform/.cortex/docs/architecture/auth-providers.md): Login UX and sync-provider credential persistence.
 - [vault-event-log.md](../../../nook-platform/nook-event-log/.cortex/docs/architecture/vault-event-log.md): Provider event-log sync.
 - [unified-vault.md](../../../nook-platform/.cortex/docs/architecture/unified-vault.md): Local-first vault architecture (scalar sync historical).
-- [identity-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md): Identity, onboarding, grant, and provider ownership.
+- [keyring-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md): Keyring, onboarding, grant, and provider ownership.
 
 YAML payload sections:
 

@@ -146,7 +146,7 @@ It never deletes:
     cancelled passkey attempts.
 - **Gate meaning:** Present **Device setup — Step 1 of 2**, not vault login.
   - Explain that it prepares or unlocks the browser's protected device identity.
-  - Explain that vault selection, vault creation, or identity recovery follows.
+  - Explain that vault selection, vault creation, or keyring recovery follows.
   - Require passkey PRF for setup, unlock and changes to protection.
   - Vault creation reuses that persisted choice and does not render another
     selector.
@@ -158,7 +158,7 @@ It never deletes:
   - Never auto-create after failed or cancelled authentication. WebAuthn cannot
     reliably distinguish no matching passkey from cancellation, timeout, or
     authenticator refusal.
-- **Known passkey protection:** When the selected keyring entry's
+- **Known passkey protection:** When the selected local key store entry's
   `wrappedAppKey` identifies passkey protection, use the gate only for
   retry or recovery after failed direct authorization.
   - Show authorization only and never render passkey creation.
@@ -172,9 +172,9 @@ It never deletes:
 
 - **Multiple local vaults** → vault picker (`login-vault-picker`); unlock chosen vault.
 - **Single local vault** → unlock with device keys.
-- **No local vault yet** → create on device, or recover or join an identity
+- **No local vault yet** → create on device, or recover or join a keyring
   from a sync provider; its vaults come with it, as
-  [recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+  [recover a keyring from a sync provider](keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
   states. Choosing Simple creates locally. Choosing Sentinel starts
   the pre-vault reverse-onboarding ceremony in
   [sentinel-genesis.md](sentinel-genesis.md).
@@ -237,7 +237,7 @@ It never deletes:
 - **Login gate**
   - **Behavior:** Vault picker when >1 vault: open / create new; provider recovery is the keyrings page's **Recover keyring**
 - **Sync providers**
-  - **Behavior:** Mount the identity; each replicates every vault of it in that vault's own namespace
+  - **Behavior:** Mount the keyring; each replicates every vault of it in that vault's own namespace
 - **Lock / switch**
   - **Behavior:** Clears session; vault chooser when multiple vaults exist
 
@@ -254,15 +254,15 @@ Vault projection caches use `vault:{store_id}`. Code: `nook-app/nook-platform/no
 - **Replicate this vault**
   - **Correct action:** Settings → Sync providers → Add GitHub / Drive
 - **Bring vaults kept elsewhere to this browser**
-  - **Correct action:** Keyrings page → **Recover keyring**; recover the identity with its passkey or a recovery passphrase, or ask to join it. Its vaults come with it
-- **Provider or folder holds several identities**
-  - **Correct action:** Nook lists the identities, each with its device and vault counts and one decision. See [provider-identity-decisions.md](provider-identity-decisions.md)
-- **Provider holds another identity**
+  - **Correct action:** Keyrings page → **Recover keyring**; recover the keyring with its passkey or a recovery passphrase, or ask to join it. Its vaults come with it
+- **Provider or folder holds several keyrings**
+  - **Correct action:** Nook lists the keyrings, each with its device and vault counts and one decision. See [provider-keyring-decisions.md](provider-keyring-decisions.md)
+- **Provider holds another keyring**
   - **Correct action:** Recover it or ask to join it; none of its vaults is imported or opened on its own
 
-A sync provider keeps identities, not vaults, as
-[recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
-states. A second vault of the identity writes beside the first in its own
+A sync provider keeps keyrings, not vaults, as
+[recover a keyring from a sync provider](keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+states. A second vault of the keyring writes beside the first in its own
 namespace (`meta-secret-nook/{identity_id}/{store_id}/`); Nook never merges
 unrelated vaults. See [unified-vault.md](unified-vault.md).
 
@@ -273,9 +273,9 @@ unrelated vaults. See [unified-vault.md](unified-vault.md).
 - **Header Lock / Switch vault**
   - **Purpose:** End session; switch vault when multiple exist
 - **Login gate chooser**
-  - **Purpose:** Vault picker, create local vault, or recover an identity from a sync provider
+  - **Purpose:** Vault picker, create local vault, or recover a keyring from a sync provider
 - **Settings → Sync providers**
-  - **Purpose:** Manage the identity's mounts; one the open vault's mode cannot use is marked unavailable for it
+  - **Purpose:** Manage the keyring's mounts; one the open vault's mode cannot use is marked unavailable for it
 - **Settings → Delete local vault data**
   - **Purpose:** Remove every Nook vault and credential persisted by this browser; remote replicas remain
 

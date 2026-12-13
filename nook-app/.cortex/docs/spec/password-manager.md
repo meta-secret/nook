@@ -330,7 +330,7 @@ data:
 ### D. GitHub Repository Adapter
 
 - **Repository:** `{username}/nook` (auto-created if missing).
-- **Event Path:** `meta-secret-nook/{identity_id}/{store_id}/events/{base64url_sha256_digest}.yaml`, in the folder of the identity that filed the vault
+- **Event Path:** `meta-secret-nook/{identity_id}/{store_id}/events/{base64url_sha256_digest}.yaml`, in the folder of the keyring that filed the vault
 - **Endpoint:** `https://api.github.com/repos/{username}/nook/contents/meta-secret-nook/{identity_id}/{store_id}/events/{base64url_sha256_digest}.yaml`
 - **Authentication:** `Authorization: Bearer {pat}`
 - **Encoding:** Event content is pretty-printed UTF-8 YAML; GitHub API stores base64 in transit.
@@ -344,7 +344,7 @@ data:
 - **Format:** Age ASCII armor (`age` crate with `armor` feature).
 - **Session crypto:** `VaultCrypto` in `nook-core` derives scrypt identity/recipient once per connect and reuses them.
 - **Work factor:** New encryptions use scrypt `N = 2^15` (`PROGRAMMATIC_SCRYPT_LOG_N`) because the vault key is high-entropy random hex, not a human passphrase. Existing records decrypt using the factor embedded in each age stanza.
-- **Key generation:** The identity owns the vault DEK and seals it to authorized app keys.
+- **Key generation:** The keyring owns the vault DEK and seals it to authorized app keys.
 - **Incremental save path:** WASM keeps `stored_armored: HashMap<key, armored_value>`. Saves serialize the cache to YAML without re-encrypting unchanged records.
 
 ### Vault access diagnostics

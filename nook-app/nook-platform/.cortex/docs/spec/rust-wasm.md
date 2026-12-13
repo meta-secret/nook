@@ -167,6 +167,14 @@ or import adapter. An archived schema never enables a reader.
 
 ## 4. Typed WASM boundary (`nook-app/nook-platform/nook-wasm/src/types.rs`)
 
+Follow the [keyring vocabulary](../architecture/keyring-vault-architecture.md#normative-vocabulary)
+in Rust types, modules, files, WASM exports, TypeScript and Svelte. Use
+`KeyringId`, `keyring_id` and `keyringId` for the same value. Keep `Keyring`,
+`KeyringDirectoryV1` and `LocalKeyStoreV2` distinct. Do not add aliases.
+Preserve signed bytes, storage keys and published fields with explicit
+Serde names at their boundaries. Keep device identities, OAuth account
+identities and `IdentityDocument` distinct from keyrings.
+
 **Use Rust-derived ABI types instead of authored raw `JsValue` for application
 data shapes.** Use `#[wasm_bindgen]` classes for object-owned boundaries. Use
 `Tsify` with `from_wasm_abi` when the declared ABI is a structural DTO.

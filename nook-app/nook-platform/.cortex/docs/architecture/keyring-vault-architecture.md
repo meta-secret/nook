@@ -1,21 +1,21 @@
-# Identity, App Keys, Passkeys, and Vault DEKs
+# Keyring, App Keys, Passkeys, and Vault DEKs
 
 ## Overview
 
 **Status:** Implemented.
-The local identity directory, identity-owned DEKs, and the replicated
-[identity control log](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md)
-are implemented. Device onboarding and sync-provider mounts are identity-level.
+The local keyring directory, keyring-owned DEKs, and the replicated
+[keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md)
+are implemented. Device onboarding and sync-provider mounts are keyring-level.
 
-Nook distinguishes a person, identities, passkeys, app keys, sync providers,
+Nook distinguishes a person, keyrings, passkeys, app keys, sync providers,
 and vaults. None of these names are interchangeable.
 
 ## Normative vocabulary
 
 - **Person / user**
-  - **Meaning:** The human operator. One person may own or join multiple identities.
-- **Identity**
-  - **Meaning:** Logical authorization subject. It possesses passkeys and therefore app keys. It owns per-vault DEKs.
+  - **Meaning:** The human operator. One person may own or join multiple keyrings.
+- **Keyring**
+  - **Meaning:** Logical authorization subject. Its members hold grants for the vaults it controls.
 - **Passkey / device key**
   - **Meaning:** A WebAuthn PRF credential protects the local app key.
 - **App key**
@@ -23,12 +23,22 @@ and vaults. None of these names are interchangeable.
 - **`app_id`**
   - **Meaning:** Stable id for one app-key installation. Use `AppId` in Rust.
 - **Installation**
-  - **Meaning:** Browser-origin or extension storage context that holds one app private key.
+  - **Meaning:** Browser-origin or extension storage context that holds one protected app private key per local keyring.
 - **Sync-provider mount**
-  - **Meaning:** Replication transport for an identity control log or vault event log. Not authority.
+  - **Meaning:** Replication transport for a keyring control log or vault event log. Not authority.
 - **Vault**
-  - **Meaning:** Encrypted secret event log addressed by `store_id`. It cannot exist without an authorizing identity.
+  - **Meaning:** Encrypted secret event log addressed by `store_id`. It cannot exist without an authorizing keyring.
 
+Use `Keyring` for this subject throughout Rust, WASM and the app. A
+`KeyringId` identifies it and a `KeyringMember` binds an app's public keys.
+`KeyringDirectoryV1` records local keyrings and the current selection.
+`LocalKeyStoreV2` holds protected app and signing keys for this installation.
+`KeyringEvent` records signed changes. `KeyringControlEpoch` tracks keyring
+authority separately from each vault's key epoch.
+
+Use the same terms in modules, files, fields, APIs and tests. Keep published
+names at the wire boundary only. For example, `Keyring.keyring_id` serializes
+as `identity_id` and `KeyringDirectoryV1.keyrings` as `identities`.
 Preserve `device_id` where a signed wire format uses that field.
 Do not expose a second Rust name for the same installation.
 
@@ -44,15 +54,15 @@ flowchart TD
         Passkey -->|"derives or unwraps"| AppKey
     end
 
-    subgraph IdentityDomain["Identity Domain"]
-        Identity["Identity (A, B, ...)"]
-        IdentityLog["Signed Identity Control Log<br/>(Members, public keys, mounts)"]
+    subgraph KeyringDomain["Keyring Domain"]
+        Keyring["Keyring (A, B, ...)"]
+        KeyringLog["Signed Keyring Control Log<br/>(Members, public keys, mounts)"]
         DekEnvelopes["Per-Vault DEK Envelopes<br/>(DEK encrypted to App Public Keys)"]
 
-        Person -->|"owns or joins 0..n"| Identity
-        Identity -->|"governed by"| IdentityLog
-        Identity -->|"generates & owns"| DekEnvelopes
-        AppKey -.->|"public key registered in"| IdentityLog
+        Person -->|"owns or joins 0..n"| Keyring
+        Keyring -->|"governed by"| KeyringLog
+        Keyring -->|"generates & owns"| DekEnvelopes
+        AppKey -.->|"public key registered in"| KeyringLog
         AppKey -->|"unwraps DEK from"| DekEnvelopes
     end
 
@@ -60,32 +70,32 @@ flowchart TD
         Vault["Vault (store_id)"]
         VaultLog["Encrypted Vault Event Log<br/>(Secrets, event DAG, projection)"]
 
-        Identity -->|"authorizes & owns"| Vault
+        Keyring -->|"authorizes & owns"| Vault
         Vault -->|"contains"| VaultLog
         DekEnvelopes -->|"provides DEK to decrypt"| VaultLog
     end
 
     subgraph ReplicationDomain["Replication Transport"]
         Provider["Replication Provider<br/>(GitHub, Drive, etc.)"]
-        Provider -->|"syncs"| IdentityLog
+        Provider -->|"syncs"| KeyringLog
         Provider -->|"syncs"| VaultLog
     end
 ```
 
-## Identity domain
+## Keyring domain
 
-An identity is a logical account.
-A person may keep separate identities for personal, work, family, or recovery
+A keyring is a logical account.
+A person may keep separate keyrings for personal, work, family, or recovery
 contexts.
 
-An identity must have a protected local app key before it may create
+A keyring must have a protected local app key before it may create
 a vault. Require a passkey to establish, change or unlock protection.
-The app public key is a member of the identity.
+The app public key is a member of the keyring.
 
-The [identity control log](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md)
+The [keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md)
 owns:
 
-- a stable identity id;
+- a stable keyring id;
 - app-key members (`app_id`, hybrid age recipient, Ed25519 signing
   public key, label), one-time invites, and revocations;
 - zero or more labelled recovery passphrases: members on no device whose
@@ -97,26 +107,26 @@ owns:
 Passkey credential records stay in local storage. Vault names live in the
 local vault registry and encrypted vault metadata. An explicitly named
 keyring can publish its name in the
-[signed identity log](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#readable-keyring-names-in-the-signed-log).
+[signed keyring log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#readable-keyring-names-in-the-signed-log).
 
-Private app keys never enter the replicated identity record. A recovery
+Private app keys never enter the replicated keyring record. A recovery
 passphrase's keys enter it only sealed under its words; see
 [recover a keyring with a recovery passphrase](#recover-a-keyring-with-a-recovery-passphrase).
-The `local_identity_keyring_v1` record binds each identity ID to
+The `local_identity_keyring_v1` record binds each keyring ID to
 passkey derivation metadata or one wrapped app key.
 Each entry also stores an app-key-sealed event-signing seed.
-The browser writes the keyring and directory in one IndexedDB transaction.
-Identity-sealed sync-provider snapshots use the same app ID as their storage
-scope. Switching identities cannot attempt to open another identity's provider
+The browser writes the local key store and directory in one IndexedDB transaction.
+App-key-sealed sync-provider snapshots use the same app ID as their storage
+scope. Switching keyrings cannot attempt to open another keyring's provider
 credentials or overwrite them.
-After an Add identity protection action persists and adopts another app key,
+After an Add keyring protection action persists and adopts another app key,
 the browser clears the prior decrypted provider grants and provider drafts.
 Cancellation or failure preserves the prior session.
 Activation requires a protected signer bound to the unlocked app key.
 The event-log session caches only the signing public key for preliminary
-checks and history. Open the signer from the protected keyring for each
+checks and history. Open the signer from the protected local key store for each
 signature, including genesis. Stop if protection disappears or changes.
-Extension import binds the grant's protected local identity before importing
+Extension import binds the grant's protected local key store entry before importing
 event bytes or provider state. A blocked activation leaves both untouched.
 An extension grant imported for another app ID becomes the persisted local
 selection. Any different unlocked app-key session is cleared before import
@@ -124,11 +134,11 @@ success so extension status cannot claim a usable session for the wrong grant.
 
 ### Local directory phase
 
-The IndexedDB key `identity_directory_v1` selects `IdentityDirectoryV1`.
+The IndexedDB key `identity_directory_v1` selects `KeyringDirectoryV1`.
 The original JSON has no version field. Keep this key bound to that
-shape. The protected keyring has its own format and version.
+shape. The protected local key store has its own format and version.
 
-The [Rust owner](../../../nook-auth2/src/auth/identity_directory.rs)
+The [Rust owner](../../../nook-auth2/src/auth/keyring_directory.rs)
 resolves the typed directory with `.curr()` before validating it.
 A member's signing public key keeps the original V1 scalar encoding
 when present. Reading the directory or checking it during a browser
@@ -136,70 +146,70 @@ layout migration never rewrites it.
 
 The directory stores the following values.
 
-- Zero or more `IdentityRecord` values. A fresh record can reserve its
-  app key for [join requests](provider-identity-decisions.md#ask-to-join).
+- Zero or more `Keyring` values. A fresh record can reserve its
+  app key for [join requests](provider-keyring-decisions.md#ask-to-join).
   The optional `reserved_joins` list stores only signed join request
-  event IDs. Each ID binds the target identity through the event content.
+  event IDs. Each ID binds the target keyring through the event content.
   The list stores no separate target IDs or provider information.
   Missing lists default to empty and empty lists are omitted on write.
   This requires no IndexedDB version change.
-- An explicit `Empty` or `Selected(identity_id)` state.
+- An explicit `Empty` or `Selected(keyring_id)` state.
 - App IDs retired by destructive local recovery.
 
-Reject repeated identity IDs and duplicate ownership of an app key. A valid directory remains usable without decoding a
+Reject repeated keyring IDs and duplicate ownership of an app key. A valid directory remains usable without decoding a
 malformed or future pending-genesis marker.
 
-Each identity member stores its hybrid age recipient (ML-KEM-768 + X25519)
+Each keyring member stores its hybrid age recipient (ML-KEM-768 + X25519)
 and Ed25519 event signing public key. A member whose signing key is unavailable
 cannot enter a new signed Simple-vault genesis roster until the local signer
 supplies that public key.
 
 Destructive device recovery retires only the explicitly targeted local app key
 whose protection became inaccessible.
-The target comes from the initiating tab's rendered protected-identity snapshot,
+The target comes from the initiating tab's rendered local key store snapshot,
 not the directory selection shared by concurrent tabs.
-It removes that keyring entry and its sealed signing seed in one transaction.
-It preserves unrelated local identities.
-It fails before writing when the versioned keyring is malformed, unsupported,
+It removes that local key store entry and its sealed signing seed in one transaction.
+It preserves unrelated local keyrings.
+It fails before writing when the versioned local key store is malformed, unsupported,
 or inconsistent with the directory.
-If the directory is unreadable but the independently validated keyring remains
-valid, recovery performs a safe full local-identity reset because scoped
-identity ownership cannot be established.
-It preserves a Simple genesis marker owned by a surviving keyring entry.
+If the directory is unreadable but the independently validated local key store remains
+valid, recovery performs a safe full local-keyring reset because scoped
+keyring ownership cannot be established.
+It preserves a Simple genesis marker owned by a surviving local key store entry.
 It rejects scoped recovery when a pending Sentinel finalization marker cannot
-be attributed to one identity safely.
-When another local identity remains, recovery removes only the retired app
+be attributed to one keyring safely.
+When another local keyring remains, recovery removes only the retired app
 key's provider snapshot.
 If later provider cleanup fails, a retry resumes the app ID recorded by the
 durable recovery marker. It does not reinterpret the new directory selection as
 the recovery target.
-Identity creation and activation remain blocked until that marker is removed,
-so a stale cleanup cannot delete a replacement identity's provider credentials.
+Keyring creation and activation remain blocked until that marker is removed,
+so a stale cleanup cannot delete a replacement keyring's provider credentials.
 The locked recovery entry point uses the initiating manager's retained app ID
 first. Only a new manager without retained scope consults persisted selection.
-It does not retire paired website, extension, or peer installation identities.
+It does not retire paired website, extension, or peer installation keyrings.
 A malformed retired-app ledger cannot block recovery.
 Recovery replaces it with valid retirement evidence before a replacement
-identity may enroll.
+keyring may enroll.
 
 - **Directory concurrency:**
   - Apply every directory update in one IndexedDB read-write transaction.
-  - Prevent concurrent tabs from overwriting identity creation, selection,
+  - Prevent concurrent tabs from overwriting keyring creation, selection,
     membership, or DEK changes.
   - Treat persisted selection as a new-session default, not live-session
     authority.
-  - Resolve an already-open manager's vault creation and identity mutations
+  - Resolve an already-open manager's vault creation and keyring mutations
     from its authenticated app key when another tab changes selection.
   - Carry the manager's actual private-key unlock state into combined directory
-    snapshots. A retained public app ID is identity scope, not unlock proof.
-  - Load each local identity's vault-access rows from only its own app-scoped
+    snapshots. A retained public app ID is keyring scope, not unlock proof.
+  - Load each local keyring's vault-access rows from only its own app-scoped
     descriptive profiles.
 - **Vaults that arrive with a keyring:**
   - A provider's vaults reach this browser only with their recovered or
     joined keyring, as
     [recover a keyring from a sync provider](#recover-a-keyring-from-a-sync-provider)
     states. No vault is imported on its own.
-  - Require the authorized app key to belong to the importing identity.
+  - Require the authorized app key to belong to the importing keyring.
   - Reject the roster snapshot if its event index names a missing event or an
     invalid event ID.
   - Reject matching event rows absent from the index.
@@ -209,7 +219,7 @@ identity may enroll.
   graph's active approvals after revocations, not from stale encrypted auth
   rows.
 
-### Pending identity operations
+### Pending keyring operations
 
 `nook-wasm` keeps each resumable operation under a versioned IndexedDB
 key. The key selects the payload. Keep the state tags inside the JSON
@@ -217,9 +227,9 @@ bound to that payload's existing format.
 
 - `pending_simple_genesis_v1` selects `PendingSimpleGenesisV1`.
 - `pending_identity_reconciliation_v2:{store_id}` selects
-  `PendingIdentityReconciliationV2`. Recovery targets this prefix only.
+  `PendingKeyringReconciliationV2`. Recovery targets this prefix only.
 - `pending_local_identity_recovery_cleanup_v1` selects
-  `LocalIdentityRecoveryV1`. Require `retired_app_id` and
+  `LocalKeyringRecoveryV1`. Require `retired_app_id` and
   `has_remaining_local_identities`. A null ID explicitly records an
   unattributed installation. A missing field is invalid. Recovery can
   resume cleanup for the original target after an interruption.
@@ -228,8 +238,8 @@ bound to that payload's existing format.
 
 - Store `pending_simple_genesis_v1` in IndexedDB before any event-log state.
 - Record `storeId`, `identityId`, `createdAt`, and `eventState`.
-- Resume the same store and identity binding after a reload.
-- Block local identity creation and activation while a Simple or Sentinel
+- Resume the same store and keyring binding after a reload.
+- Block local keyring creation and activation while a Simple or Sentinel
   genesis transition or local recovery cleanup remains pending.
 - Remove the marker with a compare-and-delete transaction after verified
   connect completes.
@@ -244,7 +254,7 @@ bound to that payload's existing format.
 
 #### Recovery and reconciliation
 
-Destructive recovery clears identity ownership atomically while retaining a
+Destructive recovery clears keyring ownership atomically while retaining a
 fail-closed ledger of retired app IDs. Tabs quiesce before recovery. Separate
 auth cleanup remains retryable after a partial failure. The exclusive recovery
 lock advances the storage generation on success or failure. The initiating tab
@@ -256,39 +266,39 @@ pending its first checkpoint, but cannot authorize an import in that
 state. Locked remote sync persists the verified projected epoch before
 self-enrollment can append a membership event. The V2 marker preserves progress across reloads.
 
-The local directory caches the replicated identity control log. Identity sync
+The local directory caches the replicated keyring control log. Keyring sync
 applies the log's members and DEK envelopes to the matching local record.
 
 ## DEK ownership
 
-The identity generates each vault DEK.
-The identity stores envelopes of that DEK to every current app public key.
+The keyring generates each vault DEK.
+The keyring stores envelopes of that DEK to every current app public key.
 The vault does not own a standalone DEK.
-The vault cannot be created without an identity that already has:
+The vault cannot be created without a keyring that already has:
 
 1. at least one key; and
 2. a generated DEK for that vault.
 
-When an app key is added or removed, the identity re-wraps or drops DEK
+When an app key is added or removed, the keyring re-wraps or drops DEK
 envelopes in its control log.
 The vault event log does not need an approver-written membership change.
 A joined app key self-enrolls into each Simple vault log with the DEK it
 already holds, and a revocation rotates each vault before its next write.
 
-Rejected model: vault stores identity-versioned DEK blobs that rewrite on every
+Rejected model: vault stores keyring-versioned DEK blobs that rewrite on every
 key add.
 
-Import requires verified identity membership and the signed vault state.
-Never synthesize an identity from projection `auth:` or `members:` rows.
+Import requires verified keyring membership and the signed vault state.
+Never synthesize a keyring from projection `auth:` or `members:` rows.
 
 ## Vault domain
 
 A vault owns:
 
 - `store_id`;
-- secret ciphertext under the identity-supplied DEK;
+- secret ciphertext under the keyring-supplied DEK;
 - signed vault event log and projection;
-- a reference to its authorizing identity.
+- a reference to its authorizing keyring.
 
 A vault does not own the member roster as authority.
 Passwords and other secret items remain vault content.
@@ -297,7 +307,7 @@ Unlock path:
 
 1. A passkey derives or unwraps the local app key.
 2. The app key opens the keyring's sealed signing seed and the
-   identity-held DEK envelope for that vault.
+   keyring-held DEK envelope for that vault.
 3. The DEK decrypts vault secrets.
 
 ## Passkey locality
@@ -316,7 +326,7 @@ A passkey-derived member derives its event signer from the passkey too.
     plaintext seed when the operation ends.
 - **Creation**
   - Every passkey-derived member signs with its derived signer, so the
-    identity log lists a signer the passkey can re-derive.
+    keyring log lists a signer the passkey can re-derive.
   - A passkey-wrapped random app key keeps its own
     installation signer. One signer per app key keeps a revoked
     installation's signatures revoked.
@@ -335,9 +345,9 @@ keys are current protection modes.
 
 ## Onboarding
 
-An identity is built first. It gains app keys and sync-provider mounts, and its
+A keyring is built first. It gains app keys and sync-provider mounts, and its
 vaults function on top of that infrastructure. Device onboarding and provider
-mounts therefore act on the identity, never on one vault.
+mounts therefore act on the keyring, never on one vault.
 
 ### Create the first vault
 
@@ -345,31 +355,31 @@ mounts therefore act on the identity, never on one vault.
    in a local staging entry with one member, no control log and no vaults.
 2. Choose cloud sync or local-only use. Cloud setup reads the provider’s
    inventory before creating a keyring. If the app key already belongs to
-   a listed identity, the user can adopt it. Otherwise the user can ask
-   to join and wait for approval. `complete_identity_join` binds the
-   staging entry to the selected identity. Its grants come from the signed
+   a listed keyring, the user can adopt it. Otherwise the user can ask
+   to join and wait for approval. `complete_keyring_join` binds the
+   staging entry to the selected keyring. Its grants come from the signed
    log. This path skips first-vault creation.
 3. For local-only use or explicit cloud creation, name the first vault
-   (default **citadel**). Establish the fresh identity before registering
-   the vault. `name_fresh_identity` creates the control log with the signed
+   (default **citadel**). Establish the fresh keyring before registering
+   the vault. `name_fresh_keyring` creates the control log with the signed
    keyring name. The vault name belongs to the vault.
-4. Generate the vault DEK, wrap it to the identity’s current app keys,
+4. Generate the vault DEK, wrap it to the keyring’s current app keys,
    and register the vault in the control log with `vault-registered`.
 5. Local-only setup keeps the vault open and displays the keyring setup
    checklist on the hub. Cloud setup syncs the keyring and continues to the
-   invitation step. A separate identity created from the workspace can
+   invitation step. A separate keyring created from the workspace can
    still have zero vaults.
 
-**Prohibited:** create a vault from the hub before any identity exists, then
-attach an identity later; or create a first vault before the identity is
-settled, which makes its key unable to finish joining an identity it is
+**Prohibited:** create a vault from the hub before any keyring exists, then
+attach a keyring later; or create a first vault before the keyring is
+settled, which makes its key unable to finish joining a keyring it is
 already a member of.
 
-**Required:** create the identity and its key before the first vault, and
-settle it first. The vault is registered in that identity's log from its
+**Required:** create the keyring and its key before the first vault, and
+settle it first. The vault is registered in that keyring's log from its
 genesis.
 
-### Join an installation to an identity
+### Join an installation to a keyring
 
 On a fresh browser, the invite recipient can use one synced passkey in
 two ways. Adding a device wraps a fresh random app key with the passkey
@@ -379,10 +389,10 @@ key and signer. When both match an active member in the signed log,
 the member keeps its grants and the device count stays unchanged.
 The recipient can also register a new passkey.
 
-1. An identity member issues a one-time invite.
+1. A keyring member issues a one-time invite.
    - It appends `member-invited` with a fresh invite key and a 24-hour expiry,
-     and pushes it to every identity mount.
-   - The enrollment code names the identity and the mount the joiner can
+     and pushes it to every keyring mount.
+   - The enrollment code names the keyring and the mount the joiner can
      reach. It also carries the invite's signing seed and every owned Simple
      vault's DEK at its current key epoch, all under the code's passphrase.
    - Issuing fails when the member cannot open an owned vault.
@@ -391,14 +401,14 @@ The recipient can also register a new passkey.
    - Personal credential transfer carries the provider credential.
    - A shared grant carries only the target; the joiner signs in itself.
    - The invite key and the DEKs never reach JavaScript.
-3. The joiner syncs the identity log from the mount and finds the invite.
+3. The joiner syncs the keyring log from the mount and finds the invite.
    - It refuses an invite the log does not hold yet, or one past its expiry.
 4. A new member appends a self-signed `member-joined-by-invite` and pushes it.
    - The invite key signs the joiner's member keys.
    - Each DEK from the code is wrapped to the joiner's encryption key.
    - The joiner is a member at once. No member approves it.
    - A second join with the same invite loses on every replica.
-5. Its identity card lists every vault the identity owns.
+5. Its keyring card lists every vault the keyring owns.
 6. On the first open of each Simple vault, the joiner appends a self-signed
    `join-approved` to that vault's log with the DEK it holds.
    - This uses the existing Simple self-enrolment policy in
@@ -410,18 +420,18 @@ Two cases sit outside these steps:
 - A vault registered after the invite went out reaches the joiner through
   `vault-dek-granted`, like any member that joined concurrently with a
   registration.
-- A browser that finds the identity on a provider and cannot open it may
+- A browser that finds the keyring on a provider and cannot open it may
   ask instead of using an invite. It writes `member-join-requested` for a
   fresh app key; a member answers with `member-approved`, carrying every
   vault's DEK, or `member-join-denied`. See
-  [Ask to join](provider-identity-decisions.md#ask-to-join).
+  [Ask to join](provider-keyring-decisions.md#ask-to-join).
 
 **Prohibited:** make the member who issued the invite approve the joiner as
 well. The passphrase-protected code already proves the joiner holds the
 invite, so a second confirmation adds a round trip and no security.
 
 **Required:** let the invite holder sign itself in, once, with the DEKs the
-code carries. The joiner reaches each vault through the identity.
+code carries. The joiner reaches each vault through the keyring.
 
 ### Recover a keyring with a recovery passphrase
 
@@ -443,7 +453,7 @@ none of their own.
    keyring's signed readable name before recovery. A historical sealed name
    remains available through authorized recovery.
 4. The device's key is chosen and protected as for a join request
-   (`begin_identity_join`, then passkey).
+   (`begin_keyring_join`, then passkey).
 5. WASM checks the typed words against the list, unseals the recovery
    member's keys, opens every Simple vault with its envelopes, and signs
    `member-approved` for the device's fresh app key, device `own`.
@@ -455,7 +465,7 @@ none of their own.
 
 The passphrase stays a member, so it can add another device later. The device
 list shows which recovery passphrase approved a device. A recovery passphrase
-is on no device and never counts toward the identity's protection.
+is on no device and never counts toward the keyring's protection.
 
 **Prohibited:** let a recovery member sign anything but `member-approved` for a
 new app key on its own device or `member-revoked` of itself.
@@ -466,21 +476,21 @@ adding a new one and removing the old one.
 ### Revoke an installation
 
 1. A member appends `member-revoked` for the app key or recovery passphrase.
-   - The identity always keeps at least one app key.
+   - The keyring always keeps at least one app key.
 2. The open vault rotates immediately.
    - Its log records `device-revoked` and an epoch checkpoint.
-   - The identity log records `vault-dek-granted` for the new epoch.
+   - The keyring log records `vault-dek-granted` for the new epoch.
 3. Every other owned vault rotates before its next write.
-   - Opening a vault compares its signed roster with identity membership.
-   - A vault actor revoked from the identity is revoked from the vault first.
+   - Opening a vault compares its signed roster with keyring membership.
+   - A vault actor revoked from the keyring is revoked from the vault first.
    - A revoked member that holds the vault's current DEK but is on no vault
      roster, as a recovery passphrase never is, rotates the vault too.
-   - The rotation and its identity rewrap complete before any edit.
+   - The rotation and its keyring rewrap complete before any edit.
 
 Revocation never protects data the revoked installation already decrypted. It
 stops that installation from reading anything written afterwards.
 
-**Prohibited:** revoke an app key in the identity log and let another vault
+**Prohibited:** revoke an app key in the keyring log and let another vault
 accept new secrets under its old key epoch.
 
 **Required:** rotate that vault before its next write. The revoked app key
@@ -488,22 +498,22 @@ holds no envelope for the new epoch, so it cannot read later secrets.
 
 ### Keep Sentinel vaults on their ceremony
 
-Sentinel vault keys are threshold shares, not a DEK the identity can wrap.
-An identity invite grants a joiner the identity's Simple vaults only. A Sentinel
+Sentinel vault keys are threshold shares, not a DEK the keyring can wrap.
+A keyring invite grants a joiner the keyring's Simple vaults only. A Sentinel
 vault keeps its participant ceremony in
 [sentinel-genesis.md](sentinel-genesis.md).
 
 **Prohibited:** wrap a reconstructed Sentinel key bundle to a joiner during
-an identity invite join.
+a keyring invite join.
 
-**Required:** list the Sentinel vault on the joiner's identity card as needing
-its ceremony. Identity membership never bypasses the threshold.
+**Required:** list the Sentinel vault on the joiner's keyring card as needing
+its ceremony. Keyring membership never bypasses the threshold.
 
-### Issue identity enrollment codes
+### Issue keyring enrollment codes
 
-The enrollment code invites an installation into an identity, not a vault.
+The enrollment code invites an installation into a keyring, not a vault.
 
-- The encrypted payload holds the provider transport,
+- The encrypted payload keeps its published field names for the provider transport,
   `identity: { identity_id, label }`, and
   `invite: { invite_id, signing_seed, vaults: [{ store_id, key_epoch,
   secrets_key, members_key }] }`.
@@ -515,43 +525,43 @@ The enrollment code invites an installation into an identity, not a vault.
 - Codes issued by earlier builds carry no invite. They are short-lived
   invitations and fail closed as invalid codes; the member issues a new code.
 
-**Prohibited:** keep `vault_name` in the payload so the joiner's identity card
+**Prohibited:** keep `vault_name` in the payload so the joiner's keyring card
 can show the vault before it joins.
 
-**Required:** name only the identity. The joiner learns the identity's vaults
+**Required:** name only the keyring. The joiner learns the keyring's vaults
 from the control log; the code carries only their DEKs.
 
-### Mount sync providers on the identity
+### Mount sync providers on the keyring
 
 Provider rows stay in the app-scoped `providers:{app_id}` snapshot, which is
-already one local identity's storage.
+already one local keyring's storage.
 
 - **Remote rows (GitHub, Google Drive, iCloud, local folder, S3)**
-  - Are identity mounts: each replicates the identity log and every vault the
-    identity owns.
-  - Keep every vault in its own namespace, so vaults of other identities in
+  - Are keyring mounts: each replicates the keyring log and every vault the
+    keyring owns.
+  - Keep every vault in its own namespace, so vaults of other keyrings in
     the same target coexist; another vault's events are never unioned into
     one.
   - Use the namespaced paths in
-    [identity-control-log.md](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#store-the-log-once-per-provider-mount).
+    [keyring-control-log.md](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#store-the-log-once-per-provider-mount).
 - **Browser rows**
   - Hold one vault in this browser's own store.
 - **Mount records**
-  - The identity log records each remote row's credential-free target.
+  - The keyring log records each remote row's credential-free target.
   - A joining installation sees recorded mounts it has not connected and
     connects each with its own credential.
 
 **Prohibited:** add a GitHub provider while vault A is open and leave vault B
-of the same identity without replication.
+of the same keyring without replication.
 
-**Required:** add the provider on **Identity → Sync**. The row replicates the
-identity log and both vaults.
+**Required:** add the provider on **Keyring → Sync**. The row replicates the
+keyring log and both vaults.
 
 ### Recover a keyring from a sync provider
 
 A sync provider keeps keyrings, not vaults. Each remote mount belongs to one
-identity (a keyring in the UI). It replicates that identity's control log and
-the event log of every vault the identity owns. A browser therefore reaches a
+keyring. It replicates that keyring's control log and
+the event log of every vault the keyring owns. A browser therefore reaches a
 provider's vaults only through their keyring.
 
 - **Ways in:** each keyring a provider lists offers one of two.
@@ -569,7 +579,7 @@ provider's vaults only through their keyring.
   **Recover your keyring**. It lists the provider's keyrings. **New vault**
   only creates a vault.
 
-The [identity decisions](provider-identity-decisions.md) record owns each
+The [keyring decisions](provider-keyring-decisions.md) record owns each
 listed keyring's decisions. The
 [provider listing](auth-providers.md#what-the-provider-already-holds) owns
 what is read from the provider without a key.
@@ -584,21 +594,21 @@ browser when their keyring is recovered or joined.
 ## Browser extension boundary
 
 The extension is another installation with its own `app_id` and app key.
-It is not itself an identity.
-It acts through a selected identity after the matching app key is enrolled.
+It is not itself a keyring.
+It acts through a selected keyring after the matching app key is enrolled.
 The website and the extension are separate apps, each with its own app key
 and passkey. The website only ever uses its own app key; it never adopts the
 extension's.
 
 ## Invariants
 
-- A vault cannot exist without at least one authorizing identity.
+- A vault cannot exist without at least one authorizing keyring.
 - A vault cannot hold a DEK by itself.
-- Identity owns per-vault DEKs and member envelopes.
-- Passkey protects app key; app key is a member of identity.
+- Keyring owns per-vault DEKs and member envelopes.
+- Passkey protects app key; app key is a member of keyring.
 - `app_id` names an installation app key, not a person and not a vault.
-- No provider credential grants identity membership or vault decryption.
-- Portable identity, app-key, DEK, and vault policy belongs in Rust.
+- No provider credential grants keyring membership or vault decryption.
+- Portable keyring, app-key, DEK, and vault policy belongs in Rust.
   Svelte renders typed state and coordinates browser ceremonies.
 
 ## Related records
@@ -606,6 +616,6 @@ extension's.
 - [devices-and-access.md](../../../../.cortex/docs/spec/devices-and-access.md)
 - [auth-providers.md](auth-providers.md)
 - [vault-event-log.md](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md)
-- [identity-control-log.md](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md)
+- [keyring-control-log.md](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md)
 - [vault-session-and-lock.md](vault-session-and-lock.md)
 - [browser-extension.md](../../../../nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md)
