@@ -7,7 +7,7 @@
 //! passkey metadata parsing in Rust/WASM.
 
 use js_sys::{JsString, Object, Promise, Reflect, Uint8Array};
-use nook_core::{DeviceId, PasskeyRefusal, Refusal};
+use nook_core::{AppId, PasskeyRefusal, Refusal};
 mod options;
 mod prf;
 pub(crate) use prf::*;
@@ -209,7 +209,7 @@ impl BrowserPasskeyClient {
             device_id,
         } = request;
         let label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
-        let device_id = DeviceId::parse(device_id).map_or_else(
+        let device_id = AppId::parse(device_id).map_or_else(
             |_| device_id.trim().to_owned(),
             |id| nook_core::PasskeyDeviceHint::of(&id),
         );

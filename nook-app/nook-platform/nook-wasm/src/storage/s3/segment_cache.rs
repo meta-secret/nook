@@ -346,7 +346,7 @@ mod tests {
     use crate::storage::s3::S3Storage;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        DeviceId, EventId, IdentityId, PlacedNamespace, S3ManifestPage, S3Response, S3SegmentWrite,
+        AppId, EventId, IdentityId, PlacedNamespace, S3ManifestPage, S3Response, S3SegmentWrite,
     };
     use reqwest::StatusCode;
     use std::{iter, str};
@@ -395,7 +395,7 @@ mod tests {
             let S3ManifestPage::Complete(inventory) = namespace.pages().accept(answer)? else {
                 anyhow::bail!("empty manifest page was not complete")
             };
-            let publisher = namespace.publisher(&inventory, &DeviceId::parse(device)?)?;
+            let publisher = namespace.publisher(&inventory, &AppId::parse(device)?)?;
             Ok(publisher.first(&self.event)?)
         }
 

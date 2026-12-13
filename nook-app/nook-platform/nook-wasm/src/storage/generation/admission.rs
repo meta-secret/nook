@@ -4,8 +4,10 @@ use super::{
     VaultGenerationValue,
 };
 use crate::storage::identity_record::{
-    IdentityReconciliationStore, PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis,
+    IdentityReconciliationStore, LocalIdentityRecovery,
+    PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY, PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis,
 };
+use crate::storage::indexed_db::{VAULT_REGISTRY_KEY, VaultRegistry};
 use js_sys::JsString;
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -28,7 +30,11 @@ impl SimpleGeneration {
     pub(super) fn validate_pending_rows(image: &VaultGenerationImage) -> Result<(), NookError> {
         for (key, row) in image.rows(VaultGenerationStore::Vault) {
             NookDatabase::check_vault_key(key)?;
-            if key == PENDING_SIMPLE_GENESIS_KEY {
+            if key == VAULT_REGISTRY_KEY {
+                VaultRegistry::decode(Self::journal_text(row)?)?;
+            } else if key == PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY {
+                LocalIdentityRecovery::decode(Self::journal_text(row)?)?;
+            } else if key == PENDING_SIMPLE_GENESIS_KEY {
                 PendingSimpleGenesis::decode(Self::journal_text(row)?)?.validate_for_storage()?;
             } else if IdentityReconciliationStore::matches_key(key) {
                 IdentityReconciliationStore::validate_transfer(key, Self::journal_text(row)?)?;
@@ -59,8 +65,9 @@ mod tests {
     fn staging_rejects_unknown_keys_and_unreadable_journals() -> anyhow::Result<()> {
         for key in [
             "unknown_vault_row",
+            VAULT_REGISTRY_KEY,
+            PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY,
             PENDING_SIMPLE_GENESIS_KEY,
-            "pending_identity_reconciliation_v1:retired",
             "pending_identity_reconciliation_v2:store_requestvlt1",
             SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
             "sentinel_genesis_share_catalog",

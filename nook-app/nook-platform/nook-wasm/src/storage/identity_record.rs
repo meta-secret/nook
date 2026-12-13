@@ -139,10 +139,9 @@ pub(crate) use reconciliation::{
     IdentityReconciliationStore, PendingIdentityReconciliation, PendingIdentityRotation,
     ReconciliationIntent,
 };
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-pub(crate) use recovery::PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY;
 pub(crate) use recovery::{
-    LocalIdentityRecovery, LocalIdentityRecoveryRequest, RecoveryTarget, RetiredInstallation,
+    LocalIdentityRecovery, LocalIdentityRecoveryRequest,
+    PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY, RecoveryTarget, RetiredInstallation,
 };
 pub(crate) use simple_genesis::PENDING_SIMPLE_GENESIS_KEY;
 pub(crate) use simple_genesis::{
@@ -454,8 +453,6 @@ impl NookDatabase {
 
 /// Resolve the identity owned by the current app key.
 ///
-/// This preserves the legacy single-installation bootstrap. New cross-installation
-/// membership uses the explicit enrollment flow rather than this compatibility path.
 /// Persisted selection is only a default for a new browser session; an already-open
 /// manager remains bound to its own app key when another tab changes that selection.
 impl NookDatabase {
@@ -527,8 +524,8 @@ impl NookDatabase {
     }
 }
 
-/// Associate a legacy vault with an identity without guessing from active selection.
-pub(crate) struct LegacyVaultIdentityInput<'a> {
+/// Bind a vault to its verified local identity and event checkpoint.
+pub(crate) struct VaultIdentityInput<'a> {
     pub(crate) app_key: &'a nook_core::AppKey,
     pub(crate) store_id: &'a nook_core::StoreId,
     pub(crate) secrets_envelope: nook_core::AgeArmoredCiphertext,
@@ -538,12 +535,11 @@ pub(crate) struct LegacyVaultIdentityInput<'a> {
     pub(crate) committed_event_ids: Vec<nook_core::IdentityVaultEventId>,
     pub(crate) checkpoint_ancestors: Vec<nook_core::IdentityVaultEventId>,
     pub(crate) authorized_auth_ids: Vec<nook_core::AuthKeyId>,
-    pub(crate) label: &'a str,
 }
 
 impl NookDatabase {
-    pub(crate) async fn ensure_identity_from_legacy_vault(
-        input: LegacyVaultIdentityInput<'_>,
+    pub(crate) async fn ensure_identity_from_vault(
+        input: VaultIdentityInput<'_>,
     ) -> Result<nook_core::IdentityRecord, NookError> {
         input.reconcile().await
     }

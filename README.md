@@ -183,10 +183,10 @@ keys or user handles, Nook stops the entire import before saving any changes.
 - To recover from a backup, first choose the keyring that owns your vaults.
 - Decrypted secrets exist only in the active browser session. Reveal and copy
   decrypt one item on demand, then free it when that action ends.
-- Public list/search metadata is cached separately in IndexedDB so large-vault
-  search does not decrypt every item. Cached rows are integrity-bound to the
-  vault key and their encrypted records. **Lock vault** clears vault keys and
-  any revealed secret values; encrypted data, public search metadata, and providers stay.
+- Nook stores an encrypted search index in IndexedDB. While unlocked, it
+  searches that index in memory without decrypting every item. **Lock vault**
+  clears the in-memory index, vault keys and revealed values. The encrypted
+  index, encrypted records and provider settings stay on this device.
 
 ### Recognizing a backup
 
@@ -194,7 +194,8 @@ Before you unlock a keyring, check when and where its log started.
 A vault may have joined that keyring on a different site. Look for the
 listed passkey domain in your passkey manager. For example, the site
 `https://localhost:5173` can use a passkey for `localhost`.
-Older backups may lack these hints.
+A current backup can explicitly mark the site as `Unrecorded`. Nook
+never guesses missing hints. It rejects older, untagged identity events.
 
 Anyone who can read the backup can see those hints and the device labels
 in the signed log. The backup picker shows the member list only after
@@ -289,7 +290,7 @@ nook-auth2 ─┬─> nook-authenticator-domain
 | `nook-replication`          | Portable replication: causal DAG indexing, append-only replica sets, outbox and repair planning                                                                   |
 | `nook-event-log`            | Portable vault history: canonical signed events, actor authorization, deterministic projection, key epochs                                                        |
 | `nook-core`                 | Vault application domain: typed plaintext secrets, encryption workflows, provider-neutral sync and session policy                                                 |
-| `nook-companion-core`       | Portable extension policy: authentication workflow, pairing records and migration, host and field classification                                                  |
+| `nook-companion-core`       | Portable extension policy for authentication workflows, pairing grants, and host and field classification                                                         |
 | `nook-companion-wasm`       | Small `wasm-bindgen` bridge exposing companion policy to extension contexts                                                                                       |
 | `nook-wasm`                 | Full `wasm-bindgen` bridge, IndexedDB keyring/provider persistence, remote-provider I/O, and identity-scoped session manager                                      |
 | `nook-vault-simple`         | Independent Svelte 5 Simple Vault application                                                                                                                     |

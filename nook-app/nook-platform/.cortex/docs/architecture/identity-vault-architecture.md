@@ -219,8 +219,10 @@ bound to that payload's existing format.
 - `pending_identity_reconciliation_v2:{store_id}` selects
   `PendingIdentityReconciliationV2`. Recovery targets this prefix only.
 - `pending_local_identity_recovery_cleanup_v1` selects
-  `LocalIdentityRecoveryV1`. Recovery can resume cleanup for the
-  original target after an interruption.
+  `LocalIdentityRecoveryV1`. Require `retired_app_id` and
+  `has_remaining_local_identities`. A null ID explicitly records an
+  unattributed installation. A missing field is invalid. Recovery can
+  resume cleanup for the original target after an interruption.
 
 #### Simple genesis marker
 

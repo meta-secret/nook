@@ -1,9 +1,9 @@
 //! Per-device pointers publish immutable, digest-bound chains. Session state
 //! avoids rereading an unchanged chain. Durable pins reject lost history.
 use nook_core::{
-    DeviceId, EventId, ManifestChange, ManifestDocument, S3HeadMarker, S3HeadNamespace,
-    S3HeadPayload, S3HeadScope, S3ManifestPage, S3ObjectWrite, S3PreviousSegment, S3PublisherHeads,
-    S3Request, S3RequestFailure, S3Segment, S3SegmentWrite, StoreId, VaultPlacement,
+    AppId, EventId, ManifestChange, ManifestDocument, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
+    S3HeadScope, S3ManifestPage, S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3Request,
+    S3RequestFailure, S3Segment, S3SegmentWrite, StoreId, VaultPlacement,
 };
 use reqwest::StatusCode;
 use std::{cell::Cell, collections::BTreeSet, iter, rc::Rc};
@@ -16,7 +16,7 @@ const ATTEMPTS: usize = 3;
 const MAX_SEGMENTS: usize = 1_000_000;
 
 pub(crate) struct S3Publication<'a> {
-    pub(crate) publisher: &'a DeviceId,
+    pub(crate) publisher: &'a AppId,
     pub(crate) events: &'a [CheckedEventWrite<'a>],
     pub(crate) discovery: &'a mut S3Discovery,
     pub(crate) approved: &'a BTreeSet<EventId>,

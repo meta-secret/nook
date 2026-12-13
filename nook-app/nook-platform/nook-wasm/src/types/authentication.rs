@@ -561,14 +561,14 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn login_account_and_save_plan_wrappers_project_success_and_errors() -> anyhow::Result<()> {
-        let id = SecretId::from_vault_record("secret-1");
+        let id = SecretId::from_vault_record("secret_hhhhhhhhhhh");
         let account = NookLoginAccount::from(nook_core::LoginAccountMetadata {
             secret_id: id.clone(),
             website_url: "https://login.example.test/path".to_owned().into(),
             username: "alice".to_owned().into(),
             website_host: WebsiteHost::normalize("https://login.example.test/path")?,
         });
-        assert_eq!(account.secret_id(), "secret-1");
+        assert_eq!(account.secret_id(), "secret_hhhhhhhhhhh");
         assert_eq!(account.username(), "alice");
         assert_eq!(account.website_url(), "https://login.example.test/path");
         assert_eq!(account.website_host(), "login.example.test");

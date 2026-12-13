@@ -5,7 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::storage::indexed_db::StoredStringRecord;
+use crate::storage::indexed_db::{ReadStringRecordRequest, StoredStringRecord};
 use crate::{NookDatabase, NookError};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -27,7 +27,6 @@ pub(crate) const PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY: &str =
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LocalIdentityRecoveryV1 {
-    #[serde(default)]
     pub(crate) retired_app_id: RetiredInstallation,
     pub(crate) has_remaining_local_identities: bool,
 }
@@ -61,7 +60,7 @@ impl VersionFamily for LocalIdentityRecoveryVersions {
 
 // A positional array cannot identify the target of a destructive cleanup.
 impl LocalIdentityRecoveryV1 {
-    fn decode(raw: &str) -> Result<LocalIdentityRecovery, NookError> {
+    pub(in crate::storage) fn decode(raw: &str) -> Result<LocalIdentityRecovery, NookError> {
         if !raw.trim_start().starts_with('{') {
             return Err(NookError::IndexedDb(
                 "Recovery cleanup decode error.".to_owned(),
@@ -80,24 +79,18 @@ impl LocalIdentityRecoveryV1 {
     pub(super) async fn load_pending(
         store: &rexie::Store,
     ) -> Result<RecoveryCleanupState, NookError> {
-        let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Recovery cleanup key error: {error:?}"))
-            })?;
-        let Some(value) = store
-            .get(key)
-            .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Recovery cleanup read error: {error:?}"))
-            })?
-            .filter(|value| !value.is_undefined() && !value.is_null())
-        else {
-            return Ok(RecoveryCleanupState::Complete);
-        };
-        let raw: String = serde_wasm_bindgen::from_value(value).map_err(|error| {
-            NookError::IndexedDb(format!("Recovery cleanup value error: {error:?}"))
-        })?;
-        Self::decode(&raw).map(RecoveryCleanupState::Pending)
+        match NookDatabase::read_string_record(ReadStringRecordRequest {
+            store,
+            key: PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY,
+            context: "Recovery cleanup",
+        })
+        .await?
+        {
+            StoredStringRecord::MissingKey => Ok(RecoveryCleanupState::Complete),
+            StoredStringRecord::Stored(raw) => {
+                Self::decode(&raw).map(RecoveryCleanupState::Pending)
+            }
+        }
     }
 
     pub(crate) async fn has_pending() -> Result<bool, NookError> {
@@ -180,15 +173,12 @@ mod tests {
             r#"{"retired_app_id":null,"has_remaining_local_identities":true}"#
         );
         assert_eq!(LocalIdentityRecovery::decode(&encoded)?, marker);
-        assert_eq!(
-            LocalIdentityRecovery::decode(r#"{"has_remaining_local_identities":true}"#)?,
-            marker
-        );
         for invalid in [
+            r#"{"has_remaining_local_identities":true}"#,
             "[null,false]",
-            r#"{"version":2,"has_remaining_local_identities":true}"#,
-            r#"{"has_remaining_local_identities":true,"has_remaining_local_identities":false}"#,
-            r#"{"has_remaining_local_identities":false}{}"#,
+            r#"{"version":2,"retired_app_id":null,"has_remaining_local_identities":true}"#,
+            r#"{"retired_app_id":null,"has_remaining_local_identities":true,"has_remaining_local_identities":false}"#,
+            r#"{"retired_app_id":null,"has_remaining_local_identities":false}{}"#,
         ] {
             assert!(LocalIdentityRecovery::decode(invalid).is_err());
         }
@@ -276,7 +266,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn pending_marker_round_trips_and_treats_null_as_absent() -> Result<(), NookError> {
+    async fn pending_marker_round_trips_and_rejects_non_text_rows() -> Result<(), NookError> {
         NookDatabase::clear_identity_directory_for_test().await?;
         let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let recovery = LocalIdentityRecovery {
@@ -292,16 +282,16 @@ mod tests {
             .map_err(|error| NookError::IndexedDb(error.to_string()))?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY)
             .map_err(|error| NookError::IndexedDb(error.to_string()))?;
-        let null = serde_wasm_bindgen::to_value(&())
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
-        store
-            .put(&null, Some(&key))
-            .await
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
-        assert_eq!(
-            LocalIdentityRecovery::load_pending(&store).await?,
-            RecoveryCleanupState::Complete
-        );
+        for value in [
+            wasm_bindgen::JsValue::NULL,
+            wasm_bindgen::JsValue::UNDEFINED,
+        ] {
+            store
+                .put(&value, Some(&key))
+                .await
+                .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            assert!(LocalIdentityRecovery::load_pending(&store).await.is_err());
+        }
         recovery.write_pending(&store).await?;
         assert_eq!(
             LocalIdentityRecovery::load_pending(&store).await?,

@@ -92,7 +92,7 @@ impl RecoveryMarkers<'_> {
             false
         } else if state.keyring.entries().is_empty() {
             // Full recovery must remain available even when the genesis marker is
-            // legacy, corrupt, or future-incompatible. No local identity survives
+            // corrupt or future-incompatible. No local identity survives
             // to own it, so clearing the marker is the only safe outcome.
             true
         } else {
@@ -313,10 +313,7 @@ mod tests {
     )]
     fn full_deletion_keeps_exact_key_order_and_selected_profiles() {
         let keys = RecoveryDeletion {
-            reconciliation_keys: vec![
-                "pending_identity_reconciliation_v1:fixture".to_owned(),
-                "pending_identity_reconciliation_v2:fixture".to_owned(),
-            ],
+            reconciliation_keys: vec!["pending_identity_reconciliation_v2:fixture".to_owned()],
             access_profile_keys: vec![
                 "first-access-profile".to_owned(),
                 "second-access-profile".to_owned(),
@@ -331,7 +328,6 @@ mod tests {
         assert_eq!(
             keys,
             vec![
-                "pending_identity_reconciliation_v1:fixture",
                 "pending_identity_reconciliation_v2:fixture",
                 device_access::DEVICE_ACCESS_PROFILE_KEY,
                 simple_genesis::PENDING_SIMPLE_GENESIS_KEY,

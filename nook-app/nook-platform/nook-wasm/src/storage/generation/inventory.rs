@@ -315,9 +315,7 @@ impl DeviceInventory {
             (false, false, 0) => SimpleLocalContents::None,
             (false, false, _) => SimpleLocalContents::Other,
         };
-        let blocked = Self::has_prefix(&tx, "vault", "secret_search:", "secret_search;", false)
-            .await?
-            || Self::has_prefix(&tx, "outbox", "outbox:", "outbox;", false).await?;
+        let blocked = Self::has_prefix(&tx, "outbox", "outbox:", "outbox;", false).await?;
         let migration = if blocked {
             SimpleLocalMigration::Blocked
         } else {
@@ -608,7 +606,13 @@ mod tests {
             "PRIVATE DIRECTORY",
         )
         .await?;
-        Fixture::put(&target, CONTROL, STATE, "retained").await?;
+        Fixture::put(
+            &target,
+            CONTROL,
+            STATE,
+            &format!("retained:{}", "a".repeat(64)),
+        )
+        .await?;
         Fixture::put(
             &target,
             "events",

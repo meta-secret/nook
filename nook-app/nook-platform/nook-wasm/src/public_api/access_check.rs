@@ -13,10 +13,10 @@ use crate::storage::s3::{S3Storage, S3VaultListing};
 use crate::{BrowserPasskeyClient, DriveStorageClient, NookDatabase, NookError};
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
-    CheckedVaultEvents, CredentialCheckReport, DeviceIdentity, LocalFolderHandleId,
-    PasskeyAccessCheck, PasskeyAccessProfile, PasskeyMemberSigner, PasskeyRecoveryInput,
-    PasskeyRecoveryRequest, ProviderIdentityLogEvents, ProviderSecretText, SigningSeedHex, StoreId,
-    WebAuthnCredentialId, WebAuthnUserHandle, WrappedDeviceIdentity,
+    AppKey, CheckedVaultEvents, CredentialCheckReport, LocalFolderHandleId, PasskeyAccessCheck,
+    PasskeyAccessProfile, PasskeyMemberSigner, PasskeyRecoveryInput, PasskeyRecoveryRequest,
+    ProviderIdentityLogEvents, ProviderSecretText, SigningSeedHex, StoreId, WebAuthnCredentialId,
+    WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -185,7 +185,7 @@ pub(crate) struct CheckedPasskey<'a> {
 pub(crate) struct DerivedPasskey {
     pub(crate) ceremony_rp: nook_core::CreationRpId,
     pub(crate) fingerprint: String,
-    pub(crate) app_key: DeviceIdentity,
+    pub(crate) app_key: AppKey,
     pub(crate) signer: SigningSeedHex,
     pub(crate) record: WrappedDeviceIdentity,
 }
@@ -215,7 +215,7 @@ impl CheckedPasskey<'_> {
         Ok(DerivedPasskey {
             ceremony_rp: BrowserPasskeyClient::ceremony_rp(self.rp_id),
             fingerprint,
-            app_key: DeviceIdentity::from_secret_str(material.identity_secret())?,
+            app_key: AppKey::from_secret_str(material.identity_secret())?,
             signer: signer.clone(),
             record: material.record().clone(),
         })

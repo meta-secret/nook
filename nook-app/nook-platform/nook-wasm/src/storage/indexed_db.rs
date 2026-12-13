@@ -17,8 +17,6 @@
 //! - `local_identity_keyring_v1` — current passkey-protected local identities.
 //! - `secret_search_v2:{store_id}:{bucket}` — independently encrypted search
 //!   catalog buckets. Searchable metadata is decrypted only while unlocked.
-//! - `secret_search:{store_id}` — legacy plaintext catalog key, deleted
-//!   unconditionally when that vault opens.
 //! - `sentinel_genesis_share:{store_id}:{device_id}` — a core-verified encrypted
 //!   Sentinel genesis share delivery for this participant. The delivery is
 //!   scoped to the vault and device, but does not yet carry a virtual-identity
@@ -49,7 +47,7 @@ pub use device_identity::DeviceProtectionDeviceModeState;
 use serde::{Deserialize, Serialize};
 
 const ACTIVE_VAULT_KEY: &str = "active_vault_id";
-const VAULT_REGISTRY_KEY: &str = "vault_registry";
+pub(super) const VAULT_REGISTRY_KEY: &str = "vault_registry";
 const PENDING_NEW_LOCAL_VAULT_KEY: &str = "pending_new_local_vault";
 pub(crate) use sentinel_storage::{
     SENTINEL_GENESIS_FINALIZATION_PENDING_KEY, SentinelFinalizationJournal,
@@ -72,9 +70,9 @@ impl VaultUnlockHistory {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct VaultRegistryEntry {
     pub store_id: String,
-    #[serde(default)]
     pub label: String,
     #[serde(
         default,
@@ -84,6 +82,7 @@ pub struct VaultRegistryEntry {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct VaultRegistry {
     pub vaults: Vec<VaultRegistryEntry>,
 }
@@ -133,12 +132,6 @@ pub(crate) struct IdbPutStringRequest<'a> {
 impl NookDatabase {
     fn vault_blob_key(store_id: &str) -> String {
         format!("vault:{store_id}")
-    }
-}
-
-impl NookDatabase {
-    fn secret_search_key(store_id: &str) -> String {
-        format!("secret_search:{store_id}")
     }
 }
 
@@ -209,7 +202,7 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    async fn read_string_record(
+    pub(super) async fn read_string_record(
         request: ReadStringRecordRequest<'_>,
     ) -> Result<StoredStringRecord, NookError> {
         let ReadStringRecordRequest {
@@ -219,18 +212,20 @@ impl NookDatabase {
         } = request;
         let id = serde_wasm_bindgen::to_value(key)
             .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
-        let value = store
-            .get(id)
+        // IndexedDB get collapses a stored undefined value into a missing key.
+        // An exact one-row range keeps absence distinct from malformed data.
+        let range = rexie::KeyRange::only(&id)
+            .map_err(|_| NookError::IndexedDb(format!("{context} invalid key")))?;
+        let mut values = store
+            .get_all(Some(range), Some(1))
             .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} read error: {error:?}")))?;
-        match value {
+            .map_err(|_| NookError::IndexedDb(format!("{context} read error")))?;
+        match values.pop() {
             None => Ok(StoredStringRecord::MissingKey),
-            Some(value) if value.is_undefined() || value.is_null() => {
-                Ok(StoredStringRecord::MissingKey)
-            }
-            Some(value) => serde_wasm_bindgen::from_value(value)
+            Some(value) => value
+                .as_string()
                 .map(StoredStringRecord::Stored)
-                .map_err(|_| NookError::IndexedDb(format!("{context} decode error"))),
+                .ok_or_else(|| NookError::IndexedDb(format!("{context} decode error"))),
         }
     }
 }
@@ -244,25 +239,17 @@ impl NookDatabase {
         let store = transaction
             .store("vault")
             .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
-        let id_key = serde_wasm_bindgen::to_value(key)
-            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
-        let value = store
-            .get(id_key)
-            .await
-            .map_err(|e| NookError::IndexedDb(format!("Get error: {e:?}")))?;
+        let record = Self::read_string_record(ReadStringRecordRequest {
+            store: &store,
+            key,
+            context: "Stored string",
+        })
+        .await?;
         transaction
             .done()
             .await
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
-        match value {
-            None => Ok(StoredStringRecord::MissingKey),
-            Some(val) if val.is_undefined() || val.is_null() => Ok(StoredStringRecord::MissingKey),
-            Some(val) => {
-                let text: String = serde_wasm_bindgen::from_value(val)
-                    .map_err(|_| NookError::IndexedDb("Stored string decode error".to_owned()))?;
-                Ok(StoredStringRecord::Stored(text))
-            }
-        }
+        Ok(record)
     }
 }
 
@@ -362,16 +349,31 @@ mod unit_tests {
     fn storage_keys_keep_each_namespace_and_bucket_shape() {
         assert_eq!(NookDatabase::vault_blob_key("store-a"), "vault:store-a");
         assert_eq!(
-            NookDatabase::secret_search_key("store-a"),
-            "secret_search:store-a"
-        );
-        assert_eq!(
             NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
                 store_id: "store-a",
                 bucket: 3
             }),
             "secret_search_v2:store-a:03"
         );
+    }
+
+    #[wasm_bindgen_test]
+    fn registry_requires_labels_and_allows_never_unlocked_entries() -> anyhow::Result<()> {
+        for invalid in [
+            r#"{"vaults":[{"store_id":"store_abcdefghijk"}]}"#,
+            r#"{"vaults":[{"store_id":"invalid","label":"Work"}]}"#,
+            r#"{"vaults":[{"store_id":"store_abcdefghijk","label":" "}]}"#,
+        ] {
+            assert!(VaultRegistry::decode(invalid).is_err());
+        }
+        let registry = VaultRegistry::decode(
+            r#"{"vaults":[{"store_id":"store_abcdefghijk","label":"Work"}]}"#,
+        )?;
+        assert_eq!(
+            registry.vaults[0].last_unlocked_at,
+            VaultUnlockHistory::NeverUnlocked
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -634,7 +636,7 @@ mod sentinel_genesis_storage_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn local_vault_import_label_switch_and_legacy_cleanup() -> anyhow::Result<()> {
+    async fn local_vault_import_and_label_switch() -> anyhow::Result<()> {
         let _ = Rexie::delete("nook_db").await;
         let first_id = nook_core::StoreId::generate()?.to_string();
         let second_id = nook_core::StoreId::generate()?.to_string();
@@ -685,20 +687,6 @@ mod sentinel_genesis_storage_tests {
         assert!(matches!(
             renamed_name,
             nook_core::VaultName::Named(name) if name == "Renamed"
-        ));
-
-        // Install an unsupported historical fixture outside the current writer.
-        let db = NookDatabase::open_nook_database().await?;
-        let tx = db.transaction(&["vault"], TransactionMode::ReadWrite)?;
-        let key = NookDatabase::secret_search_key(&first_id);
-        tx.store("vault")?
-            .put(&"legacy-catalog".into(), Some(&key.into()))
-            .await?;
-        assert!(tx.done().await?.is_committed());
-        NookDatabase::delete_legacy_secret_search_catalog(&first_id).await?;
-        assert!(matches!(
-            NookDatabase::idb_get_string(&NookDatabase::secret_search_key(&first_id)).await?,
-            StoredStringRecord::MissingKey
         ));
 
         NookDatabase::prepare_new_local_vault_slot().await?;

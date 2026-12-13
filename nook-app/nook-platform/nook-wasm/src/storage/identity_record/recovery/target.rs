@@ -8,11 +8,10 @@ pub(crate) enum RecoveryTarget {
     App(AppId),
 }
 
-/// The cleanup wire keeps its original nullable app-id scalar.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+/// The cleanup wire uses a nullable app-id scalar.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(untagged)]
 pub(crate) enum RetiredInstallation {
-    #[default]
     Unattributed,
     App(AppId),
 }
@@ -42,7 +41,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preserves_the_released_nullable_app_id() -> anyhow::Result<()> {
+    fn round_trips_the_nullable_app_id() -> anyhow::Result<()> {
         for (raw, expected) in [
             ("null", RetiredInstallation::Unattributed),
             (

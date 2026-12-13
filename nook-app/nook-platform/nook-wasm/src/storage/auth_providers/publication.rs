@@ -12,8 +12,7 @@ use crate::AuthProviderDatabase;
 use crate::NookError;
 use crate::ProviderDbReadRawSnapshotFromStore;
 use nook_core::{
-    AppId, AuthProvidersSnapshot, DeviceIdentity, EnginePrecondition,
-    ProviderCredentialStorageAdmission,
+    AppId, AppKey, AuthProvidersSnapshot, EnginePrecondition, ProviderCredentialStorageAdmission,
 };
 use rexie::{Store, Transaction, TransactionMode};
 use serde::Serialize;
@@ -21,7 +20,7 @@ use serde_wasm_bindgen::Serializer;
 
 /// Normal publication derives encrypted credentials before observing storage.
 pub(crate) struct ProviderSnapshotPublication<'a> {
-    pub(crate) identity: &'a DeviceIdentity,
+    pub(crate) identity: &'a AppKey,
     pub(crate) snapshot: &'a AuthProvidersSnapshot,
 }
 impl ProviderSnapshotPublication<'_> {
@@ -217,7 +216,7 @@ mod tests {
     use crate::test_fixtures::WasmFixture;
     use crate::{AuthProviderDatabase, NookDatabase, NookError, ProviderDbWriteSnapshotAt};
     use nook_core::{
-        AGE_ARMOR_MARKER, ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity,
+        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot,
         ProviderCredentialStorageAdmission, ProviderVaultScope, StorageProvider, StoredProvider,
     };
     use serde_json::Value;
@@ -239,7 +238,7 @@ mod tests {
     }
 
     struct PublicationFixture {
-        identity: DeviceIdentity,
+        identity: AppKey,
         snapshot: AuthProvidersSnapshot,
     }
     impl PublicationFixture {
@@ -248,7 +247,7 @@ mod tests {
             NookDatabase::clear_keyring_for_test().await?;
             NookDatabase::clear_identity_directory_for_test().await?;
             Ok(Self {
-                identity: DeviceIdentity::generate()?,
+                identity: AppKey::generate()?,
                 snapshot: AuthProvidersSnapshot {
                     providers: vec![WasmFixture::github_row("publication", credential, "nook")?],
                     active_vault_store_id: ActiveVaultScope::Unselected,
@@ -428,8 +427,8 @@ mod tests {
     )]
     #[wasm_bindgen_test]
     async fn presealed_snapshot_uses_explicit_recipient_app_id() -> anyhow::Result<()> {
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
         let mut first_existing = GithubSnapshotFixture {
             id: "gh-wasm",
             pat: "github_pat_first_old",
@@ -496,7 +495,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn presealed_save_replaces_the_vaults_local_row_and_keeps_mounts() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let existing = VaultRowsFixture::existing()?.snapshot(&identity)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
@@ -547,7 +546,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn presealed_save_rejects_existing_plaintext_provider_rows() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             snapshot: &GithubSnapshotFixture {
@@ -602,7 +601,7 @@ mod tests {
     async fn presealed_empty_save_clears_only_the_incoming_vaults_local_row() -> anyhow::Result<()>
     {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let existing = VaultRowsFixture::existing()?.snapshot(&identity)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
@@ -657,7 +656,7 @@ mod tests {
             })
         }
 
-        fn snapshot(self, identity: &DeviceIdentity) -> anyhow::Result<AuthProvidersSnapshot> {
+        fn snapshot(self, identity: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
             AuthProvidersSnapshot {
                 providers: self.providers,
                 active_vault_store_id: ActiveVaultScope::StoreId("store-incoming".to_owned()),
@@ -666,7 +665,7 @@ mod tests {
             .map_err(|rejection| rejection.into_cause().into())
         }
 
-        async fn stored(identity: &DeviceIdentity) -> anyhow::Result<AuthProvidersSnapshot> {
+        async fn stored(identity: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {
             let raw = AuthProviderDatabase::read_raw_snapshot_at(
                 &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             )

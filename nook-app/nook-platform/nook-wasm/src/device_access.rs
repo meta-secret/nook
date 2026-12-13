@@ -652,7 +652,7 @@ pub async fn set_device_access_passkey_provider_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, DeviceId, IdentityRecord, IsoTimestamp};
+    use nook_core::{AppKey, IdentityRecord, IsoTimestamp};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn vault_row(store_id: &nook_core::StoreId, label: &str) -> NookDeviceVaultAccess {
@@ -733,13 +733,13 @@ mod tests {
         work = opened_identity.identity;
         let mut personal_profile = DeviceAccessProfile::default();
         personal_profile = personal_profile.record_verified_vault_access(
-            &DeviceId::parse(personal_key.app_id().as_str())?,
+            personal_key.app_id(),
             &personal_store,
             IsoTimestamp::from_trusted("2026-08-23T01:00:00.000Z".to_owned()),
         );
         let mut work_profile = DeviceAccessProfile::default();
         work_profile = work_profile.record_verified_vault_access(
-            &DeviceId::parse(work_key.app_id().as_str())?,
+            work_key.app_id(),
             &work_store,
             IsoTimestamp::from_trusted("2026-08-23T02:00:00.000Z".to_owned()),
         );
@@ -797,7 +797,7 @@ mod tests {
 mod browser_tests {
     use super::*;
     use crate::NookError;
-    use nook_core::{AppKey, DeviceAccessIdentityState, DeviceId, IdentityRecord};
+    use nook_core::{AppKey, DeviceAccessIdentityState, IdentityRecord};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -853,11 +853,11 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn companion_session_projects_verified_vault_evidence_from_compatibility_profile()
+    async fn companion_session_projects_verified_vault_evidence_from_its_profile()
     -> Result<(), crate::NookError> {
         NookDatabase::clear_vault_db().await?;
         let companion_key = AppKey::generate()?;
-        let companion_id = DeviceId::parse(companion_key.app_id().as_str())?;
+        let companion_id = companion_key.app_id().clone();
         let store_id = nook_core::StoreId::generate()?;
         let mut identity = IdentityRecord::create_with_app_key(
             "Companion",
