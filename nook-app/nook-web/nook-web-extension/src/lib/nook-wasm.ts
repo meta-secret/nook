@@ -122,11 +122,6 @@ type ExtensionVaultSummaryRequest = {
   payload: CompanionVaultSummaryArgs & ExtensionControlPayload
 }
 
-type ExtensionUnlockPinRequest = {
-  type: typeof ExtensionSessionMessageType.UnlockPin
-  payload: { pin: string; queue: ExtensionSessionQueue }
-}
-
 type ExtensionBeginIdentityConnectionRequest = {
   type: typeof ExtensionSessionMessageType.BeginIdentityConnection
   payload: { label: string; queue: ExtensionSessionQueue }
@@ -146,7 +141,6 @@ type DeviceProtectionRequest =
   | ExtensionFinishPasskeySetupRequest
   | ExtensionRecoverPasskeyRequest
   | ExtensionUnlockPasskeyRequest
-  | ExtensionUnlockPinRequest
 
 type ExtensionSessionRequest =
   | ExtensionBeginIdentityConnectionRequest
@@ -457,9 +451,7 @@ class ExtensionWasmRuntime {
 
     if (
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Missing ||
-      deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Plaintext ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Passkey ||
-      deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Pin ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Unlocked
     ) {
       return deviceStatus
@@ -629,14 +621,6 @@ class ExtensionWasmRuntime {
         prfOutput: this.prfOutput(credential),
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
-    }
-    return this.protectedDevice(request)
-  }
-
-  async unlockExtensionPin(pin: string): Promise<ExtensionSessionDeviceWire> {
-    const request: ExtensionUnlockPinRequest = {
-      type: ExtensionSessionMessageType.UnlockPin,
-      payload: { pin, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
     return this.protectedDevice(request)
   }

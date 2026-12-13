@@ -59,12 +59,15 @@ describe('passive website session status transport', () => {
     const { ExtensionSessionStatusAvailability, extensionPairingIdentity } =
       await import('../src/background/service-worker/pairing-identity')
     for (const malformed of [
-      { ok: false, status: DeviceProtectionStatus.Pin },
+      { ok: false, status: DeviceProtectionStatus.Passkey },
       { ok: true },
       { ok: true, status: 'future-protection-state' },
       { ok: true, status: DeviceProtectionStatus.Error },
       { ok: true, status: DeviceProtectionStatus.Loading },
-      { ok: true, status: 5 }, // Retired PIN setup wire value.
+      // Retired protection modes cannot act as locked or unlocked sessions.
+      { ok: true, status: 2 },
+      { ok: true, status: 4 },
+      { ok: true, status: 5 },
       { ok: true, status: DeviceProtectionStatus.Unlocked },
     ]) {
       expect(
@@ -75,7 +78,7 @@ describe('passive website session status transport', () => {
     expect(
       extensionPairingIdentity.websiteSessionStatusTransport({
         ok: true,
-        status: DeviceProtectionStatus.Pin,
+        status: DeviceProtectionStatus.Passkey,
       }),
     ).toBe(ExtensionSessionStatusAvailability.Locked)
 

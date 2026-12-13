@@ -390,7 +390,6 @@ html:has(.side-panel-body) {
 }
 
 .side-panel-ceremony > button,
-.side-panel-ceremony .device-protection-form,
 .side-panel-ceremony .setup-options,
 .side-panel-ceremony .error-message {
   width: 100%;
@@ -399,29 +398,6 @@ html:has(.side-panel-body) {
 
 .side-panel-ceremony > button {
   justify-content: center;
-  white-space: nowrap;
-}
-
-.side-panel-ceremony .device-protection-form {
-  gap: 10px;
-}
-
-.side-panel-ceremony .device-protection-form label {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.side-panel-ceremony .device-protection-form input {
-  border-color: var(--side-panel-control-border);
-}
-
-.side-panel-ceremony .device-protection-form input[aria-invalid='true'] {
-  border-color: var(--destructive-fg);
-}
-
-.side-panel-ceremony .device-protection-form button {
-  width: 100%;
-  margin-top: 4px;
   white-space: nowrap;
 }
 

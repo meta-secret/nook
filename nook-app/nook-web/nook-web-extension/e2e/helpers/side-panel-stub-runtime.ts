@@ -21,7 +21,11 @@ import {
   type SidePanelLoginFillKind,
   type SidePanelSiteListing,
 } from '../../src/lib/side-panel-site'
-import { extensionDir, simpleVaultBaseUrl } from './extension-smoke-runtime'
+import {
+  extensionDir,
+  installMockPasskeyRuntime,
+  simpleVaultBaseUrl,
+} from './extension-smoke-runtime'
 
 /**
  * Runs the built side panel page on a stubbed browser runtime, so its
@@ -101,7 +105,7 @@ export type SidePanelStubState = {
   heldFills: Array<() => void>
   openVault: SidePanelStubAnswer
   lock: SidePanelStubAnswer
-  pinUnlock: SidePanelStubAnswer
+  passkeyUnlock: SidePanelStubAnswer
   sent: string[]
   activated: SidePanelStubActivatedListener[]
   updated: SidePanelStubUpdatedListener[]
@@ -156,7 +160,8 @@ declare global {
 const sidePanelStubProtocol = {
   ensureRuntime: ExtensionRuntimeRequestType.EnsureRuntime,
   status: ExtensionSessionMessageType.Status,
-  unlockPin: ExtensionSessionMessageType.UnlockPin,
+  unlockOptions: ExtensionSessionMessageType.UnlockOptions,
+  unlockPasskey: ExtensionSessionMessageType.UnlockPasskey,
   lock: ExtensionSessionMessageType.Lock,
   pairedVaults: PairedVaultsMessageType.Query,
   refreshIdentity: PairedVaultsMessageType.RefreshIdentity,
@@ -172,7 +177,7 @@ const sidePanelStubProtocol = {
   fillCode: SidePanelSiteMessageType.FillCode,
   codeFilled: SidePanelCodeFillKind.Filled,
   unlocked: DeviceProtectionStatus.Unlocked,
-  pinLocked: DeviceProtectionStatus.Pin,
+  passkeyLocked: DeviceProtectionStatus.Passkey,
   connectTab: 42,
   paired: SidePanelStubVaults.Paired,
   pairedWithNew: SidePanelStubVaults.PairedWithNew,
@@ -232,7 +237,7 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
     heldFills: [],
     openVault: protocol.accept,
     lock: protocol.accept,
-    pinUnlock: protocol.accept,
+    passkeyUnlock: protocol.accept,
     sent: [],
     activated: [],
     updated: [],
@@ -303,19 +308,19 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
         return { ok: false, reason: 'paired-vaults-read-failed' }
     }
   }
-  const unlockPin = () => {
-    switch (state.pinUnlock) {
+  const unlockPasskey = () => {
+    switch (state.passkeyUnlock) {
       case protocol.accept:
         state.status = protocol.unlocked
         return { ok: true, device }
       case protocol.refuse:
-        return { ok: false, reason: 'pin-rejected' }
+        return { ok: false, reason: 'passkey-rejected' }
     }
   }
   const lock = () => {
     switch (state.lock) {
       case protocol.accept:
-        state.status = protocol.pinLocked
+        state.status = protocol.passkeyLocked
         return { ok: true }
       case protocol.refuse:
         return { ok: false, reason: 'lock-failed' }
@@ -327,8 +332,16 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
         return { ok: true }
       case protocol.status:
         return { ok: true, status: state.status, device }
-      case protocol.unlockPin:
-        return unlockPin()
+      case protocol.unlockOptions:
+        return {
+          ok: true,
+          material: {
+            credentialId: Array.from({ length: 32 }, (_, i) => i + 1),
+            prfInput: Array.from(new Uint8Array(32).fill(7)),
+          },
+        }
+      case protocol.unlockPasskey:
+        return unlockPasskey()
       case protocol.lock:
         return lock()
       case protocol.pairedVaults:
@@ -415,10 +428,10 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
             return
           }
           case protocol.activateIdentity: {
-            // The other identity opens with its own PIN.
+            // The other identity opens with its own passkey.
             if (message.payload?.appId)
               state.activatedIdentities.push(message.payload.appId)
-            state.status = protocol.pinLocked
+            state.status = protocol.passkeyLocked
             queueMicrotask(() => callback({ ok: true }))
             return
           }
@@ -502,6 +515,7 @@ export class SidePanelStubPage {
       scenario,
       protocol: sidePanelStubProtocol,
     }
+    await this.page.addInitScript(installMockPasskeyRuntime)
     await this.page.addInitScript(installSidePanelStub, install)
     // Chrome docks the side panel at the browser edge, 320-600px wide.
     await this.page.setViewportSize({ width: 360, height: 720 })

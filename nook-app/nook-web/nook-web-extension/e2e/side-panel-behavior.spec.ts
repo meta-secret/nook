@@ -221,7 +221,7 @@ test('a Fill that finds Nook locked shows the locked view with the reason', asyn
   const panel = await openUnlocked(page)
   await panel.update({
     fill: { kind: SidePanelLoginFillKind.Locked },
-    status: DeviceProtectionStatus.Pin,
+    status: DeviceProtectionStatus.Passkey,
   })
   await fillAlice(page).click()
   await expect(page.getByTestId('side-panel-state')).toHaveText('Locked')
@@ -580,12 +580,10 @@ test('unlocking in the panel with no identity starts the connect at once', async
   const panel = new SidePanelStubPage(page)
   await panel.open({
     ...unlockedScenario,
-    status: DeviceProtectionStatus.Pin,
+    status: DeviceProtectionStatus.Passkey,
     vaults: SidePanelStubVaults.None,
   })
-  const pin = page.getByTestId('device-protection-pin-unlock-input')
-  await pin.fill('123456')
-  await pin.press('Enter')
+  await page.getByTestId('device-protection-unlock-btn').click()
   // Connecting is the only next step after the unlock, so no click is needed.
   await expect(page.getByTestId('side-panel-connect-step')).toHaveText(
     'Continue in the Nook tab.',
@@ -745,9 +743,7 @@ test("Use this identity switches in the panel to that identity's own unlock", as
     'side-panel-stub-other-device',
   ])
   await expect(page.getByTestId('side-panel-state')).toHaveText('Locked')
-  await expect(
-    page.getByTestId('device-protection-pin-unlock-input'),
-  ).toBeVisible()
+  await expect(page.getByTestId('device-protection-unlock-btn')).toBeVisible()
   await expect(page.getByTestId('side-panel-all-connections')).toHaveCount(0)
 })
 
@@ -857,52 +853,37 @@ test('a lock made elsewhere is picked up when the panel takes focus', async ({
   page,
 }) => {
   const panel = await openUnlocked(page)
-  await panel.update({ status: DeviceProtectionStatus.Pin })
+  await panel.update({ status: DeviceProtectionStatus.Passkey })
   await panel.focus()
   await expect(page.getByTestId('side-panel-state')).toHaveText('Locked')
-  await expect(
-    page.getByTestId('device-protection-pin-unlock-input'),
-  ).toBeFocused()
+  await expect(page.getByTestId('device-protection-unlock-btn')).toBeFocused()
   await expect(page.getByTestId('side-panel-site')).toHaveCount(0)
 })
 
-test('a PIN lives only for its try and never survives a hidden panel', async ({
+test('a passkey refusal clears when the panel hides and unlocking can be retried', async ({
   page,
 }) => {
   const panel = new SidePanelStubPage(page)
-  await panel.open({ ...unlockedScenario, status: DeviceProtectionStatus.Pin })
-  const pin = page.getByTestId('device-protection-pin-unlock-input')
-  const unlock = page.getByTestId('device-protection-pin-unlock-btn')
-  await expect(pin).toBeFocused()
-  await expect(pin).toHaveAccessibleName('PIN or passphrase')
-  await expect(pin).toHaveAttribute('type', 'password')
-  await expect(pin).toHaveAttribute('autocomplete', 'current-password')
-  await expect(unlock).toHaveAttribute('type', 'submit')
-  await expect(unlock).toBeDisabled()
+  await panel.open({
+    ...unlockedScenario,
+    status: DeviceProtectionStatus.Passkey,
+  })
+  const unlock = page.getByTestId('device-protection-unlock-btn')
+  await expect(unlock).toBeFocused()
+  await expect(unlock).toHaveAccessibleName('Unlock')
+  await expect(page.locator('input[type="password"]')).toHaveCount(0)
 
-  await pin.fill('123456')
-  await expect(unlock).toBeEnabled()
+  await panel.update({ passkeyUnlock: SidePanelStubAnswer.Refuse })
+  await unlock.click()
+  const error = page.getByTestId('device-protection-error')
+  await expect(error).toBeVisible()
+  await expect(unlock).toBeFocused()
   await panel.setVisibility(SidePanelStubVisibility.Hidden)
   await panel.setVisibility(SidePanelStubVisibility.Visible)
-  await expect(pin).toHaveValue('')
-  await expect(unlock).toBeDisabled()
-
-  await panel.update({ pinUnlock: SidePanelStubAnswer.Refuse })
-  await pin.fill('000000')
-  await pin.press('Enter')
-  const error = page.getByTestId('device-protection-error')
-  await expect(error).toHaveText(
-    'The PIN or passphrase did not unlock this browser. Check it and try again.',
-  )
-  await expect(pin).toHaveValue('')
-  await expect(pin).toBeFocused()
-  await expect(pin).toHaveAttribute('aria-invalid', 'true')
-  // The message sits by the field, above the button.
-  await expect(
-    error.locator('xpath=parent::*/following-sibling::*[1]'),
-  ).toHaveAttribute('data-testid', 'device-protection-pin-unlock-btn')
-  await pin.fill('123456')
-  await expect(pin).toHaveAttribute('aria-invalid', 'false')
   await expect(error).toHaveCount(0)
-  await expect(unlock).toBeEnabled()
+  await expect(page.getByTestId('side-panel-state')).toHaveText('Locked')
+
+  await panel.update({ passkeyUnlock: SidePanelStubAnswer.Accept })
+  await unlock.click()
+  await expect(page.getByTestId('side-panel-state')).toHaveText('Unlocked')
 })

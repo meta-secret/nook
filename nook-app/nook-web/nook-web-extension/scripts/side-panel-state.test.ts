@@ -69,15 +69,9 @@ function unlockedView(): SidePanelView {
 }
 
 describe('side panel views', () => {
-  test('setup, PIN and passkey statuses each get their own view', () => {
+  test('setup, passkey and unlocked statuses each get their own view', () => {
     expect(SidePanelViews.kind(DeviceProtectionStatus.Missing)).toBe(
       SidePanelViewKind.Setup,
-    )
-    expect(SidePanelViews.kind(DeviceProtectionStatus.Plaintext)).toBe(
-      SidePanelViewKind.Setup,
-    )
-    expect(SidePanelViews.kind(DeviceProtectionStatus.Pin)).toBe(
-      SidePanelViewKind.PinLocked,
     )
     expect(SidePanelViews.kind(DeviceProtectionStatus.Passkey)).toBe(
       SidePanelViewKind.PasskeyLocked,
@@ -107,23 +101,23 @@ describe('side panel views', () => {
 
   test('a Fill that found the extension locked says so on the locked view', () => {
     const request: Parameters<typeof SidePanelViews.locked>[0] = {
-      status: DeviceProtectionStatus.Pin,
+      status: DeviceProtectionStatus.Passkey,
       reason: SidePanelLockReasonKind.FillLocked,
     }
     const view = SidePanelViews.locked(request)
     expect(view).toEqual({
-      kind: SidePanelViewKind.PinLocked,
+      kind: SidePanelViewKind.PasskeyLocked,
       reason: SidePanelLockReasonKind.FillLocked,
     })
     expect(SidePanelViews.ceremony(view)).toEqual({
       kind: SidePanelCeremonyKind.Shown,
-      icon: SidePanelGateIcon.PinLocked,
-      status: DeviceProtectionStatus.Pin,
+      icon: SidePanelGateIcon.PasskeyLocked,
+      status: DeviceProtectionStatus.Passkey,
       reason: SidePanelLockReasonKind.FillLocked,
     })
   })
 
-  test('setup and both locked views run the shared ceremony in place', () => {
+  test('setup and unlock run the shared ceremony in place', () => {
     const setup: SidePanelView = {
       kind: SidePanelViewKind.Setup,
       status: DeviceProtectionStatus.Missing,
@@ -176,7 +170,6 @@ describe('side panel views', () => {
     )
     for (const kind of [
       SidePanelViewKind.Setup,
-      SidePanelViewKind.PinLocked,
       SidePanelViewKind.PasskeyLocked,
       SidePanelViewKind.Failure,
     ]) {
@@ -233,7 +226,7 @@ describe('side panel views', () => {
       { ...paired, vaults: { kind: SidePanelVaultsKind.Loading } },
       { ...paired, vaults: { kind: SidePanelVaultsKind.Failed } },
       {
-        kind: SidePanelViewKind.PinLocked,
+        kind: SidePanelViewKind.PasskeyLocked,
         reason: SidePanelLockReasonKind.None,
       },
     ] as const satisfies readonly SidePanelView[]) {

@@ -164,7 +164,6 @@ enum ExtensionSessionSensitiveField {
   UserHandle = 'userHandle',
   PrfInput = 'prfInput',
   PrfOutput = 'prfOutput',
-  Pin = 'pin',
   OtpauthUri = 'otpauthUri',
   Codes = 'codes',
   Username = 'username',
@@ -254,7 +253,6 @@ const sensitiveSessionFields: Readonly<
   [ExtensionSessionMessageType.UnlockPasskey]: [
     ExtensionSessionSensitiveField.PrfOutput,
   ],
-  [ExtensionSessionMessageType.UnlockPin]: [ExtensionSessionSensitiveField.Pin],
   [ExtensionSessionMessageType.ImportVault]: [],
   [ExtensionSessionMessageType.JoinIdentity]: [],
   [ExtensionSessionMessageType.ConnectIdentityVault]: [],

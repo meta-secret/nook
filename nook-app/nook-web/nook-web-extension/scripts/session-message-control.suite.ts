@@ -266,23 +266,28 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     expect(provider).toEqual({})
   })
   test('stages sensitive fields and clears the caller-owned payload', async () => {
+    const output = [7, 8, 9]
     const payload = {
-      pin: '123456',
+      prfOutput: output,
       queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
     }
     const dispatcher = new ExtensionSessionMessageDispatcher({
       decodeProviders,
-      handleMessage: async (message) =>
-        ok({
-          pin: sessionMessageWireFixture.pin(message),
-        }),
+      handleMessage: async (message) => {
+        expect(message).toMatchObject({
+          type: ExtensionSessionMessageType.UnlockPasskey,
+          payload: { prfOutput: [7, 8, 9] },
+        })
+        return ok({ ok: true })
+      },
     })
     const response = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.UnlockPin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload,
     })
-    expect(payload.pin).toBe('')
-    expect(await response).toEqual(ok({ pin: '123456' }))
+    expect(output).toEqual([0, 0, 0])
+    expect(payload.prfOutput).toEqual([])
+    expect(await response).toEqual(ok({ ok: true }))
   })
   test('keeps a login-save plan after its submitting document navigates', async () => {
     type PlanLoginSaveRequest = Extract<
@@ -417,15 +422,15 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
       decodeProviders,
       handleMessage: async (message) => {
         handledTypes.push(message.type)
-        if (message.type === ExtensionSessionMessageType.UnlockPin)
+        if (message.type === ExtensionSessionMessageType.UnlockPasskey)
           await blocker
         return ok({ ok: true })
       },
     })
     const blockerResponse = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.UnlockPin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload: {
-        pin: '123456',
+        prfOutput: [1, 2, 3],
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     })
@@ -453,7 +458,7 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     expect(await ceremonySettlement).toEqual(
       err(new SessionOperationFailure(SessionOperationFailureKind.Expired)),
     )
-    expect(handledTypes).toEqual([ExtensionSessionMessageType.UnlockPin])
+    expect(handledTypes).toEqual([ExtensionSessionMessageType.UnlockPasskey])
   })
 
   test('routes companion workflow operations through the offscreen queue', async () => {

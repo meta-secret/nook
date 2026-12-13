@@ -28,7 +28,7 @@ export type IdentitySync =
   | { kind: IdentitySyncKind.Checked; awaitingGrant: number }
   | { kind: IdentitySyncKind.Failed }
 
-/** What follows a successful passkey or PIN step in the popup. */
+/** What follows a successful passkey step in the popup. */
 export enum DeviceActionFollowUp {
   /** Show the vaults. */
   Menu = 'menu',

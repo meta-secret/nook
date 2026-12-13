@@ -503,7 +503,6 @@ class SidePanelSources {
       ExtensionSessionMessageType.UnlockOptions,
       ExtensionSessionMessageType.UnlockPasskey,
     ],
-    unlockExtensionPin: [ExtensionSessionMessageType.UnlockPin],
     // Use this identity: that identity then opens with its own unlock.
     activateIdentity: [ExtensionSessionMessageType.ActivateIdentity],
     // Connecting an identity: Rust picks the key, or stages one to drop.

@@ -115,7 +115,6 @@ function sessionMessagePriority(
     case ExtensionSessionMessageType.BeginPasskeySetup:
     case ExtensionSessionMessageType.UnlockOptions:
     case ExtensionSessionMessageType.UnlockPasskey:
-    case ExtensionSessionMessageType.UnlockPin:
     case ExtensionSessionMessageType.BeginIdentityConnection:
     case ExtensionSessionMessageType.CancelIdentityConnection:
     case ExtensionSessionMessageType.ActivateIdentity:

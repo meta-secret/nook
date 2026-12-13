@@ -8,9 +8,7 @@ import {
   type ExtensionSessionDeviceWire,
 } from '../lib/nook-wasm'
 import {
-  failure_report,
   passkey_failure_report,
-  type FailureReportRequest,
   type MessageKey,
   type NookFailure,
   type PasskeyAction,
@@ -24,22 +22,13 @@ import { DeviceActionFollowUp } from './popup-app-state'
 
 /**
  * The extension's device-protection ceremony: set up its key with an
- * existing or new passkey. Existing PIN-protected devices can still unlock.
+ * existing or new passkey.
  * The Nook tab and side panel render the same ceremony.
  */
 export enum DeviceProtectionStage {
   /** No key yet: authenticate with an existing passkey or create one. */
   Setup = 'setup',
-  PinUnlock = 'pin-unlock',
   PasskeyUnlock = 'passkey-unlock',
-}
-
-/** Which kind of key the stage sets up or unlocks. */
-export enum DeviceProtectionKeyKind {
-  /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  Passkey = 'passkey',
-  /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  Pin = 'pin',
 }
 
 /** Whether the stage creates the key or opens an existing one. */
@@ -91,10 +80,7 @@ export class DeviceProtectionStageMap {
   static from(status: DeviceProtectionStatus): DeviceProtectionStage {
     switch (status) {
       case DeviceProtectionStatus.Missing:
-      case DeviceProtectionStatus.Plaintext:
         return DeviceProtectionStage.Setup
-      case DeviceProtectionStatus.Pin:
-        return DeviceProtectionStage.PinUnlock
       // A status the ceremony cannot set up asks for the connected passkey,
       // as the Nook tab always did; the side panel shows its failure view
       // for those before the ceremony mounts.
@@ -107,33 +93,10 @@ export class DeviceProtectionStageMap {
     }
   }
 
-  static noticePlace(
-    stage: DeviceProtectionStage,
-  ): DeviceProtectionNoticePlace {
-    switch (stage) {
-      case DeviceProtectionStage.PinUnlock:
-        return DeviceProtectionNoticePlace.InForm
-      case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PasskeyUnlock:
-        return DeviceProtectionNoticePlace.AfterControls
-    }
-  }
-
-  static keyKind(stage: DeviceProtectionStage): DeviceProtectionKeyKind {
-    switch (stage) {
-      case DeviceProtectionStage.PinUnlock:
-        return DeviceProtectionKeyKind.Pin
-      case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PasskeyUnlock:
-        return DeviceProtectionKeyKind.Passkey
-    }
-  }
-
   static phase(stage: DeviceProtectionStage): DeviceProtectionPhase {
     switch (stage) {
       case DeviceProtectionStage.Setup:
         return DeviceProtectionPhase.Setup
-      case DeviceProtectionStage.PinUnlock:
       case DeviceProtectionStage.PasskeyUnlock:
         return DeviceProtectionPhase.Unlock
     }
@@ -166,7 +129,6 @@ export class DeviceProtectionCopy {
         break
     }
     switch (stage) {
-      case DeviceProtectionStage.PinUnlock:
       case DeviceProtectionStage.PasskeyUnlock:
         return I18N_KEYS.ExtensionDeviceSetupUnlockTitle
       case DeviceProtectionStage.Setup:
@@ -183,8 +145,6 @@ export class DeviceProtectionCopy {
         break
     }
     switch (stage) {
-      case DeviceProtectionStage.PinUnlock:
-        return I18N_KEYS.ExtensionDeviceSetupPinUnlockDescription
       case DeviceProtectionStage.PasskeyUnlock:
         return I18N_KEYS.ExtensionDeviceSetupUnlockDescription
       case DeviceProtectionStage.Setup:
@@ -321,20 +281,9 @@ export class DeviceProtectionFocus {
   }
 }
 
-/** Where a stage shows its message: a PIN form shows it by its field,
- * above the button; a passkey stage under its controls. */
-export enum DeviceProtectionNoticePlace {
-  InForm = 'in-form',
-  AfterControls = 'after-controls',
-}
-
-export enum PinProtectionOperation {
-  Unlock = 'pinUnlock',
-}
-
 export type DeviceProtectionFailureRequest = {
   readonly reported: NookFailure | SessionOperationFailure
-  readonly operation: PasskeyAction | PinProtectionOperation
+  readonly operation: PasskeyAction
 }
 
 /** The UI owns its step. Rust selects the localized failure message. */
@@ -368,39 +317,23 @@ export class DeviceProtectionFailureMap {
       case true:
         failure = reported
     }
-    switch (operation) {
-      case PinProtectionOperation.Unlock: {
-        const request: FailureReportRequest = {
-          operation: I18N_KEYS.DeviceProtectionPinUnlockFailed,
-          failure,
+    const request: PasskeyFailureRequest = {
+      action: operation,
+      hostname: new URL(import.meta.url).hostname,
+      failure,
+    }
+    const report = passkey_failure_report(request)
+    switch (report.disposition) {
+      case 'notAllowed':
+        return {
+          kind: DeviceProtectionFailureKind.NotAllowed,
+          message: report.messageKey,
         }
+      case 'unchanged':
         return {
           kind: DeviceProtectionFailureKind.Message,
-          message: failure_report(request).messageKey,
+          message: report.messageKey,
         }
-      }
-      case 'create':
-      case 'recover':
-      case 'unlock': {
-        const request: PasskeyFailureRequest = {
-          action: operation,
-          hostname: new URL(import.meta.url).hostname,
-          failure,
-        }
-        const report = passkey_failure_report(request)
-        switch (report.disposition) {
-          case 'notAllowed':
-            return {
-              kind: DeviceProtectionFailureKind.NotAllowed,
-              message: report.messageKey,
-            }
-          case 'unchanged':
-            return {
-              kind: DeviceProtectionFailureKind.Message,
-              message: report.messageKey,
-            }
-        }
-      }
     }
   }
 }
