@@ -39,7 +39,7 @@ impl From<SentinelUnlockVersion> for u32 {
 }
 
 impl TryFrom<u32> for SentinelUnlockVersion {
-    type Error = &'static str;
+    type Error = crate::UnsupportedProtocolVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -50,7 +50,7 @@ impl TryFrom<u32> for SentinelUnlockVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(Self::CURRENT),
-            _ => Err("unsupported Sentinel unlock version"),
+            _ => Err(crate::UnsupportedProtocolVersion::SentinelUnlock),
         }
     }
 }
@@ -457,6 +457,10 @@ mod tests {
             SentinelUnlockVersion::CURRENT
         );
         assert!(serde_json::from_str::<SentinelUnlockVersion>("2").is_err());
+        assert_eq!(
+            SentinelUnlockVersion::try_from(2),
+            Err(crate::UnsupportedProtocolVersion::SentinelUnlock)
+        );
         assert!(serde_json::from_str::<SentinelUnlockVersion>("4294967296").is_err());
         Ok(())
     }

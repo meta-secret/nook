@@ -19,3 +19,16 @@ pub use password::{PasswordError, PasswordErrorKind, PasswordResult};
 pub use secret_payload::{SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult};
 pub use validation::{ValidationError, ValidationKind, ValidationResult};
 pub use vault_crypto::{VaultCryptoError, VaultCryptoErrorKind, VaultCryptoResult};
+
+/// The protocol whose numeric version was rejected at the wire boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum UnsupportedProtocolVersion {
+    #[error("unsupported device-key protection version")]
+    DeviceKeyProtection,
+    #[error("unsupported Sentinel genesis version")]
+    SentinelGenesis,
+    #[error("unsupported Sentinel share version")]
+    SentinelShare,
+    #[error("unsupported Sentinel unlock version")]
+    SentinelUnlock,
+}

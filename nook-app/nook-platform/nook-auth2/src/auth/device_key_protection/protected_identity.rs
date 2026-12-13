@@ -345,23 +345,35 @@ mod tests {
     use super::*;
     use crate::{PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput};
 
+    #[derive(Debug, thiserror::Error)]
+    enum ProtectedRecordMismatch {
+        #[error("expected passkey-derived record")]
+        ExpectedDerived,
+        #[error("expected passkey-wrapped-local record")]
+        ExpectedWrappedLocal,
+    }
+
     struct ProtectedRecordFixture<'a> {
         record: &'a WrappedDeviceIdentity,
     }
     impl<'a> ProtectedRecordFixture<'a> {
-        fn passkey_derived_record(&self) -> anyhow::Result<&'a PasskeyDerivedDeviceIdentity> {
+        fn passkey_derived_record(
+            &self,
+        ) -> Result<&'a PasskeyDerivedDeviceIdentity, ProtectedRecordMismatch> {
             match self.record {
                 WrappedDeviceIdentity::PasskeyDerived(inner) => Ok(inner),
                 WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
-                    Err(anyhow::anyhow!("expected passkey-derived record"))
+                    Err(ProtectedRecordMismatch::ExpectedDerived)
                 }
             }
         }
-        fn passkey_wrapped_record(&self) -> anyhow::Result<&'a PasskeyWrappedLocalDeviceIdentity> {
+        fn passkey_wrapped_record(
+            &self,
+        ) -> Result<&'a PasskeyWrappedLocalDeviceIdentity, ProtectedRecordMismatch> {
             match self.record {
                 WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => Ok(inner),
                 WrappedDeviceIdentity::PasskeyDerived(_) => {
-                    Err(anyhow::anyhow!("expected passkey-wrapped-local record"))
+                    Err(ProtectedRecordMismatch::ExpectedWrappedLocal)
                 }
             }
         }
@@ -409,10 +421,13 @@ mod tests {
         assert_eq!(parsed.credential_id()?, credential_id);
         assert_eq!(parsed.user_handle()?, user_handle);
         assert_eq!(parsed.prf_input()?, prf_input);
+        let fixture = ProtectedRecordFixture { record: &parsed };
+        assert!(matches!(
+            fixture.passkey_wrapped_record(),
+            Err(ProtectedRecordMismatch::ExpectedWrappedLocal)
+        ));
         assert_eq!(
-            (ProtectedRecordFixture { record: &parsed })
-                .passkey_derived_record()?
-                .version,
+            fixture.passkey_derived_record()?.version,
             PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION
         );
         assert!(!json.contains("ciphertext"));
@@ -437,7 +452,12 @@ mod tests {
         ))?;
         let parsed = serde_json::from_str::<WrappedDeviceIdentityVersions>(&json)?.curr();
         parsed.validate_for_storage()?;
-        let record = (ProtectedRecordFixture { record: &parsed }).passkey_wrapped_record()?;
+        let fixture = ProtectedRecordFixture { record: &parsed };
+        assert!(matches!(
+            fixture.passkey_derived_record(),
+            Err(ProtectedRecordMismatch::ExpectedDerived)
+        ));
+        let record = fixture.passkey_wrapped_record()?;
 
         assert_eq!(
             parsed.device_mode(),

@@ -79,7 +79,7 @@ impl From<SentinelShareVersion> for u32 {
 }
 
 impl TryFrom<u32> for SentinelShareVersion {
-    type Error = &'static str;
+    type Error = crate::UnsupportedProtocolVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -90,7 +90,7 @@ impl TryFrom<u32> for SentinelShareVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             2 => Ok(Self::CURRENT),
-            _ => Err("unsupported Sentinel share version"),
+            _ => Err(crate::UnsupportedProtocolVersion::SentinelShare),
         }
     }
 }
@@ -245,6 +245,10 @@ mod tests {
     {
         let version: SentinelShareVersion = serde_json::from_str("2")?;
         assert_eq!(version, SentinelShareVersion::CURRENT);
+        assert_eq!(
+            SentinelShareVersion::try_from(1),
+            Err(crate::UnsupportedProtocolVersion::SentinelShare)
+        );
         assert_eq!(serde_json::to_string(&version)?, "2");
         for raw in ["0", "1", "3", "4294967296"] {
             assert!(serde_json::from_str::<SentinelShareVersion>(raw).is_err());

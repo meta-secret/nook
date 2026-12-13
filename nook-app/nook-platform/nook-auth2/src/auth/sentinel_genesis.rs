@@ -705,6 +705,10 @@ mod tests {
             SentinelGenesisVersion::CURRENT
         );
         assert!(serde_json::from_str::<SentinelGenesisVersion>("2").is_err());
+        assert_eq!(
+            SentinelGenesisVersion::try_from(2),
+            Err(crate::UnsupportedProtocolVersion::SentinelGenesis)
+        );
         assert!(serde_json::from_str::<SentinelGenesisVersion>("4294967296").is_err());
         Ok(())
     }

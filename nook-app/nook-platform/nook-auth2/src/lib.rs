@@ -147,8 +147,8 @@ pub use errors::{
     DeviceKeyProtectionResult, EnrollmentError, EnrollmentErrorKind, EnrollmentResult,
     MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult, PasswordError, PasswordErrorKind,
     PasswordResult, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
-    ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
-    VaultCryptoResult,
+    UnsupportedProtocolVersion, ValidationError, ValidationKind, ValidationResult,
+    VaultCryptoError, VaultCryptoErrorKind, VaultCryptoResult,
 };
 pub use ids::{
     AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, CompactToken, SECRET_ID_PREFIX, STORE_ID_PREFIX,

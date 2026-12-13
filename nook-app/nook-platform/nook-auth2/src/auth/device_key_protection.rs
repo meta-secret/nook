@@ -67,7 +67,7 @@ impl fmt::Display for DeviceKeyProtectionVersion {
 }
 
 impl TryFrom<u32> for DeviceKeyProtectionVersion {
-    type Error = &'static str;
+    type Error = crate::UnsupportedProtocolVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -79,7 +79,7 @@ impl TryFrom<u32> for DeviceKeyProtectionVersion {
         match value {
             3 => Ok(Self::PASSKEY_DERIVED),
             4 => Ok(Self::PASSKEY_WRAPPED_LOCAL),
-            _ => Err("unsupported device-key protection version"),
+            _ => Err(crate::UnsupportedProtocolVersion::DeviceKeyProtection),
         }
     }
 }
@@ -298,6 +298,10 @@ mod tests {
         );
         assert!(serde_json::from_str::<DeviceKeyProtectionVersion>("1").is_err());
         assert!(serde_json::from_str::<DeviceKeyProtectionVersion>("2").is_err());
+        assert_eq!(
+            DeviceKeyProtectionVersion::try_from(2),
+            Err(crate::UnsupportedProtocolVersion::DeviceKeyProtection)
+        );
         assert!(serde_json::from_str::<DeviceKeyProtectionVersion>("4294967296").is_err());
         Ok(())
     }

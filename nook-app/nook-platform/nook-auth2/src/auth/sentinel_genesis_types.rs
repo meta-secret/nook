@@ -22,7 +22,7 @@ impl From<SentinelGenesisVersion> for u32 {
 }
 
 impl TryFrom<u32> for SentinelGenesisVersion {
-    type Error = &'static str;
+    type Error = crate::UnsupportedProtocolVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -33,7 +33,7 @@ impl TryFrom<u32> for SentinelGenesisVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(Self::CURRENT),
-            _ => Err("unsupported Sentinel genesis version"),
+            _ => Err(crate::UnsupportedProtocolVersion::SentinelGenesis),
         }
     }
 }
