@@ -46,6 +46,13 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
 }
 
 impl From<ExtensionSessionDeviceProtectionStatusWire> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the extension device protection status without reusing retired numeric tags"
+        )
+    )]
     fn from(value: ExtensionSessionDeviceProtectionStatusWire) -> Self {
         value as u32
     }

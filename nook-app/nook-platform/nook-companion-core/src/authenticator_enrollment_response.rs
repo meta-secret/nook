@@ -42,6 +42,13 @@ pub enum AuthenticatorEnrollmentStageResponseKind {
 }
 
 impl From<AuthenticatorEnrollmentStageResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the authenticator enrollment staging response tag for JavaScript"
+        )
+    )]
     fn from(value: AuthenticatorEnrollmentStageResponseKind) -> Self {
         value as u8
     }
@@ -83,6 +90,13 @@ pub enum AuthenticatorEnrollmentConfirmResponseKind {
 }
 
 impl From<AuthenticatorEnrollmentConfirmResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the authenticator enrollment confirmation response tag for JavaScript"
+        )
+    )]
     fn from(value: AuthenticatorEnrollmentConfirmResponseKind) -> Self {
         value as u8
     }

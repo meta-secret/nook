@@ -127,6 +127,13 @@ impl AuthenticationOutcomeVerdict {
 }
 
 impl From<AuthenticationOutcomeVerdict> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the numeric authentication verdict consumed by the browser"
+        )
+    )]
     fn from(value: AuthenticationOutcomeVerdict) -> Self {
         value as u32
     }

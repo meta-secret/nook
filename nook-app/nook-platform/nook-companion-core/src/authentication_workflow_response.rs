@@ -250,6 +250,13 @@ impl From<WebsiteLoginMatchAvailability> for WidgetLoginMatches {
 }
 
 impl From<AuthenticationWorkflowSnapshotResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the workflow snapshot response tag for JavaScript"
+        )
+    )]
     fn from(value: AuthenticationWorkflowSnapshotResponseKind) -> Self {
         value as u8
     }

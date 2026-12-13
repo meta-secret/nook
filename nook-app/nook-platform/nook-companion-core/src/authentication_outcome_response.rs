@@ -37,6 +37,13 @@ pub enum AuthenticationOutcomeResponseKind {
 }
 
 impl From<AuthenticationOutcomeResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the authentication outcome response tag for JavaScript"
+        )
+    )]
     fn from(value: AuthenticationOutcomeResponseKind) -> Self {
         value as u8
     }
