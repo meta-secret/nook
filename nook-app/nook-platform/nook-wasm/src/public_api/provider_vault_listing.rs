@@ -111,7 +111,7 @@ mod tests {
                 "root": "found",
                 "listing": {
                     "vaults": [],
-                    "identities": [],
+                    "keyrings": [],
                 },
             })
         );
