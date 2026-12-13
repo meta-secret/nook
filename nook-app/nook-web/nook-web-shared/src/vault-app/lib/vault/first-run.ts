@@ -759,9 +759,7 @@ export class FirstRunActions {
     }
     if (!current()) return false;
     if (backup) {
-      const checked = await vault.keyringControl.loadSnapshot(
-        backup.keyringId,
-      );
+      const checked = await vault.keyringControl.loadSnapshot(backup.keyringId);
       if (!current()) return false;
       if (
         checked.isErr() ||

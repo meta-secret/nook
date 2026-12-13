@@ -504,9 +504,7 @@ export class KeyringControlModel {
 
   /** What a keyring page shows when it opens: with a vault open, the log
    * is created or confirmed; without one, only the log it has is read. */
-  async showPage(): Promise<
-    Result<KeyringActionOutcome, VaultStorageFailure>
-  > {
+  async showPage(): Promise<Result<KeyringActionOutcome, VaultStorageFailure>> {
     return this.vault.isAuthenticated ? this.refresh() : this.loadSnapshot();
   }
 
@@ -559,9 +557,7 @@ export class KeyringControlModel {
 
   rename({ appId, label, receiver }: KeyringMemberRename) {
     if (!receiver)
-      return this.act((manager) =>
-        manager.rename_keyring_member(appId, label),
-      );
+      return this.act((manager) => manager.rename_keyring_member(appId, label));
 
     const epoch = this.vault.sessionEpoch;
     const request: ScopedKeyringOperation<void> = {
@@ -828,9 +824,7 @@ export class KeyringControlModel {
    * whatever the person did next, such as switching to another vault. */
   async openVault(
     storeId: string,
-  ): Promise<
-    Result<KeyringActionOutcome, VaultStorageFailure | OAuthFailure>
-  > {
+  ): Promise<Result<KeyringActionOutcome, VaultStorageFailure | OAuthFailure>> {
     this.actionPending = true;
     try {
       const opened = await this.openGrantedVault(storeId);
@@ -852,9 +846,7 @@ export class KeyringControlModel {
 
   private async openGrantedVault(
     storeId: string,
-  ): Promise<
-    Result<KeyringActionOutcome, VaultStorageFailure | OAuthFailure>
-  > {
+  ): Promise<Result<KeyringActionOutcome, VaultStorageFailure | OAuthFailure>> {
     const receipt = this.vault.receivedVaultAccess;
     const epoch = this.vault.sessionEpoch;
     const current = (): boolean =>

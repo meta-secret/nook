@@ -408,9 +408,7 @@ export class KeyringJoinActions {
     if (completed.isErr()) return err(completed.error);
     switch (completed.value) {
       case "pending":
-        return err(
-          new KeyringPlanFailure(KeyringPlanFailureKind.JoinPending),
-        );
+        return err(new KeyringPlanFailure(KeyringPlanFailureKind.JoinPending));
       case "denied":
         return err(new KeyringPlanFailure(KeyringPlanFailureKind.JoinDenied));
       case "approved":
@@ -447,9 +445,7 @@ export class KeyringPlanActions {
     source,
     planned,
     guidedDraft,
-  }: KeyringPlanRun): Promise<
-    Result<KeyringPlanOutcome, KeyringPlanFailure>
-  > {
+  }: KeyringPlanRun): Promise<Result<KeyringPlanOutcome, KeyringPlanFailure>> {
     const names = new KeyringDecisionText(this.scope.vault);
     let outcome: KeyringPlanOutcome = {
       kind: KeyringPlanOutcomeKind.Applied,
