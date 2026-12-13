@@ -181,7 +181,7 @@ impl<'a> ProtectedIdentityPublication<'a> {
         selection: ProtectedIdentitySelection<'_>,
     ) -> Result<PreparedProtectedIdentity<'a>, NookError> {
         let ProtectedIdentitySelection {
-            mut keyring,
+            keyring,
             identity_id,
             seed_origin,
         } = selection;
@@ -205,22 +205,44 @@ impl<'a> ProtectedIdentityPublication<'a> {
         }
         .check()
         .await?;
-        let entry = LocalIdentityKeyringEntry::protected(
-            identity_id.clone(),
-            self.app_key,
-            self.wrapped_app_key.clone(),
-            signing.seed(),
-        )
-        .map_err(|error| NookError::Database(error.to_string()))?;
-        if replaces_existing {
-            keyring = keyring
-                .replace(entry)
-                .map_err(|error| NookError::Database(error.to_string()))?;
-        } else {
-            keyring = keyring
-                .insert(entry)
-                .map_err(|error| NookError::Database(error.to_string()))?;
-        }
+        let keyring = match self.wrapped_app_key {
+            WrappedDeviceIdentity::PasskeyWrappedLocal(_)
+            | WrappedDeviceIdentity::PasskeyDerived(_) => {
+                let entry = LocalIdentityKeyringEntry::protected(
+                    identity_id.clone(),
+                    self.app_key,
+                    self.wrapped_app_key.clone(),
+                    signing.seed(),
+                )?;
+                if replaces_existing {
+                    keyring.replace(entry)
+                } else {
+                    keyring.insert(entry)
+                }
+                .map_err(|error| NookError::Database(error.to_string()))?
+            }
+            #[cfg(not(test))]
+            WrappedDeviceIdentity::Pin(_) => {
+                return Err(NookError::Refusal(
+                    nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+                ));
+            }
+            // Public setup and import reject PINs before reaching this transaction.
+            // Only historical fixtures construct a pre-passkey keyring.
+            #[cfg(test)]
+            WrappedDeviceIdentity::Pin(_) => {
+                let legacy = LocalIdentityKeyringEntry::legacy_pin_fixture(
+                    identity_id.clone(),
+                    self.app_key,
+                    self.wrapped_app_key.clone(),
+                    signing.seed(),
+                )?;
+                let mut entries = keyring.entries().to_vec();
+                entries.retain(|entry| entry.identity_id() != &identity_id);
+                entries.push(legacy);
+                LocalIdentityKeyring::from_entries(entries)?
+            }
+        };
         self.directory = self
             .directory
             .set_member_signing_public_key(DirectoryMemberSigningUpdate {
