@@ -4,5 +4,20 @@
     "operation": "baseline",
     "summary": "The architecture device_mode serializes the standard or anti-hacker scalar.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Device mode requires an explicit standard or anti-hacker value.",
+    "details": [
+      {
+        "variants": [
+          "Standard"
+        ],
+        "before": "An empty string selected standard protection.",
+        "after": "Standard protection requires the literal standard."
+      }
+    ]
   }
 ]

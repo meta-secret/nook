@@ -163,13 +163,13 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             }
             Ok(Some(json!({"yamlSections":sections})))
         }
-        "nook_core::vault::vault_architecture::VaultType"
-        | "nook_core::vault::vault_architecture::ReplicationType"
-        | "nook_core::vault::vault_architecture::device_mode::DeviceMode" => {
+        "nook_core::vault::vault_architecture::VaultTypeV2"
+        | "nook_core::vault::vault_architecture::ReplicationTypeV2"
+        | "nook_core::vault::vault_architecture::device_mode::DeviceModeV2" => {
             let name = rust_type.rsplit("::").next().ok_or("missing type")?;
-            let source = read(if name == "DeviceMode" { MODE } else { ARCH })?;
-            let mut aliases = BTreeMap::new();
-            for arm in matches_in(&source, &format!("{name}V1"), "parse")?
+            let source = read(if name == "DeviceModeV2" { MODE } else { ARCH })?;
+            let mut spellings = BTreeMap::new();
+            for arm in matches_in(&source, name, "parse")?
                 .first()
                 .ok_or("missing scalar reader")?
                 .arms
@@ -185,13 +185,16 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
                             .first()
                             .and_then(path_tail)
                             .ok_or("missing scalar variant")?;
-                        aliases.insert(variant, string_patterns(&arm.pat)?);
+                        let spelling = scalar_spelling(&arm.pat)?;
+                        if spellings.insert(variant, [spelling]).is_some() {
+                            return Err("duplicate architecture scalar variant".into());
+                        }
                     }
                     Some("Err") => {}
                     _ => return Err("unsupported scalar read outcome".into()),
                 }
             }
-            Ok(Some(json!({"acceptedStrings":aliases})))
+            Ok(Some(json!({"acceptedStrings":spellings})))
         }
         _ => crate::custom_events::wire(root, rust_type),
     }
@@ -419,20 +422,16 @@ fn variant_names(pat: &Pat) -> Result<Vec<String>> {
         .collect()
 }
 
-fn string_patterns(pat: &Pat) -> Result<Vec<String>> {
-    match pat {
-        Pat::Or(or) => or
-            .cases
-            .iter()
-            .map(string_patterns)
-            .collect::<Result<Vec<_>>>()
-            .map(|v| v.into_iter().flatten().collect()),
-        Pat::Lit(literal) => match &literal.lit {
-            Lit::Str(lit) => Ok(vec![lit.value()]),
-            _ => Err("non-string parser".into()),
-        },
-        _ => Err("unrecognized parser pattern".into()),
+fn scalar_spelling(pat: &Pat) -> Result<String> {
+    if let Pat::Lit(pattern) = pat
+        && let Lit::Str(value) = &pattern.lit
+    {
+        let spelling = value.value();
+        if !spelling.is_empty() {
+            return Ok(spelling);
+        }
     }
+    Err("expected one nonempty architecture scalar".into())
 }
 
 fn path_tail(value: &Expr) -> Option<String> {
@@ -470,6 +469,31 @@ fn single_expression(expr: &Expr) -> Result<&Expr> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn architecture_readers_have_one_explicit_spelling_per_variant() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for (path, expected) in [
+            (
+                "nook_core::vault::vault_architecture::VaultTypeV2",
+                json!({"Simple":["simple"], "Sentinel":["sentinel"]}),
+            ),
+            (
+                "nook_core::vault::vault_architecture::ReplicationTypeV2",
+                json!({"Personal":["personal"], "Shared":["shared"]}),
+            ),
+            (
+                "nook_core::vault::vault_architecture::device_mode::DeviceModeV2",
+                json!({"Standard":["standard"], "AntiHacker":["anti-hacker"]}),
+            ),
+        ] {
+            let contract = wire(&root, path)?.ok_or("missing architecture scalar")?;
+            assert_eq!(contract["acceptedStrings"], expected);
+        }
+        assert!(scalar_spelling(&syn::parse_quote!("")).is_err());
+        assert!(scalar_spelling(&syn::parse_quote!("" | "standard")).is_err());
+        Ok(())
+    }
 
     #[test]
     fn physical_keys_identify_their_current_payload() -> Result<()> {
