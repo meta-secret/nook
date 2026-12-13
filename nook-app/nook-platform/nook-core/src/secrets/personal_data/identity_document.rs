@@ -8,6 +8,7 @@ use crate::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt;
+use std::mem;
 use tsify::Tsify;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -118,7 +119,7 @@ impl IdentityDocumentSecret {
             issue_date: issue_date.into_string(),
             expiry_date: expiry_date.into_string(),
             name_as_printed: PersonalText::parse(name_as_printed)?.into_string(),
-            number: std::mem::take(&mut *number),
+            number: mem::take(&mut *number),
         })
     }
 

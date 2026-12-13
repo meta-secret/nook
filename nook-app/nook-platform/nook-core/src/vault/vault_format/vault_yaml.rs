@@ -319,7 +319,7 @@ impl StoredVaultYamlV2 {
                     vault.auth.push(AuthYamlRecord::from_stored_record(record)?);
                 }
                 VaultMetaRecord::SentinelShare(..) => {
-                    vault.sentinel_shares.push(record.clone().into())
+                    vault.sentinel_shares.push(record.clone().into());
                 }
                 VaultMetaRecord::Secret(..) => vault.secrets.push(record.clone().into()),
             }

@@ -6,6 +6,7 @@
 //! Rust-owned `WebAuthn` software authenticator for Nook website passkeys.
 
 use p256::SecretKey;
+use std::fmt;
 
 use crate::{
     PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
@@ -85,8 +86,8 @@ pub struct PasskeyRelyingParty {
     pub name: String,
 }
 
-impl std::fmt::Debug for PasskeyRelyingParty {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for PasskeyRelyingParty {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PasskeyRelyingParty([REDACTED])")
     }
 }
@@ -99,8 +100,8 @@ pub struct PasskeyUser {
     pub display_name: String,
 }
 
-impl std::fmt::Debug for PasskeyUser {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for PasskeyUser {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PasskeyUser([REDACTED])")
     }
 }
@@ -111,8 +112,8 @@ pub struct PasskeyCredentialDescriptor {
     pub id: String,
 }
 
-impl std::fmt::Debug for PasskeyCredentialDescriptor {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for PasskeyCredentialDescriptor {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PasskeyCredentialDescriptor([REDACTED])")
     }
 }
@@ -162,8 +163,8 @@ pub struct PasskeyRegistrationRequest {
     pub user_verification: PasskeyUserVerification,
 }
 
-impl std::fmt::Debug for PasskeyRegistrationRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for PasskeyRegistrationRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PasskeyRegistrationRequest([REDACTED])")
     }
 }
@@ -180,8 +181,8 @@ pub struct PasskeyAssertionRequest {
     pub user_verification: PasskeyUserVerification,
 }
 
-impl std::fmt::Debug for PasskeyAssertionRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for PasskeyAssertionRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PasskeyAssertionRequest([REDACTED])")
     }
 }
@@ -195,8 +196,8 @@ pub struct PasskeyRegistrationResult {
     pub transports: Vec<crate::PasskeyTransport>,
 }
 
-impl std::fmt::Debug for PasskeyRegistrationResult {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for PasskeyRegistrationResult {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PasskeyRegistrationResult([REDACTED])")
     }
 }
@@ -212,8 +213,8 @@ pub struct PasskeyAssertionResult {
     pub updated_credential: PasskeySecret,
 }
 
-impl std::fmt::Debug for PasskeyAssertionResult {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for PasskeyAssertionResult {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PasskeyAssertionResult([REDACTED])")
     }
 }

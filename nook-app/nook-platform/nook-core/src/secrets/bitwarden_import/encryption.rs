@@ -14,6 +14,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256 as Pbkdf2Sha256};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::str;
 use zeroize::Zeroizing;
 
 const MIN_PBKDF2_ITERATIONS: u32 = 5_000;
@@ -290,7 +291,7 @@ impl BitwardenEncryptionKey {
                 .decrypt_padded::<Pkcs7>(ciphertext.as_mut())
                 .map_err(|_| BitwardenImportError::InvalidPassword)?;
         let plaintext =
-            std::str::from_utf8(plaintext).map_err(|_| BitwardenImportError::InvalidPassword)?;
+            str::from_utf8(plaintext).map_err(|_| BitwardenImportError::InvalidPassword)?;
         Ok(Zeroizing::new(plaintext.to_owned()))
     }
 }

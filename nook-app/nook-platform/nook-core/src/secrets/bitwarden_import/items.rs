@@ -227,7 +227,7 @@ impl BitwardenItem {
             || !self.notes.trim().is_empty()
             || self.fields.iter().any(|field| !field.value.trim().is_empty())
             || !login.username.trim().is_empty() && !credentials.records.iter().any(|value| {
-                matches!(value, SecretValue::Passkey(key) if key.user_name == &*login.username)
+                matches!(value, SecretValue::Passkey(key) if key.user_name == *login.username)
             });
         credentials
     }

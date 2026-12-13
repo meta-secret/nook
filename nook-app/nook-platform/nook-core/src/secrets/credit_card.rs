@@ -4,6 +4,7 @@ use super::personal_data::SensitiveNumber;
 use crate::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::mem;
 use zeroize::{Zeroize, Zeroizing};
 
 const MIN_CARD_DIGITS: usize = 12;
@@ -75,7 +76,7 @@ impl CreditCardSecret {
         Ok(Self {
             title,
             cardholder_name: cardholder_name.trim().to_owned(),
-            number: std::mem::take(&mut *number),
+            number: mem::take(&mut *number),
             expiration_month,
             expiration_year,
             cvv,

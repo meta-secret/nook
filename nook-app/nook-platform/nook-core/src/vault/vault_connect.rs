@@ -276,7 +276,7 @@ mod tests {
     };
 
     #[test]
-    fn encrypted_unlock_rejects_user_rows_without_a_secret_type() -> anyhow::Result<()> {
+    fn encrypted_unlock_rejects_user_rows_without_a_secret_type() {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_missingtype"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
@@ -290,7 +290,6 @@ mod tests {
             Err(MultiDeviceError::MissingSecretType { .. })
         ));
         assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());
-        Ok(())
     }
 
     #[test]

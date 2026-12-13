@@ -832,8 +832,8 @@ mod tests {
         let unsupported = yaml.as_str().replacen("version: V2", "version: V99", 1);
         let doc = VaultFormatDocument::new(&unsupported);
         assert!(doc.schema_version().is_err());
-        assert!(doc.rename("Team").is_err());
         assert!(doc.deserialize_yaml().is_err());
+        assert!(doc.rename("Team").is_err());
         Ok(())
     }
 }

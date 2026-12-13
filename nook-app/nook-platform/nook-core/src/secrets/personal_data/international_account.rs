@@ -5,6 +5,7 @@ use super::sensitive_number::SensitiveNumber;
 use crate::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::mem;
 use std::ops::RangeInclusive;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -59,7 +60,7 @@ impl InternationalAccountSecret {
         Ok(Self {
             account_holder: account_holder.into_string(),
             bank_name: bank_name.into_string(),
-            iban: std::mem::take(&mut *iban),
+            iban: mem::take(&mut *iban),
             swift_bic,
         })
     }

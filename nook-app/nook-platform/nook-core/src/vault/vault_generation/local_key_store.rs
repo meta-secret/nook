@@ -147,7 +147,7 @@ mod tests {
             r#"{"version":"V2","entries":[],"data":{"entries":[]}}"#,
             r#"{"version":1,"entries":[]} {}"#,
             r#"{"entries":[]}"#,
-            r#"[1,[]]"#,
+            "[1,[]]",
             r#"["V2",{"entries":[]}]"#,
             r#"{"version":1,"data":{"entries":[]}}"#,
             r#"{"version":"V1","data":{"version":1,"entries":[]}}"#,

@@ -15,6 +15,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
+use std::fmt;
 use zeroize::Zeroize;
 
 mod backup_codes;
@@ -43,8 +44,8 @@ pub struct OtpauthPreview {
 #[serde(transparent)]
 pub struct TotpSecret(String);
 
-impl std::fmt::Debug for TotpSecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for TotpSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("TotpSecret([REDACTED])")
     }
 }
@@ -85,8 +86,8 @@ pub struct AuthenticatorSecret {
     pub backup_codes: Vec<String>,
 }
 
-impl std::fmt::Debug for AuthenticatorSecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for AuthenticatorSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("AuthenticatorSecret([REDACTED])")
     }
 }
@@ -325,8 +326,8 @@ impl Drop for TotpCode {
     }
 }
 
-impl std::fmt::Debug for TotpCode {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for TotpCode {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("TotpCode([REDACTED])")
     }
 }

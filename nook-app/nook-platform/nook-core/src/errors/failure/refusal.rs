@@ -340,7 +340,7 @@ mod tests {
         use PasskeyRefusal as Refused;
         for (error, refusal) in [
             (
-                Authenticator::InvalidRequest("rp id"),
+                Authenticator::InvalidRequest(crate::PasskeyRequestField::RelyingPartyPublicSuffix),
                 Refused::InvalidRequest,
             ),
             (Authenticator::RpOriginMismatch, Refused::RpOriginMismatch),

@@ -145,6 +145,7 @@ impl BitwardenImportError {
 mod tests {
     use super::{BitwardenExport, BitwardenExportAccess, BitwardenImportError};
     use crate::{SecretValue, SecureNoteSecret};
+    use std::error::Error as _;
 
     #[test]
     fn dispatch_preserves_boolean_interpretation_and_restricted_precedence() -> anyhow::Result<()> {
@@ -339,7 +340,7 @@ mod tests {
             BitwardenImportError::InvalidEncryptedExport(_)
         ));
         assert!(!format!("{error:?} {error}").contains("sensitive-token"));
-        assert!(std::error::Error::source(&error).is_none());
+        assert!(error.source().is_none());
     }
 
     #[test]

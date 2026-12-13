@@ -33,14 +33,12 @@ impl<'a> BackupCodeInput<'a> {
     fn normalize_with(&self, additional: &[String]) -> Result<Vec<String>, ValidationError> {
         let mut normalized = Zeroizing::new(Vec::<String>::new());
         for code in self.codes.iter().chain(additional) {
-            match code.trim() {
-                "" => continue,
-                trimmed if normalized.iter().any(|existing| existing == trimmed) => continue,
-                trimmed => {
-                    Self::check_bounds(normalized.len() + 1, trimmed)?;
-                    normalized.push(trimmed.to_owned());
-                }
+            let trimmed = code.trim();
+            if trimmed.is_empty() || normalized.iter().any(|existing| existing == trimmed) {
+                continue;
             }
+            Self::check_bounds(normalized.len() + 1, trimmed)?;
+            normalized.push(trimmed.to_owned());
         }
         Ok(mem::take(&mut *normalized))
     }

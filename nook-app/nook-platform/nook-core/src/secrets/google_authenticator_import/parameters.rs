@@ -9,6 +9,7 @@ use crate::{
     TotpPeriod, TotpSecret,
 };
 use prost::Message;
+use std::fmt;
 use std::mem;
 use zeroize::{Zeroize, Zeroizing};
 #[derive(Clone, PartialEq, Message)]
@@ -30,8 +31,8 @@ pub(super) struct OtpParameters {
     pub(super) counter: i64,
 }
 
-impl std::fmt::Debug for OtpParameters {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for OtpParameters {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("OtpParameters([REDACTED])")
     }
 }

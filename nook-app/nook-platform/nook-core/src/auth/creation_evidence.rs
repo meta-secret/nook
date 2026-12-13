@@ -192,11 +192,11 @@ mod tests {
             Ok(self.evidence()?.record(genesis)?)
         }
 
-        fn open(&self, event: &KeyringEvent) -> anyhow::Result<CreatorDevice> {
-            Ok(CreatorDevice::open(CreatorDeviceRequest {
+        fn open(&self, event: &KeyringEvent) -> CreatorDevice {
+            CreatorDevice::open(CreatorDeviceRequest {
                 provenance: event.provenance(),
                 app_key: &self.key,
-            }))
+            })
         }
     }
 
@@ -212,12 +212,12 @@ mod tests {
         let mut parsed = KeyringEvent::parse_storage_bytes(&stored)?;
         parsed.validate_envelope(&event.body.keyring_id)?;
         assert_eq!(
-            founder.open(&parsed)?,
+            founder.open(&parsed),
             CreatorDevice::Observed {
                 platform: PasskeyObservedPlatform::Android
             }
         );
-        assert_eq!(App::new()?.open(&parsed)?, CreatorDevice::Unavailable);
+        assert_eq!(App::new()?.open(&parsed), CreatorDevice::Unavailable);
         let mut evidence = parsed.provenance.curr();
         let KeyringProvenance::Recorded { recipients, .. } = &mut evidence else {
             anyhow::bail!("missing creation evidence");
@@ -242,7 +242,7 @@ mod tests {
                 signer: &founder.signer,
             })?;
             event.validate_envelope(&event.body.keyring_id)?;
-            assert_eq!(founder.open(&event)?, CreatorDevice::Unreadable);
+            assert_eq!(founder.open(&event), CreatorDevice::Unreadable);
         }
         Ok(())
     }
@@ -300,7 +300,7 @@ mod tests {
         log.insert(parsed.clone())?;
         for member in [&founder, &second] {
             assert_eq!(
-                member.open(&parsed)?,
+                member.open(&parsed),
                 CreatorDevice::Observed {
                     platform: PasskeyObservedPlatform::Android
                 }

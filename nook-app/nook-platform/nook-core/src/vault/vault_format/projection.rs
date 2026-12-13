@@ -46,14 +46,14 @@ impl StoredVaultYamlVersions {
                 (Some("version"), Value::String(_)) => fields.contains_key("data"),
                 (Some("kind" | "state"), Value::String(_)) => true,
                 (Some("data"), Value::Number(_)) if fields.contains_key("version") => false,
-                (None | Some("version" | "kind" | "state"), _) | (_, Value::Tagged(_)) => false,
                 (
                     Some("secrets" | "auth" | "joins" | "members" | "sentinel_shares"),
                     Value::Sequence(rows),
                 ) => rows
                     .iter()
                     .all(|row| matches!(row, Value::Mapping(fields) if Self::named_fields(fields))),
-                (_, Value::Sequence(_)) => false,
+                (None | Some("version" | "kind" | "state"), _)
+                | (_, Value::Tagged(_) | Value::Sequence(_)) => false,
                 (_, Value::Mapping(nested)) => Self::named_fields(nested),
                 _ => true,
             })

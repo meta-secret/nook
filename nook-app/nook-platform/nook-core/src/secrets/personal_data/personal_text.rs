@@ -1,6 +1,7 @@
 //! Shared single-line text normalization for personal-data fields.
 
 use crate::ValidationError;
+use std::mem;
 
 /// Trimmed personal-data text: either absent (empty) or present.
 #[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
@@ -24,7 +25,7 @@ impl PersonalText {
     pub(super) fn into_string(mut self) -> String {
         match &mut self {
             Self::Empty => String::new(),
-            Self::Text(text) => std::mem::take(text),
+            Self::Text(text) => mem::take(text),
         }
     }
 
@@ -32,7 +33,7 @@ impl PersonalText {
     pub(super) fn require(mut self, missing: ValidationError) -> Result<String, ValidationError> {
         match &mut self {
             Self::Empty => Err(missing),
-            Self::Text(text) => Ok(std::mem::take(text)),
+            Self::Text(text) => Ok(mem::take(text)),
         }
     }
 }

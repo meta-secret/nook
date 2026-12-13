@@ -36,8 +36,8 @@ pub struct LoginSecret {
     pub notes: String,
 }
 
-impl std::fmt::Debug for LoginSecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for LoginSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("LoginSecret([REDACTED])")
     }
 }
@@ -50,8 +50,8 @@ pub struct ApiKeySecret {
     pub expires_at: String,
 }
 
-impl std::fmt::Debug for ApiKeySecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for ApiKeySecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("ApiKeySecret([REDACTED])")
     }
 }
@@ -63,8 +63,8 @@ pub struct SeedPhraseSecret {
     pub seed: String,
 }
 
-impl std::fmt::Debug for SeedPhraseSecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for SeedPhraseSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SeedPhraseSecret([REDACTED])")
     }
 }
@@ -76,8 +76,8 @@ pub struct SecureNoteSecret {
     pub note: String,
 }
 
-impl std::fmt::Debug for SecureNoteSecret {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for SecureNoteSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SecureNoteSecret([REDACTED])")
     }
 }
@@ -764,6 +764,7 @@ impl SecretRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::error::Error as _;
 
     #[test]
     fn credential_debug_is_redacted_and_explicit_cleanup_clears_the_payload() {
@@ -814,7 +815,7 @@ mod tests {
         };
         assert!(matches!(error, SecretPayloadError::InvalidLogin));
         assert!(!format!("{error:?} {error}").contains("sensitive-input"));
-        assert!(std::error::Error::source(&error).is_none());
+        assert!(error.source().is_none());
     }
 
     #[test]

@@ -12,8 +12,8 @@ use nook_auth2::{
     SentinelShareEnvelope, VaultMember, VaultMetaState,
 };
 use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest};
-
 use std::collections::BTreeMap;
+use std::mem;
 
 /// Inputs for applying one event-log operation to a metadata projection.
 pub struct VaultMetaOperationRequest<'a> {
@@ -221,7 +221,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
     /// Rebuild graph-owned metadata while retaining the existing secret projection.
     pub fn materialize(&self, state: &mut VaultMetaState) -> MultiDeviceResult<()> {
         let mut rebuilt = self.replay()?.state;
-        rebuilt.secrets = std::mem::take(&mut state.secrets);
+        rebuilt.secrets = mem::take(&mut state.secrets);
         *state = rebuilt;
         Ok(())
     }
@@ -248,7 +248,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
         {
             replay.state.replace_member_records(&records)?;
         }
-        replay.state.secrets = std::mem::take(&mut state.secrets);
+        replay.state.secrets = mem::take(&mut state.secrets);
         *state = replay.state;
         Ok(())
     }
@@ -345,32 +345,13 @@ impl<'a> VaultMetaGraphProjection<'a> {
                     && signed.signing_public_key == approved.signing_public_key
             })
         });
-        state.enrolled_devices.clear();
-        for (id, approved) in &active {
-            state.enrolled_devices.insert(
-                id.clone(),
-                JoinRequest {
-                    device_id: id.clone(),
-                    public_key: approved.member.public_key.clone(),
-                    signing_public_key: approved.signing_public_key.clone(),
-                    requested_at: approved.member.enrolled_at.clone(),
-                },
-            );
-        }
-        state.auth.retain(|id, _| {
-            active
-                .values()
-                .any(|approved| &approved.member.auth_id == id)
-        });
-        if architecture == EventGraphVaultArchitecture::Simple {
-            state.members.retain(|id, _| state.auth.contains_key(id));
-        }
         Ok(ApprovedProjection {
             architecture,
             state,
             active,
             checkpoint,
-        })
+        }
+        .with_active_members())
     }
 }
 
@@ -389,6 +370,31 @@ struct ApprovedProjection<'a> {
 }
 
 impl ApprovedProjection<'_> {
+    fn with_active_members(mut self) -> Self {
+        let state = &mut self.state;
+        state.enrolled_devices.clear();
+        for (id, approved) in &self.active {
+            state.enrolled_devices.insert(
+                id.clone(),
+                JoinRequest {
+                    device_id: id.clone(),
+                    public_key: approved.member.public_key.clone(),
+                    signing_public_key: approved.signing_public_key.clone(),
+                    requested_at: approved.member.enrolled_at.clone(),
+                },
+            );
+        }
+        state.auth.retain(|id, _| {
+            self.active
+                .values()
+                .any(|approved| &approved.member.auth_id == id)
+        });
+        if self.architecture == EventGraphVaultArchitecture::Simple {
+            state.members.retain(|id, _| state.auth.contains_key(id));
+        }
+        self
+    }
+
     fn project_member_records(
         &self,
         state: &VaultMetaState,

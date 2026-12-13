@@ -5,6 +5,7 @@ use super::sensitive_number::SensitiveNumber;
 use crate::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::mem;
 use std::ops::RangeInclusive;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -59,8 +60,8 @@ impl DomesticAccountSecret {
         Ok(Self {
             account_holder: account_holder.into_string(),
             bank_name: bank_name.into_string(),
-            account_number: std::mem::take(&mut *account_number),
-            routing_number: std::mem::take(&mut *routing_number),
+            account_number: mem::take(&mut *account_number),
+            routing_number: mem::take(&mut *routing_number),
         })
     }
 

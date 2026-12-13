@@ -220,7 +220,6 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
     let trigger = VaultOperation::DeviceRevoked {
         device_id: AppId::parse("abcd1234ef567890")?,
     };
-    let old_secrets = SymmetricKey::parse(&device.secrets_key)?;
     let new_keys = nook_core::VaultKeys::generate()?;
     let before_events = device.session.store.event_ids();
     let before_outbox = device.session.store.pending_outbox("github");
@@ -259,7 +258,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
             trigger,
             new_keys: &new_keys,
             user_records: &user_records,
-            old_secrets_key: &old_secrets,
+            old_secrets_key: &device.secrets_key,
             members_records: &[],
             rotated_meta_records: Vec::new(),
             created_at: TS,
@@ -274,9 +273,10 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
             Err(rejected.cause)
         }
     }?;
-    assert_ne!(rotated_keys.secrets_key.as_str(), device.secrets_key);
-    device.secrets_key = rotated_keys.secrets_key.as_str().to_owned();
-    device.crypto = VaultCrypto::new(&rotated_keys.secrets_key)?;
+    assert_ne!(rotated_keys.secrets_key, device.secrets_key);
+    assert_eq!(rotated_keys, &new_keys);
+    device.secrets_key = new_keys.secrets_key;
+    device.crypto = VaultCrypto::new(&device.secrets_key)?;
     device.crypto.encrypt_value("post-epoch")?;
     Ok(())
 }

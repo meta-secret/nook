@@ -1,6 +1,7 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use serde::{Deserialize, Serialize};
+use std::mem;
 use tsify::Tsify;
 
 use crate::PasswordCharacterCount;
@@ -138,7 +139,7 @@ impl PasswordGeneration {
         }
 
         password.truncate(password_length);
-        Ok(std::mem::take(&mut *password))
+        Ok(mem::take(&mut *password))
     }
 }
 

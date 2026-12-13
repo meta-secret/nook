@@ -137,6 +137,7 @@ mod tests {
         TotpPeriod, TotpSecret,
     };
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::mem;
 
     #[test]
     fn enrichment_keeps_existing_credentials_without_claiming_a_match() {
@@ -547,7 +548,7 @@ mod tests {
                 .is_err()
         );
         let mut wrong_key = FingerprintKeyFixture::registered_passkey()?;
-        wrong_key.credential_id = std::mem::take(&mut passkey.credential_id);
+        wrong_key.credential_id = mem::take(&mut passkey.credential_id);
         assert!(
             current
                 .reconcile_import(&SecretValue::Passkey(wrong_key))

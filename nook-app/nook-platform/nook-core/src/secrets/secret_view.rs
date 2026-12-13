@@ -11,6 +11,7 @@ use crate::{
     SecretId, SecretRecord, SecretType, SecretValue, SecureNoteSecret, SeedPhraseSecret,
 };
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use url::Url;
 
 mod login_website_host;
@@ -136,8 +137,8 @@ pub enum SecretListItemData {
     DomesticAccount(DomesticAccountListItem),
 }
 
-impl std::fmt::Debug for SecretListItemData {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for SecretListItemData {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SecretListItemData([REDACTED])")
     }
 }
@@ -156,8 +157,8 @@ pub struct LoginSecretForm {
     pub notes: String,
 }
 
-impl std::fmt::Debug for LoginSecretForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for LoginSecretForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("LoginSecretForm([REDACTED])")
     }
 }
@@ -169,8 +170,8 @@ pub struct ApiKeySecretForm {
     pub expires_at: String,
 }
 
-impl std::fmt::Debug for ApiKeySecretForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for ApiKeySecretForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("ApiKeySecretForm([REDACTED])")
     }
 }
@@ -181,8 +182,8 @@ pub struct SeedPhraseSecretForm {
     pub seed: String,
 }
 
-impl std::fmt::Debug for SeedPhraseSecretForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for SeedPhraseSecretForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SeedPhraseSecretForm([REDACTED])")
     }
 }
@@ -193,8 +194,8 @@ pub struct SecureNoteSecretForm {
     pub note: String,
 }
 
-impl std::fmt::Debug for SecureNoteSecretForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for SecureNoteSecretForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SecureNoteSecretForm([REDACTED])")
     }
 }
@@ -211,8 +212,8 @@ pub struct AuthenticatorSecretForm {
     pub backup_codes: String,
 }
 
-impl std::fmt::Debug for AuthenticatorSecretForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for AuthenticatorSecretForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("AuthenticatorSecretForm([REDACTED])")
     }
 }
@@ -228,8 +229,8 @@ pub struct CreditCardSecretForm {
     pub notes: String,
 }
 
-impl std::fmt::Debug for CreditCardSecretForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for CreditCardSecretForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("CreditCardSecretForm([REDACTED])")
     }
 }
@@ -243,8 +244,8 @@ pub struct FileAttachmentSecretForm {
     pub content_base64: String,
 }
 
-impl std::fmt::Debug for FileAttachmentSecretForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for FileAttachmentSecretForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("FileAttachmentSecretForm([REDACTED])")
     }
 }
