@@ -229,7 +229,7 @@ describe('paired vaults', () => {
     const groups = pairedVaultGroups({
       keyrings,
       vaults: [
-        summary('Old', '', 'device-old'),
+        summary('Home', 'Personal', 'device-home'),
         summary('Work', 'Acme', 'device-acme'),
       ],
     }).map((group) => [
@@ -239,9 +239,9 @@ describe('paired vaults', () => {
     ])
 
     expect(groups).toEqual([
+      ['Personal', 'device-home', ['Home']],
       ['Acme', 'device-acme', ['Work']],
       ['Family', 'device-family', []],
-      ['', 'device-old', ['Old']],
     ])
   })
 
