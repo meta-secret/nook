@@ -41,6 +41,10 @@ These are the core engineering beliefs that guide the development of Nook. Becau
 Give distinct domain values distinct types so human and AI callers can read
 their obligations from the signature.
 
+- In all Nook Rust code, represent [closed sets](../../../dev-core/docs/architecture/typed-newtypes.md#closed-sets-in-rust)
+  with enums, including inside private code. Compare variants directly.
+  For discriminated payloads, derive Serde on the enum and let its tag
+  select the payload. Keep wire spellings at the boundary.
 - Put state-specific data on its enum variant, such as a rejection reason
   on `Rejected`. Use Rust typestate for legal transitions. For example,
   expose `submit(self)` only on `Request<Draft>` and return `Request<Submitted>`.

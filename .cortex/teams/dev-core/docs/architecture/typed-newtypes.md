@@ -1,7 +1,36 @@
 # Nook Typed Values and Lint Rollout
 
 Generic modeling and construction rules come from Meta-Cortex Rust development.
-This document owns the existing Nook value inventory and compiler-lint rollout.
+This document covers Nook's closed sets, value inventory and compiler-lint rollout.
+
+## Closed sets in Rust
+
+Use an enum for each closed set of choices in all Nook Rust code.
+This applies to fields, parameters, return values, comparisons and
+control flow, including private code. Compare variants or match exhaustively.
+Do not store or compare raw strings for these choices, even through
+constants, a string newtype or a conversion back to text.
+
+- For a discriminated payload, derive `Serialize` and `Deserialize`
+  directly on the enum. Use the contract's tag, field names and variant
+  spellings. Keep the payload on its variant. Never duplicate the tag
+  in a field, try payload shapes in turn or dispatch with a manual codec.
+- Limit each variant's fields to its legal choices. An algorithm field
+  with one supported value can use a single-variant enum. See the
+  [wrapped device identity example](../../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#wrapped-device-identity-tags).
+- Keep open text such as user labels and externally assigned identifiers
+  in their appropriate text or validated value types. Preserve external
+  protocol representations at their boundaries. Keep indispensable
+  checks for duplicate keys, lengths, ranges, cross-field relationships
+  and authenticity.
+- Retain field-presence or scalar/null alternatives only when a published
+  format has no applicable tag. For example, older
+  [passkey timestamps](../../../../../nook-app/nook-platform/nook-core/src/vault/device_access/passkey_observation.rs)
+  can be a timestamp or null. Decode that shape at the boundary and
+  return typed evidence.
+- Preserve released wire names, signed and authenticated bytes, and
+  [numeric and boolean JavaScript contracts](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#closed-choices-at-the-wasm-boundary).
+  Verify those contracts independently when changing a Rust type.
 
 ## Inventory
 
@@ -97,7 +126,8 @@ Keep identifiers and counts wrapped across the Rust/WASM boundary. Unwrap a
 primitive only through an explicit edge getter when JavaScript must consume it.
 
 `nook-wasm` getters may still return a wire `String` when the external API owns
-that representation. Parse it into a newtype inside Rust before calling core.
+that representation. Parse incoming values into the owning enum or validated
+value type before calling core.
 Do not duplicate validation in TypeScript.
 
 ### Persisted version numbers

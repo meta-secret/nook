@@ -52,6 +52,49 @@ a manifest is not evidence that every feature uses that crate.
   - **Implemented purpose:** Mnemonic recovery shares for protected material
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/slip39.rs`
 
+## Wrapped device identity tags
+
+The [protection record](../../../src/auth/device_key_protection/protected_identity.rs)
+uses the existing `protection` tag to select one payload. This excerpt
+uses the module's record types and Serde imports.
+
+```rust
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "protection", rename_all = "kebab-case")]
+pub enum WrappedDeviceIdentityV1 {
+    PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
+    PasskeyDerived(PasskeyDerivedDeviceIdentity),
+    Pin(PinWrappedDeviceIdentity),
+}
+```
+
+The variant supplies `protection` exactly once. Each record type admits
+only its own fields and algorithms. Check its numeric record version
+separately from the outer `WrappedDeviceIdentityVersions` family tag.
+
+| `protection` | Record version | `deviceMode` | `kdf` | `cipher` |
+| --- | --- | --- | --- | --- |
+| `passkey-wrapped-local` | 4 | `anti-hacker` | `hkdf-sha256` | `aes-256-gcm` |
+| `passkey-derived` | 3 | Absent | `hkdf-sha256` | Absent |
+| `pin` | 2 | Absent | `pbkdf2-sha256` | `aes-256-gcm` |
+
+The Rust field `device_mode` uses `WrappedDeviceMode::AntiHacker`.
+The passkey records use `PasskeyKdf::HkdfSha256`. PIN uses
+`PinKdf::Pbkdf2Sha256`. Both wrapping records use
+`DeviceCipher::Aes256Gcm`. A PIN record carrying `hkdf-sha256` must
+fail decoding. Keep version, iteration and decoded length checks.
+Successful decoding alone cannot authenticate a record.
+
+Compare `record.protection_mode()` with `DeviceProtectionMode::Passkey`
+or `DeviceProtectionMode::Pin`. Only a passkey record has a device
+mode. `device_mode()` returns an error for PIN.
+
+Preserve the exact [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
+for each wrapping method, including context bytes, field order, length
+prefixes, integer encoding and original token spellings. For example,
+the passkey wrapper authenticates the bytes of `passkey-wrapped-local`
+without JSON quotes. Valid released records need no rewrite or resealing.
+
 ## Current protection parameters
 
 - **PIN-wrapped app identity**

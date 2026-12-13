@@ -183,7 +183,10 @@ version 3 fails with `Unsupported`.
   separately versioned envelope without changing the signed bytes.
 - **Cryptographic choices.** A share algorithm tag or key protection
   selector chooses a cryptographic operation. Never use that choice
-  as a migration version.
+  as a migration version. For example, `WrappedDeviceIdentityVersions`
+  uses the outer family tag. Inside its V1 payload, the
+  [`protection` tag](../../../../nook-auth2/.cortex/docs/spec/cryptography.md#wrapped-device-identity-tags)
+  selects the record type and its allowed algorithms.
 
 ### Which fields migrate independently?
 
@@ -519,6 +522,11 @@ or an explicitly frozen encoding.
 - A family field refers to the child's stable ID and its
   `{version:Vn,data}` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
+- Keep the released `WrappedDeviceIdentityV1` descriptor only while
+  its derived `protection` tag, record fields and permitted algorithm
+  spellings preserve the original contract. Check valid historical
+  records against the Rust codec. Never treat arbitrary enums as
+  interchangeable with strings.
 - The registry checks the exact parent and child versions allowed in
   `tools/format-registry/src/discovery/frozen.rs`.
   An exception never carries over to a new parent version. The exact

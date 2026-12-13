@@ -117,6 +117,29 @@ current selection rules and cost tiers.
 - `nook-wasm` may own durable browser storage/provider adapters and typed
   manager state; `nook-web` owns presentation and browser orchestration.
 
+### Closed choices at the WASM boundary
+
+Apply the [Rust closed-set rule](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#closed-sets-in-rust)
+to storage, adapters and application logic. Use typed enums in calls and
+comparisons. For discriminated records, derive Serde on the enum and
+use the existing wire tag directly. Keep valid algorithms and modes
+specific to each variant.
+
+Preserve generated JavaScript enum names and numeric discriminants.
+When a published protocol uses a primitive, derive Serde with the
+existing conversions so JavaScript keeps the same values.
+
+- [`AuthenticationOutcomeVerdict`](../../../nook-companion-core/src/outcome_evidence.rs)
+  uses `#[serde(try_from = "u32", into = "u32")]`. Reject unknown
+  numbers at conversion.
+- [`PageLoginContext`](../../../nook-companion-core/src/page_field_classification/route_evidence.rs)
+  uses `#[serde(from = "bool", into = "bool")]`. JavaScript still
+  receives a boolean.
+
+Keep field-presence or scalar/null alternatives only for published
+formats without a suitable tag. Isolate required protocol checks at
+the boundary.
+
 ### Persisted data at the browser boundary
 
 Apply the [persisted type rules](../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
@@ -230,8 +253,8 @@ distinguish wasm-bindgen's generated ABI code from authored code.
 - **Stored record type.** [`nook-auth2`](../../../nook-auth2/src/records.rs)
   owns `SecretType` and the opaque stored row. [`nook-core`](../../../nook-core/src/secrets/secret_types.rs)
   re-exports the type and owns payload structs, `SecretValue` and `SecretRecord`.
-- **Typed domain strings:** Prefer newtypes over raw `String` or `u32` in
-  `nook-core`.
+- **Typed values.** Use enums for closed choices and domain newtypes
+  for identifiers and counts.
 
 Primary modules:
 
@@ -242,8 +265,9 @@ Primary modules:
 
 - **Inventory and versions:** Follow
   [typed newtypes](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md).
-- **Boundary strings:** WASM getters may return `String`.
-  - Parse with `Foo::parse` or `Deserialize` before calling core.
+- **Boundary strings.** WASM getters may return `String` for open text
+  or an external format that requires it.
+  - Parse incoming values into domain types before calling core.
   - Use `.as_str()` or `.into_inner()` only at the JavaScript edge.
 
 When a core policy enum selects a user-facing message:
