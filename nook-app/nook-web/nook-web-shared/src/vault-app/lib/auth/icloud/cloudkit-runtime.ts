@@ -403,13 +403,14 @@ class CloudKitTokenHandoff implements CloudKitAuthTokenStore {
   readonly getToken = (containerIdentifier: string): unknown => {
     switch (containerIdentifier) {
       case ICLOUD_CONTAINER_ID:
-        switch (this.#token.kind) {
-          case WebAuthTokenLookupKind.Available:
-            return this.#token.token;
-          case WebAuthTokenLookupKind.Unavailable:
-            return;
-        }
+        break;
       default:
+        return;
+    }
+    switch (this.#token.kind) {
+      case WebAuthTokenLookupKind.Available:
+        return this.#token.token;
+      case WebAuthTokenLookupKind.Unavailable:
         return;
     }
   };

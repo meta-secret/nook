@@ -61,8 +61,8 @@ export class CloudKitTokenWait {
       case CloudKitTokenWaitMode.Native:
         break;
       case CloudKitTokenWaitMode.Direct:
-        switch (event.source) {
-          case this.request.popup:
+        switch (this.request.popup) {
+          case event.source:
             break;
           default:
             return;
