@@ -26,13 +26,16 @@ enum ListedVaultGrant {
     },
 }
 
-struct ListedVaultDevice<'a> {
-    app_key: &'a AppKey,
-    signing_key: DeviceSigningPublicKey,
+pub(super) struct VaultOpeningDevice<'a> {
+    pub(super) app_key: &'a AppKey,
+    pub(super) signing_key: DeviceSigningPublicKey,
 }
 
-impl ListedVaultDevice<'_> {
-    fn device_grant(&self, graph: &EventGraph) -> Result<Option<VaultKeys>, NookError> {
+impl VaultOpeningDevice<'_> {
+    pub(super) fn device_grant(&self, graph: &EventGraph) -> Result<Option<VaultKeys>, NookError> {
+        if graph.classify_vault_architecture() == nook_core::EventGraphVaultArchitecture::Sentinel {
+            return Err(MultiDeviceError::SentinelCeremonyRequired.into());
+        }
         let roster = graph.authorized_roster()?;
         if roster.revoked.contains(self.app_key.app_id()) || graph.is_empty() {
             return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
@@ -85,8 +88,18 @@ impl ListedVaultDevice<'_> {
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
         let state = IdentityControlState::project(&log)?;
-        let member = state
-            .member(self.app_key.app_id())
+        let (epoch, keys) = self.signed_identity_grant(&state, store_id)?;
+        Ok(ListedVaultGrant::Identity { epoch, keys })
+    }
+
+    pub(super) fn signed_identity_grant(
+        &self,
+        state: &IdentityControlState,
+        store_id: &StoreId,
+    ) -> Result<(nook_core::EventId, VaultKeys), NookError> {
+        let (member, _) = state
+            .app_members()
+            .find(|(member, _)| &member.keys.app_id == self.app_key.app_id())
             .ok_or(MultiDeviceError::IdentityEnrollmentRequired)?;
         if member.keys.encryption_public_key != self.app_key.public_key()
             || member.keys.signing_public_key != self.signing_key
@@ -100,13 +113,13 @@ impl ListedVaultDevice<'_> {
         else {
             return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
         };
-        Ok(ListedVaultGrant::Identity {
-            epoch: vault.current_key_epoch.clone(),
-            keys: VaultKeys {
+        Ok((
+            vault.current_key_epoch.clone(),
+            VaultKeys {
                 secrets_key: self.app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
                 members_key: self.app_key.decrypt_envelope(&dek.members_key_ciphertext)?,
             },
-        })
+        ))
     }
 }
 
@@ -140,7 +153,7 @@ impl NookVaultManager {
         let signing_key = nook_core::SigningIdentity::from_seed_hex_stored(&seed)?.public_key();
         drop(seed);
         candidate.use_unlocked_app_key(&app_key, signing_key.clone());
-        let device = ListedVaultDevice {
+        let device = VaultOpeningDevice {
             app_key: &app_key,
             signing_key,
         };
@@ -200,7 +213,7 @@ impl NookVaultManager {
     async fn open_listed_events(
         &mut self,
         events: &[(nook_core::EventId, Vec<u8>)],
-        device: &ListedVaultDevice<'_>,
+        device: &VaultOpeningDevice<'_>,
         grant: ListedVaultGrant,
         page_limit: u32,
     ) -> Result<NookSecretPage, NookError> {

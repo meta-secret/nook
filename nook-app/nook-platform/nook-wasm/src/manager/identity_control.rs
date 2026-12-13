@@ -292,6 +292,49 @@ mod browser_tests {
         }
     }
 
+    #[wasm_bindgen_test]
+    async fn identity_open_rejects_a_changed_signer_and_a_different_store() -> anyhow::Result<()> {
+        let mut founder = Founder::new().await?;
+        let store_id = founder.store_id();
+        let app_key = founder.manager.unlocked_app_key()?;
+        let graph = NookDatabase::load_local_event_store(&store_id)
+            .await?
+            .load_graph(&store_id)?;
+        let mut device = listed_vault::VaultOpeningDevice {
+            app_key: &app_key,
+            signing_key: founder
+                .manager
+                .ensure_signing_identity()
+                .await?
+                .public_key(),
+        };
+        assert!(device.device_grant(&graph)?.is_some());
+        device.signing_key = Joiner::new()?.signer.public_key();
+        assert!(device.device_grant(&graph).is_err());
+        let records = founder
+            .manager
+            .export_event_log_records()
+            .await?
+            .into_iter()
+            .map(|record| crate::manager::event_log::ExternalEventLogRecord {
+                event_id: record.event_id,
+                event: record.event,
+            })
+            .collect();
+        let other_store = nook_core::StoreId::generate()?;
+        let mut opener = NookVaultManager::new();
+        assert!(
+            opener
+                .sync_identity_vault_records(&other_store, records)
+                .await
+                .is_err()
+        );
+        assert!(opener.vault.store_id.is_empty());
+        assert!(!opener.vault.crypto.is_unlocked());
+        WasmFixture::js(founder.manager.delete_local_browser_data().await)?;
+        Ok(())
+    }
+
     /// A passkey-protected installation with one local vault.
     struct Founder {
         manager: NookVaultManager,
@@ -869,7 +912,7 @@ mod browser_tests {
         )
         .await?;
 
-        founder.manager.adopt_vault_name_from_events().await?;
+        founder.manager.apply_event_projection_to_session().await?;
         founder
             .manager
             .label_local_vault_with_projected_name()

@@ -10,47 +10,11 @@ use crate::NookDatabase;
 use crate::NookError;
 use nook_core::{
     BuildMembersRecordsRequest, DeviceSigningPublicKey, MemberFromIdentityRequest, MemberLabel,
-    MultiDeviceError, ResolveMemberRosterRequest, RosterAddMemberRequest, StorageMode, VaultMember,
-    VaultMetaGraphProjection, VaultMetaState, VaultOperation, VaultType,
+    MultiDeviceError, ResolveMemberRosterRequest, RosterAddMemberRequest, VaultMember,
+    VaultOperation, VaultType,
 };
 
 impl NookVaultManager {
-    /// Load only the current vault's provider event log before opening it.
-    pub(super) async fn load_provider_vault_records(
-        &mut self,
-        members_key: &nook_core::SymmetricKey,
-    ) -> Result<Vec<nook_core::StoredSecretRecord>, NookError> {
-        if self.storage.mode() == StorageMode::Local {
-            return Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultNotAtProvider,
-            ));
-        }
-        self.sync_events_from_current_provider().await?;
-        if self.vault.store_id.is_empty() || !self.event_log_has_events().await? {
-            return Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultEventLogRequired,
-            ));
-        }
-        self.project_local_event_log(members_key).await
-    }
-
-    /// Project the open vault from the event log stored here: its secrets
-    /// and metadata.
-    pub(in crate::manager) async fn project_local_event_log(
-        &mut self,
-        members_key: &nook_core::SymmetricKey,
-    ) -> Result<Vec<nook_core::StoredSecretRecord>, NookError> {
-        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-        let graph = store.load_graph(&self.vault.store_id)?;
-        let projection = nook_core::VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        let user_records: Vec<nook_core::StoredSecretRecord> =
-            projection.live_secrets(&graph).into_values().collect();
-        let mut meta = VaultMetaState::from_stored_records(&user_records)?;
-        VaultMetaGraphProjection::new(&graph).materialize_unlocked(&mut meta, members_key)?;
-        self.vault.meta = meta;
-        Ok(self.vault.meta.to_stored_records())
-    }
-
     /// Write this key holder's membership into the vault log in one step.
     pub(in crate::manager) async fn persist_self_enrolled_membership(
         &mut self,

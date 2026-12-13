@@ -9,27 +9,21 @@
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AuthProvidersSnapshot, EventId, EventLogLocation, IdentityControlState, IdentityNameStatus,
-    IdentityVaultEpochAction, IdentityVaultEpochStatus, IdentityVaultKeyOpening,
-    IdentityVaultReach, IdentityVaultRegistration, MultiDeviceError, OpenedVaultDek, ProviderRows,
-    SecretTypeFilter, StorageConnection, StorageProvider, StoreId, SymmetricKey,
-    VaultHolderRotation, VaultKeys, VaultMetaState, VaultOperation, VaultRevocationDue,
+    IdentityVaultEpochAction, IdentityVaultEpochStatus, IdentityVaultReach,
+    IdentityVaultRegistration, KeyEpoch, MultiDeviceError, OpenedVaultDek, ProjectionEpoch,
+    ProviderRows, SecretTypeFilter, StorageConnection, StorageProvider, StoreId, SymmetricKey,
+    VaultHolderRotation, VaultKeys, VaultOperation, VaultProjection, VaultRevocationDue,
     VaultRevokedHolders, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use super::listed_vault::VaultOpeningDevice;
 use crate::manager::NookExternalEventLogRecords;
 use crate::manager::NookVaultManager;
 use crate::manager::event_log::ExternalEventLogRecord;
 use crate::manager::event_log::SecurityEpochRotationFailure;
 use crate::manager::verified_access::VerifiedVaultAccessFlow;
 use crate::{NookDatabase, NookError, NookSecretPage};
-
-/// Current event records with the DEK granted by this identity.
-struct IdentityVaultOpening {
-    keys: VaultKeys,
-    records: Vec<nook_core::StoredSecretRecord>,
-    page_limit: u32,
-}
 
 impl NookVaultManager {
     async fn identity_owns_open_vault(&self, store_id: &StoreId) -> Result<bool, NookError> {
@@ -42,49 +36,72 @@ impl NookVaultManager {
             .any(|record| record.identity_id == identity_id && record.owns_vault(store_id)))
     }
 
-    /// The DEK the identity granted this installation for one of its vaults,
-    /// with that vault made the session's.
-    async fn enter_identity_vault(&mut self, store_id: &StoreId) -> Result<VaultKeys, NookError> {
-        let app_key = self.unlocked_app_key()?;
-        let keys = NookDatabase::load_identity_directory()
-            .await?
-            .open_vault_dek(IdentityVaultKeyOpening {
-                app_key: &app_key,
-                store_id: store_id.clone(),
-            })
-            .map_err(NookDatabase::map_domain_error)?;
-        self.vault.store_id = store_id.as_str().to_owned();
-        Ok(keys)
-    }
-
-    /// Open the session's identity vault from its records with the DEK the
-    /// identity granted, self-enroll, and bring it in line with the
-    /// identity log.
+    /// A current device grant takes precedence. Only an installation with no
+    /// prior vault membership can enroll from a signed identity grant.
     async fn open_identity_vault(
         &mut self,
-        opening: IdentityVaultOpening,
+        store_id: &StoreId,
+        page_limit: u32,
     ) -> Result<NookSecretPage, crate::NookRejection> {
-        let IdentityVaultOpening {
-            keys,
-            records,
-            page_limit,
-        } = opening;
         let app_key = self.unlocked_app_key()?;
+        if self.vault.store_id != store_id.as_str() {
+            self.reset_vault_session();
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultRecordMismatch,
+            )
+            .into());
+        }
+        self.ensure_event_log_ready().await?;
+        let device = VaultOpeningDevice {
+            app_key: &app_key,
+            signing_key: self.ensure_signing_identity().await?.public_key(),
+        };
+        let graph = NookDatabase::load_local_event_store(store_id.as_str())
+            .await?
+            .load_graph(store_id.as_str())?;
+        let projection = VaultProjection::from_graph(&graph, store_id.as_str())?;
+        let (keys, self_enroll) = match device.device_grant(&graph)? {
+            Some(keys) => (keys, false),
+            None => {
+                let id = Self::current_identity_id(&app_key).await?;
+                let log = NookDatabase::load_identity_log(&id).await?;
+                let state = IdentityControlState::project(&log)?;
+                let (epoch, keys) = device.signed_identity_grant(&state, store_id)?;
+                if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(current)) if *current == epoch)
+                {
+                    return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+                }
+                (keys, true)
+            }
+        };
+        self.application
+            .validate_session_access(VaultType::Simple)?;
+        self.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+        if let Err(error) = self.apply_loaded_event_projection(&graph) {
+            self.reset_vault_session();
+            return Err(error.into());
+        }
         if self.vault.architecture.vault_type == VaultType::Sentinel {
+            self.reset_vault_session();
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
-        if records.is_empty() {
-            return Err(
-                NookError::Precondition(nook_core::EnginePrecondition::VaultNotAtProvider).into(),
-            );
+        if self_enroll && self.vault.meta.joins.contains_key(app_key.app_id()) {
+            self.reset_vault_session();
+            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
         }
-        self.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
-        self.vault.meta = VaultMetaState::from_stored_records(&records)?;
-        self.ensure_event_log_ready().await?;
-        self.adopt_vault_name_from_events().await?;
-        if !self.vault.meta.auth.contains_key(&app_key.auth_id()) {
-            self.persist_self_enrolled_membership(&records, &app_key, &keys)
-                .await?;
+        if let Err(error) = self.persist_projected_key_epoch(&projection).await {
+            self.reset_vault_session();
+            return Err(error.into());
+        }
+        if self_enroll {
+            let records = self.vault.meta.to_stored_records();
+            if let Err(error) = self
+                .persist_self_enrolled_membership(&records, &app_key, &keys)
+                .await
+            {
+                self.reset_vault_session();
+                return Err(error.into());
+            }
         }
         if let Err(error) = self.ensure_identity_after_connect(&app_key).await {
             self.reset_vault_session();
@@ -201,14 +218,12 @@ impl NookVaultManager {
         let store_id = StoreId::parse(store_id)?;
         self.reset_vault_session();
         self.prepare_storage(connection).await?;
-        let keys = self.enter_identity_vault(&store_id).await?;
-        let records = self.load_provider_vault_records(&keys.members_key).await?;
-        let opening = IdentityVaultOpening {
-            keys,
-            records,
-            page_limit,
-        };
-        self.open_identity_vault(opening).await
+        if !self.identity_owns_open_vault(&store_id).await? {
+            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+        }
+        self.vault.store_id = store_id.to_string();
+        self.sync_identity_vault_provider().await?;
+        self.open_identity_vault(&store_id, page_limit).await
     }
 
     /// Open a vault of the current identity from the event records the web
@@ -245,24 +260,11 @@ impl NookVaultManager {
         self.reset_vault_session();
         self.prepare_storage(&nook_core::StorageConnection::Local)
             .await?;
-        let keys = self.enter_identity_vault(&store_id).await?;
-        // The records name their vault; they must be this one's.
-        self.vault.store_id = String::new();
-        self.sync_external_event_log_records(records).await?;
-        if self.vault.store_id != store_id.as_str() {
-            self.reset_vault_session();
-            return Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultRecordMismatch,
-            )
-            .into());
+        if !self.identity_owns_open_vault(&store_id).await? {
+            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
         }
-        let records = self.project_local_event_log(&keys.members_key).await?;
-        let opening = IdentityVaultOpening {
-            keys,
-            records,
-            page_limit,
-        };
-        self.open_identity_vault(opening).await
+        self.sync_identity_vault_records(&store_id, records).await?;
+        self.open_identity_vault(&store_id, page_limit).await
     }
 
     /// Bring the open vault in line with the identity log. Returns whether the
