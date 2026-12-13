@@ -17,6 +17,7 @@ nook-i18n = { path = "../nook-i18n" }
 nook-auth2 = { path = "../nook-auth2" }
 nook-authenticator-domain = { path = "../nook-authenticator-domain" }
 nook-event-log = { path = "../nook-event-log" }
+secrecy = { workspace = true, features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 age.workspace = true
 serde_json = "1.0.157"
@@ -28,13 +29,13 @@ csv = "1.4.0"
 hex = "0.4.3"
 sha2 = "0.11.3"
 sha1 = "0.11.0"
-bip39 = "3.0.0"
+bip39 = { version = "3.0.0", features = ["zeroize"] }
 getrandom = "0.4.3"
 base64 = "0.23.1"
 prost = "0.14.6"
 thiserror = "2.0.21"
 strum = { version = "0.27.2", features = ["derive"] }
-aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 aes = "0.9.4"
 cbc = { version = "0.2.1", features = ["alloc"] }
 hmac = "0.13.0"
