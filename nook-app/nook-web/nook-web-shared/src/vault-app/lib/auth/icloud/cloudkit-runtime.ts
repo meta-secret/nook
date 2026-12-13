@@ -589,11 +589,6 @@ class CloudKitRuntime {
   }
 
   async initialize(): Promise<Result<CloudKitGlobal, OAuthFailure>> {
-    try {
-      this.removeLegacyTokens();
-    } catch {
-      return err(new OAuthFailure(OAuthFailureKind.BrowserStorage));
-    }
     const handoff = this.handoff;
     const loaded = await this.loadCloudKitScript();
     switch (this.handoff) {
@@ -635,14 +630,6 @@ class CloudKitRuntime {
     } catch {
       return err(new OAuthFailure(OAuthFailureKind.CloudKitAuthentication));
     }
-  }
-
-  // Retire the former sessionStorage format without ever reading a credential.
-  private removeLegacyTokens(): void {
-    const keys = Object.keys(sessionStorage).filter((key) =>
-      key.startsWith("nook.icloud.webAuthToken."),
-    );
-    for (const key of keys) sessionStorage.removeItem(key);
   }
 
   iCloudConfigDiagnostics(): {
