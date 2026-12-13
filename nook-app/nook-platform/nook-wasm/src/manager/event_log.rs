@@ -3,7 +3,6 @@
 use crate::EventDbSaveHeads;
 use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
-use crate::storage::generation::SimpleGeneration;
 use crate::storage::identity_record::LocalIdentitySigner;
 use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, VaultSnapshotLookup};
 use crate::{NookDatabase, NookError};
@@ -411,9 +410,14 @@ impl NookVaultManager {
         let user_records: Vec<nook_core::StoredSecretRecord> = live.into_values().collect();
         VaultUserRecordBatch::new(user_records).replace(&mut self.vault.meta);
         self.vault.mark_search_catalog_dirty();
-        self.apply_event_membership(graph)?;
-        if let Ok(identity) = self.device_identity() {
-            drop(self.maybe_sync_self_into_roster(&identity));
+        match self.vault.architecture.vault_type {
+            nook_core::VaultType::Simple => {
+                let members_key = nook_core::SymmetricKey::parse(&self.vault.members_key)?;
+                VaultMetaGraphProjection::new(graph)
+                    .materialize_unlocked(&mut self.vault.meta, &members_key)?;
+                self.ensure_sentinel_architecture_from_shares()?;
+            }
+            nook_core::VaultType::Sentinel => self.apply_event_membership(graph)?,
         }
         self.event_log.observe_graph(graph);
         Ok(())
@@ -511,12 +515,7 @@ impl NookVaultManager {
         prior: &str,
     ) -> Result<nook_core::StoredVaultYaml, NookError> {
         let records = nook_core::VaultRecordSet::new(&self.vault.meta.to_stored_records());
-        let records = match SimpleGeneration::native_format() {
-            nook_core::VaultGenerationFormat::Baseline => {
-                records.replacing_baseline(&nook_core::VaultFormatDocument::new(prior))?
-            }
-            nook_core::VaultGenerationFormat::Isolated => records,
-        };
+        let records = records.replacing(&nook_core::VaultFormatDocument::new(prior))?;
         let yaml = records.write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
             match &self.vault.vault_name {
@@ -537,14 +536,7 @@ impl NookVaultManager {
                 "Vault store id is not initialized.".to_owned(),
             ));
         }
-        // A session may have been reconstructed from events without loading
-        // the original cache. Select its writer from the actual destination.
-        let prior = match SimpleGeneration::native_format() {
-            nook_core::VaultGenerationFormat::Baseline => {
-                NookDatabase::load_vault_blob(&self.vault.store_id).await?
-            }
-            nook_core::VaultGenerationFormat::Isolated => VaultSnapshotLookup::NotStored,
-        };
+        let prior = NookDatabase::load_vault_blob(&self.vault.store_id).await?;
         self.session_projection_yaml(match &prior {
             VaultSnapshotLookup::Stored(content) => content,
             VaultSnapshotLookup::NotStored => "",

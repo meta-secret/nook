@@ -303,14 +303,14 @@ mod tests {
             history.tree()?,
         ])?;
         let mut initial = NookVaultManager::new();
-        initial.set_test_device_identity(&history.app);
+        initial.set_test_app_key(&history.app);
         initial.storage.provider = PreparedProvider::github_fixture("token", "owner/repo")?;
         initial
             .union_identity_log_with_current_provider(&history.id)
             .await?;
         drop(initial);
         let mut restarted = NookVaultManager::new();
-        restarted.set_test_device_identity(&history.app);
+        restarted.set_test_app_key(&history.app);
         restarted.storage.provider = PreparedProvider::github_fixture("rotated", "owner/repo")?;
         for _ in 0..2 {
             let (log, outcome) = restarted
@@ -336,7 +336,7 @@ mod tests {
             3
         );
         let mut other = NookVaultManager::new();
-        other.set_test_device_identity(&AppKey::generate()?);
+        other.set_test_app_key(&AppKey::generate()?);
         other.storage.provider = PreparedProvider::github_fixture("other", "owner/repo")?;
         other
             .union_identity_log_with_current_provider(&history.id)

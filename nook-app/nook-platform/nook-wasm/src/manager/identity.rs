@@ -64,8 +64,8 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn identity_snapshot_requests_validate_selected_store_ids() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
-        let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().to_string();
+        let identity = nook_core::AppKey::generate()?;
+        manager.device.id = identity.app_id().to_string();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert!(manager.identity_directory_snapshot_request().is_ok());
         let store_id = nook_core::StoreId::generate()?;

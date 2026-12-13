@@ -90,7 +90,7 @@ impl NookVaultManager {
                 MemberLabelState::Named(label) => label.clone(),
                 MemberLabelState::Unnamed => String::new(),
             })
-            .unwrap_or_default();
+            .ok_or(nook_core::MultiDeviceError::IdentityEnrollmentRequired)?;
         Ok(IdentityMemberKeys {
             app_id: app_key.app_id().clone(),
             encryption_public_key: app_key.public_key(),
@@ -178,7 +178,7 @@ impl NookVaultManager {
             .iter()
             .find(|record| record.identity_id == identity_id)
             .map(|record| record.label.clone())
-            .unwrap_or_default();
+            .ok_or_else(|| NookError::invariant("The current identity is no longer registered."))?;
         Ok(if log.is_empty() {
             IdentityControlSnapshot::not_replicated(&identity_id, &identity_label)
         } else {

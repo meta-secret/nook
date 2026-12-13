@@ -113,9 +113,9 @@ mod browser_tests {
     use crate::storage::local_folder::LocalFolderHandles;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        DeviceIdentity, DeviceKeyProtectionSetup, PasskeyDeviceIdentityMaterial,
-        PasskeyMemberSigner, PasskeyRecoveryInput, PasskeyRecoveryRequest, SigningIdentity,
-        WebAuthnCredentialId, WebAuthnPrfOutput, WebAuthnUserHandle,
+        AppKey, DeviceKeyProtectionSetup, PasskeyDeviceIdentityMaterial, PasskeyMemberSigner,
+        PasskeyRecoveryInput, PasskeyRecoveryRequest, SigningIdentity, WebAuthnCredentialId,
+        WebAuthnPrfOutput, WebAuthnUserHandle,
     };
     use wasm_bindgen_test::*;
 
@@ -151,7 +151,7 @@ mod browser_tests {
                 "nokey.sh".to_owned(),
             )?),
             fingerprint: nook_core::PasskeyAccessProfile::credential_identifier(&CREDENTIAL_ID),
-            app_key: DeviceIdentity::from_secret_str(material.identity_secret())?,
+            app_key: AppKey::from_secret_str(material.identity_secret())?,
             record: material.record().clone(),
             signer: signer.clone(),
         };

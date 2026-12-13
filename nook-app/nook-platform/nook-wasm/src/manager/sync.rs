@@ -117,51 +117,25 @@ impl NookVaultManager {
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
 
-        if self.event_log.enabled || NookDatabase::is_event_log_mode().await? {
-            self.event_log.enabled = true;
-            self.event_log.inventories.s3.pending = S3Pull::Ordinary;
-            let sync_result = self.sync_event_log_from_storage().await;
-            let candidate = mem::take(&mut self.event_log.inventories.s3.pending);
-            let result = self
-                .finish_event_log_sync(sync_result, initial_storage_mode, storage_mode)
-                .await;
-            if result.is_ok() {
-                candidate.confirm(&mut self.event_log.inventories.s3);
-            }
-            return result.map_err(Into::into);
-        }
-
-        let mut remote_content_missing = false;
-        let content = self
-            .fetch_vault_content(&mut remote_content_missing)
-            .await?;
-
-        if content.trim() == self.vault.last_synced_content.trim() {
-            if self.vault.members_key.is_empty() {
+        if self.vault.store_id.is_empty() && storage_mode == StorageMode::Local {
+            if self.vault.last_synced_content.is_empty() {
                 return NookVaultSyncResult::sync_result_unchanged().map_err(Into::into);
             }
-            return NookVaultSyncResult::sync_result_session(SyncResultSessionRequest {
-                manager: self,
-                changed: false,
-            })
-            .map_err(Into::into);
-        }
-
-        if content.trim().is_empty() {
-            self.vault.last_synced_content = content.clone();
+            self.vault.last_synced_content.clear();
             return NookVaultSyncResult::sync_result_access_status(VaultAccessStatus::NewVault)
                 .map_err(Into::into);
         }
 
-        if self.vault.members_key.is_empty() {
-            self.capture_vault_metadata(&content)?;
-            self.vault.last_synced_content = content.clone();
-            let identity = self.ensure_device_identity()?;
-            let status = nook_core::VaultContent::new(&content).access_status(&identity)?;
-            return NookVaultSyncResult::sync_result_access_status(status).map_err(Into::into);
+        self.event_log.inventories.s3.pending = S3Pull::Ordinary;
+        let sync_result = self.sync_event_log_from_storage().await;
+        let candidate = mem::take(&mut self.event_log.inventories.s3.pending);
+        let result = self
+            .finish_event_log_sync(sync_result, initial_storage_mode, storage_mode)
+            .await;
+        if result.is_ok() {
+            candidate.confirm(&mut self.event_log.inventories.s3);
         }
-
-        Err(NookError::Precondition(nook_core::EnginePrecondition::VaultEventLogRequired).into())
+        result.map_err(Into::into)
     }
 }
 
@@ -314,8 +288,8 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().to_string();
+        let identity = nook_core::AppKey::generate()?;
+        manager.device.id = identity.app_id().to_string();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.vault.last_synced_content = "stale local projection".to_owned();
 
@@ -367,20 +341,16 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn event_log_sync_restores_local_storage_after_projection()
+    async fn a_mode_marker_cannot_replace_the_selected_vault_log()
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::set_event_log_mode().await?;
+        manager.vault.store_id = StoreId::generate()?.to_string();
         manager.event_log.enabled = true;
-
-        let result = manager
-            .sync_vault_from_storage(&tsify::Tsify::into_ts(&StorageConnection::Local)?)
-            .await?;
-        assert!(!result.changed());
-        assert!(result.access_status().is_err());
+        let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
+        assert!(manager.sync_vault_from_storage(&local).await.is_err());
         assert_eq!(manager.storage.mode(), StorageMode::Local);
-
         NookDatabase::clear_event_log_mode().await?;
         manager.delete_local_browser_data().await?;
         Ok(())

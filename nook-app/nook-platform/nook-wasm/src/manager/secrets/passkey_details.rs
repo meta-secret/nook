@@ -21,7 +21,7 @@ impl NookVaultManager {
         let store = NookDatabase::load_local_event_store_strict(store_id.as_str()).await?;
         let graph = store.load_graph(store_id.as_str())?;
         let projection = VaultProjection::from_graph(&graph, store_id.as_str())?;
-        let id = SecretId::from_vault_record(id);
+        let id = SecretId::parse(id)?;
         let details = PasskeyDetailRead {
             projection: &projection,
             graph: &graph,
@@ -41,7 +41,7 @@ mod browser_tests {
     use crate::test_fixtures::WasmFixture;
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
-        DeviceIdentity, LoginSecret, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
+        AppKey, LoginSecret, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
         PasskeyUserVerification, SecretType, SecretValue,
     };
     use wasm_bindgen_test::*;
@@ -65,7 +65,7 @@ mod browser_tests {
 
         let mut extension = NookVaultManager::new();
         WasmFixture::js(extension.delete_local_browser_data().await)?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         extension.protect_test_identity(&identity).await?;
         extension.initialize_genesis_vault(&identity)?;
         extension.vault.store_id = StoreId::generate()?.to_string();
@@ -150,7 +150,7 @@ mod browser_tests {
     async fn stored_passkey_projects_details_and_other_items_are_rejected() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();

@@ -553,7 +553,7 @@ mod tests {
         yaml.zeroize_plaintext();
         let mut catalog = ImportSearchCatalog::collecting();
         for index in 0..LOGIN_COUNT {
-            let id = SecretId::from_vault_record(&format!("secret_budget{index:04}"));
+            let id = SecretId::parse(&format!("secret_budget{index:05}"))?;
             catalog.record(ImportedSearchCatalogRowSource {
                 id: &id,
                 value: &value,
@@ -571,7 +571,7 @@ mod tests {
         // Reduce the remaining budget to exactly one observed row to exercise
         // the aggregate limit without allocating thousands more fixture rows.
         *remaining_bytes = (EncodedSearchCatalogHint::MAX_BYTES - *remaining_bytes) / LOGIN_COUNT;
-        let id = SecretId::from_vault_record("secret_budget_extra");
+        let id = SecretId::parse("secret_budgetextra")?;
         let source = ImportedSearchCatalogRowSource {
             id: &id,
             value: &value,

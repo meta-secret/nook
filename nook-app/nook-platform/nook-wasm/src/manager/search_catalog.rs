@@ -106,15 +106,6 @@ impl<'a> PreparedSearchCatalogWrite<'a> {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-    pub(in crate::manager) async fn purge_legacy_plaintext_search_catalog(
-        &self,
-    ) -> Result<(), NookError> {
-        if self.vault.store_id.is_empty() {
-            return Ok(());
-        }
-        NookDatabase::delete_legacy_secret_search_catalog(&self.vault.store_id).await
-    }
-
     pub(crate) async fn prepare_secret_search_catalog(&mut self) -> Result<(), NookError> {
         if self.vault.store_id.is_empty() {
             return Err(NookError::Database(
@@ -322,8 +313,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn manager_catalog_guards_rebuild_invalid_cache_and_purge_legacy_data()
-    -> anyhow::Result<()> {
+    async fn manager_catalog_guards_rebuild_invalid_cache() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         assert!(manager.prepare_secret_search_catalog().await.is_err());
 
@@ -344,7 +334,6 @@ mod tests {
         manager.prepare_secret_search_catalog().await?;
         assert!(manager.vault.search_catalog.is_ready());
         assert_eq!(manager.vault.search_catalog_pending_bucket_mask, 0);
-        manager.purge_legacy_plaintext_search_catalog().await?;
 
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
             store_id: store_id.as_str(),

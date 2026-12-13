@@ -2,8 +2,8 @@ use super::*;
 use crate::EventDbRemoveOutboxEntry;
 use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
 use nook_core::{
-    DeviceIdentity, IsoTimestamp, SigningIdentity, VaultEvent, VaultEventBody,
-    VaultEventSchemaVersion, VaultMetaState, VaultOperation,
+    AppKey, IsoTimestamp, SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
+    VaultMetaState, VaultOperation,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -36,7 +36,7 @@ pub(super) fn event_fixture() -> anyhow::Result<(EventId, EventStorageBytes, Vau
 
 #[test]
 fn projected_epoch_keys_use_the_current_auth_envelopes() -> anyhow::Result<()> {
-    let identity = DeviceIdentity::generate()?;
+    let identity = AppKey::generate()?;
     let keys = nook_core::VaultKeys::generate()?;
     let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
     let meta = VaultMetaState::from_stored_records(&[auth])?;
@@ -156,7 +156,7 @@ fn event_export_rejects_corrupt_local_bytes() -> anyhow::Result<()> {
     )
 )]
 fn wasm_projected_epoch_keys_reject_an_unknown_device() -> anyhow::Result<()> {
-    let identity = DeviceIdentity::generate()?;
+    let identity = AppKey::generate()?;
     let Err(error) = NookVaultManager::projected_epoch_keys(&VaultMetaState::default(), &identity)
     else {
         anyhow::bail!("missing auth envelope must fail closed");

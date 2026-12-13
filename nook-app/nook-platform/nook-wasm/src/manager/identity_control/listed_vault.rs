@@ -246,9 +246,8 @@ impl NookVaultManager {
                 .await?;
         }
         self.persist_projection_cache().await?;
-        self.purge_legacy_plaintext_search_catalog().await?;
         VerifiedVaultAccessFlow::Connect
-            .complete(Ok(page), device.app_key.device_id(), &store_id)
+            .complete(Ok(page), device.app_key.app_id(), &store_id)
             .await
     }
 }

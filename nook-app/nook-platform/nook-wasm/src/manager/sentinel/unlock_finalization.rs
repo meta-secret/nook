@@ -8,8 +8,8 @@ use crate::EventDbSaveEventBytes;
 use crate::NookDatabase;
 use crate::NookError;
 use nook_core::{
-    DeviceIdentity, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockQuorum,
-    SentinelUnlockSession, StoreId, VaultMetaState, VaultType,
+    AppKey, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockQuorum, SentinelUnlockSession,
+    StoreId, VaultMetaState, VaultType,
 };
 #[cfg(test)]
 use std::future;
@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn finalize_sentinel_unlock(&mut self) -> Result<(), crate::NookRejection> {
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let session = self.take_sentinel_unlock()?;
         let quorum = match session.into_quorum(&identity) {
             Ok(quorum) => quorum,
@@ -72,7 +72,7 @@ impl<'a> PendingUnlockCompletion<'a> {
     async fn complete(
         mut self,
         quorum: SentinelUnlockQuorum<'_>,
-        identity: &DeviceIdentity,
+        identity: &AppKey,
     ) -> Result<(), NookError> {
         if self.manager.vault.architecture.vault_type != VaultType::Sentinel {
             return Err(MultiDeviceError::InvalidSentinelUnlockSession.into());
@@ -112,13 +112,12 @@ impl<'a> PendingUnlockCompletion<'a> {
         self.checkpoint
             .before(self.manager, CompletionStep::CatalogPurge)
             .await?;
-        self.manager.purge_legacy_plaintext_search_catalog().await?;
         #[cfg(test)]
         self.checkpoint
             .before(self.manager, CompletionStep::AccessResult)
             .await?;
         VerifiedVaultAccessFlow::SentinelUnlock
-            .complete(Ok(()), identity.device_id(), &self.manager.vault.store_id)
+            .complete(Ok(()), identity.app_id(), &self.manager.vault.store_id)
             .await?;
         self.state = CompletionState::Committed;
         Ok(())
@@ -190,9 +189,9 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct Fixture {
-        identity: DeviceIdentity,
+        identity: AppKey,
         signer: SigningIdentity,
-        participant: DeviceIdentity,
+        participant: AppKey,
         participant_signer: SigningIdentity,
         output: nook_core::SentinelGenesisOutput,
     }
@@ -209,9 +208,9 @@ mod tests {
         }
 
         fn new() -> anyhow::Result<Self> {
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             let signer = SigningIdentity::generate()?.0;
-            let participant = DeviceIdentity::generate()?;
+            let participant = AppKey::generate()?;
             let participant_signer = SigningIdentity::generate()?.0;
             let genesis = nook_core::StartSentinelGenesisArgs {
                 label: "Requester".to_owned(),

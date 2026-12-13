@@ -13,7 +13,7 @@ use nook_core::{
 use tsify::Ts;
 
 struct CatalogPairingFixture {
-    device: DeviceIdentity,
+    device: AppKey,
     signing_key: DeviceSigningPublicKey,
     approval: VaultOperation,
 }
@@ -285,8 +285,6 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
         .open_listed_vault(&stale, target.as_str(), 20)
         .await
         .map_err(|error| anyhow::anyhow!("open before revocation: {error:?}"))?;
-    // Graph replay carries approvals but omits legacy encrypted roster rows.
-    owner.maybe_sync_self_into_roster(&receiver.device_identity()?)?;
     owner
         .revoke_vault_member(auth_id)
         .await

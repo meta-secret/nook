@@ -12,7 +12,7 @@ use nook_companion_core::{
 use nook_core::VaultEvent;
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{
-    AuthEnvelopes, AuthProvidersSnapshot, DeviceIdentity, EventId, EventStorageBytes, StoreId,
+    AppKey, AuthEnvelopes, AuthProvidersSnapshot, EventId, EventStorageBytes, StoreId,
     SymmetricKey, VaultApplication, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -236,7 +236,7 @@ struct CurrentActivationBinding<'a> {
 }
 
 impl CurrentActivationBinding<'_> {
-    fn validate(&self) -> Result<DeviceIdentity, CompanionPairingCandidateFailure> {
+    fn validate(&self) -> Result<AppKey, CompanionPairingCandidateFailure> {
         self.approval
             .revalidate_at(self.observed_at)
             .map_err(|error| match error {
@@ -272,7 +272,7 @@ impl CurrentActivationBinding<'_> {
             .map_err(|_| CompanionPairingCandidateFailure::ManagerBinding)?;
         let signing = &self.manager.event_log.signing_public_key;
         let installation = &self.approval.request.installation;
-        if identity.device_id().as_str() != installation.app_id
+        if identity.app_id().as_str() != installation.app_id
             || identity.public_key().as_str() != installation.encryption_public_key
             || matches!(signing, nook_core::DeviceSigningPublicKey::Unavailable)
             || signing.as_str() != installation.signing_public_key
@@ -379,7 +379,7 @@ impl NookPreparedCompanionPairingActivation {
 mod tests {
     use super::super::tests::ActivationFixture;
     use super::*;
-    use nook_core::{ActiveVaultScope, DeviceIdentity, VaultKeys};
+    use nook_core::{ActiveVaultScope, AppKey, VaultKeys};
     use std::{cell::RefCell, collections::VecDeque};
 
     pub(super) struct DeterministicClock {
@@ -492,10 +492,8 @@ mod tests {
                         fixture.manager.vault.vault_name = VaultNameState::Unnamed;
                     }
                     ManagerBindingScenario::Identity => {
-                        fixture.manager.device.identity_private_key = DeviceIdentity::generate()?
-                            .secret_string()
-                            .into_inner()
-                            .into();
+                        fixture.manager.device.identity_private_key =
+                            AppKey::generate()?.secret_string().into_inner().into();
                     }
                 }
                 assert!(matches!(
@@ -622,7 +620,7 @@ mod tests {
         let fixture = CandidateFixture::new()?;
         let manager = &fixture.manager;
         let mut prepared = fixture.prepared;
-        let other = DeviceIdentity::generate()?;
+        let other = AppKey::generate()?;
         prepared.envelopes.secrets_key = other
             .public_key()
             .seal_bytes(VaultKeys::generate()?.secrets_key.as_str().as_bytes())?;

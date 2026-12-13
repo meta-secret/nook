@@ -91,7 +91,7 @@ impl NookVaultManager {
 
     fn projected_epoch_keys(
         meta: &nook_core::VaultMetaState,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<nook_core::VaultKeys, NookError> {
         let envelopes = meta
             .auth

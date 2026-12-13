@@ -13,7 +13,7 @@
 //!   generation.
 //! - [`status`] — direct and detached status channel reads.
 //!
-//! Cross-cutting plumbing (`prepare_storage`, `fetch_vault_content`,
+//! Cross-cutting plumbing (`prepare_storage`, `fetch_local_vault_content`,
 //! `ensure_event_log_ready`, device-identity helpers, vault-key application) stays
 //! in this file because every submodule depends on it.
 
@@ -31,11 +31,11 @@ use crate::VaultMemberProjectionRequest;
 use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
-    DeviceIdentity, DeviceIdentitySecret, MultiDeviceError, SelfRosterSync, SentinelGenesisPhase,
-    StorageConnection, StorageMode, SymmetricKey, VaultCrypto, VaultNameRef,
-    VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
+    AppKey, DeviceIdentitySecret, MultiDeviceError, SentinelGenesisPhase, StorageConnection,
+    SymmetricKey, VaultCrypto, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef,
+    VaultType, VaultVersionWrite,
 };
-use nook_core::{EnsureSelfInRosterRequest, VaultMetaState, VaultOperation};
+use nook_core::{VaultMetaState, VaultOperation};
 use secrecy::ExposeSecret;
 use std::mem;
 mod access_check;
@@ -224,7 +224,7 @@ impl NookVaultManager {
         }
         DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())
             .ok()
-            .and_then(|secret| DeviceIdentity::from_secret_str(&secret).ok())
+            .and_then(|secret| AppKey::from_secret_str(&secret).ok())
             .map(|identity| identity.public_key().as_str().to_owned())
             .unwrap_or_default()
     }
@@ -334,18 +334,10 @@ impl NookVaultManager {
     }
 
     pub(crate) fn vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
-        let roster = NookVaultMember::vault_members_to_vec(VaultMemberProjectionRequest {
+        NookVaultMember::vault_members_to_vec(VaultMemberProjectionRequest {
             records: &self.stored_records_snapshot(),
             members_key: &self.vault.members_key,
-        })?;
-        if roster.len() >= self.vault.meta.enrolled_devices.len() {
-            return Ok(roster);
-        }
-        let mut enrolled = Vec::new();
-        for join in self.vault.meta.enrolled_devices.values() {
-            enrolled.push(NookVaultMember::from_enrolled_join(join)?);
-        }
-        Ok(enrolled)
+        })
     }
 
     pub(in crate::manager) fn serialize_current_projection_yaml(
@@ -376,22 +368,22 @@ impl NookVaultManager {
         self.storage.provider.cache_ref().as_str().to_owned()
     }
 
-    pub(crate) fn device_identity(&self) -> Result<nook_core::DeviceIdentity, NookError> {
-        Ok(DeviceIdentity::from_secret_str(
-            &DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())?,
-        )?)
+    pub(crate) fn device_identity(&self) -> Result<nook_core::AppKey, NookError> {
+        Ok(AppKey::from_secret_str(&DeviceIdentitySecret::parse(
+            self.device.identity_private_key.expose_secret(),
+        )?)?)
     }
 
     #[cfg(all(test, target_arch = "wasm32"))]
-    pub(crate) fn set_test_device_identity(&mut self, identity: &nook_core::DeviceIdentity) {
-        self.device.id = identity.device_id().as_str().to_owned();
+    pub(crate) fn set_test_app_key(&mut self, identity: &nook_core::AppKey) {
+        self.device.id = identity.app_id().as_str().to_owned();
         self.device.identity_private_key = identity.secret_string().into_inner().into();
     }
 
     #[cfg(test)]
     pub(crate) async fn protect_test_identity(
         &mut self,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<(), NookError> {
         let record = NookDatabase::passkey_fixture(identity)?;
         let saved = NookDatabase::save_new_protected_local_identity(
@@ -406,16 +398,7 @@ impl NookVaultManager {
         Ok(())
     }
 
-    /// Pull the vault metadata from a freshly-accepted vault YAML and stash
-    /// it in session state.
-    ///
-    /// Callers should only invoke this with content they intend to adopt
-    /// as the new authoritative state (e.g. after the first connect or
-    /// after `sync_vault_from_storage` confirms the remote content
-    /// differs from our last saved snapshot). Calling on every poll
-    /// blindly is unsafe: GitHub is eventually-consistent, so a poll can
-    /// race with our own write and return the pre-write YAML, which
-    /// would clobber freshly-written metadata.
+    /// Adopt the cache metadata for the selected store before replaying signed events.
     pub(in crate::manager) fn capture_vault_metadata(
         &mut self,
         content: &str,
@@ -474,7 +457,7 @@ impl NookVaultManager {
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         if !self.vault.last_synced_content.trim().is_empty() {
             let (secrets_key, members_key) =
                 nook_core::VaultProjectionCache::new(&self.vault.last_synced_content)
@@ -505,43 +488,40 @@ impl NookVaultManager {
         ))
     }
 
-    pub(in crate::manager) fn maybe_sync_self_into_roster(
-        &mut self,
-        identity: &nook_core::DeviceIdentity,
-    ) -> Result<(), NookError> {
-        let records = self.stored_records_snapshot();
-        if let SelfRosterSync::Updated(member_records) =
-            VaultMetaState::ensure_self_in_roster(EnsureSelfInRosterRequest {
-                records: &records,
-                identity,
-                members_key: &SymmetricKey::parse(&self.vault.members_key)?,
-            })?
+    /// Only the signed graph and its checkpoints can add roster members.
+    fn project_member_records(
+        graph: &nook_core::EventGraph,
+        meta: &mut VaultMetaState,
+        members_key: &SymmetricKey,
+    ) -> Result<bool, NookError> {
+        match nook_core::VaultMetaGraphProjection::new(graph)
+            .project_member_records(meta, members_key)?
         {
-            self.vault.meta.replace_member_records(&member_records)?;
+            nook_core::MemberRecordProjection::Unchanged => Ok(false),
+            nook_core::MemberRecordProjection::Updated(records) => {
+                meta.replace_member_records(&records)?;
+                Ok(true)
+            }
         }
-        Ok(())
     }
 
-    /// Repair an empty device roster when this browser holds vault keys but no
-    /// `members:` rows (event-log projection does not replay roster entries).
     pub(in crate::manager) async fn ensure_vault_roster_hydrated(
         &mut self,
     ) -> Result<bool, NookError> {
-        if self.vault.members_key.is_empty() {
-            drop(self.ensure_vault_crypto_from_cache().await);
-        }
-        if self.vault.members_key.is_empty() {
+        if self.vault.architecture.vault_type != VaultType::Simple
+            || self.vault.members_key.is_empty()
+            || self.vault.store_id.is_empty()
+        {
             return Ok(false);
         }
-        let identity = self.device_identity()?;
-        let before = self.vault_members().map_or(0, |members| members.len());
-        self.maybe_sync_self_into_roster(&identity)?;
-        let after = self.vault_members().map_or(0, |members| members.len());
-        if after > before {
+        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
+        let graph = store.load_graph(&self.vault.store_id)?;
+        let members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let changed = Self::project_member_records(&graph, &mut self.vault.meta, &members_key)?;
+        if changed {
             self.persist_projection_cache().await?;
-            return Ok(true);
         }
-        Ok(false)
+        Ok(changed)
     }
 
     pub(in crate::manager) fn stored_records_snapshot(&self) -> Vec<nook_core::StoredSecretRecord> {
@@ -609,40 +589,14 @@ impl NookVaultManager {
         Ok(())
     }
 
-    pub(in crate::manager) fn ensure_device_identity(
-        &mut self,
-    ) -> Result<nook_core::DeviceIdentity, NookError> {
-        if !self.device.has_private_key() {
-            return Err(NookError::Refusal(
-                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
-            ));
-        }
-        self.device_identity()
-    }
-
-    pub(in crate::manager) async fn fetch_vault_content(
-        &mut self,
-        remote_content_missing: &mut bool,
-    ) -> Result<String, NookError> {
-        let content = match self.storage.mode() {
-            StorageMode::Local => {
-                drop(self.status.tx.send("IDB_LOAD_START".to_owned()));
-                let stored = NookDatabase::load_from_indexed_db().await?;
-                drop(self.status.tx.send("IDB_LOAD_SUCCESS".to_owned()));
-                match stored {
-                    VaultSnapshotLookup::Stored(content) => content,
-                    VaultSnapshotLookup::NotStored => String::new(),
-                }
-            }
-            StorageMode::Github
-            | StorageMode::GoogleDrive
-            | StorageMode::ICloud
-            | StorageMode::S3 => {
-                *remote_content_missing = true;
-                String::new()
-            }
-        };
-        Ok(content)
+    async fn fetch_local_vault_content(&self) -> Result<String, NookError> {
+        drop(self.status.tx.send("IDB_LOAD_START".to_owned()));
+        let stored = NookDatabase::load_from_indexed_db().await?;
+        drop(self.status.tx.send("IDB_LOAD_SUCCESS".to_owned()));
+        Ok(match stored {
+            VaultSnapshotLookup::Stored(content) => content,
+            VaultSnapshotLookup::NotStored => String::new(),
+        })
     }
 }
 
@@ -650,7 +604,7 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite};
+    use nook_core::{StorageMode, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -672,7 +626,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         assert!(manager.device_public_key().is_empty());
 
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let expected = identity.public_key().as_str().to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert_eq!(manager.device_public_key(), expected);
@@ -685,7 +639,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn reset_session_keeps_device_and_provider_configuration() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         manager.device.id = "device-stable".to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.storage.provider =
@@ -740,16 +694,13 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn ensure_device_identity_requires_authorization() -> Result<(), NookError> {
+    fn unlocked_app_key_requires_authorization() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
-        assert!(manager.ensure_device_identity().is_err());
+        assert!(manager.unlocked_app_key().is_err());
 
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
-        assert_eq!(
-            manager.ensure_device_identity()?.device_id(),
-            identity.device_id()
-        );
+        assert_eq!(manager.unlocked_app_key()?.app_id(), identity.app_id());
         Ok(())
     }
 

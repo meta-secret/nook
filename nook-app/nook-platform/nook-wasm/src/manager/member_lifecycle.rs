@@ -3,9 +3,8 @@
 use super::NookVaultManager;
 use super::event_log::SecurityEpochRotationFailure;
 use nook_core::{
-    AuthKeyId, DeviceId, MemberLabel, MultiDeviceError, RenameVaultMemberRequest,
-    ResolveMemberRosterRequest, RevokeVaultMemberRequest, SymmetricKey, VaultMember,
-    VaultMetaState, VaultOperation, VaultType,
+    AuthKeyId, MemberLabel, MultiDeviceError, RenameVaultMemberRequest, ResolveMemberRosterRequest,
+    RevokeVaultMemberRequest, SymmetricKey, VaultMember, VaultMetaState, VaultOperation, VaultType,
 };
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -34,10 +33,12 @@ impl NookVaultManager {
         let device_id = roster
             .iter()
             .find(|member| member.auth_id == parsed_auth_id)
-            .map(|member| member.device_id.to_string())
-            .unwrap_or_default();
+            .map(|member| member.device_id.clone())
+            .ok_or_else(|| {
+                MultiDeviceError::InvalidDeviceIdentity("Vault member missing.".to_owned())
+            })?;
         self.persist_vault_change(vec![VaultOperation::MemberRenamed {
-            device_id: DeviceId::parse(&device_id)?,
+            device_id,
             label: MemberLabel::from_trusted(label),
         }])
         .await?;
@@ -56,21 +57,16 @@ impl NookVaultManager {
         let is_self = parsed_auth_id == identity.auth_id();
         let records = self.stored_records_snapshot();
         let members_key = SymmetricKey::parse(&self.vault.members_key)?;
-        let device_id = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+        let revoked_device_id = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &records,
             members_key: &members_key,
-        })
-        .ok()
-        .and_then(|roster| {
-            roster
-                .iter()
-                .find(|member| member.auth_id == parsed_auth_id)
-                .map(|member| member.device_id.to_string())
-        })
-        .unwrap_or_default();
-        let revoked_device_id = (!is_self)
-            .then(|| DeviceId::parse(&device_id))
-            .transpose()?;
+        })?
+        .into_iter()
+        .find(|member| member.auth_id == parsed_auth_id)
+        .map(|member| member.device_id)
+        .ok_or_else(|| {
+            MultiDeviceError::InvalidDeviceIdentity("Vault member missing.".to_owned())
+        })?;
         let updated = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
             records: &records,
             members_key: &members_key,
@@ -88,11 +84,6 @@ impl NookVaultManager {
             return Ok(());
         }
 
-        let revoked_device_id = revoked_device_id.ok_or_else(|| {
-            MultiDeviceError::InvalidDeviceIdentity(
-                "Revoked vault member has no device id.".to_owned(),
-            )
-        })?;
         self.ensure_event_log_ready().await?;
         let live_meta = mem::replace(&mut self.vault.meta, staged_meta);
         if let Err(failure) = self

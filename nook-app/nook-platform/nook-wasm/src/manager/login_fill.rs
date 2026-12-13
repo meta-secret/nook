@@ -394,7 +394,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut manager = NookVaultManager::new();
-        let selected = SecretId::from_vault_record("secret_selected");
+        let selected = SecretId::parse("secret_selected_01")?;
         let value = SecretValue::Login(LoginSecret {
             website_url: "https://example.com/login".to_owned(),
             username: "selected-account".to_owned(),
@@ -415,7 +415,7 @@ mod tests {
         // A warm lookup has no need to open an unrelated ciphertext. This sentinel
         // makes any full-record traversal observable as a decryption error.
         manager.vault.meta.secrets.insert(
-            SecretId::from_vault_record("secret_unrelated"),
+            SecretId::parse("secret_unrelated01")?,
             (
                 SecretType::Login,
                 StoredRecordPayload::from_trusted("unreadable".to_owned()),

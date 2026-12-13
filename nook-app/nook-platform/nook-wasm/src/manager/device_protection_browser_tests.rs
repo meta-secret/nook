@@ -31,7 +31,7 @@ async fn device_protection_projection_and_material_guards_fail_closed()
             .is_ok()
     );
 
-    let identity = nook_core::DeviceIdentity::generate()?;
+    let identity = nook_core::AppKey::generate()?;
     manager.device.identity_private_key = identity.secret_string().into_inner().into();
     assert_eq!(
         manager.device_protection_status().await?,

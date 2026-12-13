@@ -33,12 +33,11 @@ struct SavedLoginCandidate {
 }
 
 impl LoginSaveTarget {
-    fn from_external(raw: &str) -> Self {
+    fn from_external(raw: &str) -> Result<Self, NookError> {
         if raw.is_empty() {
-            return Self::Create;
+            return Ok(Self::Create);
         }
-        let id = SecretId::parse(raw).unwrap_or_else(|_| SecretId::from_vault_record(raw));
-        Self::Replace(id)
+        Ok(Self::Replace(SecretId::parse(raw)?))
     }
 }
 
@@ -300,7 +299,7 @@ mod tests {
 mod browser_tests {
     use super::*;
     use crate::manager::VaultCryptoState;
-    use nook_auth2::DeviceIdentity;
+    use nook_auth2::AppKey;
     use nook_companion_core::{
         AuthenticationOutcomeObservation, AuthenticationWorkflowKind, LoginAuthFieldPresence,
         LoginManualCheckpoint, LoginSaveOutcomeObservation, LoginSubmissionOrigin,
@@ -330,7 +329,7 @@ mod browser_tests {
         });
         let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
         manager.vault.meta.secrets.insert(
-            SecretId::from_vault_record(id),
+            SecretId::parse(id)?,
             (
                 SecretType::Login,
                 StoredRecordPayload::from_age_armored(ciphertext),
@@ -346,7 +345,7 @@ mod browser_tests {
         insert_login(
             &mut manager,
             &crypto,
-            "secret_existing_login",
+            "secret_existing_01",
             username,
             password,
         )?;
@@ -399,7 +398,7 @@ mod browser_tests {
         assert_eq!(update.decision(), NookWebsiteLoginSaveDecision::Update);
         assert_eq!(
             update.secret_id().ok().as_deref(),
-            Some("secret_existing_login")
+            Some("secret_existing_01")
         );
         let already = existing.plan_matching_login_save(&LoginSavePlanRequest {
             origin: "https://example.com",
@@ -412,7 +411,7 @@ mod browser_tests {
         );
         assert_eq!(
             already.secret_id().ok().as_deref(),
-            Some("secret_existing_login")
+            Some("secret_existing_01")
         );
         assert_eq!(
             existing
@@ -429,10 +428,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn save_commit_rejects_invalid_targets_before_storage() -> anyhow::Result<()> {
-        assert!(matches!(
-            LoginSaveTarget::from_external("github.com"),
-            LoginSaveTarget::Replace(id) if id.as_str() == "github.com"
-        ));
+        assert!(LoginSaveTarget::from_external("github.com").is_err());
         let mut manager = manager_with_login("alice", "old")?;
         assert!(
             manager
@@ -451,7 +447,7 @@ mod browser_tests {
                     origin: "https://example.com",
                     username: "alice",
                     password: "new",
-                    target: LoginSaveTarget::Replace(SecretId::from_vault_record("wrong")),
+                    target: LoginSaveTarget::Replace(SecretId::parse("secret_wrong_00001")?),
                 })
                 .await
                 .is_err()
@@ -467,7 +463,7 @@ mod browser_tests {
                     origin: "https://example.com",
                     username: "alice",
                     password: "new",
-                    target: LoginSaveTarget::Replace(SecretId::from_vault_record("unexpected")),
+                    target: LoginSaveTarget::Replace(SecretId::parse("secret_unexpected1")?),
                 })
                 .await
                 .is_err()
@@ -492,10 +488,8 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn generic_iframe_marker_is_rejected_at_typed_commit_boundary() -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
-        manager.device.identity_private_key = DeviceIdentity::generate()?
-            .secret_string()
-            .into_inner()
-            .into();
+        manager.device.identity_private_key =
+            AppKey::generate()?.secret_string().into_inner().into();
         let request = SubmittedWebsiteLoginSaveRequest {
             origin: LoginSubmissionPageUrl::try_from("https://example.com".to_owned())?,
             username: serde_json::from_str("\"alice\"")?,
@@ -535,10 +529,8 @@ mod browser_tests {
     async fn marker_without_route_or_new_control_is_rejected_at_typed_commit_boundary()
     -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
-        manager.device.identity_private_key = DeviceIdentity::generate()?
-            .secret_string()
-            .into_inner()
-            .into();
+        manager.device.identity_private_key =
+            AppKey::generate()?.secret_string().into_inner().into();
         assert!(manager.ensure_login_save_extension_capability().is_ok());
         assert!(manager.vault.crypto.get().is_ok());
         for transition in [
@@ -607,7 +599,7 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let target = LoginSaveTarget::from_external(replace_secret_id);
+        let target = LoginSaveTarget::from_external(replace_secret_id)?;
         self.commit_matching_login_save(LoginSaveCommitRequest {
             origin,
             username,

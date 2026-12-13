@@ -7,7 +7,7 @@ use crate::storage::identity_record::MemberSigner;
 use crate::storage::identity_record::{LocalIdentityRecoveryRequest, ProtectedIdentityLookup};
 use crate::storage::identity_record::{RecoveryTarget, RetiredInstallation};
 use crate::{NookDatabase, NookError};
-use nook_core::{AppId, DeviceIdentity, DeviceProtectionStatus, PasskeyMemberSigner};
+use nook_core::{AppId, AppKey, DeviceProtectionStatus, PasskeyMemberSigner};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -99,7 +99,7 @@ impl NookVaultManager {
         &mut self,
         material: &nook_core::PasskeyDeviceIdentityMaterial,
     ) -> Result<String, NookError> {
-        let identity = DeviceIdentity::from_secret_str(material.identity_secret())?;
+        let identity = AppKey::from_secret_str(material.identity_secret())?;
         let signer = match material.signer() {
             PasskeyMemberSigner::Derived(seed) => MemberSigner::Passkey(seed),
             PasskeyMemberSigner::Installation => MemberSigner::Installation,

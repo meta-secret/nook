@@ -121,7 +121,7 @@ async fn listed_vault_unrelated_device_cannot_mint_a_signer_or_cache_the_vault()
     let source = fixture.listed_source(&target).await?.encode()?;
     let (mut manager, previous) = replacement_manager(&fixture).await?;
     NookDatabase::remove_local_vault(target.as_str()).await?;
-    let unrelated = DeviceIdentity::generate()?;
+    let unrelated = AppKey::generate()?;
     manager.use_unlocked_app_key(&unrelated, Default::default());
     for key in [
         nook_core::DeviceSigningPublicKey::Unavailable,

@@ -19,7 +19,6 @@ use super::{NookVaultManager, SyncOutbox, VaultNameState};
 use crate::IdentityDbEnsureLocalIdentityForAppKey;
 use crate::NookDatabase;
 use crate::TypedInput;
-use crate::VaultSnapshotLookup;
 use crate::conversion::LoadedVault;
 use crate::storage::identity_record::SimpleGenesisProgress;
 use crate::storage::identity_record::VerifiedPreviousEpoch;
@@ -58,8 +57,8 @@ mod tests {
             connection: WasmFixture::s3_connection()?,
         };
         let mut manager = NookVaultManager::new();
-        let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().as_str().to_owned();
+        let identity = nook_core::AppKey::generate()?;
+        manager.device.id = identity.app_id().as_str().to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         let connection = connection.encode()?;
         let Err(failure) = manager.assess_vault_connect(&connection).await else {
@@ -133,8 +132,8 @@ mod tests {
     {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().as_str().to_owned();
+        let identity = nook_core::AppKey::generate()?;
+        manager.device.id = identity.app_id().as_str().to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
         assert_eq!(
@@ -160,7 +159,7 @@ mod tests {
         )
     )]
     fn genesis_key_helpers_cover_simple_and_sentinel_architectures() -> Result<(), NookError> {
-        let identity = nook_core::DeviceIdentity::generate()?;
+        let identity = nook_core::AppKey::generate()?;
         let mut simple = NookVaultManager::new();
         simple.initialize_genesis_vault(&identity)?;
         assert!(!simple.vault.secrets_key.is_empty());
@@ -223,7 +222,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
+        let identity = nook_core::AppKey::generate()?;
         manager.protect_test_identity(&identity).await?;
         let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
 
@@ -233,7 +232,7 @@ mod tests {
         assert!(manager.event_log.enabled);
 
         let mut resumed = NookVaultManager::new();
-        resumed.device.id = identity.device_id().as_str().to_owned();
+        resumed.device.id = identity.app_id().as_str().to_owned();
         resumed.device.identity_private_key = identity.secret_string().into_inner().into();
         let status = resumed
             .assess_vault_connect(&local)
@@ -253,19 +252,17 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn connect_existing_local_content_rejects_legacy_without_event_log()
+    async fn connect_existing_local_content_rejects_content_without_event_log()
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().as_str().to_owned();
+        let identity = nook_core::AppKey::generate()?;
+        manager.device.id = identity.app_id().as_str().to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.prepare_storage(&StorageConnection::Local).await?;
 
         assert!(matches!(
-            manager
-                .connect_existing_content(&identity, "legacy vault content")
-                .await,
+            manager.connect_current_event_log(&identity).await,
             Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultEventLogRequired
             ))
@@ -287,7 +284,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
+        let identity = nook_core::AppKey::generate()?;
         owner.protect_test_identity(&identity).await?;
         owner.initialize_genesis_vault(&identity)?;
         owner.initialize_empty().await?;
@@ -295,7 +292,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id.clone_from(&owner.vault.store_id);
         manager.persist_projection_cache().await?;
-        manager.set_test_device_identity(&nook_core::DeviceIdentity::generate()?);
+        manager.set_test_app_key(&nook_core::AppKey::generate()?);
         let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
         assert_eq!(
             manager.assess_vault_connect(&local).await?,
@@ -319,24 +316,26 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn locked_assessment_accepts_cached_membership_only_without_events()
+    async fn locked_assessment_rejects_cached_membership_without_events()
     -> Result<(), crate::NookRejection> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
+        let identity = nook_core::AppKey::generate()?;
         owner.initialize_genesis_vault(&identity)?;
         let store = StoreId::generate()?;
         owner.vault.store_id = store.to_string();
         owner.persist_projection_cache().await?;
 
         let mut manager = NookVaultManager::new();
-        manager.set_test_device_identity(&identity);
-        assert_eq!(
+        manager.set_test_app_key(&identity);
+        assert!(matches!(
             manager
                 .assess_vault_connect_inner(&StorageConnection::Local)
-                .await?,
-            VaultAccessStatus::Ready
-        );
+                .await,
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired
+            ))
+        ));
         let event = EventId::from_sha256_hex(&"ab".repeat(32))?;
         NookDatabase::install_corrupt_event_fixture(crate::EventDbSaveEventBytes {
             store_id: store.as_str(),
@@ -370,7 +369,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
+        let identity = nook_core::AppKey::generate()?;
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
 
@@ -401,7 +400,7 @@ impl NookVaultManager {
         connection: &StorageConnection,
     ) -> Result<VaultAccessStatus, NookError> {
         self.prepare_storage(connection).await?;
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         if self.storage.mode() != StorageMode::Local {
             self.sync_events_from_current_provider().await?;
             if !self.vault.store_id.is_empty() && self.event_log_has_events().await? {
@@ -420,10 +419,7 @@ impl NookVaultManager {
             }
             return Ok(VaultAccessStatus::RemoteMissing);
         }
-        let mut remote_content_missing = false;
-        let content = self
-            .fetch_vault_content(&mut remote_content_missing)
-            .await?;
+        let content = self.fetch_local_vault_content().await?;
 
         if content.trim().is_empty() {
             self.vault.last_synced_content.clear();
@@ -433,12 +429,12 @@ impl NookVaultManager {
         // First boot for this session — adopt the remote vault metadata.
         self.capture_vault_metadata(&content)?;
         self.vault.last_synced_content = content.clone();
-        // Prefer event-log membership when the local vault has events. A locked
-        // import can leave a thin projection cache that would otherwise look like
-        // a brand-new vault and skip NeedsEnrollment.
+        // Only the durable event graph can establish current membership.
         let status = match self.local_event_snapshot().await? {
             LocalEventSnapshot::Empty => {
-                nook_core::VaultContent::new(&content).access_status(&identity)?
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::VaultEventLogRequired,
+                ));
             }
             LocalEventSnapshot::Recorded(store) => {
                 let graph = store.load_graph(&self.vault.store_id)?;
@@ -521,50 +517,41 @@ impl NookVaultManager {
             "connect started"
         );
         self.prepare_storage(connection).await?;
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
 
-        let (content, remote_content_missing) = self.load_connect_content().await?;
-
-        // First boot for this session — adopt the remote unlock mode so
-        // the mode-aware branches below see the right variant.
-        if !content.trim().is_empty() {
-            self.capture_vault_metadata(&content)?;
-        }
-
-        let event_log_only_remote = self
-            .discover_event_log_only_remote(genesis_intent, &content)
-            .await?;
-
-        let use_genesis = if event_log_only_remote {
-            false
+        let has_content = if self.storage.mode() == StorageMode::Local {
+            let content = self.fetch_local_vault_content().await?;
+            if !content.trim().is_empty() {
+                self.capture_vault_metadata(&content)?;
+                true
+            } else {
+                false
+            }
         } else {
-            nook_core::VaultContent::new(&content).requires_genesis(genesis_intent)?
+            self.sync_events_from_current_provider().await?;
+            false
         };
 
+        let use_genesis = matches!(genesis_intent, nook_core::VaultGenesisIntent::ForceFresh)
+            || (!has_content && !self.event_log_has_events().await?);
         let completed_genesis = if use_genesis {
             SimpleGenesisProgress::pending(self.bootstrap_genesis_connect(&identity).await?)
-        } else if event_log_only_remote {
-            self.connect_event_log_only_remote(&identity).await?;
-            SimpleGenesisProgress::NotPending
-        } else if !content.trim().is_empty() {
-            self.connect_existing_content(&identity, &content).await?;
-            SimpleGenesisProgress::NotPending
         } else {
+            self.connect_current_event_log(&identity).await?;
             SimpleGenesisProgress::NotPending
         };
 
-        if use_genesis || remote_content_missing {
+        if use_genesis {
             self.flush_event_outbox().await?;
             drop(self.status.tx.send("GITHUB_INIT_SUCCESS".to_owned()));
         }
 
-        self.purge_legacy_plaintext_search_catalog().await?;
         if let Err(error) = self.resume_pending_security_epoch_rotation(&identity).await {
             self.reset_vault_session();
             return Err(error);
         }
         VerifiedVaultAccessFlow::Connect
-            .complete(Ok(()), identity.device_id(), &self.vault.store_id)
+            .complete(Ok(()), identity.app_id(), &self.vault.store_id)
             .await?;
         let pending_cleanup = match match completed_genesis {
             SimpleGenesisProgress::Pending(completed) => {
@@ -598,65 +585,9 @@ impl NookVaultManager {
         Ok(())
     }
 
-    async fn connect_existing_content(
-        &mut self,
-        identity: &nook_core::DeviceIdentity,
-        content: &str,
-    ) -> Result<(), NookError> {
-        if self.event_log_has_events().await? || self.ensure_event_log_mode().await? {
-            self.event_log.enabled = true;
-            let cache = match NookDatabase::load_from_indexed_db().await? {
-                VaultSnapshotLookup::Stored(cache) if !cache.trim().is_empty() => cache,
-                VaultSnapshotLookup::Stored(_) | VaultSnapshotLookup::NotStored => {
-                    content.to_owned()
-                }
-            };
-            match self.load_stored_vault_or_sentinel_ceremony(&cache, identity) {
-                Ok(LoadedVault {
-                    meta,
-                    secrets_key,
-                    members_key,
-                    ..
-                }) => {
-                    self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
-                    self.vault.meta = meta;
-                    self.capture_vault_metadata(&cache)?;
-                    self.sync_events_from_current_provider().await?;
-                    self.apply_event_projection_to_session().await?;
-                    Ok(())
-                }
-                Err(err)
-                    if nook_core::NookFailure::from(&err).recovery_kind()
-                        == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
-                {
-                    self.prepare_sentinel_ceremony_session(&cache)?;
-                    Err(err)
-                }
-                Err(err) => Err(err),
-            }
-        } else {
-            Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultEventLogRequired,
-            ))
-        }
-    }
-
-    async fn load_connect_content(&mut self) -> Result<(String, bool), NookError> {
-        if self.storage.mode() != StorageMode::Local {
-            self.sync_events_from_current_provider().await?;
-            return Ok((String::new(), false));
-        }
-
-        let mut remote_content_missing = false;
-        let content = self
-            .fetch_vault_content(&mut remote_content_missing)
-            .await?;
-        Ok((content, remote_content_missing))
-    }
-
     async fn bootstrap_genesis_connect(
         &mut self,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<identity_record::PendingSimpleGenesis, NookError> {
         let pending = self
             .initialize_genesis_vault_with_identity(identity)
@@ -665,31 +596,23 @@ impl NookVaultManager {
             self.reset_vault_session();
             return Err(error);
         }
-        self.maybe_sync_self_into_roster(identity)?;
+        self.apply_event_projection_to_session().await?;
         self.event_log.enabled = true;
         self.persist_projection_cache().await?;
         Ok(pending)
     }
 
-    async fn discover_event_log_only_remote(
+    async fn connect_current_event_log(
         &mut self,
-        genesis_intent: nook_core::VaultGenesisIntent,
-        content: &str,
-    ) -> Result<bool, NookError> {
-        if matches!(genesis_intent, nook_core::VaultGenesisIntent::ForceFresh)
-            || !content.trim().is_empty()
-            || self.storage.mode() == StorageMode::Local
-        {
-            return Ok(false);
-        }
-        self.sync_events_from_current_provider().await?;
-        Ok(!self.vault.store_id.is_empty() && self.event_log_has_events().await?)
-    }
-
-    async fn connect_event_log_only_remote(
-        &mut self,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<(), NookError> {
+        let LocalEventSnapshot::Recorded(store) = self.local_event_snapshot().await? else {
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired,
+            ));
+        };
+        let graph = store.load_graph(&self.vault.store_id)?;
+        self.apply_event_membership(&graph)?;
         let records = self.stored_records_snapshot();
         match VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
             records: &records,
@@ -718,7 +641,7 @@ impl NookVaultManager {
                 self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
                 self.vault.meta = meta;
                 self.event_log.enabled = true;
-                self.apply_event_projection_to_session().await?;
+                self.apply_loaded_event_projection(&graph)?;
                 self.persist_projection_cache().await?;
                 drop(self.status.tx.send("DECRYPT_SUCCESS".to_owned()));
                 Ok(())

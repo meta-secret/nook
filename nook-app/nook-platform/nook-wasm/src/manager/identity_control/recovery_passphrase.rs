@@ -314,7 +314,7 @@ impl NookVaultManager {
                 .put_identity_event(IdentityEventPut {
                     identity_id: &identity_id,
                     // A recovery member signs the approval. This device publishes it.
-                    publisher: app_key.device_id(),
+                    publisher: app_key.app_id(),
                     approved: &approved,
                     event_id: &event_id,
                     bytes: &bytes,

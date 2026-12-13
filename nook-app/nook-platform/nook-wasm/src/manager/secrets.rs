@@ -201,7 +201,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
-        let id = SecretId::from_vault_record(id);
+        let id = SecretId::parse(id)?;
         let record =
             nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(&id)?;
         tracing::info!(
@@ -227,7 +227,7 @@ impl NookVaultManager {
         unix_seconds: u32,
     ) -> Result<NookTotpCode, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
-        let id = SecretId::from_vault_record(id);
+        let id = SecretId::parse(id)?;
         let mut record =
             nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(&id)?;
         let code = if let SecretValue::Authenticator(value) = &record.data {
@@ -500,7 +500,7 @@ mod wasm_tests {
             match session.append_operations(nook_core::VaultEventAppend {
                 operations: vec![VaultOperation::SecretCreated {
                     secret: EncryptedSecretPayload::from_armored(
-                        &SecretId::from_vault_record(secret_id),
+                        &SecretId::parse(secret_id)?,
                         SecretType::Login,
                         ciphertext.as_str(),
                         identity,
@@ -658,7 +658,7 @@ mod wasm_tests {
 mod projection_tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AuthenticatorSecret, DeviceIdentity, LoginSecret, SecretType, SecretValue};
+    use nook_core::{AppKey, AuthenticatorSecret, LoginSecret, SecretType, SecretValue};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -696,7 +696,7 @@ mod projection_tests {
     async fn secret_crud_projection_and_status_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -794,7 +794,7 @@ mod projection_tests {
     async fn authenticator_projection_search_and_totp_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();

@@ -13,13 +13,13 @@ use nook_core::AppKeyIdentityMembership;
 
 use crate::storage::identity_record;
 use crate::vault_api_local::list_local_vaults;
-use nook_core::{AssessConnectAccessRequest, VaultMetaState};
 use nook_core::{
-    ConnectAccessStatus, DeviceAccessIdentityState, DeviceIdentity, DeviceKeyProtectionSetup,
-    DeviceMode, DeviceProtectionStatus, IdentityId, IdentitySelection, SigningIdentity,
-    VaultApplication, VaultArchitecture, VaultNameRef, VaultOperation, VaultStoreIdentity,
-    VaultStoreIdentityRef, VaultType, VaultVersionWrite,
+    AppKey, ConnectAccessStatus, DeviceAccessIdentityState, DeviceKeyProtectionSetup, DeviceMode,
+    DeviceProtectionStatus, IdentityId, IdentitySelection, SigningIdentity, VaultApplication,
+    VaultArchitecture, VaultNameRef, VaultOperation, VaultStoreIdentity, VaultStoreIdentityRef,
+    VaultType, VaultVersionWrite,
 };
+use nook_core::{AssessConnectAccessRequest, VaultMetaState};
 use secrecy::ExposeSecret;
 use wasm_bindgen_test::*;
 
@@ -29,11 +29,11 @@ wasm_bindgen_test_configure!(run_in_browser);
 async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     NookDatabase::clear_identity_directory_for_test().await?;
-    let identity = DeviceIdentity::generate()?;
+    let identity = AppKey::generate()?;
     manager.protect_test_identity(&identity).await?;
     let established = manager.ensure_signing_identity().await?.public_key();
     let mut reopened = NookVaultManager::new();
-    reopened.set_test_device_identity(&identity);
+    reopened.set_test_app_key(&identity);
     assert_eq!(
         reopened.ensure_signing_identity().await?.public_key(),
         established
@@ -719,14 +719,14 @@ async fn invalid_encrypted_catalog_keeps_signed_extension_update_receipt() -> an
     use crate::manager::NookExternalEventLogRecords;
     use crate::manager::search_catalog::extension_hint::NookExtensionLocalEventLogUpdate;
     use nook_core::{
-        AgeArmoredCiphertext, DeviceId, EncryptedSearchCatalogBucket, ExtensionEventCount,
+        AgeArmoredCiphertext, AppId, EncryptedSearchCatalogBucket, ExtensionEventCount,
         SearchCatalogHintContext, SearchCatalogHintSignRequest, SignedSearchCatalogHint,
     };
     use tsify::Ts;
 
     let fixture = import_fixture(true).await?;
     let store_id = StoreId::parse(&fixture.store_id)?;
-    let device_id = DeviceId::parse(&fixture.device_id)?;
+    let device_id = AppId::parse(&fixture.device_id)?;
     let store = NookDatabase::load_local_event_store(store_id.as_str()).await?;
     let graph = store.load_graph(store_id.as_str())?;
     let encoded = SignedSearchCatalogHint::sign(SearchCatalogHintSignRequest {
@@ -876,7 +876,7 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!("list local vaults: {error:?}"))?;
     assert_eq!(local_vaults.len(), 2);
 
-    let stranger = DeviceIdentity::generate()?;
+    let stranger = AppKey::generate()?;
     let status = VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
         records: &importer.stored_records_snapshot(),
         identity: &stranger,
