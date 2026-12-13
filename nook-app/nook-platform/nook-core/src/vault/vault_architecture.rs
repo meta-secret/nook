@@ -26,7 +26,7 @@ mod application;
 mod device_mode;
 mod provider_replication;
 
-pub use application::{VaultApplication, VaultConnectIntent};
+pub use application::{UnknownVaultConnectIntent, VaultApplication, VaultConnectIntent};
 pub use device_mode::{DeviceMode, DeviceModeV2, DeviceModeVersions};
 pub use provider_replication::{
     ProviderJoinerIdentity, ProviderReplicationCapability, ReplicationSupport,

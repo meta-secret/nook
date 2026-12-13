@@ -91,8 +91,12 @@ impl PasskeySecretVersion {
     pub const CURRENT: Self = Self(PasskeySecret::VERSION);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unsupported passkey payload version")]
+pub struct UnsupportedPasskeySecretVersion;
+
 impl TryFrom<u32> for PasskeySecretVersion {
-    type Error = String;
+    type Error = UnsupportedPasskeySecretVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -103,7 +107,7 @@ impl TryFrom<u32> for PasskeySecretVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match ObjectVersion::try_from(value) {
             Ok(PasskeySecretV1::VERSION) => Ok(Self(PasskeySecretV1::VERSION)),
-            Ok(_) | Err(_) => Err("unsupported passkey payload version".to_owned()),
+            Ok(_) | Err(_) => Err(UnsupportedPasskeySecretVersion),
         }
     }
 }
@@ -815,6 +819,10 @@ mod tests {
 
     #[test]
     fn passkey_version_preserves_scalars_and_rejects_unsupported_values() -> anyhow::Result<()> {
+        assert_eq!(
+            PasskeySecretVersion::try_from(u32::MAX),
+            Err(UnsupportedPasskeySecretVersion)
+        );
         let version = PasskeySecretVersion::CURRENT;
         assert_eq!(serde_json::to_string(&version)?, "1");
         assert_eq!(serde_yaml::to_string(&version)?.trim(), "1");

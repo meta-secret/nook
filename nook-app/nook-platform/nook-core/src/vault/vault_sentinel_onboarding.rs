@@ -31,8 +31,12 @@ impl From<SentinelOnboardingVersion> for u32 {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unsupported Sentinel onboarding version")]
+pub struct UnsupportedSentinelOnboardingVersion;
+
 impl TryFrom<u32> for SentinelOnboardingVersion {
-    type Error = String;
+    type Error = UnsupportedSentinelOnboardingVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -43,7 +47,7 @@ impl TryFrom<u32> for SentinelOnboardingVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(Self::CURRENT),
-            _ => Err("unsupported Sentinel onboarding version".to_owned()),
+            _ => Err(UnsupportedSentinelOnboardingVersion),
         }
     }
 }
@@ -83,7 +87,9 @@ impl OnboardingDelivery<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SentinelOnboardingPackage, SentinelOnboardingVersion};
+    use super::{
+        SentinelOnboardingPackage, SentinelOnboardingVersion, UnsupportedSentinelOnboardingVersion,
+    };
     use crate::{
         ActiveVaultScope, AppKey, AuthProvidersSnapshot, CheckedSentinelGenesisResponse,
         GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider, OAuthAccountIdentity,
@@ -167,6 +173,10 @@ mod tests {
 
     #[test]
     fn onboarding_version_preserves_scalar_and_rejects_unsupported_values() -> anyhow::Result<()> {
+        assert_eq!(
+            SentinelOnboardingVersion::try_from(u32::MAX),
+            Err(UnsupportedSentinelOnboardingVersion)
+        );
         let encoded = serde_json::to_string(&SentinelOnboardingVersion::CURRENT)?;
         assert_eq!(encoded, "1");
         assert_eq!(

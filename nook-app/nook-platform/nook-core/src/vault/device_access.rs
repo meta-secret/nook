@@ -45,8 +45,12 @@ pub const DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS: usize = 80;
 #[serde(try_from = "u32")]
 pub struct DeviceAccessProfileVersion(ObjectVersion);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unsupported device access profile version")]
+pub struct UnsupportedDeviceAccessProfileVersion;
+
 impl TryFrom<u32> for DeviceAccessProfileVersion {
-    type Error = &'static str;
+    type Error = UnsupportedDeviceAccessProfileVersion;
 
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -58,7 +62,7 @@ impl TryFrom<u32> for DeviceAccessProfileVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match ObjectVersion::try_from(value) {
             Ok(DeviceAccessProfileV1::VERSION) => Ok(Self(DeviceAccessProfileV1::VERSION)),
-            Ok(_) | Err(_) => Err("unsupported device access profile version"),
+            Ok(_) | Err(_) => Err(UnsupportedDeviceAccessProfileVersion),
         }
     }
 }
@@ -581,6 +585,10 @@ mod tests {
     #[test]
     fn device_access_profile_version_is_typed_and_validated_during_decode() -> anyhow::Result<()> {
         let profile = DeviceAccessProfile::default();
+        assert_eq!(
+            DeviceAccessProfileVersion::try_from(u32::MAX),
+            Err(UnsupportedDeviceAccessProfileVersion)
+        );
         let serialized = serde_json::to_string(&profile)?;
         let decoded: DeviceAccessProfile = serde_json::from_str(&serialized)?;
 

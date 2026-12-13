@@ -64,7 +64,8 @@ pub use device_access::{
     PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyBrowserObservation,
     PasskeyCreatedAtEvidence, PasskeyCreationCeremony, PasskeyKeeperKind,
     PasskeyLastUsedAtEvidence, PasskeyMetadataUnrecorded, PasskeyObservedBrowser,
-    PasskeyObservedPlatform, PasskeyTransport, PersistedDeviceIdentityState, VerifiedVaultAccess,
+    PasskeyObservedPlatform, PasskeyTransport, PersistedDeviceIdentityState,
+    UnsupportedDeviceAccessProfileVersion, VerifiedVaultAccess,
 };
 pub use nook_auth2::MemberLabelState;
 pub use nook_auth2::SecretCategory;
@@ -268,6 +269,7 @@ pub use secret_types::{
     PasskeyPublicKeyCose, PasskeyRecordField, PasskeySecret, PasskeySecretV1, PasskeySecretVersion,
     PasskeySecretVersions, PasskeySignatureCount, SecretRecord, SecretType, SecretValue,
     SecureNoteSecret, SeedPhraseSecret, StoredRecordPayload, StoredSecretRecord,
+    UnsupportedPasskeySecretVersion,
 };
 pub use secret_view::{
     AddressListItem, AddressSecretForm, AddressView, DomesticAccountListItem,
@@ -293,7 +295,7 @@ pub use secrets::password_manager_import::{
 };
 pub use vault_sentinel_onboarding::{
     AcceptedSentinelOnboarding, SentinelOnboardingIssuance, SentinelOnboardingPackage,
-    SentinelOnboardingRecipient, SentinelOnboardingVersion,
+    SentinelOnboardingRecipient, SentinelOnboardingVersion, UnsupportedSentinelOnboardingVersion,
 };
 pub use vault_sync_state::{ManualProviderSync, VaultLastSync, VaultSyncUnixMilliseconds};
 pub use website_login_save::{
@@ -521,8 +523,8 @@ pub use vault_architecture::{
     ProviderReplicationCapability, ReplicationSupport, ReplicationType, ReplicationTypeV2,
     ReplicationTypeVersions, SentinelConfiguration, SentinelConfigurationV1,
     SentinelConfigurationVersions, SentinelPolicy, SharedJoinerIdentityKind, SharedReplication,
-    VaultApplication, VaultArchitecture, VaultConnectIntent, VaultType, VaultTypeV2,
-    VaultTypeVersions,
+    UnknownVaultConnectIntent, VaultApplication, VaultArchitecture, VaultConnectIntent, VaultType,
+    VaultTypeV2, VaultTypeVersions,
 };
 pub use vault_client_policy::{
     ActiveVaultStore, DeviceIdentityInitializationMode, DeviceProtectionStatus,
@@ -560,7 +562,7 @@ pub use vault_ids::{
 pub use vault_runtime_policy::{
     ClientRunMode, DEFAULT_VAULT_IDLE_TIMEOUT_MS, DEFAULT_VAULT_IDLE_WARNING_MS,
     DEFAULT_VAULT_SYNC_INTERVAL_MS, MIN_VAULT_IDLE_TIMEOUT_MS, MIN_VAULT_SYNC_INTERVAL_MS,
-    RuntimeConfigValue, VaultRuntimePolicy,
+    RuntimeConfigValue, UnknownClientRunMode, VaultRuntimePolicy,
 };
 pub use vault_search_catalog::{
     EncodedSearchCatalogHint, EncryptedSearchCatalogBucket, ImportedSearchCatalogRow,
@@ -684,7 +686,9 @@ pub use nook_companion_core::BackupCodePageText;
 
 pub use nook_companion_core::{VaultHostObservation, VaultHostPolicy};
 
-pub use vault_client_policy::{JoinConnectEnrollment, JoinConnectRequest, JoinConnectSource};
+pub use vault_client_policy::{
+    JoinConnectEnrollment, JoinConnectRequest, JoinConnectSource, UnknownJoinEnrollmentState,
+};
 
 pub use sync_provider_store::{AuthProviderPersistenceMode, AuthProviderPersistenceRequest};
 
