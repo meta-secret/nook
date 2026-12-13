@@ -115,16 +115,13 @@ impl GenerationRetirement {
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
-            SimpleGeneration::check_migration_keys(name, &keys)?;
+            let keys = SimpleGeneration::migration_keys(name, &keys.into_iter().collect())?;
             let values = store
                 .get_all(None, None)
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
-            let rows = SimpleGeneration::decode_rows(
-                &keys.into_iter().collect(),
-                &values.into_iter().collect(),
-            )?;
+            let rows = SimpleGeneration::decode_rows(keys, &values.into_iter().collect())?;
             stores.insert(name, rows);
         }
         let image =

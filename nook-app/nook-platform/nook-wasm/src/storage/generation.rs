@@ -281,29 +281,27 @@ impl SimpleGeneration {
                 .get_all_keys(None, None)
                 .await
                 .map_err(Self::database_error)?;
-            Self::check_migration_keys(store, &keys)?;
+            let keys = Self::migration_keys(store, &keys.into_iter().collect())?;
             let values = records
                 .get_all(None, None)
                 .await
                 .map_err(Self::database_error)?;
-            let rows =
-                Self::decode_rows(&keys.into_iter().collect(), &values.into_iter().collect())?;
+            let rows = Self::decode_rows(keys, &values.into_iter().collect())?;
             stores.insert(store, rows);
         }
         VaultGenerationImage::from_stores(stores).map_err(|_| Self::failure())
     }
 
     fn decode_rows(
-        keys: &Array,
+        keys: Vec<String>,
         values: &Array,
     ) -> Result<Vec<(String, VaultGenerationValue)>, NookError> {
-        if keys.length() != values.length() {
+        let values = values.iter();
+        if keys.len() != values.len() {
             return Err(Self::failure());
         }
-        let mut rows = Vec::with_capacity(keys.length() as usize);
-        for (key, value) in keys.iter().zip(values.iter()) {
-            let key = key.dyn_into::<JsString>().map_err(|_| Self::failure())?;
-            let key = Self::text(&key)?;
+        let mut rows = Vec::with_capacity(keys.len());
+        for (key, value) in keys.into_iter().zip(values) {
             let row = if let Some(text) = value.dyn_ref::<JsString>() {
                 VaultGenerationValue::Text(Self::text(text)?)
             } else if let Some(bytes) = value.dyn_ref::<Uint8Array>() {
@@ -937,15 +935,13 @@ pub(super) mod browser_tests {
     #[wasm_bindgen_test]
     fn rejects_nonroundtripping_dom_strings_in_keys_values_and_lists() {
         let lone = JsString::from_char_code(&[0xD800]);
-        let ordinary = Array::of1(&JsString::from("text"));
         let invalid = Array::of1(&lone);
         let invalid_list = Array::of1(&invalid);
-        for (keys, values) in [
-            (&invalid, &ordinary),
-            (&ordinary, &invalid),
-            (&ordinary, &invalid_list),
-        ] {
-            assert!(SimpleGeneration::decode_rows(keys, values).is_err());
+        for values in [&invalid, &invalid_list] {
+            assert!(
+                SimpleGeneration::migration_keys(VaultGenerationStore::Events, values).is_err()
+            );
+            assert!(SimpleGeneration::decode_rows(vec!["text".to_owned()], values).is_err());
         }
     }
 

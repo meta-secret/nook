@@ -8,23 +8,26 @@ use crate::storage::keyring::{
     KeyringReconciliationStore, LocalKeyringRecovery, PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
     PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis,
 };
-use js_sys::JsString;
-use wasm_bindgen::{JsCast, JsValue};
+use js_sys::{Array, JsString};
+use wasm_bindgen::JsCast;
 
 impl SimpleGeneration {
     // Reject unknown rows before requesting their values or clearing a prior
     // candidate. Both operations run in the same transaction as the key scan.
-    pub(super) fn check_migration_keys(
+    pub(super) fn migration_keys(
         store: VaultGenerationStore,
-        keys: &[JsValue],
-    ) -> Result<(), NookError> {
-        if store == VaultGenerationStore::Vault {
-            for key in keys {
-                let name = key.dyn_ref::<JsString>().ok_or_else(Self::failure)?;
-                NookDatabase::check_vault_key(&Self::text(name)?)?;
-            }
-        }
-        Ok(())
+        keys: &Array,
+    ) -> Result<Vec<String>, NookError> {
+        keys.iter()
+            .map(|key| {
+                let key = key.dyn_into::<JsString>().map_err(|_| Self::failure())?;
+                let name = Self::text(&key)?;
+                if store == VaultGenerationStore::Vault {
+                    NookDatabase::check_vault_key(&name)?;
+                }
+                Ok(name)
+            })
+            .collect()
     }
 
     pub(super) fn validate_image(image: &VaultGenerationImage) -> Result<(), NookError> {
