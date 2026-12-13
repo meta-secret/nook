@@ -470,7 +470,7 @@ with no vault yet shows as itself, its empty line below its name. -->
       {#each rows as row (connectedRowKey(row))}
         <li
           class="side-panel-connected-row"
-          data-testid="side-panel-connected-keyring"
+          data-testid="side-panel-connected-row"
         >
           {#if row.kind === ConnectedRowKind.Vault}
             <span class="side-panel-vault-tile" aria-hidden="true">

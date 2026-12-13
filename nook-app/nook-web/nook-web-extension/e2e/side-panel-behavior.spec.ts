@@ -530,7 +530,7 @@ test('approving a keyring that has no vault yet shows it on This site at once', 
     message: { kind: ExtensionConnectStepKind.Approved },
   })
 
-  const connected = page.getByTestId('side-panel-connected-keyring')
+  const connected = page.getByTestId('side-panel-connected-row')
   await expect(connected).toHaveCount(1)
   await expect(
     connected.getByTestId('side-panel-connected-keyring'),
