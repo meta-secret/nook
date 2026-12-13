@@ -1,7 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { en as enLocale } from '../../tests/fixtures/locales'
 import { createLocalE2eGoogleDriveVaultStub } from '../drive-stub'
-import { parseVaultYamlSnapshot } from '../vault-yaml'
 import { DEFAULT_GITHUB_REPO, GITHUB_CONNECT_TIMEOUT_MS } from './environment'
 import {
   type GithubE2eTarget,
@@ -56,33 +55,12 @@ export async function connectGithubVault(
   await page.goto('/app/')
   await createLocalVaultOnLogin(page)
   await connectGithubSyncProviderFromSettings(page, repoName, pat)
-  if (stub) {
-    await expect
-      .poll(
-        () => {
-          if (stub.getEventFileCount() > 0) return 'event-log'
-          const yaml = stub.getVaultYaml()
-          if (!yaml.trim()) return 'waiting'
-          try {
-            const snapshot = parseVaultYamlSnapshot(yaml)
-            return snapshot.authPkIds.length >= 1 &&
-              snapshot.memberPkIds.length >= 1
-              ? 'vault-yaml'
-              : 'waiting'
-          } catch {
-            return 'waiting'
-          }
-        },
-        { timeout: GITHUB_CONNECT_TIMEOUT_MS },
-      )
-      .not.toBe('waiting')
-  } else {
-    await waitForGithubVaultState(
-      target,
-      (yaml) => yaml.authPkIds.length >= 1 && yaml.memberPkIds.length >= 1,
-      { page, timeoutMs: GITHUB_CONNECT_TIMEOUT_MS },
-    )
-  }
+  await waitForGithubVaultState(
+    target,
+    (snapshot) =>
+      snapshot.authPkIds.length >= 1 && snapshot.memberPkIds.length >= 1,
+    { page, timeoutMs: GITHUB_CONNECT_TIMEOUT_MS },
+  )
   await assertGithubConnected(page)
 }
 

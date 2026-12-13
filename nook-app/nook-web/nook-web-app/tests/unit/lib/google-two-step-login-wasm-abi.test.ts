@@ -34,14 +34,22 @@ class GoogleLoginFixture {
         readonlyPasswordFieldCount: 0,
       },
       ceremony: {
-        oneTimeCodeProgression: 'advance-control-required',
+        oneTimeCodeHandlerSignals: [],
+        authenticationContext: {
+          authenticationUsername: 'explicit',
+          sourceOrigin: 'https://accounts.google.com',
+          formIdentity: 'signin-view',
+          destinationIdentity:
+            'https://accounts.google.com/v3/signin/identifier',
+        },
+        implicitSubmissionMethod: 'absent',
         manualCheckpoint: 'absent',
         advanceControl: 'absent',
       },
       authenticator: {
         authenticatorSetup: 'absent',
         backupCodesCopy: '',
-        passkeyControl: 'absent',
+        detailedPasskeyControl: { kind: 'absent' },
         passkeyAccountAvailability: 'unavailable',
         matchingPasskeyAccountCount: 0,
       },
@@ -88,6 +96,15 @@ class GoogleLoginFixture {
       elapsed_milliseconds: 1000,
       facts: {
         ...identifier.facts,
+        ceremony: {
+          ...identifier.facts.ceremony,
+          authenticationContext: {
+            ...identifier.facts.ceremony.authenticationContext,
+            authenticationUsername: 'absent',
+            destinationIdentity:
+              'https://accounts.google.com/v3/signin/challenge/pwd',
+          },
+        },
         fields: {
           ...identifier.facts.fields,
           usernameFieldCount: 0,

@@ -64,9 +64,8 @@ class PlaywrightCollectorProbe {
   }
 }
 
-test('vault selectors use the stored ID across projection versions', () => {
+test('vault selectors use the stored ID regardless of current envelope field order', () => {
   const storeId = 'store_SMypl8K0w9Y'
-  const historical = { schema_version: 1, store_id: storeId }
   const current = {
     version: 'V2',
     data: { store_id: { version: 'V1', data: storeId } },
@@ -75,7 +74,6 @@ test('vault selectors use the stored ID across projection versions', () => {
     data: { store_id: { data: storeId, version: 'V1' } },
     version: 'V2',
   }
-  expect(storeIdOfVaultYaml(stringify(historical))).toBe(storeId)
   expect(storeIdOfVaultYaml(stringify(current))).toBe(storeId)
   expect(storeIdOfVaultYaml(stringify(reversed))).toBe(storeId)
 })
@@ -83,6 +81,7 @@ test('vault selectors use the stored ID across projection versions', () => {
 describe('vault selectors', () => {
   const store = { version: 'V1', data: 'store_SMypl8K0w9Y' }
   test.each([
+    { schema_version: 1, store_id: store.data },
     { schema_version: 1, store_id: store },
     { schema_version: 2, store_id: [1, store.data] },
     { schema_version: 2, store_id: store },

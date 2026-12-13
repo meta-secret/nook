@@ -91,14 +91,9 @@ describe('icloud-oauth', () => {
       sessionStorage.clear()
     })
 
-    it('purges old session tokens and uses only the SDK answer during setup', async () => {
-      sessionStorage.setItem(
-        `nook.icloud.webAuthToken.${ICLOUD_CONTAINER_ID}`,
-        JSON.stringify('retired-token'),
-      )
+    it('takes the SDK token from memory once without touching session storage', async () => {
+      const storage = vi.spyOn(window, 'sessionStorage', 'get')
       const whenUserSignsIn = vi.fn()
-      sessionStorage.setItem('nook.icloud.webAuthToken.other', '{')
-      sessionStorage.setItem('unrelated', 'keep')
       const setUpAuth = vi.fn(async () => {
         const config = ICloudOAuthTestFixture.firstConfigureRequest()
         config.services?.authTokenStore?.putToken(
@@ -121,12 +116,12 @@ describe('icloud-oauth', () => {
         persist: true,
       })
       expect(whenUserSignsIn).not.toHaveBeenCalled()
-      expect(Object.keys(sessionStorage)).toEqual(['unrelated'])
       const store =
         ICloudOAuthTestFixture.firstConfigureRequest().services?.authTokenStore
       expect(store?.getToken(ICLOUD_CONTAINER_ID)).not.toEqual(
         expect.any(String),
       )
+      expect(storage).not.toHaveBeenCalled()
     })
 
     it('waits for CloudKit sign-in when setUpAuth only completes its effect', async () => {
@@ -716,11 +711,8 @@ describe('icloud-oauth', () => {
       expect(sessionStorage.length).toBe(0)
     })
 
-    it('does not accept a legacy token as proof of sign-in', async () => {
-      sessionStorage.setItem(
-        `nook.icloud.webAuthToken.${ICLOUD_CONTAINER_ID}`,
-        JSON.stringify('legacy'),
-      )
+    it('requires an SDK token even when CloudKit reports a signed-in account', async () => {
+      const storage = vi.spyOn(window, 'sessionStorage', 'get')
       const setUpAuth = vi.fn().mockResolvedValue({ lookupInfo: {} })
       mockPendingCloudKitSignIn(setUpAuth)
       const request = defaultICloudWebAuthTokenRequest()
@@ -729,7 +721,7 @@ describe('icloud-oauth', () => {
       ).resolves.toEqual(
         err(new OAuthFailure(OAuthFailureKind.TokenUnavailable)),
       )
-      expect(sessionStorage.length).toBe(0)
+      expect(storage).not.toHaveBeenCalled()
     })
 
     it('normalizes tokens with webAuthToken key', async () => {
