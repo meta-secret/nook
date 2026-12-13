@@ -53,24 +53,24 @@ impl From<&SecretPayloadError> for NookFailure {
         match error {
             SecretPayloadError::Validation(inner) => Self::from(inner),
             SecretPayloadError::UnknownSecretType { .. }
-            | SecretPayloadError::InvalidLogin(_)
-            | SecretPayloadError::InvalidApiKey(_)
-            | SecretPayloadError::InvalidSeedPhrase(_)
-            | SecretPayloadError::InvalidSecureNote(_)
+            | SecretPayloadError::InvalidLogin
+            | SecretPayloadError::InvalidApiKey
+            | SecretPayloadError::InvalidSeedPhrase
+            | SecretPayloadError::InvalidSecureNote
             | SecretPayloadError::InvalidPasskey { .. }
-            | SecretPayloadError::InvalidPasskeyYaml(_)
+            | SecretPayloadError::InvalidPasskeyYaml
             | SecretPayloadError::PasskeyCreationRequiresAuthenticator
-            | SecretPayloadError::InvalidAuthenticator(_)
-            | SecretPayloadError::InvalidCreditCard(_)
-            | SecretPayloadError::InvalidPerson(_)
-            | SecretPayloadError::InvalidAddress(_)
-            | SecretPayloadError::InvalidIdentityDocument(_)
-            | SecretPayloadError::InvalidInternationalAccount(_)
-            | SecretPayloadError::InvalidDomesticAccount(_)
+            | SecretPayloadError::InvalidAuthenticator
+            | SecretPayloadError::InvalidCreditCard
+            | SecretPayloadError::InvalidPerson
+            | SecretPayloadError::InvalidAddress
+            | SecretPayloadError::InvalidIdentityDocument
+            | SecretPayloadError::InvalidInternationalAccount
+            | SecretPayloadError::InvalidDomesticAccount
             | SecretPayloadError::PersonalDataViewUnavailable { .. }
             | SecretPayloadError::InvalidFileAttachment { .. }
-            | SecretPayloadError::InvalidFileAttachmentYaml(_)
-            | SecretPayloadError::Serialize(_) => Self::Vault(VaultFailure::SecretPayload(
+            | SecretPayloadError::InvalidFileAttachmentYaml
+            | SecretPayloadError::Serialize => Self::Vault(VaultFailure::SecretPayload(
                 SecretPayloadErrorKind::from(error),
             )),
         }

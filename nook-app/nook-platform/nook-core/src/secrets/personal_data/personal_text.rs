@@ -3,7 +3,7 @@
 use crate::ValidationError;
 
 /// Trimmed personal-data text: either absent (empty) or present.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
 pub(super) enum PersonalText {
     Empty,
     Text(String),
@@ -21,18 +21,18 @@ impl PersonalText {
     }
 
     /// Normalized text, or the empty string for an absent optional field.
-    pub(super) fn into_string(self) -> String {
-        match self {
+    pub(super) fn into_string(mut self) -> String {
+        match &mut self {
             Self::Empty => String::new(),
-            Self::Text(text) => text,
+            Self::Text(text) => std::mem::take(text),
         }
     }
 
     /// Normalized text for a field that must be present.
-    pub(super) fn require(self, missing: ValidationError) -> Result<String, ValidationError> {
-        match self {
+    pub(super) fn require(mut self, missing: ValidationError) -> Result<String, ValidationError> {
+        match &mut self {
             Self::Empty => Err(missing),
-            Self::Text(text) => Ok(text),
+            Self::Text(text) => Ok(std::mem::take(text)),
         }
     }
 }

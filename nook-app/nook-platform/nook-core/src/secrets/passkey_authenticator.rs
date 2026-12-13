@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use tsify::Tsify;
 use url::Url;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 const ES256_ALGORITHM: i32 = -7;
 const MIN_CHALLENGE_BYTES: usize = 16;
@@ -78,14 +78,20 @@ pub enum PasskeyAuthenticatorError {
 
 pub type PasskeyAuthenticatorResult<T> = Result<T, PasskeyAuthenticatorError>;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyRelyingParty {
     pub id: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+impl std::fmt::Debug for PasskeyRelyingParty {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasskeyRelyingParty([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyUser {
     pub id: String,
@@ -93,10 +99,22 @@ pub struct PasskeyUser {
     pub display_name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+impl std::fmt::Debug for PasskeyUser {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasskeyUser([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyCredentialDescriptor {
     pub id: String,
+}
+
+impl std::fmt::Debug for PasskeyCredentialDescriptor {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasskeyCredentialDescriptor([REDACTED])")
+    }
 }
 
 /// A website's `userVerification` request, in `WebAuthn` terms. An absent value
@@ -120,7 +138,7 @@ impl PasskeyUserVerification {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyRegistrationRequest {
     pub origin: String,
@@ -144,7 +162,13 @@ pub struct PasskeyRegistrationRequest {
     pub user_verification: PasskeyUserVerification,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+impl std::fmt::Debug for PasskeyRegistrationRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasskeyRegistrationRequest([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyAssertionRequest {
     pub origin: String,
@@ -156,7 +180,13 @@ pub struct PasskeyAssertionRequest {
     pub user_verification: PasskeyUserVerification,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+impl std::fmt::Debug for PasskeyAssertionRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasskeyAssertionRequest([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyRegistrationResult {
     pub credential: PasskeySecret,
@@ -165,7 +195,13 @@ pub struct PasskeyRegistrationResult {
     pub transports: Vec<crate::PasskeyTransport>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+impl std::fmt::Debug for PasskeyRegistrationResult {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasskeyRegistrationResult([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyAssertionResult {
     pub credential_id: String,
@@ -174,6 +210,12 @@ pub struct PasskeyAssertionResult {
     pub signature: String,
     pub user_handle: String,
     pub updated_credential: PasskeySecret,
+}
+
+impl std::fmt::Debug for PasskeyAssertionResult {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasskeyAssertionResult([REDACTED])")
+    }
 }
 
 mod assertion;

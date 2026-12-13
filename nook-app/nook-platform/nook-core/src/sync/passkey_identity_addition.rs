@@ -103,7 +103,7 @@ impl PasskeyIdentityAddition<'_> {
         let name = match &state.public_name {
             IdentityPublicName::Published(name) => name.as_str().to_owned(),
             IdentityPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                Some(sealed) => self.app_key.open_utf8(sealed)?.trim().to_owned(),
+                Some(sealed) => self.app_key.open_utf8(sealed)?.as_str().trim().to_owned(),
                 None => String::new(),
             },
         };

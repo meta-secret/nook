@@ -52,10 +52,9 @@ impl ParsedPart {
                 .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?
                 .into_owned(),
         );
-        let decoded = Zeroizing::new(
-            Engine::decode(&BASE64, data)
-                .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?,
-        );
+        let mut decoded = Zeroizing::new(Vec::new());
+        Engine::decode_vec(&BASE64, data, &mut decoded)
+            .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?;
         if decoded.len() > MAX_PAYLOAD_BYTES {
             return Err(GoogleAuthenticatorImportError::PayloadTooLarge);
         }

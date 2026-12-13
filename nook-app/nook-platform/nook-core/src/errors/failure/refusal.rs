@@ -153,7 +153,7 @@ impl From<&ProtonPassImportError> for ProtonPassImportRefusal {
             ProtonPassImportError::UnsupportedEncryption => Self::UnsupportedEncryption,
             ProtonPassImportError::MissingDataFile => Self::MissingDataFile,
             ProtonPassImportError::InvalidExport(_) => Self::InvalidExport,
-            ProtonPassImportError::InvalidData(_) => Self::InvalidData,
+            ProtonPassImportError::InvalidData => Self::InvalidData,
         }
     }
 }
@@ -246,7 +246,6 @@ impl From<&PasskeyAuthenticatorError> for NookFailure {
 
 #[cfg(test)]
 mod tests {
-    use serde::de::Error as _;
     use strum::IntoEnumIterator;
 
     use super::*;
@@ -311,9 +310,7 @@ mod tests {
                 keys::PasswordImportKey::InvalidExport,
             ),
             (
-                NookFailure::from(&Proton::InvalidData(serde_json::Error::custom(
-                    "parser detail",
-                ))),
+                NookFailure::from(&Proton::InvalidData),
                 keys::PasswordImportKey::InvalidExport,
             ),
         ] {

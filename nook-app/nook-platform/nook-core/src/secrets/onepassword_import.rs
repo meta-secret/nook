@@ -44,10 +44,10 @@ pub enum OnePasswordImportError {
     ExportDataTooLarge,
     #[error("This 1Password export uses unsupported 1PUX version {0}.")]
     UnsupportedVersion(UnsupportedOnePasswordExportVersion),
-    #[error("The 1Password export metadata is invalid: {0}")]
-    InvalidAttributes(#[source] serde_json::Error),
-    #[error("The 1Password export data is invalid: {0}")]
-    InvalidData(#[source] serde_json::Error),
+    #[error("The 1Password export metadata is invalid.")]
+    InvalidAttributes,
+    #[error("The 1Password export data is invalid.")]
+    InvalidData,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,8 +101,8 @@ impl<'a> OnePasswordExport<'a> {
     }
 }
 impl OnePasswordImportError {
-    fn archive(error: impl fmt::Display) -> Self {
-        Self::InvalidArchive(error.to_string())
+    fn archive(_: impl fmt::Display) -> Self {
+        Self::InvalidArchive("invalid export contents".to_owned())
     }
 }
 #[cfg(test)]

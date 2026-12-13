@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt;
 use tsify::Tsify;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Kind of identity document or membership.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -89,9 +89,11 @@ impl IdentityDocumentSecret {
             expiry_date,
             name_as_printed,
         } = request;
-        let number = PersonalText::parse(number)?
-            .require(ValidationError::IdentityDocumentNumberRequired)?;
-        let number = match kind {
+        let number = Zeroizing::new(
+            PersonalText::parse(number)?
+                .require(ValidationError::IdentityDocumentNumberRequired)?,
+        );
+        let mut number = match kind {
             IdentityDocumentKind::SocialSecurity => {
                 IdentityDocumentSecret::normalize_social_security_number(&number)?
             }
@@ -111,12 +113,12 @@ impl IdentityDocumentSecret {
         }
         Ok(Self {
             kind,
-            number,
             issuer: PersonalText::parse(issuer)?.into_string(),
             issuing_country: PersonalText::parse(issuing_country)?.into_string(),
             issue_date: issue_date.into_string(),
             expiry_date: expiry_date.into_string(),
             name_as_printed: PersonalText::parse(name_as_printed)?.into_string(),
+            number: std::mem::take(&mut *number),
         })
     }
 
@@ -164,12 +166,18 @@ impl IdentityDocumentSecret {
 impl IdentityDocumentSecret {
     /// Nine digits after removing spaces and dashes, excluding area numbers
     /// 000, 666, and 900–999, group 00, and serial 0000 (never issued).
-    fn normalize_social_security_number(raw: &str) -> Result<String, ValidationError> {
-        let digits: String = raw
-            .chars()
-            .filter(|character| !character.is_whitespace() && *character != '-')
-            .collect();
-        let values: Vec<u32> = digits.chars().filter_map(|c| c.to_digit(10)).collect();
+    fn normalize_social_security_number(raw: &str) -> Result<Zeroizing<String>, ValidationError> {
+        let digits = Zeroizing::new(
+            raw.chars()
+                .filter(|character| !character.is_whitespace() && *character != '-')
+                .collect::<String>(),
+        );
+        let values = Zeroizing::new(
+            digits
+                .chars()
+                .filter_map(|c| c.to_digit(10))
+                .collect::<Vec<_>>(),
+        );
         let (area, rest) = values.split_at(values.len().min(3));
         let (group, serial) = rest.split_at(rest.len().min(2));
         let number = |part: &[u32]| part.iter().fold(0, |total, digit| total * 10 + digit);
@@ -181,6 +189,12 @@ impl IdentityDocumentSecret {
         } else {
             Err(ValidationError::IdentityDocumentSsnInvalid)
         }
+    }
+}
+
+impl Drop for IdentityDocumentSecret {
+    fn drop(&mut self) {
+        self.zeroize();
     }
 }
 

@@ -1,7 +1,7 @@
 //! Regression tests for vault crypto restore after session state is dropped (bf04223).
 
 use nook_auth2::{GenesisMembersRecordsRequest, VaultMember};
-use nook_core::{SymmetricKey, VaultError, VaultStoreIdentityRef, VaultVersionWrite};
+use nook_core::{VaultError, VaultStoreIdentityRef, VaultVersionWrite};
 
 use nook_core::{
     DeviceIdentity, StoreId, VaultCrypto, VaultKeys, VaultProjectionCache, VaultRecordSet,
@@ -39,17 +39,14 @@ fn session_survives_provider_switch_simulation() -> VaultResult<()> {
 
     // Provider sync / prepare_storage drops in-memory crypto but keeps YAML cache.
     drop(crypto);
-    let secrets_key = String::new();
-    let members_key = String::new();
-    assert!(secrets_key.is_empty() && members_key.is_empty());
 
     // Re-hydrate keys from projection cache (ensure_vault_crypto_from_cache path).
     let (restored_secrets, restored_members) =
         VaultProjectionCache::new(&yaml).unlock(&identity)?;
-    assert_eq!(restored_secrets.as_str(), keys.secrets_key.as_str());
-    assert_eq!(restored_members.as_str(), keys.members_key.as_str());
+    let restored = restored_secrets == keys.secrets_key && restored_members == keys.members_key;
+    assert!(restored);
 
-    let restored_crypto = VaultCrypto::new(&SymmetricKey::parse(&restored_secrets)?)?;
+    let restored_crypto = VaultCrypto::new(&restored_secrets)?;
     restored_crypto.encrypt_value("after-sync")?;
     Ok(())
 }

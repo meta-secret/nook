@@ -100,8 +100,8 @@ impl<'a> ApplePasswordsExportInput<'a> {
     }
 }
 impl ApplePasswordsImportError {
-    fn archive(error: impl fmt::Display) -> Self {
-        Self::InvalidArchive(error.to_string())
+    fn archive(_: impl fmt::Display) -> Self {
+        Self::InvalidArchive("invalid export contents".to_owned())
     }
 }
 #[cfg(test)]

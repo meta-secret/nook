@@ -12,7 +12,7 @@ use std::fmt;
 use tsify::Tsify;
 
 /// Unvalidated person form input.
-#[derive(Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Tsify, zeroize::ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PersonSecretForm {
     pub given_name: String,
@@ -26,7 +26,7 @@ pub struct PersonSecretForm {
 }
 
 /// Unvalidated postal-address form input.
-#[derive(Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Tsify, zeroize::ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddressSecretForm {
     pub label: String,
@@ -39,9 +39,10 @@ pub struct AddressSecretForm {
 }
 
 /// Unvalidated identity-document form input.
-#[derive(Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Tsify, zeroize::ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IdentityDocumentSecretForm {
+    #[zeroize(skip)]
     pub kind: IdentityDocumentKind,
     pub number: String,
     pub issuer: String,
@@ -52,7 +53,7 @@ pub struct IdentityDocumentSecretForm {
 }
 
 /// Unvalidated international-account (IBAN) form input.
-#[derive(Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Tsify, zeroize::ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InternationalAccountSecretForm {
     pub account_holder: String,
@@ -62,7 +63,7 @@ pub struct InternationalAccountSecretForm {
 }
 
 /// Unvalidated US domestic-account form input.
-#[derive(Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Tsify, zeroize::ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DomesticAccountSecretForm {
     pub account_holder: String,
@@ -297,52 +298,59 @@ mod tests {
     fn invalid_forms_fail_with_typed_validation_errors() {
         let cases = [
             (
-                SecretFormFields::Person(PersonSecretForm {
-                    given_name: String::new(),
-                    family_name: String::new(),
-                    ..person_form()
+                SecretFormFields::Person({
+                    let mut form = person_form();
+                    form.given_name = String::new();
+                    form.family_name = String::new();
+                    form
                 }),
                 ValidationError::PersonNameRequired,
             ),
             (
-                SecretFormFields::Address(AddressSecretForm {
-                    address_line1: " ".to_owned(),
-                    ..address_form()
+                SecretFormFields::Address({
+                    let mut form = address_form();
+                    form.address_line1 = " ".to_owned();
+                    form
                 }),
                 ValidationError::AddressLine1Required,
             ),
             (
-                SecretFormFields::IdentityDocument(IdentityDocumentSecretForm {
-                    expiry_date: "2020-01-01".to_owned(),
-                    ..document_form()
+                SecretFormFields::IdentityDocument({
+                    let mut form = document_form();
+                    form.expiry_date = "2020-01-01".to_owned();
+                    form
                 }),
                 ValidationError::IdentityDocumentExpiryBeforeIssue,
             ),
             (
-                SecretFormFields::InternationalAccount(InternationalAccountSecretForm {
-                    iban: "DE89370400440532013001".to_owned(),
-                    ..international_form()
+                SecretFormFields::InternationalAccount({
+                    let mut form = international_form();
+                    form.iban = "DE89370400440532013001".to_owned();
+                    form
                 }),
                 ValidationError::InternationalAccountIbanInvalid,
             ),
             (
-                SecretFormFields::InternationalAccount(InternationalAccountSecretForm {
-                    swift_bic: "COBADE".to_owned(),
-                    ..international_form()
+                SecretFormFields::InternationalAccount({
+                    let mut form = international_form();
+                    form.swift_bic = "COBADE".to_owned();
+                    form
                 }),
                 ValidationError::SwiftBicInvalid,
             ),
             (
-                SecretFormFields::DomesticAccount(DomesticAccountSecretForm {
-                    routing_number: "011000016".to_owned(),
-                    ..domestic_form()
+                SecretFormFields::DomesticAccount({
+                    let mut form = domestic_form();
+                    form.routing_number = "011000016".to_owned();
+                    form
                 }),
                 ValidationError::RoutingNumberInvalid,
             ),
             (
-                SecretFormFields::DomesticAccount(DomesticAccountSecretForm {
-                    account_number: "123".to_owned(),
-                    ..domestic_form()
+                SecretFormFields::DomesticAccount({
+                    let mut form = domestic_form();
+                    form.account_number = "123".to_owned();
+                    form
                 }),
                 ValidationError::DomesticAccountNumberInvalid,
             ),
@@ -368,7 +376,7 @@ mod tests {
         let old_bank_shape = "accountHolder: Ada\nbankName: Bank\naccountNumber: GB82WEST12345698765432\nroutingCode: ''\n";
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::InternationalAccount, old_bank_shape),
-            Err(SecretPayloadError::InvalidInternationalAccount(_))
+            Err(SecretPayloadError::InvalidInternationalAccount)
         ));
         let invalid_routing = "accountHolder: Ada\nbankName: Bank\naccountNumber: '123456789'\nroutingNumber: '021000022'\n";
         assert!(matches!(
@@ -379,21 +387,21 @@ mod tests {
         ));
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::DomesticAccount, "accountHolder: Ada\n"),
-            Err(SecretPayloadError::InvalidDomesticAccount(_))
+            Err(SecretPayloadError::InvalidDomesticAccount)
         ));
         let unknown_field = "givenName: Ada\nmiddleName: ''\nfamilyName: ''\nbirthDate: ''\nemail: ''\nmobilePhone: ''\nhomePhone: ''\nworkPhone: ''\nnickname: Countess\n";
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Person, unknown_field),
-            Err(SecretPayloadError::InvalidPerson(_))
+            Err(SecretPayloadError::InvalidPerson)
         ));
         let unknown_kind = "kind: visa\nnumber: X1\nissuingCountry: ''\nissueDate: ''\nexpiryDate: ''\nnameAsPrinted: ''\n";
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::IdentityDocument, unknown_kind),
-            Err(SecretPayloadError::InvalidIdentityDocument(_))
+            Err(SecretPayloadError::InvalidIdentityDocument)
         ));
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Address, "label: Home\n"),
-            Err(SecretPayloadError::InvalidAddress(_))
+            Err(SecretPayloadError::InvalidAddress)
         ));
     }
 

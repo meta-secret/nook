@@ -96,6 +96,12 @@ impl AddressSecret {
     }
 }
 
+impl Drop for AddressSecret {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 impl Zeroize for AddressSecret {
     fn zeroize(&mut self) {
         self.zeroize_plaintext();

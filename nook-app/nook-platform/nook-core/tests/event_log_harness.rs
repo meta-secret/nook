@@ -23,6 +23,7 @@ use nook_core::{
     VaultProjection, VaultProjectionCache, VaultRecordSet, VaultResult,
 };
 use std::collections::{BTreeSet, HashMap};
+use std::mem;
 
 const TS: &str = "2026-06-28T00:00:00Z";
 
@@ -30,8 +31,8 @@ const TS: &str = "2026-06-28T00:00:00Z";
 pub struct EventLogDevice {
     pub session: VaultEventSession,
     pub identity: DeviceIdentity,
-    pub secrets_key: String,
-    pub members_key: String,
+    pub secrets_key: SymmetricKey,
+    pub members_key: SymmetricKey,
     pub projection_cache_yaml: String,
     pub crypto: VaultCrypto,
 }
@@ -68,16 +69,15 @@ impl EventLogDevice {
         let keys = VaultKeys::generate()?;
         let identity = DeviceIdentity::generate()?;
         let store_id = StoreId::generate()?;
-        let (signing, signing_seed) = SigningIdentity::generate()?;
-        let session =
-            VaultEventSession::new(store_id.to_string(), signing, signing_seed.into_inner());
+        let (signing, _) = SigningIdentity::generate()?;
+        let session = VaultEventSession::new(store_id.to_string(), signing);
         let projection_cache_yaml = genesis_yaml(&keys, &identity, store_id.as_str())?.into_inner();
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut device = Self {
             session,
             identity,
-            secrets_key: keys.secrets_key.as_str().to_owned(),
-            members_key: keys.members_key.as_str().to_owned(),
+            secrets_key: keys.secrets_key,
+            members_key: keys.members_key,
             projection_cache_yaml,
             crypto,
         };
@@ -98,15 +98,12 @@ impl EventLogDevice {
             session: VaultEventSession::new(
                 peer.store_id().to_owned(),
                 peer.session.signing.clone(),
-                peer.session.signing_seed.clone(),
             ),
             identity: DeviceIdentity::generate()?,
             secrets_key: peer.secrets_key.clone(),
             members_key: peer.members_key.clone(),
             projection_cache_yaml: peer.projection_cache_yaml.clone(),
-            crypto: VaultCrypto::new(
-                &SymmetricKey::parse(&peer.secrets_key).map_err(VaultError::Validation)?,
-            )?,
+            crypto: VaultCrypto::new(&peer.secrets_key)?,
         })
     }
 
@@ -159,9 +156,8 @@ impl EventLogDevice {
             notes: notes.to_owned(),
         });
         let operation: VaultResult<_> = (|| {
-            let secrets_key = SymmetricKey::parse(&self.secrets_key)?;
-            let identity = value.identity_fingerprint(&secrets_key)?;
-            let version = value.fingerprint(&secrets_key)?;
+            let identity = value.identity_fingerprint(&self.secrets_key)?;
+            let version = value.fingerprint(&self.secrets_key)?;
             let ciphertext = self.crypto.encrypt_value(value.to_yaml()?.as_str())?;
             Ok(VaultOperation::SecretCreated {
                 secret: EncryptedSecretPayload::from_armored(
@@ -194,10 +190,10 @@ impl EventLogDevice {
                 .crypto
                 .decrypt_value(&AgeArmoredCiphertext::parse(record.value.as_str())?)?;
             let value = SecretValue::from_yaml_str(SecretType::Login, plaintext.as_str())?;
-            let SecretValue::Login(login) = value else {
+            let SecretValue::Login(mut login) = value else {
                 continue;
             };
-            passwords.insert(login.password);
+            passwords.insert(mem::take(&mut login.password));
         }
         Ok(passwords)
     }
@@ -304,9 +300,7 @@ impl EventLogDevice {
         let prepared: VaultResult<_> = (|| {
             let (secrets_key, members_key) =
                 VaultProjectionCache::new(&self.projection_cache_yaml).unlock(&self.identity)?;
-            let crypto = VaultCrypto::new(
-                &SymmetricKey::parse(&secrets_key).map_err(VaultError::Validation)?,
-            )?;
+            let crypto = VaultCrypto::new(&secrets_key)?;
             Ok((secrets_key, members_key, crypto))
         })();
         match prepared {

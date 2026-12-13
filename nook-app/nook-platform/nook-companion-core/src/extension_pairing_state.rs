@@ -540,6 +540,34 @@ mod tests {
     }
 
     #[test]
+    fn pairing_storage_omits_credentials_supplied_with_a_grant() -> anyhow::Result<()> {
+        let grant = Fixture::grant();
+        let key = StoredExtensionPairingGrant::storage_key_for(&grant.vault_store_id);
+        let expected = HashMap::from([(key.clone(), ExtensionPairingRecord::Grant(grant))]);
+        let mut input = serde_json::to_value(&expected)?;
+        let fields = input
+            .get_mut(&key)
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or_else(|| anyhow::anyhow!("expected a pairing grant"))?;
+        for name in [
+            "devicePrivateKey",
+            "deviceSigningSeed",
+            "prfOutput",
+            "password",
+            "backupCodes",
+            "accessToken",
+        ] {
+            fields.insert(name.to_owned(), "synthetic-secret".into());
+        }
+
+        let state = ExtensionPairingState::from_entries(serde_json::from_value(input)?);
+        state.validate()?;
+        let stored = state.to_entries();
+        assert!(serde_json::to_value(stored)? == serde_json::to_value(expected)?);
+        Ok(())
+    }
+
+    #[test]
     fn rejects_grant_under_an_unrelated_key() {
         let record = ExtensionPairingRecord::Grant(Fixture::grant());
         assert_eq!(

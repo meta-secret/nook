@@ -111,10 +111,8 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
                         .secrets
                         .get(&id)
                         .ok_or_else(|| SessionError::SecretNotFound { id: id.clone() })?;
-                    let mut record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
-                    let item = record.list_item();
-                    record.zeroize_plaintext();
-                    Ok(item)
+                    let record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
+                    Ok(record.list_item())
                 })
                 .collect::<VaultResult<Vec<_>>>()?;
             return Ok(SecretPage {
@@ -135,17 +133,12 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
             if !secret_type_filter.matches(*secret_type) {
                 continue;
             }
-            let mut record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
+            let record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
             if record.matches_search(needle) {
                 if total >= offset && records.len() < limit {
                     records.push(record.list_item());
-                    record.zeroize_plaintext();
-                } else {
-                    record.zeroize_plaintext();
                 }
                 total += 1;
-            } else {
-                record.zeroize_plaintext();
             }
         }
 

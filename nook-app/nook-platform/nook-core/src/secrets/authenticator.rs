@@ -39,9 +39,15 @@ pub struct OtpauthPreview {
     pub period: TotpPeriod,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct TotpSecret(String);
+
+impl std::fmt::Debug for TotpSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("TotpSecret([REDACTED])")
+    }
+}
 
 impl TotpSecret {
     #[must_use]
@@ -62,7 +68,7 @@ impl Drop for TotpSecret {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthenticatorSecret {
     pub issuer: String,
@@ -84,6 +90,12 @@ pub struct AuthenticatorSecret {
     pub period: TotpPeriod,
     #[serde(default)]
     pub backup_codes: Vec<String>,
+}
+
+impl std::fmt::Debug for AuthenticatorSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("AuthenticatorSecret([REDACTED])")
+    }
 }
 
 impl AuthenticatorSecret {
@@ -145,7 +157,7 @@ impl AuthenticatorSecret {
         let counter = unix_seconds / period;
         let key = self.secret.decoded()?;
         let counter_bytes = counter.to_be_bytes();
-        let digest = match self.algorithm {
+        let digest = zeroize::Zeroizing::new(match self.algorithm {
             TotpAlgorithm::Sha1 => {
                 let mut mac = Hmac::<Sha1>::new_from_slice(&key)
                     .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
@@ -164,7 +176,7 @@ impl AuthenticatorSecret {
                 mac.update(&counter_bytes);
                 mac.finalize().into_bytes().to_vec()
             }
-        };
+        });
         let Some(last) = digest.last() else {
             return Err(ValidationError::AuthenticatorSecretInvalid);
         };
@@ -308,11 +320,23 @@ impl From<TotpRemainingSeconds> for u64 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TotpCode {
     pub code: String,
     pub seconds_remaining: TotpRemainingSeconds,
     pub period: TotpPeriod,
+}
+
+impl Drop for TotpCode {
+    fn drop(&mut self) {
+        self.code.zeroize();
+    }
+}
+
+impl std::fmt::Debug for TotpCode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("TotpCode([REDACTED])")
+    }
 }
 
 #[cfg(test)]
@@ -350,6 +374,22 @@ mod tests {
                 backup_codes: Vec::new(),
             })
         }
+    }
+
+    #[test]
+    fn diagnostics_never_show_otp_material() -> anyhow::Result<()> {
+        let mut item = AuthenticatorSecret::from_otpauth_uri(
+            "otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP",
+        )?;
+        item.backup_codes.push("sensitive-recovery-code".into());
+        let code = item.current_code(59_u64.into())?;
+        let diagnostic = format!("{item:?} {:?} {code:?}", item.secret);
+        assert!(!diagnostic.contains("JBSWY3DPEHPK3PXP"));
+        assert!(!diagnostic.contains("sensitive-recovery-code"));
+        assert!(!diagnostic.contains(&code.code));
+        item.zeroize();
+        assert!(item.secret.as_str().is_empty() && item.backup_codes.is_empty());
+        Ok(())
     }
 
     #[test]

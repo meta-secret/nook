@@ -143,17 +143,19 @@ pub(crate) enum Es256KeyValidation<'a> {
     CredentialPair(&'a PasskeyPublicKeyCose),
 }
 impl PasskeyPrivateKeyPkcs8 {
+    pub(super) fn decode_es256(&self) -> PasskeyAuthenticatorResult<SecretKey> {
+        let mut private_bytes = Zeroizing::new(Vec::new());
+        Engine::decode_vec(&URL_SAFE_NO_PAD, self.encoded(), &mut private_bytes)
+            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+        SecretKey::from_pkcs8_der(&private_bytes)
+            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)
+    }
+
     pub(crate) fn validate_es256(
         &self,
         validation: Es256KeyValidation<'_>,
     ) -> PasskeyAuthenticatorResult<()> {
-        let private_key = self;
-        let private_bytes = Zeroizing::new(
-            Engine::decode(&URL_SAFE_NO_PAD, private_key.encoded())
-                .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?,
-        );
-        let secret = SecretKey::from_pkcs8_der(&private_bytes)
-            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+        let secret = self.decode_es256()?;
         if let Es256KeyValidation::CredentialPair(public_key) = validation {
             let public_bytes = Engine::decode(&URL_SAFE_NO_PAD, public_key.encoded())
                 .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;

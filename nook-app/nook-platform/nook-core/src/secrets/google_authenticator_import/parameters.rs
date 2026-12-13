@@ -12,6 +12,7 @@ use prost::Message;
 use std::mem;
 use zeroize::{Zeroize, Zeroizing};
 #[derive(Clone, PartialEq, Message)]
+#[prost(skip_debug)]
 pub(super) struct OtpParameters {
     #[prost(bytes = "vec", tag = "1")]
     pub(super) secret: Vec<u8>,
@@ -27,6 +28,12 @@ pub(super) struct OtpParameters {
     pub(super) otp_type: i32,
     #[prost(int64, tag = "7")]
     pub(super) counter: i64,
+}
+
+impl std::fmt::Debug for OtpParameters {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("OtpParameters([REDACTED])")
+    }
 }
 
 impl Zeroize for OtpParameters {

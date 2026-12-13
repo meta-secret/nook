@@ -41,7 +41,7 @@ impl From<&MultiDeviceError> for NookFailure {
             | MultiDeviceError::UnsealedProviderCredential
             | MultiDeviceError::JoinRequestJson(_)
             | MultiDeviceError::MemberEntrySerialize(_)
-            | MultiDeviceError::MemberEntryJson(_)
+            | MultiDeviceError::MemberEntryJson
             | MultiDeviceError::MemberRecordKeyMismatch { .. }
             | MultiDeviceError::InvalidMemberId
             | MultiDeviceError::DeviceNameTooLong
@@ -70,7 +70,7 @@ impl From<&MultiDeviceError> for NookFailure {
             | MultiDeviceError::NotEnoughSentinelShares { .. }
             | MultiDeviceError::SentinelShareJson(_)
             | MultiDeviceError::SentinelShareSerialize(_)
-            | MultiDeviceError::SentinelSharePayload(_)
+            | MultiDeviceError::SentinelSharePayload
             | MultiDeviceError::InvalidSentinelShareEncoding
             | MultiDeviceError::SentinelRevocationUnsupported
             | MultiDeviceError::MemberRosterBuildFailed

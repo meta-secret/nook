@@ -5,8 +5,9 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::{fmt, mem};
 use tsify::Tsify;
+use zeroize::ZeroizeOnDrop;
 
 use super::{DEFAULT_GITHUB_REPO_NAME, ValidationError, ValidationResult};
 
@@ -64,7 +65,7 @@ impl GoogleDriveFolderId {
 }
 
 /// Validated OAuth access token (Drive / iCloud connect boundary).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash, ZeroizeOnDrop)]
 pub struct OauthAccessToken(String);
 
 impl OauthAccessToken {
@@ -82,14 +83,20 @@ impl OauthAccessToken {
     }
 
     #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
+    pub fn into_inner(mut self) -> String {
+        mem::take(&mut self.0)
+    }
+}
+
+impl fmt::Debug for OauthAccessToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OauthAccessToken([REDACTED])")
     }
 }
 
 impl fmt::Display for OauthAccessToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        fmt::Debug::fmt(self, f)
     }
 }
 

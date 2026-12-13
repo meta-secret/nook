@@ -117,10 +117,10 @@ impl CreatorDevice {
         else {
             return Self::Unavailable;
         };
-        let Ok(plaintext) = app_key.open_utf8(&sealed.ciphertext).map(Zeroizing::new) else {
+        let Ok(plaintext) = app_key.open_utf8(&sealed.ciphertext) else {
             return Self::Unreadable;
         };
-        match serde_json::from_str(&plaintext) {
+        match serde_json::from_str(plaintext.as_str()) {
             Ok(PasskeyObservedPlatform::Unknown) => Self::Unavailable,
             Ok(platform) => Self::Observed { platform },
             Err(_) => Self::Unreadable,

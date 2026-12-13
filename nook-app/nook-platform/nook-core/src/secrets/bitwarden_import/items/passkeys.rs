@@ -161,7 +161,10 @@ impl ExportedCredential {
         if !self.counter.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }
-        let pkcs8 = Zeroizing::new(URL_SAFE_NO_PAD.decode(&self.key_value.0).ok()?);
+        let mut pkcs8 = Zeroizing::new(Vec::new());
+        URL_SAFE_NO_PAD
+            .decode_vec(&self.key_value.0, &mut pkcs8)
+            .ok()?;
         let username = if self.user_name.trim().is_empty() {
             login_name
         } else {

@@ -119,10 +119,10 @@ impl PasswordGeneration {
     pub fn generate(self) -> PasswordResult<String> {
         let charset_bytes = self.charset.as_bytes();
         let password_length = usize::from(self.length);
-        let mut random = vec![0u8; password_length * 4];
+        let mut random = zeroize::Zeroizing::new(vec![0u8; password_length * 4]);
         getrandom::fill(&mut random).map_err(|e| PasswordError::RandomBytes(e.to_string()))?;
 
-        let mut password = String::with_capacity(password_length);
+        let mut password = zeroize::Zeroizing::new(String::with_capacity(password_length));
         for bytes in random.as_chunks::<4>().0 {
             if password.len() >= password_length {
                 break;
@@ -138,7 +138,7 @@ impl PasswordGeneration {
         }
 
         password.truncate(password_length);
-        Ok(password)
+        Ok(std::mem::take(&mut *password))
     }
 }
 

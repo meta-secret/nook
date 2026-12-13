@@ -36,8 +36,8 @@ pub enum ProtonPassImportError {
     MissingDataFile,
     #[error("This is not a valid Proton Pass ZIP or JSON export: {0}")]
     InvalidExport(String),
-    #[error("The Proton Pass export data is invalid: {0}")]
-    InvalidData(#[source] serde_json::Error),
+    #[error("The Proton Pass export data is invalid.")]
+    InvalidData,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,8 +141,8 @@ impl<'a> ProtonPassImportInput<'a> {
     }
 }
 impl ProtonPassImportError {
-    fn invalid(error: impl fmt::Display) -> Self {
-        Self::InvalidExport(error.to_string())
+    fn invalid(_: impl fmt::Display) -> Self {
+        Self::InvalidExport("invalid export contents".to_owned())
     }
 }
 #[cfg(test)]
@@ -339,7 +339,7 @@ pub(super) mod tests {
         ));
         assert!(matches!(
             ProtonPassImportInput::from_bytes(b"not json").plan(),
-            Err(ProtonPassImportError::InvalidData(_))
+            Err(ProtonPassImportError::InvalidData)
         ));
         let oversized = vec![0_u8; MAX_ARCHIVE_BYTES + 1];
         assert!(matches!(
@@ -367,19 +367,19 @@ pub(super) mod tests {
             item(r#"{"data":{"type":"login","content":{"password":false}}}"#),
             r#"{"vaults":{}} trailing"#.to_owned(),
         ];
-        for json in cases {
+        for (index, json) in cases.into_iter().enumerate() {
             let error = ProtonPassImportInput::from_bytes(json.as_bytes())
                 .plan()
                 .err()
-                .ok_or_else(|| anyhow::anyhow!("{json} was accepted"))?;
+                .ok_or_else(|| anyhow::anyhow!("malformed case {index} was accepted"))?;
             assert!(
-                matches!(error, ProtonPassImportError::InvalidData(_)),
-                "{json}: {error:?}"
+                matches!(error, ProtonPassImportError::InvalidData),
+                "case {index} returned {error:?}"
             );
             assert_eq!(
                 ProtonPassImportRefusal::from(&error),
                 ProtonPassImportRefusal::InvalidData,
-                "{json}"
+                "case {index}"
             );
             assert_eq!(error.translation_key(), PasswordImportKey::InvalidExport);
         }

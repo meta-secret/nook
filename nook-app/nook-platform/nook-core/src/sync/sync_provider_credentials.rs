@@ -55,9 +55,9 @@ impl CredentialTransition<'_> {
             }
             (Self::Seal(_), ProviderCredentialEncoding::ArmorMarked) => Ok(secret.clone()),
             (Self::Open(identity), ProviderCredentialEncoding::ArmorMarked) => {
-                Ok(ProviderSecretText::try_from(identity.open_utf8(
-                    &AgeArmoredCiphertext::parse(secret.expose())?,
-                )?)?)
+                let plaintext =
+                    identity.open_utf8(&AgeArmoredCiphertext::parse(secret.expose())?)?;
+                Ok(ProviderSecretText::try_from(plaintext.into_inner())?)
             }
             (Self::Open(_), ProviderCredentialEncoding::Plaintext) => {
                 Err(MultiDeviceError::UnsealedProviderCredential)
@@ -135,7 +135,7 @@ impl AuthProvidersSnapshot {
         for provider in &self.providers {
             for secret in provider.provider.secrets() {
                 let ciphertext = AgeArmoredCiphertext::parse(secret.expose())?;
-                let _plaintext = Zeroizing::new(identity.open_utf8(&ciphertext)?);
+                identity.open_utf8(&ciphertext)?;
             }
         }
         Ok(())
@@ -143,7 +143,9 @@ impl AuthProvidersSnapshot {
 
     /// Hash the canonical typed provider snapshot, including encrypted fields.
     pub fn companion_pairing_manifest_digest(&self) -> serde_json::Result<Sha256Hex> {
-        Ok(Sha256Hex::from_bytes(&serde_json::to_vec(self)?))
+        let mut bytes = Zeroizing::new(Vec::new());
+        serde_json::to_writer(&mut *bytes, self)?;
+        Ok(Sha256Hex::from_bytes(&bytes))
     }
 }
 

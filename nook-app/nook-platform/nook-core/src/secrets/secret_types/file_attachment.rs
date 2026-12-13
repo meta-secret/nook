@@ -2,7 +2,7 @@ use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Maximum decoded file size stored in a file-attachment secret (1 MiB).
 pub const FILE_ATTACHMENT_MAX_BYTES: usize = 1_048_576;
@@ -50,14 +50,7 @@ pub struct FileAttachmentSecret {
 
 impl fmt::Debug for FileAttachmentSecret {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("FileAttachmentSecret")
-            .field("title", &self.title)
-            .field("file_name", &self.file_name)
-            .field("mime_type", &self.mime_type)
-            .field("size_bytes", &self.size_bytes)
-            .field("content_base64", &"[REDACTED]")
-            .finish()
+        formatter.write_str("FileAttachmentSecret([REDACTED])")
     }
 }
 
@@ -112,11 +105,12 @@ impl FileAttachmentSecret {
                 "mime type has an invalid format",
             );
         }
-        let decoded = STANDARD.decode(&self.content_base64).map_err(|_| {
-            SecretPayloadError::InvalidFileAttachment {
+        let mut decoded = Zeroizing::new(Vec::new());
+        STANDARD
+            .decode_vec(&self.content_base64, &mut decoded)
+            .map_err(|_| SecretPayloadError::InvalidFileAttachment {
                 reason: "content is not valid standard base64".to_owned(),
-            }
-        })?;
+            })?;
         if decoded.is_empty() {
             return FileAttachmentSecret::invalid_file_attachment("file content is empty");
         }
@@ -130,7 +124,7 @@ impl FileAttachmentSecret {
                 "sizeBytes does not match decoded content length",
             );
         }
-        if STANDARD.encode(&decoded) != self.content_base64 {
+        if Zeroizing::new(STANDARD.encode(&decoded)).as_str() != self.content_base64 {
             return FileAttachmentSecret::invalid_file_attachment(
                 "content is not canonical standard base64",
             );
@@ -144,6 +138,12 @@ impl FileAttachmentSecret {
         self.mime_type.zeroize();
         self.size_bytes.zeroize();
         self.content_base64.zeroize();
+    }
+}
+
+impl Drop for FileAttachmentSecret {
+    fn drop(&mut self) {
+        self.zeroize();
     }
 }
 

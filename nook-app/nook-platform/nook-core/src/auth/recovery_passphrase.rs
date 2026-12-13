@@ -133,8 +133,14 @@ pub struct RecoveryPassphraseUse<'a> {
 }
 
 /// The keyring's name, as the recovery passphrase opened it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct RecoveredKeyringName(String);
+
+impl fmt::Debug for RecoveredKeyringName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("RecoveredKeyringName([REDACTED])")
+    }
+}
 
 impl RecoveredKeyringName {
     #[must_use]
@@ -325,10 +331,12 @@ impl RecoveryNameOpening<'_> {
         let Some(sealed) = self.state.sealed_name_for(self.recovery) else {
             return Ok(RecoveredKeyringLabel::Unnamed);
         };
-        Ok(match self.secret.app_key().open_utf8(sealed)?.trim() {
-            "" => RecoveredKeyringLabel::Unnamed,
-            name => RecoveredKeyringLabel::Named(RecoveredKeyringName(name.to_owned())),
-        })
+        Ok(
+            match self.secret.app_key().open_utf8(sealed)?.as_str().trim() {
+                "" => RecoveredKeyringLabel::Unnamed,
+                name => RecoveredKeyringLabel::Named(RecoveredKeyringName(name.to_owned())),
+            },
+        )
     }
 }
 
@@ -586,7 +594,7 @@ mod tests {
         let sealed = state
             .sealed_name_for(phone.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the name is sealed to the phone"))?;
-        assert_eq!(phone.app.open_utf8(sealed)?, "Personal");
+        assert_eq!(phone.app.open_utf8(sealed)?.as_str(), "Personal");
         assert_eq!(state.vaults.len(), 3);
         let opened = OpenedIdentityVaults::open(&state, &phone.app)?;
         let opened = opened.vaults();
