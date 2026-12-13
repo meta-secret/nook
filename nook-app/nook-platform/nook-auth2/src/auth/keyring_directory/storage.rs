@@ -8,17 +8,17 @@ use nook_app_common::{
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
 
-use super::{IdentityDirectory, IdentityDirectoryV1, IdentityDirectoryVersions};
+use super::{KeyringDirectory, KeyringDirectoryV1, KeyringDirectoryVersions};
 use crate::{DeviceSigningPublicKeyVersions, MultiDeviceResult};
 
-impl Versioned for IdentityDirectoryV1 {
-    type Family = IdentityDirectoryVersions;
+impl Versioned for KeyringDirectoryV1 {
+    type Family = KeyringDirectoryVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
-impl VersionFamily for IdentityDirectoryVersions {
-    type Current = IdentityDirectoryV1;
-    const ID: ObjectId = ObjectId::IdentityDirectory;
+impl VersionFamily for KeyringDirectoryVersions {
+    type Current = KeyringDirectoryV1;
+    const ID: ObjectId = ObjectId::KeyringDirectory;
 
     fn version(&self) -> ObjectVersion {
         match self {
@@ -28,7 +28,7 @@ impl VersionFamily for IdentityDirectoryVersions {
 
     fn curr(self) -> Current<Self> {
         let Self::V1(mut directory) = self;
-        for record in &mut directory.identities {
+        for record in &mut directory.keyrings {
             for member in &mut record.members {
                 let key = mem::take(&mut member.signing_public_key);
                 member.signing_public_key = DeviceSigningPublicKeyVersions::V1(key).curr();
@@ -43,22 +43,22 @@ impl VersionFamily for IdentityDirectoryVersions {
 struct DirectoryObject;
 
 impl<'de> Visitor<'de> for DirectoryObject {
-    type Value = IdentityDirectoryV1;
+    type Value = KeyringDirectoryV1;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("an identity directory object")
+        formatter.write_str("a keyring directory object")
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        IdentityDirectoryV1::deserialize(MapAccessDeserializer::new(map))
+        KeyringDirectoryV1::deserialize(MapAccessDeserializer::new(map))
     }
 }
 
-impl IdentityDirectoryV1 {
+impl KeyringDirectoryV1 {
     pub const STORAGE_KEY: &'static str = "identity_directory_v1";
 
     fn validate_envelopes(&self) -> MultiDeviceResult<()> {
-        for vault in self.identities.iter().flat_map(|record| &record.vault_deks) {
+        for vault in self.keyrings.iter().flat_map(|record| &record.vault_deks) {
             for key in vault
                 .secrets_envelopes
                 .iter()
@@ -75,11 +75,11 @@ impl IdentityDirectoryV1 {
     }
 
     /// Only this concrete schema can be read from or written to this slot.
-    pub fn decode(raw: &str) -> serde_json::Result<IdentityDirectoryVersions> {
+    pub fn decode(raw: &str) -> serde_json::Result<KeyringDirectoryVersions> {
         let mut decoder = serde_json::Deserializer::from_str(raw);
         let directory = decoder.deserialize_map(DirectoryObject)?;
         decoder.end()?;
-        Ok(IdentityDirectoryVersions::V1(directory))
+        Ok(KeyringDirectoryVersions::V1(directory))
     }
 
     pub fn encode(&self) -> serde_json::Result<String> {
@@ -89,8 +89,8 @@ impl IdentityDirectoryV1 {
     }
 }
 
-impl IdentityDirectoryVersions {
-    pub fn into_validated(self) -> MultiDeviceResult<IdentityDirectory> {
+impl KeyringDirectoryVersions {
+    pub fn into_validated(self) -> MultiDeviceResult<KeyringDirectory> {
         let directory = self.curr();
         directory.validate()?;
         directory.validate_envelopes()?;
@@ -104,28 +104,31 @@ mod tests {
 
     #[test]
     fn directory_storage_requires_sealed_member_and_secret_keys() -> anyhow::Result<()> {
-        use crate::{AppKey, IdentityCreation, IdentityVaultKeyOpening, MemberLabelState, StoreId};
+        use crate::{AppKey, KeyringCreation, KeyringVaultKeyOpening, MemberLabelState, StoreId};
         let app_key = AppKey::generate()?;
-        let created = IdentityDirectory::empty().create_identity(IdentityCreation {
+        let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &app_key,
             member_label: MemberLabelState::Unnamed,
         })?;
         let mut directory = created
             .directory
-            .open_or_generate_vault_dek(IdentityVaultKeyOpening {
+            .open_or_generate_vault_dek(KeyringVaultKeyOpening {
                 app_key: &app_key,
                 store_id: StoreId::generate()?,
             })?
             .directory;
         let wire = directory.encode()?;
-        IdentityDirectory::decode(&wire)?.into_validated()?;
+        assert!(wire.starts_with(r#"{"identities":[{"identity_id":"idn_"#));
+        assert!(wire.contains(r#""selection":{"kind":"selected","identityId":"idn_"#));
+        assert!(KeyringDirectory::decode(&wire.replace("identity_id", "keyring_id")).is_err());
+        KeyringDirectory::decode(&wire)?.into_validated()?;
         let pending = r#""key_epoch":{"kind":"pending-checkpoint"},"#;
         assert!(wire.contains(pending));
-        assert!(IdentityDirectory::decode(&wire.replace(pending, "")).is_err());
-        assert!(IdentityDirectory::decode(&wire.replace("pending-checkpoint", "unknown")).is_err());
+        assert!(KeyringDirectory::decode(&wire.replace(pending, "")).is_err());
+        assert!(KeyringDirectory::decode(&wire.replace("pending-checkpoint", "unknown")).is_err());
         let vault = directory
-            .identities
+            .keyrings
             .iter_mut()
             .flat_map(|record| &mut record.vault_deks)
             .next()
@@ -138,7 +141,7 @@ mod tests {
             crate::AgeArmoredCiphertext::from_trusted(format!("prefix{}", key.envelope.as_str()));
         assert!(directory.encode().is_err());
         assert!(
-            IdentityDirectory::decode(&serde_json::to_string(&directory)?)?
+            KeyringDirectory::decode(&serde_json::to_string(&directory)?)?
                 .into_validated()
                 .is_err()
         );
@@ -152,21 +155,21 @@ mod tests {
             r#"{"identities":[],"selection":{"kind":"empty"}} {}"#,
             r#"{"identities":[],"identities":[],"selection":{"kind":"empty"}}"#,
         ] {
-            assert!(IdentityDirectoryV1::decode(invalid).is_err());
+            assert!(KeyringDirectoryV1::decode(invalid).is_err());
         }
     }
 
     #[test]
     fn directory_key_identifies_the_original_untagged_record() -> anyhow::Result<()> {
-        assert_eq!(IdentityDirectoryV1::STORAGE_KEY, "identity_directory_v1");
-        let directory = IdentityDirectory::empty();
-        let stored = IdentityDirectoryV1::encode(&directory)?;
+        assert_eq!(KeyringDirectoryV1::STORAGE_KEY, "identity_directory_v1");
+        let directory = KeyringDirectory::empty();
+        let stored = KeyringDirectoryV1::encode(&directory)?;
         assert_eq!(stored, r#"{"identities":[],"selection":{"kind":"empty"}}"#);
-        let read = IdentityDirectoryV1::decode(&stored)?;
-        assert_eq!(read.version(), IdentityDirectoryV1::VERSION);
+        let read = KeyringDirectoryV1::decode(&stored)?;
+        assert_eq!(read.version(), KeyringDirectoryV1::VERSION);
         assert_eq!(read.into_validated()?, directory);
         assert!(
-            IdentityDirectoryV1::decode(
+            KeyringDirectoryV1::decode(
                 r#"{"version":2,"identities":[],"selection":{"kind":"empty"}}"#
             )
             .is_err()

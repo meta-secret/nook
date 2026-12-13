@@ -30,8 +30,8 @@ impl Display for PasswordCharacterCount {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct IdentityControlEpoch(pub(crate) u64);
-impl IdentityControlEpoch {
+pub struct KeyringControlEpoch(pub(crate) u64);
+impl KeyringControlEpoch {
     pub const INITIAL: Self = Self(1);
 
     #[must_use]
@@ -39,13 +39,13 @@ impl IdentityControlEpoch {
         Self(self.0.saturating_add(1))
     }
 }
-impl From<u64> for IdentityControlEpoch {
+impl From<u64> for KeyringControlEpoch {
     fn from(value: u64) -> Self {
         Self(value)
     }
 }
-impl From<IdentityControlEpoch> for u64 {
-    fn from(value: IdentityControlEpoch) -> Self {
+impl From<KeyringControlEpoch> for u64 {
+    fn from(value: KeyringControlEpoch) -> Self {
         value.0
     }
 }
@@ -191,12 +191,12 @@ mod tests {
     #[test]
     fn password_count_and_control_epoch_preserve_scalar_wires() -> anyhow::Result<()> {
         let count = PasswordCharacterCount::RECOMMENDED_MINIMUM;
-        let epoch = IdentityControlEpoch::INITIAL.next();
+        let epoch = KeyringControlEpoch::INITIAL.next();
         assert_eq!(serde_json::to_string(&count)?, "8");
         assert_eq!(serde_json::from_str::<PasswordCharacterCount>("8")?, count);
         assert_eq!(serde_json::to_string(&epoch)?, "2");
-        assert_eq!(serde_json::from_str::<IdentityControlEpoch>("2")?, epoch);
-        assert_eq!(IdentityControlEpoch::from(u64::MAX).next(), u64::MAX.into());
+        assert_eq!(serde_json::from_str::<KeyringControlEpoch>("2")?, epoch);
+        assert_eq!(KeyringControlEpoch::from(u64::MAX).next(), u64::MAX.into());
         Ok(())
     }
 }

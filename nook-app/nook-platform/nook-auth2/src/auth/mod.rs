@@ -1,14 +1,14 @@
-//! App-key, identity, enrollment, and unlock-domain primitives.
+//! App-key, keyring, enrollment, and unlock-domain primitives.
 
 pub mod device_key_protection;
 mod domain_numbers;
 pub mod enrollment;
-pub mod identity;
-mod identity_dek_grant;
-pub mod identity_directory;
-mod identity_epoch;
-pub(crate) mod identity_genesis;
-pub mod local_identity_keyring;
+pub mod keyring;
+mod keyring_dek_grant;
+pub mod keyring_directory;
+mod keyring_epoch;
+pub(crate) mod keyring_genesis;
+pub mod local_key_store;
 pub mod multi_device;
 pub mod recovery_passphrase;
 pub mod sentinel_genesis;
@@ -18,7 +18,7 @@ pub mod sentinel_unlock;
 mod slip39;
 
 pub use domain_numbers::{
-    EnrollmentKeyDerivationIterations, IdentityControlEpoch, MockPasskeyCredentialCount,
+    EnrollmentKeyDerivationIterations, KeyringControlEpoch, MockPasskeyCredentialCount,
     PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
     SentinelShareCount, SentinelShareIndex, SentinelThreshold,
 };

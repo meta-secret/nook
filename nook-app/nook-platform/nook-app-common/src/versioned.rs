@@ -20,16 +20,16 @@ pub enum ObjectId {
     EpochMetadataState,
     EpochVaultName,
     GitHubCheckpoint,
-    IdentityControlOperation,
-    IdentityDirectory,
-    IdentityEvent,
-    IdentityMountTarget,
-    IdentityProvenance,
-    LocalIdentityKeyring,
-    LocalIdentityRecovery,
+    KeyringControlOperation,
+    KeyringDirectory,
+    KeyringEvent,
+    KeyringMountTarget,
+    KeyringProvenance,
+    LocalKeyStore,
+    LocalKeyringRecovery,
     MemberDevice,
     PasskeySecret,
-    PendingIdentityReconciliation,
+    PendingKeyringReconciliation,
     PendingSimpleGenesis,
     RecordTypeDeclaration,
     RecoveryStrength,
@@ -64,16 +64,16 @@ impl ObjectId {
             Self::EpochMetadataState => "epoch-metadata-state",
             Self::EpochVaultName => "epoch-vault-name",
             Self::GitHubCheckpoint => "github-checkpoint",
-            Self::IdentityControlOperation => "identity-control-operation",
-            Self::IdentityDirectory => "identity-directory",
-            Self::IdentityEvent => "identity-event",
-            Self::IdentityMountTarget => "identity-mount-target",
-            Self::IdentityProvenance => "identity-provenance",
-            Self::LocalIdentityKeyring => "local-identity-keyring",
-            Self::LocalIdentityRecovery => "local-identity-recovery",
+            Self::KeyringControlOperation => "identity-control-operation",
+            Self::KeyringDirectory => "identity-directory",
+            Self::KeyringEvent => "identity-event",
+            Self::KeyringMountTarget => "identity-mount-target",
+            Self::KeyringProvenance => "identity-provenance",
+            Self::LocalKeyStore => "local-identity-keyring",
+            Self::LocalKeyringRecovery => "local-identity-recovery",
             Self::MemberDevice => "member-device",
             Self::PasskeySecret => "passkey-secret",
-            Self::PendingIdentityReconciliation => "pending-identity-reconciliation",
+            Self::PendingKeyringReconciliation => "pending-identity-reconciliation",
             Self::PendingSimpleGenesis => "pending-simple-genesis",
             Self::RecordTypeDeclaration => "record-type-declaration",
             Self::RecoveryStrength => "recovery-strength",
@@ -390,6 +390,28 @@ mod tests {
                 serde_json::from_str::<ObjectVersion>(wire).is_err(),
                 "{wire}"
             );
+        }
+    }
+
+    #[test]
+    fn keyring_object_names_keep_their_history_keys() {
+        for (id, expected) in [
+            (
+                ObjectId::KeyringControlOperation,
+                "identity-control-operation",
+            ),
+            (ObjectId::KeyringDirectory, "identity-directory"),
+            (ObjectId::KeyringEvent, "identity-event"),
+            (ObjectId::KeyringMountTarget, "identity-mount-target"),
+            (ObjectId::KeyringProvenance, "identity-provenance"),
+            (ObjectId::LocalKeyStore, "local-identity-keyring"),
+            (ObjectId::LocalKeyringRecovery, "local-identity-recovery"),
+            (
+                ObjectId::PendingKeyringReconciliation,
+                "pending-identity-reconciliation",
+            ),
+        ] {
+            assert_eq!(id.wire_id(), expected);
         }
     }
 

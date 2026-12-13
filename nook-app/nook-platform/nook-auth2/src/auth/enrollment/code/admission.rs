@@ -124,18 +124,18 @@ impl CheckedEnrollmentEnvelope {
             serde_json::from_slice(&plaintext).map_err(|_| EnrollmentError::WrongPassword)?;
         let EnrollmentProviderPayload {
             providers,
-            identity,
+            keyring,
             invite,
         } = provider_payload;
         providers.validate()?;
-        if identity.check().is_err() {
+        if keyring.check().is_err() {
             return Err(EnrollmentError::WrongPassword);
         }
         invite.check()?;
 
         Ok(DecryptedEnrollmentPayload {
             providers,
-            identity,
+            keyring,
             invite,
             entry_id: envelope.entry_id,
             issued_at: envelope.issued_at,

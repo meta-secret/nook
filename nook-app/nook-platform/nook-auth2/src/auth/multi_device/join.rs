@@ -97,7 +97,7 @@ impl<'a> JoinRequestApproval<'a> {
             .iter()
             .any(|member| member.auth_id == approver_id && member.public_key == approver_key)
         {
-            return Err(MultiDeviceError::IdentityEnrollmentRequired);
+            return Err(MultiDeviceError::KeyringEnrollmentRequired);
         }
         let pk_id = self.join.public_key.auth_id()?;
         let auth_record = AuthRecordIssuance::new(
@@ -178,7 +178,7 @@ mod tests {
         };
         assert!(matches!(
             approve(&AppKey::generate()?, &records),
-            Err(MultiDeviceError::IdentityEnrollmentRequired)
+            Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
         let member = records
             .iter_mut()
@@ -189,7 +189,7 @@ mod tests {
         records.retain(|row| !row.key.as_str().starts_with(MEMBER_RECORD_PREFIX));
         assert!(matches!(
             approve(&owner, &records),
-            Err(MultiDeviceError::IdentityEnrollmentRequired)
+            Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
         Ok(())
     }

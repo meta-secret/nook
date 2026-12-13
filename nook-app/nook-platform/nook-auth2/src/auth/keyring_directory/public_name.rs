@@ -52,13 +52,13 @@ impl TryFrom<String> for PublicKeyringLabel {
 
 /// The verified readable name, independent of the private display name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum IdentityPublicName {
+pub enum KeyringPublicName {
     #[default]
     Unpublished,
     Published(PublicKeyringLabel),
 }
 
-impl IdentityPublicName {
+impl KeyringPublicName {
     /// Prefer the verified public name to an existing display label.
     #[must_use]
     pub fn display_or<'a>(&'a self, label: &'a str) -> &'a str {
