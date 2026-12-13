@@ -9,7 +9,7 @@ mod tests {
     use nook_companion_core::OAuthOriginUnsupportedReason;
     #[cfg(test)]
     #[cfg(test)]
-    use nook_companion_core::PairingVaultId;
+    use nook_companion_core::StoreId;
     #[cfg(not(target_arch = "wasm32"))]
     use nook_companion_core::VaultHostPolicy;
     use nook_companion_core::{
@@ -125,7 +125,7 @@ mod tests {
             status: ExtensionReadySetupStatus::Ready,
             device_label: "Nook Extension".to_owned(),
             paired_vaults: vec!["store-test".to_owned()],
-            selected_vault_store_id: PairingVaultId::before_genesis_placeholder(),
+            selected_vault_store_id: StoreId::before_genesis_placeholder(),
             selected_vault_name: "Personal".to_owned(),
             sync_provider_count: ExtensionSyncProviderCount::from(1),
             event_count: ExtensionEventCount::from(2),

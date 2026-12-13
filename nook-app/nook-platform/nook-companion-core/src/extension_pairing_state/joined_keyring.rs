@@ -46,6 +46,7 @@ impl StoredExtensionKeyring {
         if identity_id != self.identity_id
             || [
                 &self.identity_id,
+                &self.identity_label,
                 &self.device_id,
                 &self.device_public_key,
                 &self.device_signing_public_key,
@@ -238,6 +239,14 @@ mod tests {
         assert_eq!(
             record.validate_for_key("nook:extension-setup"),
             Err(ExtensionPairingStateError::UnsupportedKey)
+        );
+        let unnamed = StoredExtensionKeyring {
+            identity_label: " ".to_owned(),
+            ..joined.clone()
+        };
+        assert_eq!(
+            ExtensionPairingState::for_keyring(unnamed),
+            Err(ExtensionPairingStateError::InvalidKeyring)
         );
         let keyless = StoredExtensionKeyring {
             device_public_key: " ".to_owned(),

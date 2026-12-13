@@ -15,8 +15,6 @@ pub struct CanonicalControlDestination {
     pub route_identity: String,
     /// Whether the source host is a known external authentication authority.
     pub has_provider_authority: bool,
-    /// Whether the source host is a Microsoft authentication authority.
-    pub has_microsoft_provider_authority: bool,
     /// Whether the exact HTTPS destination host and path are Microsoft's consumer login root.
     pub is_microsoft_consumer_login_root: bool,
     authentication_policy_route_identity: String,
@@ -427,16 +425,6 @@ impl CanonicalControlDestination {
                 && destination
                     .host_str()
                     .is_some_and(Self::host_is_registered_authentication_provider),
-            has_microsoft_provider_authority: secure
-                && destination.host_str().is_some_and(|host| {
-                    ["live.com", "microsoft.com", "microsoftonline.com"]
-                        .iter()
-                        .any(|domain| {
-                            CanonicalControlDestination::host_matches_registered_domain(
-                                host, domain,
-                            )
-                        })
-                }),
             is_microsoft_consumer_login_root,
             authentication_policy_route_identity,
             authentication_policy_destination,

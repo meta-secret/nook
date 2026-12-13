@@ -109,11 +109,9 @@ pub struct AuthenticationAdvanceControlObservation {
     pub form_identity: String,
     pub destination_identity: String,
     pub label: String,
-    /// `id` and `name=value` machine identity used by the legacy activation veto.
-    #[serde(default)]
+    /// `id` and `name=value` machine identity used by the activation veto.
     pub machine_identity: String,
     /// Native form submission method; GET is limited to identifier-only advancement.
-    #[serde(default)]
     pub submission_method: PageControlSubmissionMethod,
     pub submission_destination_source: PageControlSubmissionDestinationSource,
 }

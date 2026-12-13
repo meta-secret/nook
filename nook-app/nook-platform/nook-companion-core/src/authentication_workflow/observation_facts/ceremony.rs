@@ -34,7 +34,7 @@ impl AuthenticationDetailedAdvanceControlObservation {
     pub(super) fn evidence(
         &self,
         fields: AuthenticationFieldObservationFacts,
-    ) -> AuthenticationAdvanceControlEvidence {
+    ) -> AuthenticationAdvanceControlDecision {
         let advances = matches!(self, Self::Observed(observations) if observations.iter().any(
             |observation| fields.is_compatible_with_detailed_control(observation)
                 && (matches!(
@@ -46,9 +46,9 @@ impl AuthenticationDetailedAdvanceControlObservation {
                     || observation.allows_tesla_password_disclosure_planning())
         ));
         if advances {
-            AuthenticationAdvanceControlEvidence::Present
+            AuthenticationAdvanceControlDecision::AdvancesAuthentication
         } else {
-            AuthenticationAdvanceControlEvidence::Absent
+            AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
         }
     }
 
@@ -130,24 +130,16 @@ impl AuthenticationCeremonyContextObservation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuthenticationCeremonyObservationFacts {
-    /// Legacy reduced evidence retained for wire compatibility; ignored during conversion.
-    pub one_time_code_progression: AuthenticationOneTimeCodeProgressionEvidence,
-    /// Raw executable input/change handler evidence, classified in Rust.
-    #[serde(default)]
-    pub one_time_code_handler_signal: String,
-    /// Independently classified handler attributes; the singular field remains compatible.
-    #[serde(default)]
+    /// Each observed handler is classified independently.
     pub one_time_code_handler_signals: Vec<String>,
     /// Authentication-scope evidence used when the OTP handler replaces a separate control.
-    #[serde(default)]
     pub authentication_context: AuthenticationCeremonyContextObservation,
     pub manual_checkpoint: AuthenticationManualCheckpoint,
-    /// Explicit `present` remains legacy-only; `implicit-submission` is validated with context.
+    /// Implicit submission must be validated against the authentication context.
     pub advance_control: AuthenticationAdvanceControlEvidence,
     /// Effective form method for implicit submission; GET must not admit password logins.
-    #[serde(default)]
     pub implicit_submission_method: PageControlSubmissionMethod,
 }
 
@@ -162,7 +154,7 @@ pub struct AuthenticationImplicitSubmitActuationObservation {
 }
 
 impl AuthenticationImplicitSubmitActuationObservation {
-    /// Whether final actuation may use the exact identifier-only login-mode GET exception.
+    /// Permit control-less login POSTs and the exact identifier-only login-mode GET.
     #[must_use]
     pub fn is_safe(&self) -> bool {
         self.fields.is_bounded()
@@ -173,9 +165,16 @@ impl AuthenticationImplicitSubmitActuationObservation {
             )
             && self.control_label.is_empty()
             && self.control_machine_identity.is_empty()
-            && self
-                .ceremony
-                .has_safe_identifier_only_login_mode_get(self.fields)
+            && match self.ceremony.implicit_submission_method {
+                PageControlSubmissionMethod::Post => {
+                    self.fields.new_password_field_count.is_zero()
+                        && self.ceremony.has_safe_implicit_submission(self.fields)
+                }
+                PageControlSubmissionMethod::Get => self
+                    .ceremony
+                    .has_safe_identifier_only_login_mode_get(self.fields),
+                PageControlSubmissionMethod::Absent | PageControlSubmissionMethod::Dialog => false,
+            }
     }
 }
 
@@ -228,9 +227,8 @@ impl AuthenticationCeremonyObservationFacts {
     }
 
     pub(super) fn is_bounded(&self) -> bool {
-        self.one_time_code_handler_signal.len() <= MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-            && self.one_time_code_handler_signals.len()
-                <= crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
+        self.one_time_code_handler_signals.len()
+            <= crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
             && self
                 .one_time_code_handler_signals
                 .iter()
@@ -245,12 +243,9 @@ impl AuthenticationCeremonyObservationFacts {
         if !self.is_bounded() || !self.authentication_context.is_authenticated(fields) {
             return AuthenticationOneTimeCodeProgressionEvidence::AdvanceControlRequired;
         }
-        if AuthenticationControlText::new(&self.one_time_code_handler_signal)
-            .looks_like_one_time_code_auto_submit_signal()
-            || self.one_time_code_handler_signals.iter().any(|signal| {
-                AuthenticationControlText::new(signal).looks_like_one_time_code_auto_submit_signal()
-            })
-        {
+        if self.one_time_code_handler_signals.iter().any(|signal| {
+            AuthenticationControlText::new(signal).looks_like_one_time_code_auto_submit_signal()
+        }) {
             AuthenticationOneTimeCodeProgressionEvidence::AutoSubmitObserved
         } else {
             AuthenticationOneTimeCodeProgressionEvidence::AdvanceControlRequired
@@ -356,7 +351,7 @@ mod tests {
 
         fn evidence(
             observation: AuthenticationAdvanceControlObservation,
-        ) -> AuthenticationAdvanceControlEvidence {
+        ) -> AuthenticationAdvanceControlDecision {
             AuthenticationDetailedAdvanceControlObservation::observed(observation)
                 .evidence(Self::fields())
         }
@@ -364,7 +359,7 @@ mod tests {
         fn assert_rejected(observation: AuthenticationAdvanceControlObservation) {
             assert!(matches!(
                 Self::evidence(observation),
-                AuthenticationAdvanceControlEvidence::Absent
+                AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
             ));
         }
     }
@@ -447,7 +442,7 @@ mod tests {
         for control in [enabled, disabled] {
             assert!(matches!(
                 AuthenticationDetailedAdvanceControlObservation::observed(control).evidence(fields),
-                AuthenticationAdvanceControlEvidence::Present
+                AuthenticationAdvanceControlDecision::AdvancesAuthentication
             ));
         }
 
@@ -467,7 +462,7 @@ mod tests {
         assert!(TeslaInertPlanningScenario::fields().is_compatible_with_detailed_control(&inert));
         assert!(matches!(
             TeslaInertPlanningScenario::evidence(inert.clone()),
-            AuthenticationAdvanceControlEvidence::Present
+            AuthenticationAdvanceControlDecision::AdvancesAuthentication
         ));
 
         let mut refreshed = inert;
@@ -475,7 +470,7 @@ mod tests {
         assert!(refreshed.authentication_advance_control_is_safe());
         assert!(matches!(
             TeslaInertPlanningScenario::evidence(refreshed),
-            AuthenticationAdvanceControlEvidence::Present
+            AuthenticationAdvanceControlDecision::AdvancesAuthentication
         ));
     }
 
@@ -548,7 +543,7 @@ mod tests {
                     TeslaInertPlanningScenario::observation()
                 )
                 .evidence(fields),
-                AuthenticationAdvanceControlEvidence::Absent
+                AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
             ));
         }
     }
@@ -664,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn login_mode_fallback_requires_an_empty_form_identity() {
+    fn login_mode_get_requires_an_empty_form_identity() {
         let fields = AuthenticationFieldObservationFacts::identifier_only();
         for form_identity in [
             "signup",
@@ -684,6 +679,52 @@ mod tests {
                 "{form_identity}"
             );
         }
+    }
+
+    #[test]
+    fn implicit_login_post_requires_a_bounded_same_origin_login_without_a_control() {
+        let mut observation = AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
+        observation.ceremony.implicit_submission_method = PageControlSubmissionMethod::Post;
+        let context = &mut observation.ceremony.authentication_context;
+        context.source_origin = "https://example.test".to_owned();
+        context.form_identity = "Login".to_owned();
+        context.destination_identity = "https://example.test/session".to_owned();
+        assert!(observation.is_safe());
+
+        observation.fields.current_password_field_count = 1.into();
+        observation.fields.actionable_password_field_count = 1.into();
+        assert!(observation.is_safe());
+
+        observation.fields.username_field_count = 0.into();
+        assert!(!observation.is_safe());
+        observation
+            .ceremony
+            .authentication_context
+            .authentication_username = AuthenticationUsernameEvidence::Absent;
+        assert!(observation.is_safe());
+
+        for destination in [
+            "https://other.test/session",
+            "https://example.test/login?provider=google",
+            "https://example.test/reset-password",
+            "https://example.test/account/delete",
+        ] {
+            let mut changed = observation.clone();
+            changed.ceremony.authentication_context.destination_identity = destination.to_owned();
+            assert!(!changed.is_safe(), "{destination}");
+        }
+        let mut concrete = observation.clone();
+        concrete.control_label = "Sign in".to_owned();
+        assert!(!concrete.is_safe());
+        let mut concrete = observation.clone();
+        concrete.control_machine_identity = "reset".to_owned();
+        assert!(!concrete.is_safe());
+        let mut oversized = observation.clone();
+        oversized.ceremony.authentication_context.form_identity =
+            "x".repeat(MAX_AUTHENTICATION_CONTROL_TEXT_BYTES + 1);
+        assert!(!oversized.is_safe());
+        observation.ceremony.implicit_submission_method = PageControlSubmissionMethod::Get;
+        assert!(!observation.is_safe());
     }
 
     #[test]
@@ -711,7 +752,7 @@ mod tests {
         }
 
         let mut concrete = AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
-        concrete.ceremony.advance_control = AuthenticationAdvanceControlEvidence::Present;
+        concrete.ceremony.advance_control = AuthenticationAdvanceControlEvidence::Absent;
         assert!(!concrete.is_safe());
 
         let mut provider = AuthenticationImplicitSubmitActuationObservation::x_identifier_get();

@@ -62,7 +62,7 @@ mod tests {
         assert!(SiteSecretListingSummary::DECL.contains(r#"kind: "Listed""#));
         assert!(SiteSecretListingSummary::DECL.contains(r#"kind: "Empty""#));
         assert!(SiteSecretSection::DECL.contains("vault_store_id: StoreId"));
-        assert!(SiteSecretSection::DECL.contains("identity: SiteSecretIdentityHeader"));
+        assert!(SiteSecretSection::DECL.contains("identity: SiteSecretIdentityName"));
         assert!(SiteSecretSection::DECL.contains("vault: SiteSecretVaultLabel"));
         assert!(SiteSecretSection::DECL.contains("content: SiteSecretSectionContent"));
         assert!(SiteSecretSectionContent::DECL.contains("rows: SiteSecretRow[]"));

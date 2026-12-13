@@ -151,7 +151,7 @@ mod tests {
     use nook_companion_core::{
         CompanionPairingApproval, CompanionPairingEpochMilliseconds, CompanionPairingInstallation,
         ExtensionConnectScope, ExtensionPairingApprovalEpochMilliseconds,
-        ExtensionPairingVaultType, PairingVaultId,
+        ExtensionPairingVaultType, StoreId,
     };
     use serde::Serialize;
     use serde_wasm_bindgen::Serializer;
@@ -193,7 +193,7 @@ mod tests {
         fn approval() -> Result<CompanionPairingApproval, JsError> {
             Ok(CompanionPairingApproval {
                 request: Self::request()?,
-                vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
                 approved_at: Self::approval_timestamp("100")?,
                 provider_manifest_digest: CompanionPairingProviderManifestDigest::parse(
@@ -300,7 +300,7 @@ mod tests {
         let authorization = CompanionPairingWebsiteAuthorization {
             request: PairingProtocolFixture::request()?,
             observed_at: PairingProtocolFixture::epoch("175")?,
-            vault_store_id: PairingVaultId::before_genesis_placeholder(),
+            vault_store_id: StoreId::before_genesis_placeholder(),
             vault_name: "Personal".to_owned(),
             approved_at: PairingProtocolFixture::approval_timestamp("175")?,
         }
@@ -396,7 +396,7 @@ mod tests {
                 &(CompanionPairingWebsiteAuthorization {
                     request,
                     observed_at: PairingProtocolFixture::epoch("175")?,
-                    vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                    vault_store_id: StoreId::before_genesis_placeholder(),
                     vault_name: "Personal".to_owned(),
                     approved_at: PairingProtocolFixture::approval_timestamp("175")?,
                 })
@@ -442,7 +442,7 @@ mod tests {
                 &(CompanionPairingWebsiteAuthorization {
                     request: PairingProtocolFixture::request()?,
                     observed_at: PairingProtocolFixture::epoch("149")?,
-                    vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                    vault_store_id: StoreId::before_genesis_placeholder(),
                     vault_name: "Personal".to_owned(),
                     approved_at: PairingProtocolFixture::approval_timestamp("149")?,
                 })

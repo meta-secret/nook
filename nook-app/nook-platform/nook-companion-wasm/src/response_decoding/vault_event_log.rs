@@ -44,7 +44,7 @@ pub fn decode_extension_vault_event_log_grant(
 #[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use nook_companion_core::{ExtensionVaultEventLogFailure, PairingVaultId, StoreId};
+    use nook_companion_core::{ExtensionVaultEventLogFailure, StoreId};
     use serde::Serialize;
     use serde_wasm_bindgen::Serializer;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -106,7 +106,7 @@ mod tests {
     #[derive(Serialize)]
     struct GrantFixture {
         authority_response: nook_companion_core::GrantAuthorityResponseJson,
-        vault_store_id: PairingVaultId,
+        vault_store_id: StoreId,
     }
 
     #[wasm_bindgen_test]
@@ -119,7 +119,7 @@ mod tests {
         ] {
             let fixture = GrantFixture {
                 authority_response: serde_json::to_string(&authority)?.into(),
-                vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                vault_store_id: StoreId::before_genesis_placeholder(),
             };
             let request = Ts::new_unchecked(fixture.serialize(&Serializer::json_compatible())?);
             let actual = decode_extension_vault_event_log_grant(&request)?;

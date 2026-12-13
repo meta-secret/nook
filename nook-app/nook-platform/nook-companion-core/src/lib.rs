@@ -71,8 +71,8 @@ pub use nook_auth2::StoreId;
 
 pub use site_secret_listing::{
     SitePageNeed, SiteSecretAccount, SiteSecretAction, SiteSecretActionLabels, SiteSecretEmptyHint,
-    SiteSecretIdentity, SiteSecretIdentityDevice, SiteSecretIdentityHeader, SiteSecretIdentityName,
-    SiteSecretItem, SiteSecretItemId, SiteSecretKind, SiteSecretListing, SiteSecretListingRequest,
+    SiteSecretIdentity, SiteSecretIdentityDevice, SiteSecretIdentityName, SiteSecretItem,
+    SiteSecretItemId, SiteSecretKind, SiteSecretListing, SiteSecretListingRequest,
     SiteSecretListingSummary, SiteSecretMatches, SiteSecretMessageKey, SiteSecretRow,
     SiteSecretSavedHost, SiteSecretSection, SiteSecretSectionContent, SiteSecretTitle,
     SiteSecretVault, SiteSecretVaultLabel, SiteSecretVaultName, SiteSecretVaults,
@@ -188,9 +188,9 @@ pub use extension_pairing_state::{
     ExtensionPairingState, ExtensionPairingStateError, ExtensionPairingVaultType,
     ExtensionReadySetup, ExtensionReadySetupStatus, ExtensionSetupAfterRemoval,
     ExtensionVaultConnection, GrantAuthorityResponseError, GrantAuthorityResponseJson,
-    ImportedExtensionEventLog, PairingStorageJson, PairingVaultId,
-    RefreshExtensionPairingGrantInput, SelectedExtensionPairingGrant, StoredExtensionKeyring,
-    StoredExtensionPairingGrant, UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
+    ImportedExtensionEventLog, PairingStorageJson, RefreshExtensionPairingGrantInput,
+    SelectedExtensionPairingGrant, StoredExtensionKeyring, StoredExtensionPairingGrant,
+    UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
 };
 pub use extension_persistence::{
     ExtensionPersistenceArea, ExtensionPersistenceDatabaseState, ExtensionPersistenceObservation,
@@ -264,8 +264,8 @@ pub use page_field_classification::AuthenticationContainerIdentity;
 pub use page_field_classification::AuthenticationControlText;
 
 pub use page_field_classification::{
-    AuthenticationRouteActuation, AuthenticationRouteEvidence, AutocompleteTokenQuery,
-    CredentialUpdateRouteEvidence, OneTimeCodeRouteEvidence,
+    AuthenticationRouteEvidence, AutocompleteTokenQuery, CredentialUpdateRouteEvidence,
+    OneTimeCodeRouteEvidence,
 };
 
 pub use page_field_classification::PasskeyControlMarking;
@@ -295,10 +295,7 @@ pub use passkey_session_material::*;
 mod recovery_code_language;
 pub use recovery_code_language::BackupCodeCandidatePresence;
 
-pub use page_field_classification::{
-    AuthenticationRouteControlPresence, AuthenticationRoutePasswordPresence,
-    AuthenticationRouteScope, AuthenticationRouteUsernamePresence, PageLoginContext,
-};
+pub use page_field_classification::PageLoginContext;
 
 mod authentication_navigation_path;
 pub use authentication_navigation_path::{

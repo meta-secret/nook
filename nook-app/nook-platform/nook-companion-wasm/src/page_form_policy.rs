@@ -24,7 +24,6 @@ pub use passkey_control::{
 use nook_companion_core::AuthenticationAdvanceControlObservation;
 use nook_companion_core::AuthenticationContainerIdentity;
 use nook_companion_core::AuthenticationControlText;
-use nook_companion_core::AuthenticationRouteActuation;
 use nook_companion_core::AuthenticationRouteEvidence;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -118,39 +117,6 @@ impl NookLoginContextObservation {
             source_origin,
             form_identity,
             destination_identity,
-        },
-    )
-}
-
-#[wasm_bindgen]
-#[must_use]
-#[expect(
-    clippy::too_many_arguments,
-    clippy::fn_params_excessive_bools,
-    reason = "typed WASM policy boundary"
-)]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn can_activate_authentication_route_control(
-    source_origin: &str,
-    form_identity: &str,
-    destination_identity: &str,
-    control_label: &str,
-    control_machine_identity: &str,
-    has_concrete_control: bool,
-    has_authentication_username: bool,
-    has_local_authentication_scope: bool,
-    has_authentication_password: bool,
-) -> bool {
-    AuthenticationAdvanceControlObservation::can_activate_authentication_route_control(
-        AuthenticationRouteActuation {
-            source_origin,
-            form_identity,
-            destination_identity,
-            control_label,
-            control_machine_identity,
-            has_concrete_control: (has_concrete_control).into(),
-            has_authentication_username: (has_authentication_username).into(),
-            has_local_authentication_scope: (has_local_authentication_scope).into(),
-            has_authentication_password: (has_authentication_password).into(),
         },
     )
 }
@@ -271,55 +237,6 @@ mod tests {
             "https://example.test",
             "login-form",
             "https://example.test/login?provider",
-        ));
-        assert!(!can_activate_authentication_route_control(
-            "https://example.test",
-            "login-form",
-            "https://example.test/auth/login",
-            "Continue",
-            "reset-password",
-            true,
-            true,
-            true,
-            false,
-        ));
-        for has_concrete_control in [false, true] {
-            assert_eq!(
-                can_activate_authentication_route_control(
-                    "https://example.test",
-                    "login-form",
-                    "https://example.test/auth/login",
-                    "",
-                    "",
-                    has_concrete_control,
-                    true,
-                    true,
-                    false,
-                ),
-                !has_concrete_control,
-            );
-        }
-        assert!(can_activate_authentication_route_control(
-            "https://example.test",
-            "login-form",
-            "https://example.test/session",
-            "",
-            "",
-            false,
-            false,
-            true,
-            true,
-        ));
-        assert!(!can_activate_authentication_route_control(
-            "https://example.test",
-            "login-form",
-            "https://example.test/auth/login",
-            "Continue",
-            "",
-            true,
-            false,
-            true,
-            true,
         ));
     }
 

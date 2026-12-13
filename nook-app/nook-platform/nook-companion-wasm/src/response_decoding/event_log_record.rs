@@ -45,7 +45,7 @@ mod tests {
         let valid = serde_json::json!({
             "eventId": "event-1",
             "event": {
-                "schema_version": 2,
+                "schema_version": 3,
                 "store_id": "store_testtoken11",
                 "actor_id": format!("key_{}", "0".repeat(64)),
                 "actor_signing_public_key": "0".repeat(64),
@@ -56,12 +56,17 @@ mod tests {
                 "signature": format!("ed25519:{}", "0".repeat(128))
             }
         });
+        for unsupported in [2, 4] {
+            let mut record = valid.clone();
+            record["event"]["schema_version"] = unsupported.into();
+            assert!(serde_json::from_value::<ExtensionEventLogRecordAdmission>(record).is_err());
+        }
         let admission: ExtensionEventLogRecordAdmission = serde_json::from_value(valid)?;
         let decoded = admission.0;
         assert_eq!(decoded.event_id, "event-1");
         assert!(
             serde_json::from_str::<ExtensionEventLogRecordAdmission>(
-                r#"{"eventId":"event-1","event":{"schema_version":2}}"#
+                r#"{"eventId":"event-1","event":{"schema_version":3}}"#
             )
             .is_err()
         );
@@ -102,7 +107,7 @@ mod wasm_tests {
     #[wasm_bindgen_test]
     fn decoded_event_log_records_reach_the_session_whole() -> Result<(), JsError> {
         let wire = format!(
-            r#"{{"eventId":"event-1","event":{{"schema_version":2,"store_id":"store_testtoken11","actor_id":"key_{actor}","actor_signing_public_key":"{signing}","parents":[],"created_at":"2026-08-10T00:00:00Z","key_epoch":"sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo","operations":[{{"type":"vault-cleared"}}],"signature":"ed25519:{signature}"}}}}"#,
+            r#"{{"eventId":"event-1","event":{{"schema_version":3,"store_id":"store_testtoken11","actor_id":"key_{actor}","actor_signing_public_key":"{signing}","parents":[],"created_at":"2026-08-10T00:00:00Z","key_epoch":"sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo","operations":[{{"type":"vault-cleared"}}],"signature":"ed25519:{signature}"}}}}"#,
             actor = "0".repeat(64),
             signing = "0".repeat(64),
             signature = "0".repeat(128),

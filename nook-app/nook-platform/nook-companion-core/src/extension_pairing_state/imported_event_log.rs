@@ -47,6 +47,9 @@ impl StoredExtensionPairingGrant {
         imported: ImportedExtensionEventLog,
         observed_at: String,
     ) -> Result<Self, ExtensionPairingStateError> {
+        if grant.identity_label.trim().is_empty() {
+            return Err(ExtensionPairingStateError::InvalidGrant);
+        }
         if imported.vault_store_id != grant.vault_store_id {
             return Err(ExtensionPairingStateError::ImportedVaultMismatch);
         }

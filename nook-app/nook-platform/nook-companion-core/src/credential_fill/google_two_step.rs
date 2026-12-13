@@ -722,8 +722,8 @@ mod tests {
         })?;
         for observation in [identifier, GoogleLoginFixture::password()?] {
             let mut malformed = observation.clone();
-            malformed.facts.ceremony.one_time_code_handler_signal =
-                "x".repeat(crate::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES + 1);
+            malformed.facts.ceremony.one_time_code_handler_signals =
+                vec!["x".repeat(crate::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES + 1)];
             assert_eq!(
                 (AuthenticationPageObservationFactsBatch {
                     observations: vec![malformed.facts.clone()],

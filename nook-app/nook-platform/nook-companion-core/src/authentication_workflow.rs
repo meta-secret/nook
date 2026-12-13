@@ -78,7 +78,6 @@ pub enum AuthenticationEnrollmentEvidence {
 pub enum AuthenticationAdvanceControlEvidence {
     #[default]
     Absent,
-    Present,
     /// The browser owns a form that supports submission without a control element.
     ImplicitSubmission,
 }

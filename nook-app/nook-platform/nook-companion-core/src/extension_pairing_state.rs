@@ -45,10 +45,7 @@ pub struct StoredExtensionPairingGrant {
     pub device_label: String,
     pub vault_store_id: StoreId,
     pub vault_name: String,
-    /// Name of the identity the vault belongs to, so the extension can group
-    /// vaults the way Nook does. Grants stored before it was recorded read
-    /// back empty and show under no identity until the vault is re-paired.
-    #[serde(default)]
+    /// The name of the identity that owns this vault.
     pub identity_label: String,
     pub approved_at: ExtensionPairingApprovalEpochMilliseconds,
     pub scopes: Vec<ExtensionConnectScope>,
@@ -68,10 +65,7 @@ pub struct ExtensionPairingGrantApproval {
     pub device_label: String,
     pub vault_store_id: StoreId,
     pub vault_name: String,
-    /// Name of the identity the vault belongs to, so the extension can group
-    /// vaults the way Nook does. Grants stored before it was recorded read
-    /// back empty and show under no identity until the vault is re-paired.
-    #[serde(default)]
+    /// The name of the identity that owns this vault.
     pub identity_label: String,
     pub approved_at: ExtensionPairingApprovalEpochMilliseconds,
     pub scopes: Vec<ExtensionConnectScope>,
@@ -185,6 +179,7 @@ impl ExtensionPairingRecord {
                     || grant.device_signing_public_key.trim().is_empty()
                     || grant.device_label.trim().is_empty()
                     || grant.vault_name.trim().is_empty()
+                    || grant.identity_label.trim().is_empty()
                     || grant.approved_at.validate().is_err()
                     || grant.scopes.is_empty()
                     || grant.event_count.is_zero()
@@ -759,16 +754,25 @@ mod tests {
     }
 
     #[test]
-    fn a_grant_stored_before_identities_reads_back_with_no_identity() -> anyhow::Result<()> {
+    fn grants_and_approvals_require_an_identity_label() -> anyhow::Result<()> {
         let mut stored = serde_json::to_value(Fixture::grant())?;
-        if let Some(fields) = stored.as_object_mut() {
-            fields.remove("identityLabel");
-        }
+        let fields = stored
+            .as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("expected a pairing grant"))?;
+        fields.remove("identityLabel");
+        assert!(serde_json::from_value::<ExtensionPairingGrantApproval>(stored.clone()).is_err());
+        assert!(StoredExtensionPairingGrant::decode_json(&stored.to_string()).is_err());
 
-        let grant = StoredExtensionPairingGrant::decode_json(&stored.to_string())?;
-
-        assert_eq!(grant.identity_label, "");
-        assert_eq!(grant.vault_name, "Personal");
+        let mut input = Fixture::refresh_input(PairingSelection::Select);
+        input.grant.identity_label = " ".to_owned();
+        assert!(
+            StoredExtensionPairingGrant::validate_json(&serde_json::to_string(&input.grant)?)
+                .is_err()
+        );
+        assert_eq!(
+            ExtensionPairingState::refresh_grant(input),
+            Err(ExtensionPairingStateError::InvalidGrant)
+        );
         Ok(())
     }
 

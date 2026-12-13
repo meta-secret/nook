@@ -2,17 +2,15 @@
 //!
 //! Every paired vault becomes one section, even when the page needs none of
 //! its matches. Identities keep the order of their first vault in the pairing
-//! grants, named identities before grants without a recorded identity, and an
-//! identity's vaults stay adjacent in grant order. Rows sort inside their
-//! section by kind, then title, then account.
+//! grants. Each identity's vaults stay adjacent in grant order. Rows sort
+//! inside their section by kind, then title, then account.
 
 use super::page_need::SiteSecretRelevance;
-use super::row_presentation::SiteSecretNaming;
 use super::{
-    SitePageNeed, SiteSecretAccount, SiteSecretIdentity, SiteSecretIdentityHeader,
-    SiteSecretIdentityName, SiteSecretItemId, SiteSecretKind, SiteSecretListing,
-    SiteSecretListingSummary, SiteSecretMessageKey, SiteSecretRow, SiteSecretSection,
-    SiteSecretSectionContent, SiteSecretTitle, SiteSecretVault, SiteSecretVaultLabel,
+    SitePageNeed, SiteSecretAccount, SiteSecretIdentity, SiteSecretItemId, SiteSecretKind,
+    SiteSecretListing, SiteSecretListingSummary, SiteSecretMessageKey, SiteSecretRow,
+    SiteSecretSection, SiteSecretSectionContent, SiteSecretTitle, SiteSecretVault,
+    SiteSecretVaultLabel,
 };
 use nook_i18n::keys;
 
@@ -91,7 +89,7 @@ impl SiteSecretVault {
             })
             .collect();
         let section = SiteSecretSection {
-            identity: SiteSecretIdentityHeader::from(identity.name.clone()),
+            identity: identity.name.clone(),
             vault: SiteSecretVaultLabel::from(vault_name),
             content: SiteSecretSectionContent::of(rows),
             vault_store_id,
@@ -138,23 +136,11 @@ impl SiteSecretSectionGrouping {
         self
     }
 
-    /// Named identities keep their first-appearance order; grants without a
-    /// recorded identity come last. Without a row in any section, the summary
-    /// carries the page need's empty state.
+    /// Preserve first-appearance order while keeping each identity's vaults together.
     pub(super) fn listing(self, need: SitePageNeed) -> SiteSecretListing {
-        let (named, unnamed): (
-            Vec<SiteSecretIdentitySections>,
-            Vec<SiteSecretIdentitySections>,
-        ) = self.identities.into_iter().partition(|group| {
-            let SiteSecretIdentityName(name) = &group.identity.name;
-            match SiteSecretNaming::of(name) {
-                SiteSecretNaming::Named => true,
-                SiteSecretNaming::Unnamed => false,
-            }
-        });
-        let sections: Vec<SiteSecretSection> = named
+        let sections: Vec<SiteSecretSection> = self
+            .identities
             .into_iter()
-            .chain(unnamed)
             .flat_map(|group| group.sections)
             .collect();
         let summary = match sections.iter().find(|section| match section.content {
@@ -175,8 +161,8 @@ impl SiteSecretSectionGrouping {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        SiteSecretIdentityDevice, SiteSecretItem, SiteSecretListingRequest, SiteSecretMatches,
-        SiteSecretSavedHost, SiteSecretVaultName, SiteSecretVaults,
+        SiteSecretIdentityDevice, SiteSecretIdentityName, SiteSecretItem, SiteSecretListingRequest,
+        SiteSecretMatches, SiteSecretSavedHost, SiteSecretVaultName, SiteSecretVaults,
     };
     use super::*;
     use nook_auth2::{SecretId, StoreId};
@@ -208,7 +194,7 @@ mod tests {
     #[derive(Debug, PartialEq, Eq)]
     struct SectionHeading {
         store: StoreId,
-        identity: SiteSecretIdentityHeader,
+        identity: SiteSecretIdentityName,
         vault: SiteSecretVaultLabel,
     }
 
@@ -296,45 +282,37 @@ mod tests {
     }
 
     #[test]
-    fn sections_follow_grant_order_with_identity_vaults_adjacent_and_unnamed_last()
-    -> anyhow::Result<()> {
+    fn sections_follow_grant_order_with_identity_vaults_adjacent() -> anyhow::Result<()> {
         let scenario = SectionScenario {
             page_need: SitePageNeed::Credentials,
             vaults: vec![
-                VaultFixture {
-                    store: "store_SMypl8K0w9a",
-                    vault_name: "old",
-                    device: "device-old",
-                    identity: "",
-                    items: vec![ItemFixture::login("secret_a")],
-                },
                 VaultFixture {
                     store: "store_SMypl8K0w9b",
                     vault_name: "one",
                     device: "device-p",
                     identity: "Personal",
-                    items: vec![ItemFixture::login("secret_b")],
+                    items: vec![ItemFixture::login("secret_b0000000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9c",
                     vault_name: "two",
                     device: "device-w",
                     identity: "work",
-                    items: vec![ItemFixture::login("secret_c")],
+                    items: vec![ItemFixture::login("secret_c0000000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9d",
                     vault_name: "three",
                     device: "device-p",
                     identity: "Personal",
-                    items: vec![ItemFixture::login("secret_d")],
+                    items: vec![ItemFixture::login("secret_d0000000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9e",
                     vault_name: "twin",
                     device: "device-x",
                     identity: "Personal",
-                    items: vec![ItemFixture::login("secret_e")],
+                    items: vec![ItemFixture::login("secret_e0000000000")],
                 },
             ],
         };
@@ -348,7 +326,6 @@ mod tests {
             "store_SMypl8K0w9d",
             "store_SMypl8K0w9c",
             "store_SMypl8K0w9e",
-            "store_SMypl8K0w9a",
         ]
         .into_iter()
         .map(StoreId::parse)
@@ -358,8 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn section_headers_carry_identity_and_vault_labels_with_unnamed_fallbacks() -> anyhow::Result<()>
-    {
+    fn headers_keep_the_identity_name_even_for_unnamed_vaults() -> anyhow::Result<()> {
         let scenario = SectionScenario {
             page_need: SitePageNeed::AnySiteSecret,
             vaults: vec![
@@ -377,13 +353,6 @@ mod tests {
                     identity: "work",
                     items: vec![],
                 },
-                VaultFixture {
-                    store: "store_SMypl8K0w9c",
-                    vault_name: "old",
-                    device: "device-old",
-                    identity: "",
-                    items: vec![],
-                },
             ],
         };
         assert_eq!(
@@ -391,33 +360,18 @@ mod tests {
             [
                 SectionHeading {
                     store: StoreId::parse("store_SMypl8K0w9a")?,
-                    identity: SiteSecretIdentityHeader::Named {
-                        name: SiteSecretIdentityName::from("Personal".to_owned()),
-                    },
+                    identity: SiteSecretIdentityName::from("Personal".to_owned()),
                     vault: SiteSecretVaultLabel::Named {
                         name: SiteSecretVaultName::from("test".to_owned()),
                     },
                 },
                 SectionHeading {
                     store: StoreId::parse("store_SMypl8K0w9b")?,
-                    identity: SiteSecretIdentityHeader::Named {
-                        name: SiteSecretIdentityName::from("work".to_owned()),
-                    },
+                    identity: SiteSecretIdentityName::from("work".to_owned()),
                     vault: SiteSecretVaultLabel::Unnamed {
                         message_key: SiteSecretMessageKey::catalog(
                             keys::LoginKey::VaultPickerUnnamed,
                         ),
-                    },
-                },
-                SectionHeading {
-                    store: StoreId::parse("store_SMypl8K0w9c")?,
-                    identity: SiteSecretIdentityHeader::Unnamed {
-                        message_key: SiteSecretMessageKey::catalog(
-                            keys::ExtensionKey::CompanionOtherVaults,
-                        ),
-                    },
-                    vault: SiteSecretVaultLabel::Named {
-                        name: SiteSecretVaultName::from("old".to_owned()),
                     },
                 },
             ]
@@ -435,7 +389,7 @@ mod tests {
                     vault_name: "bynull",
                     device: "device-p",
                     identity: "Personal",
-                    items: vec![ItemFixture::login("secret_login")],
+                    items: vec![ItemFixture::login("secret_login000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9b",
@@ -451,7 +405,7 @@ mod tests {
                     identity: "work",
                     items: vec![ItemFixture {
                         kind: SiteSecretKind::Authenticator,
-                        id: "secret_totp",
+                        id: "secret_totp0000000",
                         title: "Namecheap",
                         account: "bynull",
                     }],
@@ -491,13 +445,13 @@ mod tests {
                 items: vec![
                     ItemFixture {
                         kind: SiteSecretKind::Authenticator,
-                        id: "secret_z",
+                        id: "secret_z0000000000",
                         title: "zeta",
                         account: "bynull",
                     },
                     ItemFixture {
                         kind: SiteSecretKind::Authenticator,
-                        id: "secret_a",
+                        id: "secret_a0000000000",
                         title: "Alpha",
                         account: "bynull",
                     },
@@ -507,7 +461,7 @@ mod tests {
         .only_section_secrets()?;
         assert_eq!(
             secrets,
-            ["secret_a", "secret_z"].map(SecretId::from_vault_record)
+            ["secret_a0000000000", "secret_z0000000000"].map(SecretId::from_vault_record)
         );
         Ok(())
     }
@@ -524,15 +478,15 @@ mod tests {
                 items: vec![
                     ItemFixture {
                         account: "zed",
-                        ..ItemFixture::login("secret_zed")
+                        ..ItemFixture::login("secret_zed00000000")
                     },
                     ItemFixture {
                         account: "bynull",
-                        ..ItemFixture::login("secret_bynull")
+                        ..ItemFixture::login("secret_bynull00000")
                     },
                     ItemFixture {
                         account: "Alice",
-                        ..ItemFixture::login("secret_alice")
+                        ..ItemFixture::login("secret_alice000000")
                     },
                 ],
             }],
@@ -540,7 +494,12 @@ mod tests {
         .only_section_secrets()?;
         assert_eq!(
             secrets,
-            ["secret_alice", "secret_bynull", "secret_zed"].map(SecretId::from_vault_record)
+            [
+                "secret_alice000000",
+                "secret_bynull00000",
+                "secret_zed00000000"
+            ]
+            .map(SecretId::from_vault_record)
         );
         Ok(())
     }

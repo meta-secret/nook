@@ -30,8 +30,7 @@ impl From<String> for PairingStorageJson {
     }
 }
 
-/// The canonical vault identifier, re-exported under the pairing vocabulary.
-pub use nook_auth2::{StoreId, StoreId as PairingVaultId};
+pub use nook_auth2::StoreId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields)]
@@ -131,7 +130,7 @@ mod tests {
         fn request(stored_json: String) -> ExtensionGrantAuthorityRequest {
             ExtensionGrantAuthorityRequest {
                 stored_json: stored_json.into(),
-                vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                vault_store_id: StoreId::before_genesis_placeholder(),
                 active_vault: ExtensionActiveVaultScope::NoActiveVault,
             }
         }
@@ -143,7 +142,7 @@ mod tests {
                 device_public_key: "age1test".to_owned(),
                 device_signing_public_key: "signing-test".to_owned(),
                 device_label: "Nook Extension".to_owned(),
-                vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
                 identity_label: "Personal identity".to_owned(),
                 approved_at: super::super::ExtensionPairingApprovalEpochMilliseconds::MINIMUM,
@@ -170,11 +169,11 @@ mod tests {
     fn absent_grant_closes_only_the_exact_active_vault() -> anyhow::Result<()> {
         for (vault, expected) in [
             (
-                PairingVaultId::before_genesis_placeholder(),
+                StoreId::before_genesis_placeholder(),
                 ExtensionGrantAuthority::MissingActiveAuthority,
             ),
             (
-                PairingVaultId::parse("store_lmnopqrstuv")?,
+                StoreId::parse("store_lmnopqrstuv")?,
                 ExtensionGrantAuthority::NoMatchingAuthority,
             ),
         ] {
@@ -209,9 +208,7 @@ mod tests {
         let grant = Fixture::grant();
         let mut entries = Map::new();
         entries.insert(
-            StoredExtensionPairingGrant::storage_key_for(
-                &PairingVaultId::before_genesis_placeholder(),
-            ),
+            StoredExtensionPairingGrant::storage_key_for(&StoreId::before_genesis_placeholder()),
             serde_json::to_value(&grant)?,
         );
         entries.insert("unrelated".to_owned(), Value::Null);
@@ -225,14 +222,12 @@ mod tests {
     #[test]
     fn rejects_mismatched_key_and_incomplete_grant() -> anyhow::Result<()> {
         let mut mismatched = Fixture::grant();
-        mismatched.vault_store_id = PairingVaultId::parse("store_lmnopqrstuv")?;
+        mismatched.vault_store_id = StoreId::parse("store_lmnopqrstuv")?;
         let mut incomplete = Fixture::grant();
         incomplete.scopes.clear();
         for grant in [mismatched, incomplete] {
             let entries = HashMap::from([(
-                StoredExtensionPairingGrant::storage_key_for(
-                    &PairingVaultId::before_genesis_placeholder(),
-                ),
+                StoredExtensionPairingGrant::storage_key_for(&StoreId::before_genesis_placeholder()),
                 grant,
             )]);
             assert_eq!(
@@ -264,12 +259,12 @@ mod tests {
         let response = serde_json::to_string(&outcome)?;
         assert_eq!(
             GrantAuthorityResponseJson::from(response.clone())
-                .decode(&PairingVaultId::before_genesis_placeholder())?,
+                .decode(&StoreId::before_genesis_placeholder())?,
             outcome
         );
         assert!(
             GrantAuthorityResponseJson::from(response)
-                .decode(&PairingVaultId::parse("store_lmnopqrstuv")?)
+                .decode(&StoreId::parse("store_lmnopqrstuv")?)
                 .is_err()
         );
         Ok(())
