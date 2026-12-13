@@ -198,8 +198,12 @@ impl Inventory {
 #[derive(Clone, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(try_from = "String")]
 struct GitSha(String);
+#[derive(Debug, thiserror::Error)]
+#[error("Invalid Git object ID")]
+struct InvalidGitObjectId;
+
 impl TryFrom<String> for GitSha {
-    type Error = &'static str;
+    type Error = InvalidGitObjectId;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         if value.len() == 40
             && value
@@ -208,7 +212,7 @@ impl TryFrom<String> for GitSha {
         {
             Ok(Self(value))
         } else {
-            Err("Invalid Git object ID")
+            Err(InvalidGitObjectId)
         }
     }
 }
@@ -459,7 +463,10 @@ mod tests {
             "a".repeat(39),
             "../".repeat(14),
         ] {
-            assert!(GitSha::try_from(invalid.clone()).is_err());
+            assert!(matches!(
+                GitSha::try_from(invalid.clone()),
+                Err(InvalidGitObjectId)
+            ));
             assert!(serde_json::from_str::<GitSha>(&serde_json::to_string(&invalid)?).is_err());
         }
         for body in ["[]", "[{}]", "not-json"] {

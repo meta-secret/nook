@@ -158,10 +158,10 @@ impl NookVaultManager {
 }
 
 impl NookVaultManager {
-    pub(in crate::manager) fn local_identity_label(label: &str) -> Result<String, &'static str> {
+    pub(in crate::manager) fn local_identity_label(label: &str) -> Result<String, NookError> {
         let label = label.trim();
         if label.is_empty() {
-            return Err("Identity label cannot be empty.");
+            return Err(NookError::EmptyLocalIdentityLabel);
         }
         Ok(label.to_owned())
     }
@@ -173,8 +173,7 @@ impl NookVaultManager {
         &mut self,
         label: &str,
     ) -> Result<(), NookError> {
-        let label = Self::local_identity_label(label)
-            .map_err(|error| NookError::Database(error.to_owned()))?;
+        let label = Self::local_identity_label(label)?;
         Self::ensure_no_pending_vault_creation().await?;
         self.device.pending_local_identity_label = LocalIdentityCreation::Creating(label);
         Ok(())
@@ -276,7 +275,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn cancelled_creation_leaves_no_pending_identity() -> Result<(), &'static str> {
+    fn cancelled_creation_leaves_no_pending_identity() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
         manager.device.pending_local_identity_label =
             LocalIdentityCreation::Creating(NookVaultManager::local_identity_label("Work")?);
@@ -299,10 +298,10 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn empty_identity_labels_are_rejected() {
-        assert_eq!(
+        assert!(matches!(
             NookVaultManager::local_identity_label("   "),
-            Err("Identity label cannot be empty.")
-        );
+            Err(NookError::EmptyLocalIdentityLabel)
+        ));
     }
 
     #[wasm_bindgen_test]

@@ -94,7 +94,7 @@ mod application_url_tests {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_connect_intent_permits_empty_remote_genesis(
     intent_name: &str,
 ) -> Result<bool, crate::NookRejection> {
-    let intent = VaultConnectIntent::parse(intent_name).map_err(|error| NookError::invariant(&error))?;
+    let intent = VaultConnectIntent::parse(intent_name)?;
     Ok(intent.permits_empty_remote_genesis())
 }
 
