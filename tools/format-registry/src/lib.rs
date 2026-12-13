@@ -84,21 +84,16 @@ impl CompiledTypes {
                 )));
             };
             let changes: Vec<TypeChange> = read_history(&path)?;
-            let revisions = object
-                .historical
-                .iter()
-                .map(HistoricalPayload::archive_version)
-                .chain(std::iter::once(version.clone()));
             match changes.last() {
                 Some(head)
                     if head.operation != ChangeOperation::Retired
                         && changes
                             .iter()
                             .map(|entry| entry.version.clone())
-                            .eq(revisions) => {}
+                            .eq(object.archive_versions()) => {}
                 _ => {
                     return Err(RegistryError::Invalid(format!(
-                        "{id}: history must match all compiled revisions through {version}"
+                        "{id}: history must match archived and compiled revisions through {version}"
                     )));
                 }
             }
@@ -277,6 +272,31 @@ mod tests {
             compiled.check_membership(linked),
             Err(RegistryError::Invalid(message)) if message.contains("duplicate registration vault-name")
         ));
+    }
+
+    #[test]
+    fn only_the_two_keyring_families_keep_an_archive_only_v1() {
+        let v1 = ObjectVersion::new(1);
+        let v2 = ObjectVersion::new(2);
+        let mut payload = Unused::discovered();
+        payload.version = v2;
+        for id in [
+            ObjectId::LocalIdentityKeyring,
+            ObjectId::WrappedDeviceIdentity,
+        ] {
+            payload.id = id;
+            assert!(
+                payload
+                    .archive_versions()
+                    .eq([v1, v2].map(TypeRecord::archive_version))
+            );
+        }
+        payload.id = ObjectId::StoredVaultYaml;
+        assert!(
+            payload
+                .archive_versions()
+                .eq([TypeRecord::archive_version(v2)])
+        );
     }
 
     #[test]

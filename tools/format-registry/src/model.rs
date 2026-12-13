@@ -78,6 +78,23 @@ pub struct DiscoveredType {
     pub wire: Value,
 }
 
+impl DiscoveredType {
+    /// Both V1 writers stay in the permanent history. Neither has a live
+    /// decoder. All subsequent revisions still require a compiled payload.
+    pub(crate) fn archive_versions(&self) -> impl Iterator<Item = Version> {
+        let retired = matches!(
+            self.id,
+            ObjectId::LocalIdentityKeyring | ObjectId::WrappedDeviceIdentity
+        )
+        .then_some(ObjectVersion::new(1));
+        retired
+            .into_iter()
+            .chain(self.historical.iter().map(|payload| payload.version))
+            .chain(std::iter::once(self.version))
+            .map(TypeRecord::archive_version)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct HistoricalPayload {
     pub archive_path: String,
