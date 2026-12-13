@@ -35,7 +35,7 @@ impl VaultGenerationValueV1 {
 enum Layout {
     Released {
         #[serde(flatten)]
-        _shape: Entries,
+        _shape: Released,
         #[serde(flatten)]
         keyring: LocalIdentityKeyringV1,
     },
@@ -55,7 +55,7 @@ enum Layout {
 enum Tagged<T> {
     Object {
         #[serde(rename = "version")]
-        _tag: Text,
+        _tag: String,
         #[serde(rename = "data")]
         _data: T,
     },
@@ -63,13 +63,19 @@ enum Tagged<T> {
 
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-enum Entries {
-    Released {
+enum Released {
+    Object {
         #[serde(rename = "version")]
         _number: ObjectVersion,
         #[serde(rename = "entries")]
         _entries: Vec<Entry>,
     },
+}
+
+// The selected payload owns its field set, so a new family member can add fields.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Entries {
     Payload {
         #[serde(rename = "entries")]
         _entries: Vec<Entry>,
@@ -94,24 +100,25 @@ enum Entry {
 enum Protection {
     Object {
         #[serde(rename = "protection")]
-        _tag: Text,
+        _tag: String,
     },
-}
-
-#[derive(Deserialize)]
-#[serde(from = "String")]
-struct Text;
-
-impl From<String> for Text {
-    fn from(_: String) -> Self {
-        Self
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use nook_auth2::WrappedDeviceIdentity;
+
+    #[test]
+    fn tagged_payload_owns_its_allowed_fields() {
+        let raw = r#"{"version":"V2","data":{"entries":[],"extra":true}}"#;
+        assert!(serde_json::from_str::<Tagged<Entries>>(raw).is_ok());
+        assert!(
+            VaultGenerationValueV1::Text(raw.into())
+                .read_keyring()
+                .is_err()
+        );
+    }
 
     #[test]
     fn keyring_rejects_unsupported_and_malformed_envelopes() {
