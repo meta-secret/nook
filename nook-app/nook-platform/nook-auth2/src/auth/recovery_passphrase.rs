@@ -16,7 +16,7 @@ mod seal;
 mod words;
 
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use std::fmt;
 
@@ -58,7 +58,7 @@ impl VersionFamily for RecoveryStrengthVersions {
     type Current = RecoveryStrengthV1;
     const ID: ObjectId = ObjectId::RecoveryStrength;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

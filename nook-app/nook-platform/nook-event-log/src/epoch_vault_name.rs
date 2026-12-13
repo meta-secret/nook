@@ -6,7 +6,7 @@
 )]
 
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::OpaqueCiphertext;
 use serde::ser::Error as _;
@@ -38,7 +38,7 @@ impl VersionFamily for EpochVaultNameVersions {
     const ID: ObjectId = ObjectId::EpochVaultName;
     type Current = EpochVaultNameV1;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }

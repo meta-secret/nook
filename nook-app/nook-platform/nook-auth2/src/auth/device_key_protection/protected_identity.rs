@@ -15,7 +15,7 @@ use super::{
     Zeroize, Zeroizing,
 };
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use strum::{EnumString, IntoStaticStr};
 
@@ -49,7 +49,7 @@ impl VersionFamily for WrappedDeviceIdentityVersions {
     type Current = WrappedDeviceIdentityV2;
     const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::storage::ResumeEvidence;
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -42,7 +42,7 @@ impl VersionFamily for GitHubCheckpointVersions {
     type Current = GitHubCheckpointV1;
     const ID: ObjectId = ObjectId::GitHubCheckpoint;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(payload) => VersionedObject::version_of(payload),
         }
@@ -239,7 +239,7 @@ mod tests {
         };
         let encoded = serde_json::to_vec(&original)?;
         let decoded: GitHubCheckpointVersions = serde_json::from_slice(&encoded)?;
-        assert_eq!(decoded.version(), ObjectVersion::new(1));
+        assert_eq!(decoded.version(), Ok(ObjectVersion::new(1)));
         assert_eq!(serde_json::to_vec(&decoded)?, encoded);
         let current = decoded.curr();
         assert!(current.target == original.target);

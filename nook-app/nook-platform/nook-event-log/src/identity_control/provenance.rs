@@ -3,7 +3,7 @@
 
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
 use serde::{Deserialize, Serialize};
@@ -150,7 +150,7 @@ impl VersionFamily for CreationRpIdVersions {
     const ID: ObjectId = ObjectId::CreationRpId;
     type Current = CreationRpIdV1;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -183,7 +183,7 @@ impl VersionFamily for IdentityProvenanceVersions {
     const ID: ObjectId = ObjectId::IdentityProvenance;
     type Current = IdentityProvenanceV2;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

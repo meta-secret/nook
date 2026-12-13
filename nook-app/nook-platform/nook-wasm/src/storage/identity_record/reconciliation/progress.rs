@@ -7,7 +7,7 @@
 use super::super::marker::PendingMarker;
 use super::NookError;
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use nook_core::{AgeArmoredCiphertext, IdentityVaultEventId, StoreId};
 
@@ -35,7 +35,7 @@ impl VersionFamily for PendingIdentityReconciliationVersions {
     type Current = PendingIdentityReconciliationV2;
     const ID: ObjectId = ObjectId::PendingIdentityReconciliation;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
         }

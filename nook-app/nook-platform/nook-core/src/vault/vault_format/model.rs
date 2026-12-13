@@ -1,5 +1,5 @@
 use nook_app_common::{
-    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionError, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +40,7 @@ impl VersionFamily for VaultStoreIdentityVersions {
     type Current = VaultStoreIdentityV1;
     const ID: ObjectId = ObjectId::VaultStoreIdentity;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
@@ -89,7 +89,7 @@ impl VersionFamily for VaultNameVersions {
     type Current = VaultNameV1;
     const ID: ObjectId = ObjectId::VaultName;
 
-    fn version(&self) -> ObjectVersion {
+    fn version(&self) -> Result<ObjectVersion, VersionError> {
         match self {
             Self::V1(value) => VersionedObject::version_of(value),
         }
