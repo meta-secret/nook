@@ -491,7 +491,6 @@ pub mod versioned {
     pub trait Versioned: Sized {
         type Family;
         const VERSION: ObjectVersion;
-        fn upgrade<T: Versioned<Family = Self::Family> + From<Self>>(self) -> T { T::from(self) }
     }
     pub trait VersionFamily: Sized {
         const ID: ObjectId;
@@ -566,9 +565,10 @@ struct Foreign;
                 .collect())
         };
         let before = discover(source)?;
-        let curr = "match self { Self::V1(child) => child.upgrade(), Self::V2(child) => child }";
+        let curr =
+            "match self { Self::V1(child) => ChildV2::from(child), Self::V2(child) => child }";
         let advance = r#"fn advance(self) -> Self {
-        match self { Self::V1(child) => Self::V2(child.upgrade()), current @ Self::V2(_) => current }
+        match self { Self::V1(child) => Self::V2(ChildV2::from(child)), current @ Self::V2(_) => current }
     }"#;
         let upgraded = source
             .replace("V1(ChildV1)", "V1(ChildV1), V2(ChildV2)")
@@ -615,7 +615,7 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
             );
         }
         let missing_conversion = upgraded
-            .replace("child.upgrade()", "ChildV2::Named(child.0)")
+            .replace("ChildV2::from(child)", "ChildV2::Named(child.0)")
             .replace("impl From<ChildV1> for ChildV2 { fn from(value: ChildV1) -> Self { Self::Named(value.0) } }", "");
         for (candidate, reason) in [
             (
@@ -915,10 +915,10 @@ impl VersionFamily for RootVersions {
     const ID: ObjectId = ObjectId::KeyringMountTarget;
     type Current = RootV2;
     fn curr(self) -> Current<Self> {
-        match self { Self::V1(old) => old.upgrade(), Self::V2(value) => value }
+        match self { Self::V1(old) => RootV2::from(old), Self::V2(value) => value }
     }
     fn advance(self) -> Self {
-        match self { Self::V1(old) => Self::V2(old.upgrade()), current @ Self::V2(_) => current }
+        match self { Self::V1(old) => Self::V2(RootV2::from(old)), current @ Self::V2(_) => current }
     }
 }
 impl From<RootV1> for RootV2 {

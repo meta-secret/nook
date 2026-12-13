@@ -15,21 +15,11 @@ use nook_app_common::{Versioned, VersionedObject};
 /// let _ = RecordTypeDeclarationV1::descriptor();
 /// ```
 ///
-/// An upgrade cannot reuse its own revision, even through the identity conversion.
-///
-/// ```compile_fail,E0080
-/// use nook_app_common::Versioned;
-/// use nook_auth2::RecordTypeDeclarationV1;
-/// let _: RecordTypeDeclarationV1 = RecordTypeDeclarationV1::Undeclared.upgrade();
-/// ```
-///
-/// A migration step requires a conversion in the requested direction.
 /// The current declaration cannot be downgraded to the signed scalar.
 ///
 /// ```compile_fail,E0277
-/// use nook_app_common::Versioned;
 /// use nook_auth2::{RecordTypeDeclarationV1, RecordTypeDeclarationV2};
-/// let _: RecordTypeDeclarationV1 = RecordTypeDeclarationV2::Undeclared.upgrade();
+/// let _: RecordTypeDeclarationV1 = RecordTypeDeclarationV2::Undeclared.into();
 /// ```
 pub struct VersionedTypes;
 

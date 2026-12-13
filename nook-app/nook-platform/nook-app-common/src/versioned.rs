@@ -293,29 +293,6 @@ pub trait Versioned: Sized + 'static {
     const VERSION: ObjectVersion;
     type Family: VersionFamily;
 
-    /// Convert to a strictly newer concrete payload of the same family.
-    /// A conversion alone cannot authorize crossing family boundaries.
-    ///
-    /// ```compile_fail,E0271
-    /// use nook_app_common::Versioned;
-    /// fn unrelated<A: Versioned, B: Versioned + From<A>>(value: A) -> B {
-    ///     value.upgrade()
-    /// }
-    /// ```
-    #[must_use]
-    fn upgrade<T>(self) -> T
-    where
-        T: Versioned<Family = Self::Family> + From<Self>,
-    {
-        const {
-            assert!(
-                T::VERSION.get() > Self::VERSION.get(),
-                "object versions must strictly increase"
-            );
-        }
-        T::from(self)
-    }
-
     #[must_use]
     fn descriptor() -> VersionedObject
     where
@@ -585,8 +562,8 @@ mod tests {
 
         fn advance(self) -> Self {
             match self {
-                Self::V1(value) => Self::V2(value.upgrade()),
-                Self::V2(value) => Self::from(value.upgrade::<ModeV4>()),
+                Self::V1(value) => Self::V2(ModeV2::from(value)),
+                Self::V2(value) => Self::from(ModeV4::from(value)),
                 current @ Self::V4(_) => current,
             }
         }
@@ -601,8 +578,8 @@ mod tests {
 
         fn curr(self) -> Current<Self> {
             match self {
-                Self::V1(value) => value.upgrade::<ModeV2>().upgrade(),
-                Self::V2(value) => value.upgrade(),
+                Self::V1(value) => ModeV4::from(ModeV2::from(value)),
+                Self::V2(value) => ModeV4::from(value),
                 Self::V4(value) => value,
             }
         }
