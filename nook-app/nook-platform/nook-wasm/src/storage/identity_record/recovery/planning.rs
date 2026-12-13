@@ -226,6 +226,7 @@ mod tests {
     use crate::storage::identity_record;
     use crate::storage::{device_access, indexed_db};
     use nook_core::{AppKey, DeviceSigningPublicKey, IdentitySelection};
+    use rexie::TransactionMode;
 
     use super::super::LocalIdentityRecoveryRequest;
     use crate::NookError;
@@ -245,7 +246,7 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn destructive_recovery_forgets_stale_identity_ownership() -> Result<(), NookError> {
+    async fn destructive_recovery_forgets_stale_identity_ownership() -> anyhow::Result<()> {
         NookDatabase::clear_identity_directory_for_test().await?;
         let inaccessible_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let wrapped = NookDatabase::passkey_fixture(&inaccessible_key)?;
@@ -276,11 +277,13 @@ mod tests {
             value: "stale-v2",
         })
         .await?;
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: &marker_v1,
-            value: "stale-v1",
-        })
-        .await?;
+        // Install an unsupported historical fixture outside the current writer.
+        let db = NookDatabase::open_nook_database().await?;
+        let tx = db.transaction(&["vault"], TransactionMode::ReadWrite)?;
+        tx.store("vault")?
+            .put(&"stale-v1".into(), Some(&marker_v1.as_str().into()))
+            .await?;
+        assert!(tx.done().await?.is_committed());
         let keyring = NookDatabase::load_keyring().await?;
         let current_app_id = keyring
             .entries()
@@ -335,7 +338,8 @@ mod tests {
             SimpleGenesisProgress::NotPending
         ));
         recovery.complete().await?;
-        NookDatabase::clear_identity_directory_for_test().await
+        NookDatabase::clear_identity_directory_for_test().await?;
+        Ok(())
     }
 
     #[cfg_attr(

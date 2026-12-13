@@ -11,6 +11,7 @@
 mod fingerprint;
 mod keyring;
 mod migration;
+mod vault_key;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
 use nook_app_common::{
@@ -335,15 +336,6 @@ pub struct VaultGenerationImage {
 }
 
 impl VaultGenerationImage {
-    /// Obsolete singleton rows excluded from both browser storage and generation copies.
-    pub const OBSOLETE_IDENTITY_KEYS: [&'static str; 5] = [
-        "signing_seed",
-        "device_identity_secret",
-        "device_identity_wrapped",
-        "device_id",
-        "identity_record_v1",
-    ];
-
     pub fn from_stores(
         scanned: BTreeMap<VaultGenerationStoreV1, Vec<(String, VaultGenerationValueV1)>>,
     ) -> Result<Self, VaultGenerationMigrationError> {
@@ -389,11 +381,8 @@ impl VaultGenerationImage {
             .stores
             .get(&VaultGenerationStore::Vault)
             .ok_or(VaultGenerationMigrationError::MissingStore)?;
-        if Self::OBSOLETE_IDENTITY_KEYS
-            .into_iter()
-            .any(|key| vault.contains_key(key))
-        {
-            return Err(VaultGenerationMigrationError::InvalidRecord);
+        for key in vault.keys() {
+            Self::validate_vault_key(key)?;
         }
         for (key, value) in self.rows(VaultGenerationStore::Outbox) {
             if key.starts_with("outbox:") {
@@ -409,11 +398,6 @@ impl VaultGenerationImage {
         }
         Self::validate_identity(vault)?;
         for (key, value) in vault {
-            // The v3.0.1 storage policy forbids persisting a plaintext search
-            // catalog. A source outside that policy cannot be cloned.
-            if key.starts_with("secret_search:") {
-                return Err(VaultGenerationMigrationError::InvalidRecord);
-            }
             if key.starts_with("secret_search_v2:") {
                 let envelope = AgeArmoredCiphertext::parse(value.text()?)
                     .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
@@ -684,7 +668,7 @@ mod tests {
         let source = SourceFixture::image(vec![
             (
                 Vault,
-                "secret_search_v2:a:02",
+                "secret_search_v2:store_requestvlt1:02",
                 SourceFixture::text(encrypted.as_str()),
             ),
             (Projections, "projection:a", SourceFixture::text("state")),
@@ -751,30 +735,16 @@ mod tests {
     }
 
     #[test]
-    fn admission_rejects_unprotected_signers_pending_writes_and_unopenable_records()
-    -> anyhow::Result<()> {
+    fn admission_rejects_unknown_rows_pending_writes_and_unopenable_records() -> anyhow::Result<()>
+    {
         use VaultGenerationMigrationError::{InvalidRecord, PendingOutbox};
         use VaultGenerationStoreV1::{Events, Outbox, Vault};
         for (store, key, value, error) in [
-            (Vault, "signing_seed", "unprotected", InvalidRecord),
-            (Vault, "identity_record_v1", "unprotected", InvalidRecord),
-            (Vault, "device_id", "obsolete", InvalidRecord),
-            (
-                Vault,
-                "device_identity_secret",
-                "unprotected",
-                InvalidRecord,
-            ),
-            (
-                Vault,
-                "device_identity_wrapped",
-                "unprotected",
-                InvalidRecord,
-            ),
+            (Vault, "unknown_row", "unrecognized", InvalidRecord),
             (Vault, "secret_search:a", "plaintext", InvalidRecord),
             (
                 Vault,
-                "secret_search_v2:a:02",
+                "secret_search_v2:store_requestvlt1:02",
                 "private-token BEGIN AGE ENCRYPTED FILE",
                 InvalidRecord,
             ),

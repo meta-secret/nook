@@ -1,6 +1,5 @@
 //! `IndexedDB` persistence for the immutable vault event log.
 
-use super::obsolete_identity::ObsoleteIdentity;
 use crate::StoredStringRecord;
 
 use crate::{NookDatabase, NookError};
@@ -208,7 +207,7 @@ impl NookDatabase {
             value,
         } = request;
         if store_name == STORE_VAULT {
-            ObsoleteIdentity::check_key(key)?;
+            Self::check_vault_key(key)?;
         }
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie

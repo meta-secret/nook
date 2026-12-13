@@ -384,7 +384,7 @@ mod tests {
         }
         fn text(image: &VaultGenerationImage) -> Result<&str, Error> {
             match image.rows(VaultGenerationStore::Vault).next() {
-                Some(("order", VaultGenerationValue::Text(text))) => Ok(text),
+                Some(("active_vault_id", VaultGenerationValue::Text(text))) => Ok(text),
                 _ => Err(Error::InvalidRecord),
             }
         }
@@ -434,7 +434,7 @@ mod tests {
     async fn four_edges_one_consent_only_activates_verified_final_image() -> anyhow::Result<()> {
         let source = BrowserFixture::database().await?;
         let target = BrowserFixture::database().await?;
-        BrowserFixture::put(&source, "order", "A").await?;
+        BrowserFixture::put(&source, "active_vault_id", "A").await?;
         const SIGNED: &str =
             include_str!("../../../../nook-core/fixtures/generation/v3.0.1-signed-genesis.yaml");
         const EVENT: &str =
@@ -518,7 +518,7 @@ mod tests {
         let original = BrowserFixture::database().await?;
         let intermediate = BrowserFixture::database().await?;
         let final_db = BrowserFixture::database().await?;
-        BrowserFixture::put(&original, "order", "A").await?;
+        BrowserFixture::put(&original, "active_vault_id", "A").await?;
         let steps = Fixture::STEPS;
         let route = Fixture::route(&steps, One, Five)?;
         let source_image = SimpleGeneration::snapshot(&original).await?;
@@ -527,7 +527,7 @@ mod tests {
             .publish_source(&original, &source_image, &locator)
             .await?;
         // Another release creates its own valid writable intermediate, with different data.
-        BrowserFixture::put(&original, "order", "B").await?;
+        BrowserFixture::put(&original, "active_vault_id", "B").await?;
         Fixture::route(&steps, One, Two)?
             .transfer(
                 &original,
@@ -578,7 +578,7 @@ mod tests {
     -> anyhow::Result<()> {
         let db = BrowserFixture::database().await?;
         assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
-        BrowserFixture::put(&db, "order", "recent-edits").await?;
+        BrowserFixture::put(&db, "active_vault_id", "recent-edits").await?;
         assert!(SimpleGeneration::durable_state(&db).await.is_err());
         assert_eq!(
             Fixture::text(&SimpleGeneration::snapshot(&db).await?)?,

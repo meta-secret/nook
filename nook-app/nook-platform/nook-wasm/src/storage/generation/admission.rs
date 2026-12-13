@@ -1,5 +1,4 @@
 //! Verify pending journals before a candidate database receives or activates them.
-use super::ObsoleteIdentity;
 use super::{
     NookDatabase, NookError, SimpleGeneration, VaultGenerationImage, VaultGenerationStore,
     VaultGenerationValue,
@@ -7,11 +6,28 @@ use super::{
 use crate::storage::identity_record::{
     IdentityReconciliationStore, PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis,
 };
+use js_sys::JsString;
+use wasm_bindgen::{JsCast, JsValue};
 
 impl SimpleGeneration {
+    // Reject unknown rows before requesting their values or clearing a prior
+    // candidate. Both operations run in the same transaction as the key scan.
+    pub(super) fn check_migration_keys(
+        store: VaultGenerationStore,
+        keys: &[JsValue],
+    ) -> Result<(), NookError> {
+        if store == VaultGenerationStore::Vault {
+            for key in keys {
+                let name = key.dyn_ref::<JsString>().ok_or_else(Self::failure)?;
+                NookDatabase::check_vault_key(&Self::text(name)?)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_pending_rows(image: &VaultGenerationImage) -> Result<(), NookError> {
         for (key, row) in image.rows(VaultGenerationStore::Vault) {
-            ObsoleteIdentity::check_key(key)?;
+            NookDatabase::check_vault_key(key)?;
             if key == PENDING_SIMPLE_GENESIS_KEY {
                 PendingSimpleGenesis::decode(Self::journal_text(row)?)?.validate_for_storage()?;
             } else if IdentityReconciliationStore::matches_key(key) {
@@ -40,18 +56,16 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn staging_rejects_standalone_signers_and_unreadable_journals() -> anyhow::Result<()> {
+    fn staging_rejects_unknown_keys_and_unreadable_journals() -> anyhow::Result<()> {
         for key in [
+            "unknown_vault_row",
             PENDING_SIMPLE_GENESIS_KEY,
             "pending_identity_reconciliation_v1:retired",
-            "pending_identity_reconciliation_v2:current",
+            "pending_identity_reconciliation_v2:store_requestvlt1",
             SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
             "sentinel_genesis_share_catalog",
-            "sentinel_genesis_share:store:device",
-        ]
-        .into_iter()
-        .chain(VaultGenerationImage::OBSOLETE_IDENTITY_KEYS)
-        {
+            "sentinel_genesis_share:store_requestvlt1:0123456789abcdef",
+        ] {
             let mut stores = VaultGenerationStore::ALL
                 .into_iter()
                 .map(|store| (store, Vec::new()))
@@ -66,6 +80,36 @@ mod tests {
             let image = VaultGenerationImage::from_stores(stores)?;
             assert!(SimpleGeneration::validate_pending_rows(&image).is_err());
         }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod browser_tests {
+    use super::super::browser_tests::BrowserFixture;
+    use super::*;
+    use rexie::TransactionMode;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    async fn unknown_vault_row_blocks_copy_and_restaging_without_erasure() -> anyhow::Result<()> {
+        let candidate = BrowserFixture::database().await?;
+        let empty = SimpleGeneration::snapshot(&candidate).await?;
+        SimpleGeneration::stage(&candidate, &empty, "source").await?;
+        BrowserFixture::put(&candidate, "unknown_row", "preserved").await?;
+        assert!(SimpleGeneration::snapshot(&candidate).await.is_err());
+        assert!(
+            SimpleGeneration::stage(&candidate, &empty, "source")
+                .await
+                .is_err()
+        );
+        let tx = candidate.transaction(&["vault"], TransactionMode::ReadOnly)?;
+        let value = tx.store("vault")?.get("unknown_row".into()).await?;
+        assert_eq!(
+            value.and_then(|row| row.as_string()).as_deref(),
+            Some("preserved")
+        );
+        assert!(tx.done().await?.is_committed());
         Ok(())
     }
 }

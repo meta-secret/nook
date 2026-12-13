@@ -531,7 +531,6 @@ mod tests {
             "PRIVATE VAULT YAML",
         )
         .await?;
-        Fixture::put(&original, "vault", "signing_seed", "PRIVATE NEVER READ").await?;
         Fixture::put(&original, "vault", LOCAL_IDENTITY_KEYRING_KEY, &keyring).await?;
         Fixture::put(&target, CONTROL, STATE, "staged").await?;
         let observed = Fixture::observe(&base, &later).await?;

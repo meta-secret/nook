@@ -1,7 +1,6 @@
 //! Upgrade the Simple app's local storage layout without mutating signed events,
 //! wrapped keys or existing browser vault rows. The v3.0.1 build reads its native layout.
 use super::NookDatabase;
-use super::obsolete_identity::ObsoleteIdentity;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_app_common::{Current, ObjectVersion, Versioned};
@@ -201,7 +200,6 @@ impl SimpleGeneration {
 
     pub(crate) async fn status() -> Result<SimpleVaultMigrationStatus, NookError> {
         Self::require_simple()?;
-        ObsoleteIdentity::before_open().await?;
         if !Self::uses_isolated_layout() {
             return Ok(SimpleVaultMigrationStatus::Ready);
         }
@@ -210,7 +208,6 @@ impl SimpleGeneration {
 
     pub(crate) async fn migrate() -> Result<(), NookError> {
         Self::require_simple()?;
-        ObsoleteIdentity::before_upgrade().await?;
         if !Self::uses_isolated_layout() {
             return Ok(());
         }
@@ -284,7 +281,7 @@ impl SimpleGeneration {
                 .get_all_keys(None, None)
                 .await
                 .map_err(Self::database_error)?;
-            ObsoleteIdentity::check_migration_keys(store, &keys)?;
+            Self::check_migration_keys(store, &keys)?;
             let values = records
                 .get_all(None, None)
                 .await
@@ -360,7 +357,15 @@ impl SimpleGeneration {
             GenerationState::Active | GenerationState::Retained(_) | GenerationState::Retired => {
                 return Err(Self::failure());
             }
-            GenerationState::Staged => {}
+            GenerationState::Staged => {
+                let keys = tx
+                    .store("vault")
+                    .map_err(Self::database_error)?
+                    .get_all_keys(None, None)
+                    .await
+                    .map_err(Self::database_error)?;
+                Self::check_migration_keys(VaultGenerationStore::Vault, &keys)?;
+            }
             GenerationState::Empty => Self::require_empty(tx).await?,
         }
         for name in VaultGenerationStore::ALL {
@@ -689,7 +694,7 @@ pub(super) mod browser_tests {
         BrowserFixture::route()?
             .publish_source(&source, &original, &locator)
             .await?;
-        BrowserFixture::put(&candidate, "changed", "value").await?;
+        BrowserFixture::put(&candidate, "active_vault_id", "changed").await?;
         assert!(
             BrowserFixture::route()?
                 .decide(
@@ -855,7 +860,7 @@ pub(super) mod browser_tests {
         let legacy = BrowserFixture::database().await?;
         let staged = BrowserFixture::database().await?;
         let retired = BrowserFixture::database().await?;
-        BrowserFixture::put(&legacy, "device_id", "legacy").await?;
+        BrowserFixture::put(&legacy, "active_vault_id", "original").await?;
         BrowserFixture::mark(&staged, &GenerationState::Staged).await?;
         BrowserFixture::retain(&retired).await?;
         let names = [legacy.name(), staged.name(), retired.name()];
