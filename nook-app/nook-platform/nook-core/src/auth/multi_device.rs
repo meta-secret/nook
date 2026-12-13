@@ -595,20 +595,32 @@ mod tests {
             "2026-07-14T00:00:00Z",
         )?;
         let approval_id = approval.id()?;
-        match graph.insert(crate::EventGraphInsert {
-            event: approval,
-            expected_store_id: store_id.as_str(),
-        }) {
-            Ok(inserted) => {
-                graph = inserted.graph;
-                Ok(inserted.status)
-            }
-            Err(rejected) => {
-                graph = rejected.graph;
-                Err(rejected.cause)
-            }
-        }?;
+        graph = graph
+            .insert(EventGraphInsert {
+                event: approval,
+                expected_store_id: store_id.as_str(),
+            })?
+            .graph;
 
+        let (other_signing, _) = SigningIdentity::generate()?;
+        let unauthorized = Fixtures::signed_event(
+            &other_signing,
+            &store_id,
+            vec![approval_id.clone()],
+            vec![VaultOperation::SentinelParticipantEnrolled {
+                device_id: owner.app_id().clone(),
+                encryption_public_key: owner.public_key(),
+                signing_public_key: other_signing.public_key(),
+                label: MemberLabel::from_trusted("Unapproved".to_owned()),
+            }],
+            "2026-07-14T00:00:30Z",
+        )?;
+        let inserted = graph.insert(EventGraphInsert {
+            event: unauthorized,
+            expected_store_id: store_id.as_str(),
+        })?;
+        assert!(matches!(inserted.status, EventInsertStatus::Quarantined(_)));
+        graph = inserted.graph;
         let extension_public_key = extension.public_key();
         let signing_public_key = signing.public_key();
         let extension_access = EventGraphDeviceAccess::new(&graph);
@@ -646,7 +658,6 @@ mod tests {
             projection.project_member_records(&flat, &keys.members_key)?,
             crate::MemberRecordProjection::Unchanged
         );
-        let (other_signing, _) = SigningIdentity::generate()?;
         let other_signing_public_key = other_signing.public_key();
         assert!(
             !extension_access.has_access(&EventGraphDeviceAccessRequest {
@@ -674,19 +685,12 @@ mod tests {
             }],
             "2026-07-14T00:01:00Z",
         )?;
-        match graph.insert(crate::EventGraphInsert {
-            event: revocation,
-            expected_store_id: store_id.as_str(),
-        }) {
-            Ok(inserted) => {
-                graph = inserted.graph;
-                Ok(inserted.status)
-            }
-            Err(rejected) => {
-                graph = rejected.graph;
-                Err(rejected.cause)
-            }
-        }?;
+        graph = graph
+            .insert(EventGraphInsert {
+                event: revocation,
+                expected_store_id: store_id.as_str(),
+            })?
+            .graph;
         assert!(!EventGraphDeviceAccess::new(&graph).has_access(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: extension.app_id(),
