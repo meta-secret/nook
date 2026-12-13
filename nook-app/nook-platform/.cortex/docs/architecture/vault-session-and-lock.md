@@ -120,8 +120,9 @@ It never deletes:
 **Kept on disk**
 
 - `nook_db` vault blobs + registry
-- `nook_db.device_identity_wrapped`
-- WebAuthn credential in the platform authenticator or an existing PIN-wrapped record
+- `local_identity_keyring_v1` in `nook_db`, including each entry's
+  `wrappedAppKey` and sealed signer
+- WebAuthn credential in the platform authenticator
 - `nook_auth` sync provider list and sealed credentials
 
 **Refresh:** `sessionStorage` flag `nook_vault_session_locked` blocks `shouldAutoUnlock()` until the user unlocks again (`markVaultUnlocked()` clears the flag). Device-key vaults still auto-unlock on reload when the user did **not** lock.
@@ -157,9 +158,9 @@ It never deletes:
   - Never auto-create after failed or cancelled authentication. WebAuthn cannot
     reliably distinguish no matching passkey from cancellation, timeout, or
     authenticator refusal.
-- **Known passkey wrapper:** When `device_identity_wrapped` identifies passkey
-  protection, use the gate only for retry or recovery after failed direct
-  authorization.
+- **Known passkey protection:** When the selected keyring entry's
+  `wrappedAppKey` identifies passkey protection, use the gate only for
+  retry or recovery after failed direct authorization.
   - Show authorization only and never render passkey creation.
 - **Visual ownership:** When embedded in `PasskeyAuthOverlay`, let the overlay
   own the only visible border, radius, and elevation.
