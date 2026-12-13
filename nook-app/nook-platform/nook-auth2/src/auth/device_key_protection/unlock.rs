@@ -16,7 +16,7 @@ use super::{
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 pub struct PasskeyIdentityUnlock<'a> {
     pub stored_device_id: &'a str,
@@ -63,14 +63,10 @@ impl WebAuthnUserHandle {
         let mut secret_bytes = Zeroizing::new([0u8; 32]);
         hkdf.expand(DETERMINISTIC_IDENTITY_HKDF_INFO, secret_bytes.as_mut())
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
-        let mut encoded = (DeviceIdentitySecretEncoding {
+        (DeviceIdentitySecretEncoding {
             bytes: secret_bytes.as_ref(),
         })
-        .encode()?;
-        let secret = DeviceIdentitySecret::parse(&encoded)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity);
-        encoded.zeroize();
-        secret
+        .encode()
     }
 
     /// The member's Ed25519 event-signing seed, from the same PRF output as
@@ -83,8 +79,8 @@ impl WebAuthnUserHandle {
         let mut seed_bytes = Zeroizing::new([0u8; 32]);
         hkdf.expand(DETERMINISTIC_SIGNER_HKDF_INFO, seed_bytes.as_mut())
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
-        let encoded = Zeroizing::new(hex::encode(seed_bytes.as_slice()));
-        SigningSeedHex::parse(&encoded).map_err(|_| DeviceKeyProtectionError::KeyDerivation)
+        SigningSeedHex::try_from(hex::encode(seed_bytes.as_slice()))
+            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
 }
 impl WrappedDeviceIdentityV1 {
@@ -298,14 +294,15 @@ mod tests {
         let PasskeyMemberSigner::Derived(seed) = created.signer() else {
             anyhow::bail!("a passkey-derived app key has a derived signer");
         };
-        let (_, app_key_bytes) =
-            bech32::decode(&created.identity_secret().as_str().to_lowercase())?;
+        let encoded = Zeroizing::new(created.identity_secret().as_str().to_lowercase());
+        let (_, app_key_bytes) = bech32::decode(&encoded)?;
+        let app_key_bytes = Zeroizing::new(app_key_bytes);
 
         assert_ne!(
             DETERMINISTIC_SIGNER_HKDF_INFO,
             DETERMINISTIC_IDENTITY_HKDF_INFO
         );
-        assert_ne!(hex::decode(seed.as_str())?, app_key_bytes);
+        assert_ne!(Zeroizing::new(hex::decode(seed.as_str())?), app_key_bytes);
         Ok(())
     }
 

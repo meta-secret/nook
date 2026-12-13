@@ -23,6 +23,58 @@ pub struct VaultCrypto {
 /// factor; this only makes new per-record encryption practical in browser WASM.
 const PROGRAMMATIC_SCRYPT_LOG_N: u8 = 10;
 
+enum AgeEnvelope {
+    Passphrase,
+    Recipient,
+    Invalid,
+}
+
+impl AgeArmoredCiphertext {
+    /// Require a recipient envelope for keys sealed to an app or device.
+    #[must_use]
+    pub fn is_recipient_envelope(raw: &str) -> bool {
+        matches!(AgeEnvelope::inspect(raw), AgeEnvelope::Recipient)
+    }
+
+    /// Check the full framing of a stored age file. Only decryption authenticates it.
+    #[must_use]
+    pub fn is_armored(raw: &str) -> bool {
+        matches!(
+            AgeEnvelope::inspect(raw),
+            AgeEnvelope::Passphrase | AgeEnvelope::Recipient
+        )
+    }
+}
+
+impl AgeEnvelope {
+    fn inspect(text: &str) -> Self {
+        use age::armor::ArmoredReader;
+
+        const BEGIN: &str = "-----BEGIN AGE ENCRYPTED FILE-----";
+        const END: &str = "-----END AGE ENCRYPTED FILE-----";
+        // An age v1 STREAM frame must at least contain its final authentication tag.
+        const FINAL_TAG_BYTES: u64 = 16;
+        let mut lines = text.lines();
+        if lines.next() != Some(BEGIN) || lines.next_back() != Some(END) {
+            return Self::Invalid;
+        }
+        let mut armor = ArmoredReader::new(text.as_bytes());
+        let Ok(decryptor) = age::Decryptor::new_buffered(&mut armor) else {
+            return Self::Invalid;
+        };
+        let kind = if decryptor.is_scrypt() {
+            Self::Passphrase
+        } else {
+            Self::Recipient
+        };
+        // Consume the payload and footer so trailing data cannot hide behind a valid header.
+        match io::copy(&mut armor, &mut io::sink()) {
+            Ok(bytes) if bytes >= FINAL_TAG_BYTES => kind,
+            Ok(_) | Err(_) => Self::Invalid,
+        }
+    }
+}
+
 impl VaultCrypto {
     pub fn new(passphrase: &SymmetricKey) -> VaultCryptoResult<Self> {
         let secret = secrecy::SecretString::from(passphrase.as_str().to_owned());
@@ -48,27 +100,8 @@ impl VaultCrypto {
     /// Check the complete catalog envelope without accessing a key.
     #[must_use]
     pub fn is_search_catalog_envelope(ciphertext: &AgeArmoredCiphertext) -> bool {
-        use age::armor::ArmoredReader;
-
-        const BEGIN: &str = "-----BEGIN AGE ENCRYPTED FILE-----";
-        const END: &str = "-----END AGE ENCRYPTED FILE-----";
-        // An age v1 STREAM frame must at least contain its final authentication tag.
-        const FINAL_TAG_BYTES: u64 = 16;
         let text = ciphertext.as_str();
-        let mut lines = text.lines();
-        if lines.next() != Some(BEGIN) || lines.next_back() != Some(END) || !text.ends_with('\n') {
-            return false;
-        }
-        let mut armor = ArmoredReader::new(text.as_bytes());
-        let Ok(decryptor) = age::Decryptor::new_buffered(&mut armor) else {
-            return false;
-        };
-        if !decryptor.is_scrypt() {
-            return false;
-        }
-        // The decryptor has consumed the header and nonce. The maintained armor
-        // parser must consume the payload, end marker, and the entire input.
-        io::copy(&mut armor, &mut io::sink()).is_ok_and(|bytes| bytes >= FINAL_TAG_BYTES)
+        text.ends_with('\n') && matches!(AgeEnvelope::inspect(text), AgeEnvelope::Passphrase)
     }
 
     pub fn encrypt_value(
@@ -115,11 +148,11 @@ impl VaultCrypto {
             .decrypt(iter::once(&self.identity as &dyn age::Identity))
             .map_err(|e| VaultCryptoError::Decrypt(e.to_string()))?;
 
-        let mut decrypted = String::new();
+        let mut decrypted = zeroize::Zeroizing::new(Vec::new());
         reader
-            .read_to_string(&mut decrypted)
+            .read_to_end(&mut decrypted)
             .map_err(|e| VaultCryptoError::Read(e.to_string()))?;
-        Ok(DecryptedPlaintext::from_trusted(decrypted))
+        DecryptedPlaintext::from_utf8(decrypted).map_err(|e| VaultCryptoError::Read(e.to_string()))
     }
 }
 
@@ -151,6 +184,10 @@ mod tests {
         let crypto = VaultCrypto::new(&key)?;
         let encrypted = crypto.encrypt_value("existing bucket format")?;
         assert!(VaultCrypto::is_search_catalog_envelope(&encrypted));
+        assert!(AgeArmoredCiphertext::is_armored(encrypted.as_str()));
+        assert!(!AgeArmoredCiphertext::is_recipient_envelope(
+            encrypted.as_str()
+        ));
         assert_eq!(
             VaultCrypto::for_search_catalog(&key)?
                 .decrypt_value(&encrypted)?
@@ -168,10 +205,26 @@ mod tests {
             before_footer.to_owned(),
             format!("{armor}appended"),
         ] {
+            assert!(!AgeArmoredCiphertext::is_armored(&invalid));
             assert!(!VaultCrypto::is_search_catalog_envelope(
                 &AgeArmoredCiphertext::from_trusted_armored(invalid),
             ));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn recipient_armor_is_a_complete_file_but_cannot_be_a_search_bucket() -> anyhow::Result<()> {
+        let encrypted = crate::AppKey::generate()?.seal_utf8("fixture")?;
+        let armor = encrypted.as_str();
+        assert!(AgeArmoredCiphertext::is_armored(armor));
+        assert!(AgeArmoredCiphertext::is_recipient_envelope(armor));
+        assert!(!VaultCrypto::is_search_catalog_envelope(&encrypted));
+        assert!(!AgeArmoredCiphertext::is_armored(&format!(
+            "{armor}{armor}"
+        )));
+        assert!(!AgeArmoredCiphertext::is_armored(&format!("{armor}suffix")));
+        assert!(!AgeArmoredCiphertext::is_armored(&format!("prefix{armor}")));
         Ok(())
     }
 

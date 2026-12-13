@@ -134,7 +134,9 @@ impl MemberEntry {
         request: EncryptMemberEntryRequest<'_>,
     ) -> MultiDeviceResult<AgeArmoredCiphertext> {
         let EncryptMemberEntryRequest { entry, members_key } = request;
-        let json = serde_json::to_string(entry).map_err(MultiDeviceError::MemberEntrySerialize)?;
+        let json = zeroize::Zeroizing::new(
+            serde_json::to_string(entry).map_err(MultiDeviceError::MemberEntrySerialize)?,
+        );
         Ok(VaultCrypto::new(members_key)?.encrypt_value(&json)?)
     }
 }
@@ -148,7 +150,7 @@ impl MemberEntry {
             members_key,
         } = request;
         let json = VaultCrypto::new(members_key)?.decrypt_value(ciphertext)?;
-        serde_json::from_str(json.as_str()).map_err(MultiDeviceError::MemberEntryJson)
+        serde_json::from_str(json.as_str()).map_err(|_| MultiDeviceError::MemberEntryJson)
     }
 }
 

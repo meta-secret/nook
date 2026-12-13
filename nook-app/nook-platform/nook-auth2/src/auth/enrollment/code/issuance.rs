@@ -110,12 +110,12 @@ impl<'a> EnrollmentIssuance<'a> {
 impl CheckedEnrollmentIssuance<'_> {
     pub fn issue(self) -> EnrollmentResult<String> {
         let inner = EnrollmentProviderPayload {
-            providers: self.input.providers.clone(),
+            providers: &self.input.providers,
             identity: EnrollmentIdentityTarget {
                 identity_id: self.input.identity.identity_id.clone(),
                 label: self.identity_label.to_owned(),
             },
-            invite: self.input.invite.clone(),
+            invite: &self.input.invite,
         };
         let mut salt = [0u8; SALT_LEN];
         let mut iv = [0u8; IV_LEN];
@@ -128,7 +128,8 @@ impl CheckedEnrollmentIssuance<'_> {
             iterations: PBKDF2_ITERATIONS.into(),
         }
         .derive();
-        let cipher = Aes256Gcm::new(&Array(key));
+        let cipher = Aes256Gcm::new_from_slice(key.as_slice())
+            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
         // The payload holds vault DEKs and the invite seed: wipe it once sealed.
         let plaintext = zeroize::Zeroizing::new(
             serde_json::to_vec(&inner).map_err(EnrollmentError::Serialize)?,
@@ -667,8 +668,8 @@ mod tests {
     fn generated_invite_words_and_existing_passwords_both_open_their_envelopes()
     -> anyhow::Result<()> {
         let input = EnrollmentIssueInput::github_fixture()?;
-        let generated = EnrollmentInvite::generate_passphrase()?;
-        let words = crate::TypedRecoveryWords::from(generated.clone()).words()?;
+        let generated = zeroize::Zeroizing::new(EnrollmentInvite::generate_passphrase()?);
+        let words = crate::TypedRecoveryWords::from(generated.as_str().to_owned()).words()?;
         assert_eq!(words.len(), 4);
         assert!(
             words

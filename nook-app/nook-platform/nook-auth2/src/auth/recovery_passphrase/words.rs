@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::OnceLock;
 
+use secrecy::{ExposeSecret, SecretBox};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -66,12 +67,24 @@ impl WordList {
 
 /// One word of the list, by its position in it. A recovery word carries no
 /// text of its own; the list spells it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Zeroize)]
 pub struct RecoveryWord(u16);
 
+impl fmt::Debug for RecoveryWord {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("RecoveryWord([REDACTED])")
+    }
+}
+
 /// One random draw of 15 bits, before rejection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct RecoveryWordDraw(u16);
+
+impl fmt::Debug for RecoveryWordDraw {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("RecoveryWordDraw([REDACTED])")
+    }
+}
 
 impl From<u16> for RecoveryWordDraw {
     fn from(value: u16) -> Self {
@@ -170,7 +183,7 @@ impl RecoveryWordCount {
         Self(u32::try_from(len).unwrap_or(u32::MAX))
     }
 
-    fn len(self) -> usize {
+    pub(super) fn len(self) -> usize {
         let Self(count) = self;
         usize::try_from(count).unwrap_or(usize::MAX)
     }
@@ -218,11 +231,11 @@ pub struct UnknownRecoveryWord {
 
 /// What a person typed as a recovery passphrase: any case, words separated
 /// by spaces, hyphens, or nothing at all. Wiped when dropped.
-pub struct TypedRecoveryWords(Zeroizing<String>);
+pub struct TypedRecoveryWords(SecretBox<String>);
 
 impl From<String> for TypedRecoveryWords {
     fn from(value: String) -> Self {
-        Self(Zeroizing::new(value))
+        Self(SecretBox::new(Box::new(value)))
     }
 }
 
@@ -230,7 +243,7 @@ impl TypedRecoveryWords {
     /// Lowercased chunks between separators.
     fn chunks(&self) -> Zeroizing<Vec<String>> {
         let Self(text) = self;
-        let lowered = Zeroizing::new(text.to_lowercase());
+        let lowered = Zeroizing::new(text.expose_secret().to_lowercase());
         Zeroizing::new(
             lowered
                 .split(|character: char| character.is_whitespace() || character == HYPHEN)
@@ -246,16 +259,16 @@ impl TypedRecoveryWords {
         clippy::match_bool,
         reason = "whether any typed word is unknown is matched through a native pattern"
     )]
-    pub fn words(&self) -> Result<Vec<RecoveryWord>, RecoveryPassphraseError> {
+    pub fn words(&self) -> Result<Zeroizing<Vec<RecoveryWord>>, RecoveryPassphraseError> {
         let chunks = self.chunks();
         if chunks.is_empty() {
             return Err(RecoveryPassphraseError::Empty);
         }
-        let mut words = Vec::new();
+        let mut words = Zeroizing::new(Vec::with_capacity(chunks.len()));
         let mut unknown = Vec::new();
         for (index, chunk) in chunks.iter().enumerate() {
             match Segmentation::of(chunk) {
-                Segmentation::Words(found) => words.extend(found),
+                Segmentation::Words(found) => words.extend_from_slice(&found),
                 Segmentation::Unknown => unknown.push(UnknownRecoveryWord {
                     position: RecoveryWordPosition::at(index),
                     typed: TypedRecoveryWord(Zeroizing::new(chunk.clone())),
@@ -264,10 +277,7 @@ impl TypedRecoveryWords {
         }
         match unknown.is_empty() {
             true => Ok(words),
-            false => {
-                words.zeroize();
-                Err(RecoveryPassphraseError::UnknownWords(unknown))
-            }
+            false => Err(RecoveryPassphraseError::UnknownWords(unknown)),
         }
     }
 
@@ -279,15 +289,12 @@ impl TypedRecoveryWords {
     pub fn words_of_count(
         &self,
         expected: RecoveryWordCount,
-    ) -> Result<Vec<RecoveryWord>, RecoveryPassphraseError> {
-        let mut words = self.words()?;
+    ) -> Result<Zeroizing<Vec<RecoveryWord>>, RecoveryPassphraseError> {
+        let words = self.words()?;
         let typed = RecoveryWordCount::of(words.len());
         match typed == expected {
             true => Ok(words),
-            false => {
-                words.zeroize();
-                Err(RecoveryPassphraseError::WordCount { expected, typed })
-            }
+            false => Err(RecoveryPassphraseError::WordCount { expected, typed }),
         }
     }
 }
@@ -303,7 +310,7 @@ impl RecoveryWordSuggestions<'_> {
     /// suggests nothing.
     #[must_use]
     pub fn words(&self) -> Vec<&'static str> {
-        let prefix = self.prefix.trim().to_lowercase();
+        let prefix = Zeroizing::new(self.prefix.trim().to_lowercase());
         match prefix.as_str() {
             "" => Vec::new(),
             prefix => {
@@ -372,11 +379,12 @@ impl RecoveryWordTyping<'_> {
 
 /// How one separator-free chunk splits into list words.
 enum Segmentation {
-    Words(Vec<RecoveryWord>),
+    Words(Zeroizing<Vec<RecoveryWord>>),
     Unknown,
 }
 
 /// One word taken while splitting a chunk: where it ends and which word it is.
+#[derive(zeroize::ZeroizeOnDrop)]
 struct SplitStep {
     length: usize,
     word: RecoveryWord,
@@ -398,7 +406,9 @@ impl Segmentation {
         let mut shortest = 1;
         loop {
             if start == chunk.len() {
-                return Self::Words(path.into_iter().map(|step| step.word).collect());
+                return Self::Words(Zeroizing::new(
+                    path.into_iter().map(|step| step.word).collect(),
+                ));
             }
             let found = (shortest..=longest.min(chunk.len() - start)).find_map(|length| {
                 let end = start + length;
@@ -442,6 +452,16 @@ mod tests {
 
     fn texts(words: &[RecoveryWord]) -> Vec<&'static str> {
         words.iter().map(|word| word.text()).collect()
+    }
+
+    #[test]
+    fn diagnostics_do_not_reveal_recovery_word_indices() {
+        let draw = RecoveryWordDraw::from(1234);
+        assert_eq!(format!("{draw:?}"), "RecoveryWordDraw([REDACTED])");
+        assert_eq!(
+            format!("{:?}", draw.sample()),
+            "Accepted(RecoveryWord([REDACTED]))"
+        );
     }
 
     #[test]
@@ -526,7 +546,8 @@ mod tests {
             "abandonzoologylogisticzoom",
             "AbandonZoology logistic-zoom",
         ] {
-            assert_eq!(texts(&typed(input).words()?), expected, "{input}");
+            let words = typed(input).words()?;
+            assert_eq!(texts(&words), expected);
         }
         Ok(())
     }
@@ -538,8 +559,8 @@ mod tests {
             let words = (0..5)
                 .map(|_| RecoveryWord::generate())
                 .collect::<Result<Vec<_>, _>>()?;
-            let joined = texts(&words).concat();
-            assert_eq!(typed(&joined).words()?, words, "{joined}");
+            let joined = Zeroizing::new(texts(&words).concat());
+            assert_eq!(typed(&joined).words()?, Zeroizing::new(words));
         }
         Ok(())
     }

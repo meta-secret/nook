@@ -18,7 +18,7 @@
 
 use std::collections::BTreeSet;
 
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::{MultiDeviceError, MultiDeviceResult};
 
@@ -64,21 +64,19 @@ impl<'a> SentinelSecretSplitRequest<'a> {
     }
 
     /// Validate policy, encrypt the root, and consume the request into shares.
-    pub(crate) fn issue(self) -> MultiDeviceResult<Vec<String>> {
+    pub(crate) fn issue(self) -> MultiDeviceResult<Zeroizing<Vec<String>>> {
         Self::validate_policy(self.threshold, self.share_count)?;
 
         let mut identifier_bytes = [0_u8; 2];
         RandomBytes::fill(&mut identifier_bytes)?;
         let identifier = u16::from_be_bytes(identifier_bytes) & 0x7fff;
 
-        let mut encrypted =
+        let encrypted =
             MasterSecretCipher::new(b"", ITERATION_EXPONENT).encrypt(self.master_secret);
         let raw_shares = SecretPolynomial::split(self.threshold, self.share_count, &encrypted)?;
-        encrypted.zeroize();
-
-        raw_shares
-            .into_iter()
-            .map(|raw| {
+        let mut mnemonics = Zeroizing::new(Vec::with_capacity(raw_shares.len()));
+        for raw in raw_shares {
+            mnemonics.push(
                 Share {
                     identifier,
                     iteration_exponent: ITERATION_EXPONENT,
@@ -86,9 +84,10 @@ impl<'a> SentinelSecretSplitRequest<'a> {
                     member_threshold: self.threshold,
                     value: raw.value,
                 }
-                .encode()
-            })
-            .collect()
+                .encode()?,
+            );
+        }
+        Ok(mnemonics)
     }
 
     fn validate_policy(threshold: u8, share_count: u8) -> MultiDeviceResult<()> {
@@ -102,14 +101,14 @@ impl<'a> SentinelSecretSplitRequest<'a> {
 
 /// Borrowed mnemonic set and passphrase awaiting quorum admission and recovery.
 pub(crate) struct SentinelSecretRecoveryRequest<'a> {
-    mnemonics: &'a [String],
+    mnemonics: &'a [&'a str],
     passphrase: &'a [u8],
     threshold_policy: RecoveryThresholdPolicy,
 }
 
 impl<'a> SentinelSecretRecoveryRequest<'a> {
     #[must_use]
-    pub(crate) fn sentinel(mnemonics: &'a [String]) -> Self {
+    pub(crate) fn sentinel(mnemonics: &'a [&'a str]) -> Self {
         Self {
             mnemonics,
             passphrase: b"",
@@ -119,7 +118,7 @@ impl<'a> SentinelSecretRecoveryRequest<'a> {
 
     #[cfg(test)]
     #[must_use]
-    pub(crate) fn with_passphrase(mnemonics: &'a [String], passphrase: &'a [u8]) -> Self {
+    pub(crate) fn with_passphrase(mnemonics: &'a [&'a str], passphrase: &'a [u8]) -> Self {
         Self {
             mnemonics,
             passphrase,
@@ -128,7 +127,7 @@ impl<'a> SentinelSecretRecoveryRequest<'a> {
     }
 
     /// Validate the passphrase, admit a private quorum, and consume it to recover the root.
-    pub(crate) fn recover(self) -> MultiDeviceResult<[u8; SECRET_BYTES]> {
+    pub(crate) fn recover(self) -> MultiDeviceResult<Zeroizing<[u8; SECRET_BYTES]>> {
         Self::validate_passphrase(self.passphrase)?;
         if matches!(
             self.threshold_policy,
@@ -158,7 +157,7 @@ struct AdmittedQuorum {
 }
 
 impl AdmittedQuorum {
-    fn admit(mnemonics: &[String]) -> MultiDeviceResult<Self> {
+    fn admit(mnemonics: &[&str]) -> MultiDeviceResult<Self> {
         let shares = mnemonics
             .iter()
             .map(|mnemonic| Share::decode(mnemonic))
@@ -214,13 +213,14 @@ impl AdmittedQuorum {
         })
     }
 
-    fn recover(self, passphrase: &[u8]) -> MultiDeviceResult<[u8; SECRET_BYTES]> {
-        let mut encrypted = SecretPolynomial::recover(self.threshold, &self.shares)?;
+    fn recover(self, passphrase: &[u8]) -> MultiDeviceResult<Zeroizing<[u8; SECRET_BYTES]>> {
+        let encrypted = SecretPolynomial::recover(self.threshold, &self.shares)?;
         let decrypted =
             MasterSecretCipher::new(passphrase, self.iteration_exponent).decrypt(&encrypted)?;
-        encrypted.zeroize();
         decrypted
+            .as_slice()
             .try_into()
+            .map(Zeroizing::new)
             .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)
     }
 }
@@ -240,11 +240,11 @@ mod tests {
 
     #[test]
     fn official_extendable_256_bit_one_of_one_vector_recovers() -> anyhow::Result<()> {
-        let mnemonics = vec![OFFICIAL_EXTENDABLE_1_OF_1.to_owned()];
+        let mnemonics = vec![OFFICIAL_EXTENDABLE_1_OF_1];
         let recovered =
             SentinelSecretRecoveryRequest::with_passphrase(&mnemonics, b"TREZOR").recover()?;
         assert_eq!(
-            hex::encode(recovered),
+            hex::encode(recovered.as_slice()),
             "8340611602fe91af634a5f4608377b5235fa2d757c51d720c0c7656249a3035f"
         );
         assert!(matches!(
@@ -256,14 +256,11 @@ mod tests {
 
     #[test]
     fn official_extendable_256_bit_two_of_three_vector_recovers() -> anyhow::Result<()> {
-        let mnemonics = vec![
-            OFFICIAL_EXTENDABLE_2_OF_3_A.to_owned(),
-            OFFICIAL_EXTENDABLE_2_OF_3_B.to_owned(),
-        ];
+        let mnemonics = vec![OFFICIAL_EXTENDABLE_2_OF_3_A, OFFICIAL_EXTENDABLE_2_OF_3_B];
         let recovered =
             SentinelSecretRecoveryRequest::with_passphrase(&mnemonics, b"TREZOR").recover()?;
         assert_eq!(
-            hex::encode(recovered),
+            hex::encode(recovered.as_slice()),
             "8dc652d6d6cd370d8c963141f6d79ba440300f25c467302c1d966bff8f62300d"
         );
         Ok(())
@@ -282,7 +279,7 @@ mod tests {
                 .iter()
                 .all(|share| share.split_whitespace().count() == 33)
         );
-        for share in &shares {
+        for share in &*shares {
             let decoded = Share::decode(share)?;
             assert_eq!(decoded.iteration_exponent, 0);
             assert_eq!(decoded.member_threshold, 3);
@@ -290,17 +287,20 @@ mod tests {
         let quorum = shares
             .get(1..4)
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a three-share quorum"))?;
+        let quorum = quorum.iter().map(String::as_str).collect::<Vec<_>>();
         assert_eq!(
-            SentinelSecretRecoveryRequest::sentinel(quorum).recover()?,
-            root
+            SentinelSecretRecoveryRequest::sentinel(&quorum).recover()?,
+            Zeroizing::new(root)
         );
         let insufficient = shares
             .get(..2)
             .ok_or_else(|| anyhow::anyhow!("fixture must contain two shares"))?;
         assert!(
-            SentinelSecretRecoveryRequest::sentinel(insufficient)
-                .recover()
-                .is_err()
+            SentinelSecretRecoveryRequest::sentinel(
+                &insufficient.iter().map(String::as_str).collect::<Vec<_>>()
+            )
+            .recover()
+            .is_err()
         );
         Ok(())
     }
@@ -330,9 +330,11 @@ mod tests {
             .get(..2)
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a two-share quorum"))?;
         assert!(
-            SentinelSecretRecoveryRequest::sentinel(quorum)
-                .recover()
-                .is_err()
+            SentinelSecretRecoveryRequest::sentinel(
+                &quorum.iter().map(String::as_str).collect::<Vec<_>>()
+            )
+            .recover()
+            .is_err()
         );
 
         let mut valid = SentinelSecretSplitRequest::new(&root, 2, 3).issue()?;
@@ -383,9 +385,11 @@ mod tests {
             .get(..2)
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a two-share quorum"))?;
         assert!(
-            SentinelSecretRecoveryRequest::sentinel(quorum)
-                .recover()
-                .is_err()
+            SentinelSecretRecoveryRequest::sentinel(
+                &quorum.iter().map(String::as_str).collect::<Vec<_>>()
+            )
+            .recover()
+            .is_err()
         );
         Ok(())
     }
@@ -396,20 +400,19 @@ mod tests {
         let right = SentinelSecretSplitRequest::new(&[2_u8; SECRET_BYTES], 2, 3).issue()?;
         let left_first = left
             .first()
-            .cloned()
+            .map(String::as_str)
             .ok_or_else(|| anyhow::anyhow!("left fixture must contain its first share"))?;
-        let left_duplicate = left_first.clone();
         let right_second = right
             .get(1)
-            .cloned()
+            .map(String::as_str)
             .ok_or_else(|| anyhow::anyhow!("right fixture must contain its second share"))?;
         assert!(
-            SentinelSecretRecoveryRequest::sentinel(&[left_first.clone(), right_second])
+            SentinelSecretRecoveryRequest::sentinel(&[left_first, right_second])
                 .recover()
                 .is_err()
         );
         assert!(
-            SentinelSecretRecoveryRequest::sentinel(&[left_first, left_duplicate])
+            SentinelSecretRecoveryRequest::sentinel(&[left_first, left_first])
                 .recover()
                 .is_err()
         );
@@ -433,7 +436,7 @@ mod tests {
 
     #[test]
     fn invalid_passphrase_is_rejected_before_share_decoding() {
-        let mnemonics = vec!["not a mnemonic".to_owned()];
+        let mnemonics = ["not a mnemonic"];
         assert!(matches!(
             SentinelSecretRecoveryRequest::with_passphrase(&mnemonics, &[0]).recover(),
             Err(MultiDeviceError::InvalidSentinelShareEncoding)

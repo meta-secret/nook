@@ -117,6 +117,36 @@ impl VersionFamily for VaultMetaRecordVersions {
 }
 
 impl StoredSecretRecord {
+    /// Check stored payload framing without claiming to authenticate any ciphertext.
+    #[must_use]
+    pub fn is_protected_for_storage(&self) -> bool {
+        let Ok(record) = self.classify() else {
+            return false;
+        };
+        match record {
+            VaultMetaRecord::Member(_, payload) => {
+                self.secret_type == RecordTypeDeclarationV1::Undeclared
+                    && AgeArmoredCiphertext::is_armored(payload.as_str())
+            }
+            VaultMetaRecord::Secret(_, _, payload) => {
+                AgeArmoredCiphertext::is_armored(payload.as_str())
+            }
+            VaultMetaRecord::Join(device_id, _) => {
+                self.secret_type == RecordTypeDeclarationV1::Undeclared
+                    && self.key.as_str() == device_id.as_str()
+            }
+            VaultMetaRecord::Auth(_, envelopes) => {
+                self.secret_type == RecordTypeDeclarationV1::Undeclared
+                    && AgeArmoredCiphertext::is_recipient_envelope(envelopes.secrets_key.as_str())
+                    && AgeArmoredCiphertext::is_recipient_envelope(envelopes.members_key.as_str())
+            }
+            VaultMetaRecord::SentinelShare(_, share) => {
+                self.secret_type == RecordTypeDeclarationV1::Undeclared
+                    && AgeArmoredCiphertext::is_recipient_envelope(share.ciphertext.as_str())
+            }
+        }
+    }
+
     pub fn classify(&self) -> MultiDeviceResult<VaultMetaRecord> {
         let record = self.classify_v1()?;
         Ok(VaultMetaRecordVersions::V1(record).curr())
@@ -413,7 +443,7 @@ impl AppKey {
         envelope: &AgeArmoredCiphertext,
     ) -> MultiDeviceResult<SymmetricKey> {
         let plaintext = Self::open_identity_bytes(envelope, &self.identity)?;
-        SymmetricKey::parse(&plaintext).map_err(MultiDeviceError::Validation)
+        SymmetricKey::try_from(plaintext.into_inner()).map_err(MultiDeviceError::Validation)
     }
 
     /// Seal an arbitrary UTF-8 string to this device's own public key so only
@@ -424,7 +454,10 @@ impl AppKey {
     }
 
     /// Open a string previously sealed with [`AppKey::seal_utf8`].
-    pub fn open_utf8(&self, ciphertext: &AgeArmoredCiphertext) -> MultiDeviceResult<String> {
+    pub fn open_utf8(
+        &self,
+        ciphertext: &AgeArmoredCiphertext,
+    ) -> MultiDeviceResult<crate::DecryptedPlaintext> {
         Self::open_identity_bytes(ciphertext, &self.identity)
     }
 
@@ -443,11 +476,47 @@ mod tests {
     use crate::JoinRequestIssuance;
 
     #[test]
+    fn sealed_text_is_redacted_and_invalid_utf8_does_not_echo_plaintext() -> anyhow::Result<()> {
+        let key = AppKey::generate()?;
+        let marker = "private-test-marker";
+        let mut opened = key.open_utf8(&key.seal_utf8(marker)?)?;
+        assert_eq!(opened.as_str().cmp(marker), std::cmp::Ordering::Equal);
+        assert!(!format!("{opened:?}").contains(marker));
+        opened.zeroize_plaintext();
+        assert!(opened.as_str().is_empty());
+        let invalid = key.public_key().seal_bytes(b"private-test-marker\xff")?;
+        let Err(error) = key.open_utf8(&invalid) else {
+            anyhow::bail!("invalid UTF-8 was admitted");
+        };
+        assert!(!format!("{error:?} {error}").contains(marker));
+        Ok(())
+    }
+
+    #[test]
+    fn vault_key_storage_rejects_marker_only_envelopes() -> anyhow::Result<()> {
+        let app = AppKey::generate()?;
+        let row = app.auth_record(&SymmetricKey::generate()?, &SymmetricKey::generate()?)?;
+        assert!(row.is_protected_for_storage());
+        let VaultMetaRecord::Auth(id, mut envelopes) = row.classify()? else {
+            anyhow::bail!("expected auth row");
+        };
+        envelopes.secrets_key =
+            AgeArmoredCiphertext::from_trusted("BEGIN AGE ENCRYPTED FILE".to_owned());
+        let malformed = VaultMetaRecord::Auth(id, envelopes).to_stored()?;
+        assert!(!malformed.is_protected_for_storage());
+        Ok(())
+    }
+
+    #[test]
     fn migrating_a_join_preserves_the_device_signer_and_stored_row() -> anyhow::Result<()> {
         let app = AppKey::generate()?;
         let signer = DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
         let row =
             JoinRequestIssuance::with_signing_key(&app, "2026-06-21T00:00:00Z", &signer).issue()?;
+        assert!(row.is_protected_for_storage());
+        let mut mislabeled = row.clone();
+        mislabeled.secret_type = RecordTypeDeclarationV1::Secret(SecretType::Login);
+        assert!(!mislabeled.is_protected_for_storage());
         let current = row.classify()?;
         let VaultMetaRecord::Join(_, request) = &current else {
             anyhow::bail!("expected a join request");

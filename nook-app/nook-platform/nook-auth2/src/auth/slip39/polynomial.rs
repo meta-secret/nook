@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 
@@ -16,7 +16,7 @@ use super::{DIGEST_BYTES, DIGEST_INDEX, SECRET_INDEX};
 #[derive(Clone)]
 pub(super) struct RawShare {
     pub(super) index: u8,
-    pub(super) value: Vec<u8>,
+    pub(super) value: Zeroizing<Vec<u8>>,
 }
 
 pub(super) struct SecretPolynomial;
@@ -39,7 +39,7 @@ impl SecretPolynomial {
             return Ok((0..share_count)
                 .map(|index| RawShare {
                     index,
-                    value: secret.to_vec(),
+                    value: Zeroizing::new(secret.to_vec()),
                 })
                 .collect());
         }
@@ -47,7 +47,7 @@ impl SecretPolynomial {
         let random_share_count = usize::from(threshold - 2);
         let mut shares = Vec::with_capacity(usize::from(share_count));
         for index in 0..random_share_count {
-            let mut value = vec![0_u8; secret.len()];
+            let mut value = Zeroizing::new(vec![0_u8; secret.len()]);
             RandomBytes::fill(&mut value)?;
             shares.push(RawShare {
                 index: u8::try_from(index)
@@ -56,10 +56,10 @@ impl SecretPolynomial {
             });
         }
 
-        let mut random_part = vec![0_u8; secret.len() - DIGEST_BYTES];
+        let mut random_part = Zeroizing::new(vec![0_u8; secret.len() - DIGEST_BYTES]);
         RandomBytes::fill(&mut random_part)?;
         let digest = ShareDigest::new(&random_part, secret).compute();
-        let mut digest_share = Vec::with_capacity(secret.len());
+        let mut digest_share = Zeroizing::new(Vec::with_capacity(secret.len()));
         digest_share.extend_from_slice(&digest);
         digest_share.extend_from_slice(&random_part);
 
@@ -70,7 +70,7 @@ impl SecretPolynomial {
         });
         base_points.push(RawShare {
             index: SECRET_INDEX,
-            value: secret.to_vec(),
+            value: Zeroizing::new(secret.to_vec()),
         });
 
         for index in random_share_count..usize::from(share_count) {
@@ -81,11 +81,13 @@ impl SecretPolynomial {
                 value: Self::interpolate(&base_points, index)?,
             });
         }
-        random_part.zeroize();
         Ok(shares)
     }
 
-    pub(super) fn recover(threshold: u8, shares: &[RawShare]) -> MultiDeviceResult<Vec<u8>> {
+    pub(super) fn recover(
+        threshold: u8,
+        shares: &[RawShare],
+    ) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
         if threshold == 0 || shares.len() < usize::from(threshold) {
             return Err(MultiDeviceError::NotEnoughSentinelShares {
                 threshold: threshold.into(),
@@ -113,7 +115,7 @@ impl SecretPolynomial {
         Ok(secret)
     }
 
-    fn interpolate(shares: &[RawShare], target: u8) -> MultiDeviceResult<Vec<u8>> {
+    fn interpolate(shares: &[RawShare], target: u8) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
         let length = shares
             .first()
             .map(|share| share.value.len())
@@ -129,7 +131,7 @@ impl SecretPolynomial {
             return Ok(share.value.clone());
         }
 
-        let mut result = vec![0_u8; length];
+        let mut result = Zeroizing::new(vec![0_u8; length]);
         for share in shares {
             let mut basis = 1_u8;
             for other in shares {
@@ -142,7 +144,7 @@ impl SecretPolynomial {
                     );
                 }
             }
-            for (output, value) in result.iter_mut().zip(&share.value) {
+            for (output, value) in result.iter_mut().zip(share.value.iter()) {
                 *output ^= FieldElement::multiply(*value, basis);
             }
         }
@@ -172,10 +174,10 @@ impl<'a> ShareDigest<'a> {
     }
 
     fn compute(&self) -> [u8; DIGEST_BYTES] {
-        let digest = HmacInput::new(self.random_part, self.secret).digest();
+        let digest = Zeroizing::new(HmacInput::new(self.random_part, self.secret).digest());
         let mut prefix = [0_u8; DIGEST_BYTES];
-        for (output, input) in prefix.iter_mut().zip(digest) {
-            *output = input;
+        for (output, input) in prefix.iter_mut().zip(digest.iter()) {
+            *output = *input;
         }
         prefix
     }
@@ -210,12 +212,13 @@ impl<'a> HmacInput<'a> {
             *outer ^= key;
         }
         let mut inner = Sha256::new();
-        inner.update(inner_pad);
+        inner.update(inner_pad.as_slice());
         inner.update(self.message);
-        let inner_hash = inner.finalize();
+        let mut inner_hash = inner.finalize();
         let mut outer = Sha256::new();
-        outer.update(outer_pad);
-        outer.update(inner_hash);
+        outer.update(outer_pad.as_slice());
+        outer.update(inner_hash.as_slice());
+        inner_hash.as_mut_slice().zeroize();
         normalized.zeroize();
         inner_pad.zeroize();
         outer_pad.zeroize();

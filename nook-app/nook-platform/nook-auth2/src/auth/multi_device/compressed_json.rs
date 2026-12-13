@@ -22,14 +22,15 @@ pub(in super::super) struct DeflatedJson;
 
 impl DeflatedJson {
     pub(in super::super) fn compress(json: &[u8]) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+        let mut compressed = Zeroizing::new(Vec::new());
+        let mut encoder = DeflateEncoder::new(&mut *compressed, Compression::best());
         encoder
             .write_all(json)
             .map_err(|_| MultiDeviceError::InvalidCompressedPayload)?;
         encoder
             .finish()
-            .map(Zeroizing::new)
-            .map_err(|_| MultiDeviceError::InvalidCompressedPayload)
+            .map_err(|_| MultiDeviceError::InvalidCompressedPayload)?;
+        Ok(compressed)
     }
 
     pub(in super::super) fn inflate<const LIMIT: usize>(

@@ -3,12 +3,11 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Passkey and PIN protection for browser age PQ device identities.
+//! Passkey protection and historical PIN unlock for browser age PQ device identities.
 //!
 //! Browser `navigator.credentials` calls stay in the presentation layer. This
 //! module accepts the 32-byte PRF output and derives a deterministic age
-//! identity from the passkey. PIN fallback still owns a versioned
-//! authenticated-encryption format persisted by the WASM storage adapter.
+//! identity from the passkey. Existing PIN records can still be unlocked.
 
 use aes_gcm::{
     Aes256Gcm,
@@ -102,7 +101,6 @@ const CREDENTIAL_ID_MAX_LEN: usize = 1024;
 const PIN_SALT_LEN: usize = 32;
 const PASSKEY_WRAPPING_SALT_LEN: usize = 32;
 const PIN_MIN_LEN: usize = 6;
-const PIN_PBKDF2_ITERATIONS: u32 = 600_000;
 const AES_KEY_LEN: usize = 32;
 const AES_GCM_NONCE_LEN: usize = 12;
 const DETERMINISTIC_PRF_INPUT_CONTEXT: &[u8] = b"nook/passkey-device-prf-input/v1";

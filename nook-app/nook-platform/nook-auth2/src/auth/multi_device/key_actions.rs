@@ -143,7 +143,7 @@ impl AppKey {
     pub(super) fn open_identity_bytes(
         envelope: &AgeArmoredCiphertext,
         identity: &Identity,
-    ) -> MultiDeviceResult<String> {
+    ) -> MultiDeviceResult<crate::DecryptedPlaintext> {
         AgeCiphertextOpen::new(envelope, identity).open()
     }
 
@@ -368,9 +368,8 @@ impl<'a> AgeCiphertextOpen<'a> {
         Self { envelope, identity }
     }
 
-    fn open(self) -> MultiDeviceResult<String> {
-        let decrypted = self.open_bytes()?;
-        String::from_utf8(decrypted.to_vec())
+    fn open(self) -> MultiDeviceResult<crate::DecryptedPlaintext> {
+        crate::DecryptedPlaintext::from_utf8(self.open_bytes()?)
             .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Read(error.to_string())))
     }
 

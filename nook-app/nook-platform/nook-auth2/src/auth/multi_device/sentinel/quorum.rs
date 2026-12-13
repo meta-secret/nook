@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hkdf::Hkdf;
 use sha2::Sha256;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use super::super::secret_sharing::IndexedShare;
 use super::{
@@ -51,8 +51,8 @@ impl<'a> SentinelShareOpening<'a> {
             })?;
         let envelope = SentinelShareEnvelope::parse_sentinel_share_envelope(record.value.as_str())?;
         let plaintext_json = self.identity.open_utf8(&envelope.ciphertext)?;
-        let plaintext: SentinelSharePlaintext = serde_json::from_str(&plaintext_json)
-            .map_err(MultiDeviceError::SentinelSharePayload)?;
+        let plaintext: SentinelSharePlaintext = serde_json::from_str(plaintext_json.as_str())
+            .map_err(|_| MultiDeviceError::SentinelSharePayload)?;
         if plaintext.version != envelope.version
             || plaintext.threshold != envelope.threshold
             || plaintext.required_participants != envelope.required_participants
@@ -67,8 +67,9 @@ impl<'a> SentinelShareOpening<'a> {
                 return Err(MultiDeviceError::InvalidSentinelShareEncoding);
             }
         } else {
+            let mut decoded = Zeroizing::new(Vec::new());
             URL_SAFE_NO_PAD
-                .decode(plaintext.share.as_bytes())
+                .decode_vec(plaintext.share.as_bytes(), &mut decoded)
                 .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
         }
         Ok(OpenedSentinelShare {
@@ -134,17 +135,17 @@ impl<'a> SentinelKeyReconstruction<'a> {
 }
 
 /// Private, non-Clone state retaining only contributions admitted against stored records.
-struct AdmittedSentinelQuorum {
+struct AdmittedSentinelQuorum<'a> {
     threshold: SentinelThreshold,
     version: SentinelShareVersion,
     legacy_shares: Vec<IndexedShare>,
-    slip39_mnemonics: Vec<String>,
+    slip39_mnemonics: Vec<&'a str>,
 }
 
-impl AdmittedSentinelQuorum {
+impl<'a> AdmittedSentinelQuorum<'a> {
     fn admit(
         records: &[StoredSecretRecord],
-        opened: &[OpenedSentinelShare],
+        opened: &'a [OpenedSentinelShare],
     ) -> MultiDeviceResult<Self> {
         let mut legacy_shares = Vec::new();
         let first = opened
@@ -191,15 +192,16 @@ impl AdmittedSentinelQuorum {
                 if contribution.share.split_whitespace().count() != 33 {
                     return Err(MultiDeviceError::InvalidSentinelShareEncoding);
                 }
-                slip39_mnemonics.push(contribution.share.clone());
+                slip39_mnemonics.push(contribution.share.as_str());
             } else {
-                let bytes = URL_SAFE_NO_PAD
-                    .decode(contribution.share.as_bytes())
-                    .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
-                legacy_shares.push(IndexedShare {
+                let mut share = IndexedShare {
                     index: contribution.share_index.into(),
-                    bytes,
-                });
+                    bytes: Vec::new(),
+                };
+                URL_SAFE_NO_PAD
+                    .decode_vec(contribution.share.as_bytes(), &mut share.bytes)
+                    .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
+                legacy_shares.push(share);
             }
         }
         if opened.len() < usize::from(u8::from(threshold)) {
@@ -223,10 +225,8 @@ impl AdmittedSentinelQuorum {
                 .slip39_mnemonics
                 .get(..required)
                 .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
-            let mut root = slip39::SentinelSecretRecoveryRequest::sentinel(admitted).recover()?;
-            let keys = SentinelVaultKeyDerivation::new(&root).derive();
-            root.zeroize();
-            return keys;
+            let root = slip39::SentinelSecretRecoveryRequest::sentinel(admitted).recover()?;
+            return SentinelVaultKeyDerivation::new(&root).derive();
         }
         let admitted = self
             .legacy_shares
@@ -237,12 +237,10 @@ impl AdmittedSentinelQuorum {
             threshold: self.threshold.into(),
         })?;
         let payload: SentinelVaultKeysPlaintext = serde_json::from_slice(&reconstructed)
-            .map_err(MultiDeviceError::SentinelSharePayload)?;
+            .map_err(|_| MultiDeviceError::SentinelSharePayload)?;
         Ok(VaultKeys {
-            secrets_key: SymmetricKey::parse(&payload.secrets_key)
-                .map_err(MultiDeviceError::Validation)?,
-            members_key: SymmetricKey::parse(&payload.members_key)
-                .map_err(MultiDeviceError::Validation)?,
+            secrets_key: payload.secrets_key,
+            members_key: payload.members_key,
         })
     }
 }
@@ -260,20 +258,17 @@ impl<'a> SentinelVaultKeyDerivation<'a> {
 
     pub(super) fn derive(self) -> MultiDeviceResult<VaultKeys> {
         let hkdf = Hkdf::<Sha256>::new(None, self.root);
-        let mut secrets = [0_u8; 32];
-        let mut members = [0_u8; 32];
-        hkdf.expand(SENTINEL_SECRETS_KEY_INFO, &mut secrets)
+        let mut secrets = Zeroizing::new([0_u8; 32]);
+        let mut members = Zeroizing::new([0_u8; 32]);
+        hkdf.expand(SENTINEL_SECRETS_KEY_INFO, secrets.as_mut_slice())
             .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
-        hkdf.expand(SENTINEL_MEMBERS_KEY_INFO, &mut members)
+        hkdf.expand(SENTINEL_MEMBERS_KEY_INFO, members.as_mut_slice())
             .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
-        let result = Ok(VaultKeys {
-            secrets_key: SymmetricKey::parse(&hex::encode(secrets))
+        Ok(VaultKeys {
+            secrets_key: SymmetricKey::try_from(hex::encode(secrets.as_slice()))
                 .map_err(MultiDeviceError::Validation)?,
-            members_key: SymmetricKey::parse(&hex::encode(members))
+            members_key: SymmetricKey::try_from(hex::encode(members.as_slice()))
                 .map_err(MultiDeviceError::Validation)?,
-        });
-        secrets.zeroize();
-        members.zeroize();
-        result
+        })
     }
 }

@@ -3,15 +3,24 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! PIN protection retains its existing trimming, randomness, and KDF order.
+//! Existing PIN records retain their trimming and key derivation semantics.
+#[cfg(any(test, feature = "legacy-pin-fixtures"))]
 use super::cipher::{DeviceIdentityAssociatedData, PinAssociatedData};
+#[cfg(any(test, feature = "legacy-pin-fixtures"))]
 use super::{
-    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aead, Aes256Gcm, Array, DeviceCipher, DeviceIdentityProtection,
-    DeviceKeyProtectionError, DeviceKeyProtectionResult, KeyInit,
-    PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_MIN_LEN, PIN_PBKDF2_ITERATIONS, PIN_SALT_LEN, Payload,
-    Pbkdf2Sha256, PinKdf, PinWrappedDeviceIdentity, WrappedDeviceIdentity, Zeroizing,
+    AES_GCM_NONCE_LEN, Aead, Aes256Gcm, Array, DeviceCipher, DeviceIdentityProtection, KeyInit,
+    PIN_DEVICE_KEY_PROTECTION_VERSION, PIN_SALT_LEN, Payload, PinKdf, PinWrappedDeviceIdentity,
+    WrappedDeviceIdentity,
 };
+use super::{
+    AES_KEY_LEN, DeviceKeyProtectionError, DeviceKeyProtectionResult, PIN_MIN_LEN, Pbkdf2Sha256,
+    Zeroizing,
+};
+#[cfg(any(test, feature = "legacy-pin-fixtures"))]
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+
+#[cfg(any(test, feature = "legacy-pin-fixtures"))]
+const PIN_PBKDF2_ITERATIONS: u32 = 600_000;
 
 pub(super) struct ValidatedPin<'a> {
     value: &'a str,
@@ -43,7 +52,9 @@ impl<'a> ValidatedPin<'a> {
         Ok(key)
     }
 }
+#[cfg(any(test, feature = "legacy-pin-fixtures"))]
 impl DeviceIdentityProtection<'_> {
+    /// Construct a historical PIN record for compatibility tests only.
     pub fn with_pin(self, pin: &str) -> DeviceKeyProtectionResult<WrappedDeviceIdentity> {
         let identity = self.identity;
 
