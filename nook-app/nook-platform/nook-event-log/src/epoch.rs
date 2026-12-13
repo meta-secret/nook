@@ -20,7 +20,8 @@ impl KeyEpoch {
 }
 
 /// Why a new key epoch was started.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum EpochRotationReason {
     Genesis,
     DeviceRevoked,
@@ -114,6 +115,25 @@ impl EpochRotationReason {
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epoch_reasons_keep_their_public_names() -> serde_json::Result<()> {
+        for reason in [
+            EpochRotationReason::Genesis,
+            EpochRotationReason::DeviceRevoked,
+            EpochRotationReason::AccessGrant,
+            EpochRotationReason::ConcurrentVaultMutation,
+        ] {
+            let value = serde_json::to_value(reason)?;
+            assert_eq!(value, reason.as_str());
+            assert_eq!(
+                serde_json::from_value::<EpochRotationReason>(value)?,
+                reason
+            );
+        }
+        assert!(serde_json::from_str::<EpochRotationReason>(r#""future""#).is_err());
+        Ok(())
+    }
     use crate::event;
 
     #[test]

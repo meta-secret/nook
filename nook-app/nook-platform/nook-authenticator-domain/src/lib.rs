@@ -22,7 +22,8 @@ pub enum AuthenticatorDomainError {
     BackupCodeAttachModeInvalid,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum PasskeyDeviceProtectionMode {
     Standard,
     AntiHacker,
@@ -96,9 +97,9 @@ impl TotpAlgorithm {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, tsify::Tsify)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[tsify(type = "number")]
-#[serde(try_from = "u32")]
+#[serde(try_from = "u32", into = "u32")]
 pub enum TotpDigits {
     #[default]
     Six,
@@ -106,26 +107,19 @@ pub enum TotpDigits {
     Eight,
 }
 
-impl Serialize for TotpDigits {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_u32(match self {
-            Self::Six => 6,
-            Self::Seven => 7,
-            Self::Eight => 8,
-        })
+impl From<TotpDigits> for u32 {
+    fn from(value: TotpDigits) -> Self {
+        match value {
+            TotpDigits::Six => 6,
+            TotpDigits::Seven => 7,
+            TotpDigits::Eight => 8,
+        }
     }
 }
 
 impl fmt::Display for TotpDigits {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Six => "6",
-            Self::Seven => "7",
-            Self::Eight => "8",
-        })
+        u32::from(*self).fmt(formatter)
     }
 }
 
@@ -262,7 +256,11 @@ mod tests {
         assert_eq!(BackupCodeAttachMode::Replace.as_str(), "replace");
         assert_eq!(BackupCodeAttachMode::Merge.as_str(), "merge");
         assert_eq!(TotpAlgorithm::Sha512.as_str(), "SHA512");
-        assert_eq!(serde_json::to_string(&TotpDigits::Eight)?, "8");
+        for digits in [TotpDigits::Six, TotpDigits::Seven, TotpDigits::Eight] {
+            let encoded = serde_json::to_string(&digits)?;
+            assert_eq!(encoded, digits.to_string());
+            assert_eq!(serde_json::from_str::<TotpDigits>(&encoded)?, digits);
+        }
         assert_eq!(TotpDigits::Eight.to_string(), "8");
         assert_eq!(TotpPeriod::try_from(300).map(u64::from), Ok(300));
         Ok(())

@@ -34,12 +34,39 @@ impl From<CausalGraphEventCount> for usize {
     }
 }
 
+/// Structural rejections belong to replication. The owning application supplies
+/// its policy failures and their stable diagnostic text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CausalQuarantineReason<Policy> {
+    AncestorRejected,
+    Cycle,
+    ConflictingParents,
+    Policy(Policy),
+}
+
+impl<Policy: fmt::Display> fmt::Display for CausalQuarantineReason<Policy> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AncestorRejected => formatter.write_str("Ancestor event was rejected"),
+            Self::Cycle => formatter.write_str("Causal graph contains a cycle"),
+            Self::ConflictingParents => {
+                formatter.write_str("Conflicting causal parent sets for the same event id")
+            }
+            Self::Policy(reason) => reason.fmt(formatter),
+        }
+    }
+}
+
 /// Result of indexing an immutable event and its parent set.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CausalInsertStatus<Id> {
+pub enum CausalInsertStatus<Id, Policy> {
     Applied,
-    Pending { missing_parents: Vec<Id> },
-    Quarantined { reason: String },
+    Pending {
+        missing_parents: Vec<Id>,
+    },
+    Quarantined {
+        reason: CausalQuarantineReason<Policy>,
+    },
     Duplicate,
     Conflict,
 }
@@ -48,14 +75,14 @@ pub struct CausalEventInsertion<Id> {
     pub id: Id,
     pub parents: Vec<Id>,
 }
-pub struct CausalQuarantine<Id> {
+pub struct CausalQuarantine<Id, Policy> {
     pub id: Id,
-    pub reason: String,
+    pub reason: CausalQuarantineReason<Policy>,
 }
 #[derive(Debug)]
-pub struct CausalInsertion<Id> {
-    pub graph: CausalGraph<Id>,
-    pub status: CausalInsertStatus<Id>,
+pub struct CausalInsertion<Id, Policy> {
+    pub graph: CausalGraph<Id, Policy>,
+    pub status: CausalInsertStatus<Id, Policy>,
 }
 
 /// Structural causal-graph failures independent of an application's event
@@ -85,14 +112,14 @@ impl Error for CausalGraphError {}
 /// projection. This index owns only parent relationships and rejection
 /// propagation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CausalGraph<Id> {
+pub struct CausalGraph<Id, Policy> {
     parents: BTreeMap<Id, Vec<Id>>,
-    quarantine_roots: BTreeMap<Id, String>,
+    quarantine_roots: BTreeMap<Id, CausalQuarantineReason<Policy>>,
     cyclic: BTreeSet<Id>,
-    quarantined: BTreeMap<Id, String>,
+    quarantined: BTreeMap<Id, CausalQuarantineReason<Policy>>,
 }
 
-impl<Id> Default for CausalGraph<Id> {
+impl<Id, Policy> Default for CausalGraph<Id, Policy> {
     fn default() -> Self {
         Self {
             parents: BTreeMap::new(),
@@ -103,7 +130,7 @@ impl<Id> Default for CausalGraph<Id> {
     }
 }
 
-impl<Id> CausalGraph<Id>
+impl<Id, Policy: Clone + fmt::Display> CausalGraph<Id, Policy>
 where
     Id: Clone + Ord,
 {
@@ -136,11 +163,11 @@ where
     }
 
     #[must_use]
-    pub fn quarantined(&self) -> &BTreeMap<Id, String> {
+    pub fn quarantined(&self) -> &BTreeMap<Id, CausalQuarantineReason<Policy>> {
         &self.quarantined
     }
 
-    pub fn insert(mut self, request: CausalEventInsertion<Id>) -> CausalInsertion<Id> {
+    pub fn insert(mut self, request: CausalEventInsertion<Id>) -> CausalInsertion<Id, Policy> {
         let CausalEventInsertion { id, parents } = request;
         let parents = Self::normalize_parents(parents);
         if let Some(existing) = self.parents.get_mut(&id) {
@@ -157,7 +184,7 @@ where
             self.quarantine_roots = Self::merge_quarantine_reason(
                 self.quarantine_roots,
                 id,
-                "Conflicting causal parent sets for the same event id".to_owned(),
+                CausalQuarantineReason::ConflictingParents,
             );
             if replaced {
                 self.cyclic = self.all_cyclic_ids();
@@ -192,7 +219,7 @@ where
     }
 
     #[must_use]
-    pub fn quarantine(mut self, request: CausalQuarantine<Id>) -> Self {
+    pub fn quarantine(mut self, request: CausalQuarantine<Id, Policy>) -> Self {
         let CausalQuarantine { id, reason } = request;
         self.quarantine_roots = Self::merge_quarantine_reason(self.quarantine_roots, id, reason);
         self.recompute_quarantine()
@@ -310,14 +337,16 @@ where
     }
 
     fn merge_quarantine_reason(
-        mut reasons: BTreeMap<Id, String>,
+        mut reasons: BTreeMap<Id, CausalQuarantineReason<Policy>>,
         id: Id,
-        reason: String,
-    ) -> BTreeMap<Id, String> {
+        reason: CausalQuarantineReason<Policy>,
+    ) -> BTreeMap<Id, CausalQuarantineReason<Policy>> {
         reasons
             .entry(id)
             .and_modify(|existing| {
-                if reason < *existing {
+                // Replicas have always picked the lexical minimum of the
+                // diagnostics. Preserve that rule across enum reorderings.
+                if reason.to_string() < existing.to_string() {
                     existing.clone_from(&reason);
                 }
             })
@@ -331,7 +360,7 @@ where
             self.quarantined = Self::merge_quarantine_reason(
                 self.quarantined,
                 id.clone(),
-                "Causal graph contains a cycle".to_owned(),
+                CausalQuarantineReason::Cycle,
             );
         }
         loop {
@@ -353,7 +382,7 @@ where
                 self.quarantined = Self::merge_quarantine_reason(
                     self.quarantined,
                     id,
-                    "Ancestor event was rejected".to_owned(),
+                    CausalQuarantineReason::AncestorRejected,
                 );
             }
         }
@@ -405,6 +434,23 @@ where
 }
 
 #[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TestPolicy {
+    Rejected,
+    InvalidSignature,
+}
+
+#[cfg(test)]
+impl fmt::Display for TestPolicy {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rejected => formatter.write_str("policy rejected"),
+            Self::InvalidSignature => formatter.write_str("A-policy"),
+        }
+    }
+}
+
+#[cfg(test)]
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::*;
@@ -415,7 +461,7 @@ mod tests {
 
     #[test]
     fn event_count_has_typed_empty_and_single_event_states() {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         assert_eq!(graph.len(), CausalGraphEventCount::EMPTY);
 
         {
@@ -432,7 +478,7 @@ mod tests {
 
     #[test]
     fn event_count_round_trips_dynamic_values_above_one() {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         for event_id in ["first", "second", "third"] {
             {
                 let inserted = graph.insert(CausalEventInsertion {
@@ -451,7 +497,7 @@ mod tests {
 
     #[test]
     fn pending_child_becomes_applicable_when_parent_arrives() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         assert_eq!(
             {
                 let inserted = graph.insert(CausalEventInsertion {
@@ -485,7 +531,7 @@ mod tests {
 
     #[test]
     fn descendant_stays_pending_until_transitive_ancestor_arrives() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         assert!(matches!(
             {
                 let inserted = graph.insert(CausalEventInsertion {
@@ -527,7 +573,7 @@ mod tests {
     #[test]
     fn direct_insertion_quarantines_conflicting_parent_sets_deterministically() -> anyhow::Result<()>
     {
-        let mut left = CausalGraph::new();
+        let mut left = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = left.insert(CausalEventInsertion {
                 id: id("a"),
@@ -564,7 +610,7 @@ mod tests {
             CausalInsertStatus::Conflict
         );
 
-        let mut right = CausalGraph::new();
+        let mut right = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = right.insert(CausalEventInsertion {
                 id: id("a"),
@@ -612,7 +658,7 @@ mod tests {
 
     #[test]
     fn conflicting_parent_replacement_recomputes_cycles_deterministically() -> anyhow::Result<()> {
-        let mut left = CausalGraph::new();
+        let mut left = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = left.insert(CausalEventInsertion {
                 id: id("a"),
@@ -649,7 +695,7 @@ mod tests {
             CausalInsertStatus::Conflict
         );
 
-        let mut right = CausalGraph::new();
+        let mut right = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = right.insert(CausalEventInsertion {
                 id: id("a"),
@@ -690,8 +736,8 @@ mod tests {
         assert_eq!(
             left.quarantined(),
             &BTreeMap::from([
-                (id("a"), id("Causal graph contains a cycle")),
-                (id("same"), id("Causal graph contains a cycle")),
+                (id("a"), CausalQuarantineReason::Cycle),
+                (id("same"), CausalQuarantineReason::Cycle),
             ])
         );
         Ok(())
@@ -699,7 +745,7 @@ mod tests {
 
     #[test]
     fn parent_sets_are_normalized_before_duplicate_detection() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = graph.insert(CausalEventInsertion {
                 id: id("a"),
@@ -746,7 +792,7 @@ mod tests {
 
     #[test]
     fn concurrent_branches_and_join_have_deterministic_heads() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = graph.insert(CausalEventInsertion {
                 id: id("root"),
@@ -789,7 +835,7 @@ mod tests {
 
     #[test]
     fn quarantined_events_are_excluded_from_projection_order() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = graph.insert(CausalEventInsertion {
                 id: id("root"),
@@ -816,11 +862,11 @@ mod tests {
         };
         graph = graph.quarantine(CausalQuarantine {
             id: id("rejected"),
-            reason: "policy rejected".to_owned(),
+            reason: CausalQuarantineReason::Policy(TestPolicy::Rejected),
         });
         graph = graph.quarantine(CausalQuarantine {
             id: id("descendant"),
-            reason: "ancestor rejected".to_owned(),
+            reason: CausalQuarantineReason::AncestorRejected,
         });
 
         assert_eq!(graph.topological_order()?, vec![id("root")]);
@@ -830,7 +876,7 @@ mod tests {
 
     #[test]
     fn quarantine_propagates_through_indexed_and_future_descendants() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = graph.insert(CausalEventInsertion {
                 id: id("root"),
@@ -858,7 +904,7 @@ mod tests {
 
         graph = graph.quarantine(CausalQuarantine {
             id: id("rejected"),
-            reason: id("invalid signature"),
+            reason: CausalQuarantineReason::Policy(TestPolicy::InvalidSignature),
         });
         assert!(graph.quarantined().contains_key("descendant"));
         assert_eq!(graph.topological_order()?, vec![id("root")]);
@@ -872,7 +918,7 @@ mod tests {
                 inserted.status
             },
             CausalInsertStatus::Quarantined {
-                reason: id("Ancestor event was rejected")
+                reason: CausalQuarantineReason::AncestorRejected
             }
         );
         assert!(graph.quarantined().contains_key("future"));
@@ -882,7 +928,7 @@ mod tests {
 
     #[test]
     fn cycles_are_quarantined_and_excluded_from_applicability() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::new();
+        let mut graph = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = graph.insert(CausalEventInsertion {
                 id: id("left"),
@@ -901,7 +947,7 @@ mod tests {
                 inserted.status
             },
             CausalInsertStatus::Quarantined {
-                reason: id("Causal graph contains a cycle")
+                reason: CausalQuarantineReason::Cycle
             }
         );
         {

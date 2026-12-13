@@ -361,7 +361,7 @@ mod tests {
         assert!(matches!(
             graph.current_epoch_checkpoint(),
             Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "multiple concurrent epoch checkpoints remain"
+                reason: crate::EpochCheckpointIssue::ConcurrentCheckpoints
             })
         ));
         Ok(())

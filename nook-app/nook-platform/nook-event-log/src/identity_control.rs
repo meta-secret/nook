@@ -20,7 +20,7 @@ pub use builder::{
 };
 pub use graph::{
     IdentityControlInsertion, IdentityControlLog, IdentityControlRejection,
-    IdentityEventInsertStatus,
+    IdentityEventInsertStatus, IdentityQuarantineReason, IdentityRejection,
 };
 pub use projection::{
     IdentityControlMember, IdentityControlState, IdentityControlVault, IdentityJoinRequest,

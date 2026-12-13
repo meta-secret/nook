@@ -225,10 +225,46 @@ impl KeyOperations {
 }
 
 #[derive(Deserialize)]
+#[serde(from = "String")]
+enum AssignedKeyType {
+    Ec2,
+    Unsupported(KeyType),
+}
+
+impl From<String> for AssignedKeyType {
+    fn from(label: String) -> Self {
+        match label.as_str() {
+            "EC2" => Self::Ec2,
+            name => Self::Unsupported(KeyType::from_assigned(name)),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(from = "String")]
+enum AssignedAlgorithm {
+    Es256,
+    Esp256,
+    LegacyReserved,
+    Unsupported(Algorithm),
+}
+
+impl From<String> for AssignedAlgorithm {
+    fn from(label: String) -> Self {
+        match label.as_str() {
+            "ES256" => Self::Es256,
+            "ESP256" => Self::Esp256,
+            "Reserved" => Self::LegacyReserved,
+            name => Self::Unsupported(Algorithm::from_assigned(name)),
+        }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "t", content = "c")]
 enum KeyTypeLabel {
     #[serde(rename = "assign")]
-    Assigned(String),
+    Assigned(AssignedKeyType),
     #[serde(rename = "txt")]
     Text(IgnoredAny),
 }
@@ -237,7 +273,7 @@ enum KeyTypeLabel {
 #[serde(tag = "t", content = "c")]
 enum AlgorithmLabel {
     #[serde(rename = "assign")]
-    Assigned(String),
+    Assigned(AssignedAlgorithm),
     #[serde(rename = "priv")]
     PrivateUse(IgnoredAny),
     #[serde(rename = "txt")]
@@ -380,17 +416,20 @@ impl Key {
     fn es256(&self) -> Result<ImportedEs256Key<'_>, Reason> {
         self.kops.require_signing()?;
         match &self.kty {
-            KeyTypeLabel::Assigned(name) if name == "EC2" => {}
-            KeyTypeLabel::Assigned(name) => {
-                return Err(Reason::KeyType(KeyType::from_assigned(name)));
+            KeyTypeLabel::Assigned(AssignedKeyType::Ec2) => {}
+            KeyTypeLabel::Assigned(AssignedKeyType::Unsupported(kind)) => {
+                return Err(Reason::KeyType(*kind));
             }
             KeyTypeLabel::Text(_) => return Err(Reason::KeyType(KeyType::Text)),
         }
         match &self.alg {
-            Some(AlgorithmLabel::Assigned(name))
-                if matches!(name.as_str(), "ES256" | "ESP256" | "Reserved") => {}
-            Some(AlgorithmLabel::Assigned(name)) => {
-                return Err(Reason::Algorithm(Algorithm::from_assigned(name)));
+            Some(AlgorithmLabel::Assigned(
+                AssignedAlgorithm::Es256
+                | AssignedAlgorithm::Esp256
+                | AssignedAlgorithm::LegacyReserved,
+            )) => {}
+            Some(AlgorithmLabel::Assigned(AssignedAlgorithm::Unsupported(algorithm))) => {
+                return Err(Reason::Algorithm(*algorithm));
             }
             Some(AlgorithmLabel::PrivateUse(_)) => {
                 return Err(Reason::Algorithm(Algorithm::PrivateUse));

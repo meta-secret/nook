@@ -320,17 +320,17 @@ impl VaultEventBody {
         }
         if checkpoints != 1 || self.operations.len() != 1 {
             return Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "checkpoint must be the event's sole operation",
+                reason: crate::EpochCheckpointIssue::MultipleOperations,
             });
         }
         let [parent] = self.parents.as_slice() else {
             return Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "checkpoint must have exactly one direct parent",
+                reason: crate::EpochCheckpointIssue::ParentCount,
             });
         };
         if self.key_epoch != *parent {
             return Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "checkpoint key epoch must equal its direct parent id",
+                reason: crate::EpochCheckpointIssue::EpochParentMismatch,
             });
         }
         Ok(EpochCheckpointRequirement::SecurityRotationParent(parent))
@@ -453,7 +453,7 @@ impl VaultEventV1 {
                 } = operation
                 {
                     return Err(EventError::MissingEpochCheckpointReplacement {
-                        field: "rotated_meta_records",
+                        field: crate::EpochCheckpointField::RotatedMetaRecords,
                     });
                 }
             }
@@ -710,7 +710,7 @@ mod tests {
         assert!(matches!(
             current.validate_envelope(&StoreId::parse("store_testtoken11")?),
             Err(EventError::MissingEpochCheckpointReplacement {
-                field: "rotated_meta_records"
+                field: crate::EpochCheckpointField::RotatedMetaRecords
             })
         ));
 
@@ -777,7 +777,7 @@ mod tests {
         assert!(matches!(
             body.epoch_checkpoint_requirement(),
             Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "checkpoint must have exactly one direct parent"
+                reason: crate::EpochCheckpointIssue::ParentCount
             })
         ));
         body.parents.push(parent);
@@ -785,7 +785,7 @@ mod tests {
         assert!(matches!(
             body.epoch_checkpoint_requirement(),
             Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "checkpoint must be the event's sole operation"
+                reason: crate::EpochCheckpointIssue::MultipleOperations
             })
         ));
         Ok(())

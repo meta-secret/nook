@@ -108,20 +108,9 @@ impl DashlaneEntryName<'_> {
         CsvHeader::new(self.basename().trim_end_matches(".csv")).normalized()
     }
     fn kind(&self) -> DashlaneEntryKind {
-        let base = self.normalized();
-        if base == "credentials" || base == "credential" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::Credentials)
-        } else if base == "securenotes" || base == "securenote" || base == "notes" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::SecureNotes)
-        } else if base == "payments" || base == "payment" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::Payments)
-        } else if base == "ids" || base == "id" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::Ids)
-        } else if base == "personalinfo" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::PersonalInfo)
-        } else {
-            DashlaneEntryKind::Ignored
-        }
+        self.normalized()
+            .parse()
+            .map_or(DashlaneEntryKind::Ignored, DashlaneEntryKind::Supported)
     }
 }
 #[cfg(test)]

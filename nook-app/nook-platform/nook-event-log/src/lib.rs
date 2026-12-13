@@ -49,7 +49,9 @@ pub use epoch_checkpoint_state::{
     EpochMetadataState, EpochMetadataStateV1, EpochMetadataStateVersions,
 };
 pub use epoch_vault_name::{EpochVaultName, EpochVaultNameV1, EpochVaultNameVersions};
-pub use errors::{EventError, EventErrorKind, EventResult};
+pub use errors::{
+    EpochCheckpointField, EpochCheckpointIssue, EventError, EventErrorKind, EventResult,
+};
 pub use event::{
     EncryptedSecretPayload, EpochCheckpointRequirement, GenesisImportContents,
     GenesisImportPayload, GenesisImportRequest, SecurityRotationTrigger,
@@ -61,7 +63,8 @@ pub use fingerprint::SecretFingerprint;
 pub use graph::{
     EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
     EventGraphReplacementEvidence, EventGraphVaultArchitecture, EventInsertStatus, EventLookup,
-    EventPendingReason, VaultAuthorizedRoster, VaultRosterMember,
+    EventPendingReason, EventQuarantineReason, VaultAuthorizedRoster, VaultRejection,
+    VaultRosterMember,
 };
 pub use identity_control::{
     CreationOrigin, CreationRpId, CreationRpIdV1, CreationRpIdVersions, EventCopyComparison,
@@ -74,11 +77,12 @@ pub use identity_control::{
     IdentityJoinRequest, IdentityMemberAddition, IdentityMemberApprover, IdentityMemberKeys,
     IdentityMemberKind, IdentityMountTarget, IdentityMountTargetV1, IdentityMountTargetVersions,
     IdentityNaming, IdentityProvenance, IdentityProvenanceV1, IdentityProvenanceV2,
-    IdentityProvenanceVersions, IdentityProviderMount, IdentityRecoveryAddition,
-    IdentityRecoveryApproval, IdentityRecoveryMember, IdentityVaultDekGrant,
-    IdentityVaultDekLookup, IdentityVaultEpochDeks, IdentityVaultRegistration, MemberDevice,
-    MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform, MemberVaultDek,
-    ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId, S3MountTarget,
+    IdentityProvenanceVersions, IdentityProviderMount, IdentityQuarantineReason,
+    IdentityRecoveryAddition, IdentityRecoveryApproval, IdentityRecoveryMember, IdentityRejection,
+    IdentityVaultDekGrant, IdentityVaultDekLookup, IdentityVaultEpochDeks,
+    IdentityVaultRegistration, MemberDevice, MemberDeviceV1, MemberDeviceVersions,
+    MemberSealedName, MemberSealedPlatform, MemberVaultDek, ObservedRpId, OpenedVaultDek,
+    ProvenanceSigning, ProviderMountId, S3MountTarget,
 };
 pub use location::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
