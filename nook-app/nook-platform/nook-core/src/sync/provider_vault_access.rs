@@ -358,8 +358,18 @@ mod tests {
             app_key: &crate::AppKey,
             seed: &str,
         ) -> anyhow::Result<crate::LocalIdentityKeyringEntry> {
+            let setup = crate::DeviceKeyProtectionSetup::generate()?;
+            let credential_id = crate::WebAuthnCredentialId::try_from(
+                app_key.app_id().as_str().as_bytes().to_vec(),
+            )?;
+            let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
             let wrapped = crate::DeviceIdentityProtection::new(&app_key.secret_string())
-                .with_pin("correct horse battery staple")?;
+                .with_passkey(&crate::PasskeyProtectionInput {
+                    credential_id: &credential_id,
+                    user_handle: setup.user_handle(),
+                    prf_input: setup.prf_input(),
+                    prf_output: &output,
+                })?;
             Ok(crate::LocalIdentityKeyringEntry::protected(
                 identity_id,
                 app_key,
