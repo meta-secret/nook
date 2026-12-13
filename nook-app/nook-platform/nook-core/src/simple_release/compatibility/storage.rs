@@ -1,7 +1,7 @@
 //! Independent evidence for the local vault snapshot layout and protected keyring envelope.
 use crate::{LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring, VaultGenerationFormat};
 use nook_app_common::{ObjectVersion, Versioned};
-use nook_auth2::{LocalIdentityKeyringV1, LocalIdentityKeyringV2};
+use nook_auth2::LocalIdentityKeyringV2;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -32,7 +32,6 @@ pub enum SimpleLocalContents {
 #[serde(rename_all = "camelCase")]
 pub enum SimpleKeyringHeader {
     Absent,
-    V1,
     V2,
     Other(KeyringEnvelopeVersion),
     Unknown,
@@ -66,15 +65,14 @@ pub struct SimpleLocalGeneration {
 pub struct KeyringEnvelopeVersion(ObjectVersion);
 
 impl KeyringEnvelopeVersion {
-    pub(super) const V1: Self = Self(LocalIdentityKeyringV1::VERSION);
     pub(super) const V2: Self = Self(LocalIdentityKeyringV2::VERSION);
 }
 
 impl From<KeyringEnvelopeVersion> for SimpleKeyringHeader {
     fn from(version: KeyringEnvelopeVersion) -> Self {
         match version {
-            KeyringEnvelopeVersion::V1 => Self::V1,
             KeyringEnvelopeVersion::V2 => Self::V2,
+            older if older.0 < KeyringEnvelopeVersion::V2.0 => Self::Unknown,
             other => Self::Other(other),
         }
     }
@@ -160,10 +158,6 @@ impl SimpleLocalContents {
 impl SimpleKeyringHeader {
     pub(super) fn storage(self, identity: SimpleIdentityEvidence) -> SimpleKeyringStorage {
         match self {
-            SimpleKeyringHeader::V1 => SimpleKeyringStorage::Observed {
-                version: LocalIdentityKeyring::V1_SCHEMA_SEMVER.to_string(),
-                envelope_version: KeyringEnvelopeVersion::V1,
-            },
             SimpleKeyringHeader::V2 => SimpleKeyringStorage::Observed {
                 version: LocalIdentityKeyringV2::SCHEMA_SEMVER.to_string(),
                 envelope_version: KeyringEnvelopeVersion::V2,
@@ -188,7 +182,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_observations_distinguish_both_envelopes_and_unknown_versions() {
+    fn version_observations_distinguish_current_retired_and_future_envelopes() {
         let current = SimpleKeyringSchema::compiled();
         assert_eq!(current.envelope_version, KeyringEnvelopeVersion::V2);
         assert_eq!(current.version, "2.0.0");
@@ -197,8 +191,8 @@ mod tests {
             SimpleKeyringHeader::V2
         );
         assert_eq!(
-            SimpleKeyringHeader::from(KeyringEnvelopeVersion::V1),
-            SimpleKeyringHeader::V1
+            SimpleKeyringHeader::from(KeyringEnvelopeVersion::from(ObjectVersion::new(1))),
+            SimpleKeyringHeader::Unknown
         );
         assert!(serde_json::from_str::<KeyringEnvelopeVersion>("0").is_err());
         let future = KeyringEnvelopeVersion::from(ObjectVersion::new(3));

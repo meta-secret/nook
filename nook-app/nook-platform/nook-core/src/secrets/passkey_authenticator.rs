@@ -130,7 +130,7 @@ pub enum PasskeyUserVerification {
 
 impl PasskeyUserVerification {
     /// Whether Nook reports the user as verified. Extension sessions open only
-    /// with a passkey or PIN and expire after 15 minutes, so Nook verifies the
+    /// with a passkey and expire after 15 minutes, so Nook verifies the
     /// user whenever a site asks for it, whether required or preferred.
     #[must_use]
     pub const fn verifies_user(self) -> bool {

@@ -832,7 +832,7 @@ secrets:
             mode: PasskeyDeviceProtectionMode::AntiHacker,
         })
         .complete(&prf_output)?;
-        let local_record = material.record().to_json()?;
+        let local_record = serde_json::to_string(material.record())?;
         let unsupported = local_record.replace(r#""version":4"#, r#""version":99"#);
         let unknown = local_record.replace(
             r#""protection":"passkey-wrapped-local""#,

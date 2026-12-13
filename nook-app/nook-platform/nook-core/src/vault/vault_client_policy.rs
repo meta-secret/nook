@@ -41,11 +41,7 @@ pub enum DeviceProtectionStatus {
     #[default]
     Loading = 0,
     Missing = 1,
-    Plaintext = 2,
     Passkey = 3,
-    /// Existing protected records can still be unlocked with their PIN.
-    Pin = 4,
-    // WASM value 5 was the retired PIN setup state.
     Unlocked = 6,
     Error = 7,
 }
@@ -82,15 +78,6 @@ pub enum ProviderSyncFreshness {
 #[error("unknown persisted device protection status")]
 pub struct InvalidDeviceProtectionStatus;
 
-impl From<crate::DeviceProtectionMode> for DeviceProtectionStatus {
-    fn from(mode: crate::DeviceProtectionMode) -> Self {
-        match mode {
-            crate::DeviceProtectionMode::Passkey => Self::Passkey,
-            crate::DeviceProtectionMode::Pin => Self::Pin,
-        }
-    }
-}
-
 impl DeviceProtectionStatus {
     pub fn from_persisted(value: &str) -> Result<Self, InvalidDeviceProtectionStatus> {
         use serde::Deserialize;
@@ -99,7 +86,7 @@ impl DeviceProtectionStatus {
         let status = Self::deserialize(StrDeserializer::<Error>::new(value))
             .map_err(|_| InvalidDeviceProtectionStatus)?;
         match status {
-            Self::Missing | Self::Plaintext | Self::Passkey | Self::Pin => Ok(status),
+            Self::Missing | Self::Passkey => Ok(status),
             Self::Loading | Self::Unlocked | Self::Error => Err(InvalidDeviceProtectionStatus),
         }
     }
@@ -464,7 +451,7 @@ mod tests {
         );
         assert_eq!(
             DeviceProtectionStatus::from_persisted("pin"),
-            Ok(DeviceProtectionStatus::Pin)
+            Err(InvalidDeviceProtectionStatus)
         );
         assert_eq!(
             DeviceProtectionStatus::from_persisted("future"),
@@ -481,7 +468,8 @@ mod tests {
             );
         }
         assert_eq!(DeviceProtectionStatus::Unlocked.as_str(), "unlocked");
-        assert_eq!(DeviceProtectionStatus::Pin as u32, 4);
+        assert_eq!(DeviceProtectionStatus::Passkey as u32, 3);
+        assert!(DeviceProtectionStatus::from_persisted("plaintext").is_err());
         assert_eq!(DeviceProtectionStatus::Unlocked as u32, 6);
         assert_eq!(DeviceProtectionStatus::Error as u32, 7);
         assert!(serde_json::from_str::<DeviceProtectionStatus>(r#""pin-setup""#).is_err());

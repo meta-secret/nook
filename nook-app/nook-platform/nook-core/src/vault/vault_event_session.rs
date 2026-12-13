@@ -11,8 +11,6 @@ use crate::ResolveMemberRosterRequest;
 use crate::{EpochMetadataState, EventError, EventInsertStatus, VaultEpochError};
 use nook_auth2::{BuildMembersRecordsRequest, VaultMember};
 use nook_event_log::EventGraphRejection;
-use std::fmt;
-use zeroize::{Zeroize, Zeroizing};
 
 use crate::errors::{VaultError, VaultResult};
 use crate::vault_ids::{AuthKeyId, StoreId};
@@ -31,29 +29,6 @@ pub struct VaultEventSession {
     pub heads: Vec<String>,
     pub key_epoch: String,
     pub signing: SigningIdentity,
-}
-
-/// Durable event-signer availability on this browser.
-#[derive(Clone, PartialEq, Eq)]
-pub enum StoredSigningSeed {
-    Missing,
-    Stored(Zeroizing<String>),
-}
-impl fmt::Debug for StoredSigningSeed {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Missing => formatter.write_str("StoredSigningSeed::Missing"),
-            Self::Stored(_) => formatter.write_str("StoredSigningSeed::Stored([REDACTED])"),
-        }
-    }
-}
-impl Zeroize for StoredSigningSeed {
-    fn zeroize(&mut self) {
-        if let Self::Stored(seed) = self {
-            seed.zeroize();
-        }
-        *self = Self::Missing;
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -431,18 +406,5 @@ impl VaultEventSession {
             session: self,
             keys: new_keys,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn signing_seed_is_redacted_and_clearing_revokes_access() {
-        let mut seed = StoredSigningSeed::Stored(Zeroizing::new("private-seed".to_owned()));
-        assert!(!format!("{seed:?}").contains("private-seed"));
-        seed.zeroize();
-        assert!(matches!(seed, StoredSigningSeed::Missing));
     }
 }

@@ -103,8 +103,6 @@ pub enum DeviceAccessProtectionKind {
     CompanionSession,
     PasskeyStandard,
     PasskeyAntiHacker,
-    /// Reports legacy protection on an existing device.
-    PinOrPassphrase,
 }
 
 #[wasm_bindgen]
@@ -113,8 +111,6 @@ pub enum DeviceAccessCredentialKind {
     Unavailable,
     CompanionSession,
     Passkey,
-    /// Reports legacy protection on an existing device.
-    PinOrPassphrase,
 }
 
 impl DeviceAccessProtectionKind {
@@ -124,7 +120,6 @@ impl DeviceAccessProtectionKind {
             Self::Missing => DeviceAccessCredentialKind::Unavailable,
             Self::CompanionSession => DeviceAccessCredentialKind::CompanionSession,
             Self::PasskeyStandard | Self::PasskeyAntiHacker => DeviceAccessCredentialKind::Passkey,
-            Self::PinOrPassphrase => DeviceAccessCredentialKind::PinOrPassphrase,
         }
     }
 }
@@ -575,10 +570,9 @@ mod tests {
             },
         )?;
         assert_eq!(
-            anti_hacker.device_mode()?,
+            anti_hacker.device_mode(),
             PasskeyDeviceProtectionMode::AntiHacker
         );
-        let pin = DeviceIdentityProtection::new(&identity.secret_string()).with_pin("six words")?;
 
         assert_eq!(
             DeviceAccessProtectionKind::Missing,
@@ -591,10 +585,6 @@ mod tests {
         assert_eq!(
             DeviceAccessProtectionKind::classify(&anti_hacker),
             DeviceAccessProtectionKind::PasskeyAntiHacker
-        );
-        assert_eq!(
-            DeviceAccessProtectionKind::classify(&pin),
-            DeviceAccessProtectionKind::PinOrPassphrase
         );
         Ok(())
     }

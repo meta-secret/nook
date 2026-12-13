@@ -307,7 +307,6 @@ impl SimpleLocalGeneration {
             }
             SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring => {
                 match self.keyring {
-                    SimpleKeyringHeader::V1 => {}
                     SimpleKeyringHeader::V2
                         if reader.reader_profile == HeaderProfile::BrowserKeyringV2 => {}
                     SimpleKeyringHeader::V2 | SimpleKeyringHeader::Other(_) => {
@@ -528,9 +527,16 @@ mod tests {
         copy(
             format,
             SimpleLocalState::Active,
-            SimpleLocalContents::VaultAndKeyring,
-            SimpleKeyringHeader::V1,
+            SimpleLocalContents::Vault,
+            SimpleKeyringHeader::Absent,
         )
+    }
+    fn protected(format: VaultGenerationFormat) -> SimpleLocalGeneration {
+        SimpleLocalGeneration {
+            contents: SimpleLocalContents::VaultAndKeyring,
+            keyring: SimpleKeyringHeader::V2,
+            ..vault(format)
+        }
     }
     fn absent(format: VaultGenerationFormat) -> SimpleLocalGeneration {
         copy(
@@ -658,8 +664,7 @@ mod tests {
 
     #[test]
     fn only_v2_readers_can_open_or_migrate_a_v2_keyring() {
-        let mut source = vault(Baseline);
-        source.keyring = SimpleKeyringHeader::V2;
+        let source = protected(Baseline);
         let archives = [
             entry("v3.0.1", Baseline),
             entry("v4.0.0", Baseline),
@@ -691,7 +696,7 @@ mod tests {
             SimpleLocalContents::Keyring,
             SimpleKeyringHeader::Other(ObjectVersion::new(7).into()),
         );
-        let report = report(&[], vec![keyring_only, vault(Isolated)]);
+        let report = report(&[], vec![keyring_only, protected(Isolated)]);
         let [active, retained] = report.groups.as_slice() else {
             panic!("expected one active and one retained copy");
         };
@@ -704,8 +709,8 @@ mod tests {
         assert_eq!(
             active.keyring_storage,
             SimpleKeyringStorage::Observed {
-                version: "1.0.0".into(),
-                envelope_version: KeyringEnvelopeVersion::V1
+                version: "2.0.0".into(),
+                envelope_version: KeyringEnvelopeVersion::V2
             }
         );
         assert_eq!(retained.vault_storage, SimpleVaultStorage::Absent);
@@ -719,12 +724,7 @@ mod tests {
 
     #[test]
     fn vault_storage_and_keyring_schema_are_observed_independently() {
-        let mut vault_only = copy(
-            Isolated,
-            SimpleLocalState::Active,
-            SimpleLocalContents::Vault,
-            SimpleKeyringHeader::Absent,
-        );
+        let mut vault_only = vault(Isolated);
         assert_eq!(
             vault_only.contents.vault_storage(vault_only.format),
             SimpleVaultStorage::Observed {
@@ -750,13 +750,13 @@ mod tests {
             Baseline,
             SimpleLocalState::Active,
             SimpleLocalContents::Keyring,
-            SimpleKeyringHeader::V1,
+            SimpleKeyringHeader::V2,
         );
         assert_eq!(
             keyring_only.keyring.storage(keyring_only.identity_evidence),
             SimpleKeyringStorage::Observed {
-                version: "1.0.0".into(),
-                envelope_version: KeyringEnvelopeVersion::V1
+                version: "2.0.0".into(),
+                envelope_version: KeyringEnvelopeVersion::V2
             }
         );
         assert_eq!(
@@ -859,7 +859,7 @@ mod tests {
     #[test]
     fn header_conflict_unknown_content_and_unpublished_copies_do_not_gain_positive_results() {
         let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
-        let mut base = vault(Baseline);
+        let mut base = protected(Baseline);
         base.keyring = SimpleKeyringHeader::Other(ObjectVersion::new(3).into());
         assert_eq!(
             statuses(
@@ -887,12 +887,8 @@ mod tests {
             assert_eq!(statuses(&result, Baseline), [Unknown, Direct]);
             assert_eq!(statuses(&result, Isolated), [Unknown, Unknown]);
         }
-        let retained = copy(
-            Baseline,
-            SimpleLocalState::Retained,
-            SimpleLocalContents::VaultAndKeyring,
-            SimpleKeyringHeader::V1,
-        );
+        let mut retained = vault(Baseline);
+        retained.state = SimpleLocalState::Retained;
         assert_eq!(
             statuses(
                 &report(&archives, vec![retained, absent(Isolated)]),
