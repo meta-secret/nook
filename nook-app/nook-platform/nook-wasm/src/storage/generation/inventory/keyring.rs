@@ -1,8 +1,6 @@
 //! IDB must clone the whole encrypted JSON string. Copy only bounded chunks
 //! into WASM and discard each after Serde skips it. No keyring entry is decoded.
 use js_sys::JsString;
-use nook_app_common::Versioned;
-use nook_auth2::LocalIdentityKeyringV2;
 use nook_core::simple_release::compatibility::{KeyringEnvelopeVersion, SimpleKeyringHeader};
 use serde::Deserialize;
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
@@ -20,10 +18,24 @@ struct LegacyKeyringHeader {
     _entries: SkippedEntries,
 }
 
+#[derive(Deserialize, strum::EnumString)]
+#[serde(try_from = "String")]
+enum KeyringTag {
+    V2,
+}
+
+impl TryFrom<String> for KeyringTag {
+    type Error = strum::ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct KeyringHeader {
-    version: String,
+    version: KeyringTag,
     #[serde(rename = "data")]
     _data: KeyringData,
 }
@@ -82,10 +94,11 @@ impl KeyringReader<'_> {
             };
         }
         match serde_json::from_reader::<_, KeyringHeader>(input()) {
-            Ok(header) if header.version == format!("V{}", LocalIdentityKeyringV2::VERSION) => {
-                SimpleKeyringHeader::V2
-            }
-            Ok(_) | Err(_) => SimpleKeyringHeader::Unknown,
+            Ok(KeyringHeader {
+                version: KeyringTag::V2,
+                ..
+            }) => SimpleKeyringHeader::V2,
+            Err(_) => SimpleKeyringHeader::Unknown,
         }
     }
 }

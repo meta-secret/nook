@@ -778,6 +778,10 @@ mod tests {
                 SimpleKeyringHeader::Unknown,
             ),
             (
+                r#"{"version":{"V2":null},"data":{"entries":[]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
                 r#"{"version":"V2","data":[[]]}"#,
                 SimpleKeyringHeader::Unknown,
             ),
