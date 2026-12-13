@@ -596,10 +596,11 @@ mod tests {
             .err()
             .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
         assert!(matches!(err, EventError::ParseRemoteEvent(_)));
-        assert!(
-            err.to_string()
-                .contains("failed to parse remote event: YAML parse failed:")
+        assert_eq!(
+            err.to_string(),
+            "failed to parse remote event: YAML parse failed at line 1, column 1"
         );
+        assert!(!format!("{err:?}").contains("not event yaml"));
         Ok(())
     }
 

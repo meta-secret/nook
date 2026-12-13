@@ -618,7 +618,7 @@ mod test_support {
     ) -> VaultResult<String> {
         Ok(VaultRecordSet::serialize_yaml_with_store(&[crate::StoredSecretRecord {
                 key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
-                secret_type: RecordTypeDeclarationV1::Undeclared,
+                secret_type: RecordTypeDeclarationV1::Secret(crate::SecretType::Login),
                 value: StoredRecordPayload::from_trusted(format!(
                     "-----BEGIN AGE ENCRYPTED FILE-----\n{armor_line}\n-----END AGE ENCRYPTED FILE-----"
                 )),

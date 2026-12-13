@@ -12,7 +12,7 @@
 //! private device material, or decrypted secret values.
 
 use crate::{EventId, ProjectionEpoch};
-use nook_auth2::{DeviceJoinStatus, PendingJoinForDeviceRequest, VaultMetaState};
+use nook_auth2::MultiDeviceError;
 
 use crate::errors::VaultResult;
 use crate::secret_types::StoredSecretRecord;
@@ -122,11 +122,12 @@ impl VaultAccessDiagnosticRequest<'_> {
         ) {
             return Ok(VaultKeyAccessDiagnosticStatus::UnsupportedEpoch);
         }
-        if let DeviceJoinStatus::Pending(_) =
-            VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
-                records,
-                device_id: identity.app_id(),
-            })?
+        // Classify the device's own join without parsing auth envelopes before
+        // their diagnostic status can be established.
+        if let Some(row) = records
+            .iter()
+            .find(|row| row.key.as_str() == identity.app_id().as_str())
+            && matches!(row.classify()?, VaultMetaRecord::Join(..))
         {
             return Ok(VaultKeyAccessDiagnosticStatus::JoinPending);
         }
@@ -221,9 +222,22 @@ impl EvaluatedVaultAccess<'_> {
         };
         let mut secrets = Vec::new();
         for record in records {
-            let VaultMetaRecord::Secret(secret_id, secret_type, payload) = (record).classify()?
-            else {
-                continue;
+            let (secret_id, secret_type, payload) = match record.classify() {
+                Ok(VaultMetaRecord::Secret(id, kind, payload)) => (id, kind, payload),
+                Ok(_) => continue,
+                // Only a local envelope already diagnosed as corrupt, or
+                // preempted by an unsupported epoch, belongs in key status.
+                Err(MultiDeviceError::AuthEnvelopeJson(_))
+                    if record.key.as_str() == self.key_access.auth_id.as_str()
+                        && matches!(
+                            key_status,
+                            VaultKeyAccessDiagnosticStatus::CorruptCiphertext
+                                | VaultKeyAccessDiagnosticStatus::UnsupportedEpoch
+                        ) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
             };
             let epoch = match epoch_index.secret_epochs.get(&secret_id) {
                 Some(epoch) => SecretEpochRef::Known(epoch),
@@ -423,7 +437,7 @@ mod tests {
         VaultProjection, VaultResult,
     };
     use ed25519_dalek::SigningKey;
-    use std::ptr;
+    use std::{ptr, slice};
 
     #[test]
     fn encrypted_payload_count_preserves_scalar_json() -> serde_json::Result<()> {
@@ -510,6 +524,45 @@ mod tests {
             report.key_access.status,
             VaultKeyAccessDiagnosticStatus::DeviceIdentityMismatch
         );
+        Ok(())
+    }
+
+    #[test]
+    fn pending_join_requires_a_valid_request_for_this_device() -> VaultResult<()> {
+        let identity = AppKey::generate()?;
+        let signer = crate::DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
+        let mut request = crate::JoinRequestIssuance::with_signing_key(
+            &identity,
+            "2026-06-21T00:00:00Z",
+            &signer,
+        )
+        .issue()?;
+        let status = |row: &StoredSecretRecord, device: &AppKey| {
+            VaultAccessDiagnosticRequest {
+                records: slice::from_ref(row),
+                identity: device,
+                projection: ProjectionDiagnosticInput::Unavailable,
+                events: &[],
+            }
+            .diagnose()
+            .map(|report| report.key_access.status)
+        };
+        assert_eq!(
+            status(&request, &identity)?,
+            VaultKeyAccessDiagnosticStatus::JoinPending
+        );
+        let other = AppKey::generate()?;
+        assert_eq!(
+            status(&request, &other)?,
+            VaultKeyAccessDiagnosticStatus::AuthRowMissing
+        );
+        request.key = SecretId::from_vault_record(other.app_id().as_str());
+        assert!(matches!(
+            status(&request, &other),
+            Err(crate::VaultError::MultiDevice(
+                MultiDeviceError::InvalidMemberId
+            ))
+        ));
         Ok(())
     }
 
@@ -614,6 +667,19 @@ mod tests {
         assert_eq!(
             report.key_access.status,
             VaultKeyAccessDiagnosticStatus::CorruptCiphertext
+        );
+        assert_eq!(report.auth_key_ids, vec![identity.auth_id()]);
+        assert!(report.secrets.is_empty());
+        let other = AppKey::generate()?;
+        assert!(
+            VaultAccessDiagnosticRequest {
+                records: &records,
+                identity: &other,
+                projection: ProjectionDiagnosticInput::Unavailable,
+                events: &[],
+            }
+            .diagnose()
+            .is_err()
         );
         Ok(())
     }
