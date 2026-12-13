@@ -4,7 +4,11 @@ import {
   type HistoricalRow,
   openHistoricalStorage,
 } from './helpers/historical-storage'
-import { catalogTest } from './helpers/historical-simple-release'
+import {
+  catalogTest,
+  createHistoricalSimpleVault,
+} from './helpers/historical-simple-release'
+import { VaultWorkspace } from './helpers/vault-workspace'
 import { expect, test } from './fixtures'
 import {
   createLocalVaultOnLogin,
@@ -79,6 +83,10 @@ test('opens Simple storage only after explicit migration and retains the histori
   const label = 'Created after upgrade'
   const value = 'fixture-only-after-upgrade'
   await saveApiKeyInVault(page, label, value)
+  // Saving starts after the next paint. Navigation must follow the committed
+  // row, even when the click returns while the vault still reports idle.
+  await expect(page.getByTestId('add-secret-panel')).toBeHidden()
+  expect(await revealSecretValue(page, label)).toBe(value)
   await disableLoginAutoUnlock(page)
   await page.reload()
   await unlockVaultOnLogin(page)
@@ -227,7 +235,7 @@ catalogTest(
     const latest = new URL('/', old.origin)
     const authenticator = await createAuthenticator(page)
     await page.goto(old.href)
-    await createLocalVaultOnLogin(page, 'Historical Simple vault')
+    await createHistoricalSimpleVault(page)
     expect(authenticator.registrations()).toBe(1)
     const label = 'Before upgrade'
     const originalValue = 'fixture-only-before-upgrade'
@@ -304,7 +312,7 @@ catalogTest(
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await archiveReader.click()
     await expect(page).toHaveURL(old.href)
-    await unlockVaultOnLogin(page)
+    await unlockVaultOnLogin(page, { workspace: VaultWorkspace.simpleV301 })
     expect(await revealSecretValue(page, label)).toBe(originalValue)
     const { credentials } = await authenticator.session.send(
       'WebAuthn.getCredentials',

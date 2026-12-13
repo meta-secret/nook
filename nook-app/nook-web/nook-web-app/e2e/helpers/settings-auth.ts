@@ -10,6 +10,7 @@ import {
 } from './authenticated-workspace'
 import { keepVaultIdleLockDisabled } from './device-enrollment'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS, UI_TIMEOUT_MS } from './environment'
+import { VaultWorkspace } from './vault-workspace'
 import {
   beginAddSyncProvider,
   ManagePage,
@@ -566,13 +567,15 @@ export async function invokeInitializedVaultProviderReload(page: Page) {
   })
 }
 
+interface VaultLoginOptions {
+  readonly storeId?: string
+  readonly workspace?: VaultWorkspace
+}
+
 /** Unlock from the login gate with the vault row (this device's passkey). */
-export async function unlockVaultOnLogin(
-  page: Page,
-  opts?: { storeId?: string },
-) {
-  await openVaultPanelAndUnlock(page, opts?.storeId)
-  await openUnlockedVault(page, opts?.storeId)
+export async function unlockVaultOnLogin(page: Page, opts?: VaultLoginOptions) {
+  await openVaultPanelAndUnlock(page, opts?.storeId, opts?.workspace)
+  await openUnlockedVault(page, opts?.storeId, opts?.workspace)
 }
 
 /** The open vault, or the workspace page an unlock returned to. */
@@ -592,15 +595,19 @@ export async function disableLoginAutoUnlock(page: Page) {
 
 /** Expand the requested store and perform its unlock, or follow an automatic
  * unlock already in progress. Extension consent uses a separate prompt. */
-export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
+export async function openVaultPanelAndUnlock(
+  page: Page,
+  storeId = '',
+  workspace = VaultWorkspace.current,
+) {
   const panel = storeId
     ? `[data-testid="vault-panel-beside"][data-store-id="${storeId}"] `
     : ''
   const available = storeId
-    ? `[data-store-id="${storeId}"]`
-    : '[data-state="available"]'
+    ? `${workspace.selectors.row}[data-store-id="${storeId}"]`
+    : workspace.availableRow
   const plain = storeId ? `[data-store-id="${storeId}"]` : ''
-  const row = `[data-testid="keyring-vault-row"]${available}:not([aria-expanded="true"]), [data-testid="login-vault-option"]${plain}`
+  const row = `${available}:not([aria-expanded="true"]), [data-testid="login-vault-option"]${plain}`
   const unlock = `${panel}[data-testid="vault-panel-unlock"]:enabled`
   const setupUnlock = '[data-testid="setup-unlock-device"]:enabled'
   const continued = [
@@ -671,11 +678,15 @@ export async function unlockSetupWorkspace(page: Page) {
 
 /** Finish an already requested unlock. The real workspace or extension
  * consent may appear directly, otherwise enter through the authorized card. */
-export async function openUnlockedVault(page: Page, storeId = '') {
+export async function openUnlockedVault(
+  page: Page,
+  storeId = '',
+  workspace = VaultWorkspace.current,
+) {
   const destination = [
     '[data-testid="vault-panel"]',
     '[data-testid="authenticated-shell"]',
-    '[data-testid="keyring-page"]',
+    workspace.selectors.page,
     '[data-testid="add-device-page"]',
     '[data-testid="approve-extension-device-btn"]',
     '[data-testid="extension-connect-consent"]',
