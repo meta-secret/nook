@@ -1,16 +1,12 @@
 //! Non-authoritative site hints. A second actor signature binds these to the
 //! original event without changing its content address or its control signature.
 
-mod input;
-
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
-    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{AgeArmoredCiphertext, AppId};
-use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer, Serialize};
-use std::fmt;
+use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
 use crate::{
@@ -91,75 +87,10 @@ impl ObservedRpId {
 /// Earlier records and sessions with no passkey ceremony have no RP evidence.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "id", deny_unknown_fields)]
-#[serde(try_from = "StoredRpId")]
 pub enum CreationRpIdV1 {
     #[default]
     Unrecorded,
     Observed(ObservedRpId),
-}
-
-// Serde's adjacent tag reader also accepts [variant_index, content]. Such
-// sequences could masquerade as a versioned RP inside old evidence. Require
-// the signed mapping shape, and distinguish an absent ID from explicit null.
-struct StoredRpId(RpFields);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RpFields {
-    state: RpState,
-    #[serde(default)]
-    id: RpIdField,
-}
-
-#[derive(Deserialize)]
-enum RpState {
-    Unrecorded,
-    Observed,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(from = "ObservedRpId")]
-struct RpIdField(Option<ObservedRpId>);
-
-impl From<ObservedRpId> for RpIdField {
-    fn from(id: ObservedRpId) -> Self {
-        Self(Some(id))
-    }
-}
-
-struct RpMap;
-
-impl<'de> Visitor<'de> for RpMap {
-    type Value = StoredRpId;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a relying party observation mapping")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        RpFields::deserialize(MapAccessDeserializer::new(map)).map(StoredRpId)
-    }
-}
-
-impl<'de> Deserialize<'de> for StoredRpId {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_map(RpMap)
-    }
-}
-
-impl TryFrom<StoredRpId> for CreationRpIdV1 {
-    type Error = EventError;
-
-    fn try_from(StoredRpId(fields): StoredRpId) -> EventResult<Self> {
-        let RpIdField(id) = fields.id;
-        match (fields.state, id) {
-            (RpState::Unrecorded, None) => Ok(Self::Unrecorded),
-            (RpState::Observed, Some(id)) => Ok(Self::Observed(id)),
-            (RpState::Unrecorded, Some(_)) | (RpState::Observed, None) => Err(
-                EventError::ParseStoredEvent("inconsistent relying party observation".to_owned()),
-            ),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,9 +100,9 @@ pub struct MemberSealedPlatform {
     pub ciphertext: AgeArmoredCiphertext,
 }
 
-/// Older readers omit the whole field. Its absence does not authorize any
-/// operation, select a credential or imply a match to the current browser.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+/// Absence of evidence does not authorize any operation, select a credential
+/// or imply a match to the current browser.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", deny_unknown_fields)]
 pub enum IdentityProvenanceV1 {
     #[default]
@@ -186,14 +117,14 @@ pub enum IdentityProvenanceV1 {
 
 /// The RP observation has its own revision inside current evidence. The
 /// original signature covers the observation itself, never its storage tag.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", deny_unknown_fields)]
 pub enum IdentityProvenanceV2 {
     #[default]
     Unrecorded,
     Recorded {
         origin: CreationOrigin,
-        rp_id: Nested<CreationRpIdVersions>,
+        rp_id: CreationRpIdVersions,
         recipients: Vec<MemberSealedPlatform>,
         signature: Ed25519Signature,
     },
@@ -284,7 +215,7 @@ impl From<IdentityProvenanceV1> for IdentityProvenanceV2 {
                 signature,
             } => Self::Recorded {
                 origin,
-                rp_id: Nested::new(CreationRpIdVersions::V1(rp_id)),
+                rp_id: rp_id.into(),
                 recipients,
                 signature,
             },
@@ -317,7 +248,7 @@ impl VersionFamily for IdentityProvenanceVersions {
                 signature,
             } => IdentityProvenanceV2::Recorded {
                 origin,
-                rp_id: Nested::new(rp_id.curr().into()),
+                rp_id: rp_id.curr().into(),
                 recipients,
                 signature,
             },
@@ -333,15 +264,8 @@ impl IdentityProvenanceVersions {
         }
     }
 
-    pub(super) fn missing() -> Nested<Self> {
-        Nested::new(Self::from(IdentityProvenance::Unrecorded))
-    }
-
-    pub(super) fn unrecorded(evidence: &Nested<Self>) -> bool {
-        matches!(
-            evidence.as_ref(),
-            Self::V1(IdentityProvenanceV1::Unrecorded) | Self::V2(IdentityProvenanceV2::Unrecorded)
-        )
+    pub(super) fn missing() -> Self {
+        Self::V2(IdentityProvenance::Unrecorded)
     }
 }
 
@@ -384,7 +308,7 @@ pub enum EventCopyComparison {
 impl IdentityEventV2 {
     /// Storage readers resolve historical evidence before returning an event.
     pub fn provenance(&self) -> EventResult<&IdentityProvenance> {
-        match self.provenance.as_ref() {
+        match &self.provenance {
             IdentityProvenanceVersions::V2(evidence) => Ok(evidence),
             IdentityProvenanceVersions::V1(_) => Err(EventError::IdentityControlInvalid(
                 "historical evidence requires migration".to_owned(),
@@ -444,14 +368,12 @@ impl IdentityEventV2 {
             recipients: &recipients,
         };
         let signature = Ed25519Signature::sign(&message.canonical_bytes()?, signer.signing_key());
-        self.provenance = Nested::new(IdentityProvenanceVersions::from(
-            IdentityProvenance::Recorded {
-                origin,
-                rp_id: Nested::new(rp_id.into()),
-                recipients,
-                signature,
-            },
-        ));
+        self.provenance = IdentityProvenanceVersions::V2(IdentityProvenance::Recorded {
+            origin,
+            rp_id: rp_id.into(),
+            recipients,
+            signature,
+        });
         Ok(self)
     }
 
@@ -469,7 +391,7 @@ impl IdentityEventV2 {
             purpose: SignaturePurpose::IdentityProvenanceV1,
             event_id: self.provenance_id()?,
             origin,
-            rp_id: rp_id.as_ref().signed(),
+            rp_id: rp_id.signed(),
             recipients,
         };
         signature.verify(&message.canonical_bytes()?, key)
@@ -492,10 +414,7 @@ mod tests {
         for malformed in [
             "{state: Unrecorded, origin: 'https://nokey.sh'}",
             "{state: Unrecorded, id: nokey.sh}",
-            "{state: Unrecorded, id: null}",
             "{state: Observed}",
-            "[1, nokey.sh]",
-            "[0, null]",
             "{state: Observed, id: 'https://nokey.sh'}",
         ] {
             assert!(serde_yaml::from_str::<CreationRpIdV1>(malformed).is_err());
@@ -582,7 +501,8 @@ mod tests {
     }
 
     #[test]
-    fn original_readers_retain_the_signed_body_event_id_and_deduplication() -> anyhow::Result<()> {
+    fn legacy_and_tagged_copies_retain_the_signed_body_event_id_and_deduplication()
+    -> anyhow::Result<()> {
         let author = Author::new()?;
         let bare = author.genesis()?;
         let annotated = bare
@@ -598,7 +518,11 @@ mod tests {
         assert!(
             matches!(source.migrate(downgrade), Err(MigrationError::Unsupported(path)) if path == downgrade)
         );
-        let legacy: LegacyIdentityEvent = serde_yaml::from_slice(storage.as_ref())?;
+        assert!(serde_yaml::from_slice::<LegacyIdentityEvent>(storage.as_ref()).is_err());
+        let legacy = LegacyIdentityEvent {
+            body: bare.body.clone(),
+            signature: bare.signature.clone(),
+        };
         let legacy_copy = serde_yaml::to_string(&legacy)?.into_bytes().into();
         assert_ne!(bare.serialize_storage_yaml()?, legacy_copy);
         let stripped = IdentityEvent::parse_storage_bytes(&legacy_copy)?;
@@ -656,26 +580,20 @@ mod tests {
         let author = Author::new()?;
         let mut mixed = author.genesis()?;
         let old = author.legacy_evidence(&mixed)?;
-        mixed.provenance = Nested::new(IdentityProvenanceVersions::V1(old.clone()));
+        mixed.provenance = IdentityProvenanceVersions::V1(old.clone());
         let stored = mixed.serialize_storage_yaml()?;
         assert_eq!(
             VersionedObject::version_of(&mixed),
             IdentityEventV2::VERSION
         );
-        assert_eq!(
-            mixed.provenance.as_ref().version(),
-            IdentityProvenanceV1::VERSION
-        );
+        assert_eq!(mixed.provenance.version(), IdentityProvenanceV1::VERSION);
         let current = IdentityEvent::parse_storage_bytes(&stored)?;
         assert_eq!(mixed.provenance.clone().curr(), *current.provenance()?);
         assert_eq!(
             VersionedObject::version_of(&current),
             VersionedObject::version_of(&mixed)
         );
-        assert_eq!(
-            current.provenance.as_ref().version(),
-            IdentityProvenanceV2::VERSION
-        );
+        assert_eq!(current.provenance.version(), IdentityProvenanceV2::VERSION);
         assert_eq!(
             current.body.to_canonical_bytes()?,
             mixed.body.to_canonical_bytes()?
@@ -699,12 +617,12 @@ mod tests {
         else {
             anyhow::bail!("missing migrated evidence");
         };
-        assert_eq!(rp_id.as_ref().version(), CreationRpIdV1::VERSION);
-        assert_eq!(rp_id.as_ref().signed(), &old_rp);
+        assert_eq!(rp_id.version(), CreationRpIdV1::VERSION);
+        assert_eq!(rp_id.signed(), &old_rp);
         assert_eq!(signature, &old_signature);
         assert_eq!(IdentityEventVersions::V2(mixed).curr(), current);
         assert_eq!(
-            serde_yaml::from_slice::<IdentityEventV2>(stored.as_ref())?,
+            serde_yaml::from_slice::<IdentityEventVersions>(stored.as_ref())?.curr(),
             current
         );
         let rewritten = current.serialize_storage_yaml()?;
@@ -714,54 +632,6 @@ mod tests {
             IdentityEvent::parse_storage_bytes(&rewritten)?.serialize_storage_yaml()?,
             rewritten
         );
-        Ok(())
-    }
-
-    #[derive(Serialize)]
-    struct DraftEnvelope<'a> {
-        version: semver::Version,
-        #[serde(flatten)]
-        body: &'a IdentityEventBody,
-        signature: &'a Ed25519Signature,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        provenance: Option<&'a IdentityProvenanceV1>,
-    }
-
-    #[test]
-    fn draft_copies_retain_both_signatures_when_reencoded() -> anyhow::Result<()> {
-        let author = Author::new()?;
-        let bare = author.genesis()?;
-        let old = author.legacy_evidence(&bare)?;
-        let annotated = bare
-            .clone()
-            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
-        for (provenance, expected) in [(None, &bare), (Some(&old), &annotated)] {
-            let draft = DraftEnvelope {
-                version: semver::Version::new(2, 0, 0),
-                body: &bare.body,
-                signature: &bare.signature,
-                provenance,
-            };
-            let bytes = serde_yaml::to_string(&draft)?.into_bytes().into();
-            let current = IdentityEvent::parse_storage_bytes(&bytes)?;
-            assert_eq!(&current, expected);
-            assert_eq!(
-                current.validate_envelope(&bare.body.identity_id)?,
-                bare.id()?
-            );
-            assert_ne!(current.serialize_storage_yaml()?, bytes);
-            if provenance.is_some() {
-                let json = serde_json::to_string(&draft)?;
-                for invalid in ["", r#""version":2,"#] {
-                    let altered = json.replacen(r#""version":"2.0.0","#, invalid, 1);
-                    assert_ne!(altered, json);
-                    assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
-                    assert!(
-                        IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err()
-                    );
-                }
-            }
-        }
         Ok(())
     }
 
@@ -788,26 +658,19 @@ mod tests {
         let positional_current =
             serde_json::to_string(&("Recorded", origin, rp_id, recipients, signature))?;
         let named = serde_json::to_string(&old)?;
-        let draft = DraftEnvelope {
-            version: semver::Version::new(2, 0, 0),
-            body: &event.body,
-            signature: &event.signature,
-            provenance: Some(&old),
-        };
-        let legacy_json = serde_json::to_string(&draft)?;
-        event.provenance = Nested::new(IdentityProvenanceVersions::V1(old));
-        let mixed_json = serde_json::to_string(&event)?;
         let named_current = serde_json::to_string(&current)?;
-        event.provenance = Nested::new(IdentityProvenanceVersions::V2(current));
-        let current_json = serde_json::to_string(&event)?;
-        for (json, named, positional) in [
-            (legacy_json, &named, &positional),
-            (mixed_json, &named, &positional),
-            (current_json, &named_current, &positional_current),
+        for (evidence, payload, invalid) in [
+            (IdentityProvenanceVersions::V1(old), named, positional),
+            (
+                IdentityProvenanceVersions::V2(current),
+                named_current,
+                positional_current,
+            ),
         ] {
-            let altered = json.replacen(named, positional, 1);
+            event.provenance = evidence;
+            let json = serde_json::to_string(&IdentityEventVersions::V2(event.clone()))?;
+            let altered = json.replacen(&payload, &invalid, 1);
             assert_ne!(altered, json);
-            assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
             assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
         }
         Ok(())
@@ -817,31 +680,21 @@ mod tests {
     fn an_rp_observation_always_requires_named_fields() -> anyhow::Result<()> {
         let author = Author::new()?;
         let mut event = author.genesis()?;
-        let old = author.legacy_evidence(&event)?;
-        let draft = DraftEnvelope {
-            version: semver::Version::new(2, 0, 0),
-            body: &event.body,
-            signature: &event.signature,
-            provenance: Some(&old),
-        };
-        let legacy_json = serde_json::to_string(&draft)?;
-        event.provenance = Nested::new(IdentityProvenanceVersions::V1(old));
-        let mixed_json = serde_json::to_string(&event)?;
-        let current = IdentityEventVersions::V2(event).curr();
-        let current_json = serde_json::to_string(&current)?;
-        for json in [legacy_json, mixed_json, current_json] {
+        event.provenance = IdentityProvenanceVersions::V1(author.legacy_evidence(&event)?);
+        let mixed = IdentityEventVersions::V2(event);
+        let mixed_json = serde_json::to_string(&mixed)?;
+        let current_json = serde_json::to_string(&IdentityEventVersions::V2(mixed.curr()))?;
+        for json in [mixed_json, current_json] {
             for malformed in [
                 r#"[1,"nokey.sh"]"#,
                 "[0,null]",
                 r#"["Observed","nokey.sh"]"#,
+                r#"{"state":"Unrecorded","id":null}"#,
+                r#"{"state":1,"id":"nokey.sh"}"#,
             ] {
                 let altered =
                     json.replacen(r#"{"state":"Observed","id":"nokey.sh"}"#, malformed, 1);
                 assert_ne!(altered, json);
-                assert!(
-                    serde_json::from_str::<IdentityEvent>(&altered).is_err(),
-                    "{malformed}"
-                );
                 assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
             }
         }
@@ -851,58 +704,37 @@ mod tests {
     #[test]
     fn nested_tags_must_match_the_signed_evidence_and_the_parent_format() -> anyhow::Result<()> {
         let author = Author::new()?;
-        let annotated = author
+        let event = author
             .genesis()?
             .with_provenance(author.evidence("https://app.nokey.sh")?)?;
-        let json = serde_json::to_string(&annotated)?;
-        for (source, invalid) in [
-            (r#""version":2"#, r#""version":"2.0.0""#),
-            (r#""version":"V2""#, r#""version":"V1""#),
-            (r#""version":"V2""#, r#""version":"V3""#),
-            (r#""version":"V2""#, r#""version":1"#),
-            (r#""version":"V2""#, r#""version":null"#),
-            (r#""version":"V2","#, ""),
-            (r#""version":"V2""#, r#""version":"V2","version":"V2""#),
-            (r#""version":"V1""#, r#""version":"V2""#),
-            (r#""version":"V1""#, r#""version":"1""#),
-            (r#""version":"V1""#, r#""version":0"#),
-            (r#""version":"V1""#, r#""version":"V1","version":"V1""#),
-            (r#""version":"V1""#, r#""version":"V1","extra":0"#),
+        let json = serde_json::to_string(&IdentityEventVersions::V2(event))?;
+        for (field, replacement) in [
             (
-                r#""data":{"state":"Observed""#,
-                r#""data":{"state":"Unrecorded"},"data":{"state":"Observed""#,
+                r#""provenance":{"version":"V2""#,
+                r#""provenance":{"version":1"#,
             ),
-            (r#""data":"#, r#""payload":"#),
+            (
+                r#""provenance":{"version":"V2""#,
+                r#""provenance":{"version":"V1""#,
+            ),
+            (
+                r#""provenance":{"version":"V2""#,
+                r#""provenance":{"version":"V3""#,
+            ),
+            (r#""rp_id":{"version":"V1""#, r#""rp_id":{"version":0"#),
+            (r#""rp_id":{"version":"V1""#, r#""rp_id":{"version":"V2""#),
+            (
+                r#""rp_id":{"version":"V1""#,
+                r#""rp_id":{"version":"V1","version":"V1""#,
+            ),
+            (
+                r#""rp_id":{"version":"V1""#,
+                r#""rp_id":{"version":"V1","extra":1"#,
+            ),
+            (r#""rp_id":{"version":"V1","#, r#""rp_id":{"#),
         ] {
-            let altered = json.replacen(source, invalid, 1);
+            let altered = json.replacen(field, replacement, 1);
             assert_ne!(altered, json);
-            assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
-            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn signed_evidence_requires_one_explicit_current_version() -> anyhow::Result<()> {
-        let author = Author::new()?;
-        let annotated = author
-            .genesis()?
-            .with_provenance(author.evidence("https://app.nokey.sh")?)?;
-        let json = serde_json::to_string(&annotated)?;
-        let version = format!(r#""version":{},"#, IdentityEventV2::VERSION);
-        assert!(json.contains(&version));
-        assert_eq!(serde_json::from_str::<IdentityEventV2>(&json)?, annotated);
-        assert!(serde_json::from_str::<IdentityEventV1>(&json).is_err());
-        for replacement in [
-            String::new(),
-            format!(r#""version":{},"#, IdentityEventV1::VERSION),
-            format!("{version}{version}"),
-            r#""version":null,"#.to_owned(),
-            r#""version":"99.0.0","#.to_owned(),
-        ] {
-            let altered = json.replacen(&version, &replacement, 1);
-            assert!(serde_json::from_str::<IdentityEventV1>(&altered).is_err());
-            assert!(serde_json::from_str::<IdentityEventV2>(&altered).is_err());
             assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
         }
         Ok(())
@@ -952,8 +784,8 @@ mod tests {
         let IdentityProvenance::Recorded { rp_id, .. } = &mut evidence else {
             anyhow::bail!("missing signed evidence");
         };
-        *rp_id = Nested::new(CreationRpIdVersions::V1(CreationRpId::Unrecorded));
-        tampered.provenance = Nested::new(IdentityProvenanceVersions::V2(evidence));
+        *rp_id = CreationRpIdVersions::V1(CreationRpId::Unrecorded);
+        tampered.provenance = IdentityProvenanceVersions::V2(evidence);
         assert!(tampered.validate_envelope(&bare.body.identity_id).is_err());
         assert_eq!(bare.compare_copy(&tampered), EventCopyComparison::Diverged);
         assert_eq!(tampered.compare_copy(&bare), EventCopyComparison::Diverged);

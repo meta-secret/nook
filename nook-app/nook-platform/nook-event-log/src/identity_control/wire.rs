@@ -11,7 +11,7 @@ use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
-    Current, Nested, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use super::IdentityProvenanceVersions;
 use crate::canonical::{Ed25519Signature, EventId};
 use crate::signing::SigningIdentity;
-use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes};
+use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 
 /// Supported `schema_version` values on the identity control wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -474,26 +474,19 @@ pub struct IdentityEventBody {
 /// The original envelope, before signed creation evidence.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[serde(try_from = "storage::StoredIdentityEvent")]
 pub struct IdentityEventV1 {
     #[serde(flatten)]
     pub body: IdentityEventBody,
     pub signature: Ed25519Signature,
 }
 
-/// The event body and control signature have the same wire shape in both revisions.
+/// The envelope revision and provenance stay outside the signed body.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-#[serde(try_from = "storage::StoredIdentityEvent")]
+#[serde(deny_unknown_fields)]
 pub struct IdentityEventV2 {
-    version: storage::IdentityEnvelopeVersion,
-    #[serde(flatten)]
     pub body: IdentityEventBody,
     pub signature: Ed25519Signature,
-    /// Separate from the canonical body so older readers can still verify its
-    /// signature. Those readers omit the hint when they reserialize the event.
-    #[serde(skip_serializing_if = "IdentityProvenanceVersions::unrecorded")]
-    pub provenance: Nested<IdentityProvenanceVersions>,
+    pub provenance: IdentityProvenanceVersions,
 }
 
 pub type IdentityEvent = Current<IdentityEventVersions>;
@@ -508,6 +501,8 @@ impl Versioned for IdentityEventV2 {
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum IdentityEventVersions {
     V1(IdentityEventV1),
     V2(IdentityEventV2),
@@ -516,7 +511,6 @@ pub enum IdentityEventVersions {
 impl From<IdentityEventV1> for IdentityEventV2 {
     fn from(event: IdentityEventV1) -> Self {
         Self {
-            version: storage::IdentityEnvelopeVersion,
             body: event.body,
             signature: event.signature,
             provenance: IdentityProvenanceVersions::missing(),
@@ -556,7 +550,7 @@ impl VersionFamily for IdentityEventVersions {
 
     fn curr(self) -> Current<Self> {
         let mut event = self.into_v2();
-        event.provenance = Nested::new(event.provenance.curr().into());
+        event.provenance = event.provenance.curr().into();
         event.body = event.body.resolve_signed_fields();
         event
     }
@@ -578,7 +572,6 @@ impl IdentityEventV2 {
         let bytes = body.to_canonical_bytes()?;
         let signature = Ed25519Signature::sign(&bytes, signing_key);
         Ok(Self {
-            version: storage::IdentityEnvelopeVersion,
             body,
             signature,
             provenance: IdentityProvenanceVersions::missing(),
@@ -839,6 +832,31 @@ mod tests {
                 cause: EventError::UnsupportedIdentitySchemaVersion { version }, ..
             }) if version == future
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn guest_join_requests_round_trip_and_remain_admissible() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let guest = Installation::new()?;
+        let request = fixture.log.build_append(
+            vec![IdentityControlOperation::MemberJoinRequested {
+                member: guest.keys("Guest"),
+            }],
+            &guest.signing(&fixture.at),
+        )?;
+        let stored = request.serialize_storage_yaml()?;
+        let restored = IdentityEvent::parse_storage_bytes(&stored)?;
+        assert_eq!(restored, request);
+        assert_eq!(
+            restored.validate_envelope(&fixture.identity_id)?,
+            request.id()?
+        );
+        assert!(restored.is_self_signed_join_request());
+        assert_eq!(
+            fixture.log.insert(restored)?.status,
+            IdentityEventInsertStatus::Applied
+        );
         Ok(())
     }
 

@@ -1,209 +1,92 @@
-//! The envelope revision is outside the signed body. Only the original V1
-//! envelope omits it. A missing hint conveys no information about the revision.
+//! Published V1 events use a flat signed record. New writes always carry the
+//! family tag, with the signed body and provenance in separate fields.
 
 use super::{
-    AuthKeyId, DeviceSigningPublicKeyV1, Ed25519Signature, EventError, EventId, EventResult,
-    EventStorageBytes, IdentityControlOperationV1, IdentityEventBody, IdentityEventSchemaVersion,
-    IdentityEventV1, IdentityEventV2, IdentityEventVersions, IdentityId,
-    IdentityProvenanceVersions, IsoTimestamp,
+    EventError, EventId, EventResult, IdentityEventBody, IdentityEventV1, IdentityEventV2,
+    IdentityEventVersions,
 };
-use crate::{CanonicalEventBodyBytes, IdentityProvenanceV1};
-use nook_app_common::{Nested, ObjectVersion, VersionFamily, Versioned};
-use semver::Version;
-use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer, Serialize};
+use crate::{CanonicalEventBodyBytes, EventStorageBytes};
+use nook_app_common::VersionFamily;
 use serde_json::Value;
-use std::{fmt, str};
+use serde_yaml::{Mapping, Value as Yaml};
 
-/// There is no caller-supplied version to pair with a V2 payload.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(into = "u32")]
-pub(super) struct IdentityEnvelopeVersion;
-
-impl From<IdentityEnvelopeVersion> for u32 {
-    fn from(_: IdentityEnvelopeVersion) -> Self {
-        IdentityEventV2::VERSION.get()
-    }
-}
-
-// A prerelease writer used a semantic version string and plain evidence.
-// Numeric envelopes carry tagged evidence, including the earlier numeric pairs.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum VersionInput {
-    Integer(ObjectVersion),
-    Draft(Version),
-}
-
-#[derive(Default, Deserialize)]
-#[serde(try_from = "VersionInput")]
-struct EnvelopeRevision(Option<VersionInput>);
-
-impl TryFrom<VersionInput> for EnvelopeRevision {
-    type Error = EventError;
-
-    fn try_from(version: VersionInput) -> EventResult<Self> {
-        match &version {
-            VersionInput::Integer(value) if *value == IdentityEventV2::VERSION => {
-                Ok(Self(Some(version)))
-            }
-            VersionInput::Draft(value) if *value == Version::new(2, 0, 0) => {
-                Ok(Self(Some(version)))
-            }
-            VersionInput::Integer(_) | VersionInput::Draft(_) => Err(EventError::ParseStoredEvent(
-                "unsupported identity envelope version".to_owned(),
+impl IdentityEventVersions {
+    // Serde also accepts positional structs and ordinal variant tags. Require
+    // the stored mapping form, leaving variant selection to the derived enum.
+    fn tagged_data(fields: &Mapping) -> EventResult<&Mapping> {
+        match (fields.get("version"), fields.get("data")) {
+            (Some(Yaml::String(_)), Some(Yaml::Mapping(data))) => Ok(data),
+            _ => Err(EventError::ParseStoredEvent(
+                "expected a text version and a data mapping".to_owned(),
             )),
         }
     }
-}
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ProvenanceInput {
-    Nested(Nested<IdentityProvenanceVersions>),
-    Draft(IdentityProvenanceV1),
-}
-
-#[derive(Default, Deserialize)]
-#[serde(try_from = "ProvenanceInput")]
-struct ProvenanceField(Option<ProvenanceInput>);
-
-impl TryFrom<ProvenanceInput> for ProvenanceField {
-    type Error = EventError;
-
-    fn try_from(value: ProvenanceInput) -> EventResult<Self> {
-        let missing = match &value {
-            ProvenanceInput::Nested(nested) => IdentityProvenanceVersions::unrecorded(nested),
-            ProvenanceInput::Draft(legacy) => matches!(legacy, IdentityProvenanceV1::Unrecorded),
-        };
-        if missing {
-            return Err(EventError::ParseStoredEvent(
-                "present provenance requires recorded evidence".to_owned(),
-            ));
+    // Unit variants can discard extra fields or accept explicit null content.
+    fn require_state(fields: &Mapping) -> EventResult<()> {
+        match fields.get("state") {
+            Some(Yaml::String(state)) if state != "Unrecorded" || fields.len() == 1 => Ok(()),
+            _ => Err(EventError::ParseStoredEvent(
+                "invalid evidence state".to_owned(),
+            )),
         }
-        Ok(Self(Some(value)))
-    }
-}
-
-/// Spell out the flattened body for strict reads. Serde's flatten option
-/// cannot be combined with `deny_unknown_fields`. Defaults apply to absent
-/// keys only, so explicit nulls and duplicate keys are rejected.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TypedFields {
-    #[serde(default)]
-    version: EnvelopeRevision,
-    schema_version: IdentityEventSchemaVersion,
-    identity_id: IdentityId,
-    actor_id: AuthKeyId,
-    actor_signing_public_key: DeviceSigningPublicKeyV1,
-    parents: Vec<EventId>,
-    created_at: IsoTimestamp,
-    operations: Vec<IdentityControlOperationV1>,
-    signature: Ed25519Signature,
-    #[serde(default)]
-    provenance: ProvenanceField,
-}
-
-/// A derived struct also accepts positional sequences. Require a map here so
-/// a positional array can never stand in for a versioned envelope. Serde's
-/// `MapAccessDeserializer` still delegates every field and duplicate check to
-/// the derived reader, including version validation.
-pub(super) struct StoredIdentityEvent(TypedFields);
-
-struct EnvelopeMap;
-
-impl<'de> Visitor<'de> for EnvelopeMap {
-    type Value = StoredIdentityEvent;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("an identity event mapping")
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        TypedFields::deserialize(MapAccessDeserializer::new(map)).map(StoredIdentityEvent)
-    }
-}
-
-impl<'de> Deserialize<'de> for StoredIdentityEvent {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_map(EnvelopeMap)
-    }
-}
-
-impl StoredIdentityEvent {
-    fn into_revision(self) -> EventResult<IdentityEventVersions> {
-        let Self(fields) = self;
-        fields.schema_version.require_supported()?;
-        let body = IdentityEventBody {
-            schema_version: fields.schema_version,
-            identity_id: fields.identity_id,
-            actor_id: fields.actor_id,
-            actor_signing_public_key: fields.actor_signing_public_key,
-            parents: fields.parents,
-            created_at: fields.created_at,
-            operations: fields.operations,
+    fn require_evidence_shape(fields: &Mapping) -> EventResult<()> {
+        let Some(Yaml::Mapping(evidence)) = fields.get("provenance") else {
+            return Err(EventError::ParseStoredEvent(
+                "expected tagged provenance".to_owned(),
+            ));
         };
-        let signature = fields.signature;
-        let ProvenanceField(provenance) = fields.provenance;
-        if let EnvelopeRevision(Some(source)) = fields.version {
-            let provenance = match (source, provenance) {
-                (_, None) => IdentityProvenanceVersions::missing(),
-                (VersionInput::Integer(_), Some(ProvenanceInput::Nested(value))) => value,
-                (VersionInput::Draft(_), Some(ProvenanceInput::Draft(value))) => {
-                    Nested::new(IdentityProvenanceVersions::V1(value))
+        let data = Self::tagged_data(evidence)?;
+        Self::require_state(data)?;
+        match data.get("rp_id") {
+            None => Ok(()),
+            Some(Yaml::Mapping(rp)) if rp.contains_key("state") => Self::require_state(rp),
+            Some(Yaml::Mapping(rp)) => Self::require_state(Self::tagged_data(rp)?),
+            Some(_) => Err(EventError::ParseStoredEvent(
+                "expected an RP mapping".to_owned(),
+            )),
+        }
+    }
+
+    fn read_storage(bytes: &EventStorageBytes) -> EventResult<Self> {
+        // Every signed body field is required by the frozen derive. Count
+        // fields as well to reject extras that flatten would silently drop.
+        const BODY_FIELDS: usize = 7;
+        let input = std::str::from_utf8(bytes.as_ref()).map_err(|e| {
+            EventError::ParseStoredEvent(format!("identity event bytes are not UTF-8: {e}"))
+        })?;
+        let invalid = |error| EventError::ParseStoredEvent(format!("YAML parse failed: {error}"));
+        let fields: Mapping = serde_yaml::from_str(input).map_err(invalid)?;
+        if !fields.contains_key("version") && !fields.contains_key("data") {
+            if fields.len() != BODY_FIELDS + 1 {
+                return Err(EventError::ParseStoredEvent(
+                    "invalid legacy identity event fields".to_owned(),
+                ));
+            }
+            return serde_yaml::from_str::<IdentityEventV1>(input)
+                .map(Self::V1)
+                .map_err(invalid);
+        }
+        let data = Self::tagged_data(&fields)?;
+        match serde_yaml::from_str::<Self>(input).map_err(invalid)? {
+            Self::V1(_) => Err(EventError::ParseStoredEvent(
+                "legacy identity events must be flat".to_owned(),
+            )),
+            current @ Self::V2(_) => {
+                match data.get("body") {
+                    Some(Yaml::Mapping(body)) if body.len() == BODY_FIELDS => {}
+                    _ => {
+                        return Err(EventError::ParseStoredEvent(
+                            "invalid signed body fields".to_owned(),
+                        ));
+                    }
                 }
-                (VersionInput::Integer(_), Some(ProvenanceInput::Draft(_)))
-                | (VersionInput::Draft(_), Some(ProvenanceInput::Nested(_))) => {
-                    return Err(EventError::ParseStoredEvent(
-                        "identity evidence does not match envelope format".to_owned(),
-                    ));
-                }
-            };
-            return Ok(IdentityEventVersions::V2(IdentityEventV2 {
-                version: IdentityEnvelopeVersion,
-                body,
-                signature,
-                provenance,
-            }));
+                Self::require_evidence_shape(data)?;
+                Ok(current)
+            }
         }
-
-        // Only the original wire format had no discriminator.
-        if provenance.is_some() {
-            return Err(EventError::ParseStoredEvent(
-                "legacy identity events cannot contain provenance".to_owned(),
-            ));
-        }
-        Ok(IdentityEventVersions::V1(IdentityEventV1 {
-            body,
-            signature,
-        }))
-    }
-}
-
-impl TryFrom<StoredIdentityEvent> for IdentityEventV1 {
-    type Error = EventError;
-
-    fn try_from(stored: StoredIdentityEvent) -> EventResult<Self> {
-        let IdentityEventVersions::V1(legacy) = stored.into_revision()? else {
-            return Err(EventError::ParseStoredEvent(
-                "expected a legacy identity event".to_owned(),
-            ));
-        };
-        Ok(legacy)
-    }
-}
-
-impl TryFrom<StoredIdentityEvent> for IdentityEventV2 {
-    type Error = EventError;
-
-    fn try_from(stored: StoredIdentityEvent) -> EventResult<Self> {
-        let IdentityEventVersions::V2(current) = stored.into_revision()? else {
-            return Err(EventError::ParseStoredEvent(
-                "missing identity envelope version".to_owned(),
-            ));
-        };
-        Ok(IdentityEventVersions::V2(current).curr())
     }
 }
 
@@ -229,17 +112,14 @@ impl IdentityEventBody {
 
 impl IdentityEventV2 {
     pub fn parse_storage_bytes(bytes: &EventStorageBytes) -> EventResult<Self> {
-        let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
-            EventError::ParseStoredEvent(format!("identity event bytes are not UTF-8: {e}"))
-        })?;
-        let stored = serde_yaml::from_str::<StoredIdentityEvent>(text)
-            .map_err(|e| EventError::ParseStoredEvent(format!("YAML parse failed: {e}")))?;
-        Ok(stored.into_revision()?.curr())
+        let event = IdentityEventVersions::read_storage(bytes)?.curr();
+        event.body.schema_version.require_supported()?;
+        Ok(event)
     }
 
     pub fn serialize_storage_yaml(&self) -> EventResult<EventStorageBytes> {
-        let mut yaml =
-            serde_yaml::to_string(self).map_err(|e| EventError::EventSerialize(e.to_string()))?;
+        let mut yaml = serde_yaml::to_string(&IdentityEventVersions::V2(self.clone()))
+            .map_err(|e| EventError::EventSerialize(e.to_string()))?;
         if !yaml.ends_with('\n') {
             yaml.push('\n');
         }
@@ -253,10 +133,10 @@ mod tests {
     use crate::identity_control::test_fixtures::Fixture;
     use crate::{
         CreationOrigin, CreationRpIdV1, IdentityEvent, IdentityEventSigning,
-        IdentityGenesisRequest, IdentityProvenanceV2, MemberSealedPlatform, ObservedRpId,
-        ProvenanceSigning, SigningIdentity,
+        IdentityGenesisRequest, IdentityProvenanceV2, ObservedRpId, ProvenanceSigning,
+        SigningIdentity,
     };
-    use nook_app_common::{Migration, MigrationError};
+    use nook_app_common::{Migration, MigrationError, Versioned};
 
     impl Fixture {
         fn genesis_for(&self, signer: &SigningIdentity) -> EventResult<IdentityEvent> {
@@ -285,38 +165,8 @@ mod tests {
         }
     }
 
-    #[derive(Serialize)]
-    struct EvidenceEnvelope<'a, P> {
-        #[serde(flatten)]
-        bare: &'a IdentityEvent,
-        provenance: P,
-    }
-
-    #[derive(Serialize)]
-    enum Tag {
-        V1,
-        V2,
-    }
-
-    #[derive(Serialize)]
-    struct DataFirst<T> {
-        data: T,
-        version: Tag,
-    }
-
-    #[derive(Serialize)]
-    #[serde(tag = "state")]
-    enum Evidence<'a, Rp> {
-        Recorded {
-            origin: &'a CreationOrigin,
-            rp_id: Rp,
-            recipients: &'a [MemberSealedPlatform],
-            signature: &'a Ed25519Signature,
-        },
-    }
-
     #[test]
-    fn data_first_and_legacy_pairs_restore_both_signatures() -> anyhow::Result<()> {
+    fn data_first_mappings_restore_both_signatures() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let (signer, _) = SigningIdentity::generate()?;
         let bare = fixture.genesis_for(&signer)?;
@@ -326,92 +176,34 @@ mod tests {
             recipients: vec![],
             signer: &signer,
         })?;
-        let IdentityProvenanceV2::Recorded {
-            origin,
-            rp_id,
-            recipients,
-            signature,
-        } = signed.provenance()?
-        else {
-            anyhow::bail!("missing signed evidence");
-        };
-        let observation = rp_id.as_ref().signed();
-        let data_first = EvidenceEnvelope {
-            bare: &bare,
-            provenance: DataFirst {
-                data: Evidence::Recorded {
-                    origin,
-                    rp_id: DataFirst {
-                        data: observation,
-                        version: Tag::V1,
-                    },
-                    recipients,
-                    signature,
-                },
-                version: Tag::V2,
-            },
-        };
-        let legacy_v1 = EvidenceEnvelope {
-            bare: &bare,
-            provenance: (
-                IdentityProvenanceV1::VERSION,
-                Evidence::Recorded {
-                    origin,
-                    rp_id: observation,
-                    recipients,
-                    signature,
-                },
-            ),
-        };
-        let legacy_v2 = EvidenceEnvelope {
-            bare: &bare,
-            provenance: (
-                IdentityProvenanceV2::VERSION,
-                Evidence::Recorded {
-                    origin,
-                    rp_id: (CreationRpIdV1::VERSION, observation),
-                    recipients,
-                    signature,
-                },
-            ),
-        };
-        let written = serde_json::to_string(&signed)?;
-        assert!(written.contains(r#""provenance":{"version":"V2","data":"#));
-        assert!(written.contains(r#""rp_id":{"version":"V1","data":"#));
-        for record in [
-            serde_json::to_string(&data_first)?,
-            serde_json::to_string(&legacy_v1)?,
-            serde_json::to_string(&legacy_v2)?,
+        let written = signed.serialize_storage_yaml()?;
+        let mut record: Yaml = serde_yaml::from_slice(written.as_ref())?;
+        for path in [
+            &[][..],
+            &["data", "provenance"][..],
+            &["data", "provenance", "data", "rp_id"][..],
         ] {
-            assert_ne!(record, written);
-            assert_eq!(serde_json::from_str::<IdentityEvent>(&record)?, signed);
-            let restored = IdentityEvent::parse_storage_bytes(&record.into_bytes().into())?;
-            assert_eq!(
-                restored.validate_envelope(&fixture.identity_id)?,
-                bare.id()?
-            );
-            assert_eq!(serde_json::to_string(&restored)?, written);
+            let mut field = &mut record;
+            for key in path {
+                field = &mut field[*key];
+            }
+            let Some(fields) = field.as_mapping_mut() else {
+                anyhow::bail!("expected a tagged mapping");
+            };
+            let Some(version) = fields.remove("version") else {
+                anyhow::bail!("missing version");
+            };
+            fields.insert(Yaml::from("version"), version);
         }
-        let json = serde_json::to_string(&legacy_v2)?;
-        for (source, invalid) in [
-            (r#""provenance":[2,"#, r#""provenance":[0,"#),
-            (r#""provenance":[2,"#, r#""provenance":[1,"#),
-            (r#""provenance":[2,"#, r#""provenance":[3,"#),
-            (r#""provenance":[2,"#, r#""provenance":[null,"#),
-            (r#""rp_id":[1,"#, r#""rp_id":[0,"#),
-            (r#""rp_id":[1,"#, r#""rp_id":[2,"#),
-            (r#""rp_id":[1,"#, r#""rp_id":["1","#),
-            (
-                r#""rp_id":[1,{"state":"Observed","id":"nokey.sh"}]"#,
-                r#""rp_id":[1]"#,
-            ),
-            (r#""id":"nokey.sh"}]"#, r#""id":"nokey.sh"},0]"#),
-        ] {
-            let altered = json.replacen(source, invalid, 1);
-            assert_ne!(altered, json);
-            assert!(serde_json::from_str::<IdentityEvent>(&altered).is_err());
-            assert!(IdentityEvent::parse_storage_bytes(&altered.into_bytes().into()).is_err());
-        }
+        let reversed = serde_yaml::to_string(&record)?.into_bytes().into();
+        assert_ne!(written, reversed);
+        let restored = IdentityEvent::parse_storage_bytes(&reversed)?;
+        assert_eq!(restored, signed);
+        assert_eq!(
+            restored.validate_envelope(&fixture.identity_id)?,
+            bare.id()?
+        );
+        assert_eq!(restored.serialize_storage_yaml()?, written);
         Ok(())
     }
 
@@ -420,8 +212,8 @@ mod tests {
         let fixture = Fixture::new()?;
         let legacy = fixture.signed_v1()?;
         let bytes: EventStorageBytes = serde_yaml::to_string(&legacy)?.into_bytes().into();
-        let decoded: StoredIdentityEvent = serde_yaml::from_slice(bytes.as_ref())?;
-        assert_eq!(decoded.into_revision()?.version(), IdentityEventV1::VERSION);
+        let decoded = IdentityEventVersions::read_storage(&bytes)?;
+        assert_eq!(decoded.version(), IdentityEventV1::VERSION);
         assert_eq!(
             serde_yaml::from_slice::<IdentityEventV1>(bytes.as_ref())?,
             legacy
@@ -429,7 +221,7 @@ mod tests {
         assert!(serde_yaml::from_slice::<IdentityEventV2>(bytes.as_ref()).is_err());
         let current = IdentityEvent::parse_storage_bytes(&bytes)?;
         assert_eq!(IdentityEventVersions::V1(legacy.clone()).curr(), current);
-        assert!(IdentityProvenanceVersions::unrecorded(&current.provenance));
+        assert_eq!(current.provenance()?, &IdentityProvenanceV2::Unrecorded);
         assert_eq!(current.body, legacy.body);
         assert_eq!(current.signature, legacy.signature);
         assert_eq!(
@@ -447,14 +239,56 @@ mod tests {
         assert_eq!(target.version(), IdentityEventV2::VERSION);
         assert_eq!(target.curr(), current);
         let written = current.serialize_storage_yaml()?;
-        let decoded: StoredIdentityEvent = serde_yaml::from_slice(written.as_ref())?;
-        assert_eq!(decoded.into_revision()?.version(), IdentityEventV2::VERSION);
+        let decoded = IdentityEventVersions::read_storage(&written)?;
+        assert_eq!(decoded.version(), IdentityEventV2::VERSION);
         assert_eq!(IdentityEvent::parse_storage_bytes(&written)?, current);
         assert_eq!(
-            serde_yaml::from_slice::<IdentityEventV2>(written.as_ref())?,
+            serde_yaml::from_slice::<IdentityEventVersions>(written.as_ref())?.curr(),
             current
         );
         assert!(serde_yaml::from_slice::<IdentityEventV1>(written.as_ref()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn only_tagged_current_events_with_explicit_evidence_are_accepted() -> anyhow::Result<()> {
+        let legacy = Fixture::new()?.signed_v1()?;
+        let tagged_legacy = IdentityEventVersions::V1(legacy);
+        let bytes = serde_yaml::to_string(&tagged_legacy)?.into_bytes().into();
+        assert!(IdentityEvent::parse_storage_bytes(&bytes).is_err());
+        let current = tagged_legacy.curr();
+        let named = serde_json::to_string(&current)?;
+        let record = serde_json::to_string(&IdentityEventVersions::V2(current.clone()))?;
+        let evidence = serde_json::to_string(&current.provenance)?;
+        assert_eq!(
+            evidence,
+            r#"{"version":"V2","data":{"state":"Unrecorded"}}"#
+        );
+        for invalid in [
+            named.clone(),
+            format!(r#"["V2",{named}]"#),
+            format!(r#"[2,{named}]"#),
+            format!(r#"{{"data":{named}}}"#),
+            format!(r#"{{"version":1,"data":{named}}}"#),
+            format!(r#"{{"version":"2.0.0","data":{named}}}"#),
+            format!(r#"{{"version":"V3","data":{named}}}"#),
+            format!(r#"{{"version":"V2","data":{named},"extra":0}}"#),
+            format!(r#"{{"version":"V2","data":{named},"data":{named}}}"#),
+            record.replace(&format!(r#","provenance":{evidence}"#), ""),
+            record.replace(&evidence, "null"),
+            record.replace(&evidence, r#"[1,{"state":"Unrecorded"}]"#),
+            record.replace(&evidence, r#"["V2",{"state":"Unrecorded"}]"#),
+            record.replace(&evidence, r#"{"state":"Unrecorded"}"#),
+            record.replace(
+                &evidence,
+                r#"{"version":"V2","data":{"state":"Unrecorded","extra":0}}"#,
+            ),
+            record.replace(r#""schema_version":1"#, r#""schema_version":2"#),
+            record.replace(r#""schema_version":1"#, r#""schema_version":1,"extra":0"#),
+        ] {
+            assert_ne!(invalid, record);
+            assert!(IdentityEvent::parse_storage_bytes(&invalid.into_bytes().into()).is_err());
+        }
         Ok(())
     }
 
@@ -473,9 +307,6 @@ mod tests {
             body.operations,
             legacy.signature,
         );
-        let json = serde_json::to_vec(&positional)?;
-        assert!(serde_json::from_slice::<IdentityEventV1>(&json).is_err());
-        assert!(serde_json::from_slice::<IdentityEventV2>(&json).is_err());
         let yaml = serde_yaml::to_string(&positional)?.into_bytes().into();
         assert!(IdentityEvent::parse_storage_bytes(&yaml).is_err());
         Ok(())
@@ -493,6 +324,10 @@ mod tests {
             "version: 0",
             "version: 4294967296",
             "version: 1",
+            "version: 2",
+            "version: V2",
+            "version: 2.0.0",
+            "data: {}",
             "version: 3",
             "version: 2.0",
             "version: '2'",
@@ -527,14 +362,6 @@ mod tests {
             "version: 2.0.0\nprovenance: {state: Unrecorded, origin: 'https://nokey.sh'}",
         ] {
             let record = format!("{yaml}{field}\n");
-            assert!(
-                serde_yaml::from_str::<IdentityEventV1>(&record).is_err(),
-                "{field}"
-            );
-            assert!(
-                serde_yaml::from_str::<IdentityEventV2>(&record).is_err(),
-                "{field}"
-            );
             assert!(
                 IdentityEvent::parse_storage_bytes(&record.into_bytes().into()).is_err(),
                 "{field}"
