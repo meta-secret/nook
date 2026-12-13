@@ -205,6 +205,26 @@
     run: connectWithVaultTarget,
   };
 
+  async function signInFromAppleControl(node: HTMLElement) {
+    const epoch = vault.sessionEpoch;
+    const request: oauthActions.ICloudSignInRequest = {
+      clickPreparedControl: false,
+    };
+    await new oauthActions.VaultOAuthActions(vault).signInWithICloud(request);
+    // A failed attempt consumes the SDK callback. Only the same mounted
+    // control can prepare for another click in this vault session.
+    switch (vault.sessionEpoch) {
+      case epoch:
+        switch (node.isConnected) {
+          case true:
+            icloudSignInPrepareStarted = vault.icloudOAuthReady;
+            break;
+          case false:
+            return;
+        }
+    }
+  }
+
   function watchICloudSignInIntent(node: HTMLElement) {
     let deferredSignInPending = false;
     const handleClick = (event: MouseEvent) => {
@@ -235,14 +255,7 @@
           return;
         }
         log.info("CloudKit native sign-in deferred wait started");
-        const signInWithICloudArgs: Parameters<
-          oauthActions.VaultOAuthActions["signInWithICloud"]
-        >[0] = {
-          clickPreparedControl: false,
-        };
-        void new oauthActions.VaultOAuthActions(vault).signInWithICloud(
-          signInWithICloudArgs,
-        );
+        void signInFromAppleControl(node);
       }, 0);
     };
     const addEventListenerArgs: Parameters<typeof node.addEventListener>[2] = {
@@ -285,6 +298,7 @@
     }
     if (
       !oauthOriginUnsupported &&
+      !oauthSignedIn &&
       !vault.icloudOAuthReady &&
       !vault.icloudOAuthPreparing &&
       !icloudSignInPrepareStarted
