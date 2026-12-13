@@ -1,3 +1,5 @@
+// @vitest-environment-options { "url": "https://x.com/" }
+
 import { afterEach, describe, expect, test } from 'vitest'
 import {
   FormSubmissionResult,

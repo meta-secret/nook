@@ -53,7 +53,7 @@ const personalRecords: EventLogStorageRecord[] = [
   {
     eventId: 'event-1',
     event: {
-      schema_version: 2,
+      schema_version: 3,
       store_id: 'store_personal0',
       actor_id: `key_${'0'.repeat(64)}`,
       actor_signing_public_key: '0'.repeat(64),

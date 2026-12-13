@@ -207,7 +207,8 @@ test.describe('local folder backup provider', () => {
               /^meta-secret-nook\/idn_[^/]+\/store_[^/]+\/events\/[A-Za-z0-9_-]{43}\.yaml$/.test(
                 record.path,
               ) &&
-              record.content.includes('schema_version:') &&
+              record.content.includes('schema_version: 3') &&
+              record.content.includes('signature: ed25519:') &&
               record.content.includes('operations:'),
           ).length
         },

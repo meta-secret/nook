@@ -81,7 +81,7 @@ test.describe('file sync provider event log', () => {
       ]),
     )
     expect(stub.getEventFileContents()).toEqual(
-      expect.arrayContaining([expect.stringContaining('schema_version:')]),
+      expect.arrayContaining([expect.stringContaining('schema_version: 3')]),
     )
 
     await joinIdentityThroughCode({

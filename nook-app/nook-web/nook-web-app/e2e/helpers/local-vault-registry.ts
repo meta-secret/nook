@@ -1,18 +1,22 @@
+import { ok } from 'node:assert/strict'
 import type { Page } from '@playwright/test'
+import { readStringProperty, requireRecord } from './guards'
 
 /** One vault in this browser's local vault list, as IndexedDB stores it. */
 export type LocalVaultRegistryEntry = {
-  store_id?: string
-  label?: string
+  store_id: string
+  label: string
 }
 
 /** Read this browser's local vault list straight from IndexedDB. */
-export async function listLocalVaultEntries(page: Page) {
-  return page.evaluate(async () => {
+export async function listLocalVaultEntries(
+  page: Page,
+): Promise<LocalVaultRegistryEntry[]> {
+  const vaults = await page.evaluate(async () => {
     // Reading before a device joins must not create a vault database.
     const databases = await indexedDB.databases()
     if (!databases.some((database) => database.name === 'nook_db')) return []
-    return new Promise<LocalVaultRegistryEntry[]>((resolve, reject) => {
+    return new Promise<unknown[]>((resolve, reject) => {
       const request = indexedDB.open('nook_db')
       request.onerror = () =>
         reject(((v) => (v ? v : new Error('idb open failed')))(request.error))
@@ -40,23 +44,7 @@ export async function listLocalVaultEntries(page: Page) {
               resolve([])
               return
             }
-            const entries: LocalVaultRegistryEntry[] = []
-            for (const value of vaultsValue) {
-              if (typeof value !== 'object' || Object(value) !== value) continue
-              const storeId: unknown = Object.getOwnPropertyDescriptor(
-                value,
-                'store_id',
-              )?.value
-              const label: unknown = Object.getOwnPropertyDescriptor(
-                value,
-                'label',
-              )?.value
-              entries.push({
-                ...(typeof storeId === 'string' ? { store_id: storeId } : {}),
-                ...(typeof label === 'string' ? { label } : {}),
-              })
-            }
-            resolve(entries)
+            resolve(vaultsValue)
           } catch (error) {
             reject(error)
           }
@@ -64,5 +52,12 @@ export async function listLocalVaultEntries(page: Page) {
         tx.oncomplete = () => db.close()
       }
     })
+  })
+  return vaults.map((value) => {
+    const row = requireRecord(value, 'vault entry')
+    const store_id = readStringProperty(row, 'store_id', 'vault entry')
+    const label = readStringProperty(row, 'label', 'vault entry')
+    ok(store_id.trim() && label.trim(), 'Expected a vault ID and label')
+    return { store_id, label }
   })
 }

@@ -72,7 +72,9 @@ describe('Amazon DOM-backed authentication simulation', () => {
       genericPasswordFieldCount: 0,
       newPasswordFieldCount: 0,
     })
-    expect(facts.authenticator.passkeyControl).toBe('absent')
+    expect(facts.authenticator.detailedPasskeyControl).toEqual({
+      kind: 'absent',
+    })
     expect(facts.credentialSubmission).toMatchObject({
       kind: 'observed',
       facts: { actionability: 'actionable', method: 'post' },

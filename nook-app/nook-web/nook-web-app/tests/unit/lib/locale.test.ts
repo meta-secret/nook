@@ -9,7 +9,6 @@ import initNookWasm, {
   NookBrowserLocale,
   get_translation_catalog,
   lookup_translation,
-  merge_translation_catalogs,
   parse_app_locale,
   resolve_app_locale_from_tag,
   resolve_app_locale_from_tags,
@@ -319,23 +318,15 @@ describe('locale', () => {
     },
   )
 
-  test('catalog merge overlays bundled keys onto stale wasm catalogs', () => {
-    const staleWasm = JSON.stringify({
-      provider_picker: {
-        this_device: 'Это устройство',
-        github: 'GitHub',
-      },
-    })
-    const merged = merge_translation_catalogs(
-      staleWasm,
-      get_translation_catalog('ru'),
-    )
-    expect(
-      lookup_translation(merged, I18N_KEYS.ProviderPickerGoogleDrive),
-    ).toBe('Google Drive')
-    expect(lookup_translation(merged, I18N_KEYS.ProviderPickerThisDevice)).toBe(
-      'Это устройство',
-    )
+  test('translation keeps placeholder text inside replacement values literal', () => {
+    const state = VaultStateTestFixture.create()
+    state.locale = 'en'
+    state.translations = get_translation_catalog('en')
+    const message: Parameters<typeof state.t>[0] = {
+      key: I18N_KEYS.DevicesCardBrowserOnOs,
+      replacements: { browser: '{os}', os: '{browser}' },
+    }
+    expect(state.t(message)).toBe('{os} on {browser}')
   })
 
   test('translate_from_catalog falls back to English', () => {

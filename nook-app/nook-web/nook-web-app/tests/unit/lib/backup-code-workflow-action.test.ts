@@ -68,18 +68,26 @@ const approvedFacts: AuthenticationPageObservationFacts = {
     readonlyPasswordFieldCount: 0,
   },
   ceremony: {
-    oneTimeCodeProgression: 'advance-control-required',
+    oneTimeCodeHandlerSignals: [],
+    authenticationContext: {
+      authenticationUsername: 'absent',
+      sourceOrigin: 'https://example.test',
+      formIdentity: 'backup-codes',
+      destinationIdentity: 'https://example.test/backup-codes',
+    },
+    implicitSubmissionMethod: 'absent',
     manualCheckpoint: 'absent',
     advanceControl: 'absent',
   },
   authenticator: {
     authenticatorSetup: 'absent',
     backupCodesCopy: 'A1B2-C3D4-E5F6',
-    passkeyControl: 'absent',
+    detailedPasskeyControl: { kind: 'absent' },
     passkeyAccountAvailability: 'unavailable',
     matchingPasskeyAccountCount: 0,
   },
   credentialSubmission: { kind: 'absent' },
+  detailedAdvanceControl: { kind: 'absent' },
 }
 const emptySetupMetadata: AuthenticationAuthenticatorSetupBatch = {
   visibleInstructionCopies: [],

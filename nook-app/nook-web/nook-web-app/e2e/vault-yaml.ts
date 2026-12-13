@@ -1,18 +1,13 @@
+import { ok } from 'node:assert/strict'
+import { readStringProperty } from './helpers/guards'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
-/** Parsed shape of nook-events (matches nook-core StoredVaultYaml). */
-enum StoredSecretRecordType {
-  Login = 'login',
-  ApiKey = 'api-key',
-  SeedPhrase = 'seed-phrase',
-  SecureNote = 'secure-note',
-}
-
-type StoredSecretRecord = {
+type ProjectionRow = {
   id: string
-  type: StoredSecretRecordType
   data: string
 }
+
+type StoredSecretRecord = ProjectionRow & { type: string }
 
 type AuthYamlRecord = {
   pk_id: string
@@ -26,17 +21,17 @@ type MembersYamlRecord = {
 }
 
 type StoredVaultYaml = {
-  secrets?: StoredSecretRecord[]
-  auth?: AuthYamlRecord[]
-  joins?: StoredSecretRecord[]
-  members?: MembersYamlRecord[]
-  sentinel_shares?: StoredSecretRecord[]
+  secrets: ProjectionRow[]
+  auth: AuthYamlRecord[]
+  joins: ProjectionRow[]
+  members: MembersYamlRecord[]
+  sentinel_shares: ProjectionRow[]
 }
 
 type EventSecretRecord = {
-  id?: string
-  type?: StoredSecretRecord['type']
-  ciphertext?: string
+  id: string
+  type: string
+  ciphertext: string
 }
 
 type VaultEventOperation = {
@@ -56,8 +51,8 @@ type VaultEventOperation = {
 }
 
 type VaultEventYaml = {
-  created_at?: string
-  operations?: VaultEventOperation[]
+  created_at: string
+  operations: VaultEventOperation[]
 }
 
 enum VaultYamlOptionalStringStateKind {
@@ -71,70 +66,52 @@ type VaultYamlOptionalStringState =
 
 class VaultYamlDecoder {
   decodeStoredVault(value: unknown): StoredVaultYaml {
-    try {
-      const vaultValue = this.decodeObject(value, 'vault YAML')
-      const vault: StoredVaultYaml = {}
-      if ('secrets' in vaultValue)
-        vault.secrets = this.decodeStoredSecrets(vaultValue.secrets)
-      if ('auth' in vaultValue)
-        vault.auth = this.decodeAuthRecords(vaultValue.auth)
-      if ('joins' in vaultValue)
-        vault.joins = this.decodeStoredSecrets(vaultValue.joins)
-      if ('members' in vaultValue)
-        vault.members = this.decodeMembers(vaultValue.members)
-      if ('sentinel_shares' in vaultValue) {
-        vault.sentinel_shares = this.decodeStoredSecrets(
-          vaultValue.sentinel_shares,
-        )
-      }
-      return vault
-    } catch {
-      return {}
+    const envelope = this.decodeObject(value, 'vault YAML')
+    ok(
+      envelope.version === 'V2' && Object.keys(envelope).length === 2,
+      'Unsupported vault projection',
+    )
+    const vaultValue = this.decodeObject(envelope.data, 'projection data')
+    ok(!('schema_version' in vaultValue), 'Invalid projection data')
+    const {
+      auth = [],
+      joins = [],
+      members = [],
+      sentinel_shares = [],
+    } = vaultValue
+    return {
+      secrets: this.decodeStoredSecrets(vaultValue.secrets),
+      auth: this.decodeAuthRecords(auth),
+      joins: this.decodeStoredSecrets(joins),
+      members: this.decodeMembers(members),
+      sentinel_shares: this.decodeStoredSecrets(sentinel_shares),
     }
   }
 
   decodeEvent(value: unknown): VaultEventYaml {
-    try {
-      const eventValue = this.decodeObject(value, 'event YAML')
-      const event: VaultEventYaml = {}
-      const createdAt = this.optionalString(eventValue, 'created_at')
-      if (createdAt.kind === VaultYamlOptionalStringStateKind.Present) {
-        event.created_at = createdAt.value
-      }
-      if ('operations' in eventValue) {
-        const operations = eventValue.operations
-        if (!Array.isArray(operations)) return {}
-        event.operations = operations.map((operation) =>
-          this.decodeOperation(operation),
-        )
-      }
-      return event
-    } catch {
-      return {}
+    const event = this.decodeObject(value, 'event YAML')
+    ok(event.schema_version === 3, 'Unsupported vault event schema')
+    ok(
+      readStringProperty(event, 'signature', 'event YAML').startsWith(
+        'ed25519:',
+      ),
+      'Expected signed vault event',
+    )
+    ok(Array.isArray(event.operations), 'Missing event operations')
+    return {
+      created_at: readStringProperty(event, 'created_at', 'event YAML'),
+      operations: event.operations.map((operation) =>
+        this.decodeOperation(operation),
+      ),
     }
   }
 
-  decodeJoin(
-    value: unknown,
-    fallbackId: string,
-  ): { deviceId: string; publicKey: string } {
-    let payload: Record<string, unknown>
-    try {
-      payload = this.decodeObject(value, 'join YAML')
-    } catch {
-      return { deviceId: fallbackId, publicKey: '' }
+  decodeJoin(value: unknown): { deviceId: string; publicKey: string } {
+    const payload = this.decodeObject(value, 'join YAML')
+    return {
+      deviceId: readStringProperty(payload, 'device_id', 'join YAML'),
+      publicKey: readStringProperty(payload, 'public_key', 'join YAML'),
     }
-    const deviceIdField = this.optionalString(payload, 'device_id')
-    const publicKeyField = this.optionalString(payload, 'public_key')
-    const deviceId =
-      deviceIdField.kind === VaultYamlOptionalStringStateKind.Present
-        ? deviceIdField.value
-        : fallbackId
-    const publicKey =
-      publicKeyField.kind === VaultYamlOptionalStringStateKind.Present
-        ? publicKeyField.value
-        : ''
-    return { deviceId, publicKey }
   }
 
   private decodeObject(value: unknown, label: string): Record<string, unknown> {
@@ -157,44 +134,32 @@ class VaultYamlDecoder {
     return { kind: VaultYamlOptionalStringStateKind.Present, value: field }
   }
 
-  private decodeStoredSecrets(value: unknown): StoredSecretRecord[] {
+  private decodeStoredSecrets(value: unknown): ProjectionRow[] {
     if (!Array.isArray(value)) throw new TypeError('secrets must be an array')
     return value.map((entry) => {
       const secret = this.decodeObject(entry, 'secret')
-      const id = this.optionalString(secret, 'id')
-      const data = this.optionalString(secret, 'data')
-      const type = this.optionalString(secret, 'type')
-      if (
-        id.kind !== VaultYamlOptionalStringStateKind.Present ||
-        data.kind !== VaultYamlOptionalStringStateKind.Present ||
-        type.kind !== VaultYamlOptionalStringStateKind.Present ||
-        !id.value ||
-        !data.value ||
-        !type.value
-      ) {
-        throw new TypeError('secret fields are invalid')
+      const declaration = this.decodeObject(secret.type, 'record declaration')
+      ok(declaration.version === 'V2', 'Unsupported record declaration')
+      const row = this.decodeObject(declaration.data, 'record declaration data')
+      switch (row.kind) {
+        case 'secret': {
+          const secretType = this.decodeObject(row.secret, 'secret type')
+          ok(
+            secretType.version === 'V1' && typeof secretType.data === 'string',
+            'Unsupported secret type',
+          )
+          break
+        }
+        case 'undeclared':
+          break
+        default:
+          throw new TypeError('Unsupported record kind')
       }
-      return {
-        id: id.value,
-        data: data.value,
-        type: this.decodeStoredSecretType(type.value),
-      }
+      const id = readStringProperty(secret, 'id', 'projection record')
+      const data = readStringProperty(secret, 'data', 'projection record')
+      ok(id && data, 'Missing projection record fields')
+      return { id, data }
     })
-  }
-
-  private decodeStoredSecretType(value: string): StoredSecretRecordType {
-    switch (value) {
-      case StoredSecretRecordType.Login:
-        return StoredSecretRecordType.Login
-      case StoredSecretRecordType.ApiKey:
-        return StoredSecretRecordType.ApiKey
-      case StoredSecretRecordType.SeedPhrase:
-        return StoredSecretRecordType.SeedPhrase
-      case StoredSecretRecordType.SecureNote:
-        return StoredSecretRecordType.SecureNote
-      default:
-        throw new TypeError('secret type is invalid')
-    }
   }
 
   private decodeAuthRecords(value: unknown): AuthYamlRecord[] {
@@ -282,20 +247,11 @@ class VaultYamlDecoder {
 
   private decodeEventSecret(value: unknown): EventSecretRecord {
     const eventSecret = this.decodeObject(value, 'event secret')
-    const id = this.optionalString(eventSecret, 'id')
-    const ciphertext = this.optionalString(eventSecret, 'ciphertext')
-    const type = this.optionalString(eventSecret, 'type')
-    const decoded: EventSecretRecord = {}
-    if (id.kind === VaultYamlOptionalStringStateKind.Present) {
-      decoded.id = id.value
+    return {
+      id: readStringProperty(eventSecret, 'id', 'event secret'),
+      ciphertext: readStringProperty(eventSecret, 'ciphertext', 'event secret'),
+      type: readStringProperty(eventSecret, 'type', 'event secret'),
     }
-    if (ciphertext.kind === VaultYamlOptionalStringStateKind.Present) {
-      decoded.ciphertext = ciphertext.value
-    }
-    if (type.kind === VaultYamlOptionalStringStateKind.Present) {
-      decoded.type = this.decodeStoredSecretType(type.value)
-    }
-    return decoded
   }
 
   private decodeStringList(value: unknown): string[] {
@@ -340,31 +296,23 @@ export type VaultYamlSnapshot = {
   sentinelShareCount: number
 }
 
-function parseJoinValue(
-  key: string,
-  value: string,
-): { deviceId: string; publicKey: string } {
+function parseJoinValue(value: string): {
+  deviceId: string
+  publicKey: string
+} {
   const parsed: unknown = JSON.parse(value)
-  return vaultYamlDecoder.decodeJoin(parsed, key)
+  return vaultYamlDecoder.decodeJoin(parsed)
 }
 
 export function parseVaultYamlSnapshot(yaml: string): VaultYamlSnapshot {
   const parsed: unknown = parseYaml(yaml)
   const vault = vaultYamlDecoder.decodeStoredVault(parsed)
 
-  const secretIds = ((v) => (v ? v : []))(vault.secrets).map(
-    (record) => record.id,
-  )
-  const authPkIds = ((v) => (v ? v : []))(vault.auth).map(
-    (record) => record.pk_id,
-  )
-  const memberPkIds = ((v) => (v ? v : []))(vault.members).map(
-    (record) => record.pk_id,
-  )
-  const joinEntries = ((v) => (v ? v : []))(vault.joins).map((record) =>
-    parseJoinValue(record.id, record.data),
-  )
-  const sentinelShareCount = ((v) => (v ? v : []))(vault.sentinel_shares).length
+  const secretIds = vault.secrets.map((record) => record.id)
+  const authPkIds = vault.auth.map((record) => record.pk_id)
+  const memberPkIds = vault.members.map((record) => record.pk_id)
+  const joinEntries = vault.joins.map((record) => parseJoinValue(record.data))
+  const sentinelShareCount = vault.sentinel_shares.length
 
   return {
     raw: yaml,
@@ -391,8 +339,8 @@ function eventSecretToStored(secret?: EventSecretRecord): EventSecretParse {
     kind: EventSecretParseKind.Valid,
     secret: {
       id: secret.id,
-      type: ((...[v = StoredSecretRecordType.ApiKey]) => v)(secret.type),
-      data: ((v) => (v ? v : ''))(secret.ciphertext),
+      type: secret.type,
+      data: secret.ciphertext,
     },
   }
 }
@@ -403,11 +351,7 @@ function sortEventYamls(eventYamls: string[]): VaultEventYaml[] {
       const parsed: unknown = parseYaml(yaml)
       return vaultYamlDecoder.decodeEvent(parsed)
     })
-    .sort((left, right) =>
-      ((v) => (v ? v : ''))(left.created_at).localeCompare(
-        ((v) => (v ? v : ''))(right.created_at),
-      ),
-    )
+    .sort((left, right) => left.created_at.localeCompare(right.created_at))
 }
 
 /** Materialize the e2e-visible remote state from immutable provider event YAML. */
@@ -424,7 +368,7 @@ export function parseVaultEventLogSnapshot(
   const sentinelShares = new Map<string, StoredSecretRecord>()
 
   for (const event of sortEventYamls(eventYamls)) {
-    for (const operation of ((v) => (v ? v : []))(event.operations)) {
+    for (const operation of event.operations) {
       if (!operation.type) continue
       switch (operation.type) {
         case 'vault-imported':
@@ -511,7 +455,7 @@ export function parseVaultEventLogSnapshot(
             if (!deviceId) continue
             sentinelShares.set(deviceId, {
               id: `sentinel_share:${deviceId}`,
-              type: StoredSecretRecordType.SecureNote,
+              type: 'secure-note',
               data: ((v) => (v ? v : ''))(share.ciphertext),
             })
           }
@@ -537,22 +481,23 @@ export function parseVaultEventLogSnapshot(
     }
   }
 
-  const projectionLikeYaml = stringifyYaml({
+  // This is a summary of provider events, never a stored projection.
+  const joinEntries = [...joins.values()]
+  const raw = stringifyYaml({
     secrets: [...secrets.values()],
     auth: [...auth.values()],
-    joins: [...joins.values()].map((join) => ({
-      id: join.deviceId,
-      type: StoredSecretRecordType.SecureNote,
-      data: JSON.stringify({
-        device_id: join.deviceId,
-        public_key: join.publicKey,
-      }),
-    })),
+    joins: joinEntries,
     members: [...members.values()],
     sentinel_shares: [...sentinelShares.values()],
   })
-
-  return parseVaultYamlSnapshot(projectionLikeYaml)
+  return {
+    raw,
+    secretIds: [...secrets.keys()],
+    authPkIds: [...auth.keys()],
+    joinEntries,
+    memberPkIds: [...members.keys()],
+    sentinelShareCount: sentinelShares.size,
+  }
 }
 
 export function assertGenesisVaultYaml(snapshot: VaultYamlSnapshot) {
