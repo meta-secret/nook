@@ -297,8 +297,6 @@ pub enum VaultGenerationMigrationError {
     MissingStore,
     #[error("The source generation contains duplicate object keys")]
     DuplicateKey,
-    #[error("Obsolete device or signing material cannot be copied")]
-    ProtectionRequired,
     #[error("Sync pending edits in the previous release before upgrading")]
     PendingOutbox,
     #[error("A stored record cannot be opened by this release")]
@@ -337,6 +335,15 @@ pub struct VaultGenerationImage {
 }
 
 impl VaultGenerationImage {
+    /// Obsolete singleton rows excluded from both browser storage and generation copies.
+    pub const OBSOLETE_IDENTITY_KEYS: [&'static str; 5] = [
+        "signing_seed",
+        "device_identity_secret",
+        "device_identity_wrapped",
+        "device_id",
+        "identity_record_v1",
+    ];
+
     pub fn from_stores(
         scanned: BTreeMap<VaultGenerationStoreV1, Vec<(String, VaultGenerationValueV1)>>,
     ) -> Result<Self, VaultGenerationMigrationError> {
@@ -382,13 +389,11 @@ impl VaultGenerationImage {
             .stores
             .get(&VaultGenerationStore::Vault)
             .ok_or(VaultGenerationMigrationError::MissingStore)?;
-        if vault.contains_key("signing_seed")
-            || vault.contains_key("device_identity_secret")
-            || vault.contains_key("device_identity_wrapped")
-            || vault.contains_key("identity_record_v1")
-            || vault.contains_key("device_id")
+        if Self::OBSOLETE_IDENTITY_KEYS
+            .into_iter()
+            .any(|key| vault.contains_key(key))
         {
-            return Err(VaultGenerationMigrationError::ProtectionRequired);
+            return Err(VaultGenerationMigrationError::InvalidRecord);
         }
         for (key, value) in self.rows(VaultGenerationStore::Outbox) {
             if key.starts_with("outbox:") {
@@ -748,28 +753,23 @@ mod tests {
     #[test]
     fn admission_rejects_unprotected_signers_pending_writes_and_unopenable_records()
     -> anyhow::Result<()> {
-        use VaultGenerationMigrationError::{InvalidRecord, PendingOutbox, ProtectionRequired};
+        use VaultGenerationMigrationError::{InvalidRecord, PendingOutbox};
         use VaultGenerationStoreV1::{Events, Outbox, Vault};
         for (store, key, value, error) in [
-            (Vault, "signing_seed", "unprotected", ProtectionRequired),
-            (
-                Vault,
-                "identity_record_v1",
-                "unprotected",
-                ProtectionRequired,
-            ),
-            (Vault, "device_id", "obsolete", ProtectionRequired),
+            (Vault, "signing_seed", "unprotected", InvalidRecord),
+            (Vault, "identity_record_v1", "unprotected", InvalidRecord),
+            (Vault, "device_id", "obsolete", InvalidRecord),
             (
                 Vault,
                 "device_identity_secret",
                 "unprotected",
-                ProtectionRequired,
+                InvalidRecord,
             ),
             (
                 Vault,
                 "device_identity_wrapped",
                 "unprotected",
-                ProtectionRequired,
+                InvalidRecord,
             ),
             (Vault, "secret_search:a", "plaintext", InvalidRecord),
             (
