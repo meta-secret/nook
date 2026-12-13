@@ -639,6 +639,7 @@ export class VaultOAuthActions {
           tokenRequest,
         );
       if (tokens.isErr()) {
+        state.icloudOAuthReady = false;
         state.errorMsg = state.t(tokens.error.translationKey);
         return;
       }
@@ -646,8 +647,10 @@ export class VaultOAuthActions {
         tokens: tokens.value,
       };
       const applied = await this.applyICloudOAuthTokens(tokenApplication);
-      if (applied.isErr())
+      if (applied.isErr()) {
+        state.icloudOAuthReady = false;
         state.errorMsg = state.t(applied.error.translationKey);
+      }
     } finally {
       state.icloudOAuthBusy = false;
     }

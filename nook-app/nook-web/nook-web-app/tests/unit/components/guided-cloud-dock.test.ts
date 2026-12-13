@@ -1,11 +1,20 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
-import { createRawSnippet, tick } from 'svelte'
-import { afterEach, expect, test, vi } from 'vitest'
+import { createRawSnippet, tick, type ComponentProps } from 'svelte'
+import { begin_provider_draft } from '$app-wasm'
+import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
+import { ICLOUD_CONTAINER_ID } from '$lib/auth/icloud/config'
+import type { CloudKitGlobal } from '$lib/auth/icloud/cloudkit-runtime'
+import * as oauthOrigin from '$lib/auth/oauth-origin'
+import { ICloudOAuthTestFixture } from '../lib/icloud-oauth-test-fixture'
+import { afterEach, assert, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import { VaultOAuthActions, OAuthOperationOutcome } from '$lib/vault/oauth'
 import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
-import { ProviderDraftFixture } from '../provider-fixtures'
+import {
+  ProviderDraftFixture,
+  ProviderFixtureCredentials,
+} from '../provider-fixtures'
 import GuidedCloudDock from '$lib/components/login/GuidedCloudDock.svelte'
 import { SETUP_CLOUD_SERVICES } from '$lib/components/login/setup-cloud-service'
 import { ProviderConnectionPhase } from '$lib/vault/provider-connection-progress'
@@ -81,7 +90,69 @@ test.each([en, ru])(
   },
 )
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+test('a failed Apple sign-in prepares a fresh control and waits for another click', async () => {
+  const support: oauthOrigin.OAuthOriginSupport = {
+    supported: true,
+    origin: 'http://localhost:5173',
+  }
+  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue(
+    support,
+  )
+  const setUpAuth = ICloudOAuthTestFixture.resolvedSignedOutIdentity()
+  const failure = { serverErrorCode: 'INTERNAL_ERROR' }
+  const whenUserSignsIn = vi
+    .fn()
+    .mockRejectedValueOnce(failure)
+    .mockReturnValue(new Promise(() => {}))
+  const sdk: CloudKitGlobal = {
+    configure: vi.fn(),
+    getDefaultContainer: () => ({ setUpAuth, whenUserSignsIn }),
+  }
+  vi.stubGlobal('CloudKit', sdk)
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  const draft = begin_provider_draft(ProviderSetupKinds.ICLOUD)
+  assert(draft.type === 'oauth-file')
+  vault.activateLoginSetup(ProviderSetupKinds.ICLOUD)
+  vault.stageProviderDraft(draft)
+  const props: ComponentProps<typeof OAuthProviderSetupWizard> = {
+    vault,
+    draft,
+    cloudSetup: true,
+    isVerifying: false,
+    isInitializing: false,
+    onConnect: vi.fn(),
+  }
+  const view = render(OAuthProviderSetupWizard, props)
+  await waitFor(() => expect(vault.icloudOAuthReady).toBe(true))
+  const first = ICloudOAuthTestFixture.firstConfigureRequest()
+  vi.mocked(sdk.configure).mockClear()
+  await fireEvent.click(view.getByTestId('icloud-sign-in-btn'))
+  await waitFor(() => expect(setUpAuth).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(vault.icloudOAuthReady).toBe(true))
+  expect(whenUserSignsIn).toHaveBeenCalledOnce()
+  expect(vault.errorMsg).not.toBe('')
+  first.services?.authTokenStore?.putToken(ICLOUD_CONTAINER_ID, 'expired')
+  await fireEvent.click(view.getByTestId('icloud-sign-in-btn'))
+  await waitFor(() => expect(whenUserSignsIn).toHaveBeenCalledTimes(2))
+  const retry = ICloudOAuthTestFixture.firstConfigureRequest()
+  retry.services?.authTokenStore?.putToken(
+    ICLOUD_CONTAINER_ID,
+    ProviderFixtureCredentials.ICLOUD_TOKEN,
+  )
+  await waitFor(() =>
+    expect(vault.providerDraft).toEqual(ProviderDraftFixture.icloudSignedIn()),
+  )
+  expect(setUpAuth).toHaveBeenCalledTimes(2)
+  expect(vault.errorMsg).toBe('')
+  view.unmount()
+  expect(vault.icloudOAuthReady).toBe(false)
+})
 
 test('holds guided navigation until Apple has prepared its share, then releases the host connection', async () => {
   const vault = VaultStateTestFixture.create()
