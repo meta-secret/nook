@@ -305,7 +305,7 @@ mod tests {
             assert_eq!(material.record().credential_id()?, credential_id);
             assert_eq!(material.record().user_handle()?, user_handle);
             assert_eq!(material.record().prf_input()?, prf_input);
-            assert_eq!(material.record().device_mode()?, mode);
+            assert_eq!(material.record().device_mode(), mode);
             assert_eq!(
                 material.record().unlock_passkey(&PasskeyIdentityUnlock {
                     stored_device_id: material.device_id(),
@@ -324,8 +324,8 @@ mod tests {
                 anyhow::bail!("available PRF must complete registration");
             };
             assert_eq!(
-                immediate.record().device_mode()?,
-                material.record().device_mode()?
+                immediate.record().device_mode(),
+                material.record().device_mode()
             );
             assert_eq!(
                 immediate.record().credential_id()?,
@@ -503,7 +503,7 @@ mod tests {
         let WrappedDeviceIdentity::PasskeyDerived(inner) = &mut wrong_version else {
             return Err(anyhow::anyhow!("expected passkey-derived record"));
         };
-        inner.version = DeviceKeyProtectionVersion::PIN;
+        inner.version = DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL;
         assert!(matches!(
             wrong_version.unlock_passkey(&PasskeyIdentityUnlock {
                 stored_device_id: material.device_id(),

@@ -11,7 +11,7 @@ use super::{
     DeviceKeyProtectionResult, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
     PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV1,
+    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV2,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
 use hkdf::Hkdf;
@@ -83,7 +83,7 @@ impl WebAuthnUserHandle {
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
 }
-impl WrappedDeviceIdentityV1 {
+impl WrappedDeviceIdentityV2 {
     pub fn assertion_request(&self) -> DeviceKeyProtectionResult<PasskeyAssertionRequest> {
         let record = self;
 
@@ -111,9 +111,6 @@ impl WrappedDeviceIdentityV1 {
                 user_handle.derive_identity(prf_output)?
             }
             WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => inner.unwrap(prf_output)?,
-            WrappedDeviceIdentity::Pin(_) => {
-                return Err(DeviceKeyProtectionError::UnsupportedParameters);
-            }
         };
         let identity = DeviceIdentity::from_secret_str(&secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
@@ -175,7 +172,7 @@ mod tests {
         let WrappedDeviceIdentity::PasskeyDerived(inner) = &mut malformed else {
             anyhow::bail!("standard registration must produce a derived record");
         };
-        inner.version = DeviceKeyProtectionVersion::PIN;
+        inner.version = DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL;
         inner.user_handle = "!".to_owned();
         assert!(matches!(
             malformed.unlock_passkey(&PasskeyIdentityUnlock {
