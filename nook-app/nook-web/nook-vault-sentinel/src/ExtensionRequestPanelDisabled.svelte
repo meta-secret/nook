@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { VaultState } from '$lib/vault.svelte'
   import type { ExtensionConnectRequest } from '$lib/extension/connect'
-  import type { IdentityCardView } from '$lib/components/identities/identity-card-model'
+  import type { KeyringCardView } from '$lib/components/keyrings/keyring-card-model'
 
   let {
     vault,
@@ -12,7 +12,7 @@
   }: {
     vault: VaultState
     request: ExtensionConnectRequest
-    card: IdentityCardView
+    card: KeyringCardView
     busy?: boolean
     onUnlock: () => void
   } = $props()

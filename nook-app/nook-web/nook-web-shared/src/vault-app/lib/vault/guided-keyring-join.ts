@@ -1,21 +1,21 @@
-import type { IdentityActionScope } from "./identity-plan-actions";
-import { GuidedKeyringJoinPhase } from "./identity-join-wait";
-import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
+import type { KeyringActionScope } from "./keyring-plan-actions";
+import { GuidedKeyringJoinPhase } from "./keyring-join-wait";
+import { KeyringDirectoryLoader } from "$lib/components/keyrings/keyring-directory-loader.svelte";
 import type { VaultState } from "$lib/vault.svelte";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import { saveAdmittedKeyringCloud } from "./guided-keyring-cloud";
 import {
-  IdentityJoinPurpose,
-  IdentityJoinWaitKind,
+  KeyringJoinPurpose,
+  KeyringJoinWaitKind,
   KeyringRecoveryKind,
   type GuidedKeyringJoin,
-  type WaitingIdentityJoin,
-} from "./identity-join-wait";
+  type WaitingKeyringJoin,
+} from "./keyring-join-wait";
 import {
-  IdentityJoinActions,
-  IdentityJoinAsked,
-  IdentityPlanFailureKind,
-} from "./identity-plan-actions";
+  KeyringJoinActions,
+  KeyringJoinAsked,
+  KeyringPlanFailureKind,
+} from "./keyring-plan-actions";
 import { WorkspaceSection } from "./state/ui.svelte";
 
 /** The protected key adopted from a guided inventory request owns its
@@ -33,11 +33,11 @@ export class GuidedKeyringJoinActions {
     );
   }
 
-  async begin(wait: WaitingIdentityJoin): Promise<void> {
+  async begin(wait: WaitingKeyringJoin): Promise<void> {
     const vault = this.vault;
     const { join } = wait;
     if (!join.guidedDraft || join.source.kind !== "remote") return;
-    vault.identityJoin = { kind: IdentityJoinWaitKind.Idle };
+    vault.keyringJoin = { kind: KeyringJoinWaitKind.Idle };
     const step: GuidedKeyringJoin = {
       join,
       source: join.source.source,
@@ -61,13 +61,13 @@ export class GuidedKeyringJoinActions {
     };
     vault.guidedKeyringJoin = sending;
     vault.dismissError();
-    const scope: IdentityActionScope = {
+    const scope: KeyringActionScope = {
       vault,
       current: () => this.current(sending),
     };
-    const joins = new IdentityJoinActions(scope);
+    const joins = new KeyringJoinActions(scope);
     const asked =
-      step.purpose === IdentityJoinPurpose.Ask
+      step.purpose === KeyringJoinPurpose.Ask
         ? await joins.ask(step.join)
         : await joins.recover(step.join);
     if (!this.current(sending)) return;
@@ -77,25 +77,25 @@ export class GuidedKeyringJoinActions {
       return;
     }
     switch (asked.value) {
-      case IdentityJoinAsked.Requested:
+      case KeyringJoinAsked.Requested:
         vault.guidedKeyringJoin = {
           ...step,
           phase: GuidedKeyringJoinPhase.Waiting,
         };
         return;
-      case IdentityJoinAsked.RecoveryWordsNext:
+      case KeyringJoinAsked.RecoveryWordsNext:
         vault.keyringRecovery = { kind: KeyringRecoveryKind.None };
         vault.guidedKeyringJoin = {
           ...step,
           phase: GuidedKeyringJoinPhase.Words,
         };
         return;
-      case IdentityJoinAsked.WaitsForNewKey:
+      case KeyringJoinAsked.WaitsForNewKey:
         vault
           .admitManager()
-          .map((manager) => manager.cancel_local_identity_creation());
+          .map((manager) => manager.cancel_local_keyring_creation());
         break;
-      case IdentityJoinAsked.WaitsForDevice:
+      case KeyringJoinAsked.WaitsForDevice:
         break;
     }
     vault.guidedKeyringJoin = step;
@@ -107,15 +107,15 @@ export class GuidedKeyringJoinActions {
       return;
     const vault = this.vault;
     vault.dismissError();
-    const scope: IdentityActionScope = {
+    const scope: KeyringActionScope = {
       vault,
       current: () => this.current(step),
     };
-    const result = await new IdentityJoinActions(scope).admit(step.join);
+    const result = await new KeyringJoinActions(scope).admit(step.join);
     if (!this.current(step)) return;
     if (result.isErr()) {
       vault.errorMsg = result.error.message(vault);
-      if (result.error.kind === IdentityPlanFailureKind.JoinDenied)
+      if (result.error.kind === KeyringPlanFailureKind.JoinDenied)
         vault.guidedKeyringJoin = {
           ...step,
           phase: GuidedKeyringJoinPhase.Denied,
@@ -126,7 +126,7 @@ export class GuidedKeyringJoinActions {
   }
 
   /** The signed approval or accepted words are already committed. A retry
-   * only seals the original cloud credentials to this admitted identity. */
+   * only seals the original cloud credentials to this admitted keyring. */
   async admitted(step: GuidedKeyringJoin): Promise<boolean> {
     if (!this.current(step)) return false;
     const admitted: GuidedKeyringJoin = {
@@ -151,7 +151,7 @@ export class GuidedKeyringJoinActions {
       vault: this.vault,
       source: step.source,
       draft: step.draft,
-      identityId: step.join.identityId,
+      keyringId: step.join.keyringId,
       current: () => this.current(saving),
     };
     const saved = await saveAdmittedKeyringCloud(selected);
@@ -167,7 +167,7 @@ export class GuidedKeyringJoinActions {
     };
     const loaded = await vault.loadProviders(providerLoad);
     if (!this.current(saving)) return false;
-    await new IdentityDirectoryLoader(vault).reload();
+    await new KeyringDirectoryLoader(vault).reload();
     if (!this.current(saving)) return false;
     this.leave();
     if (loaded.isErr()) vault.errorMsg = vault.t(loaded.error.translationKey);
@@ -177,6 +177,6 @@ export class GuidedKeyringJoinActions {
   leave(): void {
     this.vault.guidedKeyringJoin = false;
     this.vault.dismissError();
-    this.vault.openSection(WorkspaceSection.Identities);
+    this.vault.openSection(WorkspaceSection.Keyrings);
   }
 }

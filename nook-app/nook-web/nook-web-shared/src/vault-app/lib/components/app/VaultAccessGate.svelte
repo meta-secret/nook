@@ -8,7 +8,7 @@
     VaultApplication,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
-  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
+  import { KeyringDirectoryLoadKind } from '$lib/components/devices-access/keyring-directory-view'
   import { onDestroy, setContext, untrack } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
@@ -30,15 +30,15 @@
   import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
   import FirstRunJoinStep from '$lib/components/login/FirstRunJoinStep.svelte'
   import FirstRunRecoverStep from '$lib/components/login/FirstRunRecoverStep.svelte'
-  import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
-  import UnlockedIdentityPages from '$lib/components/identity-control/UnlockedIdentityPages.svelte'
-  import { IdentityPages } from '$lib/vault/identity-pages'
+  import { FirstRunJoinKind } from '$lib/vault/keyring-join-wait'
+  import UnlockedKeyringPages from '$lib/components/keyring-control/UnlockedKeyringPages.svelte'
+  import { KeyringPages } from '$lib/vault/keyring-pages'
   import { FirstRunActions } from '$lib/vault/first-run'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import VaultStatusBar from '$lib/components/VaultStatusBar.svelte'
   import { VaultStatusBarVariant } from '$lib/components/vault-status-bar-state'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { NookIdentityHealth } from '$app-wasm'
+  import type { NookKeyringHealth } from '$app-wasm'
   import type { ProviderKind } from '$lib/auth/providers'
   import type { ExtensionConsentCloseOutcome } from '$lib/components/extension-connect-consent-outcome'
 
@@ -78,7 +78,7 @@
     onCreateSentinelParticipantKey,
     onCreateSentinelParticipantResponse,
     onDismissPasskey,
-    identityHealth,
+    keyringHealth,
     extensionConnectRequest = { kind: ExtensionConnectIntentKind.Absent },
     onFinishExtensionConnect = () => {},
   }: {
@@ -92,7 +92,7 @@
     sentinelParticipantResponse: string
     sentinelOnboardingPackage: string
     onUnlock: () => Promise<void>
-    /** Unlock a vault from its identity card; its device key unlocks there. */
+    /** Unlock a vault from its keyring card; its device key unlocks there. */
     onUnlockOnCard: () => Promise<void>
     onUseEnrollmentCode: (args: EnrollmentCodeUnlock) => Promise<void>
     onAcceptSentinelOnboardingPackage: (packageJson: string) => Promise<void>
@@ -104,9 +104,9 @@
       requestPayload: string,
     ) => Promise<SentinelActionResult<string>>
     onDismissPasskey: () => void
-    /** How the identity is protected; its unlocked card offers the
+    /** How the keyring is protected; its unlocked card offers the
      * checklist here too, before any vault is open. */
-    identityHealth?: NookIdentityHealth
+    keyringHealth?: NookKeyringHealth
     /** A browser extension asking to connect while no vault is open. */
     extensionConnectRequest?: ExtensionConnectIntent
     /** The connection was approved or declined from the keyring's card. */
@@ -127,13 +127,13 @@
       vault.localVaultPresent ||
       vault.localVaults.length
     ) return InviteDestination.Workspace
-    if (vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready)
-      return vault.identityDirectory.view.identities.length === 0
+    if (vault.keyringDirectory.kind === KeyringDirectoryLoadKind.Ready)
+      return vault.keyringDirectory.view.keyrings.length === 0
         ? InviteDestination.Chooser
         : InviteDestination.Workspace
     if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing)
       return InviteDestination.Chooser
-    // A protected browser with an unread directory may hold a vaultless identity.
+    // A protected browser with an unread directory may hold a vaultless keyring.
     return InviteDestination.Pending
   }
 
@@ -175,7 +175,7 @@
     vault.dismissError()
     new FirstRunActions(vault).leaveProtection()
     onDismissPasskey()
-    void focusAfterRender('first-run-create-identity-btn')
+    void focusAfterRender('first-run-create-keyring-btn')
   }
 
   /** The first vault stays here until its name and local catalog are saved,
@@ -191,25 +191,25 @@
           vault.firstRun === FirstRunStage.Joining)),
   )
 
-  /** An identity unlocked without a vault opened one of its pages. */
-  const identityPages = new IdentityPages(untrack(() => vault))
+  /** A keyring unlocked without a vault opened one of its pages. */
+  const keyringPages = new KeyringPages(untrack(() => vault))
 
   const startupWithoutManager = $derived(!vault.hasManager && !vault.isInitializing)
 
-  function identityTransitionPending(): boolean {
-    return vault.identityTransitionPending
+  function keyringTransitionPending(): boolean {
+    return vault.keyringTransitionPending
   }
 
   onDestroy(() => {
     if (vault.isAuthenticated) {
-      vault.identityTransitionPending = false
-      vault.identityPage = WorkspaceSection.Identities
+      vault.keyringTransitionPending = false
+      vault.keyringPage = WorkspaceSection.Keyrings
     }
   })
 </script>
 
 <div class="space-y-6">
-  {#if showAccessGate || startupWithoutManager || vault.errorMsg || sentinelInvitationOpen() || identityTransitionPending()}
+  {#if showAccessGate || startupWithoutManager || vault.errorMsg || sentinelInvitationOpen() || keyringTransitionPending()}
     {#if vault.enrollmentFromUrlPending}
       {#key vault.prefillEnrollmentCode}
         {#key vault.deviceProtectionReady ? vault.sessionEpoch : 'locked'}
@@ -237,7 +237,7 @@
           {vault}
           freshDiscovery
           vaultName=""
-          identityName=""
+          keyringName=""
           onBackToStorage={() => (vault.firstRun = FirstRunStage.Storage)}
           onOpenVault={() => vault.openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => vault.openSection(WorkspaceSection.Sync)}
@@ -253,9 +253,9 @@
       {:else}
         <FirstRunJoinStep {vault} />
       {/if}
-    {:else if identityPages.pageShown}
-      <UnlockedIdentityPages {vault} />
-    {:else if vault.providersLoaded || existingVaultNeedsDeviceUnlock || sentinelInvitationOpen() || identityTransitionPending() || (vault.hasManager && !vault.isInitializing)}
+    {:else if keyringPages.pageShown}
+      <UnlockedKeyringPages {vault} />
+    {:else if vault.providersLoaded || existingVaultNeedsDeviceUnlock || sentinelInvitationOpen() || keyringTransitionPending() || (vault.hasManager && !vault.isInitializing)}
       <LoginGate
         bind:returning
         {setupRoute}
@@ -269,7 +269,7 @@
         deviceAuthorizationPending={existingVaultNeedsDeviceUnlock}
         {onUnlock}
         {onUnlockOnCard}
-        {...identityHealth ? { identityHealth } : {}}
+        {...keyringHealth ? { keyringHealth } : {}}
         onCancelAddProvider={() => vault.cancelAddProvider()}
         onBeginSetup={beginProviderSetup}
         onCancelSetup={() => vault.cancelProviderSetup()}

@@ -17,7 +17,7 @@ export type SentinelDashboardChoice =
 
 export enum SentinelCardOnboardingStage {
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  Identity = "identity",
+  Keyring = "keyring",
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Name = "name",
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */

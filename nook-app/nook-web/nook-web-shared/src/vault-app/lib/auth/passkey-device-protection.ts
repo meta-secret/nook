@@ -100,7 +100,7 @@ export class PasskeyDeviceProtection {
     const ceremony: Ceremony = {
       action: "recover",
       execute: () =>
-        this.manager.protect_separate_identity_with_passkey(location.hostname),
+        this.manager.protect_separate_keyring_with_passkey(location.hostname),
       success: PasskeyDeviceProtectionSuccess.Configured,
     };
     return this.run(ceremony);

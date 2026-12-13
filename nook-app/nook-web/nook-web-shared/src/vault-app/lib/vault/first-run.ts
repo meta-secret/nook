@@ -14,7 +14,7 @@ import {
   type NookProviderSource,
   type S3Connection,
   type ProviderDraft,
-  type ProviderIdentityChoice,
+  type ProviderKeyringChoice,
 } from "$app-wasm";
 import {
   WorkspacePath,
@@ -23,7 +23,7 @@ import {
 } from "$lib/app/workspace-route";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { googleOAuthSession } from "$lib/auth/google/oauth";
-import { IdentityDecisionText } from "$lib/components/provider-vaults/identity-plan.svelte";
+import { KeyringDecisionText } from "$lib/components/provider-vaults/keyring-plan.svelte";
 import { ProviderSetupKinds } from "$lib/vault/provider-setup-kinds";
 import {
   DraftDriveSignInKind,
@@ -34,26 +34,26 @@ import {
 import type { VaultState } from "$lib/vault.svelte";
 import {
   FirstRunJoinKind,
-  type IdentityJoinIntent,
-} from "$lib/vault/identity-join-wait";
+  type KeyringJoinIntent,
+} from "$lib/vault/keyring-join-wait";
 import {
-  localIdentityAction,
-  IdentityJoinActions,
-  IdentityJoinAsked,
-  IdentityPlanActions,
-  IdentityPlanFailure,
-  IdentityPlanFailureKind,
-  type IdentityPlanRun,
-} from "$lib/vault/identity-plan-actions";
+  localKeyringAction,
+  KeyringJoinActions,
+  KeyringJoinAsked,
+  KeyringPlanActions,
+  KeyringPlanFailure,
+  KeyringPlanFailureKind,
+  type KeyringPlanRun,
+} from "$lib/vault/keyring-plan-actions";
 import { VaultOAuthActions } from "$lib/vault/oauth";
 import { DeviceProtectionActions } from "$lib/vault/device-protection.svelte";
 import { LoginSetupKind } from "$lib/vault/state/provider.svelte";
 import { ReceiverAccessSource } from "$lib/vault/state/session.svelte";
 import type { ProviderKind } from "$lib/auth/providers";
 import { ProviderPersistenceActions } from "$lib/vault/provider-persistence.svelte";
-import { IdentityPages } from "$lib/vault/identity-pages";
-import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
-import { IdentityDirectoryLoadKind } from "$lib/components/devices-access/identity-directory-view";
+import { KeyringPages } from "$lib/vault/keyring-pages";
+import { KeyringDirectoryLoader } from "$lib/components/keyrings/keyring-directory-loader.svelte";
+import { KeyringDirectoryLoadKind } from "$lib/components/devices-access/keyring-directory-view";
 import {
   FirstRunPlace,
   FirstRunStage,
@@ -72,7 +72,7 @@ export {
 } from "./first-run-inventory";
 
 export type BackupSelection = {
-  readonly identityId: string;
+  readonly keyringId: string;
   readonly current: () => boolean;
 };
 export type BackupRestore = (selection: BackupSelection) => Promise<boolean>;
@@ -80,7 +80,7 @@ export type BackupRestore = (selection: BackupSelection) => Promise<boolean>;
 export type RecoveredBackup = {
   readonly binding: ProviderFolderBinding;
   readonly cloud: ProviderKind;
-  readonly identityId: string;
+  readonly keyringId: string;
   readonly current: () => boolean;
 };
 
@@ -112,15 +112,15 @@ export type FirstRunConnection =
       readonly source: FirstRunProviderSource;
     };
 
-/** One identity a sync provider holds, and the provider it was read from. */
-export type FirstRunIdentity = {
-  readonly choice: ProviderIdentityChoice;
+/** One keyring a sync provider holds, and the provider it was read from. */
+export type FirstRunKeyringChoice = {
+  readonly choice: ProviderKeyringChoice;
   readonly source: NookProviderSource;
 };
 
-/** The one action setup offers for an identity. */
-export enum FirstRunIdentityAction {
-  /** This browser's key is a member: bring the identity here and sync. */
+/** The one action setup offers for a keyring. */
+export enum FirstRunKeyringAction {
+  /** This browser's key is a member: bring the keyring here and sync. */
   Continue = "continue",
   /** Not a member: ask its devices to let this browser in. */
   AskToJoin = "ask-to-join",
@@ -128,29 +128,29 @@ export enum FirstRunIdentityAction {
   CheckJoin = "check-join",
 }
 
-/** An action picked for one listed identity. */
-export type FirstRunIdentityRun = FirstRunIdentity & {
-  readonly action: FirstRunIdentityAction;
+/** An action picked for one listed keyring. */
+export type FirstRunKeyringRun = FirstRunKeyringChoice & {
+  readonly action: FirstRunKeyringAction;
 };
 
-/** The fresh identity took its name. */
+/** The fresh keyring took its name. */
 enum FirstRunNamingOutcome {
   Named = "named",
 }
 
-/** The identity could not be named. */
+/** The keyring could not be named. */
 class FirstRunNamingFailure {
   readonly translationKey = I18N_KEYS.FirstRunNameFailed;
 }
 
-/** The provider the new identity was named on, staged before its vault
+/** The provider the new keyring was named on, staged before its vault
  * was made on this browser. */
 type FirstRunStagedProvider = {
   readonly source: FirstRunSyncSource;
   readonly draft: ProviderDraft;
 };
 
-/** Whether the named identity's provider is staged again to connect. */
+/** Whether the named keyring's provider is staged again to connect. */
 enum FirstRunRestage {
   Staged = "staged",
   NothingStaged = "nothing-staged",
@@ -174,10 +174,10 @@ export enum ProviderFolderBinding {
 }
 
 /**
- * First-run setup, identity first: the passkey makes this browser's key, the
- * sync provider shows the identities that key is a member of or may join,
- * and a new identity kept on this browser asks whether to create its first
- * vault. Rust decides each identity's one setup action; this class runs it.
+ * First-run setup, keyring first: the passkey makes this browser's key, the
+ * sync provider shows the keyrings that key is a member of or may join,
+ * and a new keyring kept on this browser asks whether to create its first
+ * vault. Rust decides each keyring's one setup action; this class runs it.
  */
 export class FirstRunActions {
   readonly keyring: FirstRunKeyring;
@@ -189,16 +189,16 @@ export class FirstRunActions {
   /** Only a browser without a local keyring can use the first-run creation path. */
   canCreateFromEmptyDrive(): boolean {
     const vault = this.vault;
-    const directory = vault.identityDirectory;
+    const directory = vault.keyringDirectory;
     return (
       vault.firstRun === FirstRunStage.Off &&
       vault.keyringRecoveryOpen &&
       vault.keyringRecoveryActive &&
-      !vault.identityInUse &&
+      !vault.keyringInUse &&
       !vault.localVaultPresent &&
       vault.localVaults.length === 0 &&
-      directory.kind === IdentityDirectoryLoadKind.Ready &&
-      directory.view.identities.length === 0
+      directory.kind === KeyringDirectoryLoadKind.Ready &&
+      directory.view.keyrings.length === 0
     );
   }
 
@@ -305,7 +305,7 @@ export class FirstRunActions {
       return false;
     vault.isVerifying = true;
     try {
-      const named = await this.nameIdentity(
+      const named = await this.nameKeyring(
         vault.t(I18N_KEYS.FirstRunNamePlaceholder),
       );
       if (
@@ -477,7 +477,7 @@ export class FirstRunActions {
     );
   }
 
-  /** Name a new identity next: on the signed-in sync provider, or on this
+  /** Name a new keyring next: on the signed-in sync provider, or on this
    * browser only. */
   nameNew(place: FirstRunPlace): void {
     const vault = this.vault;
@@ -498,7 +498,7 @@ export class FirstRunActions {
         : FirstRunStage.Sync;
   }
 
-  /** Name the new identity. Kept on this browser, it then asks whether to
+  /** Name the new keyring. Kept on this browser, it then asks whether to
    * create a first vault. On the sync provider it creates that vault at
    * once: the signed-in provider stays staged, so the vault connects it next
    * without another sign-in. */
@@ -511,7 +511,7 @@ export class FirstRunActions {
       this.driveSignInChanged();
       return;
     }
-    const named = await this.nameIdentity(label);
+    const named = await this.nameKeyring(label);
     if (driveToken && vault.firstRunEmptyDriveToken !== driveToken) return;
     if (driveToken && !this.isDriveSignIn(driveToken)) {
       this.driveSignInChanged();
@@ -547,7 +547,7 @@ export class FirstRunActions {
     vault.firstRun = FirstRunStage.Off;
   }
 
-  /** Stage the provider the identity was named on again, so the Connect
+  /** Stage the provider the keyring was named on again, so the Connect
    * step connects it without another sign-in or form. */
   private restage(staged: FirstRunStagedProvider): FirstRunRestage {
     switch (provider_draft_credential_readiness(staged.draft).state) {
@@ -568,7 +568,7 @@ export class FirstRunActions {
     return FirstRunRestage.Staged;
   }
 
-  /** The identity kept on this browser gets its first vault, named here. */
+  /** The keyring kept on this browser gets its first vault, named here. */
   async createFirstVault(name: string): Promise<void> {
     const vault = this.vault;
     const label = name.trim();
@@ -591,33 +591,33 @@ export class FirstRunActions {
         current.route === WorkspaceRoute.Setup)
     ) {
       vault.openSection(
-        localOnly ? WorkspaceSection.Identities : WorkspaceSection.Setup,
+        localOnly ? WorkspaceSection.Keyrings : WorkspaceSection.Setup,
       );
     }
   }
 
-  /** Run the action picked for one listed identity. */
-  async runOn(run: FirstRunIdentityRun): Promise<void> {
+  /** Run the action picked for one listed keyring. */
+  async runOn(run: FirstRunKeyringRun): Promise<void> {
     switch (run.action) {
-      case FirstRunIdentityAction.Continue:
+      case FirstRunKeyringAction.Continue:
         return this.continueOn(run);
-      case FirstRunIdentityAction.AskToJoin:
+      case FirstRunKeyringAction.AskToJoin:
         return this.askToJoin(run);
-      case FirstRunIdentityAction.CheckJoin:
+      case FirstRunKeyringAction.CheckJoin:
         return this.resumeJoin(run);
     }
   }
 
-  /** Continue on an identity this browser's key is a member of: bring it
+  /** Continue on a keyring this browser's key is a member of: bring it
    * here, then connect the sync provider and sync its events. */
-  async continueOn({ choice, source }: FirstRunIdentity): Promise<void> {
+  async continueOn({ choice, source }: FirstRunKeyringChoice): Promise<void> {
     const vault = this.vault;
     if (choice.setup.kind !== "continue") return;
-    const run: IdentityPlanRun = {
+    const run: KeyringPlanRun = {
       source,
       planned: [{ choice, decision: choice.setup.decision }],
     };
-    const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(
+    const ran = await new KeyringPlanActions(localKeyringAction(vault)).run(
       run,
     );
     if (ran.isErr()) {
@@ -627,24 +627,24 @@ export class FirstRunActions {
     await this.connectProvider();
   }
 
-  /** Ask to join an identity this browser's key is not a member of. The
+  /** Ask to join a keyring this browser's key is not a member of. The
    * key is fresh, so it asks at once; setup then waits for an answer. */
-  async askToJoin(identity: FirstRunIdentity): Promise<void> {
+  async askToJoin(keyring: FirstRunKeyringChoice): Promise<void> {
     const vault = this.vault;
-    const join = this.intent(identity);
-    const asked = await new IdentityJoinActions(localIdentityAction(vault)).ask(
+    const join = this.intent(keyring);
+    const asked = await new KeyringJoinActions(localKeyringAction(vault)).ask(
       join,
     );
     if (asked.isErr()) {
       vault.errorMsg = asked.error.message(vault);
       return;
     }
-    if (asked.value !== IdentityJoinAsked.Requested) {
+    if (asked.value !== KeyringJoinAsked.Requested) {
       // Setup asks only with a fresh key; say why this one cannot.
-      const failure = new IdentityPlanFailure(
-        IdentityPlanFailureKind.Join,
+      const failure = new KeyringPlanFailure(
+        KeyringPlanFailureKind.Join,
       ).because(
-        asked.value === IdentityJoinAsked.WaitsForDevice
+        asked.value === KeyringJoinAsked.WaitsForDevice
           ? I18N_KEYS.ErrorsIdentityJoinPasskeyLocked
           : I18N_KEYS.ErrorsIdentityJoinPasskeyInUse,
       );
@@ -655,37 +655,37 @@ export class FirstRunActions {
     vault.firstRun = FirstRunStage.Joining;
   }
 
-  /** Join an identity with one of its recovery passphrases instead of
+  /** Join a keyring with one of its recovery passphrases instead of
    * asking its devices: setup shows the passphrase step for it. */
-  recover(identity: FirstRunIdentity): void {
+  recover(keyring: FirstRunKeyringChoice): void {
     const vault = this.vault;
     vault.firstRunJoin = {
       kind: FirstRunJoinKind.Recovering,
-      join: this.intent(identity),
+      join: this.intent(keyring),
     };
     vault.firstRun = FirstRunStage.Joining;
   }
 
   /** A join asked before this page, as after a reload: wait on it again and
    * read its answer at once. */
-  async resumeJoin(identity: FirstRunIdentity): Promise<void> {
+  async resumeJoin(keyring: FirstRunKeyringChoice): Promise<void> {
     const vault = this.vault;
     vault.firstRunJoin = {
       kind: FirstRunJoinKind.Asked,
-      join: this.intent(identity),
+      join: this.intent(keyring),
     };
     vault.firstRun = FirstRunStage.Joining;
     await this.checkJoin();
   }
 
-  /** Read the identity's log again. Approved finishes the join and sets the
-   * identity up here; pending or denied says so and changes nothing. */
+  /** Read the keyring's log again. Approved finishes the join and sets the
+   * keyring up here; pending or denied says so and changes nothing. */
   async checkJoin(): Promise<void> {
     const vault = this.vault;
     const waiting = vault.firstRunJoin;
     if (waiting.kind !== FirstRunJoinKind.Asked) return;
-    const finished = await new IdentityJoinActions(
-      localIdentityAction(vault),
+    const finished = await new KeyringJoinActions(
+      localKeyringAction(vault),
     ).finish(waiting.join);
     if (finished.isErr()) {
       vault.errorMsg = finished.error.message(vault);
@@ -695,13 +695,13 @@ export class FirstRunActions {
     await this.connectProvider();
   }
 
-  /** The identity just brought here keeps the provider: bind its Nook
-   * folder, save it, and copy the identity's log there. Then a vault the
-   * identity granted this browser opens through it, as after an invite:
+  /** The keyring just brought here keeps the provider: bind its Nook
+   * folder, save it, and copy the keyring's log there. Then a vault the
+   * keyring granted this browser opens through it, as after an invite:
    * each vault is its own folder under the Nook folder, so it opens by its
-   * id. Setup then ends on the identities page, not inside the vault: the
-   * identity's card, with the vault's panel beside it, shows what there is
-   * to do next (its pages, Import, the identity's own management). A step
+   * id. Setup then ends on the keyrings page, not inside the vault: the
+   * keyring's card, with the vault's panel beside it, shows what there is
+   * to do next (its pages, Import, the keyring's own management). A step
    * that fails keeps setup where it is, with its error. */
   async connectProvider(): Promise<boolean> {
     switch (this.syncSource()) {
@@ -717,16 +717,16 @@ export class FirstRunActions {
   async connectProviderWith(binding: ProviderFolderBinding): Promise<boolean> {
     const vault = this.vault;
     if (!(await this.keepProvider(binding))) return false;
-    const away = vault.identityControl.grantedVaultElsewhere();
+    const away = vault.keyringControl.grantedVaultElsewhere();
     if (away !== false) {
-      const opened = await vault.identityControl.openVault(away.storeId);
+      const opened = await vault.keyringControl.openVault(away.storeId);
       if (opened.isErr()) {
         vault.errorMsg = vault.t(opened.error.translationKey);
         return false;
       }
     }
     vault.firstRun = FirstRunStage.Off;
-    vault.openSection(WorkspaceSection.Identities);
+    vault.openSection(WorkspaceSection.Keyrings);
     if (away !== false) vault.vaultPanelStoreId = away.storeId;
     return true;
   }
@@ -749,38 +749,38 @@ export class FirstRunActions {
       !backup || (backup.current() && vault.sessionEpoch === epoch);
     if (!current()) return false;
     if (!vault.deviceProtectionReady) {
-      const identityOnly: Parameters<
+      const keyringOnly: Parameters<
         DeviceProtectionActions["unlockDeviceProtection"]
       >[0] = { initializeSession: false };
       await new DeviceProtectionActions(vault).unlockDeviceProtection(
-        identityOnly,
+        keyringOnly,
       );
       if (!vault.deviceProtectionReady) return false;
     }
     if (!current()) return false;
     if (backup) {
-      const checked = await vault.identityControl.loadSnapshot(
-        backup.identityId,
+      const checked = await vault.keyringControl.loadSnapshot(
+        backup.keyringId,
       );
       if (!current()) return false;
       if (
         checked.isErr() ||
-        !vault.identityControl.snapshot ||
-        vault.identityControl.snapshot.identityId !== backup.identityId ||
-        vault.identityControl.snapshot.standing !== "member"
+        !vault.keyringControl.snapshot ||
+        vault.keyringControl.snapshot.keyringId !== backup.keyringId ||
+        vault.keyringControl.snapshot.standing !== "member"
       ) {
         vault.errorMsg = vault.t(I18N_KEYS.ExistingBackupUnconfirmed);
         return false;
       }
     }
     const selected = () => {
-      const signed = vault.identityControl.snapshot;
+      const signed = vault.keyringControl.snapshot;
       return (
         current() &&
         (!backup ||
           (vault.deviceProtectionReady &&
             signed &&
-            signed.identityId === backup.identityId &&
+            signed.keyringId === backup.keyringId &&
             signed.standing === "member"))
       );
     };
@@ -789,17 +789,17 @@ export class FirstRunActions {
       : binding;
     const retained = await this.keepProvider(selection);
     if (!retained || !selected()) return false;
-    await new IdentityDirectoryLoader(vault).reload();
+    await new KeyringDirectoryLoader(vault).reload();
     if (!selected()) return false;
     if (backup) {
       vault.receivedVaultAccess = {
         source: ReceiverAccessSource.Backup,
-        identityId: backup.identityId,
+        keyringId: backup.keyringId,
         cloud: backup.cloud,
       };
     }
     vault.keyringRecoveryOpen = false;
-    new IdentityPages(vault).show(WorkspaceSection.Identities);
+    new KeyringPages(vault).show(WorkspaceSection.Keyrings);
     return true;
   }
 
@@ -830,8 +830,8 @@ export class FirstRunActions {
       vault.errorMsg = vault.t(saved.error.translationKey);
       return false;
     }
-    const mounted = await vault.identityControl.syncWithMounts(
-      selection ? selection.identityId : false,
+    const mounted = await vault.keyringControl.syncWithMounts(
+      selection ? selection.keyringId : false,
     );
     if (!current()) return false;
     if (mounted.isErr()) {
@@ -862,16 +862,16 @@ export class FirstRunActions {
     }
   }
 
-  private intent({ choice, source }: FirstRunIdentity): IdentityJoinIntent {
+  private intent({ choice, source }: FirstRunKeyringChoice): KeyringJoinIntent {
     return {
       source,
-      identityId: choice.identity.identityId,
-      label: new IdentityDecisionText(this.vault).name(choice),
+      keyringId: choice.keyring.keyringId,
+      label: new KeyringDecisionText(this.vault).name(choice),
     };
   }
 
   /** Sign the explicitly chosen name for this browser's fresh keyring. */
-  async nameIdentity(
+  async nameKeyring(
     label: string,
   ): Promise<Result<FirstRunNamingOutcome, FirstRunNamingFailure>> {
     const vault = this.vault;
@@ -889,7 +889,7 @@ export class FirstRunActions {
       const admitted = vault.admitManager();
       if (admitted.isErr()) return err(new FirstRunNamingFailure());
       try {
-        await admitted.value.name_fresh_identity(label);
+        await admitted.value.name_fresh_keyring(label);
         return ok(FirstRunNamingOutcome.Named);
       } catch {
         return err(new FirstRunNamingFailure());

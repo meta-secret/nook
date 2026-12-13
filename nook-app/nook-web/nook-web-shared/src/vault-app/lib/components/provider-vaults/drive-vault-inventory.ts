@@ -1,7 +1,7 @@
 import type {
   CredentialCheckReport,
   NookGoogleDriveVaultListing,
-  ProviderListedIdentity,
+  ProviderListedKeyring,
   ProviderVaultSummary,
 } from "$app-wasm";
 
@@ -33,38 +33,38 @@ type DrivePasskeyCheck =
   | { readonly kind: DrivePasskeyCheckKind.Idle }
   | {
       readonly kind: DrivePasskeyCheckKind.Checking;
-      readonly identityId: string;
+      readonly keyringId: string;
     }
   | {
       readonly kind: DrivePasskeyCheckKind.NoMatch;
-      readonly identityId: string;
+      readonly keyringId: string;
     };
 
-/** The step's one action button: Connect & sync, or the identity plan
+/** The step's one action button: Connect & sync, or the keyring plan
  * followed by it. An empty label keeps the button's own words. */
 /** How the step shows its one action. */
 export enum ConnectButtonLook {
   /** The step's primary button. */
   Primary = "primary",
-  /** "Create a new identity" under the listed identities: the identity in
+  /** "Create a new keyring" under the listed keyrings: the keyring in
    * use is saved on the provider as a new one. */
-  NewIdentity = "new-identity",
+  NewKeyring = "new-keyring",
 }
 
 export type ConnectPlanButton = {
   readonly busy: boolean;
   readonly label: string;
-  /** The new-identity option's second line; the primary button has none. */
+  /** The new-keyring option's second line; the primary button has none. */
   readonly detail: string;
   readonly look: ConnectButtonLook;
   readonly run: () => Promise<void>;
 };
 
 /** The vaults a found Nook root holds; none before it is listed. */
-/** The vaults a listing holds and the identities they are filed under. */
+/** The vaults a listing holds and the keyrings they are filed under. */
 export type ListedVaults = {
   readonly vaults: readonly ProviderVaultSummary[];
-  readonly identities: readonly ProviderListedIdentity[];
+  readonly keyrings: readonly ProviderListedKeyring[];
 };
 
 /** A Drive account without a Nook root holds no vaults. */
@@ -75,6 +75,6 @@ export function listedVaults(
     case "found":
       return listing.listing;
     case "absent":
-      return { vaults: [], identities: [] };
+      return { vaults: [], keyrings: [] };
   }
 }

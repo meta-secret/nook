@@ -1,5 +1,5 @@
 <!--
-The quiet "or" between the identities a provider holds and the option to
+The quiet "or" between the keyrings a provider holds and the option to
 create a new one.
 -->
 <script lang="ts">

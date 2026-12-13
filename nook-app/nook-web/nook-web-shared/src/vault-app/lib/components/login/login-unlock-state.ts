@@ -1,13 +1,13 @@
 import {
   DeviceProtectionStatus,
-  NookIdentityLocalAccessKind,
-  NookIdentitySetupState,
+  NookKeyringLocalAccessKind,
+  NookKeyringSetupState,
   type NookLocalVaultEntry,
 } from "$app-wasm";
 import {
-  IdentityDirectoryLoadKind,
-  IdentityDirectorySelectionKind,
-} from "$lib/components/devices-access/identity-directory-view";
+  KeyringDirectoryLoadKind,
+  KeyringDirectorySelectionKind,
+} from "$lib/components/devices-access/keyring-directory-view";
 import type { VaultState } from "$lib/vault.svelte";
 
 export enum LoginVaultEntryKind {
@@ -44,70 +44,70 @@ export class GuidedSetupCatalog {
 
   get onlyStore(): string {
     const vaults = this.vault.localVaults;
-    const directory = this.vault.identityDirectory;
+    const directory = this.vault.keyringDirectory;
     if (
-      directory.kind !== IdentityDirectoryLoadKind.Ready ||
-      directory.view.identities.length !== 1 ||
+      directory.kind !== KeyringDirectoryLoadKind.Ready ||
+      directory.view.keyrings.length !== 1 ||
       vaults.length !== 1
     )
       return "";
-    const [identity] = directory.view.identities;
+    const [keyring] = directory.view.keyrings;
     const [vault] = vaults;
     if (
       !vault ||
-      identity?.localAccess !== NookIdentityLocalAccessKind.CurrentBrowser
+      keyring?.localAccess !== NookKeyringLocalAccessKind.CurrentBrowser
     )
       return "";
-    return identity.vaults.some((entry) => entry.storeId === vault.storeId)
+    return keyring.vaults.some((entry) => entry.storeId === vault.storeId)
       ? vault.storeId
       : "";
   }
 
-  get unfinishedIdentity(): string {
+  get unfinishedKeyring(): string {
     const vault = this.vault;
-    const directory = vault.identityDirectory;
+    const directory = vault.keyringDirectory;
     if (
       vault.localVaultPresent ||
       vault.localVaults.length ||
-      directory.kind !== IdentityDirectoryLoadKind.Ready
+      directory.kind !== KeyringDirectoryLoadKind.Ready
     )
       return "";
-    const [identity] = directory.view.identities;
-    return directory.view.identities.length === 1 &&
-      identity?.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
-      identity.vaults.length === 0
-      ? identity.identityId
+    const [keyring] = directory.view.keyrings;
+    return directory.view.keyrings.length === 1 &&
+      keyring?.localAccess === NookKeyringLocalAccessKind.CurrentBrowser &&
+      keyring.vaults.length === 0
+      ? keyring.keyringId
       : "";
   }
 
   /** A staged device key is still free to adopt a cloud keyring. */
   get provisional(): boolean {
-    const directory = this.vault.identityDirectory;
-    if (directory.kind !== IdentityDirectoryLoadKind.Ready) return false;
-    const { selection, identities } = directory.view;
+    const directory = this.vault.keyringDirectory;
+    if (directory.kind !== KeyringDirectoryLoadKind.Ready) return false;
+    const { selection, keyrings } = directory.view;
     if (
-      selection.kind !== IdentityDirectorySelectionKind.Selected &&
-      identities.length !== 1
+      selection.kind !== KeyringDirectorySelectionKind.Selected &&
+      keyrings.length !== 1
     )
       return false;
     const selected =
-      selection.kind === IdentityDirectorySelectionKind.Selected
-        ? identities.find((entry) => entry.identityId === selection.identityId)
-        : identities[0];
+      selection.kind === KeyringDirectorySelectionKind.Selected
+        ? keyrings.find((entry) => entry.keyringId === selection.keyringId)
+        : keyrings[0];
     return (
-      selected?.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
-      selected.setupState === NookIdentitySetupState.Provisional
+      selected?.localAccess === NookKeyringLocalAccessKind.CurrentBrowser &&
+      selected.setupState === NookKeyringSetupState.Provisional
     );
   }
 
   get firstVaultConfirmed(): boolean {
-    const snapshot = this.vault.identityControl.snapshot;
-    const identity = this.unfinishedIdentity;
+    const snapshot = this.vault.keyringControl.snapshot;
+    const keyring = this.unfinishedKeyring;
     return (
       this.vault.deviceProtectionReady &&
-      Boolean(identity) &&
+      Boolean(keyring) &&
       snapshot !== false &&
-      snapshot.identityId === identity &&
+      snapshot.keyringId === keyring &&
       snapshot.standing === "member" &&
       snapshot.vaults.length === 0
     );

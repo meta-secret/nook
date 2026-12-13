@@ -197,7 +197,7 @@
   }
   /* The card silhouette clips overlays. Expand its switcher so the confirmation
      and both actions stay inside the frame. */
-  :global(.nk-identity-card-frame) .options-popover {
+  :global(.nk-keyring-card-frame) .options-popover {
     position: static;
     margin-inline-start: auto;
   }

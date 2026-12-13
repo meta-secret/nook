@@ -4,7 +4,7 @@ import { DeviceProtectionStatus } from "$app-wasm";
 export enum DeviceKeyUnlockPresentation {
   /** The page-level sheet: setting up a key, restoring, or joining. */
   Sheet = "sheet",
-  /** An identity card: the vault's panel shows the unlock, its failure, and
+  /** A keyring card: the vault's panel shows the unlock, its failure, and
    * this browser's key recovery. */
   Card = "card",
 }

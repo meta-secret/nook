@@ -5,7 +5,7 @@ import {
   LocalVaultPresence,
   provider_draft_kind,
   type NookLocalVaultEntry,
-  type ProviderListedIdentity,
+  type ProviderListedKeyring,
   type ProviderVaultSummary,
   type StoreId,
 } from "$app-wasm";
@@ -80,21 +80,21 @@ export type LocalVaultCatalog =
  * with the vaults filed under them. */
 export type RemoteVaultChoiceList = {
   readonly vaults: readonly ProviderVaultSummary[];
-  readonly identities: readonly ProviderListedIdentity[];
+  readonly keyrings: readonly ProviderListedKeyring[];
 };
 
 const NO_REMOTE_VAULT_CHOICES: RemoteVaultChoiceList = {
   vaults: [],
-  identities: [],
+  keyrings: [],
 };
 
 export class RemoteVaultChoices {
   static readonly NONE = new RemoteVaultChoices(NO_REMOTE_VAULT_CHOICES);
   readonly vaults: readonly ProviderVaultSummary[];
-  readonly identities: readonly ProviderListedIdentity[];
-  constructor({ vaults, identities }: RemoteVaultChoiceList) {
+  readonly keyrings: readonly ProviderListedKeyring[];
+  constructor({ vaults, keyrings }: RemoteVaultChoiceList) {
     this.vaults = vaults;
-    this.identities = identities;
+    this.keyrings = keyrings;
   }
 }
 
@@ -211,7 +211,7 @@ export class VaultProviderState {
   draftDeviceMode = $state<DeviceMode>(DeviceMode.Standard);
   draftVaultType = $state(VaultType.Simple);
   draftReplicationType = $state<ReplicationType>(ReplicationType.Personal);
-  clearIdentityProviderSession(): void {
+  clearKeyringProviderSession(): void {
     this.providers = [];
     this.providersLoaded = false;
     this.clearActiveVaultStore();

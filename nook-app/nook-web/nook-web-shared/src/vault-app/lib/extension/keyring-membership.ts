@@ -27,7 +27,7 @@ export type ExtensionKeyringHandOver = Pick<
 
 /** The keyring the extension was added to. */
 export type ExtensionKeyringMember = {
-  readonly identityId: string;
+  readonly keyringId: string;
 };
 
 /**
@@ -49,15 +49,15 @@ export class ExtensionKeyringMembership {
     // extension is added with its DEK and the hand-over lists it. With none
     // open, the log is created when this browser has none yet.
     const prepared = vault.isAuthenticated
-      ? await vault.identityControl.followOpenVault()
-      : await vault.identityControl.refresh();
+      ? await vault.keyringControl.followOpenVault()
+      : await vault.keyringControl.refresh();
     if (prepared.isErr()) return err(prepared.error);
     const added = await vault.enqueueStorage(async () => {
       const manager = admitManager();
       if (manager.isErr()) return err(manager.error);
       try {
         return ok(
-          await manager.value.add_identity_member(
+          await manager.value.add_keyring_member(
             request.deviceId,
             request.devicePublicKey,
             request.deviceSigningPublicKey,
@@ -69,16 +69,16 @@ export class ExtensionKeyringMembership {
       }
     });
     if (added.isErr()) return err(added.error);
-    const synced = await vault.identityControl.syncWithMounts();
+    const synced = await vault.keyringControl.syncWithMounts();
     if (synced.isErr()) return err(synced.error);
-    const snapshot = vault.identityControl.snapshot;
+    const snapshot = vault.keyringControl.snapshot;
     if (snapshot === false)
       return err(
         new VaultStorageFailure(
           VaultStorageFailureKind.ExtensionApprovalContextChanged,
         ),
       );
-    const member: ExtensionKeyringMember = { identityId: snapshot.identityId };
+    const member: ExtensionKeyringMember = { keyringId: snapshot.keyringId };
     return ok(member);
   }
 
@@ -88,8 +88,8 @@ export class ExtensionKeyringMembership {
     member: ExtensionKeyringMember,
   ): Promise<Result<ExtensionKeyringHandOver, VaultStorageFailure>> {
     const { vault, admitManager } = this.membership;
-    const snapshot = vault.identityControl.snapshot;
-    if (snapshot === false || snapshot.identityId !== member.identityId)
+    const snapshot = vault.keyringControl.snapshot;
+    if (snapshot === false || snapshot.keyringId !== member.keyringId)
       return err(
         new VaultStorageFailure(
           VaultStorageFailureKind.ExtensionApprovalContextChanged,
@@ -102,8 +102,8 @@ export class ExtensionKeyringMembership {
       const manager = admitManager();
       if (manager.isErr()) return err(manager.error);
       try {
-        const log = await manager.value.export_identity_log();
-        if (log.identityId !== member.identityId)
+        const log = await manager.value.export_keyring_log();
+        if (log.keyringId !== member.keyringId)
           return err(
             new VaultStorageFailure(
               VaultStorageFailureKind.ExtensionApprovalContextChanged,
@@ -128,8 +128,8 @@ export class ExtensionKeyringMembership {
           }
         }
         const handOver: ExtensionKeyringHandOver = {
-          identityId: log.identityId,
-          identityLabel: snapshot.identityLabel,
+          identityId: log.keyringId,
+          identityLabel: snapshot.keyringLabel,
           identityEvents: log.events,
           vaults,
         };

@@ -59,7 +59,7 @@
           id="welcome-invite-route"
           class="route"
           disabled={isBusy}
-          data-testid="login-join-identity-btn"
+          data-testid="login-join-keyring-btn"
           onclick={onInvite}
         >
           <Link class="size-5" aria-hidden="true" />

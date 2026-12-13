@@ -6,11 +6,11 @@ the next. A removed passphrase's words stop adding devices at once.
 <script lang="ts">
   import { onMount } from 'svelte'
   import { KeyRound, Plus, Trash2 } from '@lucide/svelte'
-  import type { IdentityRecoveryPassphraseView } from '$app-wasm'
+  import type { KeyringRecoveryPassphraseView } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { RecoveryPassphraseRemoval } from '$lib/vault/identity-control.svelte'
+  import type { RecoveryPassphraseRemoval } from '$lib/vault/keyring-control.svelte'
   import { RecoveryWordsText } from '$lib/vault/recovery-words'
   import RecoveryPassphraseAdd from './RecoveryPassphraseAdd.svelte'
   import {
@@ -23,7 +23,7 @@ the next. A removed passphrase's words stop adding devices at once.
 
   let { vault }: { vault: VaultState } = $props()
 
-  const control = $derived(vault.identityControl)
+  const control = $derived(vault.keyringControl)
   const snapshot = $derived(control.snapshot)
   const passphrases = $derived(
     snapshot === false ? [] : snapshot.recoveryPassphrases,
@@ -52,7 +52,7 @@ the next. A removed passphrase's words stop adding devices at once.
     return vault.t(request)
   }
 
-  function confirming(passphrase: IdentityRecoveryPassphraseView): boolean {
+  function confirming(passphrase: KeyringRecoveryPassphraseView): boolean {
     return (
       removal.kind === RecoveryRemovalKind.Confirming &&
       removal.id === passphrase.id
@@ -60,7 +60,7 @@ the next. A removed passphrase's words stop adding devices at once.
   }
 
   async function remove(
-    passphrase: IdentityRecoveryPassphraseView,
+    passphrase: KeyringRecoveryPassphraseView,
   ): Promise<void> {
     const request: RecoveryPassphraseRemoval = {
       id: passphrase.id,

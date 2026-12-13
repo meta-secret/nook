@@ -31,8 +31,8 @@ export class WorkspaceSectionRoute {
         return WorkspaceRoute.Vault;
       case WorkspaceSection.Setup:
         return WorkspaceRoute.Setup;
-      case WorkspaceSection.Identities:
-        return WorkspaceRoute.Identities;
+      case WorkspaceSection.Keyrings:
+        return WorkspaceRoute.Keyrings;
       case WorkspaceSection.Overview:
         return WorkspaceRoute.Overview;
       case WorkspaceSection.Keys:
@@ -101,7 +101,7 @@ export class VaultWorkspaceActions {
         state.cancelAddProvider();
         return;
       case WorkspaceSection.Setup:
-      case WorkspaceSection.Identities:
+      case WorkspaceSection.Keyrings:
         state.cancelProviderSetup();
         state.cancelAddProvider();
         this.refreshCatalog();
@@ -140,8 +140,8 @@ export class VaultWorkspaceActions {
         return this.applySection(WorkspaceSection.Vault);
       case WorkspaceRoute.Setup:
         return this.applySection(WorkspaceSection.Setup);
-      case WorkspaceRoute.Identities:
-        return this.applySection(WorkspaceSection.Identities);
+      case WorkspaceRoute.Keyrings:
+        return this.applySection(WorkspaceSection.Keyrings);
       case WorkspaceRoute.Overview:
         return this.applySection(WorkspaceSection.Overview);
       case WorkspaceRoute.Keys:
@@ -276,7 +276,7 @@ export class VaultWorkspaceActions {
     state.helpOpen = false;
   }
 
-  /** Open the access check page; it works whether or not an identity is
+  /** Open the access check page; it works whether or not a keyring is
    * unlocked. */
   openAccessCheck(): void {
     this.openLocation(new WorkspaceLocation(WorkspaceRoute.AccessCheck));

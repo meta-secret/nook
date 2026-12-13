@@ -274,7 +274,7 @@ type SyncProviderFields = Pick<
   VaultProviderState,
   | "activeVault"
   | "addProviderOpen"
-  | "clearIdentityProviderSession"
+  | "clearKeyringProviderSession"
   | "clearLoginSetup"
   | "activateLoginSetup"
   | "clearSelectedLoginVaultStore"

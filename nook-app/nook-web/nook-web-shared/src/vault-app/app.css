@@ -1,8 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "github-markdown-css/github-markdown.css";
-@import "./styles/nook-identity.css";
-@import "./styles/nook-identity-layout.css";
+@import "./styles/nook-keyring.css";
+@import "./styles/nook-keyring-layout.css";
 @import "./styles/nook-finish.css";
 @import "./styles/nook-vault.css";
 

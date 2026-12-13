@@ -8,7 +8,7 @@
     provider_draft_label,
     s3_provider_draft,
     staged_s3_provider_detail,
-    type ProviderIdentityChoice,
+    type ProviderKeyringChoice,
     type S3Connection,
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -21,30 +21,30 @@
     BrowserOAuthProvider,
     resolveCurrentOAuthOriginSupport,
   } from '$lib/auth/oauth-origin'
-  import SetupIdentityList from '$lib/components/provider-vaults/SetupIdentityList.svelte'
-  import NewIdentityOption from '$lib/components/provider-vaults/NewIdentityOption.svelte'
+  import SetupKeyringList from '$lib/components/provider-vaults/SetupKeyringList.svelte'
+  import NewKeyringOption from '$lib/components/provider-vaults/NewKeyringOption.svelte'
   import OptionDivider from '$lib/components/provider-vaults/OptionDivider.svelte'
   import {
     SetupRecoveryKind,
     type SetupRecovery,
-  } from '$lib/components/provider-vaults/setup-identity-offer'
+  } from '$lib/components/provider-vaults/setup-keyring-offer'
   import S3ConnectionPanel from '$lib/components/S3ConnectionPanel.svelte'
   import {
-    identityChoices,
-    type IdentityChoicesFailure,
-    type IdentityChoicesRequest,
-  } from '$lib/components/provider-vaults/identity-plan.svelte'
+    keyringChoices,
+    type KeyringChoicesFailure,
+    type KeyringChoicesRequest,
+  } from '$lib/components/provider-vaults/keyring-plan.svelte'
   import FirstRunMilestone from './FirstRunMilestone.svelte'
   import FirstRunBackLink from './FirstRunBackLink.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import {
     FirstRunActions,
     FirstRunConnectionKind,
-    FirstRunIdentityAction,
+    FirstRunKeyringAction,
     FirstRunInventoryKind,
     FirstRunS3LocationKind,
-    type FirstRunIdentity,
-    type FirstRunIdentityRun,
+    type FirstRunKeyringChoice,
+    type FirstRunKeyringRun,
     type FirstRunInventory,
     type FirstRunProviderSource,
   } from '$lib/vault/first-run'
@@ -61,7 +61,7 @@
   let inventory = $state.raw<FirstRunInventory>({
     kind: FirstRunInventoryKind.Loading,
   })
-  /** The identity an action runs for; empty while none runs. */
+  /** The keyring an action runs for; empty while none runs. */
   let working = $state('')
   /** The S3 form's Connect runs: the location lists before it is staged. */
   let s3Connecting = $state(false)
@@ -128,31 +128,31 @@
   })
 
   const choices = $derived.by(
-    (): Result<readonly ProviderIdentityChoice[], IdentityChoicesFailure> => {
+    (): Result<readonly ProviderKeyringChoice[], KeyringChoicesFailure> => {
       if (inventory.kind !== FirstRunInventoryKind.Loaded) return ok([])
-      const request: IdentityChoicesRequest = {
+      const request: KeyringChoicesRequest = {
         vaults: inventory.listing.vaults,
-        identities: inventory.listing.identities,
+        keyrings: inventory.listing.keyrings,
         checks: [],
         authenticated: false,
       }
-      return identityChoices(request)
+      return keyringChoices(request)
     },
   )
   const listed = $derived(choices.isOk() ? choices.value : [])
 
-  /** The handler of one action: it runs for the identity picked, then the
+  /** The handler of one action: it runs for the keyring picked, then the
    * folder is read again while setup stays on this step. */
   function act(
-    action: FirstRunIdentityAction,
-  ): (choice: ProviderIdentityChoice) => Promise<void> {
+    action: FirstRunKeyringAction,
+  ): (choice: ProviderKeyringChoice) => Promise<void> {
     return async (choice) => {
-      // Identities list only from a connected provider.
+      // Keyrings list only from a connected provider.
       const current = actions.connection()
       if (current.kind !== FirstRunConnectionKind.Connected) return
-      working = choice.identity.identityId
+      working = choice.keyring.keyringId
       try {
-        const run: FirstRunIdentityRun = {
+        const run: FirstRunKeyringRun = {
           choice,
           source: { kind: 'remote', source: current.source },
           action,
@@ -172,11 +172,11 @@
     onRecover: (choice) => {
       const current = actions.connection()
       if (current.kind !== FirstRunConnectionKind.Connected) return
-      const identity: FirstRunIdentity = {
+      const keyring: FirstRunKeyringChoice = {
         choice,
         source: { kind: 'remote', source: current.source },
       }
-      actions.recover(identity)
+      actions.recover(keyring)
     },
   }
 
@@ -357,7 +357,7 @@
       <p
         class="flex items-center gap-2 text-xs text-muted-foreground"
         role="status"
-        data-testid="first-run-identities-loading"
+        data-testid="first-run-keyrings-loading"
       >
         <RefreshCw class="size-3.5 animate-spin" aria-hidden="true" />
         {vault.t(
@@ -372,20 +372,20 @@
           {vault.t(choices.error.translationKey)}
         </p>
       {:else if listed.length > 0}
-        <SetupIdentityList
+        <SetupKeyringList
           {vault}
           choices={listed}
           {working}
-          onContinue={act(FirstRunIdentityAction.Continue)}
-          onAskToJoin={act(FirstRunIdentityAction.AskToJoin)}
-          onCheck={act(FirstRunIdentityAction.CheckJoin)}
+          onContinue={act(FirstRunKeyringAction.Continue)}
+          onAskToJoin={act(FirstRunKeyringAction.AskToJoin)}
+          onCheck={act(FirstRunKeyringAction.CheckJoin)}
           {recovery}
         />
         <OptionDivider {vault} />
       {:else}
         <p
           class="text-sm text-muted-foreground"
-          data-testid="first-run-identities-empty"
+          data-testid="first-run-keyrings-empty"
         >
           {vault.t(
             onS3 ? I18N_KEYS.FirstRunSyncEmptyS3 : I18N_KEYS.FirstRunSyncEmpty,
@@ -397,7 +397,7 @@
         <Button
           type="button"
           class="justify-self-start"
-          data-testid="first-run-create-new-identity"
+          data-testid="first-run-create-new-keyring"
           disabled={busy}
           onclick={() => actions.nameNew(FirstRunPlace.SyncProvider)}
         >
@@ -405,14 +405,14 @@
           {vault.t(I18N_KEYS.FirstRunSyncCreateTitle)}
         </Button>
       {:else}
-        <NewIdentityOption
+        <NewKeyringOption
           title={vault.t(I18N_KEYS.FirstRunSyncCreateTitle)}
           detail={vault.t(
             onS3
               ? I18N_KEYS.FirstRunSyncCreateBodyS3
               : I18N_KEYS.FirstRunSyncCreateBody,
           )}
-          testId="first-run-create-new-identity"
+          testId="first-run-create-new-keyring"
           disabled={busy}
           onCreate={() => actions.nameNew(FirstRunPlace.SyncProvider)}
         />

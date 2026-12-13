@@ -5,7 +5,7 @@
       "$lib/components/ExtensionConnectConsent.svelte": [
         "../src/ExtensionConnectDisabled.svelte"
       ],
-      "$lib/components/identities/ExtensionRequestPanel.svelte": [
+      "$lib/components/keyrings/ExtensionRequestPanel.svelte": [
         "../src/ExtensionRequestPanelDisabled.svelte"
       ],
       "$lib/extension/connect-progress": [

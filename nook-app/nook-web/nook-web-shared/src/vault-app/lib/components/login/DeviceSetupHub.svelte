@@ -44,7 +44,7 @@
   let {
     vault,
     vaultName,
-    identityName,
+    keyringName,
     onOpenVault,
     onManageAccounts,
     onCloudDockChange,
@@ -54,7 +54,7 @@
   }: {
     vault: VaultState
     vaultName: string
-    identityName: string
+    keyringName: string
     onOpenVault: () => void
     onManageAccounts: () => void
     freshDiscovery?: boolean
@@ -169,7 +169,7 @@
     )
     return service ? vault.t(service.label) : ''
   })
-  const signed = $derived(vault.identityControl.snapshot)
+  const signed = $derived(vault.keyringControl.snapshot)
   const deviceCount = $derived(
     hasSyncedCloud && signed && signed.standing === 'member'
       ? signed.deviceCount
@@ -199,7 +199,7 @@
 
   function skipToKeyrings(): void {
     vault.clearEnrollmentCode()
-    vault.openSection(WorkspaceSection.Identities)
+    vault.openSection(WorkspaceSection.Keyrings)
   }
 
   function syncCloudIntent(): void {
@@ -265,15 +265,15 @@
   }
 
   function driveScope(scope: FirstCloudConnection): () => boolean {
-    const identity = vault.identityControl.snapshot
+    const keyring = vault.keyringControl.snapshot
     const location = window.location.href
     return () => {
-      const current = vault.identityControl.snapshot
+      const current = vault.keyringControl.snapshot
       return (
         attempt === scope &&
         scope.current() &&
-        (!identity ||
-          (current && identity.identityId === current.identityId)) &&
+        (!keyring ||
+          (current && keyring.keyringId === current.keyringId)) &&
         window.location.href === location
       )
     }
@@ -308,7 +308,7 @@
     else {
       const location = WorkspaceLocation.current(WorkspaceRoute.Setup)
       if (location.fromOverview) vault.openSection(WorkspaceSection.Overview)
-      else if (location.fromKeyring) vault.openSection(WorkspaceSection.Identities)
+      else if (location.fromKeyring) vault.openSection(WorkspaceSection.Keyrings)
       else showCloudPicker(false)
     }
   }
@@ -459,7 +459,7 @@
 
   let readingMembership = false
   async function checkForJoin(): Promise<void> {
-    const snapshot = vault.identityControl.snapshot
+    const snapshot = vault.keyringControl.snapshot
     if (
       !vault.enrollmentCode ||
       complete ||
@@ -472,7 +472,7 @@
       return
     readingMembership = true
     try {
-      await vault.identityControl.syncWithMounts(snapshot.identityId)
+      await vault.keyringControl.syncWithMounts(snapshot.keyringId)
     } finally {
       readingMembership = false
     }
@@ -492,7 +492,7 @@
     )}
     disabled={backDisabled}
     onBack={cancelSetup}
-    testId="identity-page-back"
+    testId="keyring-page-back"
   />
 {/snippet}
 
@@ -716,7 +716,7 @@
       {vault}
       skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToKeyrings)}
       {vaultName}
-      {identityName}
+      {keyringName}
       {deviceCount}
       {selectedCloud}
       preferredMountId={selected.id}

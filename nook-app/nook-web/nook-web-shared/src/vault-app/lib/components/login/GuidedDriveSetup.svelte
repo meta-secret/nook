@@ -103,7 +103,7 @@
       <span class="drive-logo"
         ><SetupCloudMark brand={SetupCloudBrand.Drive} /></span
       >
-      <span class="drive-identity">
+      <span class="drive-keyring">
         <strong>{vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}</strong>
         <span data-testid="google-account-status"
           >{account || vault.t(I18N_KEYS.AuthStorageGoogleSignedIn)}</span
@@ -162,7 +162,7 @@
     width: 1.25rem;
     height: 1.25rem;
   }
-  .drive-identity {
+  .drive-keyring {
     display: grid;
     gap: 0.1rem;
     min-width: 0;
@@ -171,7 +171,7 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  .drive-identity strong {
+  .drive-keyring strong {
     color: var(--foreground);
     font-size: 0.9375rem;
     font-weight: 600;

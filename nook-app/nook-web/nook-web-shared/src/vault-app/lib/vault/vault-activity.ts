@@ -1,7 +1,7 @@
 import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
 
 /**
- * Background vault work an open identity is doing. Syncing and vault changes
+ * Background vault work an open keyring is doing. Syncing and vault changes
  * run WASM encryption on the main thread, so the page can pause; naming the
  * work keeps a paused page from reading as a frozen one.
  */

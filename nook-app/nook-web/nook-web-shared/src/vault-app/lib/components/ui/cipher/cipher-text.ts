@@ -1,5 +1,5 @@
 /**
- * Decorative ciphertext for the identity UI. It is random base64 text that
+ * Decorative ciphertext for the keyring UI. It is random base64 text that
  * never contains, derives from, or reveals key material or vault contents.
  */
 const BASE64_ALPHABET =

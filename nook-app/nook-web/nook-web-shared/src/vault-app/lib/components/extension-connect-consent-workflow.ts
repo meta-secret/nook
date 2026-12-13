@@ -691,10 +691,10 @@ export class ExtensionConnectConsentWorkflow {
     }
     // The keyring now lists the extension among its apps.
     let devices: Awaited<
-      ReturnType<VaultState["identityControl"]["loadSnapshot"]>
+      ReturnType<VaultState["keyringControl"]["loadSnapshot"]>
     >;
     try {
-      devices = await this.vault.identityControl.loadSnapshot();
+      devices = await this.vault.keyringControl.loadSnapshot();
     } catch (failure) {
       if (!this.isApproving()) return;
       const publication: ExtensionConsentStatePublication = {

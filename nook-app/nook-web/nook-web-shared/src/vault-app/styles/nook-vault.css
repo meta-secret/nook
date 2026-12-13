@@ -1,6 +1,6 @@
 /* Nook vault UI — rows, tiles, the two-pane secret list, field slots and
  * the strength meter and the access progress line. Builds on the shape
- * vocabulary in nook-identity.css. */
+ * vocabulary in nook-keyring.css. */
 @layer components {
   /* Square icon tile used by rows, list items and empty states. */
   .nk-tile {

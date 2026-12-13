@@ -8,13 +8,13 @@ import {
 /**
  * Where the person is on Nook's connect page, as the page tells the side
  * panel over its long-lived runtime port. A step is UI progress only: it
- * carries no identity data and grants nothing. The grant and event-log
+ * carries no keyring data and grants nothing. The grant and event-log
  * import keep their own Rust/WASM validation.
  */
 export enum ExtensionConnectStepKind {
   /** The connect page loaded and opened the port. */
   Opened = "opened",
-  /** This browser holds a vault: the person unlocks the identity to connect. */
+  /** This browser holds a vault: the person unlocks the keyring to connect. */
   Unlock = "unlock",
   /** This browser holds no vault: the person creates a first vault or joins. */
   Choosing = "choosing",

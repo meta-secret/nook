@@ -35,7 +35,7 @@ A keyring kept on this browser asks next whether to create a first vault.
     }
   })
 
-  /** The sync provider the identity is kept on, as the line names it. */
+  /** The sync provider the keyring is kept on, as the line names it. */
   function providerPlace(): string {
     switch (syncSource) {
       case FirstRunSyncSource.GoogleDrive:
@@ -105,7 +105,7 @@ A keyring kept on this browser asks next whether to create a first vault.
       maxlength={64}
       autocomplete="off"
       aria-describedby="first-run-keyring-name-visibility"
-      data-testid="first-run-identity-name-input"
+      data-testid="first-run-keyring-name-input"
       bind:value={name}
       disabled={vault.isVerifying}
     />
@@ -113,7 +113,7 @@ A keyring kept on this browser asks next whether to create a first vault.
       type="submit"
       class="h-11 shrink-0 sm:h-10"
       disabled={vault.isVerifying}
-      data-testid="first-run-identity-create-btn"
+      data-testid="first-run-keyring-create-btn"
     >
       {#if vault.isVerifying}
         <RefreshCw class="size-4 animate-spin" />

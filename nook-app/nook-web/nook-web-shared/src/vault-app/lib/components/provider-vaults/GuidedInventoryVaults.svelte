@@ -3,10 +3,10 @@
   import { Vault } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { PlannedDecision } from './identity-plan.svelte'
-  type ProviderIdentityChoice = PlannedDecision['choice']
-  type Details = ProviderIdentityChoice['details']
-  type ProviderVaultSummary = ProviderIdentityChoice['vaults'][number]
+  import type { PlannedDecision } from './keyring-plan.svelte'
+  type ProviderKeyringChoice = PlannedDecision['choice']
+  type Details = ProviderKeyringChoice['details']
+  type ProviderVaultSummary = ProviderKeyringChoice['vaults'][number]
 
   let {
     vault,
@@ -44,10 +44,10 @@
         return vault.t(I18N_KEYS.AccessCheckIdentityRequested)
       case 'unchecked':
         return mixedAccess ? vault.t(I18N_KEYS.CloudInventoryUnchecked) : ''
-      case 'otherIdentityHere': {
+      case 'otherKeyringHere': {
         const label: Parameters<typeof vault.t>[0] = {
           key: I18N_KEYS.AccessCheckIdentityOtherHere,
-          replacements: { identity: row.access.identityLabel },
+          replacements: { identity: row.access.keyringLabel },
         }
         return vault.t(label)
       }

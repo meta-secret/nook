@@ -7,13 +7,13 @@ import {
 } from "$lib/vault/architecture-model";
 
 type DeviceJoinMountRequest = {
-  /** Remote provider rows that carry the identity's control log. */
+  /** Remote provider rows that carry the keyring's control log. */
   readonly mounts: readonly StorageProvider[];
   /** How the open vault replicates; the joining device must follow it. */
   readonly replication: ReplicationType;
 };
 
-/** The identity's cloud mounts another device can join through. Core decides
+/** The keyring's cloud mounts another device can join through. Core decides
  * which providers carry a join; a local folder keeps a copy but cannot. */
 export class DeviceJoinMounts {
   constructor(private readonly request: DeviceJoinMountRequest) {}
@@ -29,7 +29,7 @@ export class DeviceJoinMounts {
   }
 }
 
-/** Whether another device can join this identity yet. */
+/** Whether another device can join this keyring yet. */
 export enum DeviceJoinAvailability {
   /** The sync providers are not loaded yet. */
   Unknown = "unknown",
@@ -39,7 +39,7 @@ export enum DeviceJoinAvailability {
 }
 
 type DeviceJoinReadinessRequest = {
-  /** The identity's configured sync providers. Adding a device records
+  /** The keyring's configured sync providers. Adding a device records
    * them as mounts, so they decide before any mount is recorded. */
   readonly providers: readonly StorageProvider[];
   readonly providersLoaded: boolean;

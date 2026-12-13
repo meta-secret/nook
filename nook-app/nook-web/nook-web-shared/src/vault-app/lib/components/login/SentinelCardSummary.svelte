@@ -92,7 +92,7 @@
           class="mt-1 font-mono text-sm leading-tight text-foreground"
           data-testid="sentinel-onboarding-summary-policy"
         >
-          {#if onboardingStage === SentinelCardOnboardingStage.Identity || onboardingStage === SentinelCardOnboardingStage.Name}
+          {#if onboardingStage === SentinelCardOnboardingStage.Keyring || onboardingStage === SentinelCardOnboardingStage.Name}
             {t(I18N_KEYS.LoginSentinelOnboardingNotSet)}
           {:else}
             {policyLabel(I18N_KEYS.LoginSentinelOnboardingThresholdSummary)}
@@ -184,7 +184,7 @@
     {/if}
   </div>
 
-  {#if onboardingStage !== SentinelCardOnboardingStage.Identity || status !== SentinelGenesisPhase.Inactive}
+  {#if onboardingStage !== SentinelCardOnboardingStage.Keyring || status !== SentinelGenesisPhase.Inactive}
     <div class="mt-6 flex items-center gap-3 text-xs text-muted-foreground">
       <span
         class="grid size-6 place-items-center rounded border border-foreground/20 bg-foreground/5"

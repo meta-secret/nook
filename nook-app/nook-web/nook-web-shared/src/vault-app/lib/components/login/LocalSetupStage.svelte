@@ -61,7 +61,7 @@
   function back(): void {
     if (busy) return
     if (visible === 1) {
-      const destination = new WorkspaceLocation(WorkspaceRoute.Identities)
+      const destination = new WorkspaceLocation(WorkspaceRoute.Keyrings)
       const navigation = destination.navigate()
       if (navigation.isErr()) {
         vault.errorMsg = vault.t(I18N_KEYS.ExtensionActionOpenFailed)

@@ -1,7 +1,7 @@
 <!--
-Unified identity and vault workspace. Identities are the hub. A vault page
+Unified keyring and vault workspace. Keyrings are the hub. A vault page
 holds only the vault: its items and imports, with a chip that opens the
-identity. Identity management (keys, vaults, devices, sync, settings)
+keyring. Keyring management (keys, vaults, devices, sync, settings)
 adds its rail. Every page is one framed sheet: a page
 band, the scrolling page and the status line.
 -->
@@ -32,7 +32,7 @@ band, the scrolling page and the status line.
   import {
     configured_vault_application_supports_extension,
     VaultType,
-    type NookIdentityHealth,
+    type NookKeyringHealth,
     ProviderSyncFailureHandling,
     ProviderSyncVisibility,
     VaultEditDecision,
@@ -45,24 +45,24 @@ band, the scrolling page and the status line.
   import SecretVault from '$lib/components/SecretVault.svelte'
   import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
   import VaultAdmin from '$lib/components/VaultAdmin.svelte'
-  import IdentityKeysPage from '$lib/components/identity-control/IdentityKeysPage.svelte'
+  import KeyringKeysPage from '$lib/components/keyring-control/KeyringKeysPage.svelte'
   import VaultExtensionControl from './VaultExtensionControl.svelte'
-  import IdentityPageFrame from '$lib/components/identity-control/IdentityPageFrame.svelte'
-  import IdentityOverviewPanel from '$lib/components/identity-control/IdentityOverviewPanel.svelte'
+  import KeyringPageFrame from '$lib/components/keyring-control/KeyringPageFrame.svelte'
+  import KeyringOverviewPanel from '$lib/components/keyring-control/KeyringOverviewPanel.svelte'
   import BrowserSettingsPanel from '$lib/components/settings/BrowserSettingsPanel.svelte'
-  import IdentityDevicesPanel from '$lib/components/identity-control/IdentityDevicesPanel.svelte'
+  import KeyringDevicesPanel from '$lib/components/keyring-control/KeyringDevicesPanel.svelte'
   import VaultStatusBar from '$lib/components/VaultStatusBar.svelte'
   import FirstRunConnectStep from '$lib/components/login/FirstRunConnectStep.svelte'
   import { VaultStatusBarVariant } from '$lib/components/vault-status-bar-state'
-  import IdentitiesHub from '$lib/components/identities/IdentitiesHub.svelte'
+  import KeyringsHub from '$lib/components/keyrings/KeyringsHub.svelte'
   import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
   import type {
-    IdentitySectionTarget,
-    IdentityVaultTarget,
-  } from '$lib/components/identities/identity-card-model'
-  import type { CloudSetupTarget } from '$lib/components/identities/protection-step'
-  import { IdentitySwitch } from '$lib/components/identities/identity-switch'
-  import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+    KeyringSectionTarget,
+    KeyringVaultTarget,
+  } from '$lib/components/keyrings/keyring-card-model'
+  import type { CloudSetupTarget } from '$lib/components/keyrings/protection-step'
+  import { KeyringSwitch } from '$lib/components/keyrings/keyring-switch'
+  import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
   import PageBar from '$lib/components/workspace/PageBar.svelte'
   import {
     WorkspacePageScope,
@@ -85,7 +85,7 @@ band, the scrolling page and the status line.
   import {
     FirstRunStage,
     WorkspaceSection,
-    NewIdentityStage,
+    NewKeyringStage,
   } from '$lib/vault/state/ui.svelte'
   import {
     SecretEditorModeKind,
@@ -100,7 +100,7 @@ band, the scrolling page and the status line.
   let {
     vault,
     extensionSetupState,
-    identityHealth,
+    keyringHealth,
     onExtensionOpenPanel,
     onSettingsReconnect,
     onEditorOpenChange,
@@ -109,14 +109,14 @@ band, the scrolling page and the status line.
   }: {
     vault: VaultState
     extensionSetupState: ExtensionSetupOffer
-    /** Day-2 health of the identity, assessed by nook-core. */
-    identityHealth: NookIdentityHealth
+    /** Day-2 health of the keyring, assessed by nook-core. */
+    keyringHealth: NookKeyringHealth
     /** Show the installed extension's side panel. */
     onExtensionOpenPanel: () => void
     onSettingsReconnect: () => void
     onEditorOpenChange: (open: boolean) => void
     /** A browser extension asking to connect: approved beside the current
-     * identity's card, on the hub, with no page of its own. */
+     * keyring's card, on the hub, with no page of its own. */
     extensionConnectRequest?: ExtensionConnectIntent
     onFinishExtensionConnect?: (outcome: ExtensionConsentCloseOutcome) => void
   } = $props()
@@ -170,17 +170,17 @@ band, the scrolling page and the status line.
   const page = $derived(workspace.page)
   const scope = $derived(page.scope)
   const managing = $derived(
-    scope === WorkspacePageScope.Identity || scope === WorkspacePageScope.Vault,
+    scope === WorkspacePageScope.Keyring || scope === WorkspacePageScope.Vault,
   )
 
-  const directory = new IdentityDirectoryLoader(untrack(() => vault))
+  const directory = new KeyringDirectoryLoader(untrack(() => vault))
   $effect(() => {
     void vault.hasManager
     void vault.deviceProtectionStatus
     void vault.localVaults.length
     void directory.reload()
   })
-  const identityLabel = $derived(directory.currentLabel)
+  const keyringLabel = $derived(directory.currentLabel)
 
   const activeStoreId = $derived(
     vault.activeVault.kind === ActiveVaultKind.Open
@@ -233,18 +233,18 @@ band, the scrolling page and the status line.
         WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring),
   )
   let cloudDockOpen = $state(false)
-  // The guide reads signed device membership even when no identity cards are displayed.
+  // The guide reads signed device membership even when no keyring cards are displayed.
   $effect(() => {
-    if (guidedVault) untrack(() => void vault.identityControl.loadSnapshot())
+    if (guidedVault) untrack(() => void vault.keyringControl.loadSnapshot())
   })
 
-  const identityName = $derived(
-    identityLabel || vault.t(I18N_KEYS.WorkspaceIdentityFallback),
+  const keyringName = $derived(
+    keyringLabel || vault.t(I18N_KEYS.WorkspaceIdentityFallback),
   )
   const barEyebrow = $derived.by(() => {
     const breadcrumb: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.WorkspaceScopeBreadcrumb,
-      replacements: { identity: identityName, scope: section === WorkspaceSection.Vault ? vault.t(I18N_KEYS.WorkspaceVaultEyebrow) : vaultLabel },
+      replacements: { identity: keyringName, scope: section === WorkspaceSection.Vault ? vault.t(I18N_KEYS.WorkspaceVaultEyebrow) : vaultLabel },
     }
     return vault.t(breadcrumb)
   })
@@ -260,7 +260,7 @@ band, the scrolling page and the status line.
       case WorkspacePageScope.Main:
       case WorkspacePageScope.Invitation:
         return vaultLabel
-      case WorkspacePageScope.Identity:
+      case WorkspacePageScope.Keyring:
       case WorkspacePageScope.Vault:
         switch (addingProvider) {
           case true:
@@ -294,7 +294,7 @@ band, the scrolling page and the status line.
     if (next === WorkspaceSection.AddDevice && section === WorkspaceSection.Overview)
       return openRoute(WorkspaceLocation.overviewAddDevice)
     switch (new WorkspaceNavigation(next).page.scope) {
-      case WorkspacePageScope.Identity:
+      case WorkspacePageScope.Keyring:
       case WorkspacePageScope.Vault:
         manageOrigin = workspace.enteringManagement(manageOrigin)
         break
@@ -339,9 +339,9 @@ band, the scrolling page and the status line.
     openSection(destination)
   }
 
-  function lockIdentity(): void {
+  function lockKeyring(): void {
     vault.openSection(WorkspaceSection.Vault)
-    vault.lockIdentity()
+    vault.lockKeyring()
   }
 
   /** Recover keyring on the keyrings page. Bringing a keyring in from a
@@ -354,8 +354,8 @@ band, the scrolling page and the status line.
   }
 
   /** One of a vault's own pages from its panel beside the card: another
-   * vault of this identity is switched to first. */
-  async function manageVault(target: IdentitySectionTarget): Promise<void> {
+   * vault of this keyring is switched to first. */
+  async function manageVault(target: KeyringSectionTarget): Promise<void> {
     if (target.storeId !== activeStoreId)
       await vault.switchToVault(target.storeId)
     if (
@@ -376,7 +376,7 @@ band, the scrolling page and the status line.
 
   async function openVaultFromCard(storeId: string): Promise<void> {
     // A deep link the lock interrupted resumes once its vault opens.
-    const route = vault.unlockReturn.routeFrom(WorkspaceRoute.Identities)
+    const route = vault.unlockReturn.routeFrom(WorkspaceRoute.Keyrings)
     if (storeId === activeStoreId) {
       if (route === WorkspaceRoute.Vault) openSection(WorkspaceSection.Vault)
       else openRoute(new WorkspaceLocation(route))
@@ -391,14 +391,14 @@ band, the scrolling page and the status line.
     new VaultWorkspaceActions(vault).openLocation(location)
   }
 
-  /** "Use identity" on another identity's card: this browser switches to
+  /** "Use keyring" on another keyring's card: this browser switches to
    * it; the session ends and the locked hub shows it as the current card. */
-  function useIdentity(target: IdentityVaultTarget): void {
-    void new IdentitySwitch(vault).to(target.identityId)
+  function useKeyring(target: KeyringVaultTarget): void {
+    void new KeyringSwitch(vault).to(target.keyringId)
   }
 
-  function newIdentity(): void {
-    vault.newIdentity = NewIdentityStage.Name
+  function newKeyring(): void {
+    vault.newKeyring = NewKeyringStage.Name
   }
 
   async function focusPageBar(): Promise<void> {
@@ -418,7 +418,7 @@ band, the scrolling page and the status line.
       vault.errorMsg = vault.t(synchronized.error.translationKey)
   }
 
-  /** "New vault" on the identity card: the new vault belongs to it. */
+  /** "New vault" on the keyring card: the new vault belongs to it. */
   let newVaultOpen = $state(false)
   async function createVaultFromCard(label: string): Promise<void> {
     await vault.createLocalVaultWithDeviceKeys(label)
@@ -556,7 +556,7 @@ band, the scrolling page and the status line.
   />
 {/snippet}
 
-<!-- The current identity's panel, opened beside its card on the hub:
+<!-- The current keyring's panel, opened beside its card on the hub:
      actions first, details after. -->
 {#snippet vaultBack()}
     <Button variant="plain" {@attach importBackButton.attach} class="mb-3 inline-flex min-h-11 max-w-full items-center gap-2 justify-self-start text-sm text-muted-foreground hover:text-foreground"
@@ -573,13 +573,13 @@ band, the scrolling page and the status line.
 {/snippet}
 
 {#snippet hub()}
-  <IdentitiesHub
+  <KeyringsHub
     {vault}
     canAddVault
     {...importPanelOpen ? { vaultImport } : {}}
     busy={vault.isVerifying ||
       vault.isInitializing ||
-      vault.identityControl.busy}
+      vault.keyringControl.busy}
     onOpenVault={(storeId: string) => void openVaultFromCard(storeId)}
     onUnlockVault={(storeId: string) => void vault.switchToVault(storeId)}
     {...SUPPORTS_EXTENSION ? { vaultExtension } : {}}
@@ -587,40 +587,40 @@ band, the scrolling page and the status line.
     onClosePanels={() => { newVaultOpen = false; importStoreId = '' }}
     {...newVaultOpen ? { vaultSetup: newVaultPanel } : {}}
     vaultSetupOpen={newVaultOpen}
-    onNewIdentity={newIdentity}
-    onRecoverIdentity={recoverKeyringFromProvider}
-    onUseIdentity={useIdentity}
-    currentHealth={identityHealth}
+    onNewKeyring={newKeyring}
+    onRecoverKeyring={recoverKeyringFromProvider}
+    onUseKeyring={useKeyring}
+    currentHealth={keyringHealth}
     {...activeSetupVault
       ? { onSetupCloud: ({ location }: CloudSetupTarget) => openRoute(location) }
       : {}}
-    overview={identityOverview}
+    overview={keyringOverview}
     overviewOpen={!consentPending && section === WorkspaceSection.Overview}
     {...consentPending ? { requestPanel: extensionConsent } : {}}
-    onManageVault={(target: IdentitySectionTarget) => void manageVault(target)}
-    onManageSection={(target: IdentitySectionTarget) => {
+    onManageVault={(target: KeyringSectionTarget) => void manageVault(target)}
+    onManageSection={(target: KeyringSectionTarget) => {
       // "Add a sync provider" opens Sync with its form already open.
       if (target.section === WorkspaceSection.Sync) addSyncProvider()
       else openSection(target.section)
     }}
-    onLock={lockIdentity}
+    onLock={lockKeyring}
   />
 {/snippet}
 
-{#snippet identityOverview(storeId: string)}
-  <IdentityOverviewPanel
+{#snippet keyringOverview(storeId: string)}
+  <KeyringOverviewPanel
     {vault}
-    health={identityHealth}
+    health={keyringHealth}
     onOpen={openSection}
     onAddSyncProvider={addSyncProvider}
     {...activeSetupVault && activeStoreId === storeId
       ? { onSetupCloud: () => openRoute(WorkspaceLocation.overviewCloudSetup) }
       : {}}
-    onClose={() => openSection(WorkspaceSection.Identities)}
+    onClose={() => openSection(WorkspaceSection.Keyrings)}
   />
 {/snippet}
 
-<!-- One of the identity's pages, opened from its card or its overview. -->
+<!-- One of the keyring's pages, opened from its card or its overview. -->
 {#snippet quietStatus()}
   <VaultStatusBar
     {vault}
@@ -638,11 +638,11 @@ band, the scrolling page and the status line.
   />
 {/snippet}
 
-{#snippet identityPanel()}
+{#snippet keyringPanel()}
   {#if section === WorkspaceSection.Devices}
-    <IdentityDevicesPanel {vault} />
+    <KeyringDevicesPanel {vault} />
   {:else if section === WorkspaceSection.Keys}
-    <IdentityKeysPage {vault} />
+    <KeyringKeysPage {vault} />
   {:else if section === WorkspaceSection.Settings}
     <BrowserSettingsPanel {vault} />
   {:else}
@@ -672,7 +672,7 @@ band, the scrolling page and the status line.
 {#if vault.firstRun === FirstRunStage.Connect}
   <FirstRunConnectStep
     {vault}
-    onDone={() => finishFirstRun(WorkspaceSection.Identities)}
+    onDone={() => finishFirstRun(WorkspaceSection.Keyrings)}
   />
 {:else if guidedVault}
   <div class="grid min-w-0 grid-cols-1 gap-4" data-testid="setup-workspace">
@@ -681,7 +681,7 @@ band, the scrolling page and the status line.
         <DeviceSetupHub
           {vault}
           vaultName={vaultLabel}
-          {identityName}
+          {keyringName}
           onOpenVault={() => openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => openSection(WorkspaceSection.Sync)}
           onCloudKeptChange={(kept: boolean) => {
@@ -697,23 +697,23 @@ band, the scrolling page and the status line.
     {/if}
     {#if !cloudDockOpen}{@render quietStatus()}{/if}
   </div>
-{:else if consentPending || section === WorkspaceSection.Identities || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup}
+{:else if consentPending || section === WorkspaceSection.Keyrings || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup}
   <div
     class="grid min-w-0 grid-cols-1 gap-4"
-    data-testid="identities-workspace"
+    data-testid="keyrings-workspace"
   >
     {@render hub()}
     {@render quietStatus()}
   </div>
-{:else if scope === WorkspacePageScope.Identity}
-  <IdentityPageFrame
-    identityName={section === WorkspaceSection.Settings ? '' : identityName}
+{:else if scope === WorkspacePageScope.Keyring}
+  <KeyringPageFrame
+    keyringName={section === WorkspaceSection.Settings ? '' : keyringName}
     title={barTitle}
     testId={section}
     {backLabel}
     onBack={goBack}
   >
-    {@render identityPanel()}
+    {@render keyringPanel()}
     {#snippet footer()}
       <VaultStatusBar
         {vault}
@@ -727,11 +727,11 @@ band, the scrolling page and the status line.
         onDismissError={() => vault.dismissError()}
       />
     {/snippet}
-  </IdentityPageFrame>
+  </KeyringPageFrame>
 {:else if section === WorkspaceSection.AddDevice}
   <AddDeviceFlow
     {vault}
-    {identityName}
+    {keyringName}
     {...simpleVault ? { vaultName: vaultLabel } : {}}
     {backLabel}
     onBack={() => openSection(backDestination.section)}

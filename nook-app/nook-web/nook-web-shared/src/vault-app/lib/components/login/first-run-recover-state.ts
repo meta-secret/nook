@@ -1,4 +1,4 @@
-import type { IdentityRecoveryPassphraseView } from "$app-wasm";
+import type { KeyringRecoveryPassphraseView } from "$app-wasm";
 
 export enum RecoveryListKind {
   Loading = "loading",
@@ -15,7 +15,7 @@ export type RecoveryList =
   | { readonly kind: RecoveryListKind.None }
   | {
       readonly kind: RecoveryListKind.Ready;
-      readonly passphrases: readonly IdentityRecoveryPassphraseView[];
+      readonly passphrases: readonly KeyringRecoveryPassphraseView[];
       /** The id of the passphrase the words are typed for. */
       readonly picked: string;
     }
@@ -27,7 +27,7 @@ export type RecoveryList =
 
 /** The list Rust read: the first passphrase starts picked. */
 export function recoveryList(
-  passphrases: readonly IdentityRecoveryPassphraseView[],
+  passphrases: readonly KeyringRecoveryPassphraseView[],
 ): RecoveryList {
   const [first] = passphrases;
   if (!first) return { kind: RecoveryListKind.None };

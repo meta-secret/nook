@@ -1,4 +1,4 @@
-import type { IdentityControlStanding } from "$app-wasm";
+import type { KeyringControlStanding } from "$app-wasm";
 
 export enum RecoveryAddKind {
   /** Name it and pick its strength. */
@@ -46,7 +46,7 @@ export enum RecoveryManagement {
 /** Whether this app manages the keyring's recovery passphrases. A keyring
  * without its log yet gets one when the first passphrase is added. */
 export function recoveryManagement(
-  standing: IdentityControlStanding,
+  standing: KeyringControlStanding,
 ): RecoveryManagement {
   switch (standing) {
     case "member":

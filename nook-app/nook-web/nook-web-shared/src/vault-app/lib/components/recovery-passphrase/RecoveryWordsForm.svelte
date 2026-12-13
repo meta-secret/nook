@@ -17,8 +17,8 @@ sync provider its own way.
     FirstRunRecovery,
     type FirstRunRecoveryAttempt,
   } from '$lib/vault/first-run-recovery'
-  import type { IdentityActionScope } from '$lib/vault/identity-plan-actions'
-  import type { IdentityJoinIntent } from '$lib/vault/identity-join-wait'
+  import type { KeyringActionScope } from '$lib/vault/keyring-plan-actions'
+  import type { KeyringJoinIntent } from '$lib/vault/keyring-join-wait'
   import {
     RecoveryWordsOutcomeKind,
     RecoveryWordsPurpose,
@@ -45,7 +45,7 @@ sync provider its own way.
     beginRecovery,
   }: {
     vault: VaultState
-    join: IdentityJoinIntent
+    join: KeyringJoinIntent
     /** Connects the keyring's sync provider once the words let this
      * browser in; true when it connected. */
     connect: () => Promise<boolean>
@@ -60,7 +60,7 @@ sync provider its own way.
   } = $props()
 
   const recovery = $derived.by(() => {
-    const scope: IdentityActionScope = { vault, current }
+    const scope: KeyringActionScope = { vault, current }
     return new FirstRunRecovery(scope)
   })
   let list = $state.raw<RecoveryList>({ kind: RecoveryListKind.Loading })

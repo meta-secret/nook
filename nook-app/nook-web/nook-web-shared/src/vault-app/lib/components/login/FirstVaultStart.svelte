@@ -39,11 +39,11 @@
     returning?: boolean
     onCreate: (label: string) => void | Promise<void>
     onConnectStorage: () => void
-    /** Present when this app can join an identity with an enrollment code. */
+    /** Present when this app can join a keyring with an enrollment code. */
     onUseEnrollmentCode?: (code: EnrollmentCodeUnlock) => void | Promise<void>
   } = $props()
 
-  /** Joining an identity this person already has replaces the screen. */
+  /** Joining a keyring this person already has replaces the screen. */
   let joining = $state(false)
 
   async function showReturning(): Promise<void> {
@@ -66,7 +66,7 @@
     await focusAfterRender('welcome-invite-route')
   }
 
-  /** The passkey comes next; the identity's name is asked only when setup
+  /** The passkey comes next; the keyring's name is asked only when setup
    * creates a new one. */
   async function create(): Promise<void> {
     if (isBusy) return
@@ -74,7 +74,7 @@
     if (
       entry.kind === WorkspaceRouteLookupKind.Workspace &&
       (entry.route === WorkspaceRoute.Vault ||
-        entry.route === WorkspaceRoute.Identities)
+        entry.route === WorkspaceRoute.Keyrings)
     ) {
       vault.openSection(WorkspaceSection.Setup)
     }
@@ -109,8 +109,8 @@
     <div class="paths" data-testid="setup-actions">
       <Button
         variant="plain"
-        id="first-run-create-identity-btn"
-        data-testid="first-run-create-identity-btn"
+        id="first-run-create-keyring-btn"
+        data-testid="first-run-create-keyring-btn"
         aria-labelledby="create-vault-label"
         aria-describedby="create-vault-hint"
         disabled={isBusy}

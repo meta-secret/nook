@@ -1,7 +1,7 @@
 <!--
-The last step for a new identity created on a sync provider: its first vault
+The last step for a new keyring created on a sync provider: its first vault
 exists, and the provider signed in to during setup connects now, without
-another sign-in. Once it syncs, the identities open. A connection that fails
+another sign-in. Once it syncs, the keyrings open. A connection that fails
 can be tried again, or left for the Sync page.
 -->
 <script lang="ts">
@@ -19,7 +19,7 @@ can be tried again, or left for the Sync page.
     onDone,
   }: {
     vault: VaultState
-    /** Leave setup for the identities. */
+    /** Leave setup for the keyrings. */
     onDone: () => void
   } = $props()
 

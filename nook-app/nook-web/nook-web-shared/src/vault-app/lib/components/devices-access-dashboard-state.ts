@@ -1,4 +1,4 @@
-export enum IdentityLifecycleMutationOutcome {
+export enum KeyringLifecycleMutationOutcome {
   CreationPrepared = "creation-prepared",
   Activated = "activated",
 }
@@ -63,7 +63,7 @@ export type DashboardTimestamp =
 
 export type DashboardView = {
   protection: DeviceAccessProtectionKind;
-  identityState: DeviceAccessIdentityState;
+  keyringState: DeviceAccessKeyringState;
   deviceId: DashboardText;
   credentialId: DashboardText;
   passkeyName: DashboardText;
@@ -74,7 +74,7 @@ export type DashboardView = {
   vaults: VaultAccessView[];
 };
 import type {
-  DeviceAccessIdentityState,
+  DeviceAccessKeyringState,
   DeviceAccessProtectionKind,
   PasskeyKeeperKind,
 } from "$app-wasm";

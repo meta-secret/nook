@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { VaultState } from '$lib/vault.svelte'
-  import { KeyringRecoveryKind } from '$lib/vault/identity-join-wait'
+  import { KeyringRecoveryKind } from '$lib/vault/keyring-join-wait'
   import { RemoteVaultChoices } from '$lib/vault/state/provider.svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import SetupDockBack from './SetupDockBack.svelte'
@@ -13,7 +13,7 @@
     busy: boolean
     onBack: () => void
   } = $props()
-  const listed = $derived(vault.remoteVaultChoices.identities.length > 0)
+  const listed = $derived(vault.remoteVaultChoices.keyrings.length > 0)
 
   function back(): void {
     if (showSetup && vault.keyringRecovery.kind === KeyringRecoveryKind.Words) {
@@ -31,6 +31,6 @@
 <SetupDockBack
   label={vault.t(I18N_KEYS.FirstRunBack)}
   testId={!showSetup ? 'login-back-to-get-started' : localFolder && !listed ? 'login-local-folder-change-provider' : 'cancel-provider-setup'}
-  disabled={showSetup && (busy || vault.identityControl.busy)}
+  disabled={showSetup && (busy || vault.keyringControl.busy)}
   onBack={back}
 />

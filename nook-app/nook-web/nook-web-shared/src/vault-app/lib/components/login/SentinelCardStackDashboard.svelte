@@ -98,7 +98,7 @@
       case SentinelGenesisPhase.Inactive:
         switch (initiatorKey) {
           case "":
-            return SentinelCardOnboardingStage.Identity;
+            return SentinelCardOnboardingStage.Keyring;
           default:
             return SentinelCardOnboardingStage.Name;
         }
@@ -113,7 +113,7 @@
   });
   const onboardingStep = $derived.by(() => {
     switch (onboardingStage) {
-      case SentinelCardOnboardingStage.Identity:
+      case SentinelCardOnboardingStage.Keyring:
         return 0;
       case SentinelCardOnboardingStage.Name:
       case SentinelCardOnboardingStage.Policy:
@@ -260,10 +260,10 @@
         >
           {t(I18N_KEYS.LoginSentinelCardStackParticipantCards)}
         </p>
-        {#if onboardingStage === SentinelCardOnboardingStage.Identity}
+        {#if onboardingStage === SentinelCardOnboardingStage.Keyring}
           <div
             class="mt-5 border border-primary/35 bg-primary/5 p-5 shadow-[0_0_40px_color-mix(in_srgb,var(--primary)_8%,transparent)]"
-            data-testid="sentinel-onboarding-identity"
+            data-testid="sentinel-onboarding-keyring"
           >
             <p class="font-mono text-[9px] tracking-[0.18em] text-primary">
               {t(I18N_KEYS.LoginSentinelOnboardingFirstStep)}
@@ -319,7 +319,7 @@
             {/if}
           </Button>
 
-          {#if initiatorKeyReady && onboardingStage !== SentinelCardOnboardingStage.Identity && onboardingStage !== SentinelCardOnboardingStage.Name}
+          {#if initiatorKeyReady && onboardingStage !== SentinelCardOnboardingStage.Keyring && onboardingStage !== SentinelCardOnboardingStage.Name}
             <Button
               variant="card-row"
               class="border-foreground/10 border-l-success bg-secondary/85 py-4 hover:border-primary/60 hover:bg-accent disabled:cursor-default disabled:hover:border-foreground/10 disabled:hover:border-l-success disabled:hover:bg-secondary/85"

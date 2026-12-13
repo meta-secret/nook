@@ -40,7 +40,7 @@ const runtimeKeys = [
 
 const uiKeys = [
   "workspaceSection",
-  "identityTransitionPending",
+  "keyringTransitionPending",
   "helpOpen",
   "accessCheckOpen",
   "firstRun",
@@ -49,19 +49,19 @@ const uiKeys = [
   "joinICloudSignIn",
   "inviteKeyRequest",
   "s3KeyFormRequest",
-  "identityPage",
+  "keyringPage",
   "deviceInviteOrigin",
   "providerAddReturn",
   "firstRunPlace",
   "firstRunSyncSource",
   "firstRunJoin",
-  "newIdentity",
-  "newIdentityName",
+  "newKeyring",
+  "newKeyringName",
   "vaultPanelStoreId",
   "unlockReturn",
   "keyringRecoveryOpen",
-  "identityDirectory",
-  "identityJoin",
+  "keyringDirectory",
+  "keyringJoin",
   "keyringRecovery",
 ] as const satisfies readonly (keyof VaultUiState)[];
 
@@ -96,7 +96,7 @@ const providerKeys = [
   "draftDeviceMode",
   "draftVaultType",
   "draftReplicationType",
-  "clearIdentityProviderSession",
+  "clearKeyringProviderSession",
   "googleOAuthBusy",
   "icloudOAuthPreparing",
   "icloudOAuthReady",
@@ -195,7 +195,7 @@ class VaultStateSlicesImplementation {
   declare isInitializing: VaultRuntimeState["isInitializing"];
 
   declare workspaceSection: VaultUiState["workspaceSection"];
-  declare identityTransitionPending: VaultUiState["identityTransitionPending"];
+  declare keyringTransitionPending: VaultUiState["keyringTransitionPending"];
   declare helpOpen: VaultUiState["helpOpen"];
   declare accessCheckOpen: VaultUiState["accessCheckOpen"];
   declare firstRun: VaultUiState["firstRun"];
@@ -204,19 +204,19 @@ class VaultStateSlicesImplementation {
   declare joinICloudSignIn: VaultUiState["joinICloudSignIn"];
   declare inviteKeyRequest: VaultUiState["inviteKeyRequest"];
   declare s3KeyFormRequest: VaultUiState["s3KeyFormRequest"];
-  declare identityPage: VaultUiState["identityPage"];
+  declare keyringPage: VaultUiState["keyringPage"];
   declare deviceInviteOrigin: VaultUiState["deviceInviteOrigin"];
   declare providerAddReturn: VaultUiState["providerAddReturn"];
   declare firstRunPlace: VaultUiState["firstRunPlace"];
   declare firstRunSyncSource: VaultUiState["firstRunSyncSource"];
   declare firstRunJoin: VaultUiState["firstRunJoin"];
-  declare newIdentity: VaultUiState["newIdentity"];
-  declare newIdentityName: VaultUiState["newIdentityName"];
+  declare newKeyring: VaultUiState["newKeyring"];
+  declare newKeyringName: VaultUiState["newKeyringName"];
   declare vaultPanelStoreId: VaultUiState["vaultPanelStoreId"];
   declare readonly unlockReturn: VaultUiState["unlockReturn"];
   declare keyringRecoveryOpen: VaultUiState["keyringRecoveryOpen"];
-  declare identityDirectory: VaultUiState["identityDirectory"];
-  declare identityJoin: VaultUiState["identityJoin"];
+  declare keyringDirectory: VaultUiState["keyringDirectory"];
+  declare keyringJoin: VaultUiState["keyringJoin"];
   declare keyringRecovery: VaultUiState["keyringRecovery"];
 
   declare providers: VaultProviderState["providers"];
@@ -249,7 +249,7 @@ class VaultStateSlicesImplementation {
   declare draftDeviceMode: VaultProviderState["draftDeviceMode"];
   declare draftVaultType: VaultProviderState["draftVaultType"];
   declare draftReplicationType: VaultProviderState["draftReplicationType"];
-  declare clearIdentityProviderSession: VaultProviderState["clearIdentityProviderSession"];
+  declare clearKeyringProviderSession: VaultProviderState["clearKeyringProviderSession"];
   declare googleOAuthBusy: VaultProviderState["googleOAuthBusy"];
   declare icloudOAuthPreparing: VaultProviderState["icloudOAuthPreparing"];
   declare icloudOAuthReady: VaultProviderState["icloudOAuthReady"];

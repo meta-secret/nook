@@ -77,7 +77,7 @@ class ExtensionSetupBrowser {
 
 export const extensionSetupBrowser = new ExtensionSetupBrowser(globalThis);
 
-/** What the identity checklist knows of the extension in this browser: the
+/** What the keyring checklist knows of the extension in this browser: the
  * app does not offer it here, or it is installed or not. */
 export function extensionInstallationFor(
   offer: ExtensionSetupOffer,

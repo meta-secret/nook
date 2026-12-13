@@ -24,7 +24,7 @@ sync provider that keeps it is the path when no other app is at hand.
     isVerifying: boolean
     restoreDescription: string
     onConnectStorage: () => void
-    /** Present when this app can join an identity with an enrollment code. */
+    /** Present when this app can join a keyring with an enrollment code. */
     onUseEnrollmentCode?: (code: EnrollmentCodeUnlock) => void | Promise<void>
   } = $props()
 
@@ -52,7 +52,7 @@ sync provider that keeps it is the path when no other app is at hand.
     {:else if onUseEnrollmentCode}
       <Button
         variant="choice-path"
-        data-testid="login-join-identity-btn"
+        data-testid="login-join-keyring-btn"
         disabled={isBusy}
         onclick={() => (joinOpen = true)}
       >

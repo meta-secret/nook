@@ -1,5 +1,5 @@
 <!--
-This browser's own settings, apart from any identity: the language Nook
+This browser's own settings, apart from any keyring: the language Nook
 speaks here, and wiping everything Nook keeps in this browser.
 -->
 <script lang="ts">
