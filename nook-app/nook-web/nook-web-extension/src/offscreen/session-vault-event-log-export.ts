@@ -58,7 +58,6 @@ export class SessionVaultEventLogExport {
       case DeviceProtectionStatus.Plaintext:
       case DeviceProtectionStatus.Passkey:
       case DeviceProtectionStatus.Pin:
-      case DeviceProtectionStatus.PinSetup:
       case DeviceProtectionStatus.Error: {
         const locked: ExportFailure = { kind: 'Rejected', reason: 'Locked' }
         return Effect.succeed(locked)

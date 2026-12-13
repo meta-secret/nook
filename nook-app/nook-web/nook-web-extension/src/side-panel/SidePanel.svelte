@@ -438,12 +438,6 @@ closes it.
     }
   }
 
-  /** The ceremony moved to PIN setup because passkeys cannot work here;
-   * that is the only status it asks for. */
-  function ceremonyStatus(): void {
-    view = SidePanelViews.pinFallback()
-  }
-
   function unlocked(unlock: DeviceProtectionUnlock): void {
     connectFlow.unlockedInPanel()
     statusReads.invalidate()
@@ -649,11 +643,6 @@ closes it.
     }
   }
 
-  /** The new identity's ceremony moved to PIN setup. */
-  function identityKeyStatus(next: DeviceProtectionStatus): void {
-    connectFlow.identityKeyStatus(next)
-  }
-
   function identityKeyUnlocked(unlock: DeviceProtectionUnlock): void {
     connectFlow.identityKeyUnlocked(unlock)
   }
@@ -772,7 +761,6 @@ closes it.
               {i18n}
               status={ceremony.status}
               purpose={extensionKey}
-              onstatus={ceremonyStatus}
               onunlocked={unlocked}
             />
           </div>
@@ -802,7 +790,6 @@ closes it.
               {i18n}
               status={identityKeyStatusNow}
               purpose={identityKey}
-              onstatus={identityKeyStatus}
               onunlocked={identityKeyUnlocked}
             />
           </div>

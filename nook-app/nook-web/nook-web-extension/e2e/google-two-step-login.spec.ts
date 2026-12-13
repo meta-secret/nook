@@ -7,9 +7,9 @@ import {
   type PlaywrightWorkerOptions,
 } from '@playwright/test'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultLogin,
-} from './helpers/paired-pin-extension'
+} from './helpers/paired-passkey-extension'
 
 enum GoogleNextMode {
   Automatic = 'automatic',
@@ -92,7 +92,7 @@ class GoogleTwoStepBrowserScenarios {
       request.browserName !== 'chromium',
       'Chrome extensions require Chromium',
     )
-    const paired = await launchPairedPinExtension(request.testInfo)
+    const paired = await launchPairedPasskeyExtension(request.testInfo)
     try {
       await saveVaultLogin(
         paired.vaultPage,

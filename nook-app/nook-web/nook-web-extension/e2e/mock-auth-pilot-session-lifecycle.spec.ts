@@ -1,14 +1,14 @@
 import { expect, test } from '@playwright/test'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   lockExtensionSession,
   saveVaultLogin,
   waitForExtensionPopupEntrySurface,
-} from './helpers/paired-pin-extension'
-import { ensurePinProtectedPopup } from './helpers/pin-device'
+} from './helpers/paired-passkey-extension'
+import { ensurePasskeyProtectedPopup } from './helpers/passkey-device'
 import { startMockAuthServer } from './mock-auth'
 
-test.describe('PIN Pilot session lifecycle', () => {
+test.describe('Passkey Pilot session lifecycle', () => {
   test.describe.configure({ timeout: 180_000 })
 
   test('reports an extension popup initialization failure as soon as it is visible', async ({
@@ -33,7 +33,7 @@ test.describe('PIN Pilot session lifecycle', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth lock vault',
     })
     try {
@@ -97,7 +97,7 @@ test.describe('PIN Pilot session lifecycle', () => {
       await unlockPage.goto(
         `chrome-extension://${paired.extensionId}/popup/index.html`,
       )
-      await ensurePinProtectedPopup(unlockPage)
+      await ensurePasskeyProtectedPopup(unlockPage)
       await expect(
         unlockPage.getByTestId('extension-toolbar-menu'),
       ).toBeVisible()
@@ -118,7 +118,7 @@ test.describe('PIN Pilot session lifecycle', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth reopen vault',
     })
     try {
@@ -146,7 +146,7 @@ test.describe('PIN Pilot session lifecycle', () => {
         ),
       ).toContainText('Mock auth reopen vault')
       await expect(
-        reopenedAuthTab.getByTestId('device-protection-pin-unlock-btn'),
+        reopenedAuthTab.getByTestId('device-protection-unlock-btn'),
       ).toHaveCount(0)
     } finally {
       await paired.context.close()

@@ -1,15 +1,15 @@
 import { expect, test } from '@playwright/test'
 import {
   exerciseConcurrentSessionStatus,
-  launchPairedPinExtension,
-} from './helpers/paired-pin-extension'
+  launchPairedPasskeyExtension,
+} from './helpers/paired-passkey-extension'
 import {
   expectLoginSaved,
   signInAndSaveMockLogin,
 } from './helpers/mock-auth-login'
 import { startMockAuthServer } from './mock-auth'
 
-test.describe('PIN Pilot save login', () => {
+test.describe('Passkey Pilot save login', () => {
   test.describe.configure({ timeout: 180_000 })
 
   test('never offers save after wrong-password evidence', async ({
@@ -18,7 +18,7 @@ test.describe('PIN Pilot save login', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth no-save-on-error vault',
     })
     try {
@@ -46,7 +46,7 @@ test.describe('PIN Pilot save login', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth save-login vault',
     })
     try {
@@ -75,7 +75,7 @@ test.describe('PIN Pilot save login', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth save-signup vault',
     })
     try {

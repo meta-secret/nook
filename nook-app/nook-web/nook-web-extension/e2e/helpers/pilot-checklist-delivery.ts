@@ -179,7 +179,6 @@ function installFilledProjectionHold(install: FilledProjectionInstall): void {
         case install.session.RecoverPasskey:
         case install.session.UnlockOptions:
         case install.session.UnlockPasskey:
-        case install.session.CreatePin:
         case install.session.ImportVault:
         case install.session.JoinIdentity:
         case install.session.ConnectIdentityVault:

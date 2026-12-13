@@ -27,7 +27,6 @@ import {
   SidePanelReadFreshness,
   SidePanelReadSequence,
   SidePanelSessionControls,
-  SidePanelSetupOrigin,
   SidePanelVaultsKind,
   SidePanelViewKind,
   SidePanelViews,
@@ -75,9 +74,6 @@ describe('side panel views', () => {
       SidePanelViewKind.Setup,
     )
     expect(SidePanelViews.kind(DeviceProtectionStatus.Plaintext)).toBe(
-      SidePanelViewKind.Setup,
-    )
-    expect(SidePanelViews.kind(DeviceProtectionStatus.PinSetup)).toBe(
       SidePanelViewKind.Setup,
     )
     expect(SidePanelViews.kind(DeviceProtectionStatus.Pin)).toBe(
@@ -128,11 +124,14 @@ describe('side panel views', () => {
   })
 
   test('setup and both locked views run the shared ceremony in place', () => {
-    const setup = SidePanelViews.pinFallback()
+    const setup: SidePanelView = {
+      kind: SidePanelViewKind.Setup,
+      status: DeviceProtectionStatus.Missing,
+    }
     expect(SidePanelViews.ceremony(setup)).toEqual({
       kind: SidePanelCeremonyKind.Shown,
       icon: SidePanelGateIcon.Setup,
-      status: DeviceProtectionStatus.PinSetup,
+      status: DeviceProtectionStatus.Missing,
       reason: SidePanelLockReasonKind.None,
     })
     const passkey: SidePanelView = {
@@ -265,37 +264,7 @@ describe('side panel continuity', () => {
     )
   })
 
-  test('a PIN fallback from the passkey view survives a passkey status read', () => {
-    const fallback = SidePanelViews.pinFallback()
-    expect(fallback).toEqual({
-      kind: SidePanelViewKind.Setup,
-      status: DeviceProtectionStatus.PinSetup,
-      origin: SidePanelSetupOrigin.PinFallback,
-    })
-    for (const status of [
-      DeviceProtectionStatus.Passkey,
-      DeviceProtectionStatus.Missing,
-    ]) {
-      const request: Parameters<typeof SidePanelViews.continuity>[0] = {
-        view: fallback,
-        status,
-      }
-      expect(SidePanelViews.continuity(request)).toBe(SidePanelContinuity.Same)
-    }
-    for (const status of [
-      DeviceProtectionStatus.Pin,
-      DeviceProtectionStatus.Unlocked,
-      DeviceProtectionStatus.Error,
-    ]) {
-      const request: Parameters<typeof SidePanelViews.continuity>[0] = {
-        view: fallback,
-        status,
-      }
-      expect(SidePanelViews.continuity(request)).toBe(
-        SidePanelContinuity.Changed,
-      )
-    }
-    // Setup the extension needs because it has no key follows its status.
+  test('setup follows the protected status when a passkey was created elsewhere', () => {
     const lockedRequest: Parameters<typeof SidePanelViews.locked>[0] = {
       status: DeviceProtectionStatus.Missing,
       reason: SidePanelLockReasonKind.None,

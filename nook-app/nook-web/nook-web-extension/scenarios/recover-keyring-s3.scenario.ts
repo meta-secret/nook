@@ -17,10 +17,10 @@ import {
 } from '../../nook-web-app/e2e/helpers'
 import { firstPage } from './dev-browser'
 import {
-  protectWithPin,
+  protectWithPasskey,
   runScenario,
   saveLogin,
-  startVaultWithPin,
+  startVaultWithPasskey,
 } from './steps'
 
 /** The keyring card the recovery screen lists for the kept vault. */
@@ -67,11 +67,11 @@ async function listKeyringOnRecoveryScreen(
   await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
 }
 
-// Two devices. The first keeps a PIN-protected keyring on the local S3
+// Two devices. The first keeps a passkey-protected keyring on the local S3
 // server with one vault and a login. The second, a fresh profile, recovers
 // from a sync provider on first run: the same S3 location lists the
-// keyring, not the vault, and no vault opens on its own. Passkeys are not
-// available here, so it asks to join with a PIN key; the first device
+// keyring, not the vault, and no vault opens on its own. The device asks
+// to join with its own passkey; the first device
 // approves, the second lists the keyring again, finishes joining, then syncs
 // and opens the granted vault on this device.
 test('a fresh device recovers an S3 keyring by asking to join it', async () => {
@@ -84,7 +84,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
     const vault = await firstPage(first)
     let storeId = ''
     await devices.step('first device: S3 keyring with a login', async () => {
-      await startVaultWithPin(first)
+      await startVaultWithPasskey(first)
       await connectS3InFirstRun(vault, location, 'S3 keyring')
       await openVaultPage(vault)
       await saveLogin(vault)
@@ -105,10 +105,10 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
       },
     )
     await devices.step(
-      'second device: asks to join with a PIN key',
+      'second device: asks to join with a passkey',
       async () => {
         await applyDecision(joiner, storeId, 'askToJoin')
-        await protectWithPin(joiner)
+        await protectWithPasskey(joiner)
         await expect(
           listedKeyring(joiner, storeId).getByTestId(
             'provider-identity-standing',

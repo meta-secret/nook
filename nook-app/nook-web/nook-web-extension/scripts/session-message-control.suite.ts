@@ -278,7 +278,7 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
         }),
     })
     const response = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.CreatePin,
+      type: ExtensionSessionMessageType.UnlockPin,
       payload,
     })
     expect(payload.pin).toBe('')
@@ -417,13 +417,13 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
       decodeProviders,
       handleMessage: async (message) => {
         handledTypes.push(message.type)
-        if (message.type === ExtensionSessionMessageType.CreatePin)
+        if (message.type === ExtensionSessionMessageType.UnlockPin)
           await blocker
         return ok({ ok: true })
       },
     })
     const blockerResponse = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.CreatePin,
+      type: ExtensionSessionMessageType.UnlockPin,
       payload: {
         pin: '123456',
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
@@ -453,7 +453,7 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     expect(await ceremonySettlement).toEqual(
       err(new SessionOperationFailure(SessionOperationFailureKind.Expired)),
     )
-    expect(handledTypes).toEqual([ExtensionSessionMessageType.CreatePin])
+    expect(handledTypes).toEqual([ExtensionSessionMessageType.UnlockPin])
   })
 
   test('routes companion workflow operations through the offscreen queue', async () => {

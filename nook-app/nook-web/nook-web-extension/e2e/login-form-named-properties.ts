@@ -1,9 +1,9 @@
 import { expect, type Page, type Route, type TestInfo } from '@playwright/test'
 import { Effect } from 'effect'
-import { launchPairedPinExtension } from './helpers/paired-pin-extension'
+import { launchPairedPasskeyExtension } from './helpers/paired-passkey-extension'
 
 type NamedLoginEnvironment = Awaited<
-  ReturnType<typeof launchPairedPinExtension>
+  ReturnType<typeof launchPairedPasskeyExtension>
 >
 type NamedLoginScenarioContext = { readonly self: NamedLoginScenario }
 
@@ -14,7 +14,7 @@ export class NamedLoginScenario {
   run(): Promise<void> {
     return Effect.runPromise(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => launchPairedPinExtension(this.testInfo)),
+        Effect.tryPromise(() => launchPairedPasskeyExtension(this.testInfo)),
         this.exercise.bind(this),
         (paired) =>
           Effect.tryPromise(paired.context.close.bind(paired.context)),

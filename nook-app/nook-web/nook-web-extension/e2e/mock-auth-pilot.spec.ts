@@ -10,10 +10,10 @@ import {
 } from '@playwright/test'
 import { Effect } from 'effect'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultAuthenticator,
   saveVaultLogin,
-} from './helpers/paired-pin-extension'
+} from './helpers/paired-passkey-extension'
 import { startMockAuthServer } from './mock-auth'
 import {
   holdPilotFilledProjection,
@@ -276,7 +276,9 @@ class PilotScenarioPage {
 class PilotChecklistScenarios {
   constructor(private readonly request: PilotScenarioRun) {}
   private async worker(
-    context: Awaited<ReturnType<typeof launchPairedPinExtension>>['context'],
+    context: Awaited<
+      ReturnType<typeof launchPairedPasskeyExtension>
+    >['context'],
   ): Promise<Worker> {
     const existing = context.serviceWorkers()[0]
     switch (typeof existing) {
@@ -298,7 +300,7 @@ class PilotChecklistScenarios {
       'Chrome extensions require Chromium',
     )
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(this.request.testInfo)
+    const paired = await launchPairedPasskeyExtension(this.request.testInfo)
     try {
       await saveVaultLogin(
         paired.vaultPage,
@@ -356,7 +358,7 @@ class VkPasswordStepBrowserScenario {
         'Chrome extensions require Chromium',
       )
       const paired = yield* Effect.tryPromise(() =>
-        launchPairedPinExtension(this.request.testInfo),
+        launchPairedPasskeyExtension(this.request.testInfo),
       )
       try {
         yield* Effect.tryPromise(() =>
@@ -434,7 +436,7 @@ class VkPasswordStepBrowserScenario {
   )
 }
 
-test.describe('PIN Pilot against mock auth', () => {
+test.describe('Passkey Pilot against mock auth', () => {
   test.describe.configure({ timeout: 180_000 })
 
   test('completes plain login through Sign in', async ({
@@ -443,7 +445,7 @@ test.describe('PIN Pilot against mock auth', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo)
+    const paired = await launchPairedPasskeyExtension(testInfo)
     try {
       await saveVaultLogin(
         paired.vaultPage,
@@ -503,7 +505,7 @@ test.describe('PIN Pilot against mock auth', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth 2FA vault',
     })
     try {

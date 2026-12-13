@@ -124,7 +124,6 @@ function sessionMessagePriority(
     case ExtensionSessionMessageType.Status:
     case ExtensionSessionMessageType.FinishPasskeySetup:
     case ExtensionSessionMessageType.RecoverPasskey:
-    case ExtensionSessionMessageType.CreatePin:
     case ExtensionSessionMessageType.ImportVault:
     case ExtensionSessionMessageType.JoinIdentity:
     case ExtensionSessionMessageType.ConnectIdentityVault:

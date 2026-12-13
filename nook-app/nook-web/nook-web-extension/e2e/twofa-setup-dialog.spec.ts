@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultAuthenticator,
   saveVaultLogin,
-} from './helpers/paired-pin-extension'
+} from './helpers/paired-passkey-extension'
 import { RealSidePanel } from './helpers/real-side-panel'
 import { MOCK_AUTH_SECOND_TOTP_SECRET, startMockAuthServer } from './mock-auth'
 
@@ -59,7 +59,7 @@ test.describe('Authenticator setup dialog on a settings page', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Setup dialog vault',
     })
     try {
@@ -164,7 +164,7 @@ test.describe('Authenticator setup dialog on a settings page', () => {
         'Chrome extensions require Chromium',
       )
       await using mockAuth = await startMockAuthServer()
-      const paired = await launchPairedPinExtension(testInfo, {
+      const paired = await launchPairedPasskeyExtension(testInfo, {
         vaultName: `Setup dialog ${variant.name} vault`,
       })
       try {
@@ -194,7 +194,7 @@ test.describe('Authenticator setup dialog on a settings page', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Setup dialog manual key vault',
     })
     try {

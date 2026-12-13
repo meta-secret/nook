@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
 
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultLogin,
-} from './helpers/paired-pin-extension'
+} from './helpers/paired-passkey-extension'
 import { startMockAuthServer } from './mock-auth'
 import {
   AirbnbAuthControl,
@@ -58,7 +58,7 @@ export class MockAuthProviderScenarios {
         'Chrome extensions require Chromium',
       )
       await using mockAuth = await startMockAuthServer()
-      const paired = await launchPairedPinExtension(testInfo, {
+      const paired = await launchPairedPasskeyExtension(testInfo, {
         vaultName: 'Mock Amazon auth vault',
       })
       try {
@@ -187,7 +187,7 @@ export class MockAuthProviderScenarios {
         'Chrome extensions require Chromium',
       )
       await using mockAuth = await startMockAuthServer()
-      const paired = await launchPairedPinExtension(testInfo, {
+      const paired = await launchPairedPasskeyExtension(testInfo, {
         vaultName: 'Mock LinkedIn auth vault',
       })
       try {
@@ -321,7 +321,7 @@ export class MockAuthProviderScenarios {
         'Chrome extensions require Chromium',
       )
       await using mockAuth = await startMockAuthServer()
-      const paired = await launchPairedPinExtension(testInfo, {
+      const paired = await launchPairedPasskeyExtension(testInfo, {
         vaultName: 'Mock Netflix auth vault',
       })
       try {
@@ -450,7 +450,7 @@ export class MockAuthProviderScenarios {
         'Chrome extensions require Chromium',
       )
       await using mockAuth = await startMockAuthServer()
-      const paired = await launchPairedPinExtension(testInfo, {
+      const paired = await launchPairedPasskeyExtension(testInfo, {
         vaultName: 'Mock Booking.com auth vault',
       })
       try {
@@ -615,7 +615,7 @@ export class MockAuthProviderScenarios {
         'Chrome extensions require Chromium',
       )
       await using mockAuth = await startMockAuthServer()
-      const paired = await launchPairedPinExtension(testInfo, {
+      const paired = await launchPairedPasskeyExtension(testInfo, {
         vaultName: 'Mock Tesla auth vault',
       })
       try {
@@ -774,7 +774,7 @@ export class MockAuthProviderScenarios {
         'Chrome extensions require Chromium',
       )
       await using mockAuth = await startMockAuthServer()
-      const paired = await launchPairedPinExtension(testInfo, {
+      const paired = await launchPairedPasskeyExtension(testInfo, {
         vaultName: 'Mock Airbnb auth vault',
       })
       try {

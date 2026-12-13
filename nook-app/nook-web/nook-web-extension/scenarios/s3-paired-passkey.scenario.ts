@@ -7,19 +7,19 @@ import {
 } from '../../nook-web-app/e2e/helpers'
 import {
   pairExtension,
-  protectExtensionWithPin,
+  protectExtensionWithPasskey,
   runScenario,
   saveLogin,
-  startVaultWithPin,
+  startVaultWithPasskey,
 } from './steps'
 
-// A web vault keyring on the local S3 server, protected by a PIN, with one
-// vault and a login, and the extension (also PIN-protected) paired with it.
-test('S3 keyring with a PIN, a login, and the extension paired', async () => {
+// A web vault keyring on the local S3 server, protected by a passkey, with one
+// vault and a login, and the extension (also passkey-protected) paired with it.
+test('S3 keyring with a passkey, a login, and the extension paired', async () => {
   await runScenario(async (devices) => {
     const browser = await devices.open('this-device')
-    await protectExtensionWithPin(browser)
-    const vault = await startVaultWithPin(browser)
+    await protectExtensionWithPasskey(browser)
+    const vault = await startVaultWithPasskey(browser)
     await connectS3InFirstRun(
       vault,
       {

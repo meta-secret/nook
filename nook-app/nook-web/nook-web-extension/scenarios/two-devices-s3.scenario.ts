@@ -19,19 +19,19 @@ import {
   prepareDeviceInvite,
   joinWithInvite,
   pairExtension,
-  protectExtensionWithPin,
-  reloadAndUnlockWithPin,
+  protectExtensionWithPasskey,
+  reloadAndUnlockWithPasskey,
   reopenAndUnlockKeyring,
   runScenario,
   saveLogin,
-  startVaultWithPin,
+  startVaultWithPasskey,
 } from './steps'
 
 // Two devices, each its own Brave window and profile. The first keeps a
-// PIN-protected keyring on the local S3 server with a vault and a login,
+// passkey-protected keyring on the local S3 server with a vault and a login,
 // pairs its extension, reopens and unlocks, and issues a one-time invite
 // carrying its S3 key; the second opens the invite, protects its own key
-// with a PIN, joins, saves its offline vault, and reopens and unlocks too. Every
+// with a passkey, joins, saves its offline vault, and reopens and unlocks too. Every
 // step's console and app logs are audited on both devices; any error fails
 // the scenario. The second device's set-up journey then waits only for its
 // own extension, which it pairs. Both windows stay open, the keyring's
@@ -40,11 +40,11 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
   await runScenario(async (devices) => {
     const first = await devices.open('first-device')
     const vault = await firstPage(first)
-    await devices.step('first device: extension PIN', () =>
-      protectExtensionWithPin(first),
+    await devices.step('first device: extension passkey', () =>
+      protectExtensionWithPasskey(first),
     )
-    await devices.step('first device: vault PIN key', async () => {
-      await startVaultWithPin(first)
+    await devices.step('first device: vault passkey', async () => {
+      await startVaultWithPasskey(first)
     })
     await devices.step('first device: discover S3 and create the vault', () =>
       connectS3InFirstRun(
@@ -64,7 +64,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       pairExtension(first, vault),
     )
     await devices.step('first device: reload and unlock', () =>
-      reloadAndUnlockWithPin(vault),
+      reloadAndUnlockWithPasskey(vault),
     )
     await devices.step('first device: setup offers the device link', () =>
       prepareDeviceInvite(vault, '2 of 3 done'),
@@ -81,7 +81,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       () => joinWithInvite(joiner, invite),
     )
     await devices.step('second device: reload and unlock', () =>
-      reloadAndUnlockWithPin(joiner),
+      reloadAndUnlockWithPasskey(joiner),
     )
     await devices.step('first device: keyring counts both devices', () =>
       expectBothDevicesCounted(vault, 'Personal'),
@@ -108,8 +108,8 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
         }
       },
     )
-    await devices.step('second device: extension PIN', () =>
-      protectExtensionWithPin(second),
+    await devices.step('second device: extension passkey', () =>
+      protectExtensionWithPasskey(second),
     )
     await devices.step('second device: extension paired', () =>
       pairExtension(second, joiner),

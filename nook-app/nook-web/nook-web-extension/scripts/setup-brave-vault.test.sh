@@ -33,7 +33,7 @@ marker="$(setup_marker_path /tmp/nook-profile-fixture)"
 assert_equal() {
   [ "$1" = "$2" ] || { echo "expected '$2', got '$1'" >&2; exit 1; }
 }
-assert_equal "$marker" '/tmp/nook-profile-fixture/.nook-pin-vault-setup'
+assert_equal "$marker" '/tmp/nook-profile-fixture/.nook-passkey-vault-setup'
 
 setup_script="$SCRIPT_DIR/setup-brave-vault.sh"
 driver_script="$SCRIPT_DIR/setup-brave-vault.mjs"
@@ -74,19 +74,19 @@ assert_source_contains "$setup_script" 'if [ ! -f "$marker" ]; then'
 assert_source_contains "$setup_script" 'Pairing storage is revalidated on every setup run.'
 assert_source_order "$setup_script" 'NOOK_EXTENSION_REMOTE_DEBUGGING_PORT="$cdp_port"' 'node "$DRIVER"'
 
-# Keep Simple Vault WebAuthn intact while forcing the extension popup through
-# the PIN path, matching e2e/helpers/pin-device.ts.
-assert_source_contains "$driver_script" "globalThis.location?.protocol !== 'chrome-extension:'"
-assert_source_order "$driver_script" "globalThis.location?.protocol !== 'chrome-extension:'" "Object.defineProperty(window, 'PublicKeyCredential'"
+# Use real passkeys for the extension and Simple Vault.
+assert_source_not_contains "$driver_script" "PublicKeyCredential"
+assert_source_not_contains "$driver_script" "device-protection-pin-input"
+assert_source_not_contains "$setup_script" "NOOK_EXTENSION_SETUP_PIN"
 assert_source_contains "$driver_script" "indexedDB.deleteDatabase('nook_extension')"
 assert_source_contains "$driver_script" "database.objectStoreNames.contains('pairing')"
 
-# Preserve the restart → PIN unlock → pairing lifecycle. These contracts are
+# Preserve the restart → passkey unlock → pairing lifecycle. These contracts are
 # intentionally static: the browser product flow is exercised by the human
 # Brave check, which is not run from this worktree.
 assert_source_order "$driver_script" 'const storage = await readExtensionStorage(context)' 'const popupPage = await context.newPage()'
-assert_source_contains "$driver_script" "device-protection-pin-unlock-btn"
-assert_source_contains "$driver_script" "device-protection-pin-unlock-input"
+assert_source_contains "$driver_script" "device-protection-unlock-btn"
+assert_source_contains "$driver_script" "setup-extension-continue"
 assert_source_contains "$driver_script" "device-protection-create-new-choice"
 assert_source_contains "$driver_script" "device-protection-setup-btn"
 assert_source_contains "$driver_script" "approve-extension-device-btn"
@@ -95,8 +95,8 @@ assert_source_order \
   "$driver_script" \
   "device-protection-create-new-choice" \
   "device-protection-setup-btn"
-assert_source_order "$driver_script" "device-protection-setup-btn" "device-protection-pin-input"
-assert_source_order "$driver_script" "await pinUnlock.click()" "await companionHome.waitFor"
+assert_source_order "$driver_script" "device-protection-setup-btn" "setup-extension-continue"
+assert_source_order "$driver_script" "await passkeyUnlock.click()" "await companionHome.waitFor"
 assert_source_order "$driver_script" "connect-simple-vault-btn" "approve-extension-device-btn"
 
 # An orphaned local vault must take the explicit Create-new workflow before
@@ -114,4 +114,4 @@ assert_source_order \
   "login-vault-create-workflow" \
   "login-create-additional-vault-btn"
 
-echo 'Brave PIN vault setup selection tests passed'
+echo 'Brave passkey vault setup selection tests passed'

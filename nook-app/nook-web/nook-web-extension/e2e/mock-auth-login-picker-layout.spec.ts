@@ -7,10 +7,10 @@ import {
 } from '@playwright/test'
 import { Effect, Fiber } from 'effect'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultLogin,
-  unlockExtensionPopupPin,
-} from './helpers/paired-pin-extension'
+  unlockExtensionPopupPasskey,
+} from './helpers/paired-passkey-extension'
 import { startMockAuthServer } from './mock-auth'
 import { getServiceWorker } from './helpers/extension-smoke-runtime'
 
@@ -18,7 +18,7 @@ type FocusedPopupButtonChoice = NonNullable<Parameters<Locator['getByRole']>[1]>
 type FocusedPopupWindow = { readonly opener: Page; readonly url: string }
 type FocusedGooglePopupEnvironment = {
   readonly mockAuth: Awaited<ReturnType<typeof startMockAuthServer>>
-  readonly paired: Awaited<ReturnType<typeof launchPairedPinExtension>>
+  readonly paired: Awaited<ReturnType<typeof launchPairedPasskeyExtension>>
 }
 type FocusedGooglePopupContext = { readonly self: FocusedGooglePopupScenario }
 class FocusedGooglePopupScenario {
@@ -34,12 +34,12 @@ class FocusedGooglePopupScenario {
     )
   }
   private withMockAuth(mockAuth: FocusedGooglePopupEnvironment['mockAuth']) {
-    const launchRequest: Parameters<typeof launchPairedPinExtension>[1] = {
+    const launchRequest: Parameters<typeof launchPairedPasskeyExtension>[1] = {
       vaultName: 'Google popup focused chooser vault',
     }
     return Effect.acquireUseRelease(
       Effect.tryPromise(() =>
-        launchPairedPinExtension(this.testInfo, launchRequest),
+        launchPairedPasskeyExtension(this.testInfo, launchRequest),
       ),
       (paired) => {
         const environment: FocusedGooglePopupEnvironment = { paired, mockAuth }
@@ -99,7 +99,7 @@ class FocusedGooglePopupScenario {
         ),
       )
       yield* Effect.tryPromise(() =>
-        unlockExtensionPopupPin(paired.context, paired.extensionId),
+        unlockExtensionPopupPasskey(paired.context, paired.extensionId),
       )
       const opener = yield* Effect.tryPromise(() => paired.context.newPage())
       yield* Effect.tryPromise(() =>
@@ -174,7 +174,7 @@ class FocusedGooglePopupScenario {
   )
 }
 
-test.describe('PIN Pilot mock-auth coverage', () => {
+test.describe('Passkey Pilot mock-auth coverage', () => {
   const popupTestConfiguration: Parameters<typeof test.describe.configure>[0] =
     { timeout: 180_000 }
   test.describe.configure(popupTestConfiguration)
@@ -189,7 +189,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth chooser vault with a long account collection label',
     })
     try {
@@ -220,7 +220,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       await expect(widget.getByText('Mock auth chooser vault')).toHaveCount(0)
       await expect(loginPage.locator('input[name="username"]')).toHaveValue('')
       await expect(loginPage.locator('input[name="password"]')).toHaveValue('')
-      await unlockExtensionPopupPin(paired.context, paired.extensionId)
+      await unlockExtensionPopupPasskey(paired.context, paired.extensionId)
       const pageCount = paired.context.pages().length
       const worker = await getServiceWorker(paired.context)
       await worker.evaluate(() => {

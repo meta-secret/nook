@@ -27,7 +27,7 @@ export enum SidePanelConnectKind {
   Idle = 'idle',
   /** Rust is choosing the connecting key, or the Nook tab is opening. */
   Starting = 'starting',
-  /** The next identity waits for its own passkey or PIN, set up in place. */
+  /** The next identity waits for its own passkey, set up in place. */
   IdentityKey = 'identity-key',
   /** The Nook tab shows the connect route; the panel follows it. */
   InTab = 'in-tab',
@@ -83,8 +83,8 @@ export type SidePanelConnect =
   | { readonly kind: SidePanelConnectKind.Starting }
   | {
       readonly kind: SidePanelConnectKind.IdentityKey
-      /** Passkey setup, or PIN setup when passkeys cannot work here. */
-      readonly status: DeviceProtectionStatus
+      /** A staged identity needs a new passkey. */
+      readonly status: DeviceProtectionStatus.Missing
     }
   | {
       readonly kind: SidePanelConnectKind.InTab
