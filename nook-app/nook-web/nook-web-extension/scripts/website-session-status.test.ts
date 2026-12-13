@@ -64,7 +64,7 @@ describe('passive website session status transport', () => {
       { ok: true, status: 'future-protection-state' },
       { ok: true, status: DeviceProtectionStatus.Error },
       { ok: true, status: DeviceProtectionStatus.Loading },
-      { ok: true, status: DeviceProtectionStatus.PinSetup },
+      { ok: true, status: 5 }, // Retired PIN setup wire value.
       { ok: true, status: DeviceProtectionStatus.Unlocked },
     ]) {
       expect(

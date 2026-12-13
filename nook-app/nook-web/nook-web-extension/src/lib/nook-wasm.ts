@@ -28,6 +28,7 @@ import {
   type NookStoredLocale,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
+  clearExtensionSessionSensitiveRequest,
   type ExtensionSessionQueue,
   MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
 } from '../offscreen/session-request-adapter'
@@ -105,11 +106,6 @@ type ExtensionUnlockPasskeyRequest = {
   payload: { prfOutput: number[]; queue: ExtensionSessionQueue }
 }
 
-type ExtensionCreatePinRequest = {
-  type: typeof ExtensionSessionMessageType.CreatePin
-  payload: { pin: string; queue: ExtensionSessionQueue }
-}
-
 export type CompanionVaultSummaryArgs = {
   vaultStoreId: string
   appId: string
@@ -146,18 +142,20 @@ type ExtensionActivateIdentityRequest = {
   payload: { appId: string; queue: ExtensionSessionQueue }
 }
 
+type DeviceProtectionRequest =
+  | ExtensionFinishPasskeySetupRequest
+  | ExtensionRecoverPasskeyRequest
+  | ExtensionUnlockPasskeyRequest
+  | ExtensionUnlockPinRequest
+
 type ExtensionSessionRequest =
   | ExtensionBeginIdentityConnectionRequest
   | ExtensionCancelIdentityConnectionRequest
   | ExtensionActivateIdentityRequest
   | ExtensionStatusRequest
   | ExtensionBeginPasskeySetupRequest
-  | ExtensionFinishPasskeySetupRequest
-  | ExtensionRecoverPasskeyRequest
+  | DeviceProtectionRequest
   | ExtensionUnlockOptionsRequest
-  | ExtensionUnlockPasskeyRequest
-  | ExtensionCreatePinRequest
-  | ExtensionUnlockPinRequest
   | ExtensionVaultSummaryRequest
 
 type ExtensionRuntimeRequest =
@@ -349,16 +347,17 @@ class ExtensionWasmRuntime {
     return this.runtimeMessage(sessionRuntimeRequest)
   }
 
-  private bytes(value: ArrayBuffer | ArrayBufferView): number[] {
-    return Array.from(
-      value instanceof ArrayBuffer
-        ? new Uint8Array(value)
-        : new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
-    )
+  private byteView(value: ArrayBuffer | ArrayBufferView): Uint8Array {
+    switch (true) {
+      case value instanceof ArrayBuffer:
+        return new Uint8Array(value)
+      case true:
+        return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    }
   }
 
   private credentialId(credential: PublicKeyCredential): number[] {
-    return this.bytes(credential.rawId)
+    return Array.from(this.byteView(credential.rawId))
   }
 
   private assertionUserHandle(credential: PublicKeyCredential): number[] {
@@ -371,7 +370,7 @@ class ExtensionWasmRuntime {
     if (!response.userHandle) {
       throw new Error('Passkey assertion did not include its user handle.')
     }
-    return this.bytes(response.userHandle)
+    return Array.from(this.byteView(response.userHandle))
   }
 
   private prfOutput(credential: PublicKeyCredential): number[] {
@@ -381,12 +380,17 @@ class ExtensionWasmRuntime {
     if (!prf?.results?.first) {
       throw PasskeyCeremonyFailure.missingPrf()
     }
-    return this.bytes(prf.results.first)
+    const output = this.byteView(prf.results.first)
+    try {
+      return Array.from(output)
+    } finally {
+      output.fill(0)
+    }
   }
 
   private credentials(): CredentialsContainer {
     // Insecure origins commonly conceal the API. Check the context first
-    // so a browser refusal cannot send the person into PIN setup.
+    // to distinguish a browser refusal from an unavailable API.
     switch (window.isSecureContext === true) {
       case false:
         throw PasskeyCeremonyFailure.blocked()
@@ -462,7 +466,6 @@ class ExtensionWasmRuntime {
     }
     if (
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Loading ||
-      deviceStatus === ExtensionSessionDeviceProtectionStatusWire.PinSetup ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Error ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Unknown
     ) {
@@ -521,6 +524,25 @@ class ExtensionWasmRuntime {
     return this.sessionResponse(summaryResponseRequest)
   }
 
+  /** The page owns its copy until the session replies or fails, including
+   * startup errors. The offscreen receiver clears its separate message copy. */
+  private async protectedDevice(
+    message: DeviceProtectionRequest,
+  ): Promise<ExtensionSessionDeviceWire> {
+    const request: ExtensionSessionResponseRequest<
+      ReturnType<typeof decode_extension_session_device_response>
+    > = {
+      message,
+      decode: (response) => decode_extension_session_device_response(response),
+    }
+    try {
+      const response = await this.sessionResponse(request)
+      return response.device
+    } finally {
+      clearExtensionSessionSensitiveRequest(message)
+    }
+  }
+
   async createExtensionPasskey(
     args: CreateExtensionPasskeyArgs,
   ): Promise<ExtensionSessionDeviceWire> {
@@ -563,14 +585,7 @@ class ExtensionWasmRuntime {
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }
-    const finishResponseRequest: ExtensionSessionResponseRequest<
-      ReturnType<typeof decode_extension_session_device_response>
-    > = {
-      message: finishRequest,
-      decode: (response) => decode_extension_session_device_response(response),
-    }
-    const finishResponse = await this.sessionResponse(finishResponseRequest)
-    return finishResponse.device
+    return this.protectedDevice(finishRequest)
   }
 
   async recoverExtensionPasskey(): Promise<ExtensionSessionDeviceWire> {
@@ -586,14 +601,7 @@ class ExtensionWasmRuntime {
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }
-    const recoveryResponseRequest: ExtensionSessionResponseRequest<
-      ReturnType<typeof decode_extension_session_device_response>
-    > = {
-      message: request,
-      decode: (response) => decode_extension_session_device_response(response),
-    }
-    const response = await this.sessionResponse(recoveryResponseRequest)
-    return response.device
+    return this.protectedDevice(request)
   }
 
   async unlockExtensionPasskey(): Promise<ExtensionSessionDeviceWire> {
@@ -622,29 +630,7 @@ class ExtensionWasmRuntime {
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }
-    const unlockResponseRequest: ExtensionSessionResponseRequest<
-      ReturnType<typeof decode_extension_session_device_response>
-    > = {
-      message: request,
-      decode: (response) => decode_extension_session_device_response(response),
-    }
-    const response = await this.sessionResponse(unlockResponseRequest)
-    return response.device
-  }
-
-  async createExtensionPin(pin: string): Promise<ExtensionSessionDeviceWire> {
-    const request: ExtensionCreatePinRequest = {
-      type: ExtensionSessionMessageType.CreatePin,
-      payload: { pin, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
-    }
-    const createPinResponseRequest: ExtensionSessionResponseRequest<
-      ReturnType<typeof decode_extension_session_device_response>
-    > = {
-      message: request,
-      decode: (response) => decode_extension_session_device_response(response),
-    }
-    const response = await this.sessionResponse(createPinResponseRequest)
-    return response.device
+    return this.protectedDevice(request)
   }
 
   async unlockExtensionPin(pin: string): Promise<ExtensionSessionDeviceWire> {
@@ -652,18 +638,11 @@ class ExtensionWasmRuntime {
       type: ExtensionSessionMessageType.UnlockPin,
       payload: { pin, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
-    const unlockPinResponseRequest: ExtensionSessionResponseRequest<
-      ReturnType<typeof decode_extension_session_device_response>
-    > = {
-      message: request,
-      decode: (response) => decode_extension_session_device_response(response),
-    }
-    const response = await this.sessionResponse(unlockPinResponseRequest)
-    return response.device
+    return this.protectedDevice(request)
   }
 
   /** Start connecting one more identity: the unlocked key joins it, or a
-   * new identity named `label` waits for its own passkey or PIN. */
+   * new identity named `label` waits for its own passkey. */
   async beginIdentityConnection(
     label: string,
   ): Promise<NookIdentityConnectionStart> {

@@ -12,8 +12,6 @@ import {
   storeIdOfVaultYaml,
 } from './helpers'
 
-const TRAVEL_PIN = '246810'
-
 function vaultAdminEntry(page: Page, storeId: string) {
   return page.locator(
     `[data-testid="vault-admin-entry"][data-store-id="${storeId}"]`,
@@ -36,8 +34,7 @@ test('Manage → Vaults lists only the vaults the identity in use owns', async (
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 
-  // A second identity on this browser, protected with a PIN, gets its own
-  // vault.
+  // A second passkey protects the Travel identity and its own vault.
   await openIdentitiesPage(page)
   await page.getByTestId('identity-switcher').click()
   await page.getByTestId('identity-new').click()
@@ -46,16 +43,7 @@ test('Manage → Vaults lists only the vaults the identity in use owns', async (
   await expect(page.getByTestId('new-identity-key')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
-  await page.evaluate(() => {
-    localStorage.setItem('nook_e2e_passkey_mode', 'unavailable')
-  })
   await page.getByTestId('device-protection-setup-btn').click()
-  await page.getByTestId('device-protection-pin-input').fill(TRAVEL_PIN)
-  await page.getByTestId('device-protection-pin-confirm').fill(TRAVEL_PIN)
-  await page.getByTestId('device-protection-pin-setup-btn').click()
-  await page.evaluate(() => {
-    localStorage.removeItem('nook_e2e_passkey_mode')
-  })
   await expect(page.getByTestId('new-identity-ready')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })

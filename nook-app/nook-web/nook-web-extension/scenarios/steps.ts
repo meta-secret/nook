@@ -1,8 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import path from 'node:path'
-import { MOCK_AUTH_DEFAULT_PIN } from '../e2e/mock-auth/accounts'
 import { approveExtensionConnect } from '../e2e/helpers/extension-approval'
-import { ensurePinProtectedPopup } from '../e2e/helpers/pin-device'
+import { ensurePasskeyProtectedPopup } from '../e2e/helpers/passkey-device'
 import {
   readExtensionStorage,
   reuseNookTabForConnect,
@@ -11,8 +10,8 @@ import {
   openIdentitiesPage,
   openIdentityPanel,
   openVaultAfterIdentityJoin,
-  passExtensionStep,
-  startFirstRun,
+  createFirstRunKey,
+  answerPasskeyPrompt,
   showIssuedEnrollmentLink,
 } from '../../nook-web-app/e2e/helpers'
 import {
@@ -156,46 +155,35 @@ export async function runScenario(steps: ScenarioSteps): Promise<void> {
   }
 }
 
-/** Protect this browser's key with the scenario PIN, at a device
- * protection prompt that is already showing. With passkeys unavailable the
- * prompt reaches its PIN form through its own steps: the existing-passkey
- * attempt finds none, the new-key choice, then setup. */
-export async function protectWithPin(page: Page): Promise<void> {
-  const pinInput = page.getByTestId('device-protection-pin-input')
-  const createChoice = page.getByTestId('device-protection-create-new-choice')
+/** Wait for the current WebAuthn control before asking Brave for the passkey. */
+export async function protectWithPasskey(page: Page): Promise<void> {
+  const choice = page.getByTestId('device-protection-create-new-choice')
   const setup = page.getByTestId('device-protection-setup-btn')
-  await expect(pinInput.or(createChoice).or(setup).first()).toBeVisible()
-  if (!(await pinInput.isVisible()) && !(await setup.isVisible())) {
-    await createChoice.click()
-    await expect(pinInput.or(setup).first()).toBeVisible()
-  }
-  if (!(await pinInput.isVisible())) await setup.click()
-  await pinInput.fill(MOCK_AUTH_DEFAULT_PIN)
-  await page
-    .getByTestId('device-protection-pin-confirm')
-    .fill(MOCK_AUTH_DEFAULT_PIN)
-  await page.getByTestId('device-protection-pin-setup-btn').click()
+  const unlock = page.getByTestId('device-protection-unlock-btn')
+  await expect(
+    choice.or(setup).or(unlock).filter({ visible: true }).first(),
+  ).toBeVisible()
+  await answerPasskeyPrompt(page)
 }
 
-/** The extension's own key: a PIN, as without passkeys. */
-export async function protectExtensionWithPin(
+/** Use Brave's passkey provider so the reopened profile can unlock. */
+export async function protectExtensionWithPasskey(
   browser: DevBrowser,
 ): Promise<void> {
   const setup = await browser.context.newPage()
   await setup.goto(browser.popupUrl)
-  await ensurePinProtectedPopup(setup, MOCK_AUTH_DEFAULT_PIN)
+  await ensurePasskeyProtectedPopup(setup)
   await setup.close()
 }
 
-/** Open the web vault in the first tab and start first run with a PIN key,
+/** Open the web vault in the first tab and start first run with a passkey,
  * past the extension step, up to the choice between cloud and local storage. */
-export async function startVaultWithPin(browser: DevBrowser): Promise<Page> {
+export async function startVaultWithPasskey(
+  browser: DevBrowser,
+): Promise<Page> {
   const vault = await firstPage(browser)
   await vault.goto('/app/')
-  await startFirstRun(vault)
-  await expect(vault.getByTestId('first-run-protect-step')).toBeVisible()
-  await protectWithPin(vault)
-  await passExtensionStep(vault)
+  await createFirstRunKey(vault)
   return vault
 }
 
@@ -212,20 +200,17 @@ export async function saveLogin(page: Page): Promise<void> {
   ).toBeVisible()
 }
 
-/** The connect route asks to unlock the keyring before its consent; a
- * PIN-protected keyring takes its PIN in the card's PIN field. */
-async function showConsentWithPin(page: Page): Promise<void> {
+/** Unlock the keyring when the connect route asks for it. */
+async function showConsentWithPasskey(page: Page): Promise<void> {
   const consent = page.getByTestId('extension-connect-consent')
   const unlock = page.getByTestId('extension-request-unlock')
-  const pinInput = page.getByTestId('card-pin-input')
-  await expect(consent.or(unlock).or(pinInput).first()).toBeVisible()
-  if (await unlock.isVisible()) await unlock.click()
-  if (!(await consent.isVisible())) {
-    await expect(consent.or(pinInput).first()).toBeVisible()
-  }
-  if (await pinInput.isVisible()) {
-    await pinInput.fill(MOCK_AUTH_DEFAULT_PIN)
-    await page.getByTestId('card-pin-submit').click()
+  await expect(consent.or(unlock).first()).toBeVisible()
+  switch (await unlock.isVisible()) {
+    case true:
+      await unlock.click()
+      break
+    case false:
+      break
   }
   await expect(consent).toBeVisible()
 }
@@ -245,7 +230,7 @@ export async function pairExtension(
     nookPage: vault,
     connect: () => connectButton.click(),
   })
-  await showConsentWithPin(connectPage)
+  await showConsentWithPasskey(connectPage)
   await approveExtensionConnect(connectPage)
   await expect
     .poll(async () =>
@@ -278,13 +263,13 @@ export async function issueInvite(page: Page): Promise<string> {
 }
 
 /** Join the keyring from its invite on a browser that has no key yet: the
- * passphrase, then a PIN for this browser's own key, then the invited
+ * passphrase, then a passkey for this browser's own key, then the invited
  * vault opened with the login it holds. */
 export async function joinWithInvite(page: Page, link: string): Promise<void> {
   await page.goto(link)
   await expect(page.getByTestId('join-this-device')).toBeVisible()
   await page.getByTestId('receiver-protect-device').click()
-  await protectWithPin(page)
+  await protectWithPasskey(page)
   await page
     .getByTestId('enrollment-password-input')
     .fill(SCENARIO_INVITE_PASSPHRASE)
@@ -292,21 +277,21 @@ export async function joinWithInvite(page: Page, link: string): Promise<void> {
   const cloud = page.getByTestId('receiver-connect-cloud')
   const prompt = page.getByTestId('device-protection-gate')
   await expect(cloud.or(prompt).filter({ visible: true }).first()).toBeVisible()
-  if (await prompt.isVisible()) await protectWithPin(page)
+  if (await prompt.isVisible()) await protectWithPasskey(page)
   await cloud.getByTestId('submit-enrollment-code-btn').click()
   const save = page.getByTestId('receiver-save-offline')
   await expect(save.or(prompt).filter({ visible: true }).first()).toBeVisible()
-  if (await prompt.isVisible()) await protectWithPin(page)
+  if (await prompt.isVisible()) await protectWithPasskey(page)
   await openVaultAfterIdentityJoin(page)
   await expect(
     page.getByTestId('vault-group-login').getByTestId('secret-row').first(),
   ).toBeVisible()
 }
 
-/** Reload the vault and unlock its keyring with the scenario PIN, as a
+/** Reload the vault and unlock its keyring with its own passkey, as a
  * person does after reopening the browser, and open its vault. Scenarios
  * never pause the app's sync timers, as e2e helpers do. */
-export async function reloadAndUnlockWithPin(page: Page): Promise<void> {
+export async function reloadAndUnlockWithPasskey(page: Page): Promise<void> {
   await reopenAndUnlockKeyring(page)
   // The unlocked keyring keeps its vault selected but closed: its row opens
   // the vault panel, whose Open enters the vault.
@@ -317,17 +302,13 @@ export async function reloadAndUnlockWithPin(page: Page): Promise<void> {
   await expect(page.getByTestId('vault-panel')).toBeVisible()
 }
 
-/** Reopen the app and unlock the keyring with the scenario PIN, leaving
+/** Reopen the app and unlock the keyring with its own passkey, leaving
  * its vault closed: what a person sees right after reopening the browser. */
 export async function reopenAndUnlockKeyring(page: Page): Promise<void> {
   await page.goto('/app/')
-  const pin = page.getByTestId('card-pin-input')
-  const unlock = page.getByTestId('identity-unlock').first()
-  await expect(pin.or(unlock).first()).toBeVisible()
-  if (!(await pin.isVisible())) await unlock.click()
-  await pin.fill(MOCK_AUTH_DEFAULT_PIN)
-  await page.getByTestId('card-pin-submit').click()
-  await expect(pin).toHaveCount(0)
+  const card = page.getByTestId('identity-card').first()
+  await card.getByTestId('identity-unlock').click()
+  await expect(card).toHaveAttribute('data-status', 'unlocked')
 }
 
 /** Right after the keyring unlocks, with no vault open, its card on the

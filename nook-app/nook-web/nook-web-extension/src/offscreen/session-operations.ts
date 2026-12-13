@@ -353,21 +353,6 @@ export async function handleSessionMessage({
         }
         return ok(response)
       }
-      case ExtensionSessionMessageType.CreatePin: {
-        const pin = message.payload.pin
-        if (typeof pin !== 'string')
-          return err(
-            new SessionOperationFailure(
-              SessionOperationFailureKind.InvalidRequest,
-            ),
-          )
-        await (await getManager()).finish_pin_device_protection(pin)
-        const response: DeviceActivationResponse = {
-          ok: true,
-          device: await activateSession(),
-        }
-        return ok(response)
-      }
       case ExtensionSessionMessageType.UnlockPin: {
         const pin = message.payload.pin
         if (typeof pin !== 'string')

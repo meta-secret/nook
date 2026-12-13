@@ -78,7 +78,7 @@ extension_id_from_dir() {
 
 setup_marker_path() {
   local profile_dir="$1"
-  printf '%s/.nook-pin-vault-setup\n' "$profile_dir"
+  printf '%s/.nook-passkey-vault-setup\n' "$profile_dir"
 }
 
 main() {
@@ -86,14 +86,13 @@ main() {
   resolve_selection
   configure_install_paths
 
-  local extension_dir profile_dir cdp_port cdp_url simple_vault_url extension_id pin vault_name marker
+  local extension_dir profile_dir cdp_port cdp_url simple_vault_url extension_id vault_name marker
   extension_dir="$(bash "$HOSTED_INSTALLER" install)"
   resolve_selection
   configure_install_paths
   profile_dir="$(profile_dir_for brave)"
   simple_vault_url="$EXPECTED_SIMPLE_VAULT_URL"
   extension_id="$(extension_id_from_dir "$extension_dir")"
-  pin="${NOOK_EXTENSION_SETUP_PIN:-123456}"
   vault_name="${NOOK_EXTENSION_SETUP_VAULT_NAME:-test}"
   marker="$(setup_marker_path "$profile_dir")"
 
@@ -105,7 +104,7 @@ main() {
   cdp_port="$(pick_free_port)"
   cdp_url="http://127.0.0.1:$cdp_port"
 
-  printf 'Installing and launching Brave for PIN vault setup…\n'
+  printf 'Launching Brave. Complete the extension and vault passkey prompts in the browser.\n'
 
   NOOK_EXTENSION_REMOTE_DEBUGGING_PORT="$cdp_port" \
     launch_browser brave "$extension_dir" "$profile_dir" >/dev/null
@@ -117,7 +116,6 @@ main() {
   NOOK_EXTENSION_SETUP_CDP_URL="$cdp_url" \
     NOOK_EXTENSION_SETUP_EXTENSION_ID="$extension_id" \
     NOOK_EXTENSION_VAULT="$simple_vault_url" \
-    NOOK_EXTENSION_SETUP_PIN="$pin" \
     NOOK_EXTENSION_SETUP_VAULT_NAME="$vault_name" \
     node "$DRIVER"
 
@@ -126,10 +124,9 @@ main() {
     printf '%s\n' "$vault_name" >"$marker"
   fi
 
-  printf '\nBrave PIN vault setup/validation complete.\n'
+  printf '\nBrave passkey vault setup/validation complete.\n'
   printf '  Simple Vault: %s\n' "$simple_vault_url"
   printf '  Profile:      %s\n' "$profile_dir"
-  printf '  PIN:          %s\n' "$pin"
   printf '  Pairing storage is revalidated on every setup run.\n'
   if [ -n "${PR:-}" ]; then
     printf '  Later launches: PR=%s task extension:run:brave\n' "$PR"

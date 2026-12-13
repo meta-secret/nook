@@ -1,6 +1,5 @@
 import { Effect } from 'effect'
 import {
-  DeviceProtectionStatus,
   extensionWasmRuntime,
   type ExtensionSessionDeviceWire,
 } from '../lib/nook-wasm'
@@ -54,7 +53,7 @@ export interface SidePanelConnectFlowHost {
   panelWindow(): SidePanelWindow
   /** The name the connect page shows for this browser's key. */
   deviceLabel(): string
-  /** Show a fresh passkey or PIN ceremony for the next identity's key. */
+  /** Show a fresh passkey ceremony for the next identity's key. */
   restartCeremony(): void
   /** The next identity's key unlocked: show the panel unlocked with it. */
   identityUnlocked(device: ExtensionSessionDeviceWire): void
@@ -219,20 +218,6 @@ export class SidePanelConnectFlow {
         return
       case 'Failure':
         this.request.host.focusFailed()
-    }
-  }
-
-  /** The new identity's ceremony moved to PIN setup. */
-  identityKeyStatus(next: DeviceProtectionStatus): void {
-    switch (this.connect.kind) {
-      case SidePanelConnectKind.IdentityKey:
-        this.connect = { ...this.connect, status: next }
-        return
-      case SidePanelConnectKind.Idle:
-      case SidePanelConnectKind.Starting:
-      case SidePanelConnectKind.InTab:
-      case SidePanelConnectKind.Failed:
-        return
     }
   }
 

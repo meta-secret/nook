@@ -80,7 +80,7 @@
   })
   /** Item counts per paired vault, filled in as each summary arrives. */
   let counts = $state<Record<string, CompanionSecretCount>>({})
-  /** Connecting another identity: its own key (passkey or PIN) comes first. */
+  /** Connecting another identity: its own passkey comes first. */
   let purpose = $state<DeviceProtectionPurpose>({
     kind: DeviceProtectionPurposeKind.ExtensionKey,
   })
@@ -350,10 +350,6 @@
         return
     }
   }
-
-  function changeStatus(next: DeviceProtectionStatus): void {
-    status = next
-  }
 </script>
 
 {#if showToolbarMenu}
@@ -559,7 +555,6 @@
       {i18n}
       {status}
       {purpose}
-      onstatus={changeStatus}
       onunlocked={deviceUnlocked}
     />
   </main>

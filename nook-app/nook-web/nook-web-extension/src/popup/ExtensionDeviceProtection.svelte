@@ -1,9 +1,9 @@
 <!--
 The extension's device-protection ceremony, shared by the Nook tab and the
-side panel: set up the key (an existing passkey or a new one, side by side;
-a PIN where passkeys cannot work) and unlock it again. When the browser's
-passkey picker closes without a passkey, the ceremony offers creating one or
-looking again; it never starts creating one by itself. It asks through the
+side panel. Set up the key with an existing or new passkey. Existing keys
+unlock with their original protection. When the browser's passkey picker
+closes without a passkey, the person can choose to create one or look again.
+The ceremony never starts creating one by itself. It asks through the
 browser's plain picker only: Brave crashes on an immediate (uiMode) passkey
 request. Each surface frames this ceremony with its own heading art; the
 controls, messages and Rust/WASM calls live here once.
@@ -29,7 +29,7 @@ controls, messages and Rust/WASM calls live here once.
   import type { MessageKey } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
   import {
     DeviceMode,
-    DeviceProtectionStatus,
+    type DeviceProtectionStatus,
     type ExtensionSessionDeviceWire,
     extensionWasmRuntime,
   } from '../lib/nook-wasm'
@@ -63,11 +63,8 @@ controls, messages and Rust/WASM calls live here once.
 
   type ExtensionDeviceProtectionProps = {
     readonly i18n: ExtensionI18n
-    /** The host owns the status; the ceremony asks it to move to PIN
-     * setup when passkeys cannot protect this browser. */
     readonly status: DeviceProtectionStatus
     readonly purpose: DeviceProtectionPurpose
-    readonly onstatus: (status: DeviceProtectionStatus) => void
     readonly onunlocked: (unlock: DeviceProtectionUnlock) => void
   }
 
@@ -92,13 +89,8 @@ controls, messages and Rust/WASM calls live here once.
     >
   >[0]
 
-  let {
-    i18n,
-    status,
-    purpose,
-    onstatus,
-    onunlocked,
-  }: ExtensionDeviceProtectionProps = $props()
+  let { i18n, status, purpose, onunlocked }: ExtensionDeviceProtectionProps =
+    $props()
 
   function initialWorkflow(): DeviceProtectionSetupWorkflow {
     return DeviceProtectionStageMap.initialWorkflow(purpose.kind)
@@ -123,7 +115,6 @@ controls, messages and Rust/WASM calls live here once.
     },
   ]
   let pin = $state('')
-  let pinConfirm = $state('')
   let attempt = $state<DeviceProtectionAttempt>(DeviceProtectionAttempt.first())
 
   const stage = $derived(DeviceProtectionStageMap.from(status))
@@ -181,11 +172,9 @@ controls, messages and Rust/WASM calls live here once.
     }
   }
 
-  /** A PIN or passphrase lives only for the try that uses it: it is
-   * dropped as soon as that try settles, whatever its outcome. */
+  /** Clear the PIN field on submission and when the page is hidden. */
   function forgetPin(): void {
     pin = ''
-    pinConfirm = ''
   }
 
   /** A failed try: say why and return focus to the stage. */
@@ -197,10 +186,6 @@ controls, messages and Rust/WASM calls live here once.
   function present(ceremonyFailure: CeremonyFailure): void {
     const { failure, reaction } = ceremonyFailure
     switch (failure.kind) {
-      case DeviceProtectionFailureKind.PinFallback:
-        onstatus(DeviceProtectionStatus.PinSetup)
-        show(failure.notice)
-        return
       case DeviceProtectionFailureKind.Message:
         show(failure.message)
         return
@@ -297,26 +282,6 @@ controls, messages and Rust/WASM calls live here once.
     void run(step)
   }
 
-  function createPin(event: SubmitEvent): void {
-    event.preventDefault()
-    switch (pin === pinConfirm) {
-      case false:
-        failed()
-        show(I18N_KEYS.DeviceProtectionPinMismatch)
-        return
-      case true:
-        break
-    }
-    const value = pin
-    const step: CeremonyStep = {
-      action: () => extensionWasmRuntime.createExtensionPin(value),
-      operation: PinProtectionOperation.Setup,
-      followUp: DeviceActionFollowUp.Menu,
-      notAllowed: PasskeyNotAllowedReaction.Notice,
-    }
-    void run(step)
-  }
-
   function unlockPin(event: SubmitEvent): void {
     event.preventDefault()
     switch (pin.length) {
@@ -326,6 +291,7 @@ controls, messages and Rust/WASM calls live here once.
         break
     }
     const value = pin
+    forgetPin()
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.unlockExtensionPin(value),
       operation: PinProtectionOperation.Unlock,
@@ -374,6 +340,9 @@ controls, messages and Rust/WASM calls live here once.
   }
 </script>
 
+<svelte:window onpagehide={forgetPin} />
+<svelte:document onvisibilitychange={forgetPin} />
+
 {#snippet noticeBlock()}
   <div id="device-protection-notice" class="device-protection-notice">
     {#if notice.kind === DeviceProtectionNoticeKind.Shown}
@@ -395,56 +364,7 @@ controls, messages and Rust/WASM calls live here once.
   {translatePlain(DeviceProtectionCopy.description(copyRequest))}
 </p>
 
-{#if stage === DeviceProtectionStage.PinSetup}
-  <form class="device-protection-form" onsubmit={createPin}>
-    <div class="field-group">
-      <Label variant="plain" for="device-protection-pin">
-        {translatePlain(I18N_KEYS.DeviceProtectionPinLabel)}
-      </Label>
-      <Input
-        variant="plain"
-        id="device-protection-pin"
-        type="password"
-        inputmode="numeric"
-        autocomplete="new-password"
-        bind:value={pin}
-        readonly={pending}
-        aria-describedby="device-protection-notice"
-        data-testid="device-protection-pin-input"
-        {@attach focus.enter}
-      />
-    </div>
-    <div class="field-group">
-      <Label variant="plain" for="device-protection-pin-confirm">
-        {translatePlain(I18N_KEYS.DeviceProtectionPinConfirmLabel)}
-      </Label>
-      <Input
-        variant="plain"
-        id="device-protection-pin-confirm"
-        type="password"
-        inputmode="numeric"
-        autocomplete="new-password"
-        bind:value={pinConfirm}
-        readonly={pending}
-        aria-describedby="device-protection-notice"
-        data-testid="device-protection-pin-confirm"
-      />
-    </div>
-    <p class="field-hint">
-      {translatePlain(I18N_KEYS.DeviceProtectionPinSecurityNote)}
-    </p>
-    {@render noticeBlock()}
-    <Button
-      variant="plain"
-      type="submit"
-      aria-disabled={pending}
-      aria-busy={pending}
-      data-testid="device-protection-pin-setup-btn"
-    >
-      {actionLabel(I18N_KEYS.DeviceProtectionPinSetupAction)}
-    </Button>
-  </form>
-{:else if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
+{#if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
   <Button
     variant="plain"
     aria-disabled={pending}

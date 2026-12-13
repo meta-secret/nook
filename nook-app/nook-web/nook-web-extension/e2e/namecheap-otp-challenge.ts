@@ -7,15 +7,15 @@ import {
 } from '@playwright/test'
 import { Effect } from 'effect'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultAuthenticator,
-  unlockExtensionPopupPin,
-} from './helpers/paired-pin-extension'
+  unlockExtensionPopupPasskey,
+} from './helpers/paired-passkey-extension'
 import { NamecheapSidePanelFill } from './namecheap-side-panel-fill'
 import { RealSidePanel } from './helpers/real-side-panel'
 
 type NamecheapOtpEnvironment = Awaited<
-  ReturnType<typeof launchPairedPinExtension>
+  ReturnType<typeof launchPairedPasskeyExtension>
 >
 type NamecheapOtpScenarioContext = { readonly self: NamecheapOtpScenario }
 type NamecheapOtpDocumentResponse = Parameters<Route['fulfill']>[0]
@@ -34,7 +34,7 @@ export class NamecheapOtpScenario {
   run(): Promise<void> {
     return Effect.runPromise(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => launchPairedPinExtension(this.testInfo)),
+        Effect.tryPromise(() => launchPairedPasskeyExtension(this.testInfo)),
         this.exercise.bind(this),
         (paired) =>
           Effect.tryPromise(paired.context.close.bind(paired.context)),
@@ -45,7 +45,7 @@ export class NamecheapOtpScenario {
   runSidePanelFill(): Promise<void> {
     return Effect.runPromise(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => launchPairedPinExtension(this.testInfo)),
+        Effect.tryPromise(() => launchPairedPasskeyExtension(this.testInfo)),
         this.exerciseSidePanel.bind(this),
         (paired) =>
           Effect.tryPromise(paired.context.close.bind(paired.context)),
@@ -58,7 +58,7 @@ export class NamecheapOtpScenario {
     function* (paired: NamecheapOtpEnvironment) {
       yield* this.saveSidePanelAuthenticator(paired.vaultPage)
       yield* Effect.tryPromise(() =>
-        unlockExtensionPopupPin(paired.context, paired.extensionId),
+        unlockExtensionPopupPasskey(paired.context, paired.extensionId),
       )
       const [worker] = paired.context.serviceWorkers()
       switch (true) {

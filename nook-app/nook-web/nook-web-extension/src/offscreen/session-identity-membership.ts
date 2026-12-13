@@ -148,7 +148,7 @@ export async function refreshExtensionIdentityVaults({
 
 /**
  * Start connecting one more identity. Rust decides whether the unlocked
- * app key joins it or a new local identity is staged, whose passkey or PIN
+ * app key joins it or a new local identity is staged, whose passkey
  * setup then creates the app key the approval is sealed to.
  */
 export async function beginExtensionIdentityConnection({

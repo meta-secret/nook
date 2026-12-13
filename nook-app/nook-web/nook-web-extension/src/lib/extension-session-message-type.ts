@@ -10,7 +10,6 @@ export const ExtensionSessionMessageType = {
   RecoverPasskey: 'nook:extension-session-recover-passkey',
   UnlockOptions: 'nook:extension-session-unlock-options',
   UnlockPasskey: 'nook:extension-session-unlock-passkey',
-  CreatePin: 'nook:extension-session-create-pin',
   UnlockPin: 'nook:extension-session-unlock-pin',
   ImportVault: 'nook:extension-session-import-vault',
   JoinIdentity: 'nook:extension-session-join-identity',

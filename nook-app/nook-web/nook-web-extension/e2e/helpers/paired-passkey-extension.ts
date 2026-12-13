@@ -12,11 +12,7 @@ import { installMockPasskeyRuntime } from '../../../nook-web-app/e2e/passkey-moc
 import { openVaultPage } from '../../../nook-web-app/e2e/helpers/workspace-navigation'
 import { belongs_to_simple_vault } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { resolveExtensionVaultTarget } from '../../scripts/vault-target'
-import { MOCK_AUTH_DEFAULT_PIN } from '../mock-auth'
-import {
-  ensurePinProtectedPopup,
-  installForcePinDeviceProtection,
-} from './pin-device'
+import { ensurePasskeyProtectedPopup } from './passkey-device'
 import {
   approveExtensionConnect,
   createWebsiteIdentityForConnect,
@@ -53,7 +49,7 @@ type SessionLockResponse = {
   reason?: string
 }
 
-export type PairedPinExtension = {
+export type PairedPasskeyExtension = {
   context: BrowserContext
   /** The browser profile; the real side panel is reached through it. */
   userDataDir: string
@@ -115,12 +111,11 @@ export async function exerciseConcurrentSessionStatus({
   }, requestCount)
 }
 
-export async function launchPairedPinExtension(
+export async function launchPairedPasskeyExtension(
   testInfo: TestInfo,
-  options?: { vaultName?: string; pin?: string },
-): Promise<PairedPinExtension> {
+  options?: { vaultName?: string },
+): Promise<PairedPasskeyExtension> {
   const [vaultName = 'Mock auth vault'] = [options?.vaultName]
-  const [pin = MOCK_AUTH_DEFAULT_PIN] = [options?.pin]
   await companionWasmReady
   const { simpleVaultBaseUrl } = resolveExtensionVaultTarget(
     process.env.NOOK_EXTENSION_E2E_SIMPLE_VAULT_URL ||
@@ -128,7 +123,7 @@ export async function launchPairedPinExtension(
       LOCAL_E2E_SIMPLE_VAULT_URL,
   )
 
-  const userDataDir = testInfo.outputPath('chromium-profile-pin')
+  const userDataDir = testInfo.outputPath('chromium-profile-passkey')
   await mkdir(userDataDir, { recursive: true })
 
   const context = await chromium.launchPersistentContext(userDataDir, {
@@ -145,16 +140,14 @@ export async function launchPairedPinExtension(
   })
   try {
     reportExtensionBrowserErrors(context)
-    // Vault pages need a WebAuthn mock so LoginGate can boot under Chromium e2e.
-    // Extension pages then force-hide PublicKeyCredential to take the PIN path.
+    // Both origins exercise the production passkey flow through WebAuthn.
     await context.addInitScript(installMockPasskeyRuntime)
-    await context.addInitScript(installForcePinDeviceProtection)
 
     const worker = await getServiceWorker(context)
     const extensionId = new URL(worker.url()).host
     const popupPage = await context.newPage()
     await popupPage.goto(`chrome-extension://${extensionId}/popup/index.html`)
-    await ensurePinProtectedPopup(popupPage, pin)
+    await ensurePasskeyProtectedPopup(popupPage)
 
     const [simplePage] = await Promise.all([
       context.waitForEvent('page', { timeout: EXTENSION_TIMEOUT_MS }),
@@ -191,7 +184,6 @@ export async function launchPairedPinExtension(
     }
 
     if (!(await consent.isVisible())) {
-      // The website's own passkey makes its key; the extension keeps its PIN.
       await createWebsiteIdentityForConnect(simplePage, vaultName)
     }
     await approveExtensionConnect(simplePage)
@@ -250,7 +242,7 @@ export async function saveVaultLogin(
   ).toBeVisible({ timeout: 15_000 })
   const context = vaultPage.context()
   const extensionId = new URL((await getServiceWorker(context)).url()).host
-  await unlockExtensionPopupPin(context, extensionId)
+  await unlockExtensionPopupPasskey(context, extensionId)
 }
 
 export async function saveVaultAuthenticator(
@@ -276,7 +268,7 @@ export async function saveVaultAuthenticator(
   ).toBeVisible({ timeout: 15_000 })
   const context = vaultPage.context()
   const extensionId = new URL((await getServiceWorker(context)).url()).host
-  await unlockExtensionPopupPin(context, extensionId)
+  await unlockExtensionPopupPasskey(context, extensionId)
 }
 
 /** Force-lock the extension device session (same path as idle expiry). */
@@ -361,11 +353,11 @@ export async function lockExtensionSession(
 export async function waitForExtensionPopupEntrySurface(
   popupPage: Page,
 ): Promise<void> {
-  const pinUnlock = popupPage.getByTestId('device-protection-pin-unlock-btn')
+  const passkeyUnlock = popupPage.getByTestId('device-protection-unlock-btn')
   const companionHome = popupPage.getByTestId('extension-toolbar-menu')
   const runtimeError = popupPage.getByTestId('extension-runtime-error')
   await expect(
-    pinUnlock.or(companionHome).or(runtimeError).first(),
+    passkeyUnlock.or(companionHome).or(runtimeError).first(),
   ).toBeVisible({ timeout: EXTENSION_TIMEOUT_MS })
 
   if (await runtimeError.isVisible()) {
@@ -378,16 +370,15 @@ export async function waitForExtensionPopupEntrySurface(
   }
 }
 
-export async function unlockExtensionPopupPin(
+export async function unlockExtensionPopupPasskey(
   context: BrowserContext,
   extensionId: string,
-  pin = MOCK_AUTH_DEFAULT_PIN,
 ): Promise<void> {
   const popupPage = await context.newPage()
   try {
     await popupPage.goto(`chrome-extension://${extensionId}/popup/index.html`)
     await waitForExtensionPopupEntrySurface(popupPage)
-    await ensurePinProtectedPopup(popupPage, pin)
+    await ensurePasskeyProtectedPopup(popupPage)
   } finally {
     await popupPage.close()
   }

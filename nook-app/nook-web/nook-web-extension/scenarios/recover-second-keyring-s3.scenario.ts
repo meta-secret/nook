@@ -12,13 +12,13 @@ import {
   uniqueS3KeyPrefix,
   type E2eS3Location,
 } from '../../nook-web-app/e2e/helpers'
-import { MOCK_AUTH_DEFAULT_PIN } from '../e2e/mock-auth/accounts'
 import { firstPage } from './dev-browser'
 import {
-  protectWithPin,
+  protectWithPasskey,
   runScenario,
+  reopenAndUnlockKeyring,
   saveLogin,
-  startVaultWithPin,
+  startVaultWithPasskey,
 } from './steps'
 
 /** The keyring card the recovery screen lists for the kept vault. */
@@ -54,19 +54,7 @@ async function recoverFromS3(
   await connectS3OnRecoveryScreen(page, location)
 }
 
-/** Reopen the app and unlock this browser's own keyring with its PIN. */
-async function reopenAndUnlock(page: Page): Promise<void> {
-  await page.goto('/app/')
-  const pin = page.getByTestId('card-pin-input')
-  const unlock = page.getByTestId('identity-unlock').first()
-  await expect(pin.or(unlock).first()).toBeVisible()
-  if (!(await pin.isVisible())) await unlock.click()
-  await pin.fill(MOCK_AUTH_DEFAULT_PIN)
-  await page.getByTestId('card-pin-submit').click()
-  await expect(pin).toHaveCount(0)
-}
-
-// Two devices. The first keeps a PIN-protected keyring on the local S3
+// Two devices. The first keeps a passkey-protected keyring on the local S3
 // server with one vault and a login. The second already has a keyring of its
 // own, with a vault open, and brings the first device's keyring in with
 // Recover keyring: it asks to join, is approved, and finishes joining. That
@@ -86,7 +74,7 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
     const vault = await firstPage(first)
     let storeId = ''
     await devices.step('first device: S3 keyring with a login', async () => {
-      await startVaultWithPin(first)
+      await startVaultWithPasskey(first)
       await connectS3InFirstRun(vault, location, 'S3 keyring')
       await openVaultPage(vault)
       await saveLogin(vault)
@@ -98,7 +86,7 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
     await devices.step(
       'second device: its own keyring with a vault open',
       async () => {
-        await startVaultWithPin(second)
+        await startVaultWithPasskey(second)
         await createFirstLocalVault(joiner, 'Own keyring')
         await saveLogin(joiner)
       },
@@ -109,14 +97,13 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
         await recoverFromS3(joiner, joinerLocation)
         await expect(listedKeyring(joiner, storeId)).toBeVisible()
         await applyDecision(joiner, storeId, 'askToJoin')
-        // Asking needs this browser's device key: its PIN unlocks it.
+        // Asking needs this browser's device key: its passkey unlocks it.
         const prepare = joiner.getByRole('dialog', {
           name: 'Prepare this browser',
         })
-        await prepare.getByRole('textbox').fill(MOCK_AUTH_DEFAULT_PIN)
-        await prepare.getByRole('button', { name: /^Continue/ }).click()
-        // Each keyring has its own key: a PIN key for the joined one.
-        await protectWithPin(joiner)
+        await prepare.getByTestId('device-protection-unlock-btn').click()
+        // Each keyring has its own key: a passkey for the joined one.
+        await protectWithPasskey(joiner)
         // The key ceremony returns to the provider choice: connect again.
         await connectS3OnRecoveryScreen(joiner, joinerLocation)
         await expect(listedKeyring(joiner, storeId)).toHaveAttribute(
@@ -136,7 +123,7 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
     await devices.step(
       'second device: finishes joining from Recover keyring',
       async () => {
-        await reopenAndUnlock(joiner)
+        await reopenAndUnlockKeyring(joiner)
         await recoverFromS3(joiner, joinerLocation)
         await expect(listedKeyring(joiner, storeId)).toHaveAttribute(
           'data-standing',

@@ -135,7 +135,6 @@ class InstalledVaultEventLogListenerFixture {
       case ExtensionSessionMessageType.RecoverPasskey:
       case ExtensionSessionMessageType.UnlockOptions:
       case ExtensionSessionMessageType.UnlockPasskey:
-      case ExtensionSessionMessageType.CreatePin:
       case ExtensionSessionMessageType.UnlockPin:
       case ExtensionSessionMessageType.ImportVault:
       case ExtensionSessionMessageType.JoinIdentity:
@@ -204,7 +203,6 @@ class InstalledVaultEventLogListenerFixture {
       case ExtensionSessionMessageType.RecoverPasskey:
       case ExtensionSessionMessageType.UnlockOptions:
       case ExtensionSessionMessageType.UnlockPasskey:
-      case ExtensionSessionMessageType.CreatePin:
       case ExtensionSessionMessageType.UnlockPin:
       case ExtensionSessionMessageType.ImportVault:
       case ExtensionSessionMessageType.JoinIdentity:

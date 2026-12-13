@@ -4,20 +4,19 @@ import {
   openIdentitiesPage,
   openStoreId,
 } from '../../nook-web-app/e2e/helpers'
-import { MOCK_AUTH_DEFAULT_PIN } from '../e2e/mock-auth/accounts'
 import { firstPage } from './dev-browser'
 import {
-  protectWithPin,
+  protectWithPasskey,
   runScenario,
   saveLogin,
-  startVaultWithPin,
+  startVaultWithPasskey,
 } from './steps'
 
 function keyringCard(page: Page, name: string) {
   return page.getByRole('article', { name })
 }
 
-/** Switch to a keyring on this browser and unlock it with its PIN. */
+/** Switch to a keyring on this browser and unlock it with its passkey. */
 async function useKeyring(page: Page, name: string): Promise<void> {
   await openIdentitiesPage(page)
   const card = keyringCard(page, name)
@@ -33,8 +32,6 @@ async function useKeyring(page: Page, name: string): Promise<void> {
   await expect(page.getByTestId('identity-card')).toHaveCount(1)
   await expect(card).toHaveAttribute('data-status', 'locked')
   await card.getByTestId('identity-unlock').click()
-  await card.getByTestId('card-pin-input').fill(MOCK_AUTH_DEFAULT_PIN)
-  await card.getByTestId('card-pin-submit').click()
   await expect(card).toHaveAttribute('data-status', 'unlocked')
 }
 
@@ -56,7 +53,7 @@ async function openVaultFromCard(
 }
 
 // One browser with two keyrings, each holding a vault, each protected with
-// the scenario PIN. Switching between them and opening each one's vault
+// its own passkey. Switching between them and opening each one's vault
 // from its card uses that keyring's own key: neither vault is refused.
 test('two keyrings on one browser each open their own vault', async () => {
   await runScenario(async (devices) => {
@@ -65,7 +62,7 @@ test('two keyrings on one browser each open their own vault', async () => {
     let firstStoreId = ''
     let tripStoreId = ''
     await devices.step('first keyring with a vault', async () => {
-      await startVaultWithPin(browser)
+      await startVaultWithPasskey(browser)
       await createFirstLocalVault(page, 'First')
       await saveLogin(page)
       firstStoreId = await openStoreId(page)
@@ -76,7 +73,7 @@ test('two keyrings on one browser each open their own vault', async () => {
       await page.getByTestId('identity-new').click()
       await page.getByTestId('new-identity-name-input').fill('Work')
       await page.getByTestId('new-identity-continue').click()
-      await protectWithPin(page)
+      await protectWithPasskey(page)
       await expect(page.getByTestId('new-identity-ready')).toBeVisible()
       await page.getByTestId('new-identity-vault-input').fill('Trip')
       await page.getByTestId('new-identity-create-vault').click()

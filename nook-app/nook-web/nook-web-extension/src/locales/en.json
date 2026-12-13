@@ -72,8 +72,6 @@
       "unlock_title": "Unlock this extension",
       "unlock_description": "Use the passkey you connected.",
       "unlock_action": "Unlock",
-      "pin_setup_title": "Protect it with a PIN",
-      "pin_setup_description": "A PIN or passphrase becomes the key to this extension.",
       "pin_unlock_description": "Enter its PIN or passphrase.",
       "identity_key_title": "Add a key for the next keyring",
       "identity_key_description": "Each keyring connects through its own key, as on the Nook web app. Create one for the keyring you are connecting; your other keyrings stay as they are.",

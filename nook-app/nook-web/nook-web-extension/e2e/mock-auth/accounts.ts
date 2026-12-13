@@ -27,8 +27,6 @@ export const MOCK_AUTH_ACCOUNTS: readonly MockAuthAccount[] = [
 /** Second TOTP seed for multi-authenticator chooser coverage. */
 export const MOCK_AUTH_SECOND_TOTP_SECRET = 'GEZDGNBVGY3TQOJQ'
 
-export const MOCK_AUTH_DEFAULT_PIN = '123456'
-
 export enum MockAuthAccountLookupKind {
   Missing = 'missing',
   Found = 'found',

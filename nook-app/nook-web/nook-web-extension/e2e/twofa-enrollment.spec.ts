@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { readExtensionPairingStorage } from './helpers/extension-pairing-storage'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultLogin,
-} from './helpers/paired-pin-extension'
+} from './helpers/paired-passkey-extension'
 import { startMockAuthServer } from './mock-auth'
 import { ExtensionConnectScope } from '../../nook-web-shared/src/extension/extension-connect-scope'
 import { WebsiteAuthenticatorBackupAttachMessageMode } from '../src/lib/enrollment-messages'
@@ -32,7 +32,9 @@ type ExtensionPairingSessionGrantParse =
 
 class TwoFactorEnrollmentScenario {
   async listExtensionAuthenticators(
-    context: Awaited<ReturnType<typeof launchPairedPinExtension>>['context'],
+    context: Awaited<
+      ReturnType<typeof launchPairedPasskeyExtension>
+    >['context'],
   ): Promise<Array<{ issuer: string; account: string }>> {
     const [availableWorker] = context.serviceWorkers()
     const worker = availableWorker
@@ -303,7 +305,7 @@ class TwoFactorEnrollmentScenario {
 }
 
 type MalformedBackupCodeReplaceAttemptArgs = {
-  context: Awaited<ReturnType<typeof launchPairedPinExtension>>['context']
+  context: Awaited<ReturnType<typeof launchPairedPasskeyExtension>>['context']
   account: string
 }
 
@@ -333,7 +335,7 @@ test.describe('Browser 2FA enrollment', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Landing artwork vault',
     })
     try {
@@ -375,7 +377,7 @@ test.describe('Browser 2FA enrollment', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Landing login artwork vault',
     })
     try {
@@ -425,7 +427,7 @@ test.describe('Browser 2FA enrollment', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Enrollment QR cancel vault',
     })
     try {
@@ -475,7 +477,7 @@ test.describe('Browser 2FA enrollment', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Enrollment ceremony vault',
     })
     try {
@@ -562,7 +564,7 @@ test.describe('Browser 2FA enrollment', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Enrollment backup vault',
     })
     try {

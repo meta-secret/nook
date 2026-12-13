@@ -254,7 +254,6 @@ const sensitiveSessionFields: Readonly<
   [ExtensionSessionMessageType.UnlockPasskey]: [
     ExtensionSessionSensitiveField.PrfOutput,
   ],
-  [ExtensionSessionMessageType.CreatePin]: [ExtensionSessionSensitiveField.Pin],
   [ExtensionSessionMessageType.UnlockPin]: [ExtensionSessionSensitiveField.Pin],
   [ExtensionSessionMessageType.ImportVault]: [],
   [ExtensionSessionMessageType.JoinIdentity]: [],

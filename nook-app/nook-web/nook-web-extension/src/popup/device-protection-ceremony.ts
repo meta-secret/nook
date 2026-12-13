@@ -24,15 +24,12 @@ import { DeviceActionFollowUp } from './popup-app-state'
 
 /**
  * The extension's device-protection ceremony: set up its key with an
- * existing passkey (the default), a new passkey (explicit) or a PIN, and
- * unlock it again. The Nook tab and the side panel render this one
- * ceremony; each surface only frames it.
+ * existing or new passkey. Existing PIN-protected devices can still unlock.
+ * The Nook tab and side panel render the same ceremony.
  */
 export enum DeviceProtectionStage {
   /** No key yet: authenticate with an existing passkey or create one. */
   Setup = 'setup',
-  /** Passkeys cannot protect this browser: a PIN or passphrase does. */
-  PinSetup = 'pin-setup',
   PinUnlock = 'pin-unlock',
   PasskeyUnlock = 'passkey-unlock',
 }
@@ -96,8 +93,6 @@ export class DeviceProtectionStageMap {
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Plaintext:
         return DeviceProtectionStage.Setup
-      case DeviceProtectionStatus.PinSetup:
-        return DeviceProtectionStage.PinSetup
       case DeviceProtectionStatus.Pin:
         return DeviceProtectionStage.PinUnlock
       // A status the ceremony cannot set up asks for the connected passkey,
@@ -116,7 +111,6 @@ export class DeviceProtectionStageMap {
     stage: DeviceProtectionStage,
   ): DeviceProtectionNoticePlace {
     switch (stage) {
-      case DeviceProtectionStage.PinSetup:
       case DeviceProtectionStage.PinUnlock:
         return DeviceProtectionNoticePlace.InForm
       case DeviceProtectionStage.Setup:
@@ -127,7 +121,6 @@ export class DeviceProtectionStageMap {
 
   static keyKind(stage: DeviceProtectionStage): DeviceProtectionKeyKind {
     switch (stage) {
-      case DeviceProtectionStage.PinSetup:
       case DeviceProtectionStage.PinUnlock:
         return DeviceProtectionKeyKind.Pin
       case DeviceProtectionStage.Setup:
@@ -139,7 +132,6 @@ export class DeviceProtectionStageMap {
   static phase(stage: DeviceProtectionStage): DeviceProtectionPhase {
     switch (stage) {
       case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PinSetup:
         return DeviceProtectionPhase.Setup
       case DeviceProtectionStage.PinUnlock:
       case DeviceProtectionStage.PasskeyUnlock:
@@ -167,14 +159,6 @@ export class DeviceProtectionCopy {
 
   static title(request: DeviceProtectionCopyRequest): I18nKey {
     const { stage, purpose, workflow } = request
-    switch (stage) {
-      case DeviceProtectionStage.PinSetup:
-        return I18N_KEYS.ExtensionDeviceSetupPinSetupTitle
-      case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PinUnlock:
-      case DeviceProtectionStage.PasskeyUnlock:
-        break
-    }
     switch (purpose) {
       case DeviceProtectionPurposeKind.IdentityKey:
         return I18N_KEYS.ExtensionDeviceSetupIdentityKeyTitle
@@ -199,8 +183,6 @@ export class DeviceProtectionCopy {
         break
     }
     switch (stage) {
-      case DeviceProtectionStage.PinSetup:
-        return I18N_KEYS.ExtensionDeviceSetupPinSetupDescription
       case DeviceProtectionStage.PinUnlock:
         return I18N_KEYS.ExtensionDeviceSetupPinUnlockDescription
       case DeviceProtectionStage.PasskeyUnlock:
@@ -236,8 +218,6 @@ export class DeviceProtectionCopy {
 }
 
 export enum DeviceProtectionFailureKind {
-  /** Passkeys cannot protect this browser: offer the PIN instead. */
-  PinFallback = 'pin-fallback',
   /** Stay on the stage and say why. */
   Message = 'message',
   /** The browser closed the passkey prompt or found nothing to offer:
@@ -245,17 +225,10 @@ export enum DeviceProtectionFailureKind {
   NotAllowed = 'not-allowed',
 }
 
-export type DeviceProtectionFailure =
-  | {
-      readonly kind: DeviceProtectionFailureKind.PinFallback
-      readonly notice: MessageKey
-    }
-  | {
-      readonly kind:
-        | DeviceProtectionFailureKind.Message
-        | DeviceProtectionFailureKind.NotAllowed
-      readonly message: MessageKey
-    }
+export type DeviceProtectionFailure = {
+  readonly kind: DeviceProtectionFailureKind
+  readonly message: MessageKey
+}
 
 /** What a passkey step does when the browser did not let it finish. */
 export enum PasskeyNotAllowedReaction {
@@ -356,7 +329,6 @@ export enum DeviceProtectionNoticePlace {
 }
 
 export enum PinProtectionOperation {
-  Setup = 'pinSetup',
   Unlock = 'pinUnlock',
 }
 
@@ -365,7 +337,7 @@ export type DeviceProtectionFailureRequest = {
   readonly operation: PasskeyAction | PinProtectionOperation
 }
 
-/** The UI owns its step. Only Rust decides which passkey failures offer a PIN. */
+/** The UI owns its step. Rust selects the localized failure message. */
 export class DeviceProtectionFailureMap {
   private constructor() {}
 
@@ -397,16 +369,9 @@ export class DeviceProtectionFailureMap {
         failure = reported
     }
     switch (operation) {
-      case PinProtectionOperation.Setup:
       case PinProtectionOperation.Unlock: {
-        const keys = {
-          [PinProtectionOperation.Setup]:
-            I18N_KEYS.DeviceProtectionPinSetupFailed,
-          [PinProtectionOperation.Unlock]:
-            I18N_KEYS.DeviceProtectionPinUnlockFailed,
-        }
         const request: FailureReportRequest = {
-          operation: keys[operation],
+          operation: I18N_KEYS.DeviceProtectionPinUnlockFailed,
           failure,
         }
         return {
@@ -424,11 +389,6 @@ export class DeviceProtectionFailureMap {
         }
         const report = passkey_failure_report(request)
         switch (report.disposition) {
-          case 'offerPin':
-            return {
-              kind: DeviceProtectionFailureKind.PinFallback,
-              notice: report.messageKey,
-            }
           case 'notAllowed':
             return {
               kind: DeviceProtectionFailureKind.NotAllowed,

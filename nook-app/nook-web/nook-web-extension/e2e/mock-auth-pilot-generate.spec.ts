@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { launchPairedPinExtension } from './helpers/paired-pin-extension'
+import { launchPairedPasskeyExtension } from './helpers/paired-passkey-extension'
 import {
   expectLoginSaved,
   signInAndSaveMockLogin,
 } from './helpers/mock-auth-login'
 import { startMockAuthServer } from './mock-auth'
 
-test.describe('PIN Pilot generate password', () => {
+test.describe('Passkey Pilot generate password', () => {
   test.describe.configure({ timeout: 180_000 })
 
   test('generates and fills signup new-password fields', async ({
@@ -15,7 +15,7 @@ test.describe('PIN Pilot generate password', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth generate-signup vault',
     })
     try {
@@ -57,7 +57,7 @@ test.describe('PIN Pilot generate password', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth generate-change vault',
     })
     try {

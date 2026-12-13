@@ -52,9 +52,6 @@ describe('device-protection ceremony stages', () => {
     expect(
       DeviceProtectionStageMap.from(DeviceProtectionStatus.Plaintext),
     ).toBe(DeviceProtectionStage.Setup)
-    expect(DeviceProtectionStageMap.from(DeviceProtectionStatus.PinSetup)).toBe(
-      DeviceProtectionStage.PinSetup,
-    )
     expect(DeviceProtectionStageMap.from(DeviceProtectionStatus.Pin)).toBe(
       DeviceProtectionStage.PinUnlock,
     )
@@ -68,12 +65,9 @@ describe('device-protection ceremony stages', () => {
       DeviceProtectionKeyKind.Passkey,
     )
     expect(
-      DeviceProtectionStageMap.keyKind(DeviceProtectionStage.PinSetup),
-    ).toBe(DeviceProtectionKeyKind.Pin)
-    expect(
       DeviceProtectionStageMap.keyKind(DeviceProtectionStage.PinUnlock),
     ).toBe(DeviceProtectionKeyKind.Pin)
-    expect(DeviceProtectionStageMap.phase(DeviceProtectionStage.PinSetup)).toBe(
+    expect(DeviceProtectionStageMap.phase(DeviceProtectionStage.Setup)).toBe(
       DeviceProtectionPhase.Setup,
     )
     expect(
@@ -100,9 +94,6 @@ describe('device-protection ceremony messages and focus', () => {
   test('a PIN form shows its message by the field; passkey stages under the button', () => {
     expect(
       DeviceProtectionStageMap.noticePlace(DeviceProtectionStage.PinUnlock),
-    ).toBe(DeviceProtectionNoticePlace.InForm)
-    expect(
-      DeviceProtectionStageMap.noticePlace(DeviceProtectionStage.PinSetup),
     ).toBe(DeviceProtectionNoticePlace.InForm)
     expect(
       DeviceProtectionStageMap.noticePlace(DeviceProtectionStage.PasskeyUnlock),
@@ -180,23 +171,15 @@ describe('device-protection ceremony copy', () => {
     )
   })
 
-  test('a PIN fallback is titled as PIN setup, also for the next identity', () => {
-    const pinSetup: DeviceProtectionCopyRequest = {
-      stage: DeviceProtectionStage.PinSetup,
+  test('a new identity has its own passkey setup', () => {
+    const identityKey: DeviceProtectionCopyRequest = {
+      stage: DeviceProtectionStage.Setup,
       purpose: DeviceProtectionPurposeKind.IdentityKey,
       workflow: DeviceProtectionSetupWorkflow.Create,
     }
-    expect(DeviceProtectionCopy.title(pinSetup)).toBe(
-      I18N_KEYS.ExtensionDeviceSetupPinSetupTitle,
-    )
-    // The explanation stays about the next identity's own key.
-    expect(DeviceProtectionCopy.description(pinSetup)).toBe(
+    expect(DeviceProtectionCopy.description(identityKey)).toBe(
       I18N_KEYS.ExtensionDeviceSetupIdentityKeyDescription,
     )
-    const identityKey: DeviceProtectionCopyRequest = {
-      ...pinSetup,
-      stage: DeviceProtectionStage.Setup,
-    }
     expect(DeviceProtectionCopy.title(identityKey)).toBe(
       I18N_KEYS.ExtensionDeviceSetupIdentityKeyTitle,
     )
@@ -268,23 +251,22 @@ describe('device-protection ceremony failures', () => {
     }
   })
 
-  test('a browser without passkeys or PRF moves to the PIN', () => {
-    const unavailable: DeviceProtectionFailureRequest = {
-      reported: PasskeyCeremonyFailure.unavailable().failure,
-      operation: 'create',
+  test('missing WebAuthn or PRF blocks setup and recovery in place', () => {
+    for (const operation of ['create', 'recover'] as const) {
+      for (const refusal of [
+        PasskeyCeremonyFailure.unavailable(),
+        PasskeyCeremonyFailure.missingPrf(),
+      ]) {
+        const request: DeviceProtectionFailureRequest = {
+          reported: refusal.failure,
+          operation,
+        }
+        expect(DeviceProtectionFailureMap.from(request)).toEqual({
+          kind: DeviceProtectionFailureKind.Message,
+          message: I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
+        })
+      }
     }
-    expect(DeviceProtectionFailureMap.from(unavailable)).toEqual({
-      kind: DeviceProtectionFailureKind.PinFallback,
-      notice: I18N_KEYS.DeviceProtectionPasskeyUnavailablePinFallbackReady,
-    })
-    const noPrf: DeviceProtectionFailureRequest = {
-      reported: PasskeyCeremonyFailure.missingPrf().failure,
-      operation: 'create',
-    }
-    expect(DeviceProtectionFailureMap.from(noPrf)).toEqual({
-      kind: DeviceProtectionFailureKind.PinFallback,
-      notice: I18N_KEYS.DeviceProtectionPinFallbackReady,
-    })
   })
 
   test('a missing passkey at unlock never changes device protection', () => {
