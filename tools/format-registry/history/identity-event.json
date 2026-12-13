@@ -9,7 +9,7 @@
     "version": "2.0.0",
     "previousVersion": "1.0.0",
     "operation": "changed",
-    "summary": "V2 keeps the integer envelope version outside the signed body. Optional evidence uses a version tag and a data field. Readers accept untagged events, the earlier 2.0.0 draft and legacy nested arrays without changing signed bytes.",
+    "summary": "The V2 envelope holds body, signature and provenance under data. Provenance has its own version tag and explicitly represents unrecorded evidence. Readers preserve the signed bytes of original V1 events.",
     "details": []
   }
 ]

@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "The identity envelope carries integer version 2 outside the signed body. Optional site evidence and its relying party observation each use a version tag and a data field. Readers accept untagged events, the earlier 2.0.0 draft and legacy nested arrays without changing either actor signature.",
+    "summary": "The V2 identity event stores its signed body, signature and versioned provenance under data. Provenance explicitly records whether the actor supplied evidence. Readers accept original untagged events without changing signed bytes.",
     "enumChanges": [
       {
         "operation": "added",
@@ -11,7 +11,7 @@
           "Recorded"
         ],
         "before": "The event envelope holds only the signed body and its signature.",
-        "after": "An optional second actor signature binds provenance to the same event ID."
+        "after": "Every event includes versioned provenance. When evidence is recorded, a second actor signature binds it to the same event ID."
       },
       {
         "operation": "added",

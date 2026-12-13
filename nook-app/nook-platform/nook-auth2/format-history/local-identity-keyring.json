@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "Keyring version 2 stores each wrapped app key in an object with version and data fields. Readers accept the original keyring and earlier draft arrays without changing wrapped keys or encrypted signing seeds.",
+    "summary": "The keyring uses a V2 version tag and stores its entries under data. Each wrapped app key has its own version tag. Readers preserve wrapped keys and encrypted signing seeds from V1 keyrings.",
     "enumChanges": [
       {
         "operation": "changed",

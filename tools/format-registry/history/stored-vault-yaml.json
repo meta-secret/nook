@@ -9,7 +9,7 @@
     "version": "2.0.0",
     "previousVersion": "1.0.0",
     "operation": "changed",
-    "summary": "Projection schema 2 uses named version and data fields for the store identity, vault name, architecture settings and record declarations. Readers accept earlier draft arrays and upgrade older projections without rewriting signed events.",
+    "summary": "The V2 envelope stores the projection under data. Store identity, vault name, architecture settings and record declarations use independent version tags. Readers upgrade schema 1 without rewriting signed events.",
     "details": []
   }
 ]
