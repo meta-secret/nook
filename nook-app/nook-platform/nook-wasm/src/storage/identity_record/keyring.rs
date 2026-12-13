@@ -5,12 +5,12 @@ use crate::storage::identity_log::{IdentityLogWrite, STORE_EVENTS};
 use crate::storage::identity_record::PreviousLocalSelection;
 use crate::storage::identity_record::StoredIdentityProtection;
 use crate::storage::indexed_db::StoredStringRecord;
-use nook_auth2::{LocalIdentityKeyringVersions, StoredLocalIdentityKeyring};
+use nook_auth2::LocalIdentityKeyringVersions;
 use nook_core::LocalIdentityProtection;
 
 use crate::NookDatabase;
 use crate::NookError;
-use nook_core::{IdentitySelection, LocalIdentityKeyring, MultiDeviceError};
+use nook_core::{IdentitySelection, LocalIdentityKeyring, MultiDeviceError, VaultGenerationValue};
 use rexie::TransactionMode;
 
 mod approved_join;
@@ -125,11 +125,9 @@ impl NookDatabase {
         })
         .await?
         {
-            StoredStringRecord::Stored(raw) => {
-                serde_json::from_str::<StoredLocalIdentityKeyring>(&raw)
-                    .map(LocalIdentityKeyring::from)
-                    .map_err(|_| NookError::IndexedDb("Local identity keyring decode error".into()))
-            }
+            StoredStringRecord::Stored(raw) => VaultGenerationValue::Text(raw)
+                .read_keyring()
+                .map_err(|_| NookError::IndexedDb("Local identity keyring decode error".into())),
             StoredStringRecord::MissingKey => Ok(LocalIdentityKeyring::empty()),
         }
     }

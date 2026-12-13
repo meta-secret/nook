@@ -9,13 +9,14 @@
 //! checks the staged image and guards publication against a changed source.
 
 mod fingerprint;
+mod keyring;
 mod migration;
 pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
-use nook_auth2::{IdentityDirectoryV1, StoredLocalIdentityKeyring};
+use nook_auth2::IdentityDirectoryV1;
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -25,8 +26,8 @@ use thiserror::Error;
 use tsify::Tsify;
 
 use crate::{
-    EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, LocalIdentityKeyring, StoreId,
-    VaultEvent, VaultFormatDocument, VaultStoreIdentity,
+    EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, StoreId, VaultEvent,
+    VaultFormatDocument, VaultStoreIdentity,
 };
 
 /// Format identity is independent of release and save revision. The normal
@@ -429,9 +430,7 @@ impl VaultGenerationImage {
             None => IdentityDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
-            let keyring = serde_json::from_str::<StoredLocalIdentityKeyring>(value.text()?)
-                .map(LocalIdentityKeyring::from)
-                .map_err(|_| invalid)?;
+            let keyring = value.read_keyring()?;
             for entry in keyring.entries() {
                 if !directory.identities().iter().any(|identity| {
                     &identity.identity_id == entry.identity_id()
@@ -814,8 +813,7 @@ mod tests {
             .find(|(key, _)| *key == "local_identity_keyring_v1")
             .ok_or(anyhow::anyhow!("keyring missing"))?;
         assert_eq!(value.text()?, KEYRING);
-        let stored: StoredLocalIdentityKeyring = serde_json::from_str(value.text()?)?;
-        let keyring = LocalIdentityKeyring::from(stored);
+        let keyring = value.read_keyring()?;
         let entry = keyring
             .entries()
             .first()
