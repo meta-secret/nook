@@ -3,7 +3,7 @@ import {
   extensionPairingStateQueryResponse,
   type ExtensionPairingStateQueryResponse,
 } from '../../lib/pairing-state'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 
 type RuntimeMessageListener = Parameters<
   typeof chrome.runtime.onMessage.addListener
@@ -18,7 +18,7 @@ interface PairingStateQueryContext {
  * keyring with no vault yet is not answered as no connection. */
 async function pairingStateQueryResponse(): Promise<ExtensionPairingStateQueryResponse> {
   const policy = await extensionPairingGrantPolicyReady
-  const stored = await extensionPairingIdentity.getPairingStorage()
+  const stored = await extensionPairingKeyring.getPairingStorage()
   return extensionPairingStateQueryResponse(policy.vaultConnection(stored))
 }
 

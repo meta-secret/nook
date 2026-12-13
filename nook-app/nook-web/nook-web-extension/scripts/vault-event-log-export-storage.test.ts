@@ -12,7 +12,7 @@ import {
   type ExtensionSessionTransportResult,
 } from '../src/background/service-worker/session-document'
 import type { ExtensionPairingItems } from '../src/background/pairing-grants'
-import { ExtensionPairingStorage } from '../src/background/service-worker/pairing-identity-storage'
+import { ExtensionPairingStorage } from '../src/background/service-worker/pairing-keyring-storage'
 import { backgroundVaultRuntime } from '../src/background/vault-runtime'
 import type {
   ExtensionVaultEventLogRequestMessage,

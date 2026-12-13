@@ -3,9 +3,9 @@ import initNookWasm, {
   configure_vault_application,
   VaultApplication,
   type AuthProvidersSnapshot,
-  type IdentityControlStanding,
-  type IdentityControlSnapshot,
-  type IdentityVaultPairingPlan,
+  type KeyringControlStanding,
+  type KeyringControlSnapshot,
+  type KeyringVaultPairingPlan,
   type NookPairedVaults,
   type NookStorageConnection,
   type StorageProvider,
@@ -13,11 +13,11 @@ import initNookWasm, {
 import { ExtensionSessionMessageType } from '../src/lib/extension-session-message-type'
 import { MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE } from '../src/offscreen/session-request-adapter'
 import {
-  beginExtensionIdentityConnection,
-  refreshExtensionIdentityVaults,
+  beginExtensionKeyringConnection,
+  refreshExtensionKeyringVaults,
   type ExtensionMembershipManager,
-  type RefreshExtensionIdentityVaultsRequest,
-} from '../src/offscreen/session-identity-membership'
+  type RefreshExtensionKeyringVaultsRequest,
+} from '../src/offscreen/session-keyring-membership'
 import { ProviderRowFixture } from './provider-row-fixture'
 import { localS3Credentials, LocalS3Identity } from './local-s3'
 
@@ -46,7 +46,7 @@ class MembershipManager {
   readonly paired: NookPairedVaults[] = []
   readonly started: string[] = []
   constructor(
-    private readonly standing: IdentityControlStanding,
+    private readonly standing: KeyringControlStanding,
     private readonly mounts: StorageProvider[],
     private readonly syncFails: boolean,
   ) {}
@@ -59,10 +59,10 @@ class MembershipManager {
     const manager: ExtensionMembershipManager = {
       load_auth_providers_snapshot: () =>
         Promise.resolve(this.snapshot(this.mounts)),
-      identity_control_snapshot: () => {
-        const identity: IdentityControlSnapshot = {
-          identityId: 'identity-family',
-          identityLabel: 'Family',
+      keyring_control_snapshot: () => {
+        const keyring: KeyringControlSnapshot = {
+          keyringId: 'identity-family',
+          keyringLabel: 'Family',
           standing: this.standing,
           members: [],
           devices: [],
@@ -74,11 +74,11 @@ class MembershipManager {
           mounts: [],
           recoveryPassphrases: [],
         }
-        return Promise.resolve(identity)
+        return Promise.resolve(keyring)
       },
-      identity_replication_providers: () =>
+      keyring_replication_providers: () =>
         Promise.resolve(this.snapshot(this.mounts)),
-      sync_identity_log_with_provider: (connection) => {
+      sync_keyring_log_with_provider: (connection) => {
         this.synced.push(connection)
         if (this.syncFails)
           return Promise.reject(new Error('GitHub authentication failed.'))
@@ -87,23 +87,23 @@ class MembershipManager {
           pushedNewEvents: false,
         })
       },
-      identity_vault_pairing_plan: (_providers, paired) => {
+      keyring_vault_pairing_plan: (_providers, paired) => {
         this.paired.push(paired)
-        const plan: IdentityVaultPairingPlan = {
-          identityId: 'identity-family',
-          identityLabel: 'Family',
+        const plan: KeyringVaultPairingPlan = {
+          keyringId: 'identity-family',
+          keyringLabel: 'Family',
           standing: this.standing,
           toPair: this.standing === 'member' ? ['store_later'] : [],
           awaitingGrant: this.standing === 'member' ? ['store_unshared'] : [],
         }
         return Promise.resolve(plan)
       },
-      begin_identity_connection: (label) => {
+      begin_keyring_connection: (label) => {
         this.started.push(label)
         return Promise.resolve('new-key-staged')
       },
-      cancel_local_identity_creation: () => {},
-      activate_local_identity_for_app_id: () => Promise.resolve(''),
+      cancel_local_keyring_creation: () => {},
+      activate_local_keyring_for_app_id: () => Promise.resolve(''),
     }
     return manager
   }
@@ -111,22 +111,22 @@ class MembershipManager {
 
 function refresh(
   manager: MembershipManager,
-): ReturnType<typeof refreshExtensionIdentityVaults> {
-  const request: RefreshExtensionIdentityVaultsRequest = {
+): ReturnType<typeof refreshExtensionKeyringVaults> {
+  const request: RefreshExtensionKeyringVaultsRequest = {
     manager: manager.manager(),
     message: {
-      type: ExtensionSessionMessageType.RefreshIdentityVaults,
+      type: ExtensionSessionMessageType.RefreshKeyringVaults,
       payload: {
         pairedVaultStoreIds: ['store_approved'],
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     },
   }
-  return refreshExtensionIdentityVaults(request)
+  return refreshExtensionKeyringVaults(request)
 }
 
-describe('refreshing the unlocked identity in the offscreen session', () => {
-  test('syncs the identity log through each provider, then plans pairing', async () => {
+describe('refreshing the unlocked keyring in the offscreen session', () => {
+  test('syncs the keyring log through each provider, then plans pairing', async () => {
     const manager = new MembershipManager('member', [githubProvider()], false)
 
     const refreshed = await refresh(manager)
@@ -142,14 +142,14 @@ describe('refreshing the unlocked identity in the offscreen session', () => {
     expect(refreshed._unsafeUnwrap()).toEqual({
       ok: true,
       standing: 'member',
-      identityLabel: 'Family',
+      keyringLabel: 'Family',
       toPair: ['store_later'],
       awaitingGrant: ['store_unshared'],
       mountProviderIds: ['github'],
     })
   })
 
-  test('syncs the identity log through an S3 mount and opens vaults through it', async () => {
+  test('syncs the keyring log through an S3 mount and opens vaults through it', async () => {
     const manager = new MembershipManager(
       'member',
       [ProviderRowFixture.s3(S3_SECRET)],
@@ -191,7 +191,7 @@ describe('refreshing the unlocked identity in the offscreen session', () => {
     })
   })
 
-  test('an extension that never joined an identity syncs nothing', async () => {
+  test('an extension that never joined a keyring syncs nothing', async () => {
     const manager = new MembershipManager(
       'notReplicated',
       [githubProvider()],
@@ -225,12 +225,12 @@ describe('refreshing the unlocked identity in the offscreen session', () => {
   })
 })
 
-test('connecting another identity reports how Rust starts it', async () => {
+test('connecting another keyring reports how Rust starts it', async () => {
   const manager = new MembershipManager('member', [], false)
-  const request: Parameters<typeof beginExtensionIdentityConnection>[0] = {
+  const request: Parameters<typeof beginExtensionKeyringConnection>[0] = {
     manager: manager.manager(),
     message: {
-      type: ExtensionSessionMessageType.BeginIdentityConnection,
+      type: ExtensionSessionMessageType.BeginKeyringConnection,
       payload: {
         label: 'Nook Extension',
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
@@ -238,7 +238,7 @@ test('connecting another identity reports how Rust starts it', async () => {
     },
   }
 
-  const started = await beginExtensionIdentityConnection(request)
+  const started = await beginExtensionKeyringConnection(request)
 
   expect(manager.started).toEqual(['Nook Extension'])
   expect(started._unsafeUnwrap()).toEqual({

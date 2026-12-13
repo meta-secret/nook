@@ -7,7 +7,7 @@
 //! them from authenticated catalog metadata; no password, TOTP seed, key, or
 //! passkey private data ever enters this contract). The service worker passes
 //! every vault's matches here with the page need the tab's content script
-//! reported. Rust presents one section per identity:vault, filters each
+//! reported. Rust presents one section per keyring:vault, filters each
 //! vault's matches by the kinds the page needs, orders sections and rows, and
 //! selects every translation key the panel shows, so TypeScript only renders
 //! the result.
@@ -57,17 +57,17 @@ pub struct SiteSecretSavedHost(String);
 #[serde(transparent)]
 pub struct SiteSecretVaultName(String);
 
-/// Identity name recorded in the pairing grant.
+/// Keyring name recorded in the pairing grant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
 #[serde(transparent)]
-pub struct SiteSecretIdentityName(String);
+pub struct SiteSecretKeyringName(String);
 
-/// The extension's app key for the identity, as the pairing grant records it.
-/// It only tells identities apart while sections are ordered; the listing
+/// The extension's app key for the keyring, as the pairing grant records it.
+/// It only tells keyrings apart while sections are ordered; the listing
 /// never carries it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
 #[serde(transparent)]
-pub struct SiteSecretIdentityDevice(String);
+pub struct SiteSecretKeyringDevice(String);
 
 /// Key into the shared translation catalogs, selected by Rust.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
@@ -99,12 +99,12 @@ pub struct SiteSecretMatches {
     pub items: Vec<SiteSecretItem>,
 }
 
-/// The identity a paired vault belongs to.
+/// The keyring a paired vault belongs to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
-pub struct SiteSecretIdentity {
-    pub device_id: SiteSecretIdentityDevice,
-    pub name: SiteSecretIdentityName,
+pub struct SiteSecretKeyring {
+    pub device_id: SiteSecretKeyringDevice,
+    pub name: SiteSecretKeyringName,
 }
 
 /// One paired vault's grant labels with the matches its session returned.
@@ -113,7 +113,7 @@ pub struct SiteSecretIdentity {
 pub struct SiteSecretVault {
     pub vault_store_id: StoreId,
     pub vault_name: SiteSecretVaultName,
-    pub identity: SiteSecretIdentity,
+    pub keyring: SiteSecretKeyring,
     pub matches: SiteSecretMatches,
 }
 
@@ -167,12 +167,12 @@ pub enum SiteSecretEmptyHint {
     Absent,
 }
 
-/// One paired vault under its identity. The header shows the identity label
+/// One paired vault under its keyring. The header shows the keyring label
 /// and the vault label; `vault_store_id` names the vault the rows come from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 pub struct SiteSecretSection {
     pub vault_store_id: StoreId,
-    pub identity: SiteSecretIdentityName,
+    pub keyring: SiteSecretKeyringName,
     pub vault: SiteSecretVaultLabel,
     pub content: SiteSecretSectionContent,
 }
@@ -225,7 +225,7 @@ pub struct SiteSecretActionLabels {
 }
 
 /// One display row. It carries no secret material; its section names the
-/// identity and vault.
+/// keyring and vault.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 pub struct SiteSecretRow {
     #[tsify(type = "keyof typeof SiteSecretKind")]
@@ -247,7 +247,7 @@ pub struct SiteSecretListingRequest {
 
 impl SiteSecretListingRequest {
     /// Presents one section per vault, with the vault's matches filtered by the
-    /// page need, ordered by identity.
+    /// page need, ordered by keyring.
     #[must_use]
     pub fn present(self) -> SiteSecretListing {
         let Self { page_need, vaults } = self;
@@ -280,7 +280,7 @@ mod tests {
         store: &'static str,
         vault_name: &'static str,
         device: &'static str,
-        identity: &'static str,
+        keyring: &'static str,
         items: Vec<ItemFixture>,
     }
 
@@ -313,9 +313,9 @@ mod tests {
             Ok(SiteSecretVault {
                 vault_store_id: StoreId::parse(self.store)?,
                 vault_name: SiteSecretVaultName::from(self.vault_name.to_owned()),
-                identity: SiteSecretIdentity {
-                    device_id: SiteSecretIdentityDevice::from(self.device.to_owned()),
-                    name: SiteSecretIdentityName::from(self.identity.to_owned()),
+                keyring: SiteSecretKeyring {
+                    device_id: SiteSecretKeyringDevice::from(self.device.to_owned()),
+                    name: SiteSecretKeyringName::from(self.keyring.to_owned()),
                 },
                 matches: SiteSecretMatches {
                     items: self.items.iter().map(ItemFixture::item).collect(),
@@ -329,7 +329,7 @@ mod tests {
                 store: "store_SMypl8K0w9a",
                 vault_name: "bynull",
                 device: "device-personal",
-                identity: "Personal",
+                keyring: "Personal",
                 items: vec![ItemFixture {
                     kind: SiteSecretKind::Login,
                     id: "secret_LoginHome01",
@@ -339,7 +339,7 @@ mod tests {
         }
 
         /// The reported Namecheap case: a login and an authenticator in the
-        /// personal vault, and the same in vault "www" of the work identity,
+        /// personal vault, and the same in vault "www" of the work keyring,
         /// plus a passkey and an API key so every kind is present.
         fn namecheap() -> Vec<Self> {
             let personal = Self {
@@ -366,7 +366,7 @@ mod tests {
                 store: "store_SMypl8K0w9b",
                 vault_name: "www",
                 device: "device-work",
-                identity: "work",
+                keyring: "work",
                 items: vec![
                     ItemFixture {
                         kind: SiteSecretKind::Passkey,
@@ -454,8 +454,8 @@ mod tests {
             StoreId::parse("store_SMypl8K0w9a")?
         );
         assert_eq!(
-            personal.identity,
-            SiteSecretIdentityName::from("Personal".to_owned())
+            personal.keyring,
+            SiteSecretKeyringName::from("Personal".to_owned())
         );
         assert_eq!(
             personal.vault,
@@ -569,7 +569,7 @@ mod tests {
                 },
                 sections: vec![SiteSecretSection {
                     vault_store_id: StoreId::parse("store_SMypl8K0w9a")?,
-                    identity: SiteSecretIdentityName::from("Personal".to_owned()),
+                    keyring: SiteSecretKeyringName::from("Personal".to_owned()),
                     vault: SiteSecretVaultLabel::Named {
                         name: SiteSecretVaultName::from("bynull".to_owned()),
                     },
@@ -648,7 +648,7 @@ mod tests {
                 value: "store_SMypl8K0w9a",
             },
             WireField {
-                pointer: format!("{section}/identity"),
+                pointer: format!("{section}/keyring"),
                 value: "Personal",
             },
             WireField {
@@ -704,7 +704,7 @@ mod tests {
         }
         for absent in [
             format!("{row}/vault"),
-            format!("{section}/identity/device_id"),
+            format!("{section}/keyring/device_id"),
             "/summary/message_key".to_owned(),
         ] {
             assert_eq!(json.pointer(&absent), None, "{absent}");

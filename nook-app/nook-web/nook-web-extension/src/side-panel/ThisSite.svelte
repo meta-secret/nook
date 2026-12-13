@@ -1,8 +1,8 @@
 <!--
-This site: the active tab's host and, for every connected identity:vault, a
+This site: the active tab's host and, for every connected keyring:vault, a
 section with its site-bound secrets (logins, authenticators, passkeys and API
 keys) as Rust filtered them for what the page needs, or one muted line when
-the vault holds none. A section of an identity other than the unlocked one is
+the vault holds none. A section of a keyring other than the unlocked one is
 tagged. Logins offer Fill and authenticators Fill code; passkeys and API keys
 are shown only. The service worker reads the panel's active tab itself; the
 panel sends only its window and, for a fill, the item's opaque id. Rows stay
@@ -55,7 +55,7 @@ its address, the panel's visibility or the lock state changes.
     type SidePanelWindow,
   } from './side-panel-runtime'
   import {
-    SidePanelIdentityRelation,
+    SidePanelKeyringRelation,
     SidePanelLockReasonKind,
     SidePanelReadFreshness,
     SidePanelReadSequence,
@@ -95,13 +95,13 @@ its address, the panel's visibility or the lock state changes.
   type ThisSiteProps = {
     readonly i18n: ExtensionI18n
     readonly panelWindow: SidePanelWindow
-    /** The paired vaults under their identities, as the panel loaded them. */
+    /** The paired vaults under their keyrings, as the panel loaded them. */
     readonly groups: readonly PairedVaultGroup[]
-    /** The unlocked key, which names the current identity. */
+    /** The unlocked key, which names the current keyring. */
     readonly device: ExtensionSessionDeviceState
     /** The extension locked; a Fill that found it locked says so. */
     readonly onlocked: (reason: SidePanelLockReasonKind) => void
-    /** No identity is paired any more. */
+    /** No keyring is paired any more. */
     readonly onunpaired: () => void
   }
 
@@ -213,8 +213,8 @@ its address, the panel's visibility or the lock state changes.
     }
   }
 
-  /** Whether the section's vault belongs to the unlocked identity. */
-  function relation(section: SiteSecretSection): SidePanelIdentityRelation {
+  /** Whether the section's vault belongs to the unlocked keyring. */
+  function relation(section: SiteSecretSection): SidePanelKeyringRelation {
     const request: Parameters<typeof SidePanelViews.sectionRelation>[0] = {
       vaultStoreId: section.vault_store_id,
       groups,
@@ -226,7 +226,7 @@ its address, the panel's visibility or the lock state changes.
   /** A section's caption: its vault, then its keyring when the names differ. */
   function sectionCaption(section: SiteSecretSection): string {
     const vault = labelText(section.vault)
-    const keyring = section.identity
+    const keyring = section.keyring
     return keyring === vault ? vault : `${vault} · ${keyring}`
   }
 
@@ -243,16 +243,16 @@ its address, the panel's visibility or the lock state changes.
 
   /** Its keyring's name under a connected vault, when the two differ. */
   function keyringLines({ group, vault }: ConnectedVault): readonly string[] {
-    const keyring = group.identityLabel
+    const keyring = group.keyringLabel
     return keyring === vaultName(vault) ? [] : [keyring]
   }
 
-  function groupRelation(group: PairedVaultGroup): SidePanelIdentityRelation {
-    const request: Parameters<typeof SidePanelViews.identityRelation>[0] = {
+  function groupRelation(group: PairedVaultGroup): SidePanelKeyringRelation {
+    const request: Parameters<typeof SidePanelViews.keyringRelation>[0] = {
       group,
       device,
     }
-    return SidePanelViews.identityRelation(request)
+    return SidePanelViews.keyringRelation(request)
   }
 
   /** Pending and success are announced from one persistent region. */
@@ -470,7 +470,7 @@ with no vault yet shows as itself, its empty line below its name. -->
       {#each rows as row (connectedRowKey(row))}
         <li
           class="side-panel-connected-row"
-          data-testid="side-panel-connected-identity"
+          data-testid="side-panel-connected-keyring"
         >
           {#if row.kind === ConnectedRowKind.Vault}
             <span class="side-panel-vault-tile" aria-hidden="true">
@@ -489,14 +489,14 @@ with no vault yet shows as itself, its empty line below its name. -->
             </span>
           {:else}
             <span class="side-panel-vault-tile is-empty" aria-hidden="true">
-              {row.group.identityLabel.slice(0, 1)}
+              {row.group.keyringLabel.slice(0, 1)}
             </span>
             <span class="side-panel-connected-copy">
               <span
                 class="side-panel-connected-name"
                 data-testid="side-panel-connected-keyring"
               >
-                {row.group.identityLabel}
+                {row.group.keyringLabel}
               </span>
               <span
                 class="side-panel-connected-keyring"
@@ -506,7 +506,7 @@ with no vault yet shows as itself, its empty line below its name. -->
               </span>
             </span>
           {/if}
-          {#if groupRelation(row.group) === SidePanelIdentityRelation.Other}
+          {#if groupRelation(row.group) === SidePanelKeyringRelation.Other}
             <span class="side-panel-tag">
               {translatePlain(I18N_KEYS.ExtensionActionOtherIdentity)}
             </span>
@@ -530,10 +530,10 @@ empty line. -->
         >
           {sectionCaption(section)}
         </span>
-        {#if relation(section) === SidePanelIdentityRelation.Other}
+        {#if relation(section) === SidePanelKeyringRelation.Other}
           <span
             class="side-panel-tag"
-            data-testid="side-panel-site-other-identity"
+            data-testid="side-panel-site-other-keyring"
           >
             {translatePlain(I18N_KEYS.ExtensionActionOtherIdentity)}
           </span>

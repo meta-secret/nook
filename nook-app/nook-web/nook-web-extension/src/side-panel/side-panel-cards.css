@@ -1,11 +1,11 @@
 /* The side panel's companion cards: the keytag frame and its action bar,
- * shared by the gates, the connect card and the identity cards, and the
+ * shared by the gates, the connect card and the keyring cards, and the
  * All connections page. Loaded before side-panel.css, whose gate and
  * action-row rules refine these. Tokens come from popup.css. */
 
 /* ---- Keytag cards ------------------------------------------------------ */
 
-/* The companion's identity card: a hairline frame with a deep top-right
+/* The companion's keyring card: a hairline frame with a deep top-right
  * cut, drawn as the border colour behind an inset card fill. */
 .side-panel-keytag {
   --cut: 18px;
@@ -211,7 +211,7 @@
 
 /* ---- All connections ---------------------------------------------------- */
 
-/* One keytag card per connected identity, its vaults as square rows; the
+/* One keytag card per connected keyring, its vaults as square rows; the
  * default vault carries the lit edge, as on the companion card. */
 .side-panel-all-connections {
   gap: 12px;
@@ -234,7 +234,7 @@
   margin: 0 0 4px -8px;
 }
 
-.side-panel-identity-name {
+.side-panel-keyring-name {
   overflow: hidden;
   color: var(--foreground);
   text-overflow: ellipsis;

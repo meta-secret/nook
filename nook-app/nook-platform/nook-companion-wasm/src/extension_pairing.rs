@@ -357,7 +357,7 @@ mod tests {
                 device_label: "Nook Extension".to_owned(),
                 vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
-                identity_label: "Personal identity".to_owned(),
+                keyring_label: "Personal keyring".to_owned(),
                 approved_at: ExtensionPairingApprovalEpochMilliseconds::MINIMUM,
                 scopes: vec![ExtensionConnectScope::PasswordFilling],
                 sync_provider_count: 1.into(),

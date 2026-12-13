@@ -10,7 +10,7 @@ import {
 import { GoogleLoginContinuationMessageCodec } from '../../lib/google-login-continuation-messages'
 import type { BrowserRuntimeMessage } from '../../lib/browser-runtime-message'
 import type { SchemaRuntimeMessageOperationRequest } from './schema-runtime-message-route'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import { accountPickerAuthorizationIsCurrent } from './account-pickers'
 
 type GoogleLoginOperationRequest =
@@ -22,7 +22,7 @@ interface GoogleChromeSenderContext {
   readonly sourceOrigin: chrome.runtime.MessageSender['origin']
 }
 type GoogleWebsiteSenderAdmission = Parameters<
-  typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+  typeof extensionPairingKeyring.isAuthorizedWebsiteSender
 >[0]
 
 /** Only stamps actual Chrome context and live generation; existing owners decode and respond. */
@@ -55,7 +55,7 @@ export class GoogleLoginContinuationRoute {
     }
     switch (
       message.origin === browserContext.sourceOrigin &&
-      extensionPairingIdentity.isAuthorizedWebsiteSender(senderAdmission)
+      extensionPairingKeyring.isAuthorizedWebsiteSender(senderAdmission)
     ) {
       case false:
         return GoogleLoginContinuationRoute.failed
@@ -109,7 +109,7 @@ export class GoogleLoginContinuationRoute {
       browserContext,
     }
     const delivery = yield* Effect.tryPromise(() =>
-      extensionPairingIdentity.sendSessionMessage(session),
+      extensionPairingKeyring.sendSessionMessage(session),
     )
     const result = yield* delivery.match(
       GoogleLoginContinuationResponse.decode,

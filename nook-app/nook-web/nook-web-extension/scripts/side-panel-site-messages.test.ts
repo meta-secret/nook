@@ -197,7 +197,7 @@ describe('side-panel This-site wire', () => {
     }
     const section = {
       vault_store_id: 'store_abcdefghijk',
-      identity: 'Personal',
+      keyring: 'Personal',
       vault: { kind: 'Named', name: 'test' },
       content: { kind: 'Listed', rows: [row] },
     }
@@ -272,7 +272,7 @@ describe('side-panel This-site wire', () => {
         ...ready,
         listing: {
           ...ready.listing,
-          sections: [{ ...section, identity: '' }],
+          sections: [{ ...section, keyring: '' }],
         },
       },
       // No device key or id travels with a section.
@@ -382,13 +382,13 @@ describe('side-panel This-site client', () => {
   } satisfies SiteSecretRow
   const section = {
     vault_store_id: 'store_abcdefghijk',
-    identity: 'work',
+    keyring: 'work',
     vault: { kind: 'Named', name: 'Personal' },
     content: { kind: 'Listed', rows: [row] },
   } satisfies SiteSecretSection
   const emptySection = {
     vault_store_id: 'store_bcdefghijkl',
-    identity: 'Personal',
+    keyring: 'Personal',
     vault: { kind: 'Unnamed', message_key: I18N_KEYS.LoginVaultPickerUnnamed },
     content: {
       kind: 'Empty',
@@ -465,7 +465,7 @@ describe('side-panel This-site client', () => {
           },
         ],
       },
-      { kind: 'Listed', groups: [{ header: section.identity, rows: [row] }] },
+      { kind: 'Listed', groups: [{ header: section.keyring, rows: [row] }] },
       { ...listed, sections: [{ ...section, vault_store_id: '' }] },
       {
         ...listed,

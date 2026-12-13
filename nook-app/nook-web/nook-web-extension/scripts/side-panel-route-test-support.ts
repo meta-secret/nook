@@ -98,7 +98,7 @@ export class RouteData {
       vaultType: 'simple',
       vaultStoreId,
       vaultName,
-      identityLabel: `${vaultName} identity`,
+      identityLabel: `${vaultName} keyring`,
       deviceId: `${vaultStoreId}-device`,
       devicePublicKey: `${vaultStoreId}-public`,
       deviceSigningPublicKey: `${vaultStoreId}-signing`,

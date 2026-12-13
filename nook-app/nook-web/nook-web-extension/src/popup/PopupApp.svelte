@@ -16,7 +16,7 @@
   import {
     DeviceProtectionStatus,
     ExtensionSessionDeviceStateKind,
-    type NookIdentityConnectionStart,
+    type NookKeyringConnectionStart,
     type ExtensionSessionDeviceWire,
     type ExtensionSessionDeviceState,
     type CompanionVaultSummaryArgs,
@@ -28,8 +28,8 @@
     CompanionSecretCountKind,
     type CompanionSecretCount,
     DeviceActionFollowUp,
-    IdentitySyncKind,
-    type IdentitySync,
+    KeyringSyncKind,
+    type KeyringSync,
   } from './popup-app-state'
   import ExtensionDeviceProtection from './ExtensionDeviceProtection.svelte'
   import ConnectChain from './ConnectChain.svelte'
@@ -37,7 +37,7 @@
     DeviceProtectionPhase,
     DeviceProtectionPurposeKind,
     DeviceProtectionStageMap,
-    IdentityKeyCancelOutcome,
+    KeyringKeyCancelOutcome,
     type DeviceProtectionPurpose,
     type DeviceProtectionUnlock,
   } from './device-protection-ceremony'
@@ -80,18 +80,18 @@
   })
   /** Item counts per paired vault, filled in as each summary arrives. */
   let counts = $state<Record<string, CompanionSecretCount>>({})
-  /** Connecting another identity: its own passkey comes first. */
+  /** Connecting another keyring: its own passkey comes first. */
   let purpose = $state<DeviceProtectionPurpose>({
     kind: DeviceProtectionPurposeKind.ExtensionKey,
   })
-  let identitySync = $state<IdentitySync>({ kind: IdentitySyncKind.Idle })
+  let keyringSync = $state<KeyringSync>({ kind: KeyringSyncKind.Idle })
 
   const showToolbarMenu = $derived(
     status === DeviceProtectionStatus.Unlocked &&
       purpose.kind === DeviceProtectionPurposeKind.ExtensionKey,
   )
   const stage = $derived(DeviceProtectionStageMap.from(status))
-  /** The app key of the unlocked identity. */
+  /** The app key of the unlocked keyring. */
   const activeDeviceId = $derived(
     pairingCandidate.kind === PairingCandidateKind.Selected
       ? pairingCandidate.device.deviceId
@@ -231,20 +231,20 @@
     })
   }
 
-  /** The extension just unlocked: pair the vaults its identity gained since
+  /** The extension just unlocked: pair the vaults its keyring gained since
    * it joined. A refresh that fails says so. */
-  async function refreshIdentity(
+  async function refreshKeyring(
     device: ExtensionSessionDeviceWire,
   ): Promise<void> {
-    identitySync = { kind: IdentitySyncKind.Checking }
-    const refreshed = await pairedVaultsClient.refreshIdentity(device.deviceId)
+    keyringSync = { kind: KeyringSyncKind.Checking }
+    const refreshed = await pairedVaultsClient.refreshKeyring(device.deviceId)
     if (!refreshed.ok) {
-      identitySync = { kind: IdentitySyncKind.Idle }
+      keyringSync = { kind: KeyringSyncKind.Idle }
       error = translatePlain(I18N_KEYS.ExtensionCompanionIdentitySyncFailed)
       return
     }
-    identitySync = {
-      kind: IdentitySyncKind.Checked,
+    keyringSync = {
+      kind: KeyringSyncKind.Checked,
       awaitingGrant: refreshed.awaitingGrant,
     }
     if (refreshed.paired > 0) await loadVaults(device)
@@ -259,16 +259,16 @@
     return i18n.t(request)
   }
 
-  /** Rust decides whether this key connects the next identity or a new key
-   * is set up for it first, as each identity on the web app has its own. */
-  async function connectIdentity(
+  /** Rust decides whether this key connects the next keyring or a new key
+   * is set up for it first, as each keyring on the web app has its own. */
+  async function connectKeyring(
     device: ExtensionSessionDeviceWire,
   ): Promise<void> {
     busy = true
     error = ''
-    let start: NookIdentityConnectionStart
+    let start: NookKeyringConnectionStart
     try {
-      start = await extensionWasmRuntime.beginIdentityConnection(
+      start = await extensionWasmRuntime.beginKeyringConnection(
         translatePlain(I18N_KEYS.ExtensionSetupProfileTitle),
       )
     } catch {
@@ -282,37 +282,37 @@
     }
     busy = false
     purpose = {
-      kind: DeviceProtectionPurposeKind.IdentityKey,
-      cancel: cancelIdentityKey,
+      kind: DeviceProtectionPurposeKind.KeyringKey,
+      cancel: cancelKeyringKey,
     }
     status = DeviceProtectionStatus.Missing
   }
 
-  /** The person did not set up the next identity's key: drop it. */
-  async function cancelIdentityKey(): Promise<IdentityKeyCancelOutcome> {
+  /** The person did not set up the next keyring's key: drop it. */
+  async function cancelKeyringKey(): Promise<KeyringKeyCancelOutcome> {
     try {
-      await extensionWasmRuntime.cancelIdentityConnection()
+      await extensionWasmRuntime.cancelKeyringConnection()
     } catch {
-      return IdentityKeyCancelOutcome.Failed
+      return KeyringKeyCancelOutcome.Failed
     }
     purpose = { kind: DeviceProtectionPurposeKind.ExtensionKey }
     status = DeviceProtectionStatus.Unlocked
-    return IdentityKeyCancelOutcome.Cancelled
+    return KeyringKeyCancelOutcome.Cancelled
   }
 
-  /** Switch to another identity of this extension; it unlocks with its key. */
-  async function useIdentity(deviceId: string): Promise<void> {
+  /** Switch to another keyring of this extension; it unlocks with its key. */
+  async function useKeyring(deviceId: string): Promise<void> {
     busy = true
     error = ''
     try {
-      await extensionWasmRuntime.activateIdentity(deviceId)
+      await extensionWasmRuntime.activateKeyring(deviceId)
       status = await extensionWasmRuntime.extensionDeviceProtectionStatus()
     } catch {
       error = translatePlain(I18N_KEYS.ExtensionCompanionUseIdentityFailed)
     } finally {
       busy = false
     }
-    identitySync = { kind: IdentitySyncKind.Idle }
+    keyringSync = { kind: KeyringSyncKind.Idle }
   }
 
   function enterToolbarMenu(device: ExtensionSessionDeviceWire): void {
@@ -330,12 +330,12 @@
   })
 
   /** The ceremony set up or unlocked a key: show the vaults, or connect
-   * the key just made for the next identity. */
+   * the key just made for the next keyring. */
   function deviceUnlocked(unlock: DeviceProtectionUnlock): void {
     const { device, followUp } = unlock
     enterToolbarMenu(device)
     switch (purpose.kind) {
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         purpose = { kind: DeviceProtectionPurposeKind.ExtensionKey }
         void beginPairing(device)
         return
@@ -343,8 +343,8 @@
         break
     }
     switch (followUp) {
-      case DeviceActionFollowUp.RefreshIdentity:
-        void refreshIdentity(device)
+      case DeviceActionFollowUp.RefreshKeyring:
+        void refreshKeyring(device)
         return
       case DeviceActionFollowUp.Menu:
         return
@@ -375,13 +375,13 @@
           {translatePlain(I18N_KEYS.ExtensionCompanionPilotReturnGuidance)}
         </p>
       {/if}
-      {#if identitySync.kind === IdentitySyncKind.Checking}
-        <p class="companion-description" data-testid="identity-sync-status">
+      {#if keyringSync.kind === KeyringSyncKind.Checking}
+        <p class="companion-description" data-testid="keyring-sync-status">
           {translatePlain(I18N_KEYS.ExtensionCompanionIdentitySyncChecking)}
         </p>
-      {:else if identitySync.kind === IdentitySyncKind.Checked && identitySync.awaitingGrant > 0}
-        <p class="companion-description" data-testid="identity-sync-status">
-          {awaitingGrantNote(identitySync.awaitingGrant)}
+      {:else if keyringSync.kind === KeyringSyncKind.Checked && keyringSync.awaitingGrant > 0}
+        <p class="companion-description" data-testid="keyring-sync-status">
+          {awaitingGrantNote(keyringSync.awaitingGrant)}
         </p>
       {/if}
     </header>
@@ -400,19 +400,19 @@
             {translatePlain(I18N_KEYS.ExtensionCompanionVaultsHint)}
           </p>
         </div>
-        {#each groups as group (`${group.deviceId}:${group.identityLabel}`)}
+        {#each groups as group (`${group.deviceId}:${group.keyringLabel}`)}
           <div class="vault-group" data-testid="companion-vault-group">
             <div class="vault-group-heading">
               <p class="vault-group-label">
-                {group.identityLabel}
+                {group.keyringLabel}
               </p>
               {#if activeDeviceId && group.deviceId !== activeDeviceId}
                 <Button
                   variant="plain"
                   class="menu-secondary-action"
                   disabled={busy}
-                  data-testid="companion-use-identity"
-                  onclick={() => void useIdentity(group.deviceId)}
+                  data-testid="companion-use-keyring"
+                  onclick={() => void useKeyring(group.deviceId)}
                 >
                   {translatePlain(I18N_KEYS.ExtensionCompanionUseIdentity)}
                 </Button>
@@ -518,7 +518,7 @@
         data-testid="connect-simple-vault-btn"
         onclick={() => {
           if (pairingCandidate.kind === PairingCandidateKind.Selected)
-            void connectIdentity(pairingCandidate.device)
+            void connectKeyring(pairingCandidate.device)
         }}
       >
         <Plus size={14} aria-hidden="true" />

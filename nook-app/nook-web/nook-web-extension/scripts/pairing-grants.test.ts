@@ -228,12 +228,12 @@ describe('keyring approval admission', () => {
       failure: ExtensionPairingApprovedMessageAdmissionFailure.Providers,
     },
     {
-      name: 'a blank identity',
+      name: 'a blank keyring',
       payload: { ...keyringApprovalWire, identityId: ' ' },
       failure: ExtensionPairingApprovedMessageAdmissionFailure.Keyring,
     },
     {
-      name: 'an approval with a blank identity label',
+      name: 'an approval with a blank keyring label',
       payload: { ...keyringApprovalWire, identityLabel: ' ' },
       failure: ExtensionPairingApprovedMessageAdmissionFailure.Keyring,
     },
@@ -273,7 +273,7 @@ describe('keyring approval admission', () => {
 })
 
 describe('joined keyring storage', () => {
-  test('a keyring with no vault is stored under its identity', async () => {
+  test('a keyring with no vault is stored under its ID', async () => {
     const policy = await extensionPairingGrantPolicyReady
 
     expect(policy.keyringStorageItems(joinedKeyring)).toEqual({
@@ -734,7 +734,7 @@ describe('extension pairing grant transport', () => {
     expect(decoded._tag).toBe('Failure')
   })
 
-  test('rejects stored grants without an identity label', async () => {
+  test('rejects stored grants without a keyring label', async () => {
     const policy = await extensionPairingGrantPolicyReady
     const unlabeled = { ...storedGrant }
     Reflect.deleteProperty(unlabeled, 'identityLabel')
@@ -744,7 +744,7 @@ describe('extension pairing grant transport', () => {
     expect(decoded._tag).toBe('Failure')
   })
 
-  test('projects only session identity fields from stored grants', () => {
+  test('projects only session keyring fields from stored grants', () => {
     expect(extensionSessionGrantIdentity(storedGrant)).toEqual({
       vaultStoreId: 'store_abcdefghijk',
       deviceId: 'device',

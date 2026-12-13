@@ -407,15 +407,15 @@ describe('side panel connect state', () => {
     step: next,
   })
 
-  test('the unlocked key pairs at once; a staged identity sets up its key first', () => {
+  test('the unlocked key pairs at once; a staged keyring sets up its key first', () => {
     expect(SidePanelConnects.step('current-key')).toBe(
       SidePanelConnectStep.Pair,
     )
     expect(SidePanelConnects.step('new-key-staged')).toBe(
       SidePanelConnectStep.SetUpKey,
     )
-    expect(SidePanelConnects.identityKey()).toEqual({
-      kind: SidePanelConnectKind.IdentityKey,
+    expect(SidePanelConnects.keyringKey()).toEqual({
+      kind: SidePanelConnectKind.KeyringKey,
       status: DeviceProtectionStatus.Missing,
     })
   })
@@ -673,7 +673,7 @@ describe('side panel connect state', () => {
     }
   })
 
-  test('the card leads with no identity and shows under This site while a connect runs', () => {
+  test('the card leads with no keyring and shows under This site while a connect runs', () => {
     const idle: SidePanelConnect = { kind: SidePanelConnectKind.Idle }
     expect(
       SidePanelConnects.cardShown({

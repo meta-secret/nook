@@ -1,35 +1,35 @@
-//! Identity:vault sections of the "This site" listing.
+//! Keyring:vault sections of the "This site" listing.
 //!
 //! Every paired vault becomes one section, even when the page needs none of
-//! its matches. Identities keep the order of their first vault in the pairing
-//! grants. Each identity's vaults stay adjacent in grant order. Rows sort
+//! its matches. Keyrings keep the order of their first vault in the pairing
+//! grants. Each keyring's vaults stay adjacent in grant order. Rows sort
 //! inside their section by kind, then title, then account.
 
 use super::page_need::SiteSecretRelevance;
 use super::{
-    SitePageNeed, SiteSecretAccount, SiteSecretIdentity, SiteSecretItemId, SiteSecretKind,
+    SitePageNeed, SiteSecretAccount, SiteSecretItemId, SiteSecretKeyring, SiteSecretKind,
     SiteSecretListing, SiteSecretListingSummary, SiteSecretMessageKey, SiteSecretRow,
     SiteSecretSection, SiteSecretSectionContent, SiteSecretTitle, SiteSecretVault,
     SiteSecretVaultLabel,
 };
 use nook_i18n::keys;
 
-/// One vault's section with the identity that orders it.
+/// One vault's section with the keyring that orders it.
 pub(super) struct SiteSecretSectionDraft {
-    identity: SiteSecretIdentity,
+    keyring: SiteSecretKeyring,
     section: SiteSecretSection,
 }
 
-/// The sections of one identity, in grant order.
-struct SiteSecretIdentitySections {
-    identity: SiteSecretIdentity,
+/// The sections of one keyring, in grant order.
+struct SiteSecretKeyringSections {
+    keyring: SiteSecretKeyring,
     sections: Vec<SiteSecretSection>,
 }
 
-/// Identities in order of their first vault in the pairing grants.
+/// Keyrings in order of their first vault in the pairing grants.
 #[derive(Default)]
 pub(super) struct SiteSecretSectionGrouping {
-    identities: Vec<SiteSecretIdentitySections>,
+    keyrings: Vec<SiteSecretKeyringSections>,
 }
 
 /// Stable row sort key inside one section.
@@ -59,13 +59,13 @@ impl SiteSecretAccount {
 }
 
 impl SiteSecretVault {
-    /// The vault's section: its identity and vault labels with the rows the
+    /// The vault's section: its keyring and vault labels with the rows the
     /// page needs.
     pub(super) fn section(self, need: SitePageNeed) -> SiteSecretSectionDraft {
         let Self {
             vault_store_id,
             vault_name,
-            identity,
+            keyring,
             matches,
         } = self;
         let rows: Vec<SiteSecretRow> = matches
@@ -89,12 +89,12 @@ impl SiteSecretVault {
             })
             .collect();
         let section = SiteSecretSection {
-            identity: identity.name.clone(),
+            keyring: keyring.name.clone(),
             vault: SiteSecretVaultLabel::from(vault_name),
             content: SiteSecretSectionContent::of(rows),
             vault_store_id,
         };
-        SiteSecretSectionDraft { identity, section }
+        SiteSecretSectionDraft { keyring, section }
     }
 }
 
@@ -121,25 +121,25 @@ impl SiteSecretSectionContent {
 impl SiteSecretSectionGrouping {
     #[must_use]
     pub(super) fn with_section(mut self, draft: SiteSecretSectionDraft) -> Self {
-        let SiteSecretSectionDraft { identity, section } = draft;
+        let SiteSecretSectionDraft { keyring, section } = draft;
         match self
-            .identities
+            .keyrings
             .iter_mut()
-            .find(|group| group.identity == identity)
+            .find(|group| group.keyring == keyring)
         {
             Some(group) => group.sections.push(section),
-            None => self.identities.push(SiteSecretIdentitySections {
-                identity,
+            None => self.keyrings.push(SiteSecretKeyringSections {
+                keyring,
                 sections: vec![section],
             }),
         }
         self
     }
 
-    /// Preserve first-appearance order while keeping each identity's vaults together.
+    /// Preserve first-appearance order while keeping each keyring's vaults together.
     pub(super) fn listing(self, need: SitePageNeed) -> SiteSecretListing {
         let sections: Vec<SiteSecretSection> = self
-            .identities
+            .keyrings
             .into_iter()
             .flat_map(|group| group.sections)
             .collect();
@@ -161,7 +161,7 @@ impl SiteSecretSectionGrouping {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        SiteSecretIdentityDevice, SiteSecretIdentityName, SiteSecretItem, SiteSecretListingRequest,
+        SiteSecretItem, SiteSecretKeyringDevice, SiteSecretKeyringName, SiteSecretListingRequest,
         SiteSecretMatches, SiteSecretSavedHost, SiteSecretVaultName, SiteSecretVaults,
     };
     use super::*;
@@ -180,7 +180,7 @@ mod tests {
         store: &'static str,
         vault_name: &'static str,
         device: &'static str,
-        identity: &'static str,
+        keyring: &'static str,
         items: Vec<ItemFixture>,
     }
 
@@ -194,7 +194,7 @@ mod tests {
     #[derive(Debug, PartialEq, Eq)]
     struct SectionHeading {
         store: StoreId,
-        identity: SiteSecretIdentityName,
+        keyring: SiteSecretKeyringName,
         vault: SiteSecretVaultLabel,
     }
 
@@ -224,9 +224,9 @@ mod tests {
             Ok(SiteSecretVault {
                 vault_store_id: StoreId::parse(self.store)?,
                 vault_name: SiteSecretVaultName::from(self.vault_name.to_owned()),
-                identity: SiteSecretIdentity {
-                    device_id: SiteSecretIdentityDevice::from(self.device.to_owned()),
-                    name: SiteSecretIdentityName::from(self.identity.to_owned()),
+                keyring: SiteSecretKeyring {
+                    device_id: SiteSecretKeyringDevice::from(self.device.to_owned()),
+                    name: SiteSecretKeyringName::from(self.keyring.to_owned()),
                 },
                 matches: SiteSecretMatches {
                     items: self.items.iter().map(ItemFixture::item).collect(),
@@ -256,7 +256,7 @@ mod tests {
                 .into_iter()
                 .map(|section| SectionHeading {
                     store: section.vault_store_id,
-                    identity: section.identity,
+                    keyring: section.keyring,
                     vault: section.vault,
                 })
                 .collect())
@@ -282,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn sections_follow_grant_order_with_identity_vaults_adjacent() -> anyhow::Result<()> {
+    fn sections_follow_grant_order_with_keyring_vaults_adjacent() -> anyhow::Result<()> {
         let scenario = SectionScenario {
             page_need: SitePageNeed::Credentials,
             vaults: vec![
@@ -290,28 +290,28 @@ mod tests {
                     store: "store_SMypl8K0w9b",
                     vault_name: "one",
                     device: "device-p",
-                    identity: "Personal",
+                    keyring: "Personal",
                     items: vec![ItemFixture::login("secret_b0000000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9c",
                     vault_name: "two",
                     device: "device-w",
-                    identity: "work",
+                    keyring: "work",
                     items: vec![ItemFixture::login("secret_c0000000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9d",
                     vault_name: "three",
                     device: "device-p",
-                    identity: "Personal",
+                    keyring: "Personal",
                     items: vec![ItemFixture::login("secret_d0000000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9e",
                     vault_name: "twin",
                     device: "device-x",
-                    identity: "Personal",
+                    keyring: "Personal",
                     items: vec![ItemFixture::login("secret_e0000000000")],
                 },
             ],
@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn headers_keep_the_identity_name_even_for_unnamed_vaults() -> anyhow::Result<()> {
+    fn headers_keep_the_keyring_name_even_for_unnamed_vaults() -> anyhow::Result<()> {
         let scenario = SectionScenario {
             page_need: SitePageNeed::AnySiteSecret,
             vaults: vec![
@@ -343,14 +343,14 @@ mod tests {
                     store: "store_SMypl8K0w9a",
                     vault_name: "test",
                     device: "device-p",
-                    identity: "Personal",
+                    keyring: "Personal",
                     items: vec![],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9b",
                     vault_name: " ",
                     device: "device-w",
-                    identity: "work",
+                    keyring: "work",
                     items: vec![],
                 },
             ],
@@ -360,14 +360,14 @@ mod tests {
             [
                 SectionHeading {
                     store: StoreId::parse("store_SMypl8K0w9a")?,
-                    identity: SiteSecretIdentityName::from("Personal".to_owned()),
+                    keyring: SiteSecretKeyringName::from("Personal".to_owned()),
                     vault: SiteSecretVaultLabel::Named {
                         name: SiteSecretVaultName::from("test".to_owned()),
                     },
                 },
                 SectionHeading {
                     store: StoreId::parse("store_SMypl8K0w9b")?,
-                    identity: SiteSecretIdentityName::from("work".to_owned()),
+                    keyring: SiteSecretKeyringName::from("work".to_owned()),
                     vault: SiteSecretVaultLabel::Unnamed {
                         message_key: SiteSecretMessageKey::catalog(
                             keys::LoginKey::VaultPickerUnnamed,
@@ -388,21 +388,21 @@ mod tests {
                     store: "store_SMypl8K0w9a",
                     vault_name: "bynull",
                     device: "device-p",
-                    identity: "Personal",
+                    keyring: "Personal",
                     items: vec![ItemFixture::login("secret_login000000")],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9b",
                     vault_name: "nothing",
                     device: "device-p",
-                    identity: "Personal",
+                    keyring: "Personal",
                     items: vec![],
                 },
                 VaultFixture {
                     store: "store_SMypl8K0w9c",
                     vault_name: "codes",
                     device: "device-w",
-                    identity: "work",
+                    keyring: "work",
                     items: vec![ItemFixture {
                         kind: SiteSecretKind::Authenticator,
                         id: "secret_totp0000000",
@@ -441,7 +441,7 @@ mod tests {
                 store: "store_SMypl8K0w9a",
                 vault_name: "bynull",
                 device: "device-p",
-                identity: "Personal",
+                keyring: "Personal",
                 items: vec![
                     ItemFixture {
                         kind: SiteSecretKind::Authenticator,
@@ -474,7 +474,7 @@ mod tests {
                 store: "store_SMypl8K0w9a",
                 vault_name: "bynull",
                 device: "device-p",
-                identity: "Personal",
+                keyring: "Personal",
                 items: vec![
                     ItemFixture {
                         account: "zed",

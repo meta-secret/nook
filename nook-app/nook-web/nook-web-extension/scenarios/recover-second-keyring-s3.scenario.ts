@@ -5,7 +5,7 @@ import {
   connectS3OnRecoveryScreen,
   ManagePage,
   createFirstLocalVault,
-  openIdentitiesPage,
+  openKeyringsPage,
   openManagePage,
   openStoreId,
   openVaultPage,
@@ -23,7 +23,7 @@ import {
 /** The keyring card the recovery screen lists for the kept vault. */
 function listedKeyring(page: Page, storeId: string) {
   return page.locator(
-    `[data-testid="provider-identity"][data-store-ids~="${storeId}"]`,
+    `[data-testid="provider-keyring"][data-store-ids~="${storeId}"]`,
   )
 }
 
@@ -35,7 +35,7 @@ async function applyDecision(
 ): Promise<void> {
   await listedKeyring(page, storeId)
     .locator(
-      `[data-testid="provider-identity-decision"][data-decision="${decision}"]`,
+      `[data-testid="provider-keyring-decision"][data-decision="${decision}"]`,
     )
     .click()
 }
@@ -46,10 +46,10 @@ async function recoverFromS3(
   location: E2eS3Location,
 ): Promise<void> {
   // With no vault open, the keyrings page is already the page.
-  if (!(await page.getByTestId('identities-hub').isVisible()))
-    await openIdentitiesPage(page)
-  await page.getByTestId('identity-switcher').click()
-  await page.getByTestId('identity-recover').click()
+  if (!(await page.getByTestId('keyrings-hub').isVisible()))
+    await openKeyringsPage(page)
+  await page.getByTestId('keyring-switcher').click()
+  await page.getByTestId('keyring-recover').click()
   await connectS3OnRecoveryScreen(page, location)
 }
 
@@ -102,7 +102,7 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
         })
         await prepare.getByTestId('device-protection-unlock-btn').click()
         // Wait for the first passkey to finish before creating the joined keyring's passkey.
-        const newKey = joiner.getByTestId('new-identity-key')
+        const newKey = joiner.getByTestId('new-keyring-key')
         await expect(newKey).toBeVisible()
         await newKey.getByTestId('device-protection-setup-btn').click()
         // The key ceremony returns to the provider choice: connect again.
@@ -115,10 +115,10 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
     )
     await devices.step('first device: approves the join', async () => {
       await openManagePage(vault, ManagePage.Devices)
-      await vault.getByTestId('identity-sync-now-btn').click()
-      const request = vault.getByTestId('identity-join-request')
+      await vault.getByTestId('keyring-sync-now-btn').click()
+      const request = vault.getByTestId('keyring-join-request')
       await expect(request).toBeVisible()
-      await request.getByTestId('identity-join-request-approve').click()
+      await request.getByTestId('keyring-join-request-approve').click()
       await expect(request).toHaveCount(0)
     })
     await devices.step(
@@ -138,7 +138,7 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
       'second device: opens the recovered keyring vault and stays in it',
       async () => {
         const away = joiner.locator(
-          `[data-testid="identity-vault-row"][data-store-id="${storeId}"]`,
+          `[data-testid="keyring-vault-row"][data-store-id="${storeId}"]`,
         )
         await expect(away).toHaveAttribute('data-state', 'unavailable')
         await away.click()

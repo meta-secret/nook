@@ -44,7 +44,7 @@ controls, messages and Rust/WASM calls live here once.
     DeviceProtectionPurposeKind,
     DeviceProtectionStage,
     DeviceProtectionStageMap,
-    IdentityKeyCancelOutcome,
+    KeyringKeyCancelOutcome,
     PasskeyNotAllowedMap,
     PasskeyNotAllowedOutcome,
     PasskeyNotAllowedReaction,
@@ -55,7 +55,7 @@ controls, messages and Rust/WASM calls live here once.
     type DeviceProtectionNotice,
     type DeviceProtectionPurpose,
     type DeviceProtectionUnlock,
-    type IdentityKeyCancel,
+    type KeyringKeyCancel,
   } from './device-protection-ceremony'
   import { DeviceActionFollowUp } from './popup-app-state'
 
@@ -251,7 +251,7 @@ controls, messages and Rust/WASM calls live here once.
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.unlockExtensionPasskey(),
       operation: 'unlock',
-      followUp: DeviceActionFollowUp.RefreshIdentity,
+      followUp: DeviceActionFollowUp.RefreshKeyring,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }
     void run(step)
@@ -267,16 +267,16 @@ controls, messages and Rust/WASM calls live here once.
     }
   }
 
-  function cancelIdentityKey(): void {
+  function cancelKeyringKey(): void {
     switch (purpose.kind) {
       case DeviceProtectionPurposeKind.ExtensionKey:
         return
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         void runCancel(purpose.cancel)
     }
   }
 
-  async function runCancel(cancel: IdentityKeyCancel): Promise<void> {
+  async function runCancel(cancel: KeyringKeyCancel): Promise<void> {
     switch (activity) {
       case DeviceProtectionActivity.Pending:
         return
@@ -288,9 +288,9 @@ controls, messages and Rust/WASM calls live here once.
     const cancelled = await cancel()
     activity = DeviceProtectionActivity.Idle
     switch (cancelled) {
-      case IdentityKeyCancelOutcome.Cancelled:
+      case KeyringKeyCancelOutcome.Cancelled:
         return
-      case IdentityKeyCancelOutcome.Failed:
+      case KeyringKeyCancelOutcome.Failed:
         show(I18N_KEYS.ExtensionCompanionConnectIdentityFailed)
     }
   }
@@ -437,13 +437,13 @@ controls, messages and Rust/WASM calls live here once.
   </details>
 {/snippet}
 
-{#if purpose.kind === DeviceProtectionPurposeKind.IdentityKey}
+{#if purpose.kind === DeviceProtectionPurposeKind.KeyringKey}
   <Button
     variant="plain"
     class="secondary-button"
     aria-disabled={pending}
-    data-testid="identity-key-cancel"
-    onclick={cancelIdentityKey}
+    data-testid="keyring-key-cancel"
+    onclick={cancelKeyringKey}
   >
     {translatePlain(I18N_KEYS.ExtensionDeviceSetupIdentityKeyCancel)}
   </Button>

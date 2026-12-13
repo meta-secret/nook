@@ -15,9 +15,9 @@ import {
   type PairedVaultsLoad,
 } from '../lib/paired-vaults'
 import {
-  IdentitySyncKind,
+  KeyringSyncKind,
   PopupInitializationPhase,
-  type IdentitySync,
+  type KeyringSync,
 } from '../popup/popup-app-state'
 
 /**
@@ -44,9 +44,9 @@ export enum SidePanelLockReasonKind {
 export enum SidePanelVaultsKind {
   Loading = 'loading',
   Paired = 'paired',
-  /** The list loaded and no identity is connected yet. */
+  /** The list loaded and no keyring is connected yet. */
   NoVault = 'no-vault',
-  /** The list could not be read; this is not "no identity". */
+  /** The list could not be read; this is not "no keyring". */
   Failed = 'failed',
 }
 
@@ -78,7 +78,7 @@ export type SidePanelView =
       readonly kind: SidePanelViewKind.Unlocked
       readonly device: ExtensionSessionDeviceState
       readonly vaults: SidePanelVaults
-      readonly identitySync: IdentitySync
+      readonly keyringSync: KeyringSync
     }
   | {
       readonly kind: SidePanelViewKind.Failure
@@ -128,15 +128,15 @@ export type SidePanelCeremony =
     }
   | { readonly kind: SidePanelCeremonyKind.None }
 
-/** Whether an identity group, or a This site section's vault, belongs to
- * the identity unlocked now. */
-export enum SidePanelIdentityRelation {
+/** Whether a keyring group, or a This site section's vault, belongs to
+ * the keyring unlocked now. */
+export enum SidePanelKeyringRelation {
   Current = 'current',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Other = 'other',
 }
 
-type SidePanelIdentityRelationRequest = {
+type SidePanelKeyringRelationRequest = {
   readonly group: PairedVaultGroup
   readonly device: ExtensionSessionDeviceState
 }
@@ -144,7 +144,7 @@ type SidePanelIdentityRelationRequest = {
 type SidePanelSectionRelationRequest = {
   /** The vault a This site section lists. */
   readonly vaultStoreId: PairedVaultSummary['vaultStoreId']
-  /** The paired vaults the panel loaded, under their identities. */
+  /** The paired vaults the panel loaded, under their keyrings. */
   readonly groups: readonly PairedVaultGroup[]
   readonly device: ExtensionSessionDeviceState
 }
@@ -222,7 +222,7 @@ export class SidePanelViews {
       kind: SidePanelViewKind.Unlocked,
       device: request.device,
       vaults: { kind: SidePanelVaultsKind.Loading },
-      identitySync: { kind: IdentitySyncKind.Idle },
+      keyringSync: { kind: KeyringSyncKind.Idle },
     }
   }
 
@@ -286,7 +286,7 @@ export class SidePanelViews {
     }
   }
 
-  /** All connections sits in the footer of This site once identities are
+  /** All connections sits in the footer of This site once keyrings are
    * connected: there is nothing to manage before. */
   static footer(request: SidePanelFooterRequest): SidePanelSessionControls {
     const { view, page } = request
@@ -315,7 +315,7 @@ export class SidePanelViews {
   }
 
   /** The page the panel shows: All connections only while there are
-   * connected identities to list; This site otherwise. */
+   * connected keyrings to list; This site otherwise. */
   static page(request: SidePanelFooterRequest): SidePanelPageKind {
     const { view, page } = request
     switch (page) {
@@ -373,43 +373,43 @@ export class SidePanelViews {
   }
 
   /** A group is current when its app key is the unlocked one. */
-  static identityRelation(
-    request: SidePanelIdentityRelationRequest,
-  ): SidePanelIdentityRelation {
+  static keyringRelation(
+    request: SidePanelKeyringRelationRequest,
+  ): SidePanelKeyringRelation {
     const { group, device } = request
     switch (device.kind) {
       case ExtensionSessionDeviceStateKind.Locked:
-        return SidePanelIdentityRelation.Other
+        return SidePanelKeyringRelation.Other
       case ExtensionSessionDeviceStateKind.Active:
         break
     }
     switch (group.deviceId === device.device.deviceId) {
       case true:
-        return SidePanelIdentityRelation.Current
+        return SidePanelKeyringRelation.Current
       case false:
-        return SidePanelIdentityRelation.Other
+        return SidePanelKeyringRelation.Other
     }
   }
 
   /** A This site section is current only when the loaded group holding its
-   * vault is the unlocked identity; a vault no loaded group holds counts as
-   * another identity's. */
+   * vault is the unlocked keyring; a vault no loaded group holds counts as
+   * another keyring's. */
   static sectionRelation(
     request: SidePanelSectionRelationRequest,
-  ): SidePanelIdentityRelation {
+  ): SidePanelKeyringRelation {
     const { vaultStoreId, groups, device } = request
     const holding = groups.filter((group) =>
       group.vaults.some((vault) => vault.vaultStoreId === vaultStoreId),
     )
     const relations = holding.map((group) => {
-      const relation: SidePanelIdentityRelationRequest = { group, device }
-      return SidePanelViews.identityRelation(relation)
+      const relation: SidePanelKeyringRelationRequest = { group, device }
+      return SidePanelViews.keyringRelation(relation)
     })
-    switch (relations.includes(SidePanelIdentityRelation.Current)) {
+    switch (relations.includes(SidePanelKeyringRelation.Current)) {
       case true:
-        return SidePanelIdentityRelation.Current
+        return SidePanelKeyringRelation.Current
       case false:
-        return SidePanelIdentityRelation.Other
+        return SidePanelKeyringRelation.Other
     }
   }
 }
@@ -432,8 +432,8 @@ export type SidePanelAlert =
   | { readonly kind: SidePanelAlertKind.Shown; readonly key: I18nKey }
 
 /** The unlocked panel's pages: This site, or All connections, where each
- * connected identity lists its vaults with Make default and Use this
- * identity. */
+ * connected keyring lists its vaults with Make default and Use this
+ * keyring. */
 export enum SidePanelPageKind {
   Site = 'site',
   Connections = 'connections',
@@ -444,7 +444,7 @@ type SidePanelFooterRequest = {
   readonly page: SidePanelPageKind
 }
 
-/** A Make default or Use this identity in flight, or its failure. */
+/** A Make default or Use this keyring in flight, or its failure. */
 export enum SidePanelManageKind {
   Idle = 'idle',
   Busy = 'busy',

@@ -122,9 +122,8 @@ async function advanceCreateVaultWizardToFinalStep(page) {
 
   await chooser.waitFor({ state: 'visible', timeout: TIMEOUT_MS })
 
-  // First run protects the website identity before local vault creation.
-  if (await page.getByTestId('first-run-create-identity-btn').isVisible())
-    return
+  // First run protects the website keyring before local vault creation.
+  if (await page.getByTestId('first-run-create-keyring-btn').isVisible()) return
 
   const finalStep = page.getByTestId('create-vault-wizard-create')
   if (await finalStep.isVisible()) return
@@ -196,15 +195,15 @@ async function createAndApproveVault(context, popupPage) {
     return simplePage
   }
 
-  const createIdentity = simplePage.getByTestId('first-run-create-identity-btn')
+  const createKeyring = simplePage.getByTestId('first-run-create-keyring-btn')
   if (!(await consent.isVisible().catch(() => false))) {
     await advanceCreateVaultWizardToFinalStep(simplePage)
   }
   if (
     !(await consent.isVisible().catch(() => false)) &&
-    (await createIdentity.isVisible().catch(() => false))
+    (await createKeyring.isVisible().catch(() => false))
   ) {
-    await createIdentity.click()
+    await createKeyring.click()
     await simplePage.getByTestId('device-protection-setup-btn').click()
     await simplePage
       .getByTestId('setup-extension-continue')
@@ -252,7 +251,7 @@ async function createAndApproveVault(context, popupPage) {
   }
   await authenticated
     .or(vaultStep)
-    .or(simplePage.getByTestId('identities-workspace'))
+    .or(simplePage.getByTestId('keyrings-workspace'))
     .filter({ visible: true })
     .first()
     .waitFor({ state: 'visible', timeout: TIMEOUT_MS })
@@ -260,9 +259,9 @@ async function createAndApproveVault(context, popupPage) {
     await vaultStep.getByTestId('login-vault-name-input').fill(vaultName)
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
   }
-  // The first run ends on the identities hub, which has no vault shell.
+  // The first run ends on the keyrings hub, which has no vault shell.
   await authenticated
-    .or(simplePage.getByTestId('identities-workspace'))
+    .or(simplePage.getByTestId('keyrings-workspace'))
     .filter({ visible: true })
     .first()
     .waitFor({ state: 'visible', timeout: TIMEOUT_MS })

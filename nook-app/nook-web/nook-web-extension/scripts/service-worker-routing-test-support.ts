@@ -189,11 +189,10 @@ const lifecycleDependencies: ExtensionLifecycleRoutingDependencies = {
   handlePairingStateQuery: mock(() => false),
   handlePairedVaultsQuery: mock(() => false),
   handleDefaultVaultSelect: mock(() => false),
-  handleIdentityVaultsRefresh: mock(() => false),
+  handleKeyringVaultsRefresh: mock(() => false),
   decodePairedVaultsQueryMessage: pairedVaultsMessages.decodeQuery,
   decodeDefaultVaultSelectMessage: pairedVaultsMessages.decodeSelectDefault,
-  decodeIdentityVaultsRefreshMessage:
-    pairedVaultsMessages.decodeRefreshIdentity,
+  decodeKeyringVaultsRefreshMessage: pairedVaultsMessages.decodeRefreshKeyring,
   decodePairingApprovedMessage: ExtensionPairingApprovedMessage.decode,
   importLocalEventLogUpdate: unusedAsyncDependency,
   importPairingAfterCompanionReady: unusedAsyncDependency,

@@ -10,11 +10,11 @@ import type {
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { ExtensionSessionMessageType } from '../../lib/extension-session-message-type'
 import { MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE } from '../../offscreen/session-request-adapter'
-import type { SessionMessageRequest } from './pairing-identity'
+import type { SessionMessageRequest } from './pairing-keyring'
 import type { ExtensionSessionTransportResult } from './session-document'
 import type { ExtensionSessionResponse } from '../../offscreen/session'
 
-export type PairingIdentityImportResult =
+export type PairingKeyringImportResult =
   { ok: true; eventCount: number } | { ok: false; reason: string }
 
 /** One vault of a keyring the extension belongs to, opened and enrolled in,
@@ -27,17 +27,17 @@ export type PairedVaultImportRequest = {
 /** Imports one keyring vault, as the pairing pipeline does for each. */
 export type PairedVaultImport = (
   request: PairedVaultImportRequest,
-) => Promise<PairingIdentityImportResult>
+) => Promise<PairingKeyringImportResult>
 
 /** Sends one request to the extension's offscreen session. */
-export type IdentitySessionSend = (
+export type KeyringSessionSend = (
   ...request: SessionMessageRequest
 ) => Promise<ExtensionSessionTransportResult<ExtensionSessionResponse>>
 
 /** Every vault the extension pairs is a Simple vault. */
 const simpleVault: ExtensionPairingVaultType = 'simple'
 
-export enum IdentityVaultPairingFailure {
+export enum KeyringVaultPairingFailure {
   VaultConnectFailed = 'identity-vault-connect-failed',
 }
 
@@ -56,7 +56,7 @@ type ConnectReply =
 
 const rejectedConnect: ConnectReply = { kind: ConnectReplyKind.Rejected }
 
-/** The offscreen session's reply to opening one identity vault. */
+/** The offscreen session's reply to opening one keyring vault. */
 function decodeConnectReply(response: unknown): ConnectReply {
   if (!response || typeof response !== 'object') return rejectedConnect
   if (!('ok' in response) || response.ok !== true) return rejectedConnect
@@ -84,12 +84,12 @@ function decodeConnectReply(response: unknown): ConnectReply {
   return decoded
 }
 
-export type IdentityVaultPairingRequest = {
+export type KeyringVaultPairingRequest = {
   readonly importVault: PairedVaultImport
-  readonly sendSessionMessage: IdentitySessionSend
+  readonly sendSessionMessage: KeyringSessionSend
 }
 
-export enum IdentityVaultSourceKind {
+export enum KeyringVaultSourceKind {
   /** The records the web app handed over when it added the extension. */
   Records = 'records',
   /** A sync provider of the keyring the session holds, by id. */
@@ -97,19 +97,19 @@ export enum IdentityVaultSourceKind {
 }
 
 /** Where the session reads one keyring vault from. */
-export type IdentityVaultSource =
+export type KeyringVaultSource =
   | {
-      readonly kind: IdentityVaultSourceKind.Records
+      readonly kind: KeyringVaultSourceKind.Records
       readonly eventLogRecords: ExtensionEventLogRecord[]
     }
   | {
-      readonly kind: IdentityVaultSourceKind.Mount
+      readonly kind: KeyringVaultSourceKind.Mount
       readonly mountProviderId: string
     }
 
-export type IdentityVaultPair = {
+export type KeyringVaultPair = {
   readonly vaultStoreId: string
-  readonly source: IdentityVaultSource
+  readonly source: KeyringVaultSource
   /** The extension's app in the keyring: every vault of the keyring pairs
    * under its key, scopes and approval. */
   readonly keyring: StoredExtensionKeyring
@@ -122,12 +122,12 @@ export type IdentityVaultPair = {
  * enrolls in it, then it is imported as a paired vault. No vault of the
  * keyring has to be paired first.
  */
-export class IdentityVaultPairing {
-  constructor(private readonly request: IdentityVaultPairingRequest) {}
+export class KeyringVaultPairing {
+  constructor(private readonly request: KeyringVaultPairingRequest) {}
 
-  async pair(vault: IdentityVaultPair): Promise<PairingIdentityImportResult> {
-    const connectMessage: Parameters<IdentitySessionSend>[0] = {
-      type: ExtensionSessionMessageType.ConnectIdentityVault,
+  async pair(vault: KeyringVaultPair): Promise<PairingKeyringImportResult> {
+    const connectMessage: Parameters<KeyringSessionSend>[0] = {
+      type: ExtensionSessionMessageType.ConnectKeyringVault,
       payload: {
         vaultStoreId: vault.vaultStoreId,
         source: vault.source,
@@ -139,9 +139,9 @@ export class IdentityVaultPairing {
       ? decodeConnectReply(connected.value)
       : rejectedConnect
     if (reply.kind === ConnectReplyKind.Rejected) {
-      const failure: PairingIdentityImportResult = {
+      const failure: PairingKeyringImportResult = {
         ok: false,
-        reason: IdentityVaultPairingFailure.VaultConnectFailed,
+        reason: KeyringVaultPairingFailure.VaultConnectFailed,
       }
       return failure
     }
@@ -154,7 +154,7 @@ export class IdentityVaultPairing {
       deviceLabel: keyring.deviceLabel,
       vaultStoreId: vault.vaultStoreId,
       vaultName: reply.vaultName,
-      identityLabel: keyring.identityLabel,
+      keyringLabel: keyring.identityLabel,
       approvedAt: keyring.approvedAt,
       scopes: keyring.scopes,
       syncProviderCount: vault.syncProviderCount,

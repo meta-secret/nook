@@ -67,7 +67,7 @@ body {
   background: var(--background);
 }
 
-/* The companion is the vault app's identity card: a keytag frame (deep
+/* The companion is the vault app's keyring card: a keytag frame (deep
  * top-right cut), monospace labels, square rows with an icon box. */
 .toolbar-menu,
 .device-setup {
@@ -206,7 +206,7 @@ body {
   white-space: nowrap;
 }
 
-/* An identity's name, and "Use this identity" when another one is unlocked. */
+/* A keyring's name, and "Use this keyring" when another one is unlocked. */
 .vault-group-heading {
   display: flex;
   align-items: center;
@@ -307,7 +307,7 @@ body {
   white-space: nowrap;
 }
 
-/* The card's own action bar, as on an identity card. */
+/* The card's own action bar, as on a keyring card. */
 .companion-actions {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

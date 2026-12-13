@@ -2,18 +2,18 @@ import { ExtensionConnectScope } from '../../../../nook-web-shared/src/extension
 import { extensionPairingGrantPolicyReady } from '../pairing-grants'
 import type {
   DefaultVaultSelectResponse,
-  IdentityVaultsRefreshResponse,
+  KeyringVaultsRefreshResponse,
   PairedConnections,
   PairedKeyringSummary,
   PairedVaultSummary,
   PairedVaultsResponse,
 } from '../../lib/paired-vaults'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import { importKeyringVault } from './pairing-import'
 import {
-  IdentityVaultRefresh,
-  type IdentityVaultRefreshRequest,
-} from './identity-vault-refresh'
+  KeyringVaultRefresh,
+  type KeyringVaultRefreshRequest,
+} from './keyring-vault-refresh'
 import { SidePanelSender, SidePanelSenderAdmission } from './side-panel-sender'
 
 type RuntimeMessageListener = Parameters<
@@ -29,7 +29,7 @@ type DefaultVaultSelectContext = PairedVaultsContext & {
   readonly vaultStoreId: string
 }
 
-type IdentityVaultsRefreshContext = PairedVaultsContext & {
+type KeyringVaultsRefreshContext = PairedVaultsContext & {
   readonly deviceId: string
 }
 
@@ -69,11 +69,11 @@ function fromExtensionPage(sender: chrome.runtime.MessageSender): boolean {
 /** The keyrings the extension joined and the vaults it paired in them. */
 async function pairedConnections(): Promise<PairedConnections> {
   const policy = await extensionPairingGrantPolicyReady
-  const stored = await extensionPairingIdentity.getPairingStorage()
+  const stored = await extensionPairingKeyring.getPairingStorage()
   const keyrings = policy
     .joinedKeyrings(stored)
     .map((keyring): PairedKeyringSummary => ({
-      identityLabel: keyring.identityLabel,
+      keyringLabel: keyring.identityLabel,
       deviceId: keyring.deviceId,
     }))
   const selected = policy.selectedPairingGrant(stored)
@@ -83,7 +83,7 @@ async function pairedConnections(): Promise<PairedConnections> {
     const summary: PairedVaultSummary = {
       vaultStoreId: grant.vaultStoreId,
       vaultName: grant.vaultName,
-      identityLabel: grant.identityLabel,
+      keyringLabel: grant.identityLabel,
       deviceId: grant.deviceId,
       isDefault: grant.vaultStoreId === defaultStoreId,
       fillsPasswords: grant.scopes.includes(
@@ -125,25 +125,25 @@ export function handlePairedVaultsQuery({
   return true
 }
 
-async function refreshIdentityVaults(
+async function refreshKeyringVaults(
   deviceId: string,
-): Promise<IdentityVaultsRefreshResponse> {
+): Promise<KeyringVaultsRefreshResponse> {
   const policy = await extensionPairingGrantPolicyReady
-  const stored = await extensionPairingIdentity.getPairingStorage()
-  const refreshRequest: IdentityVaultRefreshRequest = {
+  const stored = await extensionPairingKeyring.getPairingStorage()
+  const refreshRequest: KeyringVaultRefreshRequest = {
     deviceId,
     keyrings: policy.joinedKeyrings(stored),
     grants: policy.selectedPairingGrantFirst(stored),
     importVault: importKeyringVault,
     sendSessionMessage: (...request) =>
-      extensionPairingIdentity.sendSessionMessage(...request),
+      extensionPairingKeyring.sendSessionMessage(...request),
   }
-  const refreshed = await new IdentityVaultRefresh(refreshRequest).refresh()
+  const refreshed = await new KeyringVaultRefresh(refreshRequest).refresh()
   if (!refreshed.ok) {
-    console.warn('Extension could not refresh its identity', refreshed.reason)
+    console.warn('Extension could not refresh its keyring', refreshed.reason)
     return refreshed
   }
-  const response: IdentityVaultsRefreshResponse = {
+  const response: KeyringVaultsRefreshResponse = {
     ok: true,
     paired: refreshed.paired,
     awaitingGrant: refreshed.awaitingGrant,
@@ -151,27 +151,27 @@ async function refreshIdentityVaults(
   return response
 }
 
-/** After the popup unlocks the extension, pair the vaults its identity
+/** After the popup unlocks the extension, pair the vaults its keyring
  * gained since; only the popup asks, as for the vault list. */
-export function handleIdentityVaultsRefresh({
+export function handleKeyringVaultsRefresh({
   sender,
   sendResponse,
   deviceId,
-}: IdentityVaultsRefreshContext): boolean {
+}: KeyringVaultsRefreshContext): boolean {
   if (!fromExtensionPage(sender)) {
-    const forbidden: IdentityVaultsRefreshResponse = {
+    const forbidden: KeyringVaultsRefreshResponse = {
       ok: false,
       reason: 'forbidden-sender',
     }
     sendResponse(forbidden)
     return false
   }
-  void refreshIdentityVaults(deviceId)
+  void refreshKeyringVaults(deviceId)
     .then(sendResponse)
     .catch(() => {
-      const failed: IdentityVaultsRefreshResponse = {
+      const failed: KeyringVaultsRefreshResponse = {
         ok: false,
-        reason: 'identity-refresh-failed',
+        reason: 'keyring-refresh-failed',
       }
       sendResponse(failed)
     })
@@ -180,10 +180,10 @@ export function handleIdentityVaultsRefresh({
 
 async function selectDefault(vaultStoreId: string): Promise<void> {
   const policy = await extensionPairingGrantPolicyReady
-  const stored = await extensionPairingIdentity.getPairingStorage()
+  const stored = await extensionPairingKeyring.getPairingStorage()
   const selectionArgs: Parameters<typeof policy.defaultVaultSelectionItems>[0] =
     { stored, vaultStoreId }
-  await extensionPairingIdentity.setPairingStorage(
+  await extensionPairingKeyring.setPairingStorage(
     policy.defaultVaultSelectionItems(selectionArgs),
   )
 }

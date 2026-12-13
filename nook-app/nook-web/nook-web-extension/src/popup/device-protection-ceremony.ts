@@ -42,23 +42,23 @@ export enum DeviceProtectionPhase {
 export enum DeviceProtectionPurposeKind {
   /** The key that unlocks this extension. */
   ExtensionKey = 'extension-key',
-  /** A further key, for the next identity this extension connects. */
-  IdentityKey = 'identity-key',
+  /** A further key, for the next keyring this extension connects. */
+  KeyringKey = 'keyring-key',
 }
 
-export enum IdentityKeyCancelOutcome {
+export enum KeyringKeyCancelOutcome {
   Cancelled = 'cancelled',
   Failed = 'failed',
 }
 
-export type IdentityKeyCancel = () => Promise<IdentityKeyCancelOutcome>
+export type KeyringKeyCancel = () => Promise<KeyringKeyCancelOutcome>
 
 export type DeviceProtectionPurpose =
   | { readonly kind: DeviceProtectionPurposeKind.ExtensionKey }
   | {
-      readonly kind: DeviceProtectionPurposeKind.IdentityKey
-      /** Drop the identity staged for this key. */
-      readonly cancel: IdentityKeyCancel
+      readonly kind: DeviceProtectionPurposeKind.KeyringKey
+      /** Drop the keyring staged for this key. */
+      readonly cancel: KeyringKeyCancel
     }
 
 /** A key that was just set up or unlocked, and what the host does next. */
@@ -103,14 +103,14 @@ export class DeviceProtectionStageMap {
   }
 
   /** Setup starts by authenticating with an existing passkey; a further
-   * identity's key is always a new one. */
+   * keyring's key is always a new one. */
   static initialWorkflow(
     purpose: DeviceProtectionPurposeKind,
   ): DeviceProtectionSetupWorkflow {
     switch (purpose) {
       case DeviceProtectionPurposeKind.ExtensionKey:
         return DeviceProtectionSetupWorkflow.Authenticate
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         return DeviceProtectionSetupWorkflow.Create
     }
   }
@@ -123,7 +123,7 @@ export class DeviceProtectionCopy {
   static title(request: DeviceProtectionCopyRequest): I18nKey {
     const { stage, purpose, workflow } = request
     switch (purpose) {
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         return I18N_KEYS.ExtensionDeviceSetupIdentityKeyTitle
       case DeviceProtectionPurposeKind.ExtensionKey:
         break
@@ -139,7 +139,7 @@ export class DeviceProtectionCopy {
   static description(request: DeviceProtectionCopyRequest): I18nKey {
     const { stage, purpose, workflow } = request
     switch (purpose) {
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         return I18N_KEYS.ExtensionDeviceSetupIdentityKeyDescription
       case DeviceProtectionPurposeKind.ExtensionKey:
         break

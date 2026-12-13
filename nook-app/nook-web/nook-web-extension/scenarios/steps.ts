@@ -7,9 +7,9 @@ import {
   reuseNookTabForConnect,
 } from '../e2e/helpers/extension-smoke-runtime'
 import {
-  openIdentitiesPage,
-  openIdentityPanel,
-  openVaultAfterIdentityJoin,
+  openKeyringsPage,
+  openKeyringPanel,
+  openVaultAfterKeyringJoin,
   createFirstRunKey,
   answerPasskeyPrompt,
   showIssuedEnrollmentLink,
@@ -282,7 +282,7 @@ export async function joinWithInvite(page: Page, link: string): Promise<void> {
   const save = page.getByTestId('receiver-save-offline')
   await expect(save.or(prompt).filter({ visible: true }).first()).toBeVisible()
   if (await prompt.isVisible()) await protectWithPasskey(page)
-  await openVaultAfterIdentityJoin(page)
+  await openVaultAfterKeyringJoin(page)
   await expect(
     page.getByTestId('vault-group-login').getByTestId('secret-row').first(),
   ).toBeVisible()
@@ -295,7 +295,7 @@ export async function reloadAndUnlockWithPasskey(page: Page): Promise<void> {
   await reopenAndUnlockKeyring(page)
   // The unlocked keyring keeps its vault selected but closed: its row opens
   // the vault panel, whose Open enters the vault.
-  await page.getByTestId('identity-vault-row').first().click()
+  await page.getByTestId('keyring-vault-row').first().click()
   // A vault not on this browser opens from the provider as its row is
   // picked; the panel's Open vault then goes into it.
   await page.getByTestId('vault-panel-open').click()
@@ -306,8 +306,8 @@ export async function reloadAndUnlockWithPasskey(page: Page): Promise<void> {
  * its vault closed: what a person sees right after reopening the browser. */
 export async function reopenAndUnlockKeyring(page: Page): Promise<void> {
   await page.goto('/app/')
-  const card = page.getByTestId('identity-card').first()
-  await card.getByTestId('identity-unlock').click()
+  const card = page.getByTestId('keyring-card').first()
+  await card.getByTestId('keyring-unlock').click()
   await expect(card).toHaveAttribute('data-status', 'unlocked')
 }
 
@@ -319,7 +319,7 @@ export async function expectUnlockedKeyringCountsBothDevices(
 ): Promise<void> {
   const card = page.getByRole('article', { name: keyringName })
   await expect(card).toHaveAttribute('data-status', 'unlocked')
-  await expect(card.getByTestId('identity-protection-toggle')).toHaveCount(0, {
+  await expect(card.getByTestId('keyring-protection-toggle')).toHaveCount(0, {
     timeout: 15_000,
   })
 }
@@ -342,9 +342,9 @@ async function openJourney(
   page: Page,
   expected: Pick<ExpectedJourney, 'keyringName' | 'progress'>,
 ): Promise<Locator> {
-  await openIdentitiesPage(page)
+  await openKeyringsPage(page)
   const card = page.getByRole('article', { name: expected.keyringName })
-  const toggle = card.getByTestId('identity-protection-toggle')
+  const toggle = card.getByTestId('keyring-protection-toggle')
   await expect(toggle).toContainText(expected.progress, { timeout: 90_000 })
   // An explicitly selected vault takes precedence over automatic setup.
   if ((await toggle.getAttribute('aria-expanded')) === 'false') {
@@ -360,7 +360,7 @@ export async function prepareDeviceInvite(
   progress: string,
 ): Promise<void> {
   await openJourney(page, { keyringName: 'Personal', progress })
-  const addDevice = page.getByTestId('identity-protection-action')
+  const addDevice = page.getByTestId('keyring-protection-action')
   await expect(addDevice).toHaveText('Add a second device')
   await addDevice.click()
   await expect(page.getByTestId('onboard-device-submit')).toBeEnabled()
@@ -372,16 +372,16 @@ export async function expectJourney(
   expected: ExpectedJourney,
 ): Promise<void> {
   const toggle = await openJourney(page, expected)
-  const steps = page.getByTestId('identity-protection-step')
+  const steps = page.getByTestId('keyring-protection-step')
   await expect(steps).toHaveCount(expected.steps.length)
   for (const [index, [task, state]] of expected.steps.entries()) {
     await expect(steps.nth(index)).toHaveAttribute('data-task', task)
     await expect(steps.nth(index)).toHaveAttribute('data-state', state)
   }
-  await expect(page.getByTestId('identity-protection-action')).toHaveText(
+  await expect(page.getByTestId('keyring-protection-action')).toHaveText(
     expected.lead,
   )
-  await page.getByTestId('identity-protection-close').click()
+  await page.getByTestId('keyring-protection-close').click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
 }
 
@@ -392,10 +392,10 @@ export async function expectBothDevicesCounted(
   page: Page,
   keyringName: string,
 ): Promise<void> {
-  await openIdentitiesPage(page)
+  await openKeyringsPage(page)
   const card = page.getByRole('article', { name: keyringName })
   await expect(card).toBeVisible()
-  await expect(card.getByTestId('identity-protection-toggle')).toHaveCount(0, {
+  await expect(card.getByTestId('keyring-protection-toggle')).toHaveCount(0, {
     timeout: 90_000,
   })
 }
@@ -403,14 +403,14 @@ export async function expectBothDevicesCounted(
 /** The keyring panel lists one row per device: this device's web vault and
  * extension as two keys in one row, the joined device in its own. */
 export async function expectDevicesGrouped(page: Page): Promise<void> {
-  await openIdentityPanel(page)
-  const rows = page.getByTestId('identity-panel-device')
+  await openKeyringPanel(page)
+  const rows = page.getByTestId('keyring-panel-device')
   await expect(rows).toHaveCount(2)
   const here = rows.filter({ hasText: 'This device' })
-  await expect(here.getByTestId('identity-panel-device-key-count')).toHaveText(
+  await expect(here.getByTestId('keyring-panel-device-key-count')).toHaveText(
     '2 keys',
   )
   await expect(
-    here.getByTestId('identity-panel-device-apps').locator('li'),
+    here.getByTestId('keyring-panel-device-apps').locator('li'),
   ).toHaveCount(2)
 }

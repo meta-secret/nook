@@ -47,7 +47,7 @@ export interface SidePanelSiteOperationRequest {
  * sender, Rust tab target, authorization generation, password grants,
  * unlocked session, the tab's Rust page need, then every grant's fail-closed
  * Rust match listing, which Rust filters by that need and presents as one
- * identity:vault section per vault. The reply carries only the display host
+ * keyring:vault section per vault. The reply carries only the display host
  * and Rust's sections of display rows.
  */
 export class SidePanelSiteListingOperation {

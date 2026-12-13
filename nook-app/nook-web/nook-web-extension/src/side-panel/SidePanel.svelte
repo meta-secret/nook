@@ -33,17 +33,17 @@ closes it.
   } from '../popup/device-protection-ceremony'
   import {
     DeviceActionFollowUp,
-    IdentitySyncKind,
+    KeyringSyncKind,
     PopupInitializationPhase,
     popupInitializationFailureKey,
-    type IdentitySync,
+    type KeyringSync,
   } from '../popup/popup-app-state'
   import SidePanelGate from './SidePanelGate.svelte'
   import SidePanelHeader from './SidePanelHeader.svelte'
   import SidePanelAllConnections from './SidePanelAllConnections.svelte'
   import SidePanelConnectCard from './SidePanelConnectCard.svelte'
   import SidePanelConnections from './SidePanelConnections.svelte'
-  import SidePanelIdentitySync from './SidePanelIdentitySync.svelte'
+  import SidePanelKeyringSync from './SidePanelKeyringSync.svelte'
   import ThisSite from './ThisSite.svelte'
   import SidePanelAuthenticatorPicker from './SidePanelAuthenticatorPicker.svelte'
   import {
@@ -190,7 +190,7 @@ closes it.
     restartCeremony: () => {
       ceremonyEntry += 1
     },
-    identityUnlocked: (device) => {
+    keyringUnlocked: (device) => {
       statusReads.invalidate()
       clearMessages()
       const active: ExtensionSessionDeviceState = {
@@ -214,12 +214,12 @@ closes it.
     host: connectHost,
     runtime,
   }
-  /** Connecting an identity: the one Nook tab and the steps it reports. */
+  /** Connecting a keyring: the one Nook tab and the steps it reports. */
   const connectFlow = new SidePanelConnectFlow(connectFlowRequest)
-  /** A new identity's key: set up in place, or dropped by its Cancel. */
-  const identityKey: DeviceProtectionPurpose = {
-    kind: DeviceProtectionPurposeKind.IdentityKey,
-    cancel: () => connectFlow.cancelIdentityKey(),
+  /** A new keyring's key: set up in place, or dropped by its Cancel. */
+  const keyringKey: DeviceProtectionPurpose = {
+    kind: DeviceProtectionPurposeKind.KeyringKey,
+    cancel: () => connectFlow.cancelKeyringKey(),
   }
 
   function translatePlain(key: I18nKey): string {
@@ -391,10 +391,10 @@ closes it.
     }
   }
 
-  function showIdentitySync(identitySync: IdentitySync): void {
+  function showKeyringSync(keyringSync: KeyringSync): void {
     switch (view.kind) {
       case SidePanelViewKind.Unlocked:
-        view = { ...view, identitySync }
+        view = { ...view, keyringSync }
         return
       case SidePanelViewKind.Setup:
       case SidePanelViewKind.PasskeyLocked:
@@ -403,27 +403,27 @@ closes it.
     }
   }
 
-  /** The extension just unlocked: pair the vaults its identity gained. */
-  async function refreshIdentity(
+  /** The extension just unlocked: pair the vaults its keyring gained. */
+  async function refreshKeyring(
     device: ExtensionSessionDeviceWire,
   ): Promise<void> {
-    const checking: IdentitySync = { kind: IdentitySyncKind.Checking }
-    showIdentitySync(checking)
-    const refreshed = await pairedVaultsClient.refreshIdentity(device.deviceId)
+    const checking: KeyringSync = { kind: KeyringSyncKind.Checking }
+    showKeyringSync(checking)
+    const refreshed = await pairedVaultsClient.refreshKeyring(device.deviceId)
     switch (refreshed.ok) {
       case false: {
-        const failedSync: IdentitySync = { kind: IdentitySyncKind.Failed }
-        showIdentitySync(failedSync)
+        const failedSync: KeyringSync = { kind: KeyringSyncKind.Failed }
+        showKeyringSync(failedSync)
         return
       }
       case true:
         break
     }
-    const checked: IdentitySync = {
-      kind: IdentitySyncKind.Checked,
+    const checked: KeyringSync = {
+      kind: KeyringSyncKind.Checked,
       awaitingGrant: refreshed.awaitingGrant,
     }
-    showIdentitySync(checked)
+    showKeyringSync(checked)
     switch (refreshed.paired) {
       case 0:
         return
@@ -442,8 +442,8 @@ closes it.
     }
     showUnlocked(device)
     switch (unlock.followUp) {
-      case DeviceActionFollowUp.RefreshIdentity:
-        void refreshIdentity(unlock.device)
+      case DeviceActionFollowUp.RefreshKeyring:
+        void refreshKeyring(unlock.device)
         return
       case DeviceActionFollowUp.Menu:
         return
@@ -533,8 +533,8 @@ closes it.
     void makeDefault(vaultStoreId)
   }
 
-  function chooseIdentity(deviceId: string): void {
-    void useIdentity(deviceId)
+  function chooseKeyring(deviceId: string): void {
+    void useKeyring(deviceId)
   }
 
   /** New logins are saved to the default vault. */
@@ -561,9 +561,9 @@ closes it.
     }
   }
 
-  /** Switch to another identity of this extension: this one locks and the
-   * panel shows that identity's own unlock. */
-  async function useIdentity(deviceId: string): Promise<void> {
+  /** Switch to another keyring of this extension: this one locks and the
+   * panel shows that keyring's own unlock. */
+  async function useKeyring(deviceId: string): Promise<void> {
     switch (manage.kind) {
       case SidePanelManageKind.Busy:
         return
@@ -574,9 +574,7 @@ closes it.
     manage = { kind: SidePanelManageKind.Busy }
     const activated = await Effect.runPromise(
       Effect.result(
-        Effect.tryPromise(() =>
-          extensionWasmRuntime.activateIdentity(deviceId),
-        ),
+        Effect.tryPromise(() => extensionWasmRuntime.activateKeyring(deviceId)),
       ),
     )
     switch (activated._tag) {
@@ -615,7 +613,7 @@ closes it.
     return translatePlain(I18N_KEYS.ExtensionSetupProfileTitle)
   }
 
-  /** The key the unlocked view connects the next identity with. */
+  /** The key the unlocked view connects the next keyring with. */
   function connectingDevice(): SidePanelConnectingDevice {
     switch (view.kind) {
       case SidePanelViewKind.Unlocked:
@@ -636,8 +634,8 @@ closes it.
     }
   }
 
-  function identityKeyUnlocked(unlock: DeviceProtectionUnlock): void {
-    connectFlow.identityKeyUnlocked(unlock)
+  function keyringKeyUnlocked(unlock: DeviceProtectionUnlock): void {
+    connectFlow.keyringKeyUnlocked(unlock)
   }
 
   function changed(change: SidePanelChangeKind): void {
@@ -668,7 +666,7 @@ closes it.
   }
 
   /** Refresh: load the panel again, so startup reads the lock state, the
-   * connected identities and vaults, and this site afresh. The unlocked
+   * connected keyrings and vaults, and this site afresh. The unlocked
    * session lives in the offscreen document and survives; a connect the
    * panel was following is let go, while its Nook tab stays open. */
   function reloadPanel(): void {
@@ -698,7 +696,7 @@ closes it.
   // Closing the panel stops following the Nook tab.
   onDestroy(() => connectFlow.stop())
 
-  // Unlocked here with no identity connected: connecting is the only next
+  // Unlocked here with no keyring connected: connecting is the only next
   // step, so the panel starts it instead of waiting for the card's button.
   $effect(() => {
     if (
@@ -767,22 +765,19 @@ closes it.
           {/if}
         </SidePanelGate>
       {/key}
-    {:else if view.kind === SidePanelViewKind.Unlocked && connectFlow.connect.kind === SidePanelConnectKind.IdentityKey}
-      {@const identityKeyStatusNow = connectFlow.connect.status}
+    {:else if view.kind === SidePanelViewKind.Unlocked && connectFlow.connect.kind === SidePanelConnectKind.KeyringKey}
+      {@const keyringKeyStatusNow = connectFlow.connect.status}
       {#key ceremonyEntry}
         <SidePanelGate icon={SidePanelGateIcon.Setup}>
           {#snippet lead()}
-            <ConnectChain {i18n} status={identityKeyStatusNow} />
+            <ConnectChain {i18n} status={keyringKeyStatusNow} />
           {/snippet}
-          <div
-            class="side-panel-ceremony"
-            data-testid="side-panel-identity-key"
-          >
+          <div class="side-panel-ceremony" data-testid="side-panel-keyring-key">
             <ExtensionDeviceProtection
               {i18n}
-              status={identityKeyStatusNow}
-              purpose={identityKey}
-              onunlocked={identityKeyUnlocked}
+              status={keyringKeyStatusNow}
+              purpose={keyringKey}
+              onunlocked={keyringKeyUnlocked}
             />
           </div>
         </SidePanelGate>
@@ -806,7 +801,7 @@ closes it.
           device={view.device}
           {manage}
           onmakedefault={chooseDefault}
-          onuseidentity={chooseIdentity}
+          onusekeyring={chooseKeyring}
           onback={closeConnections}
         />
       {:else if view.vaults.kind === SidePanelVaultsKind.Paired && authenticatorPicker.picker.kind === SidePanelPickerKind.Pending}
@@ -828,7 +823,7 @@ closes it.
         />
         <SidePanelConnections
           {i18n}
-          identitySync={view.identitySync}
+          keyringSync={view.keyringSync}
           connect={connectFlow.connect}
           pointer={tabPointer}
           {cardShown}
@@ -843,7 +838,7 @@ closes it.
             placement={SidePanelConnectCardPlacement.First}
             connect={connectFlow.connect}
             pointer={tabPointer}
-            identitySync={view.identitySync}
+            keyringSync={view.keyringSync}
             onconnect={() => void connectFlow.start()}
             onfocustab={() => void connectFlow.focusTab()}
             onclose={() => connectFlow.close()}
@@ -857,12 +852,12 @@ closes it.
           <div class="side-panel-gate-actions">
             <Button
               variant="plain"
-              data-testid="side-panel-retry-identities"
+              data-testid="side-panel-retry-keyrings"
               onclick={() => void loadVaults()}
             >
               {translatePlain(I18N_KEYS.ExtensionActionTryAgain)}
             </Button>
-            <SidePanelIdentitySync {i18n} identitySync={view.identitySync} />
+            <SidePanelKeyringSync {i18n} keyringSync={view.keyringSync} />
           </div>
         </SidePanelGate>
       {/if}

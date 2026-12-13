@@ -186,7 +186,7 @@ describe('side-panel sender (T-1)', () => {
 })
 
 describe('side-panel This-site listing (T-2)', () => {
-  test("lists every grant's Rust-matched site secrets for the tab the worker read itself, one identity:vault section per grant", async () => {
+  test("lists every grant's Rust-matched site secrets for the tab the worker read itself, one keyring:vault section per grant", async () => {
     const fixture = new SidePanelRouteFixture()
 
     const listing = await fixture.list()
@@ -195,12 +195,12 @@ describe('side-panel This-site listing (T-2)', () => {
       throw new Error('expected a ready listing')
     expect(listing.display_host).toBe('www.example.com')
     expect(listing.listing.summary).toEqual({ kind: 'Listed' })
-    // One section per grant in grant order, headed by identity and vault.
+    // One section per grant in grant order, headed by keyring and vault.
     expect(
-      listing.listing.sections.map(({ identity, vault }) => [identity, vault]),
+      listing.listing.sections.map(({ keyring, vault }) => [keyring, vault]),
     ).toEqual([
-      ['Personal identity', { kind: 'Named', name: 'Personal' }],
-      ['Work identity', { kind: 'Named', name: 'Work' }],
+      ['Personal keyring', { kind: 'Named', name: 'Personal' }],
+      ['Work keyring', { kind: 'Named', name: 'Work' }],
     ])
     // Rows in Rust's kind order under their own vault's section.
     expect(

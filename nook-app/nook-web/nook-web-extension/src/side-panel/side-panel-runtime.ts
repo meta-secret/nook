@@ -20,7 +20,7 @@ import { SidePanelSide } from './side-panel-connect-state'
  * own visibility change.
  */
 
-/** The key that connects the next identity, named for the connect page,
+/** The key that connects the next keyring, named for the connect page,
  * the panel's own window, where the Nook tab opens or is reused, and the
  * connect's id, the name of the page's port to the panel. */
 export type SidePanelPairing = {

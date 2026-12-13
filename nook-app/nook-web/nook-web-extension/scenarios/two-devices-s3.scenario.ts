@@ -100,11 +100,11 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
           lead: 'Connect extension',
         })
         if (process.env.LOOK_OUT) {
-          await joiner.getByTestId('identity-protection-toggle').click()
+          await joiner.getByTestId('keyring-protection-toggle').click()
           await joiner
-            .getByTestId('identity-card-protection')
+            .getByTestId('keyring-card-protection')
             .screenshot({ path: `${process.env.LOOK_OUT}/second-journey.png` })
-          await joiner.getByTestId('identity-protection-close').click()
+          await joiner.getByTestId('keyring-protection-close').click()
         }
       },
     )
@@ -121,7 +121,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       await expectDevicesGrouped(vault)
       if (process.env.LOOK_OUT)
         await vault
-          .getByTestId('identity-panel-devices')
+          .getByTestId('keyring-panel-devices')
           .screenshot({ path: `${process.env.LOOK_OUT}/devices-grouped.png` })
     })
     for (const [name, page] of [
@@ -135,7 +135,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
     }
     let laterStoreId = ''
     await devices.step('first device: adds a second vault', async () => {
-      await vault.getByTestId('identity-new-vault').click()
+      await vault.getByTestId('keyring-new-vault').click()
       await vault.getByTestId('login-vault-name-input').fill('Later')
       await vault.getByTestId('login-create-additional-vault-btn').click()
       await openVaultPage(vault)
@@ -151,10 +151,10 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
         // this browser yet: Open vault reads it from S3 and goes into it,
         // and stays there.
         await openManagePage(joiner, ManagePage.Devices)
-        await joiner.getByTestId('identity-sync-now-btn').click()
-        await joiner.getByTestId('header-identities-btn').click()
+        await joiner.getByTestId('keyring-sync-now-btn').click()
+        await joiner.getByTestId('header-keyrings-btn').click()
         const away = joiner.locator(
-          `[data-testid="identity-vault-row"][data-store-id="${laterStoreId}"]`,
+          `[data-testid="keyring-vault-row"][data-store-id="${laterStoreId}"]`,
         )
         await expect(away).toHaveAttribute('data-state', 'unavailable')
         // Its name, read from S3 with the key the keyring granted, before

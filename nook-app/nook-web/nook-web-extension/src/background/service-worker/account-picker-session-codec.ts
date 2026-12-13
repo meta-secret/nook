@@ -3,7 +3,7 @@ import {
   LoginPickerFrameBindingKind,
   type LoginPickerFrameBinding,
 } from '../../lib/inline-login-picker'
-import type { ExtensionSessionStorageValue } from './pairing-identity-storage'
+import type { ExtensionSessionStorageValue } from './pairing-keyring-storage'
 
 export type PendingAuthenticatorPicker = {
   requestId: string

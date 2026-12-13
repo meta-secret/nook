@@ -12,17 +12,17 @@ import type {
   StoredExtensionPairingGrant,
 } from '../src/background/pairing-grants'
 import {
-  IdentityVaultRefresh,
-  IdentityVaultRefreshFailure,
-  type IdentityVaultRefreshRequest,
-} from '../src/background/service-worker/identity-vault-refresh'
+  KeyringVaultRefresh,
+  KeyringVaultRefreshFailure,
+  type KeyringVaultRefreshRequest,
+} from '../src/background/service-worker/keyring-vault-refresh'
 import {
-  IdentityVaultPairingFailure,
-  type IdentitySessionSend,
+  KeyringVaultPairingFailure,
+  type KeyringSessionSend,
   type PairedVaultImport,
   type PairedVaultImportRequest,
-} from '../src/background/service-worker/identity-vault-pairing'
-import type { SessionMessageRequest } from '../src/background/service-worker/pairing-identity'
+} from '../src/background/service-worker/keyring-vault-pairing'
+import type { SessionMessageRequest } from '../src/background/service-worker/pairing-keyring'
 import type { ExtensionSessionResponse } from '../src/offscreen/session'
 import { ExtensionSessionMessageType } from '../src/lib/extension-session-message-type'
 import {
@@ -66,11 +66,11 @@ const record: ExtensionEventLogRecord = {
 /** A keyring the extension joined under the app key `deviceId`. */
 function keyring(
   deviceId: string,
-  identityLabel: string,
+  keyringLabel: string,
 ): StoredExtensionKeyring {
   return {
-    identityId: `identity-${identityLabel.toLowerCase()}`,
-    identityLabel,
+    identityId: `identity-${keyringLabel.toLowerCase()}`,
+    identityLabel: keyringLabel,
     deviceId,
     devicePublicKey: `age1${deviceId}`,
     deviceSigningPublicKey: `${deviceId}-signing`,
@@ -125,10 +125,10 @@ class RefreshFixture {
     private readonly connectSucceeds: boolean,
   ) {}
 
-  readonly send: IdentitySessionSend = (...request) => {
+  readonly send: KeyringSessionSend = (...request) => {
     const [message] = request
     this.sent.push(message)
-    if (message.type === ExtensionSessionMessageType.RefreshIdentityVaults) {
+    if (message.type === ExtensionSessionMessageType.RefreshKeyringVaults) {
       if (this.answer === RefreshAnswer.Refused) {
         const failure = new ExtensionSessionTransportFailure(
           ExtensionSessionTransportFailureKind.DeliveryFailed,
@@ -138,7 +138,7 @@ class RefreshFixture {
       const planned: ExtensionSessionResponse = {
         ok: true,
         standing: 'member',
-        identityLabel: 'Extension',
+        keyringLabel: 'Extension',
         toPair:
           this.answer === RefreshAnswer.Plan
             ? ['store_lllllllllll', 'store_nnnnnnnnnnn']
@@ -167,14 +167,14 @@ class RefreshFixture {
   }
 
   refresh({ keyrings, grants }: RefreshState) {
-    const request: IdentityVaultRefreshRequest = {
+    const request: KeyringVaultRefreshRequest = {
       deviceId: EXTENSION_DEVICE,
       keyrings,
       grants,
       importVault: this.importVault,
       sendSessionMessage: this.send,
     }
-    return new IdentityVaultRefresh(request).refresh()
+    return new KeyringVaultRefresh(request).refresh()
   }
 }
 
@@ -193,9 +193,7 @@ describe('pairing the vaults a keyring gained, on unlock', () => {
     expect(result).toEqual({ ok: true, paired: 2, awaitingGrant: 1 })
     const [refresh, firstConnect, secondConnect, resync, ...rest] = fixture.sent
     expect(rest).toHaveLength(0)
-    expect(refresh?.type).toBe(
-      ExtensionSessionMessageType.RefreshIdentityVaults,
-    )
+    expect(refresh?.type).toBe(ExtensionSessionMessageType.RefreshKeyringVaults)
     // Every paired vault counts, under any of the extension's keys.
     expect(refresh?.payload).toMatchObject({
       pairedVaultStoreIds: ['store_aaaaaaaaaaa', 'store_eeeeeeeeeee'],
@@ -225,7 +223,7 @@ describe('pairing the vaults a keyring gained, on unlock', () => {
       deviceLabel: 'Nook Extension - Chrome',
       vaultStoreId: 'store_lllllllllll',
       vaultName: 'Later vault',
-      identityLabel: 'Family',
+      keyringLabel: 'Family',
       approvedAt: KEYRING_APPROVED_AT,
       scopes: [
         ExtensionConnectScope.VaultAccess,
@@ -250,8 +248,8 @@ describe('pairing the vaults a keyring gained, on unlock', () => {
     const [refresh, ...connects] = fixture.sent
     expect(refresh?.payload).toMatchObject({ pairedVaultStoreIds: [] })
     expect(connects.map((message) => message.type)).toEqual([
-      ExtensionSessionMessageType.ConnectIdentityVault,
-      ExtensionSessionMessageType.ConnectIdentityVault,
+      ExtensionSessionMessageType.ConnectKeyringVault,
+      ExtensionSessionMessageType.ConnectKeyringVault,
     ])
     expect(fixture.imported.map((each) => each.grant.vaultStoreId)).toEqual([
       'store_lllllllllll',
@@ -273,7 +271,7 @@ describe('pairing the vaults a keyring gained, on unlock', () => {
     expect(
       fixture.imported.map((each) => [
         each.grant.deviceId,
-        each.grant.identityLabel,
+        each.grant.keyringLabel,
       ]),
     ).toEqual([
       [EXTENSION_DEVICE, 'Family'],
@@ -316,7 +314,7 @@ describe('pairing the vaults a keyring gained, on unlock', () => {
 
     expect(result).toEqual({
       ok: false,
-      reason: IdentityVaultRefreshFailure.RefreshFailed,
+      reason: KeyringVaultRefreshFailure.RefreshFailed,
     })
     expect(fixture.imported).toHaveLength(0)
   })
@@ -331,7 +329,7 @@ describe('pairing the vaults a keyring gained, on unlock', () => {
 
     expect(result).toEqual({
       ok: false,
-      reason: IdentityVaultPairingFailure.VaultConnectFailed,
+      reason: KeyringVaultPairingFailure.VaultConnectFailed,
     })
     expect(fixture.sent).toHaveLength(2)
     expect(fixture.imported).toHaveLength(0)

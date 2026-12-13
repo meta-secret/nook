@@ -15,7 +15,7 @@ import { resolveExtensionVaultTarget } from '../../scripts/vault-target'
 import { ensurePasskeyProtectedPopup } from './passkey-device'
 import {
   approveExtensionConnect,
-  createWebsiteIdentityForConnect,
+  createWebsiteKeyringForConnect,
   waitForExtensionPairingReady,
   type ExtensionPairingReceipt,
 } from './extension-approval'
@@ -184,7 +184,7 @@ export async function launchPairedPasskeyExtension(
     }
 
     if (!(await consent.isVisible())) {
-      await createWebsiteIdentityForConnect(simplePage, vaultName)
+      await createWebsiteKeyringForConnect(simplePage, vaultName)
     }
     await approveExtensionConnect(simplePage)
     const receipt: ExtensionPairingReceipt = {
@@ -194,7 +194,7 @@ export async function launchPairedPasskeyExtension(
     }
     await waitForExtensionPairingReady(receipt)
 
-    // The first vault's setup ends on the identities; callers use the vault.
+    // The first vault's setup ends on the keyrings; callers use the vault.
     await openVaultPage(simplePage)
     await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible({
       timeout: EXTENSION_TIMEOUT_MS,

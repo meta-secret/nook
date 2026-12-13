@@ -135,12 +135,12 @@ class InstalledVaultEventLogListenerFixture {
       case ExtensionSessionMessageType.UnlockOptions:
       case ExtensionSessionMessageType.UnlockPasskey:
       case ExtensionSessionMessageType.ImportVault:
-      case ExtensionSessionMessageType.JoinIdentity:
-      case ExtensionSessionMessageType.ConnectIdentityVault:
-      case ExtensionSessionMessageType.RefreshIdentityVaults:
-      case ExtensionSessionMessageType.BeginIdentityConnection:
-      case ExtensionSessionMessageType.CancelIdentityConnection:
-      case ExtensionSessionMessageType.ActivateIdentity:
+      case ExtensionSessionMessageType.JoinKeyring:
+      case ExtensionSessionMessageType.ConnectKeyringVault:
+      case ExtensionSessionMessageType.RefreshKeyringVaults:
+      case ExtensionSessionMessageType.BeginKeyringConnection:
+      case ExtensionSessionMessageType.CancelKeyringConnection:
+      case ExtensionSessionMessageType.ActivateKeyring:
       case ExtensionSessionMessageType.UpdateVault:
       case ExtensionSessionMessageType.VaultSummary:
       case ExtensionSessionMessageType.ListPasskeys:
@@ -201,12 +201,12 @@ class InstalledVaultEventLogListenerFixture {
       case ExtensionSessionMessageType.UnlockOptions:
       case ExtensionSessionMessageType.UnlockPasskey:
       case ExtensionSessionMessageType.ImportVault:
-      case ExtensionSessionMessageType.JoinIdentity:
-      case ExtensionSessionMessageType.ConnectIdentityVault:
-      case ExtensionSessionMessageType.RefreshIdentityVaults:
-      case ExtensionSessionMessageType.BeginIdentityConnection:
-      case ExtensionSessionMessageType.CancelIdentityConnection:
-      case ExtensionSessionMessageType.ActivateIdentity:
+      case ExtensionSessionMessageType.JoinKeyring:
+      case ExtensionSessionMessageType.ConnectKeyringVault:
+      case ExtensionSessionMessageType.RefreshKeyringVaults:
+      case ExtensionSessionMessageType.BeginKeyringConnection:
+      case ExtensionSessionMessageType.CancelKeyringConnection:
+      case ExtensionSessionMessageType.ActivateKeyring:
       case ExtensionSessionMessageType.UpdateVault:
       case ExtensionSessionMessageType.VaultSummary:
       case ExtensionSessionMessageType.ListPasskeys:

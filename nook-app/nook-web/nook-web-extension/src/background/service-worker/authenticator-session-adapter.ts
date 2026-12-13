@@ -13,7 +13,7 @@ import {
   MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
   type ExtensionSessionTransportRequest,
 } from '../../offscreen/session-request-adapter'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 
 import {
   decode_authenticator_code_session_response,
@@ -365,5 +365,5 @@ export class ExtensionAuthenticatorSession {
 }
 
 export const extensionAuthenticatorSession = new ExtensionAuthenticatorSession(
-  extensionPairingIdentity,
+  extensionPairingKeyring,
 )

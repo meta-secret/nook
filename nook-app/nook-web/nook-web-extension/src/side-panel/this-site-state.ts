@@ -21,7 +21,7 @@ import { SidePanelChangeKind } from './side-panel-runtime'
 
 /**
  * This site: the site-bound secrets for the active tab of the panel's window,
- * as the service worker and Rust answer them: one section per identity:vault,
+ * as the service worker and Rust answer them: one section per keyring:vault,
  * each with the rows Rust filtered by the page's need or its empty line. The
  * panel keeps them in memory only, in Rust's order, and drops them when the
  * tab, its address, the panel's visibility or the lock state changes. Every
@@ -76,7 +76,7 @@ export enum ThisSiteMatchCount {
   Several = 'several',
 }
 
-/** Rust's identity:vault sections, in Rust's order. */
+/** Rust's keyring:vault sections, in Rust's order. */
 export type ThisSiteSections = readonly SiteSecretSection[]
 
 /** One section's display rows, in Rust's order. */
@@ -540,7 +540,7 @@ export class ThisSiteViews {
     }
   }
 
-  /** Rows count across every section, whichever identity or vault. */
+  /** Rows count across every section, whichever keyring or vault. */
   static matchCount(sections: ThisSiteSections): ThisSiteMatchCount {
     const rows = sections.flatMap((section) =>
       ThisSiteViews.sectionRows(section.content),
