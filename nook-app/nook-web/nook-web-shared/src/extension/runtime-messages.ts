@@ -179,6 +179,7 @@ export class ExtensionKeyringApprovalAdmission {
       !payload.identityId.trim() ||
       !("identityLabel" in payload) ||
       typeof payload.identityLabel !== "string" ||
+      !payload.identityLabel.trim() ||
       !("identityEvents" in payload) ||
       !Array.isArray(payload.identityEvents) ||
       !("vaults" in payload) ||

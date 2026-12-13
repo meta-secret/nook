@@ -286,7 +286,6 @@
     "app_linked_to_identity": "Связано с «{identity}»",
     "try_again": "Повторить",
     "unknown": "Неизвестно",
-    "unknown_legacy": "Неизвестно — Nook запишет это после следующей успешной проверки",
     "stage_passkey": "Ключ доступа",
     "stage_unlock": "Разблокировка",
     "stage_session": "Сессия",

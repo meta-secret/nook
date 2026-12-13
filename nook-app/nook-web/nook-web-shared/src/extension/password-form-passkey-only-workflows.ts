@@ -388,7 +388,7 @@ export class PasskeyOnlyWorkflowSummary<Summary> {
           facts.sourceOrigin,
           facts.formIdentity,
           facts.label,
-          ((v) => (v ? v : ""))(facts.machineIdentity),
+          facts.machineIdentity,
         ]) &&
         (companionExtensionRuntimePresent()
           ? true

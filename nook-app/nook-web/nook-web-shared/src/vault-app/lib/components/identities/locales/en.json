@@ -286,7 +286,6 @@
     "app_linked_to_identity": "Linked to {identity}",
     "try_again": "Try again",
     "unknown": "Unknown",
-    "unknown_legacy": "Unknown — Nook will record this after the next successful ceremony",
     "stage_passkey": "Passkey",
     "stage_unlock": "Unlock",
     "stage_session": "Session",
