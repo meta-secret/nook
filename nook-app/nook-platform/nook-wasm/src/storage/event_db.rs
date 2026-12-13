@@ -1,10 +1,7 @@
 //! `IndexedDB` persistence for the immutable vault event log.
 
+use super::obsolete_identity::ObsoleteIdentity;
 use crate::StoredStringRecord;
-#[cfg(test)]
-use nook_core::StoredSigningSeed;
-#[cfg(test)]
-use zeroize::Zeroizing;
 
 use crate::{NookDatabase, NookError};
 use nook_core::VaultEvent;
@@ -24,7 +21,6 @@ use std::collections::HashSet;
 use nook_core::{EventId, LocalEventStore};
 
 const EVENT_LOG_MODE_KEY: &str = "event_log:mode";
-pub(crate) const SIGNING_SEED_KEY: &str = "signing_seed";
 #[derive(strum::EnumString, strum::AsRefStr)]
 #[strum(serialize_all = "snake_case")]
 enum StorageMode {
@@ -211,6 +207,9 @@ impl NookDatabase {
             key,
             value,
         } = request;
+        if store_name == STORE_VAULT {
+            ObsoleteIdentity::check_key(key)?;
+        }
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[store_name], TransactionMode::ReadWrite)
@@ -298,16 +297,6 @@ impl NookDatabase {
             value: StorageMode::EventLog.as_ref(),
         })
         .await
-    }
-}
-
-#[cfg(test)]
-impl NookDatabase {
-    pub(crate) async fn load_signing_seed() -> Result<StoredSigningSeed, NookError> {
-        Ok(match NookDatabase::vault_get(SIGNING_SEED_KEY).await? {
-            StoredStringRecord::MissingKey => StoredSigningSeed::Missing,
-            StoredStringRecord::Stored(seed) => StoredSigningSeed::Stored(Zeroizing::new(seed)),
-        })
     }
 }
 

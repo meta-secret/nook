@@ -315,14 +315,8 @@ impl DeviceInventory {
             (false, false, 0) => SimpleLocalContents::None,
             (false, false, _) => SimpleLocalContents::Other,
         };
-        let blocked = Self::count(
-            &tx,
-            "vault",
-            Some(Query::Key(JsString::from("signing_seed").into())),
-        )
-        .await?
-            != 0
-            || Self::has_prefix(&tx, "vault", "secret_search:", "secret_search;", false).await?
+        let blocked = Self::has_prefix(&tx, "vault", "secret_search:", "secret_search;", false)
+            .await?
             || Self::has_prefix(&tx, "outbox", "outbox:", "outbox;", false).await?;
         let migration = if blocked {
             SimpleLocalMigration::Blocked
@@ -445,7 +439,6 @@ impl DeviceInventory {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_app_common::ObjectVersion;
     use nook_auth2::LocalIdentityKeyringVersions;
     use nook_core::{CompactToken, LocalIdentityKeyring};
     use rexie::{ObjectStore, Rexie};
@@ -524,8 +517,9 @@ mod tests {
 
     #[wasm_bindgen_test]
     async fn locked_original_stage_and_activated_copy_report_only_formats() -> anyhow::Result<()> {
-        const KEYRING: &str =
-            include_str!("../../../../nook-core/fixtures/generation/v3.0.1-protected-keyring.json");
+        let keyring = serde_json::to_string(&LocalIdentityKeyringVersions::from(
+            LocalIdentityKeyring::empty(),
+        ))?;
         let base = Fixture::name()?;
         let later = Fixture::name()?;
         let original = Fixture::db(&base, false).await?;
@@ -538,7 +532,7 @@ mod tests {
         )
         .await?;
         Fixture::put(&original, "vault", "signing_seed", "PRIVATE NEVER READ").await?;
-        Fixture::put(&original, "vault", LOCAL_IDENTITY_KEYRING_KEY, KEYRING).await?;
+        Fixture::put(&original, "vault", LOCAL_IDENTITY_KEYRING_KEY, &keyring).await?;
         Fixture::put(&target, CONTROL, STATE, "staged").await?;
         let observed = Fixture::observe(&base, &later).await?;
         let [active, stage] = observed.as_slice() else {
@@ -549,10 +543,11 @@ mod tests {
             (
                 SimpleLocalState::Active,
                 SimpleLocalContents::VaultAndKeyring,
-                SimpleKeyringHeader::V1
+                SimpleKeyringHeader::V2
             )
         );
         assert_eq!(stage.state, SimpleLocalState::Staged);
+        assert_eq!(active.migration, SimpleLocalMigration::NoKnownBlocker);
         let public = serde_json::to_string(&observed)?;
         assert!(
             !public.contains("PRIVATE")
@@ -756,8 +751,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn keyring_header_rejects_malformed_or_oversize_records_and_ignores_entries()
-    -> anyhow::Result<()> {
+    fn keyring_header_requires_current_outer_and_inner_passkey_tags() -> anyhow::Result<()> {
         let current = serde_json::to_string(&LocalIdentityKeyringVersions::from(
             LocalIdentityKeyring::empty(),
         ))?;
@@ -768,7 +762,31 @@ mod tests {
         for (data, expected) in [
             (
                 r#" {"data":{"entries":[{"version":3}]},"version":"V2"}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V1","data":{"protection":"passkey-derived"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V2","data":{"protection":"passkey-derived"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
                 SimpleKeyringHeader::V2,
+            ),
+            (
+                r#"{"version":"V2","data":{"entries":[["a","b",{"version":"V2","data":{"protection":"passkey-derived"}},"opaque"]]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":["V2",{"protection":"passkey-derived"}],"signingSeedEnvelope":"opaque"}]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V2","data":["passkey-derived"]},"signingSeedEnvelope":"opaque"}]}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":"V2","data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V2","data":{"protection":{"passkey-derived":null}}},"signingSeedEnvelope":"opaque"}]}}"#,
+                SimpleKeyringHeader::Unknown,
             ),
             (r#"[1,[]]"#, SimpleKeyringHeader::Unknown),
             (r#"["V2",{"entries":[]}]"#, SimpleKeyringHeader::Unknown),
@@ -830,11 +848,11 @@ mod tests {
             ),
             (
                 r#"{"version":3,"entries":[]}"#,
-                SimpleKeyringHeader::Other(ObjectVersion::new(3).into()),
+                SimpleKeyringHeader::Unknown,
             ),
             (
                 r#"{"entries":[{"version":3}],"version":1}"#,
-                SimpleKeyringHeader::V1,
+                SimpleKeyringHeader::Unknown,
             ),
             (
                 r#"{"version":1,"entries":{}}"#,

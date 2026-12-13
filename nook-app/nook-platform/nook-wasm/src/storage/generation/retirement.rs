@@ -1,7 +1,8 @@
 //! Retiring a working generation requires a versionchange transaction. It
 //! closes old open handles and orders their last writes before our inspection.
 use super::{
-    CONTROL, GenerationState, STATE, SimpleGeneration, VaultGenerationImage, VaultGenerationStore,
+    CONTROL, GenerationState, ObsoleteIdentity, STATE, SimpleGeneration, VaultGenerationImage,
+    VaultGenerationStore,
 };
 use crate::NookError;
 use idb::{Event, Factory, Query, Request};
@@ -115,6 +116,7 @@ impl GenerationRetirement {
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
+            ObsoleteIdentity::check_migration_keys(name, &keys)?;
             let values = store
                 .get_all(None, None)
                 .map_err(Self::error)?

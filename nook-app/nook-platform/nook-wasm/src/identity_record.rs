@@ -876,7 +876,7 @@ mod tests {
             IdentityRecord::create_with_app_key("Travel", &travel_key, MemberLabelState::Unnamed)?;
         let local_protections = [LocalAppProtection {
             app_id: work_key.app_id().clone(),
-            protection: DeviceAccessProtectionKind::PinOrPassphrase,
+            protection: DeviceAccessProtectionKind::PasskeyAntiHacker,
         }];
 
         let snapshots = [&work, &travel]

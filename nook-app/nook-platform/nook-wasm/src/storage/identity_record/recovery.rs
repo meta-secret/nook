@@ -9,7 +9,7 @@ use crate::KeyringDbWriteKeyring;
 use crate::NookDatabase;
 use crate::NookError;
 use crate::storage::identity_record::SimpleGenesisProgress;
-use crate::storage::{device_access, event_db, identity_record, indexed_db};
+use crate::storage::{device_access, identity_record, indexed_db};
 use identity_record::simple_genesis;
 use identity_record::{IdentityReconciliationStore, RETIRED_APP_IDS_KEY};
 use rexie::{Store, Transaction, TransactionMode};
@@ -145,10 +145,7 @@ impl RecoveryDeletion {
             clear_installation_state,
         } = self;
         let mut keys = reconciliation_keys;
-        // A scoped reset has no evidence that an old singleton belongs to
-        // the retiring identity. Only an installation reset clears it.
         if clear_installation_state {
-            keys.push(event_db::SIGNING_SEED_KEY.to_owned());
             keys.push(device_access::DEVICE_ACCESS_PROFILE_KEY.to_owned());
         }
         if marker_policy.clear_simple_genesis {
@@ -283,7 +280,7 @@ impl PreparedLocalIdentityRecovery {
 mod tests {
     use super::{RecoveryDeletion, RecoveryMarkerPolicy};
 
-    use crate::storage::{device_access, event_db, identity_record, indexed_db};
+    use crate::storage::{device_access, identity_record, indexed_db};
 
     use identity_record::simple_genesis;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -340,7 +337,6 @@ mod tests {
             vec![
                 "pending_identity_reconciliation_v1:fixture",
                 "pending_identity_reconciliation_v2:fixture",
-                event_db::SIGNING_SEED_KEY,
                 device_access::DEVICE_ACCESS_PROFILE_KEY,
                 simple_genesis::PENDING_SIMPLE_GENESIS_KEY,
                 indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
@@ -359,7 +355,7 @@ mod browser_tests {
         RecoveryMarkers, RecoveryPlanning,
     };
     use crate::storage::indexed_db::StoredStringRecord;
-    use crate::storage::{event_db, identity_record};
+    use crate::storage::{device_access, identity_record};
     use crate::{IdbPutStringRequest, NookDatabase, NookError};
     use nook_core::IdentityDirectory;
     use rexie::TransactionMode;
@@ -383,7 +379,7 @@ mod browser_tests {
             })
             .await?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
-                key: event_db::SIGNING_SEED_KEY,
+                key: device_access::DEVICE_ACCESS_PROFILE_KEY,
                 value: "retained-until-persistence",
             })
             .await
@@ -422,7 +418,7 @@ mod browser_tests {
                 StoredStringRecord::Stored((self.directory.as_str()).to_owned())
             );
             assert_eq!(
-                NookDatabase::idb_get_string(event_db::SIGNING_SEED_KEY).await?,
+                NookDatabase::idb_get_string(device_access::DEVICE_ACCESS_PROFILE_KEY).await?,
                 StoredStringRecord::Stored(("retained-until-persistence").to_owned())
             );
             assert!(!LocalIdentityRecovery::has_pending().await?);
@@ -454,7 +450,7 @@ mod browser_tests {
         assert!(!completed.has_remaining_local_identities);
         assert!(LocalIdentityRecovery::has_pending().await?);
         assert!(matches!(
-            NookDatabase::idb_get_string(event_db::SIGNING_SEED_KEY).await?,
+            NookDatabase::idb_get_string(device_access::DEVICE_ACCESS_PROFILE_KEY).await?,
             StoredStringRecord::MissingKey
         ));
         let resumed = LocalIdentityRecoveryRequest {

@@ -51,7 +51,7 @@ mod tests {
         IDENTITY_DIRECTORY_KEY, recovery::LocalIdentityRecoveryRequest,
     };
     use crate::{IdbPutStringRequest, IdentityDbSaveNewProtectedLocalIdentity};
-    use nook_core::{AppKey, DeviceIdentityProtection};
+    use nook_core::AppKey;
     use wasm_bindgen_test::wasm_bindgen_test;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -66,10 +66,8 @@ mod tests {
         NookDatabase::clear_keyring_for_test().await?;
         let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &first_key,
             record: &first_wrapped,
@@ -117,10 +115,8 @@ mod tests {
         NookDatabase::clear_keyring_for_test().await?;
         let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &first_key,
             record: &first_wrapped,

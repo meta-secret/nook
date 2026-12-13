@@ -71,7 +71,7 @@ pub mod tests {
             .await
             .map_err(|error| anyhow::anyhow!("clear data: {error:?}"))?;
         manager
-            .legacy_pin_fixture("inventory test pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("protect browser: {error:?}"))?;
         manager

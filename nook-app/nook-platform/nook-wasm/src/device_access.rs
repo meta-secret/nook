@@ -15,8 +15,6 @@ use crate::storage::identity_record::ProtectedIdentityLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;
 use display_text::NookDeviceAccessTextValue;
 pub use display_text::{NookDeviceAccessText, NookDeviceAccessTextKind};
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-use nook_core::DeviceIdentityProtection;
 #[cfg(test)]
 use nook_core::MemberLabelState;
 use nook_core::{
@@ -811,8 +809,7 @@ mod browser_tests {
         NookDatabase::clear_identity_directory_for_test().await?;
         let first_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &first_key,
             record: &first_wrapped,
@@ -821,8 +818,7 @@ mod browser_tests {
         .await?;
         let second_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
             app_key: &second_key,
             record: &second_wrapped,
@@ -841,7 +837,7 @@ mod browser_tests {
 
         assert_eq!(
             snapshot.protection(),
-            DeviceAccessProtectionKind::PinOrPassphrase
+            DeviceAccessProtectionKind::PasskeyAntiHacker
         );
         assert_eq!(snapshot.identity_state(), DeviceAccessIdentityState::Locked);
         assert_eq!(

@@ -18,7 +18,6 @@ impl PreparedProtectedIdentity<'_> {
             directory: &self.directory,
         })
         .await?;
-        self.signing.retire_matching_legacy_seed(self.store).await?;
         let identity = self
             .directory
             .identities()
@@ -37,7 +36,7 @@ impl PreparedProtectedIdentity<'_> {
 mod tests {
     use super::*;
     use crate::IdentityDbSaveNewProtectedLocalIdentity;
-    use nook_core::{AppKey, DeviceIdentityProtection};
+    use nook_core::AppKey;
     use wasm_bindgen_test::wasm_bindgen_test;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -55,10 +54,8 @@ mod tests {
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
         let second_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let first_wrapped =
-            DeviceIdentityProtection::new(&first_key.secret_string()).with_pin("first-secret")?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
+        let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
 
         let first = NookDatabase::save_new_protected_local_identity(
             IdentityDbSaveNewProtectedLocalIdentity {
