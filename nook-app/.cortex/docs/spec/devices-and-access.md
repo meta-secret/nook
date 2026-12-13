@@ -137,10 +137,13 @@ defines what the picker can disclose before and after a passkey check.
     If protection disappears or membership no longer matches, clear
     the cached public key and stop.
   - Store descriptive dashboard data in a separately versioned access profile.
-  - Key each access profile by its local app ID. Require `verifiedVaults`,
-    even when empty. An optional passkey profile must supply all current
-    fields, including typed times and browser observations.
-  - Missing descriptive data must not prevent app-key unlock.
+  - Key local access profiles by app ID. Verified companion sessions without
+    a protected local app key use a separate profile. Require `verifiedVaults`,
+    even when empty. A recorded passkey must include typed timestamps
+    and browser observations.
+  - Initialize a profile only when its row is absent. Reject malformed or
+    unsupported rows without overwriting them. Failure to update descriptive
+    data must not undo a successful app-key unlock.
   - Key identity-sealed sync-provider snapshots by local app ID. There is no
     singleton provider record.
   - When an identity is retired, delete only its app-scoped snapshot.
@@ -209,9 +212,8 @@ defines what the picker can disclose before and after a passkey check.
   - Never persist private app keys, PRF output, vault DEKs,
     recovery passphrase words, or plaintext vault contents.
   - Scope passkey metadata by app ID.
-  - During explicit recovery, remove a competing profile only when it
-    matches the identity-scoped profile.
-  - Preserve both access profiles and fail closed when their values differ.
+  - Scoped recovery removes the retired app's profile and preserves the
+    companion profile. A full installation reset clears both.
   - Validate each passkey metadata write against the wrapped credential owned
     by that app ID, not the directory selection shared by other tabs.
 - **Destructive local recovery:** Quiesce serialized storage work in every tab
