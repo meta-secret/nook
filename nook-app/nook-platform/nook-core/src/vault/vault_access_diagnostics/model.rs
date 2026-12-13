@@ -1,5 +1,5 @@
 use crate::secret_types::SecretType;
-use crate::vault_ids::{AuthKeyId, DeviceId, SecretId};
+use crate::{AppId, AuthKeyId, SecretId};
 use crate::{EpochRotationReason, VaultProjection};
 use serde::{Deserialize, Serialize};
 
@@ -82,7 +82,7 @@ impl VaultEpochDiagnosticStatus {
 #[serde(rename_all = "camelCase")]
 pub struct VaultKeyAccessDiagnostic {
     pub status: VaultKeyAccessDiagnosticStatus,
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub auth_id: AuthKeyId,
     pub explanation: String,
 }

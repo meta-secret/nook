@@ -4,11 +4,10 @@ use nook_auth2::{GenesisMembersRecordsRequest, VaultMember};
 use nook_core::{VaultError, VaultStoreIdentityRef, VaultVersionWrite};
 
 use nook_core::{
-    DeviceIdentity, StoreId, VaultCrypto, VaultKeys, VaultProjectionCache, VaultRecordSet,
-    VaultResult,
+    AppKey, StoreId, VaultCrypto, VaultKeys, VaultProjectionCache, VaultRecordSet, VaultResult,
 };
 
-fn genesis_projection_yaml(keys: &VaultKeys, identity: &DeviceIdentity) -> VaultResult<String> {
+fn genesis_projection_yaml(keys: &VaultKeys, identity: &AppKey) -> VaultResult<String> {
     let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
     records.extend(VaultMember::genesis_members_records(
         GenesisMembersRecordsRequest {
@@ -30,7 +29,7 @@ fn genesis_projection_yaml(keys: &VaultKeys, identity: &DeviceIdentity) -> Vault
 #[test]
 fn session_survives_provider_switch_simulation() -> VaultResult<()> {
     let keys = VaultKeys::generate()?;
-    let identity = DeviceIdentity::generate()?;
+    let identity = AppKey::generate()?;
     let yaml = genesis_projection_yaml(&keys, &identity)?;
 
     // Active session with crypto initialized.

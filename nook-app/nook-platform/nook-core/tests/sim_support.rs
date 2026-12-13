@@ -25,9 +25,7 @@ pub mod harness;
 use nook_core::{LocalEventStore, VaultError, VaultMetaState};
 
 use harness::{EventLogDevice, ProviderBuckets, push_device_outbox, union_device_from_providers};
-use nook_core::{
-    DeviceIdentity, JoinRequest, MultiDeviceError, VaultMetaGraphProjection, VaultResult,
-};
+use nook_core::{AppKey, JoinRequest, MultiDeviceError, VaultMetaGraphProjection, VaultResult};
 use std::marker::PhantomData;
 
 const SIM_TS: &str = "2026-06-28T00:00:00Z";
@@ -209,22 +207,28 @@ impl JoinApproval<Pending> {
     pub fn request(
         world: SimWorld,
         requester_index: usize,
-        joiner: &DeviceIdentity,
+        joiner: &AppKey,
     ) -> Result<JoinTransition<Pending>, SimRejection> {
-        use nook_core::{DeviceSigningPublicKey, MemberLabel, VaultOperation};
+        use nook_core::{MemberLabel, VaultOperation};
 
         let join = JoinRequest {
-            device_id: joiner.device_id().clone(),
+            device_id: joiner.app_id().clone(),
             public_key: joiner.public_key(),
-            signing_public_key: DeviceSigningPublicKey::from_trusted(String::new()),
+            signing_public_key: world
+                .devices
+                .get(requester_index)
+                .unwrap_or_else(|| panic!("requester index must exist"))
+                .session
+                .signing
+                .public_key(),
             requested_at: SIM_TS.to_owned(),
         };
         let world = world.append(
             requester_index,
             vec![VaultOperation::JoinRequested {
-                device_id: joiner.device_id().clone(),
+                device_id: joiner.app_id().clone(),
                 encryption_public_key: joiner.public_key(),
-                signing_public_key: DeviceSigningPublicKey::from_trusted(String::new()),
+                signing_public_key: join.signing_public_key.clone(),
                 label: MemberLabel::from_trusted(String::new()),
             }],
         )?;
@@ -243,7 +247,7 @@ impl JoinApproval<Pending> {
         world: SimWorld,
         approver_index: usize,
     ) -> Result<JoinTransition<Approved>, JoinRejection<Pending>> {
-        use nook_core::{DeviceSigningPublicKey, MemberLabel, VaultOperation};
+        use nook_core::{MemberLabel, VaultOperation};
 
         // The convergence property observed here (join row removal) does not read
         // these wrapped-key envelopes, but the event store validates them as
@@ -275,7 +279,7 @@ impl JoinApproval<Pending> {
             vec![VaultOperation::JoinApproved {
                 device_id: self.join.device_id.clone(),
                 encryption_public_key: self.join.public_key.clone(),
-                signing_public_key: DeviceSigningPublicKey::from_trusted(String::new()),
+                signing_public_key: self.join.signing_public_key.clone(),
                 label: MemberLabel::from_trusted(String::new()),
                 secrets_key_ciphertext,
                 members_key_ciphertext,

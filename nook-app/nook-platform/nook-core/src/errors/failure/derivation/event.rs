@@ -30,7 +30,6 @@ impl From<&EventError> for NookFailure {
             | EventError::ActorSigningKeyMismatch { .. }
             | EventError::UnauthorizedActor { .. }
             | EventError::UnsupportedSchemaVersion { .. }
-            | EventError::MissingEpochCheckpointReplacement { .. }
             | EventError::InvalidEpochCheckpointStructure { .. }
             | EventError::EventStoreIdMismatch { .. }
             | EventError::MissingEventParents

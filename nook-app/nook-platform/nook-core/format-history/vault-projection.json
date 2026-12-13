@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "The vault projection uses a V2 version tag and a data field. The store identity, vault name, architecture settings and record declarations each carry their own version tags. Readers upgrade schema 1 in memory. Schema 1 readers cannot read the new projection.",
+    "summary": "The vault projection uses a V2 version tag and a data field. The store identity, vault name, architecture settings and record declarations each carry their own version tags. Current readers require the tagged V2 projection.",
     "enumChanges": [
       {
         "operation": "changed",
@@ -10,7 +10,7 @@
           "Secret"
         ],
         "before": "A declared secret kind was stored directly.",
-        "after": "The declaration stores the secret kind under data and identifies its format with a version tag such as V1."
+        "after": "The V2 declaration stores a tagged secret kind under data."
       }
     ]
   },

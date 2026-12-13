@@ -1,6 +1,6 @@
 //! Reuse of an already hydrated encrypted session after fresh graph authorization.
 
-use crate::{DeviceId, DevicePublicKey, DeviceSigningPublicKey, EventGraph, EventId, StoreId};
+use crate::{AppId, DevicePublicKey, DeviceSigningPublicKey, EventGraph, EventId, StoreId};
 
 /// This state never authorizes access. Callers validate the current graph grant
 /// and unlocked app key before asking whether projection work can be reused.
@@ -14,7 +14,7 @@ pub enum VaultSessionProjection {
 #[derive(Debug, PartialEq, Eq)]
 pub struct VaultHydratedProjection {
     store_id: StoreId,
-    app_id: DeviceId,
+    app_id: AppId,
     encryption_public_key: DevicePublicKey,
     signing_public_key: DeviceSigningPublicKey,
     accepted_events: Vec<EventId>,
@@ -23,7 +23,7 @@ pub struct VaultHydratedProjection {
 #[derive(Clone, Copy)]
 pub struct VaultProjectionObservation<'a> {
     pub store_id: &'a StoreId,
-    pub app_id: &'a DeviceId,
+    pub app_id: &'a AppId,
     pub encryption_public_key: &'a DevicePublicKey,
     pub signing_public_key: &'a DeviceSigningPublicKey,
     pub graph: &'a EventGraph,
@@ -58,14 +58,14 @@ impl VaultSessionProjection {
 mod tests {
     use super::*;
     use crate::{
-        CanonicalEventBodyBytes, DeviceIdentity, EventGraphInsert, EventGraphRejection,
-        EventInsertStatus, IsoTimestamp, Sha256Hex, SigningIdentity, VaultEvent, VaultEventBody,
+        AppKey, CanonicalEventBodyBytes, EventGraphInsert, EventGraphRejection, EventInsertStatus,
+        IsoTimestamp, Sha256Hex, SigningIdentity, VaultEvent, VaultEventBody,
         VaultEventSchemaVersion, VaultOperation,
     };
 
     struct ProjectionFixture {
         store_id: StoreId,
-        app: crate::DeviceIdentity,
+        app: crate::AppKey,
         signing: SigningIdentity,
     }
 
@@ -80,7 +80,7 @@ mod tests {
             let (signing, _) = SigningIdentity::generate()?;
             Ok(Self {
                 store_id: StoreId::generate()?,
-                app: DeviceIdentity::generate()?,
+                app: AppKey::generate()?,
                 signing,
             })
         }
@@ -217,7 +217,7 @@ mod tests {
             VaultProjectionRefresh::Hydrate(_)
         ));
         let state = fixture.hydrated(&graph)?;
-        fixture.app = DeviceIdentity::generate()?;
+        fixture.app = AppKey::generate()?;
         assert!(matches!(
             fixture.observe(ProjectionFixtureObservation {
                 state: &state,

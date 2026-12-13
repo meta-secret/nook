@@ -49,7 +49,7 @@ pub enum SimpleLocalMigration {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct SimpleLocalGeneration {
-    #[serde(default, rename = "identityEvidence")]
+    #[serde(rename = "identityEvidence")]
     pub identity_evidence: SimpleIdentityEvidence,
     pub migration: SimpleLocalMigration,
     pub format: VaultGenerationFormat,

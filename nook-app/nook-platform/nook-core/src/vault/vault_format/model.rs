@@ -169,14 +169,3 @@ mod tests {
         );
     }
 }
-
-impl VaultStoreIdentityV1 {
-    pub(super) fn is_unassigned(&self) -> bool {
-        matches!(self, Self::Unassigned)
-    }
-}
-impl VaultNameV1 {
-    pub(super) fn is_unnamed(&self) -> bool {
-        matches!(self, Self::Unnamed)
-    }
-}

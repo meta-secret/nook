@@ -1,9 +1,6 @@
 mod device_wrapper;
 
-// Keep the archived Serde callback paths bound to V1 when the current types advance.
-use self::StoredVaultYamlV1 as StoredVaultYaml;
-use super::{VaultNameV1, VaultNameVersions, VaultStoreIdentityV1, VaultStoreIdentityVersions};
-use super::{VaultNameV1 as VaultName, VaultStoreIdentityV1 as VaultStoreIdentity};
+use super::{VaultName, VaultNameVersions, VaultStoreIdentity, VaultStoreIdentityVersions};
 use crate::errors::{VaultFormatError, VaultFormatResult};
 use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
@@ -32,39 +29,6 @@ pub(super) struct AuthYamlRecord {
 pub(super) struct MembersYamlRecord {
     pub(super) pk_id: String,
     pub(super) ciphertext: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(crate) struct StoredVaultYamlV1 {
-    /// Explicit projection-cache schema.
-    pub(super) schema_version: ObjectVersion,
-    /// Monotonic revision counter — incremented on every save.
-    #[serde(default, skip_serializing_if = "StoredVaultYaml::version_is_zero")]
-    pub(super) vault_version: u64,
-    /// Logical secret-store identity — same id on every provider replica of this vault.
-    #[serde(default, skip_serializing_if = "VaultStoreIdentity::is_unassigned")]
-    pub(super) store_id: VaultStoreIdentityV1,
-    /// Human-readable vault label.
-    #[serde(default, skip_serializing_if = "VaultName::is_unnamed")]
-    pub(super) name: VaultNameV1,
-    /// Grouped vault architecture modes.
-    #[serde(default, skip_serializing_if = "VaultArchitecture::is_default")]
-    pub(super) architecture: VaultArchitecture,
-    #[serde(default)]
-    pub(super) secrets: Vec<StoredSecretRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) auth: Vec<AuthYamlRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) joins: Vec<StoredSecretRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) members: Vec<MembersYamlRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) sentinel_shares: Vec<StoredSecretRecord>,
-}
-
-impl Versioned for StoredVaultYamlV1 {
-    type Family = StoredVaultYamlVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
 /// A projection has an explicit writer schema. Each child then routes by
@@ -136,7 +100,7 @@ impl From<StoredSecretRecord> for ProjectionRecord {
     fn from(row: StoredSecretRecord) -> Self {
         Self {
             key: row.key,
-            secret_type: RecordTypeDeclarationVersions::V1(row.secret_type),
+            secret_type: row.secret_type.into(),
             value: row.value,
         }
     }
@@ -180,38 +144,9 @@ impl Versioned for StoredVaultYamlV2 {
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl From<StoredVaultYamlV1> for StoredVaultYamlV2 {
-    fn from(value: StoredVaultYamlV1) -> Self {
-        Self {
-            vault_version: value.vault_version,
-            store_id: VaultStoreIdentityVersions::V1(value.store_id),
-            name: VaultNameVersions::V1(value.name),
-            architecture: value.architecture.into(),
-            secrets: value
-                .secrets
-                .into_iter()
-                .map(ProjectionRecord::from)
-                .collect(),
-            auth: value.auth,
-            joins: value
-                .joins
-                .into_iter()
-                .map(ProjectionRecord::from)
-                .collect(),
-            members: value.members,
-            sentinel_shares: value
-                .sentinel_shares
-                .into_iter()
-                .map(ProjectionRecord::from)
-                .collect(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub(crate) enum StoredVaultYamlVersions {
-    V1(StoredVaultYamlV1),
     V2(StoredVaultYamlV2),
 }
 
@@ -221,18 +156,12 @@ impl VersionFamily for StoredVaultYamlVersions {
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
             Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
-    fn advance(self) -> Self {
-        Self::V2(self.into_v2())
-    }
-
     fn curr(self) -> Current<Self> {
-        let mut vault = self.into_v2();
-        // This pass runs even when the parent is already V2.
+        let Self::V2(mut vault) = self;
         vault.name = vault.name.curr().into();
         vault.store_id = vault.store_id.curr().into();
         vault.architecture = vault.architecture.curr().into();
@@ -244,13 +173,6 @@ impl VersionFamily for StoredVaultYamlVersions {
 }
 
 impl StoredVaultYamlVersions {
-    fn into_v2(self) -> StoredVaultYamlV2 {
-        match self {
-            Self::V1(value) => value.upgrade(),
-            Self::V2(value) => value,
-        }
-    }
-
     fn current_records(records: Vec<ProjectionRecord>) -> Vec<ProjectionRecord> {
         records.into_iter().map(ProjectionRecord::curr).collect()
     }
@@ -265,12 +187,6 @@ pub(super) struct ValidatedProjection {
 }
 
 impl StoredVaultYamlV2 {
-    pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
-        // The signed-row partitioner also rejects browser-local credentials.
-        let partition = StoredVaultYamlV1::from_records(records)?;
-        Ok(StoredVaultYamlVersions::V1(partition).curr())
-    }
-
     /// Validate every section before exposing even a label or authorizing a rewrite.
     pub(super) fn admit(self) -> VaultFormatResult<ValidatedProjection> {
         let store_id = match self.store_id.curr() {
@@ -333,8 +249,7 @@ impl AuthYamlRecord {
         let envelopes = crate::AuthEnvelopes::parse(record.value.as_str())
             .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
         Ok(Self {
-            pk_id: crate::AuthKeyId::parse(record.key.as_str())
-                .map_or_else(|_| record.key.to_string(), |id| id.to_string()),
+            pk_id: AuthKeyId::parse(record.key.as_str())?.to_string(),
             secrets_key: envelopes.secrets_key.as_str().to_owned(),
             members_key: envelopes.members_key.as_str().to_owned(),
         })
@@ -369,14 +284,13 @@ impl MembersYamlRecord {
     }
 }
 
-impl StoredVaultYamlV1 {
+impl StoredVaultYamlV2 {
     pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
         let mut vault = Self {
-            schema_version: Self::VERSION,
             vault_version: 0,
-            store_id: VaultStoreIdentityV1::Unassigned,
-            name: VaultNameV1::Unnamed,
-            architecture: VaultArchitecture::default(),
+            store_id: VaultStoreIdentity::Unassigned.into(),
+            name: VaultName::Unnamed.into(),
+            architecture: VaultArchitecture::default().into(),
             secrets: Vec::new(),
             auth: Vec::new(),
             joins: Vec::new(),
@@ -388,18 +302,15 @@ impl StoredVaultYamlV1 {
             // serialization boundary defensive even if a caller accidentally
             // mixes an IndexedDB wrapper into the vault record collection.
             if DeviceWrapper::detected_in(record.value.as_str()) {
-                if !record.secret_type.is_undeclared() {
-                    return Err(VaultFormatError::InvalidAuthRecord(
-                        "browser-local device wrapper cannot be a typed vault secret".to_owned(),
-                    ));
-                }
-                continue;
+                return Err(VaultFormatError::InvalidAuthRecord(
+                    "browser-local device wrapper in vault projection".to_owned(),
+                ));
             }
             match (record)
                 .classify()
                 .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?
             {
-                VaultMetaRecord::Join(..) => vault.joins.push(record.clone()),
+                VaultMetaRecord::Join(..) => vault.joins.push(record.clone().into()),
                 VaultMetaRecord::Member(auth_id, _) => vault.members.push(MembersYamlRecord {
                     pk_id: auth_id.to_string(),
                     ciphertext: record.value.as_str().to_owned(),
@@ -407,28 +318,20 @@ impl StoredVaultYamlV1 {
                 VaultMetaRecord::Auth(..) => {
                     vault.auth.push(AuthYamlRecord::from_stored_record(record)?);
                 }
-                VaultMetaRecord::SentinelShare(..) => vault.sentinel_shares.push(record.clone()),
-                VaultMetaRecord::Secret(..) => vault.secrets.push(record.clone()),
-            }
-        }
-        for secret in &mut vault.secrets {
-            if let Ok(id) = crate::SecretId::parse(secret.key.as_str()) {
-                secret.key = id;
+                VaultMetaRecord::SentinelShare(..) => {
+                    vault.sentinel_shares.push(record.clone().into())
+                }
+                VaultMetaRecord::Secret(..) => vault.secrets.push(record.clone().into()),
             }
         }
         Ok(vault)
-    }
-
-    #[allow(clippy::trivially_copy_pass_by_ref)]
-    pub(super) fn version_is_zero(version: &u64) -> bool {
-        *version == 0
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{CreateSentinelShareRecordsRequest, SentinelShareEnvelope};
-    use crate::{DeviceIdentity, DeviceMode, DeviceSigningPublicKey, SecretType};
+    use crate::{AppKey, DeviceMode, DeviceSigningPublicKey, SecretType};
+    use crate::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
     use crate::{
         PasskeyDeviceProtectionMode, PasskeyRegistration, PasskeyRegistrationInput,
         WebAuthnPrfInput,
@@ -455,10 +358,10 @@ mod tests {
     replication_type: {version: V1, data: personal}
     sentinel: {version: V1, data: {state: disabled}}
   secrets:
-  - id: first
-    type: {version: V1, data: login}
+  - id: secret_first000000
+    type: {version: V2, data: {kind: secret, secret: {version: V1, data: login}}}
     data: first-ciphertext
-  - id: second
+  - id: secret_second00000
     type: {version: V2, data: {kind: secret, secret: {version: V1, data: api-key}}}
     data: second-ciphertext
 version: V2
@@ -487,82 +390,34 @@ version: V2
     }
 
     #[test]
-    fn current_vault_upgrades_only_the_old_declaration_in_a_mixed_list() -> anyhow::Result<()> {
-        let StoredVaultYamlVersions::V2(mixed) = serde_yaml::from_str(VaultYamlTestData::MIXED)?
-        else {
-            anyhow::bail!("expected a current projection");
-        };
-        let [old, sibling] = mixed.secrets.as_slice() else {
-            anyhow::bail!("expected two test rows");
-        };
-        assert_eq!(old.secret_type.version(), RecordTypeDeclarationV1::VERSION);
-        assert_eq!(
-            sibling.secret_type.version(),
-            RecordTypeDeclarationVersions::CURRENT
-        );
-        let normalized = StoredVaultYamlVersions::V2(mixed.clone()).curr();
+    fn current_projection_preserves_signed_scalar_rows() -> anyhow::Result<()> {
         let doc = VaultFormatDocument::new(VaultYamlTestData::MIXED);
         let records = doc.deserialize_yaml()?;
         let rewritten = doc.rename("Team")?;
-        assert!(rewritten.as_str().starts_with("version: V2\ndata:\n"));
-        assert!(!rewritten.as_str().contains("schema_version:"));
-        let StoredVaultYamlVersions::V2(current) = serde_yaml::from_str(rewritten.as_str())? else {
-            anyhow::bail!("expected a current projection");
-        };
-        assert_eq!(normalized, current);
-        let [upgraded, preserved] = current.secrets.as_slice() else {
-            anyhow::bail!("migration dropped a row");
-        };
-        assert_eq!(current.vault_version, mixed.vault_version);
-        assert_eq!(current.architecture, mixed.architecture);
-        assert_eq!(current.name, mixed.name);
-        assert_eq!(current.store_id, mixed.store_id);
-        assert_eq!(upgraded.key, old.key);
-        assert_eq!(upgraded.value, old.value);
+        let current = VaultFormatDocument::new(rewritten.as_str());
+        assert_eq!(current.deserialize_yaml()?, records);
+        assert_eq!(u64::from(current.version()?), 17);
         assert_eq!(
-            upgraded.secret_type.version(),
-            RecordTypeDeclarationVersions::CURRENT
+            serde_yaml::from_str::<StoredVaultYamlVersions>(rewritten.as_str())?,
+            serde_yaml::from_str::<StoredVaultYamlVersions>(VaultYamlTestData::MIXED)?
         );
-        assert_eq!(preserved, sibling);
+        let [row, _] = records.as_slice() else {
+            anyhow::bail!("expected two signed rows");
+        };
         assert_eq!(
-            VaultFormatDocument::new(rewritten.as_str()).deserialize_yaml()?,
-            records
+            serde_json::to_string(row)?,
+            r#"{"id":"secret_first000000","type":"login","data":"first-ciphertext"}"#
         );
         Ok(())
     }
 
     #[test]
-    fn legacy_projection_and_signed_scalar_row_survive_the_current_writer() -> anyhow::Result<()> {
-        use nook_app_common::Migration;
-        let old = "schema_version: 1\nvault_version: 9\nsecrets:\n- id: first\n  type: login\n  data: first-ciphertext\n";
-        let legacy: StoredVaultYamlV1 = serde_yaml::from_str(old)?;
-        assert_eq!(serde_yaml::to_string(&legacy)?, old);
-        let migrated = StoredVaultYamlVersions::V1(legacy).migrate(Migration {
-            from: StoredVaultYamlV1::VERSION,
-            to: StoredVaultYamlV2::VERSION,
-        })?;
-        let StoredVaultYamlVersions::V2(projection) = migrated else {
-            anyhow::bail!("the original projection was not upgraded");
-        };
-        assert_eq!(projection.vault_version, 9);
-        let doc = VaultFormatDocument::new(old);
-        let records = doc.deserialize_yaml()?;
-        let rewritten = doc.rename("Team")?;
-        let current = VaultFormatDocument::new(rewritten.as_str());
-        assert_eq!(
-            current.schema_version()?,
-            crate::VaultSchemaVersion::CURRENT
-        );
-        assert_eq!(u64::from(current.version()?), 9);
-        assert_eq!(current.deserialize_yaml()?, records);
-        let [row] = records.as_slice() else {
-            anyhow::bail!("expected one migrated row");
-        };
-        assert_eq!(
-            serde_json::to_string(row)?,
-            r#"{"id":"first","type":"login","data":"first-ciphertext"}"#
-        );
-        Ok(())
+    fn rejects_retired_root_and_declaration() {
+        VaultYamlTestData::assert_rejected("schema_version: 1\nsecrets: []\n");
+        VaultYamlTestData::assert_rejected(&VaultYamlTestData::MIXED.replace(
+            "{version: V2, data: {kind: secret, secret: {version: V1, data: login}}}",
+            "{version: V1, data: login}",
+        ));
     }
 
     #[test]
@@ -633,7 +488,7 @@ secrets:
                 VaultYamlTestData::MIXED.replace("second-ciphertext", &format!("'{opaque}'"));
             VaultYamlTestData::assert_rejected(&stored);
             let record = StoredSecretRecord {
-                key: VaultYamlTestData::sid("second"),
+                key: VaultYamlTestData::sid("secret_second00000"),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
                 value: StoredRecordPayload::from_trusted(opaque.to_owned()),
             };
@@ -693,7 +548,7 @@ secrets:
         use nook_app_common::{Migration, MigrationError};
 
         let record = StoredSecretRecord {
-            key: VaultYamlTestData::sid("example"),
+            key: VaultYamlTestData::sid("secret_example0000"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
             value: StoredRecordPayload::from_trusted("encrypted".to_owned()),
         };
@@ -714,7 +569,7 @@ secrets:
             from: VaultNameVersions::CURRENT,
             to: ObjectVersion::new(2),
         };
-        let name = VaultNameVersions::V1(VaultNameV1::Named("Team".to_owned()));
+        let name = VaultNameVersions::V1(VaultName::Named("Team".to_owned()));
         assert!(
             matches!(name.migrate(future), Err(MigrationError::Unsupported(request)) if request == future)
         );
@@ -723,21 +578,21 @@ secrets:
 
     #[test]
     fn auth_and_join_records_use_dedicated_yaml_sections() -> anyhow::Result<()> {
-        use crate::multi_device::{DeviceIdentity, JoinRequest};
+        use crate::JoinRequest;
 
         let device_id = "abc123def4567890";
         let auth_id = format!("key_{}", "a".repeat(64));
-        let joiner = DeviceIdentity::generate()?;
+        let joiner = AppKey::generate()?;
         let join_request = JoinRequest {
-            device_id: joiner.device_id().clone(),
+            device_id: joiner.app_id().clone(),
             public_key: joiner.public_key(),
-            signing_public_key: DeviceSigningPublicKey::default(),
+            signing_public_key: DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
             requested_at: "2026-01-01T00:00:00Z".to_owned(),
         };
         let join_id = join_request.device_id.as_str();
         let records = vec![
             StoredSecretRecord {
-                key: VaultYamlTestData::sid("github.com"),
+                key: VaultYamlTestData::sid("secret_aaaaaaaaaaa"),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
                 value: StoredRecordPayload::from_trusted("encrypted-user-secret".to_owned()),
             },
@@ -819,7 +674,7 @@ secrets:
     }
 
     #[test]
-    fn local_device_wrapper_is_excluded_from_yaml_partition() -> anyhow::Result<()> {
+    fn local_device_wrapper_is_rejected_by_yaml_partition() -> anyhow::Result<()> {
         use nook_auth2::WrappedDeviceIdentityVersions;
         let credential_id = crate::WebAuthnCredentialId::try_from(vec![7u8; 48])?;
         let user_handle = crate::WebAuthnUserHandle::try_from(vec![8u8; 32])?;
@@ -844,7 +699,7 @@ secrets:
             "\"protection\":7",
         );
         let invalid_typed = StoredSecretRecord {
-            key: VaultYamlTestData::sid("typed_wrapper_shape"),
+            key: VaultYamlTestData::sid("secret_wrapper0000"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
             value: StoredRecordPayload::from_trusted(
                 r#"{"version":4,"protection":"passkey-wrapped-local","credentialId":7,"userHandle":"local","prfInput":"local","kdf":"HKDF-SHA256"}"#.to_owned(),
@@ -881,39 +736,19 @@ secrets:
             value: StoredRecordPayload::from_trusted(value),
         })
         .collect::<Vec<_>>();
-        let architecture = VaultArchitecture {
-            device_mode: DeviceMode::AntiHacker,
-            ..VaultArchitecture::default()
-        };
-
-        let yaml = VaultRecordSet::serialize_yaml_with_name_architecture(
-            &records,
-            VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
-            VaultNameRef::Named("Anti-hacker vault"),
-            VaultVersionWrite::Version(1.into()),
-            &architecture,
-        )?;
-        let stored = yaml.as_str();
-        assert!(stored.contains("device_mode:"));
-        assert!(stored.contains("anti-hacker"));
-        assert!(stored.contains("secrets: []"));
-        assert!(!stored.contains("passkey-wrapped-local"));
-        assert!(!stored.contains("future-local-wrapper"));
-        assert!(!stored.contains("version: 99"));
-        assert!(!stored.contains("credentialId"));
-        assert!(!stored.contains("ciphertext"));
-        assert!(!stored.contains("AGE-SECRET-KEY-"));
+        for record in records {
+            assert!(VaultYamlTestData::partition_yaml_records(slice::from_ref(&record)).is_err());
+            assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());
+        }
         Ok(())
     }
 
     #[test]
     fn sentinel_records_use_dedicated_yaml_section() -> anyhow::Result<()> {
-        let keys = crate::VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first, second],
                 threshold: 2.into(),
             },

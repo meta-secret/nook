@@ -205,7 +205,7 @@ impl VaultUserRecordBatch {
 
 #[cfg(test)]
 mod tests {
-    use crate::{DeviceIdentity, SecretType, SessionError, VaultError};
+    use crate::{AppKey, SecretType, SessionError, VaultError};
 
     use std::slice;
 
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn apply_user_records_preserves_meta_and_replaces_secrets() -> VaultResult<()> {
         let keys = VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let ciphertext = crypto.encrypt_value(
@@ -257,7 +257,7 @@ mod tests {
             .to_yaml()?,
         )?;
 
-        let old_id = SecretId::from_vault_record("secret_old0000001");
+        let old_id = SecretId::from_vault_record("secret_old00000010");
         let mut state = VaultMetaState::from_stored_records(slice::from_ref(&auth))?;
         state.secrets.insert(
             old_id.clone(),
@@ -267,7 +267,7 @@ mod tests {
             ),
         );
 
-        let new_id = SecretId::from_vault_record("secret_new0000001");
+        let new_id = SecretId::from_vault_record("secret_new00000010");
         let user_records = vec![StoredSecretRecord {
             key: new_id.clone(),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
@@ -337,9 +337,9 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut secrets = HashMap::new();
         secrets.extend([
-            VaultSessionTestData::encrypted_record(&crypto, "secret_c", "carol", "pw-c")?,
-            VaultSessionTestData::encrypted_record(&crypto, "secret_a", "alice", "pw-a")?,
-            VaultSessionTestData::encrypted_record(&crypto, "secret_b", "bob", "pw-b")?,
+            VaultSessionTestData::encrypted_record(&crypto, "secret_c0000000000", "carol", "pw-c")?,
+            VaultSessionTestData::encrypted_record(&crypto, "secret_a0000000000", "alice", "pw-a")?,
+            VaultSessionTestData::encrypted_record(&crypto, "secret_b0000000000", "bob", "pw-b")?,
         ]);
 
         let page = VaultSecretSession::new(&secrets, &crypto).query(
@@ -355,7 +355,7 @@ mod tests {
             .records
             .first()
             .unwrap_or_else(|| panic!("search page must contain one record"));
-        assert_eq!(record.id.as_str(), "secret_b");
+        assert_eq!(record.id.as_str(), "secret_b0000000000");
         assert_eq!(record.summary(), "bob");
         Ok(())
     }
@@ -366,9 +366,24 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut secrets = HashMap::new();
         secrets.extend([
-            VaultSessionTestData::encrypted_record(&crypto, "secret_a", "team-alice", "hidden-a")?,
-            VaultSessionTestData::encrypted_record(&crypto, "secret_b", "other", "team-password")?,
-            VaultSessionTestData::encrypted_record(&crypto, "secret_c", "team-carol", "hidden-c")?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_a0000000000",
+                "team-alice",
+                "hidden-a",
+            )?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_b0000000000",
+                "other",
+                "team-password",
+            )?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_c0000000000",
+                "team-carol",
+                "hidden-c",
+            )?,
         ]);
 
         let page = VaultSecretSession::new(&secrets, &crypto).query(
@@ -382,7 +397,7 @@ mod tests {
         assert_eq!(page.records.len(), 1);
         assert_eq!(
             page.records.first().map(|record| record.id.as_str()),
-            Some("secret_c")
+            Some("secret_c0000000000")
         );
         Ok(())
     }
@@ -393,9 +408,14 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut secrets = HashMap::new();
         secrets.extend([
-            VaultSessionTestData::encrypted_record(&crypto, "secret_a", "alice", "hidden-a")?,
-            VaultSessionTestData::encrypted_note(&crypto, "secret_b", "Recovery")?,
-            VaultSessionTestData::encrypted_note(&crypto, "secret_c", "Operations")?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_a0000000000",
+                "alice",
+                "hidden-a",
+            )?,
+            VaultSessionTestData::encrypted_note(&crypto, "secret_b0000000000", "Recovery")?,
+            VaultSessionTestData::encrypted_note(&crypto, "secret_c0000000000", "Operations")?,
         ]);
 
         let page = VaultSecretSession::new(&secrets, &crypto).query(
@@ -411,7 +431,7 @@ mod tests {
             .records
             .first()
             .unwrap_or_else(|| panic!("search page must contain one record"));
-        assert_eq!(record.id.as_str(), "secret_c");
+        assert_eq!(record.id.as_str(), "secret_c0000000000");
         assert_eq!(record.secret_type(), SecretType::SecureNote);
         Ok(())
     }
@@ -421,9 +441,14 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let secrets = HashMap::from([
-            VaultSessionTestData::encrypted_record(&crypto, "secret_a", "recovery-user", "hidden")?,
-            VaultSessionTestData::encrypted_note(&crypto, "secret_b", "Recovery plan")?,
-            VaultSessionTestData::encrypted_note(&crypto, "secret_c", "Operations")?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_a0000000000",
+                "recovery-user",
+                "hidden",
+            )?,
+            VaultSessionTestData::encrypted_note(&crypto, "secret_b0000000000", "Recovery plan")?,
+            VaultSessionTestData::encrypted_note(&crypto, "secret_c0000000000", "Operations")?,
         ]);
 
         let page = VaultSecretSession::new(&secrets, &crypto).query(
@@ -436,7 +461,7 @@ mod tests {
         assert_eq!(usize::from(page.total), 1);
         assert_eq!(
             page.records.first().map(|record| record.id.as_str()),
-            Some("secret_b")
+            Some("secret_b0000000000")
         );
         Ok(())
     }
@@ -447,7 +472,7 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let secrets = HashMap::from([VaultSessionTestData::encrypted_record(
             &crypto,
-            "secret_a",
+            "secret_a0000000000",
             "alice",
             "credential-must-not-cross-page-boundary",
         )?]);
@@ -474,11 +499,11 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let requested = VaultSessionTestData::encrypted_record(
             &crypto,
-            "secret_a",
+            "secret_a0000000000",
             "alice",
             "requested-password",
         )?;
-        let invalid_id = SecretId::from_vault_record("secret_invalid");
+        let invalid_id = SecretId::from_vault_record("secret_invalid0000");
         let secrets = HashMap::from([
             requested,
             (
@@ -490,7 +515,7 @@ mod tests {
             ),
         ]);
 
-        let id = SecretId::from_vault_record("secret_a");
+        let id = SecretId::from_vault_record("secret_a0000000000");
         let mut record = VaultSecretSession::new(&secrets, &crypto).decrypt(&id)?;
 
         assert_eq!(record.primary_credential(), "requested-password");
@@ -503,7 +528,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let secrets = HashMap::new();
-        let id = SecretId::from_vault_record("secret_missing");
+        let id = SecretId::from_vault_record("secret_missing0000");
 
         let error = VaultSecretSession::new(&secrets, &crypto)
             .decrypt(&id)
@@ -523,7 +548,7 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let secrets = HashMap::from([VaultSessionTestData::encrypted_record(
             &crypto,
-            "secret_a",
+            "secret_a0000000000",
             "alice",
             "find-me-only-in-password",
         )?]);

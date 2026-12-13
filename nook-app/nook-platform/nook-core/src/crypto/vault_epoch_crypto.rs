@@ -285,10 +285,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        ApiKeySecret, DeviceIdentity, GenesisMembersRecordsRequest, IsoTimestamp,
-        JoinRequestApproval, JoinRequestIssuance, PendingJoinForDeviceRequest,
-        ReplaceMemberRecordsRequest, SecretId, SecretValue, VaultMetaOperationApplier,
-        VaultMetaOperationRequest, VaultOperation, VaultRecordView, VaultResult,
+        ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
+        JoinRequestIssuance, PendingJoinForDeviceRequest, ReplaceMemberRecordsRequest, SecretId,
+        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest, VaultOperation,
+        VaultRecordView, VaultResult,
     };
 
     #[test]
@@ -333,7 +333,7 @@ mod tests {
             "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
         )?;
         let record = StoredSecretRecord {
-            key: SecretId::from_vault_record("secret_testtoken1"),
+            key: SecretId::from_vault_record("secret_testtoken10"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
             value: StoredRecordPayload::from_age_armored(
                 VaultCrypto::new(&old_key)?.encrypt_value(
@@ -367,7 +367,7 @@ mod tests {
     fn members_checkpoint_hash_produces_hex_digest() -> VaultResult<()> {
         let keys = VaultKeys::generate()?;
         let new_keys = VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
@@ -387,7 +387,7 @@ mod tests {
     fn rewrap_vault_meta_updates_auth_and_member_rows() -> VaultResult<()> {
         let old_keys = VaultKeys::generate()?;
         let new_keys = VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut records = vec![identity.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
@@ -413,8 +413,8 @@ mod tests {
     fn checkpoint_meta_replay_preserves_every_device_grant() -> anyhow::Result<()> {
         let old_keys = VaultKeys::generate()?;
         let new_keys = VaultKeys::generate()?;
-        let owner = DeviceIdentity::generate()?;
-        let joiner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
+        let joiner = AppKey::generate()?;
         let mut records = vec![owner.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
@@ -423,10 +423,17 @@ mod tests {
                 enrolled_at: "2026-06-28T00:00:00Z",
             },
         )?);
-        records.push(JoinRequestIssuance::new(&joiner, "2026-06-28T00:01:00Z").issue()?);
+        records.push(
+            JoinRequestIssuance::with_signing_key(
+                &joiner,
+                "2026-06-28T00:01:00Z",
+                &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+            )
+            .issue()?,
+        );
         let join = match VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
             records: &records,
-            device_id: joiner.device_id(),
+            device_id: joiner.app_id(),
         })? {
             DeviceJoinStatus::Pending(join) => join,
             DeviceJoinStatus::NotRequested => {
@@ -457,7 +464,7 @@ mod tests {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),
                 members_checkpoint_hash: Sha256Hex::from_bytes(b"members"),
-                rotated_meta_records: EpochMetadataState::Replace(rotated_meta_records),
+                rotated_meta_records: EpochMetadataState::from(rotated_meta_records),
             },
             requested_at: &requested_at,
         })?;

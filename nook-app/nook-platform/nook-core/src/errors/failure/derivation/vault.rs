@@ -137,8 +137,7 @@ impl From<&VaultFormatError> for NookFailure {
             | VaultFormatError::YamlMissingSections
             | VaultFormatError::InvalidAuthRecord(_)
             | VaultFormatError::JsonSerialize(_)
-            | VaultFormatError::YamlParseArchitecture(_)
-            | VaultFormatError::UnsupportedSchemaVersion { .. } => {
+            | VaultFormatError::YamlParseArchitecture(_) => {
                 Self::Vault(VaultFailure::VaultFormat(VaultFormatErrorKind::from(error)))
             }
         }
@@ -149,8 +148,7 @@ impl From<&VaultSyncError> for NookFailure {
     fn from(error: &VaultSyncError) -> Self {
         match error {
             VaultSyncError::VaultFormat(inner) => Self::from(inner),
-            VaultSyncError::UnexpectedYamlSyncOutcome { .. }
-            | VaultSyncError::StoreIdMismatch { .. }
+            VaultSyncError::StoreIdMismatch { .. }
             | VaultSyncError::MissingStoreId
             | VaultSyncError::ProviderDisappeared { .. }
             | VaultSyncError::RemoteChangedDuringWrite => {

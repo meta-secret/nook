@@ -447,7 +447,7 @@ mod tests {
                             app_id: in_use_key.app_id().clone(),
                             auth_id: in_use_key.auth_id(),
                             public_key: in_use_key.public_key(),
-                            signing_public_key: nook_auth2::DeviceSigningPublicKey::Unavailable,
+                            signing_public_key: SigningIdentity::generate()?.0.public_key(),
                             label: MemberLabelState::Unnamed,
                         }],
                         revoked: Vec::new(),

@@ -351,7 +351,7 @@ mod tests {
     };
     use crate::errors::ValidationError;
     use crate::{
-        DeviceIdentity, EnrollmentProvider, EnrollmentProviderDataRef, GithubEnrollmentToken,
+        AppKey, EnrollmentProvider, EnrollmentProviderDataRef, GithubEnrollmentToken,
         GithubProvider, OAuthFileEnrollment, OAuthFilePreset, OnboardingType,
         PersonalEnrollmentProvider, PersonalEnrollmentProviderData, ProviderSecretText,
         ReplicationType, S3EnrollmentConnection, S3EnrollmentKey, S3KeyDraft, S3SpareKeyAddition,
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn a_sealed_row_never_becomes_a_personal_invite() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         for provider in [
             StoredProvider::github_fixture()?,
             StoredProvider::s3_fixture()?,
@@ -579,7 +579,7 @@ mod tests {
             );
         }
         // A sealed spare never travels.
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let sealed = row(s3.provider.transition_secrets(|secret| {
             ProviderSecretText::try_from(
                 identity
@@ -694,7 +694,7 @@ mod tests {
             assert!(!wire.contains("device-a"), "{wire}");
         }
         // A sealed row still names its location: its secret is not read.
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let sealed = row(StoredProvider::s3_fixture()?.transition_secrets(|secret| {
             ProviderSecretText::try_from(
                 identity

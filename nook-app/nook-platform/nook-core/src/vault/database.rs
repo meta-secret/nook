@@ -243,11 +243,11 @@ mod tests {
     #[test]
     fn replacing_a_record_keeps_only_the_new_value_and_redacts_the_session() {
         let mut database = Database::new();
-        let id = sid("private-record");
+        let id = sid("secret_private-rec");
         database.insert(id.clone(), api_key("retired-key"));
         database.insert(id.clone(), api_key("current-key"));
         let debug = format!("{database:?}");
-        assert!(!debug.contains("private-record"));
+        assert!(!debug.contains("secret_private-rec"));
         assert!(!debug.contains("current-key"));
         let replaced = database.records.get(&id).is_some_and(
             |record| matches!(&record.data, SecretValue::ApiKey(key) if key.key == "current-key"),
@@ -259,16 +259,16 @@ mod tests {
 
     fn sample_db() -> Database {
         let mut db = Database::new();
-        db.insert(sid("github.com"), api_key("hunter2"));
-        db.insert(sid("work-vpn"), api_key("token-abc"));
+        db.insert(sid("secret_aaaaaaaaaaa"), api_key("hunter2"));
+        db.insert(sid("secret_ccccccccccc"), api_key("token-abc"));
         db
     }
 
     #[test]
     fn database_roundtrip() -> anyhow::Result<()> {
         let mut db = Database::new();
-        db.insert(sid("foo"), api_key("bar"));
-        db.insert(sid("hello"), api_key("world"));
+        db.insert(sid("secret_foo00000000"), api_key("bar"));
+        db.insert(sid("secret_hello000000"), api_key("world"));
 
         let parsed = db.clone();
         assert_eq!(parsed.list(), db.list());
@@ -282,7 +282,7 @@ mod tests {
         let db = sample_db();
         let stored = db.to_stored_yaml(passphrase)?;
 
-        assert!(stored.as_str().contains("github.com"));
+        assert!(stored.as_str().contains("secret_aaaaaaaaaaa"));
         assert!(stored.as_str().contains("BEGIN AGE ENCRYPTED FILE"));
         assert!(stored.as_str().contains('|'));
         assert!(!stored.as_str().contains("hunter2"));
@@ -298,7 +298,7 @@ mod tests {
     fn stored_auto_accepts_yaml() -> anyhow::Result<()> {
         let passphrase = TEST_PASSPHRASE;
         let mut db = Database::new();
-        db.insert(sid("x"), api_key("y"));
+        db.insert(sid("secret_x0000000000"), api_key("y"));
         let yaml = db.to_stored_yaml(passphrase)?;
 
         assert_eq!(
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn to_stored_writes_yaml() -> anyhow::Result<()> {
         let mut db = Database::new();
-        db.insert(sid("a"), api_key("1"));
+        db.insert(sid("secret_a0000000000"), api_key("1"));
         let passphrase = TEST_PASSPHRASE;
 
         let yaml = db.to_stored(passphrase)?;
@@ -336,7 +336,14 @@ mod tests {
             .into_iter()
             .map(|record| record.id.to_string())
             .collect();
-        assert_eq!(ids, vec!["github.com", "notes", "work-vpn"]);
+        assert_eq!(
+            ids,
+            vec![
+                "secret_aaaaaaaaaaa",
+                "secret_bbbbbbbbbbb",
+                "secret_ccccccccccc"
+            ]
+        );
         Ok(())
     }
 
@@ -374,8 +381,8 @@ mod tests {
     #[test]
     fn insert_overwrites_duplicate_key() -> anyhow::Result<()> {
         let mut db = Database::new();
-        db.insert(sid("site"), api_key("old"));
-        db.insert(sid("site"), api_key("new"));
+        db.insert(sid("secret_site0000000"), api_key("old"));
+        db.insert(sid("secret_site0000000"), api_key("new"));
 
         assert_eq!(db.list().len(), 1);
         assert_eq!(
@@ -389,14 +396,17 @@ mod tests {
     fn remove_returns_previous_value() -> anyhow::Result<()> {
         let mut db = sample_db();
         assert_eq!(
-            match db.remove(&sid("github.com")) {
+            match db.remove(&sid("secret_aaaaaaaaaaa")) {
                 SecretRemoval::Removed(record) => record.data,
                 SecretRemoval::AlreadyAbsent =>
                     return Err(io::Error::other("removed record must exist").into()),
             },
             api_key("hunter2")
         );
-        assert_eq!(db.remove(&sid("github.com")), SecretRemoval::AlreadyAbsent);
+        assert_eq!(
+            db.remove(&sid("secret_aaaaaaaaaaa")),
+            SecretRemoval::AlreadyAbsent
+        );
         assert_eq!(db.list().len(), 1);
         Ok(())
     }
@@ -405,14 +415,14 @@ mod tests {
     fn list_is_sorted_by_key() -> anyhow::Result<()> {
         let records = sample_db().list();
         let keys: Vec<&str> = records.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(keys, vec!["github.com", "work-vpn"]);
+        assert_eq!(keys, vec!["secret_aaaaaaaaaaa", "secret_ccccccccccc"]);
         Ok(())
     }
 
     #[test]
     fn unicode_and_special_characters_roundtrip() -> anyhow::Result<()> {
-        let key = "🔐 café.example.com";
-        let value = "パスワード \"quotes\" \\ backslash\nline2";
+        let key = "secret_unicode0001";
+        let value = "🔐 café.example.com パスワード \"quotes\" \\ backslash\nline2";
         let mut db = Database::new();
         db.insert(sid(key), api_key(value));
 
@@ -430,7 +440,7 @@ mod tests {
     #[test]
     fn empty_secret_value_roundtrip() -> anyhow::Result<()> {
         let mut db = Database::new();
-        db.insert(sid("empty-value"), api_key(""));
+        db.insert(sid("secret_empty-value"), api_key(""));
 
         let stored = db.to_stored_yaml(TEST_PASSPHRASE)?;
         let restored = Database::from_stored_yaml(&stored, TEST_PASSPHRASE)?;
@@ -444,29 +454,32 @@ mod tests {
     #[test]
     fn mutate_through_stored_yaml_roundtrip() -> anyhow::Result<()> {
         let mut db = sample_db();
-        db.insert(sid("new-entry"), api_key("added-later"));
-        db.remove(&sid("work-vpn"));
+        db.insert(sid("secret_new-entry00"), api_key("added-later"));
+        db.remove(&sid("secret_ccccccccccc"));
 
         let stored = db.to_stored_yaml(TEST_PASSPHRASE)?;
         let mut restored = Database::from_stored_yaml(&stored, TEST_PASSPHRASE)?;
-        restored.insert(sid("another"), api_key("value"));
+        restored.insert(sid("secret_another0000"), api_key("value"));
 
         let keys: Vec<String> = restored
             .list()
             .into_iter()
             .map(|record| record.id.to_string())
             .collect();
-        assert!(keys.contains(&"github.com".to_owned()));
-        assert!(keys.contains(&"new-entry".to_owned()));
-        assert!(keys.contains(&"another".to_owned()));
-        assert!(!keys.contains(&"work-vpn".to_owned()));
+        assert!(keys.contains(&"secret_aaaaaaaaaaa".to_owned()));
+        assert!(keys.contains(&"secret_new-entry00".to_owned()));
+        assert!(keys.contains(&"secret_another0000".to_owned()));
+        assert!(!keys.contains(&"secret_ccccccccccc".to_owned()));
         Ok(())
     }
 
     #[test]
     fn multiline_secret_uses_yaml_block_scalar_not_escapes() -> anyhow::Result<()> {
         let mut db = Database::new();
-        db.insert(sid("notes"), api_key("line-one\nline-two\nline-three"));
+        db.insert(
+            sid("secret_bbbbbbbbbbb"),
+            api_key("line-one\nline-two\nline-three"),
+        );
 
         let stored = db.to_stored_yaml(TEST_PASSPHRASE)?;
         assert!(stored.as_str().contains('|'));
@@ -492,17 +505,17 @@ mod tests {
         let crypto = VaultCrypto::new(&test_key()?)?;
         let mut armored = HashMap::new();
         armored.insert(
-            sid("z-last"),
+            sid("secret_z-last00000"),
             crypto.encrypt_value("z")?.as_str().to_owned(),
         );
         armored.insert(
-            sid("a-first"),
+            sid("secret_a-first0000"),
             crypto.encrypt_value("a")?.as_str().to_owned(),
         );
 
         let secret_types = HashMap::from([
-            (sid("z-last"), SecretType::ApiKey),
-            (sid("a-first"), SecretType::ApiKey),
+            (sid("secret_z-last00000"), SecretType::ApiKey),
+            (sid("secret_a-first0000"), SecretType::ApiKey),
         ]);
         let records = Database::stored_records_from_armored(&armored, &secret_types);
         assert_eq!(records.len(), 2);
@@ -512,8 +525,8 @@ mod tests {
         let second = records
             .get(1)
             .unwrap_or_else(|| panic!("record fixture must contain second item"));
-        assert_eq!(first.key.as_str(), "a-first");
-        assert_eq!(second.key.as_str(), "z-last");
+        assert_eq!(first.key.as_str(), "secret_a-first0000");
+        assert_eq!(second.key.as_str(), "secret_z-last00000");
         assert_ne!(first.value.as_str(), second.value.as_str());
         Ok(())
     }
@@ -542,7 +555,7 @@ mod tests {
     fn stored_type_is_plaintext_and_selects_decrypted_payload() -> anyhow::Result<()> {
         let mut db = Database::new();
         db.insert(
-            sid("login-id"),
+            sid("secret_login-id000"),
             SecretValue::Login(crate::LoginSecret {
                 website_url: "https://example.com".to_owned(),
                 username: "alice".to_owned(),
@@ -591,14 +604,14 @@ mod tests {
         let ciphertext = crypto.encrypt_value(login_yaml.as_str())?;
 
         let missing = StoredSecretRecord {
-            key: sid("missing"),
+            key: sid("secret_missing0000"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
         };
         assert!(Database::from_stored_records_with_crypto(&[missing], &crypto).is_err());
 
         let mismatched = StoredSecretRecord {
-            key: sid("mismatched"),
+            key: sid("secret_mismatched0"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::SeedPhrase),
             value: StoredRecordPayload::from_age_armored(ciphertext),
         };

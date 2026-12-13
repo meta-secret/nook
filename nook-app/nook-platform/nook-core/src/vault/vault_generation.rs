@@ -1,7 +1,7 @@
 //! Browser generation 1 → 2 moves the five vault stores into an isolated
 //! namespace. The transformation never serializes, decrypts or re-signs rows.
 //!
-//! For every admitted v3.0.1 source, staging sees the very same immutable
+//! For every admitted source, staging sees the very same immutable
 //! map. Its domain, value types and values are identical by construction.
 //! The adapter copies these rows into the new namespace and compares a
 //! complete reread, covering signing inputs, wrapped keys, and rollback floors.
@@ -31,9 +31,7 @@ use crate::{
     VaultCrypto, VaultEvent, VaultFormatDocument, VaultStoreIdentity,
 };
 
-/// Format identity is independent of release and save revision. The normal
-/// v3.0.1 release opens the baseline in place. Only a writer explicitly
-/// targeting the isolated layout needs a new generation.
+/// Physical format identity is independent of the projection schema and save revision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 #[tsify(rename = "VaultGenerationFormat")]
@@ -398,6 +396,14 @@ impl VaultGenerationImage {
         }
         Self::validate_identity(vault)?;
         for (key, value) in vault {
+            if (key == "device_access_profile" || key.starts_with("device_access_profile:"))
+                && !matches!(
+                    crate::DeviceAccessProfile::decode(value.text()?),
+                    crate::DeviceAccessProfileDecodeResult::Current(_)
+                )
+            {
+                return Err(VaultGenerationMigrationError::InvalidRecord);
+            }
             if key.starts_with("secret_search_v2:") {
                 let envelope = AgeArmoredCiphertext::parse(value.text()?)
                     .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
@@ -536,13 +542,42 @@ mod tests {
     }
 
     #[test]
-    fn migration_preserves_released_projection_bytes_and_secret_values() -> anyhow::Result<()> {
-        // This fixture is in tag v3.0.1. Pin its digest separately from the
-        // runtime encoder so a regenerated fixture cannot change the oracle.
+    fn migration_requires_current_device_access_profiles() -> anyhow::Result<()> {
+        for key in [
+            "device_access_profile",
+            "device_access_profile:0123456789abcdef",
+        ] {
+            let profile = |text: &str| {
+                SourceFixture::image(vec![(
+                    VaultGenerationStore::Vault,
+                    key,
+                    SourceFixture::text(text),
+                )])
+            };
+            profile(&serde_json::to_string(
+                &crate::DeviceAccessProfile::default(),
+            )?)?
+            .validate_migration()?;
+            for old in [
+                r#"{"version":1}"#,
+                r#"{"version":1,"passkey":{"createdAt":"2026-06-21T00:00:00Z"},"verifiedVaults":[]}"#,
+            ] {
+                assert_eq!(
+                    profile(old)?.validate_migration(),
+                    Err(VaultGenerationMigrationError::InvalidRecord)
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migration_preserves_current_projection_bytes_and_secret_values() -> anyhow::Result<()> {
+        // Pin the current fixture independently of the runtime encoder.
         const ORIGINAL: &str = include_str!("../../fixtures/nook-projection.example.yaml");
         assert_eq!(
             Sha256Hex::from_bytes(ORIGINAL.as_bytes()).as_str(),
-            "7f1e47f279335859ead8252d09bd9c8336a21663c58a3d2267242e5efbeeac76"
+            "ea8d48de41c0a4cffe0fcc5e751544c99de97379e10357fc34e90b038433a758"
         );
         let source = SourceFixture::image(vec![(
             VaultGenerationStore::Vault,
@@ -560,9 +595,9 @@ mod tests {
         let records = database.list();
         assert_eq!(records.len(), 3);
         for (record, (id, expected)) in records.iter().zip([
-            ("github.com", "hunter2"),
-            ("notes", "multiline\nsecret\nwith\ttabs"),
-            ("work-vpn", "token-abc"),
+            ("secret_aaaaaaaaaaa", "hunter2"),
+            ("secret_bbbbbbbbbbb", "multiline\nsecret\nwith\ttabs"),
+            ("secret_ccccccccccc", "token-abc"),
         ]) {
             assert_eq!(record.id.as_str(), id);
             let SecretValue::ApiKey(secret) = &record.data else {

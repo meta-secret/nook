@@ -18,9 +18,7 @@ use crate::errors::VaultResult;
 use crate::secret_types::StoredSecretRecord;
 use crate::vault_ids::{AuthKeyId, SecretId};
 use crate::vault_wire::AgeArmoredCiphertext;
-use crate::{
-    AuthEnvelopes, DeviceIdentity, SymmetricKey, VaultCrypto, VaultMetaRecord, VaultRecordView,
-};
+use crate::{AppKey, AuthEnvelopes, SymmetricKey, VaultCrypto, VaultMetaRecord, VaultRecordView};
 use crate::{VaultEvent, VaultEventSchemaVersion, VaultOperation};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -127,7 +125,7 @@ impl VaultAccessDiagnosticRequest<'_> {
         if let DeviceJoinStatus::Pending(_) =
             VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
                 records,
-                device_id: identity.device_id(),
+                device_id: identity.app_id(),
             })?
         {
             return Ok(VaultKeyAccessDiagnosticStatus::JoinPending);
@@ -303,8 +301,8 @@ impl EvaluatedVaultAccess<'_> {
 /// Evaluation is local diagnostic evidence, not authorization to access a vault.
 ///
 /// ```
-/// use nook_core::{DeviceIdentity, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
-/// let identity = DeviceIdentity::generate()?;
+/// use nook_core::{AppKey, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
+/// let identity = AppKey::generate()?;
 /// let report = VaultAccessDiagnosticRequest {
 ///     records: &[], identity: &identity,
 ///     projection: ProjectionDiagnosticInput::Unavailable, events: &[],
@@ -315,8 +313,8 @@ impl EvaluatedVaultAccess<'_> {
 ///
 /// Callers cannot obtain or manufacture the internal evaluated state:
 /// ```compile_fail
-/// use nook_core::{DeviceIdentity, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
-/// let identity = DeviceIdentity::generate()?;
+/// use nook_core::{AppKey, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
+/// let identity = AppKey::generate()?;
 /// let request = VaultAccessDiagnosticRequest {
 ///     records: &[], identity: &identity,
 ///     projection: ProjectionDiagnosticInput::Unavailable, events: &[],
@@ -327,8 +325,8 @@ impl EvaluatedVaultAccess<'_> {
 ///
 /// Reporting consumes the request:
 /// ```compile_fail
-/// use nook_core::{DeviceIdentity, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
-/// let identity = DeviceIdentity::generate()?;
+/// use nook_core::{AppKey, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
+/// let identity = AppKey::generate()?;
 /// let request = VaultAccessDiagnosticRequest {
 ///     records: &[], identity: &identity,
 ///     projection: ProjectionDiagnosticInput::Unavailable, events: &[],
@@ -339,7 +337,7 @@ impl EvaluatedVaultAccess<'_> {
 /// ```
 pub struct VaultAccessDiagnosticRequest<'a> {
     pub records: &'a [StoredSecretRecord],
-    pub identity: &'a DeviceIdentity,
+    pub identity: &'a AppKey,
     pub projection: ProjectionDiagnosticInput<'a>,
     pub events: &'a [VaultEvent],
 }
@@ -362,7 +360,7 @@ impl<'a> VaultAccessDiagnosticRequest<'a> {
         let key_status = self.key_status()?;
         let key_access = VaultKeyAccessDiagnostic {
             status: key_status,
-            device_id: identity.device_id().clone(),
+            device_id: identity.app_id().clone(),
             auth_id: identity.auth_id(),
             explanation: key_status.explanation().to_owned(),
         };
@@ -461,13 +459,13 @@ mod tests {
 
     #[test]
     fn enrolled_device_reports_decryptable_secret() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.push(
             EncryptedSecretFixture {
-                id: "secret_diag001",
+                id: "secret_diag0010000",
                 crypto: &crypto,
                 value: "token",
             }
@@ -495,8 +493,8 @@ mod tests {
 
     #[test]
     fn wrong_device_identity_reports_mismatch() -> VaultResult<()> {
-        let enrolled = DeviceIdentity::generate()?;
-        let current = DeviceIdentity::generate()?;
+        let enrolled = AppKey::generate()?;
+        let current = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let records = vec![enrolled.auth_record(&keys.secrets_key, &keys.members_key)?];
 
@@ -517,7 +515,7 @@ mod tests {
 
     #[test]
     fn missing_auth_rows_report_auth_row_missing() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
 
         let report = VaultAccessDiagnosticRequest {
             records: &[],
@@ -537,12 +535,12 @@ mod tests {
     #[test]
     fn evaluation_binds_records_and_returns_sorted_metadata_without_mutation() -> anyhow::Result<()>
     {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let mut records = vec![auth.clone(), auth];
-        for id in ["secret_diagzz", "secret_diagaa"] {
+        for id in ["secret_diagzz00000", "secret_diagaa00000"] {
             records.push(
                 EncryptedSecretFixture {
                     id,
@@ -573,7 +571,7 @@ mod tests {
                 .iter()
                 .map(|secret| secret.secret_id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["secret_diagaa", "secret_diagzz"]
+            vec!["secret_diagaa00000", "secret_diagzz00000"]
         );
         let encoded = serde_json::to_string(&report)?;
         assert!(!encoded.contains("diagnostic-private-sentinel"));
@@ -586,7 +584,7 @@ mod tests {
 
     #[test]
     fn unsupported_projection_precedes_corrupt_auth_envelope() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let mut auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         auth.value = StoredRecordPayload::from_trusted("malformed auth".to_owned());
@@ -622,11 +620,11 @@ mod tests {
 
     #[test]
     fn corrupt_secret_ciphertext_is_reported_without_plaintext() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.push(StoredSecretRecord {
-            key: SecretId::from_vault_record("secret_corrupt01"),
+            key: SecretId::from_vault_record("secret_corrupt0100"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
             value: StoredRecordPayload::from_trusted("not age".to_owned()),
         });
@@ -648,7 +646,7 @@ mod tests {
 
     #[test]
     fn unresolved_projection_schema_reports_unsupported_epoch() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let projection = VaultProjection {
             unresolved_schema: true,
             ..VaultProjection::default()
@@ -671,7 +669,7 @@ mod tests {
 
     #[test]
     fn event_payload_diagnostics_report_current_epoch() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let signing_key = SigningKey::from_bytes(&[11_u8; 32]);
         let actor_id = SigningIdentity::actor_id_for_verifying_key(&signing_key.verifying_key())?;
         let store_id = StoreId::parse("store_diagstore11")?;
@@ -683,7 +681,7 @@ mod tests {
             payload: GenesisImportPayload {
                 source_content_hash: nook_auth2::Sha256Hex::from_trusted("deadbeef".repeat(8)),
                 secrets: vec![EncryptedSecretPayload {
-                    id: SecretId::from_vault_record("secret_eventdiag"),
+                    id: SecretId::from_vault_record("secret_eventdiag00"),
                     secret_type: SecretType::ApiKey,
                     ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
                     identity_fingerprint: SecretFingerprint::from_trusted(
@@ -729,7 +727,7 @@ mod tests {
     #[test]
     fn encrypted_payload_count_counts_imported_secrets() {
         let secret = EncryptedSecretPayload {
-            id: SecretId::from_vault_record("secret_payload01"),
+            id: SecretId::from_vault_record("secret_payload0100"),
             secret_type: SecretType::ApiKey,
             ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
             identity_fingerprint: SecretFingerprint::from_trusted(
@@ -750,7 +748,7 @@ mod tests {
 
     #[test]
     fn unresolved_projection_schema_marks_event_payload_epoch_unsupported() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let signing_key = SigningKey::from_bytes(&[11_u8; 32]);
         let actor_id = SigningIdentity::actor_id_for_verifying_key(&signing_key.verifying_key())?;
         let store_id = StoreId::parse("store_diagstore12")?;

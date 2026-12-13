@@ -3,7 +3,7 @@
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
-    DeviceId, LocalEventStore, ObservedHeads, SigningIdentity, VaultCrypto, VaultError,
+    AppId, LocalEventStore, ObservedHeads, SigningIdentity, VaultCrypto, VaultError,
     VaultEventSession,
 };
 
@@ -73,7 +73,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     device.session.signing = signing;
     let before = device.session.clone();
     let trigger = VaultOperation::DeviceRevoked {
-        device_id: DeviceId::parse("abcd1234ef567890")?,
+        device_id: AppId::parse("abcd1234ef567890")?,
     };
     let store_id = StoreId::parse(device.store_id())?;
     let (event, _) = nook_core::AppendEventInput::build(AppendEventInput {
@@ -139,7 +139,7 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     let mut pending = EventLogDevice::replica_of(&applied)?;
     pending.session.heads = genesis_heads.clone();
     let operation = VaultOperation::SecretDeleted {
-        secret_id: SecretId::from_vault_record("secret_absent0001"),
+        secret_id: SecretId::from_vault_record("secret_absent00010"),
     };
     let outcome = applied.append_signed(vec![operation.clone()])?;
     applied = outcome.device;
@@ -319,7 +319,7 @@ fn child_event_with_genesis(
 fn two_device_genesis_append_and_union() -> VaultResult<()> {
     let mut a = EventLogDevice::genesis("a")?;
     let mut b = EventLogDevice::replica_of(&a)?;
-    a = a.append_secret("secret_deviceaaaa", "value-a")?.device;
+    a = a.append_secret("secret_deviceaaaa0", "value-a")?.device;
     b = b.union_from(&a)?;
 
     let graph_a = a.session.store.load_graph(a.store_id())?;
@@ -364,7 +364,7 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     // A secure note saved on device 1 fans out to its primary and backup targets,
     // then device 2 pulls it from the shared vault and fans out to its backup.
     device1 = SecureNoteFixture {
-        secret_id: "secret_replicaten",
+        secret_id: "secret_replicaten0",
         title: "Replication proof",
         note: "created on device 1",
     }
@@ -390,7 +390,7 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
         "genesis + join request + join approval + secure note"
     );
     assert!(
-        live_secret_ids(&device2)?.contains("secret_replicaten"),
+        live_secret_ids(&device2)?.contains("secret_replicaten0"),
         "device 2 did not materialize the secure note after pulling the shared vault"
     );
     Ok(())
@@ -432,11 +432,11 @@ fn event_union_is_associative_commutative_and_idempotent_across_orders() -> Vaul
         .cloned()
         .unwrap_or_else(|| panic!("genesis head must exist"));
     a.session.heads = vec![shared_head.clone()];
-    a = a.append_secret("secret_unionaaaa", "from-a")?.device;
+    a = a.append_secret("secret_unionaaaa00", "from-a")?.device;
     b.session.heads = vec![shared_head.clone()];
-    b = b.append_secret("secret_unionbbbb", "from-b")?.device;
+    b = b.append_secret("secret_unionbbbb00", "from-b")?.device;
     c.session.heads = vec![shared_head];
-    c = c.append_secret("secret_unioncccc", "from-c")?.device;
+    c = c.append_secret("secret_unioncccc00", "from-c")?.device;
 
     let mut ab = a.remote_events();
     ab.extend(b.remote_events());
@@ -504,11 +504,11 @@ fn provider_delivery_order_does_not_change_event_set_or_projection() -> VaultRes
         .cloned()
         .unwrap_or_else(|| panic!("genesis head must exist"));
     laptop.session.heads = vec![shared_head.clone()];
-    laptop = laptop.append_secret("secret_provideraa", "github")?.device;
+    laptop = laptop.append_secret("secret_provideraa0", "github")?.device;
     phone.session.heads = vec![shared_head.clone()];
-    phone = phone.append_secret("secret_providerbb", "drive")?.device;
+    phone = phone.append_secret("secret_providerbb0", "drive")?.device;
     tablet.session.heads = vec![shared_head];
-    tablet = tablet.append_secret("secret_providercc", "icloud")?.device;
+    tablet = tablet.append_secret("secret_providercc0", "icloud")?.device;
 
     let provider_a = laptop.remote_events();
     let provider_b = phone.remote_events();

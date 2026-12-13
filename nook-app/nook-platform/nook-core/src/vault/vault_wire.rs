@@ -1,4 +1,4 @@
-//! Typed wire strings for vault storage plus compatibility exports for auth/key-access strings.
+//! Typed wire strings for vault storage and auth/key-access exports.
 
 use crate::{SecretValue, VaultFormat};
 
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 pub use nook_auth2::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
     DeviceSigningPublicKey, IsoTimestamp, MemberLabel, OpaqueCiphertext, Sha256Hex, SigningSeedHex,
-    SymmetricKey, Url64EncodedString,
+    SymmetricKey,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]

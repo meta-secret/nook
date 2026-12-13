@@ -40,7 +40,7 @@ fn main() -> Result<(), FixtureGenerationError> {
 
     let mut db = Database::new();
     db.insert(
-        SecretId::from_vault_record("github.com"),
+        SecretId::from_vault_record("secret_aaaaaaaaaaa"),
         ApiKeyFixture {
             website_url: "https://github.com",
             key: "hunter2",
@@ -48,7 +48,7 @@ fn main() -> Result<(), FixtureGenerationError> {
         .into_secret(),
     );
     db.insert(
-        SecretId::from_vault_record("work-vpn"),
+        SecretId::from_vault_record("secret_ccccccccccc"),
         ApiKeyFixture {
             website_url: "https://vpn.example.com",
             key: "token-abc",
@@ -56,7 +56,7 @@ fn main() -> Result<(), FixtureGenerationError> {
         .into_secret(),
     );
     db.insert(
-        SecretId::from_vault_record("notes"),
+        SecretId::from_vault_record("secret_bbbbbbbbbbb"),
         ApiKeyFixture {
             website_url: "https://notes.example.com",
             key: "multiline\nsecret\nwith\ttabs",

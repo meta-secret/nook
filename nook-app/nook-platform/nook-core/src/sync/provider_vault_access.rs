@@ -471,7 +471,7 @@ mod tests {
     fn a_join_request_then_its_approval_change_where_this_device_stands() -> anyhow::Result<()> {
         let owner = crate::SigningIdentity::generate()?.0;
         let joiner = crate::SigningIdentity::generate()?.0;
-        let joiner_app = crate::DeviceIdentity::generate()?;
+        let joiner_app = crate::AppKey::generate()?;
         let store_id = store("store_requestvlt1")?;
         let epoch = crate::EventId::from_sha256_hex(
             nook_auth2::Sha256Hex::from_trusted("1".repeat(64)).as_str(),
@@ -510,7 +510,7 @@ mod tests {
             &joiner,
             &genesis,
             crate::VaultOperation::JoinRequested {
-                device_id: joiner_app.device_id().clone(),
+                device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
                 signing_public_key: joiner.public_key(),
                 label: crate::MemberLabel::from_trusted(String::new()),
@@ -521,7 +521,7 @@ mod tests {
             &owner,
             &requested,
             crate::VaultOperation::JoinApproved {
-                device_id: joiner_app.device_id().clone(),
+                device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
                 signing_public_key: joiner.public_key(),
                 label: crate::MemberLabel::from_trusted(String::new()),
@@ -548,7 +548,7 @@ mod tests {
             .inspect(this_browser)?
             .standing)
         };
-        let app_id = &in_use_with(joiner_app.device_id())?;
+        let app_id = &in_use_with(joiner_app.app_id())?;
         let nobody = &ListingIdentity::NoIdentityInUse;
         assert_eq!(
             standing(&[&genesis], app_id)?,
