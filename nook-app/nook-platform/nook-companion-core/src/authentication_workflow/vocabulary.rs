@@ -6,6 +6,16 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AuthenticationWorkflowTagError {
+    #[error("invalid authentication workflow kind")]
+    Kind,
+    #[error("invalid authentication workflow stage")]
+    Stage,
+    #[error("invalid authentication workflow action")]
+    Action,
+}
+
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "u32", into = "u32")]
@@ -39,7 +49,7 @@ impl From<AuthenticationWorkflowKind> for u32 {
 }
 
 impl TryFrom<u32> for AuthenticationWorkflowKind {
-    type Error = String;
+    type Error = AuthenticationWorkflowTagError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -55,7 +65,7 @@ impl TryFrom<u32> for AuthenticationWorkflowKind {
             3 => Ok(Self::TotpChallenge),
             4 => Ok(Self::TotpEnrollment),
             5 => Ok(Self::Manual),
-            value => Err(format!("invalid authentication workflow kind: {value}")),
+            _ => Err(AuthenticationWorkflowTagError::Kind),
         }
     }
 }
@@ -93,7 +103,7 @@ impl From<AuthenticationWorkflowStage> for u32 {
 }
 
 impl TryFrom<u32> for AuthenticationWorkflowStage {
-    type Error = String;
+    type Error = AuthenticationWorkflowTagError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -109,7 +119,7 @@ impl TryFrom<u32> for AuthenticationWorkflowStage {
             3 => Ok(Self::Setup),
             4 => Ok(Self::Recovery),
             5 => Ok(Self::Manual),
-            value => Err(format!("invalid authentication workflow stage: {value}")),
+            _ => Err(AuthenticationWorkflowTagError::Stage),
         }
     }
 }
@@ -165,7 +175,7 @@ impl From<AuthenticationWorkflowAction> for u32 {
 }
 
 impl TryFrom<u32> for AuthenticationWorkflowAction {
-    type Error = String;
+    type Error = AuthenticationWorkflowTagError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -183,7 +193,7 @@ impl TryFrom<u32> for AuthenticationWorkflowAction {
             5 => Ok(Self::CreatePasskey),
             6 => Ok(Self::TakeOver),
             7 => Ok(Self::SaveBackupCodes),
-            value => Err(format!("invalid authentication workflow action: {value}")),
+            _ => Err(AuthenticationWorkflowTagError::Action),
         }
     }
 }

@@ -31,8 +31,12 @@ use zeroize::Zeroize;
 #[tsify(type = "0 | 1")]
 pub struct PasskeyDeviceModeWire(nook_authenticator_domain::PasskeyDeviceProtectionMode);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("device mode is not supported")]
+pub struct UnsupportedPasskeyDeviceMode;
+
 impl TryFrom<u32> for PasskeyDeviceModeWire {
-    type Error = String;
+    type Error = UnsupportedPasskeyDeviceMode;
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self(
@@ -41,7 +45,7 @@ impl TryFrom<u32> for PasskeyDeviceModeWire {
             1 => Ok(Self(
                 nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker,
             )),
-            _ => Err("device mode is not supported".to_owned()),
+            _ => Err(UnsupportedPasskeyDeviceMode),
         }
     }
 }
@@ -549,7 +553,7 @@ mod tests {
             user_handle: SessionSecretBytes(vec![2]),
             prf_input: SessionSecretBytes(vec![3]),
             prf_output: SessionSecretBytes(vec![4]),
-            device_mode: PasskeyDeviceModeWire::try_from(1).map_err(anyhow::Error::msg)?,
+            device_mode: PasskeyDeviceModeWire::try_from(1)?,
             passkey_label: "  Extension 🔑  ".to_owned(),
             queue: QueueDisposition::MessageDefault {},
         };

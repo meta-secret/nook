@@ -23,13 +23,17 @@ impl From<WebsiteLoginSaveOfferDecision> for u32 {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("login-save offer decision is not supported")]
+pub struct UnsupportedLoginSaveOfferDecision;
+
 impl TryFrom<u32> for WebsiteLoginSaveOfferDecision {
-    type Error = String;
+    type Error = UnsupportedLoginSaveOfferDecision;
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self::Create),
             1 => Ok(Self::Update),
-            _ => Err("login-save offer decision is not supported".to_owned()),
+            _ => Err(UnsupportedLoginSaveOfferDecision),
         }
     }
 }

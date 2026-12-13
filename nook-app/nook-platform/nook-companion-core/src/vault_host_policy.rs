@@ -60,7 +60,7 @@ pub enum VaultHostPolicyError {
     #[error("The Simple Vault URL must use HTTPS, except for localhost development.")]
     InsecureNonLocalhost,
     #[error("invalid vault URL: {0}")]
-    InvalidUrl(String),
+    InvalidUrl(#[from] url::ParseError),
     #[error("The Simple Vault URL must not contain a username or password.")]
     EmbeddedCredentials,
 }
@@ -69,8 +69,7 @@ pub enum VaultHostPolicyError {
 impl VaultHostPolicy<'_> {
     pub fn normalize_simple_vault_base_url(&self) -> Result<String, VaultHostPolicyError> {
         let value = self.as_str();
-        let mut url = Url::parse(value)
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
+        let mut url = Url::parse(value)?;
         match url.scheme().parse::<WebScheme>() {
             Ok(WebScheme::Https) => {}
             Ok(WebScheme::Http)
@@ -96,13 +95,9 @@ impl VaultHostPolicy<'_> {
     pub fn simple_vault_url(&self, path: &str) -> Result<String, VaultHostPolicyError> {
         let base_url = self.as_str();
         let normalized = VaultHostPolicy::new(base_url).normalize_simple_vault_base_url()?;
-        let base = Url::parse(&normalized)
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
+        let base = Url::parse(&normalized)?;
         let trimmed = path.trim_start_matches('/');
-        Ok(base
-            .join(trimmed)
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?
-            .to_string())
+        Ok(base.join(trimmed)?.to_string())
     }
 }
 
@@ -111,8 +106,7 @@ impl VaultHostPolicy<'_> {
     pub fn simple_vault_match_pattern(&self) -> Result<String, VaultHostPolicyError> {
         let base_url = self.as_str();
         let normalized = VaultHostPolicy::new(base_url).normalize_simple_vault_base_url()?;
-        let url = Url::parse(&normalized)
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
+        let url = Url::parse(&normalized)?;
         Ok(format!(
             "{}{}*",
             url.origin().ascii_serialization(),
@@ -149,8 +143,7 @@ impl VaultHostPolicy<'_> {
 /// Sentinel base URL derived from a Simple host prefix, Pages project, or path.
 impl SimpleVaultBaseUrl {
     fn derived_sentinel_vault_match(&self) -> Result<SentinelVaultMatch, VaultHostPolicyError> {
-        let url = Url::parse(self.as_str())
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
+        let url = Url::parse(self.as_str())?;
         let host = url.host_str().unwrap_or_default();
         if let Some(rest) = host.strip_prefix("simple.") {
             return Ok(SentinelVaultMatch::MatchingBaseUrl(format!(
@@ -288,8 +281,7 @@ impl VaultHostObservation<'_> {
         base_url: VaultAppBaseSelection<'_>,
     ) -> Result<bool, VaultHostPolicyError> {
         let candidate_url = self.as_str();
-        let url = Url::parse(candidate_url)
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
+        let url = Url::parse(candidate_url)?;
         let host = url.host_str().unwrap_or_default();
         if VaultHostObservation::new(host).is_simple_vault_hostname()
             || VaultHostObservation::new(host).is_sentinel_vault_hostname()
@@ -313,10 +305,8 @@ impl VaultHostPolicy<'_> {
         candidate_url: &str,
     ) -> Result<bool, VaultHostPolicyError> {
         let base_url = self.as_str();
-        let base = Url::parse(&VaultHostPolicy::new(base_url).normalize_simple_vault_base_url()?)
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
-        let candidate = Url::parse(candidate_url)
-            .map_err(|error| VaultHostPolicyError::InvalidUrl(error.to_string()))?;
+        let base = Url::parse(&VaultHostPolicy::new(base_url).normalize_simple_vault_base_url()?)?;
+        let candidate = Url::parse(candidate_url)?;
         Ok(candidate.origin() == base.origin() && candidate.path().starts_with(base.path()))
     }
 }

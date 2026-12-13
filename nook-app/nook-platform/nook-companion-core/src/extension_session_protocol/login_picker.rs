@@ -136,7 +136,7 @@ mod tests {
             LoginPickerOpenResponse::Ready {
                 kind: LoginPickerOpenResponseKind::Ready,
                 request_id: "request".to_owned(),
-                expires_at: QueueExpiryMilliseconds::try_from(42.0).map_err(anyhow::Error::msg)?,
+                expires_at: QueueExpiryMilliseconds::try_from(42.0)?,
             }
         );
 
