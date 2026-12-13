@@ -1,4 +1,4 @@
-//! Verify pending journals before a candidate database receives or activates them.
+//! Admit only current core records and browser-owned metadata during generation changes.
 use super::{
     NookDatabase, NookError, SimpleGeneration, VaultGenerationImage, VaultGenerationStore,
     VaultGenerationValue,
@@ -25,6 +25,11 @@ impl SimpleGeneration {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn validate_image(image: &VaultGenerationImage) -> Result<(), NookError> {
+        image.validate_migration().map_err(|_| Self::failure())?;
+        Self::validate_pending_rows(image)
     }
 
     pub(super) fn validate_pending_rows(image: &VaultGenerationImage) -> Result<(), NookError> {
@@ -93,10 +98,45 @@ mod tests {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
-    use super::super::browser_tests::BrowserFixture;
+    use super::super::{GenerationState, browser_tests::BrowserFixture};
     use super::*;
     use rexie::TransactionMode;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    async fn matching_locator_cannot_activate_or_replace_an_unsupported_stage() -> anyhow::Result<()>
+    {
+        for (key, value) in [
+            ("device_access_profile", r#"{"version":0}"#),
+            (
+                PENDING_LOCAL_IDENTITY_RECOVERY_CLEANUP_KEY,
+                r#"{"has_remaining_local_identities":false}"#,
+            ),
+            (
+                VAULT_REGISTRY_KEY,
+                r#"{"vaults":[{"store_id":"store_abcdefghijk"}]}"#,
+            ),
+        ] {
+            let candidate = BrowserFixture::database().await?;
+            let empty = SimpleGeneration::snapshot(&candidate).await?;
+            SimpleGeneration::stage(&candidate, &empty, "source").await?;
+            BrowserFixture::put(&candidate, key, value).await?;
+            let stale = SimpleGeneration::snapshot(&candidate).await?;
+            assert!(
+                SimpleGeneration::activate(&candidate, &stale.fingerprint())
+                    .await
+                    .is_err()
+            );
+            assert!(
+                SimpleGeneration::stage(&candidate, &empty, "source")
+                    .await
+                    .is_err()
+            );
+            stale.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
+            assert!(SimpleGeneration::durable_state(&candidate).await? == GenerationState::Staged);
+        }
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     async fn unknown_vault_row_blocks_copy_and_restaging_without_erasure() -> anyhow::Result<()> {
