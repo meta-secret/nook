@@ -1,5 +1,6 @@
 //! On-disk vault YAML format errors.
 
+use nook_app_common::VersionError;
 use nook_auth2::ValidationError;
 use thiserror::Error;
 
@@ -42,4 +43,7 @@ pub enum VaultFormatError {
 
     #[error(transparent)]
     Validation(#[from] ValidationError),
+
+    #[error(transparent)]
+    Version(#[from] VersionError),
 }
