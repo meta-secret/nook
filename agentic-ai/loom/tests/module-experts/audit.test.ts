@@ -377,7 +377,19 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(80);
+    ).toHaveLength(83);
+    const providerKeyringConsumers = [
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/DeviceEvidence.svelte',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/KeyringDetails.svelte',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/KeyringOrigin.svelte',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/VaultRegistration.svelte',
+    ] as const;
+    for (const consumerPath of providerKeyringConsumers) {
+      expect(discoveredConsumerPaths).toContain(consumerPath);
+    }
+    expect(discoveredConsumerPaths).not.toContain(
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/DriveKeyringDetails.svelte',
+    );
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-extension/src/popup/ExtensionDeviceProtection.svelte',
     );
