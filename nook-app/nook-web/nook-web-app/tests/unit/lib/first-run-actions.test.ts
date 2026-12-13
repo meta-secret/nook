@@ -5,7 +5,6 @@ import { err, ok } from 'neverthrow'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import { OperationFailure } from '$lib/runtime/storage-failure'
 import initNookWasm, {
-  DeviceMode,
   DeviceProtectionStatus,
   NookDriveRootOrigin,
   NookFirstRunIdentityPreparation,
@@ -32,7 +31,6 @@ import {
   type RecoveredBackup,
   type FirstRunIdentityRun,
 } from '$lib/vault/first-run'
-import { FirstRunKeyringStep } from '$lib/vault/first-run-keyring.svelte'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import type { ProviderInventoryWarning } from '$lib/vault/first-run-inventory'
 import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
@@ -298,17 +296,16 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.created).toEqual([])
   })
 
-  test('a pending PIN applicant keeps its key until separate passkey registration succeeds', async () => {
+  test('a pending applicant keeps its key until a separate key is protected with the same passkey', async () => {
     const setup = new Setup().at(FirstRunStage.LocalVault)
     const { vault, manager } = setup
     const names = setup.names()
-    vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Pin
+    const original = vault.deviceId
+    vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey
     vault.translations = JSON.stringify(enLocale)
     const prepare = vi
       .spyOn(manager, 'prepare_first_run_identity')
-      .mockResolvedValue(
-        NookFirstRunIdentityPreparation.RegisterSeparatePasskey,
-      )
+      .mockResolvedValue(NookFirstRunIdentityPreparation.ProtectSeparateKey)
     const cancel = vi
       .spyOn(manager, 'cancel_local_identity_creation')
       .mockImplementation(() => {})
@@ -319,43 +316,33 @@ describe('first-run setup settles the identity before any vault', () => {
         activeVaultStoreId: unselectedVaultScope(),
       })
     const protect = vi
-      .spyOn(manager, 'setup_device_protection_with_passkey_mode')
+      .spyOn(manager, 'protect_separate_identity_with_passkey')
       .mockRejectedValueOnce(new Error('cancelled'))
       .mockResolvedValue()
     vi.spyOn(manager, 'device_id', 'get').mockReturnValue('new-device')
     vi.spyOn(manager, 'device_public_key', 'get').mockReturnValue('new-public')
     const actions = new FirstRunActions(vault)
     await actions.createFirstVault('Travel')
-    expect(actions.keyring.step).toBe(FirstRunKeyringStep.CreatePasskey)
     expect(cancel).toHaveBeenCalledOnce()
-    expect(names).toEqual([])
-    expect(setup.created).toEqual([])
-    expect(protect).not.toHaveBeenCalled()
-    expect(
-      await actions.keyring.prepare(FirstRunKeyringStep.CreatePasskey),
-    ).toBe(false)
-    expect(cancel).toHaveBeenCalledTimes(2)
-    expect(vault.deviceProtectionLockedStatus).toBe(DeviceProtectionStatus.Pin)
-    expect(actions.keyring.step).toBe(FirstRunKeyringStep.CreatePasskey)
-    expect(
-      await actions.keyring.prepare(FirstRunKeyringStep.CreatePasskey),
-    ).toBe(true)
-    expect(actions.keyring.step).toBe(FirstRunKeyringStep.NameVault)
-    expect(protect).toHaveBeenCalledTimes(2)
-    expect(protect).toHaveBeenLastCalledWith(
-      location.hostname,
-      'Nook',
-      enLocale.device_protection.passkey_default_label,
-      DeviceMode.AntiHacker,
-    )
+    expect(vault.deviceId).toBe(original)
     expect(vault.deviceProtectionLockedStatus).toBe(
       DeviceProtectionStatus.Passkey,
     )
+    expect(names).toEqual([])
+    expect(setup.created).toEqual([])
+    expect(load).not.toHaveBeenCalled()
+    await actions.createFirstVault('Travel')
+    expect(prepare).toHaveBeenCalledTimes(2)
+    expect(protect).toHaveBeenCalledTimes(2)
+    expect(protect).toHaveBeenLastCalledWith(location.hostname)
+    expect(cancel).toHaveBeenCalledOnce()
     expect(load).toHaveBeenCalledOnce()
     expect(vault.providersLoaded).toBe(true)
     expect(vault.deviceId).toBe('new-device')
-    prepare.mockResolvedValue(NookFirstRunIdentityPreparation.Ready)
-    await actions.createFirstVault('Travel')
+    expect(vault.deviceProtectionLockedStatus).toBe(
+      DeviceProtectionStatus.Passkey,
+    )
+    expect(names).toEqual([enLocale.first_run.name_placeholder])
     expect(setup.created).toEqual(['Travel'])
   })
 

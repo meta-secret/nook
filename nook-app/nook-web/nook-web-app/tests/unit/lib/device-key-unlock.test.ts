@@ -14,7 +14,6 @@ describe('device key unlock presentation', () => {
   test('a card unlocks an existing key without the page sheet', () => {
     for (const status of [
       DeviceProtectionStatus.Passkey,
-      DeviceProtectionStatus.Pin,
       DeviceProtectionStatus.Error,
     ]) {
       const request: DeviceKeySheetRequest = {
@@ -26,16 +25,11 @@ describe('device key unlock presentation', () => {
   })
 
   test('setting up a key this browser lacks uses the sheet, even from a card', () => {
-    for (const status of [
-      DeviceProtectionStatus.Missing,
-      DeviceProtectionStatus.Plaintext,
-    ]) {
-      const request: DeviceKeySheetRequest = {
-        presentation: DeviceKeyUnlockPresentation.Card,
-        status,
-      }
-      expect(sheet(request)).toBe(true)
+    const request: DeviceKeySheetRequest = {
+      presentation: DeviceKeyUnlockPresentation.Card,
+      status: DeviceProtectionStatus.Missing,
     }
+    expect(sheet(request)).toBe(true)
   })
 
   test('restore and join flows keep the sheet', () => {

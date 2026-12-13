@@ -1,15 +1,10 @@
-//! IDB must clone the whole encrypted JSON string. Copy only bounded chunks
-//! into WASM and discard each after Serde skips it. Inspect only version and protection tags.
+//! Inspect the version and passkey tags of a size-limited encrypted record.
+//! Only the derived header types are retained. No key material is opened.
 use js_sys::JsString;
 use nook_core::simple_release::compatibility::SimpleKeyringHeader;
-use serde::de::{
-    DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer,
-};
-use serde::{Deserialize, Deserializer};
-use std::{
-    fmt,
-    io::{self, Read},
-};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+use std::io::{self, Read};
 use zeroize::Zeroizing;
 
 #[derive(Deserialize, strum::EnumString)]
@@ -26,47 +21,60 @@ impl TryFrom<String> for KeyringTag {
     }
 }
 
+// Named untagged variants require objects. Ordinary struct derives also
+// accept positional arrays, which aren't valid keyring records.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct KeyringHeader {
-    version: KeyringTag,
-    #[serde(rename = "data")]
-    _data: KeyringData,
+#[serde(untagged, deny_unknown_fields)]
+enum KeyringHeader {
+    Envelope {
+        version: KeyringTag,
+        #[serde(rename = "data")]
+        _data: KeyringData,
+    },
 }
 
-// Require exactly the named entries field, never a positional array.
 #[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
 enum KeyringData {
-    #[serde(rename = "entries")]
-    Entries(EntryHeaders),
+    Entries {
+        #[serde(rename = "entries")]
+        _entries: Vec<EntryHeader>,
+    },
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EntryHeader {
-    #[serde(rename = "identityId")]
-    _identity_id: IgnoredAny,
-    #[serde(rename = "appId")]
-    _app_id: IgnoredAny,
-    #[serde(rename = "wrappedAppKey", deserialize_with = "HeaderObject::wrapped")]
-    _wrapped_app_key: (),
-    #[serde(rename = "signingSeedEnvelope")]
-    _signing_seed_envelope: IgnoredAny,
+#[serde(untagged, deny_unknown_fields)]
+enum EntryHeader {
+    Member {
+        #[serde(rename = "identityId")]
+        _identity_id: IgnoredAny,
+        #[serde(rename = "appId")]
+        _app_id: IgnoredAny,
+        #[serde(rename = "wrappedAppKey")]
+        _wrapped_app_key: ProtectionHeader,
+        #[serde(rename = "signingSeedEnvelope")]
+        _signing_seed_envelope: IgnoredAny,
+    },
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProtectionHeader {
-    #[serde(rename = "version")]
-    _version: KeyringTag,
-    #[serde(rename = "data", deserialize_with = "HeaderObject::passkey")]
-    _data: (),
+#[serde(untagged, deny_unknown_fields)]
+enum ProtectionHeader {
+    Envelope {
+        #[serde(rename = "version")]
+        _version: KeyringTag,
+        #[serde(rename = "data")]
+        _data: PasskeyHeader,
+    },
 }
 
 #[derive(Deserialize)]
-struct PasskeyHeader {
-    #[serde(rename = "protection")]
-    _protection: ProtectionKind,
+#[serde(untagged)]
+enum PasskeyHeader {
+    Passkey {
+        #[serde(rename = "protection")]
+        _protection: ProtectionKind,
+    },
 }
 
 #[derive(Deserialize, strum::EnumString)]
@@ -84,64 +92,6 @@ impl TryFrom<String> for ProtectionKind {
     }
 }
 
-// Serde also admits positional arrays for structs. Require a map at each
-// named boundary while the derived headers check fields and skip ciphertext.
-enum HeaderObject {
-    Entry,
-    Wrapped,
-    Passkey,
-}
-
-impl HeaderObject {
-    fn wrapped<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
-        decoder.deserialize_map(Self::Wrapped)
-    }
-    fn passkey<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
-        decoder.deserialize_map(Self::Passkey)
-    }
-}
-
-impl<'de> DeserializeSeed<'de> for HeaderObject {
-    type Value = ();
-    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<(), D::Error> {
-        decoder.deserialize_map(self)
-    }
-}
-
-impl<'de> Visitor<'de> for HeaderObject {
-    type Value = ();
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a named keyring header")
-    }
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<(), A::Error> {
-        let fields = MapAccessDeserializer::new(map);
-        match self {
-            Self::Entry => EntryHeader::deserialize(fields).map(|_| ()),
-            Self::Wrapped => ProtectionHeader::deserialize(fields).map(|_| ()),
-            Self::Passkey => PasskeyHeader::deserialize(fields).map(|_| ()),
-        }
-    }
-}
-
-struct EntryHeaders;
-
-impl<'de> Deserialize<'de> for EntryHeaders {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_seq(Self)
-    }
-}
-
-impl<'de> Visitor<'de> for EntryHeaders {
-    type Value = Self;
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a keyring entry list")
-    }
-    fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Self, A::Error> {
-        while sequence.next_element_seed(HeaderObject::Entry)?.is_some() {}
-        Ok(self)
-    }
-}
-
 pub(super) struct KeyringReader<'a> {
     text: &'a JsString,
     next: u32,
@@ -152,7 +102,7 @@ pub(super) struct KeyringReader<'a> {
 impl KeyringReader<'_> {
     pub(super) fn inspect(text: &JsString) -> SimpleKeyringHeader {
         // This limit affects inspection only. Large or malformed records use normal opening.
-        if text.length() > 4 * 1024 * 1024 || !text.trim_start().starts_with("{", 0) {
+        if text.length() > 4 * 1024 * 1024 {
             return SimpleKeyringHeader::Unknown;
         }
         let input = KeyringReader {
@@ -162,7 +112,7 @@ impl KeyringReader<'_> {
             offset: 0,
         };
         match serde_json::from_reader::<_, KeyringHeader>(input) {
-            Ok(KeyringHeader {
+            Ok(KeyringHeader::Envelope {
                 version: KeyringTag::V2,
                 ..
             }) => SimpleKeyringHeader::V2,

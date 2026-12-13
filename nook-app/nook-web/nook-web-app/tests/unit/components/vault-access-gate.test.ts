@@ -171,16 +171,6 @@ describe('vault access gate', () => {
       )
       expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
       expect(diagram.getByText(locale.first_run.local_first.vault)).toBeTruthy()
-      vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
-      await tick()
-      expect(
-        step.getByText(locale.first_run.guide.protect_pin_purpose),
-      ).toBeTruthy()
-      expect(
-        step.queryAllByRole('img', {
-          name: locale.first_run.guide.protect_purpose,
-        }),
-      ).toHaveLength(0)
       await fireEvent.click(
         within(view.getByTestId('setup-navigation')).getByRole('button', {
           name: locale.first_run.back,

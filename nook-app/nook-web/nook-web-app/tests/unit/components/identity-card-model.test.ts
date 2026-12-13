@@ -53,7 +53,7 @@ const personal: IdentityDirectoryEntry = {
   localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
   members: [
     member('browser', DeviceAccessProtectionKind.PasskeyStandard),
-    member('phone', DeviceAccessProtectionKind.PinOrPassphrase),
+    member('phone', DeviceAccessProtectionKind.PasskeyAntiHacker),
   ],
   vaults: [
     vaultAccess('store_a', 'Old label'),
@@ -68,7 +68,7 @@ const work: IdentityDirectoryEntry = {
   setupState: NookIdentitySetupState.Established,
   pendingJoin: false,
   localAccess: NookIdentityLocalAccessKind.ThisBrowser,
-  members: [member('laptop', DeviceAccessProtectionKind.PinOrPassphrase)],
+  members: [member('laptop', DeviceAccessProtectionKind.PasskeyAntiHacker)],
   vaults: [vaultAccess('store_w', 'Acme')],
 }
 
@@ -213,8 +213,8 @@ describe('identity card projection', () => {
   test('summarises key kinds and counts', () => {
     const cards = new IdentityCardProjection(source(false)).cards
     expect(cards.map((card) => [card.keyKind, card.keyCount])).toEqual([
-      [IdentityKeyKind.Mixed, 2],
-      [IdentityKeyKind.Pin, 1],
+      [IdentityKeyKind.Passkey, 2],
+      [IdentityKeyKind.Passkey, 1],
       [IdentityKeyKind.None, 0],
     ])
   })
@@ -399,7 +399,9 @@ describe('IdentityCardProjection current identity vaults', () => {
       setupState: NookIdentitySetupState.Established,
       pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
-      members: [member('browser', DeviceAccessProtectionKind.PinOrPassphrase)],
+      members: [
+        member('browser', DeviceAccessProtectionKind.PasskeyAntiHacker),
+      ],
       vaults: [vaultAccess('store_t', 'Trip')],
     }
     const storedPersonal: IdentityDirectoryEntry = {

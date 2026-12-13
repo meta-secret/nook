@@ -2,17 +2,13 @@ import { ok } from 'node:assert/strict'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { en as enLocale } from '../tests/fixtures/locales'
-import { HistoricalPinDevice } from './helpers/historical-storage'
 import {
   addSecret,
   createIsolatedContext,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  expectSetupLocked,
   expectLoginGateAfterLoad,
-  keepVaultIdleLockDisabled,
   openStoreId,
-  waitForVaultOperationsIdle,
   waitForVaultAppMount,
   parseJson,
   SENTINEL_APP,
@@ -23,7 +19,6 @@ import {
   signedSentinelInvitation,
   waitForPersistedAppLog,
   openVaultPage,
-  openKeysPage,
   openVaultPanelAndUnlock,
   startFirstRun,
   unlockVaultOnLogin,
@@ -85,17 +80,6 @@ async function createSentinelParticipantResponse(
   expect(responseLink).toContain('#sentinel-response=')
   expect(responseLink).not.toContain('publicKeyAnnouncement')
   return { context, responseLink }
-}
-
-/** A PIN-protected browser asks for its PIN on the card when the selected
- * vault is unlocked from its panel. */
-async function openCardPinPrompt(page: Page) {
-  const pin = page.getByTestId('card-pin-input')
-  await expect(
-    pin.or(page.getByTestId('identity-vault-row')).first(),
-  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  if (!(await pin.isVisible())) await openVaultPanelAndUnlock(page)
-  await expect(pin).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
 async function unlockExistingVaultWithPasskey(page: Page) {
@@ -220,7 +204,7 @@ async function readActiveIdentityKeyringEntry(
     const entryRecord = requireRecord(entryValue, 'identity keyring entry')
     const label = 'identity keyring wrapped app key'
     const wrapped = requireRecord(entryRecord.wrappedAppKey, label)
-    ok(wrapped.version === 'V1', 'Expected wrapped app key V1')
+    ok(wrapped.version === 'V2', 'Expected wrapped app key V2')
     const wrappedRecord = requireRecord(wrapped.data, label)
     const protection = readStringProperty(wrappedRecord, 'protection', label)
     const wrappedAppKey =
@@ -272,10 +256,6 @@ async function clearProtectedAppKeyMetadata(page: Page): Promise<void> {
           const transaction = db.transaction('vault', 'readwrite')
           const store = transaction.objectStore('vault')
           store.delete('local_identity_keyring_v1')
-          store.delete('device_id')
-          store.delete('device_identity_wrapped')
-          store.delete('app_id')
-          store.delete('app_key_wrapped')
           transaction.onerror = () => reject(transaction.error)
           transaction.oncomplete = () => {
             db.close()
@@ -758,74 +738,11 @@ test.describe('passkey device-key protection', () => {
     expect(await revealSecretValue(page, label)).toBe(value)
   })
 
-  test('unlocks an existing PIN keyring, including after a failed attempt and reload', async ({
-    page,
-  }) => {
-    const device = new HistoricalPinDevice(page)
-    await device.open()
-    const unlock = await expectSetupLocked(page)
-    await unlock.click()
-    await device.unlock()
-    await expectFirstVaultOpen(page)
-    const storeId = await openStoreId(page)
-    // The PIN unlock finishes after the vault shows and starts a fresh idle
-    // tracker; keep the e2e idle lock off for the rest of the test.
-    await keepVaultIdleLockDisabled(page)
-
-    const storage: RequiredVaultStringInput = {
-      page,
-      key: 'local_identity_keyring_v1',
-    }
-    const wrapped = await readRequiredVaultString(storage)
-    expect(wrapped).toContain('"protection":"pin"')
-    expect(wrapped).not.toContain('AGE-SECRET-KEY-')
-
-    // Opening Keys while the PIN unlock still settles fails to read access
-    // metadata; wait for the vault to go quiet first.
-    await waitForVaultOperationsIdle(page)
-    await openKeysPage(page)
-    await expect(page.getByTestId('identity-key')).toContainText(
-      enLocale.workspace.key_kind_pin,
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-
-    // Unlocking the selected vault from its panel asks for the PIN on its
-    // card. A failed attempt clears the field and offers PIN recovery.
-    await openVaultPage(page)
-    await expectFirstVaultOpen(page)
-    await page.getByTestId('header-lock-vault-btn').click()
-    await openCardPinPrompt(page)
-    await page.getByTestId('card-pin-input').fill('000000')
-    await page.getByTestId('card-pin-submit').click()
-    await expect(page.getByTestId('card-pin-error')).toContainText(
-      'The PIN or passphrase did not unlock this browser. Check it and try again.',
-    )
-    await expect(page.getByTestId('card-pin-input')).toHaveValue('')
-    await expect(page.getByTestId('card-pin-submit')).toBeDisabled()
-    await expect(page.getByTestId('device-recovery')).toHaveAttribute(
-      'data-kind',
-      'pin',
-    )
-    await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
-    await device.unlock()
-    await expectFirstVaultOpen(page)
-    await expect(page.getByTestId('card-pin-unlock')).toHaveCount(0)
-    expect(await openStoreId(page)).toBe(storeId)
-
-    await page.reload()
-    await openCardPinPrompt(page)
-    await device.unlock()
-    await expectFirstVaultOpen(page)
-    expect(await openStoreId(page)).toBe(storeId)
-  })
-
   for (const [action, control] of [
     ['create', 'device-protection-setup-btn'],
     ['recover', 'device-protection-use-existing-choice'],
   ] as const) {
-    test(`blocks ${action} without offering a PIN when WebAuthn is unavailable`, async ({
-      page,
-    }) => {
+    test(`blocks ${action} when WebAuthn is unavailable`, async ({ page }) => {
       await page.addInitScript(() => {
         localStorage.setItem('nook_e2e_manual_passkey', 'true')
         localStorage.setItem('nook_e2e_passkey_mode', 'unavailable')
@@ -837,9 +754,7 @@ test.describe('passkey device-key protection', () => {
         enLocale.device_protection.passkey_unlock_unavailable,
       )
       await expect(page.getByTestId(control)).toBeEnabled()
-      await expect(
-        page.getByTestId(/^device-protection-pin-(input|confirm|setup-btn)$/),
-      ).toHaveCount(0)
+      await expect(page.locator('input[type="password"]')).toHaveCount(0)
       await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
       const filter: Parameters<typeof waitForPersistedAppLog>[1] = {
         scope: 'vault-device-protection',
@@ -883,9 +798,7 @@ test.describe('passkey device-key protection', () => {
       await expect(
         page.getByTestId('device-protection-setup-btn'),
       ).toBeEnabled()
-      await expect(
-        page.getByTestId(/^device-protection-pin-(input|confirm|setup-btn)$/),
-      ).toHaveCount(0)
+      await expect(page.locator('input[type="password"]')).toHaveCount(0)
       await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
     })
   }
@@ -905,9 +818,7 @@ test.describe('passkey device-key protection', () => {
       'This browser did not finish creating the passkey',
     )
     await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
-    await expect(
-      page.getByTestId('device-protection-pin-setup-btn'),
-    ).toBeHidden()
+    await expect(page.locator('input[type="password"]')).toHaveCount(0)
   })
 
   test('authenticates a fresh device with an existing passkey', async ({
@@ -948,9 +859,7 @@ test.describe('passkey device-key protection', () => {
     await expect(existing).toBeFocused()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
     await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
-    await expect(
-      page.getByTestId('device-protection-pin-setup-btn'),
-    ).toBeHidden()
+    await expect(page.locator('input[type="password"]')).toHaveCount(0)
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',

@@ -173,10 +173,6 @@ impl RecoveryDeletion {
 impl LocalIdentityRecoveryRequest {
     pub(crate) async fn execute(self) -> Result<LocalIdentityRecovery, NookError> {
         let target = self.target;
-        // Best-effort legacy migration preserves known reconciliation keys. A
-        // corrupt or future-incompatible directory must never block destructive
-        // device recovery.
-        drop(NookDatabase::load_identity_directory().await);
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)

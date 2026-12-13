@@ -591,7 +591,7 @@ export async function disableLoginAutoUnlock(page: Page) {
 }
 
 /** Expand the requested store and perform its unlock, or follow an automatic
- * unlock already in progress. PIN and extension consent continue in their own UI. */
+ * unlock already in progress. Extension consent uses a separate prompt. */
 export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
   const panel = storeId
     ? `[data-testid="vault-panel-beside"][data-store-id="${storeId}"] `
@@ -608,7 +608,6 @@ export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
     '[data-testid="vault-panel"]',
     '[data-testid="passkey-auth-overlay"]',
     '[data-testid="extension-connect-consent"]',
-    '[data-testid="card-pin-input"]',
     `${panel}[data-testid="vault-panel-open"]:enabled`,
   ].join(', ')
   const selectors = [continued, unlock, setupUnlock, row]

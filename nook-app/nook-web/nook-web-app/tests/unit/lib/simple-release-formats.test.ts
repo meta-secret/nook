@@ -9,7 +9,7 @@ import {
   type SimpleLocalInventory,
 } from '$app-wasm'
 
-test('the compiled Simple reader opens both historical and current keyrings', () => {
+test('the compiled Simple reader only confirms current keyrings', () => {
   const writer = simple_keyring_schema()
   expect(writer.version).toBe('2.0.0')
   expect(writer.envelopeVersion).toBe(2)
@@ -31,8 +31,15 @@ test('the compiled Simple reader opens both historical and current keyrings', ()
   const catalog = { releases: [release] }
   const catalogJson = JSON.stringify(catalog)
   const kinds = simple_compatibility_kinds()
-  const headers: SimpleKeyringHeader[] = ['v1', 'v2']
-  for (const keyring of headers) {
+  const headers: ReadonlyArray<{
+    keyring: SimpleKeyringHeader
+    storage: 'observed' | 'unknown'
+    compatibility: typeof kinds.direct | typeof kinds.unknown
+  }> = [
+    { keyring: 'v2', storage: 'observed', compatibility: kinds.direct },
+    { keyring: 'unknown', storage: 'unknown', compatibility: kinds.unknown },
+  ]
+  for (const { keyring, storage, compatibility } of headers) {
     const inventory: SimpleLocalInventory = {
       kind: 'observed',
       generations: [
@@ -48,7 +55,7 @@ test('the compiled Simple reader opens both historical and current keyrings', ()
     const report = simple_release_compatibility(catalogJson, inventory)
     const [copy] = report.groups
     expect(copy?.keyring).toBe(keyring)
-    expect(copy?.keyringStorage.status).toBe('observed')
-    expect(copy?.releases[0]?.status).toBe(kinds.direct)
+    expect(copy?.keyringStorage.status).toBe(storage)
+    expect(copy?.releases[0]?.status).toBe(compatibility)
   }
 })

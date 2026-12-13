@@ -161,8 +161,9 @@ test('setup resumes only the selected pending key beside an established keyring'
   expect(view.queryByTestId('first-run-extension-step')).toBeFalsy()
 })
 
-test('switching keyrings dismisses the previous PIN prompt and its destination', async () => {
-  const { vault, view } = renderReturningDevice([])
+test('switching locked keyrings leaves the previous keyring and its vault closed', async () => {
+  const { vault, view, onUnlockOnCard, onCreateDeviceVault } =
+    renderReturningDevice([])
   const change = vi
     .spyOn(LockedIdentitySwitch.prototype, 'use')
     .mockResolvedValue()
@@ -186,14 +187,14 @@ test('switching keyrings dismisses the previous PIN prompt and its destination',
       ],
     },
   }
-  vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   await tick()
-  await fireEvent.click(view.getByTestId('identity-unlock'))
-  expect(view.getByTestId('card-pin-unlock')).toBeTruthy()
+  expect(view.getByTestId('identity-unlock')).toBeTruthy()
   await fireEvent.click(view.getByTestId('identity-switcher'))
   await fireEvent.click(view.getByRole('button', { name: /Other keyring/ }))
   expect(change).toHaveBeenCalledWith('idn_other')
-  expect(view.queryByTestId('card-pin-unlock')).toBeFalsy()
+  expect(onUnlockOnCard).not.toHaveBeenCalled()
+  expect(onCreateDeviceVault).not.toHaveBeenCalled()
 })
 
 test('cloud setup unlocks the current keyring’s only local vault even when another keyring comes first', async () => {

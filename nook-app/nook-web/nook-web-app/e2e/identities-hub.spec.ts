@@ -286,7 +286,7 @@ test.describe('identities hub', () => {
     await expect(active).toHaveAttribute('data-status', 'unlocked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await expect(active.getByTestId('card-pin-unlock')).toHaveCount(0)
+    await expect(active.locator('input[type="password"]')).toHaveCount(0)
     await switcher.click()
     await expect(secondOption).toContainText(enLocale.workspace.status_unlocked)
     await page.keyboard.press('Escape')
