@@ -120,8 +120,16 @@ impl LocalIdentityKeyringEntryV2 {
         wrapped_app_key: WrappedDeviceIdentity,
         signing_seed: &str,
     ) -> MultiDeviceResult<Self> {
-        #[cfg(not(any(test, feature = "legacy-pin-fixtures")))]
         Self::require_passkey(&wrapped_app_key)?;
+        Self::seal_signing_seed(identity_id, app_key, wrapped_app_key, signing_seed)
+    }
+
+    fn seal_signing_seed(
+        identity_id: IdentityId,
+        app_key: &AppKey,
+        wrapped_app_key: WrappedDeviceIdentity,
+        signing_seed: &str,
+    ) -> MultiDeviceResult<Self> {
         Self::validate_protection(&wrapped_app_key)?;
         let signing_public_key = DeviceSigningPublicKey::derive_from_seed(signing_seed)?;
         let signing_seed_envelope = app_key.seal_utf8(signing_seed)?;
@@ -324,11 +332,8 @@ impl LocalIdentityKeyringV2 {
         }
     }
 
+    /// Reconstitute validated records, including unchanged historical PIN envelopes.
     pub fn from_entries(entries: Vec<LocalIdentityKeyringEntryV2>) -> MultiDeviceResult<Self> {
-        #[cfg(not(any(test, feature = "legacy-pin-fixtures")))]
-        for entry in &entries {
-            LocalIdentityKeyringEntryV2::require_passkey(entry.wrapped_app_key())?;
-        }
         let keyring = Self { entries };
         keyring.validate()?;
         Ok(keyring)
@@ -428,7 +433,6 @@ impl LocalIdentityKeyringV2 {
     }
 
     fn admit_insertion(&self, entry: &LocalIdentityKeyringEntryV2) -> MultiDeviceResult<()> {
-        #[cfg(not(any(test, feature = "legacy-pin-fixtures")))]
         LocalIdentityKeyringEntryV2::require_passkey(entry.wrapped_app_key())?;
         entry.validate_for_storage()?;
         match self.entry(entry.identity_id()) {
@@ -585,8 +589,12 @@ mod tests {
                 .with_pin("correct horse battery staple")?;
             let seed = "11".repeat(32);
             let signing_public_key = DeviceSigningPublicKey::derive_from_seed(&seed)?;
-            let entry =
-                LocalIdentityKeyringEntryV2::protected(identity_id, &app_key, wrapped, &seed)?;
+            let entry = LocalIdentityKeyringEntryV2::legacy_pin_fixture(
+                identity_id,
+                &app_key,
+                wrapped,
+                &seed,
+            )?;
             Ok(Self {
                 entry,
                 app_key,
@@ -649,17 +657,36 @@ mod tests {
             "11".repeat(33),
             "zz".repeat(32),
         ] {
-            ProtectedEntryFixture::expect_invalid_seed(LocalIdentityKeyringEntryV2::protected(
-                entry.identity_id().clone(),
-                &app_key,
-                entry.wrapped_app_key().clone(),
-                &seed,
-            ))?;
+            ProtectedEntryFixture::expect_invalid_seed(
+                LocalIdentityKeyringEntryV2::legacy_pin_fixture(
+                    entry.identity_id().clone(),
+                    &app_key,
+                    entry.wrapped_app_key().clone(),
+                    &seed,
+                ),
+            )?;
         }
         ProtectedEntryFixture::expect_invalid_identity(
             entry.open_signing_seed(&AppKey::generate()?),
             "local identity keyring app id does not match the unlocked app key",
         )?;
+        Ok(())
+    }
+
+    #[test]
+    fn historic_pin_entry_can_be_restored_but_not_created_or_inserted() -> anyhow::Result<()> {
+        let ProtectedEntryFixture { entry, app_key, .. } = ProtectedEntryFixture::new()?;
+        assert!(
+            LocalIdentityKeyringEntryV2::protected(
+                entry.identity_id().clone(),
+                &app_key,
+                entry.wrapped_app_key().clone(),
+                &"11".repeat(32),
+            )
+            .is_err()
+        );
+        assert!(LocalIdentityKeyring::empty().insert(entry.clone()).is_err());
+        LocalIdentityKeyring::from_entries(vec![entry])?;
         Ok(())
     }
 
@@ -688,7 +715,7 @@ mod tests {
             LocalIdentityKeyring::from_entries(vec![first.clone(), duplicate_identity]).is_err()
         );
 
-        let shared_app_key = LocalIdentityKeyringEntryV2::protected(
+        let shared_app_key = LocalIdentityKeyringEntryV2::legacy_pin_fixture(
             IdentityId::generate()?,
             &app_key,
             first.wrapped_app_key().clone(),
@@ -940,22 +967,13 @@ mod tests {
         );
         Ok(())
     }
-}
-
-#[cfg(test)]
-mod rebind_tests {
-    use super::*;
 
     #[test]
     fn rebinding_moves_one_entry_and_refuses_an_existing_target() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
-        let local = IdentityId::generate()?;
+        let entry = ProtectedEntryFixture::new()?.entry;
+        let local = entry.identity_id().clone();
         let replicated = IdentityId::generate()?;
-        let wrapped = crate::DeviceIdentityProtection::new(&app.secret_string())
-            .with_pin("correct horse battery staple")?;
-        let entry =
-            LocalIdentityKeyringEntryV2::protected(local.clone(), &app, wrapped, &"22".repeat(32))?;
-        let keyring = LocalIdentityKeyring::empty().insert(entry)?;
+        let keyring = LocalIdentityKeyring::from_entries(vec![entry])?;
         let rebound = keyring.rebind_identity(&local, &replicated)?;
         assert_eq!(rebound.entries().len(), 1);
         assert!(matches!(
