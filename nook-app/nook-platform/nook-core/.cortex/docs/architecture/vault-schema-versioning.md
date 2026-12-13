@@ -226,16 +226,20 @@ Validate it and serialize `LocalIdentityKeyringVersions::from(keyring)`
 directly, moving the keyring without cloning it. Verify the stored text
 matches the write exactly. Keep JSON out of the public domain API.
 
-IndexedDB and [generation migration](../../../src/vault/vault_generation.rs)
-deserialize JSON into `StoredLocalIdentityKeyring` using Serde derives.
-Accept numeric `version: 1` with `entries` and no family tag on
-`wrappedAppKey`, or `version: "V2"` with `data.entries` and a family
-tag on each `wrappedAppKey`. Both layouts retain the `protection` tag.
-Reject mixed layouts and tagged V1. The storage type resolves the
-family with `.curr()` and validates the result before exposing it as
-`LocalIdentityKeyring`. Never dispatch through dynamic JSON maps or a
-custom family deserializer. Generation migration checks the directory
-bindings and copies the original keyring bytes unchanged.
+For both IndexedDB and [generation migration](../../../src/vault/vault_generation.rs),
+deserialize tagged JSON directly into `LocalIdentityKeyringVersions`.
+Call `.curr()`, then `.validate()` on the resulting keyring before use.
+Generation migration also checks directory bindings and copies the
+original keyring bytes unchanged.
+
+Keep the released flat layout isolated at the storage boundary.
+Never dispatch through dynamic JSON maps or a custom family deserializer.
+Numeric `version: 1` has top-level `entries` and no family tag on
+`wrappedAppKey`. Tagged `"V2"` has `data.entries` and a family tag on
+each `wrappedAppKey`. Both retain the `protection` tag. Reject mixed
+layouts and tagged V1. When adding V3, extend the family and its
+conversions without duplicating payload shapes or adding a storage
+version selector.
 
 ### Reading an identity event
 
