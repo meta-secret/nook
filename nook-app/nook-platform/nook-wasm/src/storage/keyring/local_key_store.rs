@@ -1,7 +1,7 @@
 //! Versioned persistence for independently protected local keyring keys.
 
 use crate::KeyringDbWriteKeyringDirectory;
-use crate::storage::indexed_db::StoredStringRecord;
+use crate::storage::indexed_db::{ReadStringRecordRequest, StoredStringRecord};
 use crate::storage::keyring::PreviousLocalSelection;
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::storage::keyring_log::{KeyringLogWrite, STORE_EVENTS};
@@ -31,13 +31,6 @@ pub(crate) struct ProtectedLocalKeyringSave {
     pub(crate) signing_public_key: DeviceSigningPublicKey,
 }
 
-/// Named values required by `NookDatabase::key_store_read_string`.
-pub(crate) struct LocalKeyStoreDbReadString<'a> {
-    pub(crate) store: &'a rexie::Store,
-    pub(crate) key: &'a str,
-    pub(crate) context: &'a str,
-}
-
 /// Named values required by `NookDatabase::validate_key_store_directory_binding`.
 #[derive(Clone, Copy)]
 pub(crate) struct LocalKeyStoreDbValidateDirectoryBinding<'a> {
@@ -64,39 +57,12 @@ pub(crate) struct LocalKeyStoreDbEntryForAppIdFromStore<'a> {
 }
 
 impl NookDatabase {
-    async fn key_store_read_string(
-        request: LocalKeyStoreDbReadString<'_>,
-    ) -> Result<StoredStringRecord, NookError> {
-        let LocalKeyStoreDbReadString {
-            store,
-            key,
-            context,
-        } = request;
-        let key = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
-        let value = store
-            .get(key)
-            .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} read error: {error:?}")))?;
-        match value {
-            None => Ok(StoredStringRecord::MissingKey),
-            Some(value) if value.is_undefined() || value.is_null() => {
-                Ok(StoredStringRecord::MissingKey)
-            }
-            Some(value) => serde_wasm_bindgen::from_value::<String>(value)
-                .map(StoredStringRecord::Stored)
-                .map_err(|_| NookError::IndexedDb(format!("{context} value error"))),
-        }
-    }
-}
-
-impl NookDatabase {
     /// Recovery may need the protected keys even when the directory is corrupt.
     /// Normal opens additionally check directory membership in `load_local_key_store_for_store`.
     pub(super) async fn read_persisted_key_store(
         store: &rexie::Store,
     ) -> Result<nook_core::LocalKeyStore, NookError> {
-        match NookDatabase::key_store_read_string(LocalKeyStoreDbReadString {
+        match NookDatabase::read_string_record(ReadStringRecordRequest {
             store,
             key: LOCAL_KEY_STORE_KEY,
             context: "Local key store",

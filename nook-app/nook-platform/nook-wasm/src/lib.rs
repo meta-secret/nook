@@ -398,8 +398,7 @@ pub(crate) use storage::keyring::{
 };
 
 pub(crate) use storage::keyring::{
-    LocalKeyStoreDbLoadForStore, LocalKeyStoreDbReadString,
-    LocalKeyStoreDbValidateDirectoryBinding, LocalKeyStoreDbWrite,
+    LocalKeyStoreDbLoadForStore, LocalKeyStoreDbValidateDirectoryBinding, LocalKeyStoreDbWrite,
 };
 
 pub(crate) use storage::indexed_db::{

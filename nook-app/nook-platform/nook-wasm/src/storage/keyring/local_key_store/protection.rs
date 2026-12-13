@@ -18,7 +18,6 @@ use crate::KeyringDbEnsureLocalKeyringInDirectory;
 use crate::KeyringDbSaveNewProtectedLocalKeyring;
 use crate::KeyringDbWriteKeyringDirectory;
 use crate::LocalKeyStoreDbLoadForStore;
-use crate::LocalKeyStoreDbReadString;
 use crate::LocalKeyStoreDbValidateDirectoryBinding;
 use crate::LocalKeyStoreDbWrite;
 use crate::storage::indexed_db;
@@ -359,7 +358,7 @@ mod tests {
             })?;
         }
         assert_eq!(
-            NookDatabase::key_store_read_string(LocalKeyStoreDbReadString {
+            NookDatabase::read_string_record(indexed_db::ReadStringRecordRequest {
                 store: &store,
                 key: LOCAL_KEY_STORE_KEY,
                 context: "Test keyring"
@@ -368,7 +367,7 @@ mod tests {
             original_key_store
         );
         assert_eq!(
-            NookDatabase::key_store_read_string(LocalKeyStoreDbReadString {
+            NookDatabase::read_string_record(indexed_db::ReadStringRecordRequest {
                 store: &store,
                 key: keyring::KEYRING_DIRECTORY_KEY,
                 context: "Test directory"

@@ -582,7 +582,7 @@ impl NookDatabase {
 }
 
 pub(crate) use local_key_store::{
-    LocalKeyStoreDbEntryForAppIdFromStore, LocalKeyStoreDbLoadForStore, LocalKeyStoreDbReadString,
+    LocalKeyStoreDbEntryForAppIdFromStore, LocalKeyStoreDbLoadForStore,
     LocalKeyStoreDbValidateDirectoryBinding, LocalKeyStoreDbWrite,
 };
 

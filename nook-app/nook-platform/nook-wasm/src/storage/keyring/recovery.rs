@@ -12,7 +12,7 @@ use crate::storage::keyring::SimpleGenesisProgress;
 use crate::storage::{device_access, indexed_db, keyring};
 use keyring::simple_genesis;
 use keyring::{KeyringReconciliationStore, RETIRED_APP_IDS_KEY};
-use rexie::{Store, Transaction, TransactionMode};
+use rexie::{KeyRange, Store, Transaction, TransactionMode};
 mod cleanup;
 mod target;
 pub(crate) use target::{RecoveryTarget, RetiredInstallation};
@@ -74,11 +74,14 @@ impl RecoveryMarkers<'_> {
         let RecoveryMarkerKey { key, context } = *input;
         let key = serde_wasm_bindgen::to_value(key)
             .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
+        // Full reset must also clear present markers whose values cannot be decoded.
+        let range = KeyRange::only(&key)
+            .map_err(|_| NookError::IndexedDb(format!("{context} invalid key")))?;
         Ok(store
-            .get(key)
+            .count(Some(range))
             .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} read error: {error:?}")))?
-            .is_some_and(|value| !value.is_undefined() && !value.is_null()))
+            .map_err(|_| NookError::IndexedDb(format!("{context} read error")))?
+            > 0)
     }
     async fn policy(&self, state: &RecoveryState) -> Result<RecoveryMarkerPolicy, NookError> {
         let store = self.store;
@@ -351,10 +354,12 @@ mod browser_tests {
         RecoveryMarkers, RecoveryPlanning,
     };
     use crate::storage::indexed_db::StoredStringRecord;
-    use crate::storage::{device_access, keyring};
+    use crate::storage::{device_access, indexed_db, keyring};
     use crate::{IdbPutStringRequest, NookDatabase, NookError};
     use nook_core::KeyringDirectory;
     use rexie::TransactionMode;
+    use serde::Serialize;
+    use serde_wasm_bindgen::Serializer;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct RecoveryFixture {
@@ -420,6 +425,63 @@ mod browser_tests {
             assert!(!LocalKeyringRecovery::has_pending().await?);
             Ok(())
         }
+    }
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    #[wasm_bindgen_test]
+    async fn full_recovery_removes_malformed_genesis_markers() -> Result<(), NookError> {
+        RecoveryFixture::new()?.install().await?;
+        let db = NookDatabase::open_nook_database().await?;
+        let tx = db
+            .transaction(&["vault"], TransactionMode::ReadWrite)
+            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+        let store = tx
+            .store("vault")
+            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+        let simple = keyring::PENDING_SIMPLE_GENESIS_KEY;
+        let sentinel = indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY;
+        let absent = None::<String>;
+        let null = absent
+            .serialize(&Serializer::json_compatible())
+            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+        let undefined = serde_wasm_bindgen::to_value(&absent)
+            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+        for (name, value) in [(simple, null), (sentinel, undefined)] {
+            let key = serde_wasm_bindgen::to_value(name)
+                .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            store
+                .put(&value, Some(&key))
+                .await
+                .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+        }
+        // Scoped recovery must read the owner, even if the stored marker is null.
+        assert!(matches!(NookDatabase::load_pending_genesis(&store).await,
+            Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis decode error"));
+        tx.done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+
+        let completed = LocalKeyringRecoveryRequest {
+            target: RecoveryTarget::Unspecified,
+        }
+        .execute()
+        .await?;
+        assert!(!completed.has_remaining_local_keyrings);
+        for key in [simple, sentinel] {
+            assert_eq!(
+                NookDatabase::idb_get_string(key).await?,
+                StoredStringRecord::MissingKey
+            );
+        }
+        completed.complete().await?;
+        NookDatabase::clear_vault_db().await
     }
 
     #[cfg_attr(

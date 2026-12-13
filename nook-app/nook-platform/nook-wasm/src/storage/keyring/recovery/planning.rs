@@ -648,7 +648,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(NookError::IndexedDb(message)) if message.contains("keyring decode")
+            Err(NookError::IndexedDb(message)) if message == "Local key store decode error"
         ));
         assert_eq!(
             NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await?,
